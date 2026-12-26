@@ -5,6 +5,7 @@
 #include "MultiMap.h"
 #include "ThemeColors.h"
 #include "resource.h"
+#include "window/MissionBoxes.h"
 
 #include "network/MCMapProblems.h"
 
@@ -244,6 +245,11 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     if (const auto pane = paneOf(command); pane.has_value())
     {
         return {.isChecked = !part(pane->id).IsClassSet(HIDDEN)};
+    }
+
+    if (isMissionBox(command))
+    {
+        return {.isEnabled = hasMap};
     }
 
     switch (command)

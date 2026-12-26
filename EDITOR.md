@@ -150,6 +150,9 @@ On a Mac, you can do these tasks in the window of the editor:
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
 - Set the time of day and the weather.
+- Write the description of a match map and the briefings.
+- Change the settings of each team or of a solo mission, the third side, the time limit and the match options.
+- Set the starting force and the shop of a solo mission, with the equipment of each unit.
 - Undo and redo.
 - Save the map and its mission.
 

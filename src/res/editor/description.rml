@@ -1,0 +1,30 @@
+<rml>
+<head>
+    <title>Mission Description</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        /* As wide for its letters as Windows' box, whose lines are the ones kept: the longest line of 1998's descriptions fits,
+           20.7 times their size. The scroll bar is over the space beside them, so the lines are the same with it. */
+        .box { width: 376dp; }
+        #description { width: 338dp; height: 172dp; padding: 5dp 16dp 5dp 8dp; font-family: Narrow; font-size: 15dp;
+                       line-height: 20dp; }
+        #description scrollbarvertical { margin-left: -12dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Mission Description</div>
+            <div class="inside">
+                <textarea id="description" act="description"></textarea>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

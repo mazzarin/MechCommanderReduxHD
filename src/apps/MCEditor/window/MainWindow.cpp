@@ -5,6 +5,7 @@
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/MapBoxes.h"
+#include "window/MissionBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Element.h>
@@ -796,7 +797,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_VIEW_DARK_THEME,   ID_HELP,
     };
 
-    return std::ranges::contains(OWN_COMMANDS, command) || MapPanel::hasCommand(command);
+    return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
 }
 
 void MainWindow::showGuide()
@@ -824,6 +825,12 @@ void MainWindow::doCommand(uint32_t command)
 
     if (!_boxes.empty() || !stateOf(command).isEnabled)
     {
+        return;
+    }
+
+    if (isMissionBox(command))
+    {
+        openMissionBox(command, _document, [this](WindowBox& box) { return runBox(box); });
         return;
     }
 
