@@ -147,6 +147,8 @@ Only one editor can be open. If you start the editor again, Windows shows the ed
 
 The **Problems** pane is closed when you start the editor for the first time. To open it, click **View > Problems**.
 
+To open this guide in your browser, push F1. To open the part about the tool that you use, push Shift+F1.
+
 ### The Toolbars
 
 ![The toolbars. Each of the 23 buttons has a number.](docs/editor/toolbars.png)
@@ -2108,6 +2110,8 @@ The result shows these things:
 | Ctrl+O | Open |
 | Ctrl+S | Save |
 | Ctrl+Z, Alt+Backspace | Undo |
+| F1 | Open this guide |
+| Shift+F1 | Open the part of this guide about the tool |
 | Ctrl+Y | Redo |
 | Ctrl+X, Shift+Delete | Cut |
 | Ctrl+C, Ctrl+Insert | Copy |
@@ -2199,7 +2203,6 @@ To use `--data` each time, make a shortcut:
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
-| **Help > Help Topics** does not open | Windows 10 and Windows 11 cannot open the 1998 help file. Use this guide. |
 
 ## What Is New
 

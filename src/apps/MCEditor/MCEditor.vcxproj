@@ -94,6 +94,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorGuide.cpp" />
     <ClCompile Include="EditorHdArt.cpp" />
     <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorIcons.cpp" />
@@ -249,6 +250,7 @@
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="portable\PortableMain.cpp" />
     <ClCompile Include="portable\PortableObject.cpp">
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -334,6 +336,7 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorGuide.h" />
     <ClInclude Include="EditorHdArt.h" />
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />

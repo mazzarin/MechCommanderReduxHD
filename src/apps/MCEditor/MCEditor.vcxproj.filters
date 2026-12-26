@@ -36,6 +36,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorGuide.cpp" />
     <ClCompile Include="EditorHdArt.cpp" />
     <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorIcons.cpp" />
@@ -202,6 +203,9 @@
     <ClCompile Include="portable\PortableHandle.cpp">
       <Filter>portable</Filter>
     </ClCompile>
+    <ClCompile Include="portable\PortableMain.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
       <Filter>portable</Filter>
     </ClCompile>
@@ -291,6 +295,7 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorGuide.h" />
     <ClInclude Include="EditorHdArt.h" />
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
