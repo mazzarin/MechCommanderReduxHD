@@ -210,6 +210,8 @@ private:
     void updateScrollBars();
     void updateStatus();
     void updateProblems();
+    /// <summary>Does what <see cref="showStatus"/> does, with a text in UTF-8, as a file's name is.</summary>
+    void showStatusUtf8(const std::string& text);
     void setIndicator(const char* id, const CString& text);
     void openPopup(const PopupMenu& popup, SDL_FPoint point);
     void closePopup();

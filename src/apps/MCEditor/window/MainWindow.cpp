@@ -1150,7 +1150,7 @@ void MainWindow::writeDistributionFile()
     {
         _settings.distributionFolder = box.written().parent_path();
         keepSettings();
-        showStatus("Wrote " + shownText(box.written().filename().string()) + ".");
+        showStatusUtf8(std::format("Wrote {}.", box.written().filename().string()));
     }
 }
 

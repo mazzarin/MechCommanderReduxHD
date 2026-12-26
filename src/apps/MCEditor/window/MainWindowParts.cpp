@@ -464,8 +464,13 @@ void MainWindow::showDelta(const CString& delta)
 
 void MainWindow::showStatus(const CString& text)
 {
-    _status = MCWindows1252::Utf8Of(text.GetString());
-    part("status-text").SetInnerRML(uiText(text));
+    showStatusUtf8(MCWindows1252::Utf8Of(text.GetString()));
+}
+
+void MainWindow::showStatusUtf8(const std::string& text)
+{
+    _status = text;
+    part("status-text").SetInnerRML(uiText(std::string_view(text)));
 }
 
 void MainWindow::updateStatus()
