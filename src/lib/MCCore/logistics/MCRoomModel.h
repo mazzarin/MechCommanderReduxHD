@@ -537,6 +537,8 @@ public:
     /// MCCoopRoom::Provide's), once a campaign.
     /// </summary>
     void SayCampaignLacking(std::string_view fileName, std::string why);
+    /// <summary>The room asks about a mission this game can play: a campaign it can't, chosen again, is told of again.</summary>
+    void ForgetCampaignLacking();
 
     /// <summary>
     /// The mission's files answered and the check's wait closed (the 1998 room's MPLoadWorked): every player told to load

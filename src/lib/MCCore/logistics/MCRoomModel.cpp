@@ -840,6 +840,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     if (!refresh)
     {
         ToldUnchecked.clear();
+        LackingSaidFor.clear();
     }
 
     // The view's tabs and buttons a new room's (SPEC-menus.md's stage 2: EXIT goes back one screen, as Escape does), and
@@ -2240,7 +2241,7 @@ auto MCRoomModel::CampaignLacking(std::string_view package) const -> std::string
 
 auto MCRoomModel::SayCampaignLacking(std::string_view fileName, std::string why) -> void
 {
-    // Once a campaign: the host shows its room again, and asks again, as others come and go.
+    // Once a campaign, while the room is on it: the host shows its room again, and asks again, as others come and go.
     if (!Made() || LackingSaidFor == fileName)
     {
         return;
@@ -2249,6 +2250,11 @@ auto MCRoomModel::SayCampaignLacking(std::string_view fileName, std::string why)
     LackingSaidFor = fileName;
     SDL_Log("Session screen: the host's campaign can't be played here: %s", why.c_str());
     MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Name(), .Text = std::move(why), .UntilAnswered = true});
+}
+
+auto MCRoomModel::ForgetCampaignLacking() -> void
+{
+    LackingSaidFor.clear();
 }
 
 auto MCRoomModel::LoadMission(std::string_view fileName) -> void

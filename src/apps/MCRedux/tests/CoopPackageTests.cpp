@@ -984,6 +984,27 @@ TEST_CASE_ISOLATED("game: a guest's game plays the room's fan campaign's data, i
         CHECK_EQ(MCTestGuest::DialogText(), std::string());
         CHECK(!asked.contains(MultiPlayer()->RoomMap.Packet) || MultiPlayer()->RoomMap.Packet.empty());
     }
+
+    // Said again once the room has been on another map, and in another room (red before: once until the game was closed,
+    // the player left in a room that never started without a word).
+    const std::string get = std::format("Get {} in CAMPAIGNS to join this game.", NotGotTitle);
+    const auto saysGet = [&]
+    {
+        fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, notGot);
+        CHECK(SettleUntil([&get] { return MCTestGuest::DialogText() == get; }));
+        MCTestGuest::PressDialogOk();
+        Settle();
+    };
+
+    saysGet();
+    fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, match);
+    Settle();
+    saysGet();
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    fox.reset();
+    join();
+    saysGet();
 }
 
 namespace

@@ -2187,10 +2187,18 @@ void HandleAppFileInquiry(uint32_t fromID, std::span<const uint8_t> msg)
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's packet, written here when this game lacks it; a
     // fan campaign's, its package laid first, or its player told why it can't be ("Hosting").
-    if (std::optional<std::string> lacking = MCCoopRoom::Provide(fileName);
-        lacking.has_value() && GlobalLog() != nullptr)
+    std::optional<std::string> lacking = MCCoopRoom::Provide(fileName);
+
+    if (GlobalLog() != nullptr)
     {
-        GlobalLog()->Room.SayCampaignLacking(fileName, std::move(*lacking));
+        if (lacking.has_value())
+        {
+            GlobalLog()->Room.SayCampaignLacking(fileName, std::move(*lacking));
+        }
+        else
+        {
+            GlobalLog()->Room.ForgetCampaignLacking();
+        }
     }
 
     // Port: the hash of the mission's and the shared gameplay data (MCMatchRule::DataHashV2; 0 still none), where the
