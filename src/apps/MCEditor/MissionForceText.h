@@ -17,6 +17,8 @@ CString forceKindText(ForceKind kind);
 
 /// <summary>A line of the force: its name, how many, and whether a unit has its type's equipment.</summary>
 std::vector<CString> forceLineTexts(const ForceEdit& force, size_t line);
+/// <summary>The same of every line, for a list of them.</summary>
+std::vector<std::vector<CString>> forceTexts(const ForceEdit& force);
 /// <summary>How many units it has of the most there can be: "3 of 50 units".</summary>
 CString forceUnitsText(const ForceEdit& force);
 
