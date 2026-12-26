@@ -17,6 +17,9 @@ namespace
     /// <summary>Said of a name one of the map maker's campaigns has (isCampaignName).</summary>
     constexpr char CAMPAIGNS_NAME[] = "%s is a campaign's name too. Choose another name.";
 
+    /// <summary>As MFC says it of what is typed in Windows' box.</summary>
+    constexpr char NAME_TOO_LONG[] = "Enter no more than %d characters.";
+
     /// <summary>The character's class as the original's CRT tested it (a char above 127 is in no class).</summary>
     bool isClass(char c, int (*test)(int))
     {
@@ -72,6 +75,14 @@ SaveName saveNameOf(const CString& typed)
     if (!isClass(typed[0], isalpha))
     {
         return refused(resourceText(IDS_FILE_NAME_MUST_START_WITH_LETTER));
+    }
+
+    // Windows' box says it before this, as it takes what's typed; a listed file's name can be longer too.
+    if (typed.GetLength() > MAP_NAME_LIMIT)
+    {
+        CString why;
+        why.Format(NAME_TOO_LONG, MAP_NAME_LIMIT);
+        return refused(why);
     }
 
     SaveName name{.path = EditorDataPath() + MAP_FOLDER + typed + MAP_EXTENSION};
