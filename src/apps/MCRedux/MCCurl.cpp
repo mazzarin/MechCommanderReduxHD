@@ -42,14 +42,14 @@ namespace
     }
 
     /// <summary>
-    /// What shows a transfer moved on: its steps' times, each 0 until it's done, and the bytes both ways. None when curl
-    /// won't say.
+    /// What shows a transfer moved on: its steps' times, each 0 until it's done, the bytes both ways, and the headers',
+    /// which those leave out. None when curl won't say.
     /// </summary>
     constexpr std::array ProgressInfos = {CURLINFO_NAMELOOKUP_TIME_T,    CURLINFO_CONNECT_TIME_T,
                                           CURLINFO_APPCONNECT_TIME_T,    CURLINFO_PRETRANSFER_TIME_T,
                                           CURLINFO_STARTTRANSFER_TIME_T, CURLINFO_REDIRECT_TIME_T,
                                           CURLINFO_SIZE_UPLOAD_T,        CURLINFO_SIZE_DOWNLOAD_T};
-    using MCProgress = std::array<curl_off_t, ProgressInfos.size()>;
+    using MCProgress = std::array<curl_off_t, ProgressInfos.size() + 1>;
 
     std::optional<MCProgress> Progress(CURL* easy)
     {
@@ -63,6 +63,14 @@ namespace
             }
         }
 
+        long headers = 0;
+
+        if (curl_easy_getinfo(easy, CURLINFO_HEADER_SIZE, &headers) != CURLE_OK)
+        {
+            return std::nullopt;
+        }
+
+        progress.back() = headers;
         return progress;
     }
 
