@@ -41,6 +41,7 @@
 #include "platform/MCPresenter.h"
 #include "platform/MCRenderer.h"
 #include "sound/MCSoundSystem.h"
+#include "sprite/MCMechStops.h"
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrainTiles.h"
 #include "ui/MCRmlArt.h"
@@ -282,11 +283,13 @@ TEST_CASE("system config: PREFS.CFG gives the display, difficulty and volumes, w
     CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
     CHECK_EQ(GBattleResolution, 0);
 
-    // The interface's size, whatever an earlier version's UI RESOLUTION says; the battlefield's lines, one of the choices.
-    ReadPrefsText("FITini\r\n[MechCommander]\r\nl UIResolution=720\r\nl BattleResolution=900\r\n"
+    // The interface's size, whatever an earlier version's UI RESOLUTION says; its BRAKING, gone too; the battlefield's
+    // lines, one of the choices.
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nb MechBraking=TRUE\r\nl UIResolution=720\r\nl BattleResolution=900\r\n"
                   "l InterfaceSize=100\r\nFITend\r\n");
     CHECK_EQ(GInterfaceSize, 100);
     CHECK_EQ(GUiResolution, 0);
+    CHECK_EQ(GMechBraking, 0);
     CHECK_EQ(GBattleResolution, 900);
     ReadPrefsText("FITini\r\n[MechCommander]\r\nl BattleResolution=540\r\nl InterfaceSize=125\r\nFITend\r\n");
     CHECK_EQ(GInterfaceSize, 125);

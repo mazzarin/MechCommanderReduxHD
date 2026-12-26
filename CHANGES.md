@@ -296,15 +296,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and tech base, and who is on which team (`-matchmap`, `-team1rp`, `-team2rp`, `-team1tech`, `-team2tech`, `-slot`).
   Once everyone has joined, the game goes straight from "Waiting for Players" to the mech bay, without the ready room or
   the map selector. See the [manual](MANUAL.md#premade-matches).
-- **Redux HD.** With `MechBraking` in `PREFS.CFG`, mechs brake to a halt through the stopping art the original drew for every mech
-  (its walk to stand and run to walk), instead of dropping from mid-stride to standing where a move ends. Six of the
-  expansion's mechs have no run to walk drawn (the Wendigo, Turkina, BushWhacker and Mauler none, the ShadowCat and
-  FireFalcon a blank one, so they vanished as they slowed from a run): theirs is made from their own run and walk, cut
-  where the two look most alike. They stop where the original stops them. The expansion's mechs' stops are given the slowing their data leaves out (OB-186). BRAKING
-  is off by default, for players who had it on too, and this build never brakes in multiplayer: MATCH OPTIONS has no
-  BRAKING row, and its game joins an older Redux HD host that chose BRAKING, whose game still brakes until it updates.
-  With it on, a mech sent to capture isn't braked (the
-  capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
+- **Redux HD.** BRAKING is gone from Preferences, and a player's own turned on before is ignored: every mech stops as in
+  the original, dead where its move ends. This build's game still joins an older Redux HD host that chose BRAKING, whose
+  game brakes until it updates.
 - **Redux HD.** The host can set a team's tech base to **ALL**, beside I.S. and CLAN: its players buy both sides'
   'Mechs and components. Every player's game needs to have it.
 - **Redux HD.** A new campaign can be on **ALL** too, set in Preferences (GAME) or on CAMPAIGNS' TECH BASE: the side it
@@ -1219,8 +1213,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   fall and crumble from an empty first frame, which the original's frame lock (15 a second) steps past; the fall now
   starts as it does there at any frame rate.
 - **Redux HD.** In multiplayer, a guest's screen no longer freezes a mech mid-stride for three seconds when it reaches
-  the end of its move, and with BRAKING a guest's mechs no longer quicken and slow their stride as they walk, braking
-  for stops the host's don't make: they stop as on the host's. A mech made to wait for a unit in its way keeps its
+  the end of its move. A mech made to wait for a unit in its way keeps its
   stride on a guest's screen too, even in its move's last few steps, and a guest's mechs no longer stop for a moment
   at a way point or a turn in a long move where the host's walk on (OB-189): the host says in its moves' messages
   whether a move ends there, and sends a mech's next steps as soon as they're planned. With an older host, guests see

@@ -41,7 +41,7 @@ namespace MCBusyBattle
         return object;
     }
 
-    /// <summary>The HD settings that only show, and the ones that change play (BRAKING, MoreUnits, RepairWalkOut).</summary>
+    /// <summary>The HD settings that only show, and the ones that change play (MoreUnits, RepairWalkOut).</summary>
     enum class MCHdKind
     {
         Looks,

@@ -194,7 +194,7 @@ namespace
         std::string_view Needs;
         std::string_view NeedsName;
         /// <summary>
-        /// ORIGINAL turns it off: a look, HD's. Not another tab's (BRAKING, HD AUDIO), which its button, on HD, would change
+        /// ORIGINAL turns it off: a look, HD's. Not another tab's (HD AUDIO), which its button, on HD, would change
         /// unseen.
         /// </summary>
         bool Look = true;
@@ -492,16 +492,6 @@ namespace
                                 .Set = [](int choice) { GameDifficulty = choice; },
                                 .UseDefault = [] { GameDifficulty = MCPrefsDefaults::Difficulty; },
                                 .InMission = MCInMission::BetweenMissions});
-        MCSetting braking = HdSetting({.Id = "braking",
-                                       .Section = MCSection::Game,
-                                       .Group = GameGroup,
-                                       .Name = "Braking",
-                                       .Key = "MechBraking",
-                                       .Choices = OffOn,
-                                       .Look = false});
-        braking.ChangesPlay = true;
-        braking.InMission = MCInMission::BetweenMissions;
-        all.push_back(std::move(braking));
         MCSetting pathfinding = HdSetting({.Id = "better-pathfinding",
                                            .Section = MCSection::Game,
                                            .Group = GameGroup,

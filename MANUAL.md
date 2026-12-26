@@ -24,8 +24,7 @@ look back.
   splash in them, the rain catches the lights at dusk and night, and the snow settles as the mission goes on. A mission
   has the weather its map maker set, or every mission has the weather you choose.
 - **Motion.** Walking mechs and the scrolling view move smoothly instead of a whole pixel at a time, and mechs turn
-  smoothly. BRAKING (off by default, never in multiplayer; it changes play) has mechs brake to a halt
-  through the stopping art the original drew, instead of stopping dead.
+  smoothly.
 - **Orders.** BETTER PATHFINDING (it changes play) has a group you send running take the shortest way there, its faster
   units going round the slower ones or by another street instead of stopping behind them. In a match it's the host's
   choice, under MATCH OPTIONS.
