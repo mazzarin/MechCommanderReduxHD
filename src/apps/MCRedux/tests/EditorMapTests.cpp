@@ -316,6 +316,22 @@ namespace
         return lines;
     }
 
+    /// <summary>A palette file's colours, of three parts of six bits each.</summary>
+    constexpr size_t PaletteColors = 256;
+    constexpr size_t PaletteColorBytes = 3 * PaletteColors;
+
+    /// <summary>
+    /// Puts a palette of one grey loose in <paramref name="game"/>'s folder: its header of four bytes, and
+    /// <paramref name="colorBytes"/> of its colours' bytes.
+    /// </summary>
+    void WriteLoosePalette(const MCEditorTestGame& game, size_t colorBytes)
+    {
+        constexpr size_t HeaderSize = 4;
+        constexpr char Part = 21;
+        MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
+                                      std::string(HeaderSize, '\0') + std::string(colorBytes, Part));
+    }
+
     /// <summary>What <paramref name="call"/> threw of a file's (CFileException's cause); none when it threw nothing.</summary>
     template <typename Call> int32_t ThrownBy(const Call& call)
     {
@@ -1190,6 +1206,13 @@ TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
     CHECK(found.starts_with("The path \"Reinforce\" gives "));
     CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
     CHECK_EQ(std::ranges::count(found, '\n'), 1);
+
+    // An event's orders do nothing to a unit that runs its own script: they are another's, or nobody's.
+    unit.script = "lookout";
+    CHECK_EQ(ProblemsOf(document, MCMapProblemKind::BlockedPoint), "");
+    AddMech(*document.map, 120, 120, MCMapSide::Team2).name = "second";
+    document.map->events.front().Do.front().Units.push_back("second");
+    CHECK_EQ(std::ranges::count(ProblemsOf(document, MCMapProblemKind::BlockedPoint), '\n'), 1);
 }
 
 TEST_CASE("Editor core: a third side that fights alongside a team is mended at that team's bays")
@@ -1220,6 +1243,70 @@ TEST_CASE("Editor core: a third side that fights alongside a team is mended at t
     // Its own script says what it does, not its settings.
     unit.script = "lookout";
     CHECK_EQ(unmended(), "");
+}
+
+/// <summary>
+/// The units' orders that no brain of 1998's can do go in a script a save writes, by a name a script of the map maker's
+/// own can have too: the save stops before it writes a file.
+/// </summary>
+TEST_CASE("Editor core: a save doesn't write the units' orders over a script somebody wrote")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Units",
+  "drop zones": [[60, 60]],
+  "units": {
+    "scripted": { "type": "Bulldog", "at": [100, 100], "side": "enemy", "script": "CopiedOrders" },
+    "mended": { "type": "Bulldog", "at": [120, 120], "side": "enemy", "orders": { "do": "guard" }, "repairs at": 40 }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr std::string_view Own = "module Lookout : integer;\n";
+    const MCEditorTestGame game("taken-orders");
+    // Named in letters of its own, which are one file's name to the game.
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "copiedOrders.abl";
+    MCEditorTestFiles::WriteBytes(script, std::string(Own));
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    putMission(*document.map, reading.Mission);
+
+    CHECK(!document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "CopiedOrders.abl is a script that the editor didn't write, and this mission's "
+                                       "orders need that name. Give the script another name.\n");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+    CHECK(!std::filesystem::exists(std::filesystem::path(game.MapPath(CopyName).GetString())));
+
+    // With no orders that need it, it stays as it is.
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->repairsAt = 0;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+
+    // One that a save wrote is written again.
+    std::filesystem::remove(script);
+
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->script.clear();
+        static_cast<MoverObject*>(unit)->repairsAt = 40;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
 }
 
 TEST_CASE("Editor core: Find finds a unit by its name in the mission")
@@ -1255,12 +1342,7 @@ TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
     }
 
     const MCEditorTestGame game("loose-palette");
-    // A header of four bytes, and 256 colours of six bits a part.
-    constexpr size_t HeaderSize = 4;
-    constexpr size_t ColorBytes = 0x300;
-    constexpr char Part = 21;
-    MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
-                                  std::string(HeaderSize, '\0') + std::string(ColorBytes, Part));
+    WriteLoosePalette(game, PaletteColorBytes);
     MapDocument document;
     CHECK_EQ(ThrownBy([&document] { MakeEmptyMap(document, false); }), CFileException::none);
     REQUIRE(editorPalette->bitmapInfo != nullptr);
@@ -1268,6 +1350,78 @@ TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
     CHECK_EQ(color.rgbRed, color.rgbGreen);
     CHECK_EQ(color.rgbRed, color.rgbBlue);
     CHECK(color.rgbRed != 0);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+/// <summary>
+/// The fade table is in the archive whether the palette is loose or not, and what is read with it once a run of the editor,
+/// the 'Mechs' tonnages, gives a new one its pilot.
+/// </summary>
+TEST_CASE("Editor core: a new 'Mech's pilot is the same with a loose palette as without")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("loose-palette-pilots");
+    const auto pilotsOf = []
+    {
+        MechTonnages.clear();
+        MapDocument document;
+        MakeEmptyMap(document, false);
+        std::string pilots;
+
+        for (const ObjectGroup& group : objectLibrary->moverGroups)
+        {
+            for (const ObjectType& type : group.types)
+            {
+                const uint32_t id = type.frames.front().slots[0].id;
+
+                if (objectIdClass(id) == OBJECT_CLASS_MECH)
+                {
+                    pilots += std::format("{}", static_cast<int32_t>(MechObject(id, 0, 0, MCMapSide::Team2, 0).rank));
+                }
+            }
+        }
+
+        return pilots;
+    };
+
+    const std::string archived = pilotsOf();
+    // Green, and up by their weight.
+    REQUIRE(archived.contains('1') && archived.contains('4'));
+    WriteLoosePalette(game, PaletteColorBytes);
+    CHECK_EQ(pilotsOf(), archived);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+TEST_CASE("Editor core: of a loose palette cut short, the archive's is the one used")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("cut-palette");
+    const auto colorsOf = []
+    {
+        MapDocument document;
+        MakeEmptyMap(document, false);
+        REQUIRE(editorPalette->bitmapInfo != nullptr);
+        const auto* const colors = reinterpret_cast<const char*>(editorPalette->bitmapInfo->bmiColors);
+        return std::string(colors, PaletteColors * sizeof(RGBQUAD));
+    };
+
+    const std::string archived = colorsOf();
+
+    // Its header alone, and all but its last byte.
+    for (const size_t left : {size_t{0}, PaletteColorBytes - 1})
+    {
+        WriteLoosePalette(game, left);
+        CHECK(colorsOf() == archived);
+    }
+
     CHECK_EQ(MCEditorTestGame::Said(), std::string());
 }
 

@@ -56,6 +56,10 @@ namespace
     /// </summary>
     constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
     constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
+    /// <summary>Said of a save whose units' orders would go over a script that somebody wrote.</summary>
+    constexpr const char* TAKEN_ORDERS_SCRIPT =
+        "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
+        "another name.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -483,6 +487,20 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
     question.Format(SCRIPT_OF_REPLACED, static_cast<LPCTSTR>(file));
     return FileStamp::of(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION) == FileStamp{} ||
            ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
+}
+
+bool MapDocument::mayWriteOrdersScript(const CString& name)
+{
+    const bool may = map->mayWriteOrdersScript(name);
+
+    if (!may)
+    {
+        CString message;
+        message.Format(TAKEN_ORDERS_SCRIPT, static_cast<LPCTSTR>(ordersScriptOf(name)));
+        ask(message, MB_OK | MB_ICONWARNING);
+    }
+
+    return may;
 }
 
 void MapDocument::noteFiles()
