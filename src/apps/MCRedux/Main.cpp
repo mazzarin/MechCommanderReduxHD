@@ -167,9 +167,13 @@ namespace
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
         "                 - Signs in to MechCommander Online and lists its rooms\n"
 #if defined(__APPLE__)
-        "  --map check | build | show | picture | play | new | edit <map> [--json]\n"
+        "  --map check | build | show | picture | play | new | edit | pack <map> [--json]\n"
         "                 - Checks, builds, shows, pictures, plays, makes or changes a map of\n"
-        "                   the --data folder's, with no window; --map alone says how\n"
+        "                   the --data folder's, with no window, or packs it as one file to\n"
+        "                   send; --map alone says how\n"
+        "  --map add <file> | remove <map> | list [--json]\n"
+        "                 - Puts a map someone sent (.mcgmap) in the game's Maps folder, takes\n"
+        "                   one out or lists them\n"
 #endif
         "  --user         - Where saves, prefs and temp files go (default: the SDL pref path)\n"
         "  --campaign <id> - Start in the fan campaign the install's Campaigns\\<id> holds,\n"
@@ -1082,10 +1086,6 @@ int main(int argc, char** argv)
         SDL_Log("Maps and mods: the launcher's too, in %s", MCFileSystem::ToUtf8(played.Launcher).c_str());
     }
 
-    if (MCFileSystem::SetSettingsRoot(options->SettingsFolder))
-    {
-        SDL_Log("Settings: the player's own, in %s", MCFileSystem::ToUtf8(options->SettingsFolder).c_str());
-    }
     // Port-only (Redux HD): the maps in the game folder's Maps folder, there for the game to find before it lists any.
     MCAddedMaps::MCStarted added =
         MCAddedMaps::Start({.Game = options->DataFolder, .Launcher = played.Launcher, .User = options->UserFolder});
@@ -1098,6 +1098,10 @@ int main(int argc, char** argv)
     MCFileSystem::SetAddedFiles(added.Files);
     MCAddedMaps::SetPlayed(std::move(added.Maps));
 
+    if (MCFileSystem::SetSettingsRoot(options->SettingsFolder))
+    {
+        SDL_Log("Settings: the player's own, in %s", MCFileSystem::ToUtf8(options->SettingsFolder).c_str());
+    }
 
     // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): the game starts in its own data, or in the campaign
     // --campaign names laid over it, its saves its own. A match a launcher starts always plays the game's own data.

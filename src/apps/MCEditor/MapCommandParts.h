@@ -66,6 +66,7 @@ inline constexpr int32_t MINUTES_PLAYED = 5;
 struct CommandOptions
 {
     std::string verb;
+    /// <summary>The map's name; for add the package's file or folder.</summary>
     std::string name;
     /// <summary>edit's list of changes: a file, or "-" for the standard input.</summary>
     std::string list;
@@ -80,6 +81,9 @@ struct CommandOptions
     std::string out;
     std::string ground;
     std::string from;
+    /// <summary>pack's: who made the map, and the package's version.</summary>
+    std::string author;
+    std::string version;
     int32_t water = 0;
     int32_t forest = 0;
     int32_t hills = 0;
@@ -143,6 +147,8 @@ struct CommandMap
     std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
 };
 
+/// <summary>Why the folder the command works in isn't a game's, a sentence; nothing when it is.</summary>
+std::optional<std::string> whyNotGameFolder();
 /// <summary>The editor's library and missions, open, and no map yet.</summary>
 CommandResult<std::unique_ptr<CommandMap>> startEditor();
 /// <summary>
@@ -221,3 +227,7 @@ CommandReport showCommand(const CommandOptions& options);
 CommandReport pictureCommand(const CommandOptions& options);
 CommandReport editCommand(const CommandOptions& options);
 CommandReport playCommand(const CommandOptions& options);
+CommandReport packCommand(const CommandOptions& options);
+CommandReport addCommand(const CommandOptions& options);
+CommandReport removeCommand(const CommandOptions& options);
+CommandReport listCommand(const CommandOptions& options);

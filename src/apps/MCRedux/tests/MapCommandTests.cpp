@@ -7,14 +7,22 @@
 
 #include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/MapCommand.h"
+#include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapEditList.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/PictureFont.h"
 
+#include "logistics/MCAddedMaps.h"
+#include "logistics/MCMapPackage.h"
+#include "logistics/MCMatchMaps.h"
+#include "main/MCGameContext.h"
+#include "main/MCGamePaths.h"
+
 #include <filesystem>
 #include <format>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -156,6 +164,9 @@ TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
     CHECK(Has(refused({}), "Say what to do with the map."));
     CHECK(Has(refused({"chek", "yard"}), "\"chek\" isn't something --map does; did you mean check?\n"));
     CHECK_EQ(refused({"check"}), "check needs a map's name.\n");
+    CHECK_EQ(refused({"add"}), "add needs a map's package: a .mcgmap or .dpk file.\n");
+    CHECK_EQ(refused({"list", "yard"}), "list doesn't take \"yard\".\n");
+    CHECK_EQ(refused({"remove", "yard"}), "No map called yard is added.\n");
     CHECK_EQ(refused({"check", "a", "b"}), "check doesn't take \"b\" as well. A name with a space goes in quotes.\n");
     CHECK_EQ(refused({"edit", "yard"}), "edit needs a list of changes: a file, or - for the standard input.\n");
     CHECK_EQ(refused({"picture", "yard", "--att", "3,3"}), "picture has no option --att; did you mean --at?\n");
@@ -774,6 +785,154 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
     const nlohmann::json json = ran.Json();
     CHECK(EventOf(json, "event")["name"] == "barrage");
     CHECK(EventOf(json, "was destroyed")["name"] == "farm");
+}
+
+TEST_CASE("Map command: a built map is packed, and another game adds it, lists it, plays its files and removes it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCScratchFolder sent("mc_editor_tests", "map-command-sent");
+    const std::filesystem::path package = sent.Path() / "yard.mcgmap";
+    const std::string name(OwnMap);
+    std::map<std::string, std::string> packed;
+    {
+        const MCEditorTestGame maker("map-command-maker");
+        maker.TakeMapArchive();
+        maker.TakeUnitArchive();
+        REQUIRE_EQ(Run({"new", name, "--water", "5", "--forest", "10", "--hills", "20"}).Code, Done);
+        CHECK_EQ(Run({"pack", name, "--author", "Ronin"}).Text,
+                 "yard hasn't been built yet: --map build yard writes the files the game plays.\n");
+        REQUIRE_EQ(Edit(maker, YardList).Code, Done);
+        // A unit with equipment of its own has a file of its own.
+        std::string mission(YardMission);
+        const std::string_view asItComes = R"("type": "Mad Cat A", )";
+        mission.replace(mission.find(asItComes), asItComes.size(),
+                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, )");
+        WriteBytes(maker.TextPath(name), mission);
+        REQUIRE_EQ(Run({"build", name}).Code, Done);
+
+        CHECK_EQ(Run({"pack", name}).Text,
+                 "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
+        CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Ronin"}).Text,
+                 "achilles isn't a map of your own, so it can't be packed.\n");
+        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--version", "one"}).Text,
+                 "A version is a number, as 1 or 1.2, not \"one\".\n");
+        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--out", "yard.zip"}).Text,
+                 "--out must be a .mcgmap file, not yard.zip.\n");
+        CHECK(!std::filesystem::exists(package));
+
+        // The original's editor wrote the map maker's folder in one of the files (EB-179).
+        const std::filesystem::path lookouts = maker.DataFolder() / "Missions" / "yard_LOP.ABI";
+        const std::string rightly = Bytes(lookouts);
+        WriteBytes(lookouts,
+                   "// Lookout Point Include file for mission C:\\Users\\Ann\\MCG\\Data\\Missions\\yard_LOP.ABI\r\n");
+        CHECK(Has(Run({"pack", name, "--author", "Ronin"}).Text,
+                  "an older editor wrote a folder of this computer in its files"));
+        WriteBytes(lookouts, rightly);
+
+        const nlohmann::json first =
+            Run({"pack", name, "--author", "Ronin, magicX", "--out", package.string(), "--json"}).Json();
+        CHECK_EQ(first["version"], "1");
+        CHECK_EQ(first["name"], "The Yard");
+        CHECK_EQ(first["kind"], "match map");
+        CHECK_EQ(first["authors"].dump(), R"(["Ronin","magicX"])");
+        CHECK(std::ranges::contains(first["needs"], "ComputerUnits"));
+
+        // The next has the same author and id, and the version after; an earlier one is nobody's to add.
+        const nlohmann::json second = Run({"pack", name, "--out", package.string(), "--json"}).Json();
+        CHECK_EQ(second["version"], "2");
+        CHECK_EQ(second["id"], first["id"]);
+        CHECK_EQ(second["authors"], first["authors"]);
+        CHECK(Has(Run({"pack", name, "--version", "1.5", "--out", package.string()}).Text,
+                  "Version 2 is packed already"));
+
+        const MCMapPackage::MCResult<MCMapPackage::MCPackage> read = MCMapPackage::Read(package);
+        REQUIRE(read.has_value());
+
+        for (const MCMapPackage::MCMapFile& file : read->Files)
+        {
+            packed.emplace(file.Path, std::string(file.Bytes.begin(), file.Bytes.end()));
+            // Nothing of the map maker's computer.
+            CHECK(!Has(packed[file.Path], maker.DataFolder().parent_path().filename().string()));
+        }
+
+        for (const std::string_view file :
+             {"data/savegame/yard.mpk", "data/terrain/yard.elv", "data/terrain/yard.log.hd", "data/terrain/yard.tga.hd",
+              "data/missions/yard.fit", "data/missions/yard_mp.abi", "data/missions/yard.mission.json",
+              "data/missions/isyard.txt", "data/missions/cyard.txt", "data/missions/warriors/yardparams.fit"})
+        {
+            CHECK_EQ(packed.contains(std::string(file)) ? "" : file, "");
+        }
+
+        CHECK_EQ(std::ranges::count_if(packed, [](const auto& file)
+                                       { return file.first.starts_with("data/missions/profiles/"); }),
+                 1);
+        CHECK(!packed.contains("data/missions/yard.package.json"));
+
+        // The map maker has the files already: the package beside them is no matter.
+        CHECK_EQ(Run({"add", package.string()}).Code, Done);
+        CHECK_EQ(Run({"remove", name}).Code, Done);
+        // What's kept for the packages goes with the map.
+        DaoDatabase database;
+        database.Open(CString(maker.DatabasePath().c_str()));
+        deleteMap(database, CString(name.c_str()));
+        database.Close();
+        CHECK(!std::filesystem::exists(maker.DataFolder() / "Missions" / "yard.package.json"));
+    }
+
+    // A friend's game, without the editor's own files.
+    const MCEditorTestGame game("map-command-friend");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    std::filesystem::remove_all(game.DatabasePath().parent_path());
+    const std::filesystem::path folder = game.DataFolder().parent_path();
+    CHECK_EQ(Run({"list"}).Text, "No maps are added: Maps has none.\n");
+    const Ran added = Run({"add", package.string()});
+    CHECK_EQ(added.Code, Done);
+    CHECK(added.Text.starts_with("Added yard 2, The Yard by Ronin and magicX, a match map\n"));
+    CHECK(Run({"add", package.string()}).Text.starts_with("It was there already: yard 2"));
+    CHECK_EQ(Run({"add", (sent.Path() / "none.mcgmap").string()}).Text,
+             "none.mcgmap wasn't added. There's no such file.\n");
+    CHECK_EQ(Run({"list"}).Text, "1 map added:\n  yard 2, The Yard by Ronin and magicX, a match map: yard.mcgmap\n");
+    const nlohmann::json listed = Run({"list", "--json"}).Json();
+    CHECK_EQ(listed["maps"][0]["map"], name);
+    CHECK_EQ(listed["maps"][0]["in the game"], true);
+
+    const MCScratchFolder player("mc_editor_tests", "map-command-player");
+    const MCAddedMaps::MCStarted started = MCAddedMaps::Start({.Game = folder, .User = player.Path()});
+    REQUIRE_EQ(started.Files.size(), packed.size());
+
+    for (const auto& [path, bytes] : packed)
+    {
+        std::string gamePath = path;
+        std::ranges::replace(gamePath, '/', '\\');
+        CHECK(Bytes(started.Files.at(gamePath)) == bytes);
+    }
+
+    // CHOOSE MAP lists it with its authors.
+    {
+        MCTestContextScope scope;
+        scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+        MCFileSystem::SetGameRoot(folder);
+        MCFileSystem::SetUserRoot(player.Path());
+        MCFileSystem::SetAddedFiles(started.Files);
+        MCAddedMaps::SetPlayed(started.Maps);
+        const std::string savePath = std::exchange(SavePath, "data\\savegame\\");
+        const std::vector<MCMatchMap> maps = MCMatchMaps();
+        SavePath = savePath;
+        MCAddedMaps::SetPlayed({});
+        REQUIRE_EQ(maps.size(), size_t{1});
+        CHECK_EQ(maps[0].File, name);
+        CHECK_EQ(maps[0].By, "Ronin and magicX");
+        CHECK(maps[0].Listed);
+    }
+
+    CHECK(Run({"remove", "YARD"}).Text.starts_with("Removed yard 2"));
+    CHECK_EQ(Run({"remove", name}).Text, "No map called yard is added.\n");
+    CHECK(std::filesystem::is_empty(folder / "Maps"));
 }
 
 TEST_CASE("Map command: a damaged font isn't read past its end")
