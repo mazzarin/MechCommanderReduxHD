@@ -118,6 +118,12 @@ public:
     bool isTyping() const;
     /// <summary>Whether to one of several lines, where Enter starts another.</summary>
     bool isTypingLines() const;
+    /// <summary>
+    /// Has the field that has the keys take what <paramref name="type"/> gives RmlUi: a letter, or what is pasted. The
+    /// documents are told of a change in every case; RmlUi tells of none where what came has nothing for the field, as a
+    /// line's end alone, and only took what was selected in it.
+    /// </summary>
+    void typeInField(const std::function<void()>& type);
     /// <summary>Lays the documents out and moves what moves in them.</summary>
     void update();
     std::expected<void, std::string> draw();

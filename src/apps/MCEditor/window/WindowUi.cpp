@@ -370,6 +370,23 @@ bool WindowUi::isTyping() const
             (focus->GetTagName() == "input" && focus->GetAttribute<Rml::String>("type", "text") == "text"));
 }
 
+void WindowUi::typeInField(const std::function<void()>& type)
+{
+    auto* const field = rmlui_dynamic_cast<Rml::ElementFormControl*>(_context->GetFocusElement());
+    const Rml::String before = field != nullptr ? field->GetValue() : Rml::String();
+    type();
+
+    if (field == nullptr || field != _context->GetFocusElement())
+    {
+        return;
+    }
+
+    if (const Rml::String after = field->GetValue(); after.size() < before.size())
+    {
+        field->DispatchEvent(Rml::EventId::Change, {{"value", Rml::Variant(after)}});
+    }
+}
+
 bool WindowUi::isTypingLines() const
 {
     const Rml::Element* focus = _context->GetFocusElement();

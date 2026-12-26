@@ -459,6 +459,34 @@ TEST_CASE_ISOLATED("Editor window: a number pasted with a comma keeps its size")
                                         "key Esc\n");
 }
 
+/// <summary>A field emptied by a paste that has nothing for it is empty for its box too.</summary>
+TEST_CASE_ISOLATED("Editor window: a field that a line's end is pasted over is empty")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-line-end");
+    MakeOwnMap(game, Mission);
+    CHECK_EQ(SaidWith(game,
+                      std::string(Open) + "menu Mission > Objectives - Team 1\n"
+                                          "click #row-0-description-box\n"
+                                          "key Cmd+A\n"
+                                          "key F5\n"
+                                          "click #ok\n"
+                                          "answer no\n"
+                                          "menu File > Exit\n",
+                      SDLK_F5,
+                      [](MainWindow&)
+                      {
+                          SDL_Event event{};
+                          event.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "\n"};
+                          SDL_PushEvent(&event);
+                      }),
+             "message: Save changes to mine?\n");
+}
+
 /// <summary>A delay that no order can have is the longest there is, not what's left of it in a smaller number.</summary>
 TEST_CASE("Editor window: an order's delay is at most the longest there is")
 {

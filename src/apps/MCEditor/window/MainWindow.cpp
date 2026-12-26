@@ -473,7 +473,7 @@ void MainWindow::take(const SDL_Event& event)
         {
             if (_ui->isTyping())
             {
-                _ui->context().ProcessTextInput(event.text.text);
+                _ui->typeInField([&] { _ui->context().ProcessTextInput(event.text.text); });
             }
 
             break;
@@ -1321,7 +1321,7 @@ void MainWindow::doCommand(uint32_t command)
 {
     if (isFieldCommand(command))
     {
-        _ui->context().ProcessKeyDown(*fieldKeyOf(command), Rml::Input::KM_CTRL);
+        _ui->typeInField([&] { _ui->context().ProcessKeyDown(*fieldKeyOf(command), Rml::Input::KM_CTRL); });
         return;
     }
 
