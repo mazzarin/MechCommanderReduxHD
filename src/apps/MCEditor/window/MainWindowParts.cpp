@@ -63,8 +63,6 @@ namespace
     /// <summary>The map makers' maps, in the game's folder.</summary>
     constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
 
-    /// <summary>How long the map's problems wait for the edits to stop, in milliseconds.</summary>
-    constexpr uint64_t PROBLEMS_DELAY = 600;
     /// <summary>How long the pointer rests on a button before its tip shows, in milliseconds.</summary>
     constexpr uint64_t TIP_DELAY = 500;
     /// <summary>How far under the pointer a tip is, in points.</summary>
@@ -508,17 +506,8 @@ void MainWindow::updateProblems()
         return;
     }
 
-    const ProblemsState state = _document.problemsState();
-
-    if (state != _problemsState)
+    if (_problemsWatch.isDue(now(), _document.mapState(), [this] { return _document.problemsState(); }))
     {
-        _problemsState = state;
-        _problemsAt = now() + PROBLEMS_DELAY;
-    }
-
-    if (_problemsAt != 0 && now() >= _problemsAt)
-    {
-        _problemsAt = 0;
         MapProblems problems = _document.findProblems();
         setIndicator("map-problems", MCProblemCount(problems.list.size()).c_str());
         _problems->setProblems(std::move(problems.list),

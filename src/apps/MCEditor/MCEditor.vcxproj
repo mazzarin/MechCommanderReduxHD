@@ -719,6 +719,7 @@
     <ClInclude Include="window\PaneLayout.h" />
     <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ProblemsPanel.h" />
+    <ClInclude Include="window\ProblemsWatch.h" />
     <ClInclude Include="window\ScrollArea.h" />
     <ClInclude Include="window\StartBoxes.h" />
     <ClInclude Include="window\TacticalPanel.h" />

@@ -8,6 +8,7 @@
 #include "window/MenuBar.h"
 #include "window/PaneFrame.h"
 #include "window/ProblemsPanel.h"
+#include "window/ProblemsWatch.h"
 #include "window/TacticalPanel.h"
 #include "window/WindowBox.h"
 #include "window/WindowDocument.h"
@@ -289,8 +290,7 @@ private:
     std::vector<uint32_t> _chosen;
     std::string _status;
     std::string _title;
-    ProblemsState _problemsState;
-    uint64_t _problemsAt = 0;
+    ProblemsWatch _problemsWatch;
     /// <summary>When the next recovery copy is kept, and the map's files are looked at next.</summary>
     uint64_t _recoveryAt = 0;
     uint64_t _filesAt = 0;

@@ -11,6 +11,7 @@
 #include "../../MCEditor/window/EditorSettings.h"
 #include "../../MCEditor/window/MainWindow.h"
 #include "../../MCEditor/window/MessageButtons.h"
+#include "../../MCEditor/window/ProblemsWatch.h"
 #include "logistics/MCMapPackage.h"
 
 #include <fcntl.h>
@@ -619,6 +620,65 @@ TEST_CASE_ISOLATED("Editor window: a map is written for other players, and its o
 
     CHECK_EQ(MCEditorTestFiles::Bytes(Folder(game) / "tools.dpk"), written);
     CHECK_EQ(Different(packed, MCEditorTestFiles::FilesIn(Folder(game))), "tools.dpk\n");
+}
+
+/// <summary>
+/// The disk is searched for the units' own scripts once a while, however often the window asks, and at once for a map that
+/// changed; the problems are due a while after the map or its scripts change.
+/// </summary>
+TEST_CASE("Editor window: the units' scripts are looked for now and then, not with every movement of the mouse")
+{
+    constexpr uint64_t Start = 5000;
+    constexpr uint64_t Round = 15;
+    constexpr uint64_t Rounds = 400;
+    ProblemsWatch watch;
+    ProblemsState there{.map = {.changes = 1}};
+    int32_t looks = 0;
+    const auto isDue = [&](uint64_t now)
+    {
+        return watch.isDue(now, there.map,
+                           [&]
+                           {
+                               ++looks;
+                               return there;
+                           });
+    };
+
+    // The times it was due, over the rounds from `start`.
+    const auto dueFrom = [&](uint64_t start)
+    {
+        std::vector<uint64_t> due;
+
+        for (uint64_t round = 0; round < Rounds; ++round)
+        {
+            if (const uint64_t now = start + round * Round; isDue(now))
+            {
+                due.push_back(now);
+            }
+        }
+
+        return due;
+    };
+
+    CHECK(dueFrom(Start) == std::vector<uint64_t>{Start + ProblemsWatch::INTERVAL});
+    CHECK_EQ(looks, static_cast<int32_t>(Rounds * Round / ProblemsWatch::INTERVAL));
+
+    // Another program adds a script: seen at the next look.
+    const uint64_t added = Start + Rounds * Round;
+    there.scripts = {"lookout.abl"};
+    const std::vector<uint64_t> due = dueFrom(added);
+    REQUIRE_EQ(due.size(), size_t{1});
+    CHECK(due.front() <= added + 2 * ProblemsWatch::INTERVAL);
+
+    // A change of the map is seen at once.
+    const uint64_t edited = added + Rounds * Round;
+    looks = 0;
+    CHECK(!isDue(edited));
+    ++there.map.changes;
+    CHECK(!isDue(edited + 1));
+    CHECK(looks >= 1);
+    CHECK(!isDue(edited + ProblemsWatch::INTERVAL));
+    CHECK(isDue(edited + 1 + ProblemsWatch::INTERVAL));
 }
 
 /// <summary>

@@ -1416,7 +1416,7 @@ void MainWindow::mapOpened(bool isMatch)
     _tactical->refresh();
     // Find starts again with another map.
     _find->close();
-    _problemsState = {};
+    _problemsWatch = {};
     showMenus();
 }
 
