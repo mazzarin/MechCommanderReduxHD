@@ -1259,6 +1259,7 @@
     <ClInclude Include="tests\MCTestMenus.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTestTlsServer.h" />
+    <ClInclude Include="tests\MCTestTrust.h" />
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\MCWavesMap.h" />

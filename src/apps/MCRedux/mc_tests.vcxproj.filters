@@ -786,6 +786,9 @@
     <ClInclude Include="tests\MCTestTlsServer.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCTestTrust.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCTestVersion.h">
       <Filter>tests</Filter>
     </ClInclude>

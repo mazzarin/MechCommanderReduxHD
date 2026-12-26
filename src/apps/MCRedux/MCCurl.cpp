@@ -194,6 +194,13 @@ MCCurlRunner::MCEnd MCCurlRunner::Run(std::chrono::milliseconds step)
             if (message->msg == CURLMSG_DONE)
             {
                 const CURLcode code = message->data.result;
+
+                if (code == CURLE_OK)
+                {
+                    // Nothing it wrote on the way failed the transfer, so none of it is what fails later (Why).
+                    _Error.front() = '\0';
+                }
+
                 return {
                     .Code = code, .Why = code == CURLE_OK ? std::string() : Why(code), .Cancelled = _Cancelled.load()};
             }
@@ -296,5 +303,14 @@ int64_t MCCurlRunner::Number(CURLINFO info) const
 
 std::string MCCurlRunner::Why(CURLcode code) const
 {
-    return _Error.front() != '\0' ? _Error.data() : curl_easy_strerror(code);
+    std::string why = _Error.front() != '\0' ? _Error.data() : curl_easy_strerror(code);
+
+    // One line, for the log: a certificate's faults come a line each.
+    while (why.ends_with('\n'))
+    {
+        why.pop_back();
+    }
+
+    std::ranges::replace(why, '\n', ' ');
+    return why;
 }

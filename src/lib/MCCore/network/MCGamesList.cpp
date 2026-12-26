@@ -95,11 +95,12 @@ namespace
     /// <summary>What a host's refusal names when it names nothing.</summary>
     constexpr std::string_view LacksNothing = "options";
 
-    /// <summary>How the macOS and Windows sockets say there's no way to the internet (MCWebSocket::WhyClosed).</summary>
-    constexpr std::array<std::string_view, 3> OfflineMarks = {
+    /// <summary>How the platforms' sockets say there's no way to the internet (MCWebSocket::WhyClosed).</summary>
+    constexpr std::array<std::string_view, 4> OfflineMarks = {
         "offline",             // NSURLErrorNotConnectedToInternet's words
         "could not be found",  // NSURLErrorCannotFindHost's: the service's name not looked up
         "WinHTTP error 12007", // ERROR_WINHTTP_NAME_NOT_RESOLVED
+        "libcurl error 6)",    // CURLE_COULDNT_RESOLVE_HOST, on Linux (its bracket tells it from 60, an untrusted one)
     };
 
     /// <summary>The continents Cloudflare names a host's location by, as the list says them.</summary>
