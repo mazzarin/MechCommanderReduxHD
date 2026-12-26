@@ -2,7 +2,7 @@
 #include "MissionEventsEdit.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
-#include "platform/MCUtf8Path.h"
+#include "platform/MCWindows1252.h"
 
 #include <algorithm>
 #include <format>
@@ -89,11 +89,19 @@ bool EventsEdit::isChanged() const
 
 std::string EventsEdit::freeName(std::string_view start, int32_t first) const
 {
+    // Every name is of the game's own letters, a byte each here: a long one is cut by whole letters.
+    std::string letters = MCWindows1252::BytesOf(start).value_or(std::string(NEW_NAME));
+
     for (int32_t number = first;; number++)
     {
         const std::string tail = std::format(" {}", number);
-        std::string name(MCFileSystem::WholeCharacters(start, MCMissionLimit::Name - tail.size()));
-        name += tail;
+
+        while (MCWindows1252::Utf8Of(letters).size() + tail.size() > MCMissionLimit::Name)
+        {
+            letters.pop_back();
+        }
+
+        const std::string name = MCWindows1252::Utf8Of(letters) + tail;
         // A name some event still waits for, though its own is gone, isn't given to another.
         const auto isTaken = [&name](const MCMissionEvent& event)
         { return event.Name == name || waitsFor(event.When, name) || waitsFor(event.OnlyIf, name); };
