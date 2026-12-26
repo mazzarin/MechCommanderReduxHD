@@ -350,11 +350,14 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
         return;
     }
 
-    const PlayedMission given = GiveMap(SoloKinds);
+    const PlayedMission given = GiveMap(
+        With(SoloKinds, "\"reward\": 700", "\"reward\": 700, \"description\": \"Burn the \\\"Mad Cat\\\"\\nat once\""));
     const std::string script = Written("zzorders.ABL");
     CHECK(script.contains("NumVehicleType(52,CLAN_FORCE,y)"));
     // (A reward is a solo mission's; EB-176.)
     CHECK(Written("zzorders.FIT").contains("l Points = 700"));
+    // The game reads a name up to the next quote on its line.
+    CHECK(Written("zzorders.FIT").contains("st Name = \"Burn the 'Mad Cat' at once\"\r\n"));
     CHECK(script.contains("NumVehicleType(405,ALLIED_FORCE,y)"));
     CHECK(script.contains("NumVehicleType(412,CLAN_FORCE,y)"));
     CHECK(script.contains("isWithinArea(ALLIED_FORCE"));
