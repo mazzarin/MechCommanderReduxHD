@@ -832,7 +832,8 @@ An event has three lists. Each line of a list is a sentence.
 10. Click **OK**.
 
 To change a line, double-click it. To change the sequence of the events or the lines, click **Up** and **Down**. **Copy**
-makes an equal event.
+makes an equal event. If a name has letters that the box cannot show, change it in the
+[file of the mission](#events-in-the-file).
 
 To select a building, a unit or a position, click **Pick on Map...**. Then click it on the map. The box
 closes until the click. To open the box again without a selection, push Esc. If a building has no name, the editor gives

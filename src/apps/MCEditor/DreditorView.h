@@ -1,10 +1,10 @@
 #pragma once
 
 #include "EditorGuide.h"
+#include "EditorMap.h"
 #include "EditorTool.h"
 
 class BrushTool;
-class EditorMap;
 class EditorObject;
 class EditorStatusBar;
 class FindBar;
@@ -161,6 +161,8 @@ protected:
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
+    /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
+    MapSelection _selectedBeforePick;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
     /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
@@ -361,6 +363,8 @@ protected:
     /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
     afx_msg void OnMissionEvents();
     afx_msg void OnUpdateMissionEvents(CCmdUI* pCmdUI);
+    /// <summary>Port-only (Redux HD): Mission > Objectives waits while a box does for a pick on the map.</summary>
+    afx_msg void OnUpdateMissionObjectives(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_WM_LBUTTONDOWN().</summary>
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);

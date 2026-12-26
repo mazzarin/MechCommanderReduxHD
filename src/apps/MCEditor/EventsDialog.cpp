@@ -262,8 +262,12 @@ void EventsDialog::showEvent()
 {
     const bool wasShowing = std::exchange(_isShowing, true);
     _nameMistake.clear();
-    SetDlgItemText(IDC_EVENT_NAME, _event.has_value() ? shownText(_edit.events()[*_event].Name) : CString());
+    const std::string name = _event.has_value() ? _edit.events()[*_event].Name : std::string();
+    SetDlgItemText(IDC_EVENT_NAME, shownText(name));
     _name.GetWindowText(_shownName);
+    // A name with letters that aren't in Windows-1252 shows as its bytes: what's typed among them would save them as
+    // letters of their own.
+    _name.SetReadOnly(MCWindows1252::BytesOf(name).has_value() ? FALSE : TRUE);
     CheckDlgButton(IDC_EVENT_AGAIN, _event.has_value() && _edit.events()[*_event].Again ? BST_CHECKED : BST_UNCHECKED);
     _isShowing = wasShowing;
     showState();
