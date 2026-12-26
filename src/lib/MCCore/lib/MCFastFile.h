@@ -250,10 +250,11 @@ public:
     /// Port-only (the hold): keeps pieces <paramref name="first"/> to <paramref name="end"/> (one past the last) as stored,
     /// read together as <paramref name="run"/> from <paramref name="start"/>, in memory, where
     /// <see cref="ReadStored(int32_t)"/> and HD art's readers take them in place of the disk, until <see cref="LetGoHeld"/>:
-    /// each of a version 2 archive's streams its own bytes, a version 1 archive's run whole for its entries. False,
-    /// keeping nothing, when the run doesn't cover them.
+    /// each of a version 2 archive's streams its own bytes, a version 1 archive's run whole for its entries. Those of a
+    /// run read ahead of any use are given back before any used; <paramref name="asked"/>, it's used now. False, keeping
+    /// nothing, when the run doesn't cover them.
     /// </summary>
-    bool HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::vector<uint8_t>&& run) const;
+    bool HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::vector<uint8_t>&& run, bool asked = false) const;
 
     /// <summary>Port-only (the hold): an entry's stored bytes held, and what keeps them alive.</summary>
     struct Held
@@ -268,8 +269,17 @@ public:
     /// </summary>
     std::optional<Held> HeldOf(int32_t index) const;
 
+    /// <summary>
+    /// Port-only (the hold): one past the last piece of the run held that has piece <paramref name="piece"/> whole
+    /// (<see cref="HoldPieces"/>); <paramref name="piece"/> itself when none has.
+    /// </summary>
+    uint32_t HeldPiecesEnd(uint32_t piece) const;
+
     /// <summary>Port-only: lets go of everything held (<see cref="HoldPieces"/>), every archive's.</summary>
     static void LetGoHeld();
+
+    /// <summary>Port-only: the bytes held of this archive alone (<see cref="HoldPieces"/>).</summary>
+    size_t OwnHeldBytes() const;
 
     /// <summary>Port-only: lets go of what's held of this archive alone (<see cref="HoldPieces"/>).</summary>
     /// <returns>The bytes let go of.</returns>

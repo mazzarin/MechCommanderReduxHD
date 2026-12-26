@@ -550,10 +550,14 @@ namespace MCHdArtParts
         /// <summary>Port-only: the bytes of the hold's runs being read now (HoldRun), which the room counts as held.</summary>
         uint64_t InFlightBytes = 0;
         /// <summary>
-        /// Port-only (SPEC-memory.md's fill, as much as fits): the hold has met its room (MCHdArt::HoldRoom): it reads and
-        /// queues no more this mission.
+        /// Port-only (SPEC-memory.md's fill, as much as fits): the hold has met its room (MCHdArt::HoldRoom), gave some
+        /// back, or memory is low: it reads no more until there's room (ReadOnWithRoom).
         /// </summary>
         bool Full = false;
+        /// <summary>Port-only: with room again there's some to read past Archives: a run given back, or not kept.</summary>
+        bool Missing = false;
+        /// <summary>Port-only: it has read on since (ReadOnWithRoom): in play, in runs of MCHdArt::BriefingRunBytes.</summary>
+        bool InPlay = false;
         /// <summary>
         /// Port-only: a mission's load fills (MCHdArt::StartLoadFill to MCHdArt::FinishLoadFill): the hold's reads go
         /// several at once, as the readers are free, rather than HoldReadsAtOnce.
@@ -1244,10 +1248,18 @@ namespace MCHdArtParts
         uint64_t Rest = 0;
         /// <summary>The kept unpacked streams, of Rest (MCFastFile::KeepStreamsUpTo).</summary>
         uint64_t Kept = 0;
-        /// <summary>The frames' records (never let go of while the GPU holds their pictures) and ColourFloorBytes.</summary>
+        /// <summary>
+        /// The frames' records (never let go of while the GPU holds their pictures) and the colours always kept past them
+        /// (ColourFloorBytes, or ScarceColourFloorBytes while memory is scarce).
+        /// </summary>
         uint64_t Floor = 0;
         /// <summary>The GPU's HD pictures when they're in the same room (shared memory), else 0.</summary>
         uint64_t Pictures = 0;
+        /// <summary>
+        /// The pictures' working set, kept before the hold on shared memory (MCMemoryRoom::WorkingSetBytes, or
+        /// ScarceWorkingSetBytes while memory is scarce).
+        /// </summary>
+        uint64_t WorkingSet = 0;
     };
 
     /// <summary>
@@ -1310,7 +1322,7 @@ namespace MCHdArtParts
 
     // MCHdArtFrames.cpp: a frame from its bytes to a picture
     bool FitsFrameFile(const MCFileEntry& entry);
-    std::expected<MCHdArt::Frame, std::string> ReadEntry(const MCHdArchive& archive, int32_t index,
+    std::expected<MCHdArt::Frame, std::string> ReadEntry(const std::shared_ptr<MCHdArchive>& from, int32_t index,
                                                          std::string_view name, int32_t width, int32_t height,
                                                          MCOptionalRef<MCDiskFile> own = std::nullopt);
     std::shared_ptr<MCHdArt::Frame> Finished(MCHdArt::Frame&& frame, bool bakedShadows, uint64_t id);
@@ -1415,7 +1427,10 @@ namespace MCHdArtParts
     void BeginHolding(HoldQueue& holding);
     void LetGoTakenOff(State& state);
     void StopHolding(ReadAhead& ahead);
+    void KeepRead(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive, int32_t first, int32_t last,
+                  std::vector<uint8_t>&& stored);
     void GiveBackHold(size_t bytes);
+    void ReadOnWithRoom();
 
     // MCHdArtFill.cpp: the mission's pictures on the GPU
     size_t FillRoomBytes(const MCUploadSlots& slots);
