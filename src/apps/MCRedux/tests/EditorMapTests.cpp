@@ -591,4 +591,74 @@ TEST_CASE("Editor tools: undoing a rotation turns the unit back and nothing else
     CHECK_EQ(opened.Get("prey").id, before);
 }
 
+/// <summary>A turret and then its control unlinked in one stroke are linked again by one undo.</summary>
+TEST_CASE("Editor tools: a turret and its control unlinked together are linked again by an undo")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-unlink", Workshop);
+    EditorMap& map = opened.Map();
+    const EditorObject& control = opened.Get("control");
+    const EditorObject& gun = opened.Get("gun");
+    REQUIRE(map.controlLinkFor(control) != nullptr);
+    REQUIRE(map.controlLinkFor(control)->isLinked(gun));
+    LinkTool unlink(opened.Document, false);
+    unlink.begin(map);
+
+    for (const EditorObject* object : {&gun, &control})
+    {
+        const POINT at = ViewOf(map, *object);
+        CHECK(unlink.apply(map, at.x, at.y, 0));
+    }
+
+    const std::unique_ptr<EditorAction> action(unlink.end());
+    REQUIRE(action != nullptr);
+    CHECK(map.controlLinkFor(control) == nullptr);
+
+    for (int32_t time = 0; time < 2; time++)
+    {
+        CHECK(action->undo());
+        REQUIRE(map.controlLinkFor(control) != nullptr);
+        CHECK(map.controlLinkFor(control)->isLinked(gun));
+        CHECK(action->redo());
+        CHECK(map.controlLinkFor(control) == nullptr);
+    }
+}
+
+/// <summary>The control clicked, the click undone, then a turret: the turret is the control's all the same.</summary>
+TEST_CASE("Editor tools: a turret linked after an undo is its control's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-link", Workshop);
+    EditorMap& map = opened.Map();
+    const EditorObject& control = opened.Get("other control");
+    const EditorObject& gun = opened.Get("other gun");
+    LinkTool link(opened.Document, true);
+    link.begin(map);
+    const POINT first = ViewOf(map, control);
+    CHECK(link.apply(map, first.x, first.y, 0));
+    const std::unique_ptr<EditorAction> started(link.end());
+    REQUIRE(started != nullptr);
+    CHECK(started->undo());
+    REQUIRE(map.controlLinkFor(control) == nullptr);
+
+    link.begin(map);
+    const POINT second = ViewOf(map, gun);
+    CHECK(link.apply(map, second.x, second.y, 0));
+    const std::unique_ptr<EditorAction> action(link.end());
+    REQUIRE(action != nullptr);
+    REQUIRE(map.controlLinkFor(control) != nullptr);
+    CHECK(map.controlLinkFor(control)->isLinked(gun));
+    CHECK(map.controlLinkFor(gun) == nullptr);
+    CHECK(action->undo());
+    CHECK(map.controlLinkFor(control) == nullptr);
+}
+
 #endif

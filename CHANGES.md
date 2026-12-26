@@ -1299,7 +1299,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
   its OK.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
-  original kept no undo step for it, so Undo took all of the control's links at once.
+  original kept no undo step for it, so Undo took all of the control's links at once. Unlinking a turret and its control in
+  one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
 - Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
