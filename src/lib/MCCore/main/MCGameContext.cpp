@@ -24,6 +24,7 @@
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCReleaseData.h"
+#include "main/MCFanCampaign.h"
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrain.h"
 #include "platform/MCNetSwitch.h"
@@ -425,8 +426,9 @@ std::shared_ptr<MCMultiPlayer> MCGameContext::SetMultiPlayer(std::shared_ptr<MCM
 {
     // Port-only (Redux HD): a match plays the release's own copy of the data (lib/MCReleaseData.h). What was read ahead
     // was taken from the other files; what's kept across missions is read again at its next use
-    // (MCReleaseData::Switches). The data's hashes are kept for each (network/MCGameDataHash.h).
-    if (MCReleaseData::SetPlaying(multiPlayer != nullptr))
+    // (MCReleaseData::Switches). The data's hashes are kept for each (network/MCGameDataHash.h). Not a fan campaign's
+    // co-op, whose data aren't the release's (MCFanCampaign::Change).
+    if (MCReleaseData::SetPlaying(multiPlayer != nullptr && !MCFanCampaign::InPlayId().has_value()))
     {
         MCFilesAhead::Forget();
     }

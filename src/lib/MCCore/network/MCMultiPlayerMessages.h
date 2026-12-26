@@ -920,7 +920,8 @@ static_assert(sizeof(MCMPCoopSeatMessage) == 0x69);
 /// file was written, SDL's time, 0 unknown), the campaign's planet and mission, a new seat's company while it has fewer
 /// than three (<see cref="HasOpening"/>: its 'Mechs, MechWarriors and resource points) and the host's difficulty
 /// (MCCoopDifficulty), every game's in the mission; then <see cref="Count"/> seats (<c>MCMPCoopSeatsEntry</c>), each
-/// followed by its name's bytes.
+/// followed by its name's bytes; then, for a fan campaign's alone, its package (<c>MCMPCoopSeatsPackage</c>) and its id's
+/// bytes.
 /// </summary>
 struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
 {
@@ -943,6 +944,19 @@ struct MCMPCoopSeatsMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPCoopSeatsMessage) == 0xc6);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the fan campaign's package a co-op host's seat table is
+/// of, after its seats: its key (MCCoopPackage) and its id's length. Only games with MCMatchFeature::CoopPackages are in
+/// such a room.
+/// </summary>
+struct MCMPCoopSeatsPackage
+{
+    uint32_t Key = 0;
+    uint8_t IdLength = 0;
+};
+
+static_assert(sizeof(MCMPCoopSeatsPackage) == 0x5);
 
 /// <summary>
 /// Port-only (Redux HD): a seat in a co-op host's seat table: its player and whether there, its name's length (not its

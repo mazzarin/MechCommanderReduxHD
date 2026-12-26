@@ -87,17 +87,18 @@ namespace
     }
 
     /// <summary>
-    /// The room is up: the co-op campaign hosted in it (<paramref name="campaign"/>'s copy <paramref name="kept"/>, or a
-    /// new one), or the room says why not.
+    /// The room is up: the co-op campaign hosted in it (<paramref name="campaign"/>'s, or package
+    /// <paramref name="package"/>'s: its copy <paramref name="kept"/>, or a new one), or the room says why not.
     /// </summary>
-    void HostInRoom(MCSaves::MCCampaign campaign, const std::optional<std::string>& kept)
+    void HostInRoom(MCSaves::MCCampaign campaign, const std::optional<std::string>& kept,
+                    const std::optional<std::string>& package)
     {
-        if (MCCoopSession::HostInRoom(MCSaves::StartFileOf(campaign), kept, NewAllTech()))
+        if (MCCoopSession::HostInRoom(MCSaves::StartFileOf(campaign), kept, NewAllTech(), package))
         {
             return;
         }
 
-        const std::string title(MCMainMenuModel::TitleOf(campaign));
+        const std::string title = MCCoopRows::TitleOf(campaign, package);
         SDL_Log("Co-op: HOST GAME's room is up, but %s's co-op campaign (%s) isn't hosted in it", title.c_str(),
                 kept.has_value() ? kept->c_str() : "a new one");
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -187,11 +188,13 @@ MCOptionalRef<Rml::Element> MCCoopHostWindow::FirstFocus(Rml::ElementDocument& d
     return MCRmlScreen::FirstFocus(document);
 }
 
-void MCCoopHostWindow::OpenFor(MCSaves::MCCampaign campaign, std::optional<std::string> pick)
+void MCCoopHostWindow::OpenFor(MCSaves::MCCampaign campaign, std::optional<std::string> pick,
+                               std::optional<std::string> package)
 {
     const MCChoices last = Document().has_value() ? Choices() : _Last;
     _Campaign = campaign;
-    _Eyebrow = std::format(MCCoopHostMenu::EyebrowFormat, MCMainMenuModel::TitleOf(campaign));
+    _Package = std::move(package);
+    _Eyebrow = std::format(MCCoopHostMenu::EyebrowFormat, MCCoopRows::TitleOf(_Campaign, _Package));
     ReadRows(pick);
     _Internet = last.Where == MCGamesWhere::Internet;
     // The models in before the document reads them (its first opening) or before it shows (the focus on the pick).
@@ -298,7 +301,7 @@ void MCCoopHostWindow::Pick(int row)
 
 void MCCoopHostWindow::ReadRows(const std::optional<std::string>& pick)
 {
-    _Rows = MCCoopRows::RowsOf(_Campaign, MCCoopCampaign::Copies());
+    _Rows = MCCoopRows::RowsOf(_Campaign, MCCoopCampaign::Copies(_Package), _Package);
     const auto picked = pick.has_value() ? std::ranges::find(_Rows, pick, &MCCoopRow::Id) : _Rows.end();
     _Picked = picked != _Rows.end() ? static_cast<int>(picked - _Rows.begin()) : 0;
     ShowDelete();
@@ -339,7 +342,7 @@ void MCCoopHostWindow::PressDelete()
     }
 
     const std::string id = *_Rows[static_cast<size_t>(_Picked)].Id;
-    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies();
+    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies(_Package);
     const auto copy = std::ranges::find(copies, id, &MCCoopCopy::Id);
 
     if (copy == copies.end())
@@ -351,7 +354,7 @@ void MCCoopHostWindow::PressDelete()
     }
 
     // LOAD GAME's question for a save: the mission it stands before, its players and when it was saved.
-    const MCSaves::MCSave mission = MCSaves::ReleaseMission(_Campaign, copy->Mission);
+    const MCSaves::MCSave mission = MCCoopRows::MissionOf(*copy);
     const std::string players = MCCoopRows::PlayersOf(*copy);
     const std::string date = copy->Saved != 0 ? MCSaves::Game().DateSentence(copy->Saved) : std::string();
     Say(MCSavesDialog::MCSay{
@@ -372,7 +375,7 @@ void MCCoopHostWindow::PressDelete()
             const auto row = std::ranges::find(_Rows, std::optional(id), &MCCoopRow::Id);
             const int after = static_cast<int>(row - _Rows.begin());
 
-            if (!MCCoopCampaign::DeleteCopy(id))
+            if (!MCCoopCampaign::DeleteCopy(id, _Package))
             {
                 // Still there: its row kept picked, and the window says so.
                 ReadRows(id);
@@ -438,10 +441,10 @@ void MCCoopHostWindow::PressHost()
     // Remembered, as INTERNET's HOST GAME keeps it: the games screen hosts under the name remembered.
     SaveUserName(choices.PlayerName);
     _Last = choices;
-    SDL_Log("Co-op: HOST GAME hosts %s's %s as \"%s\" on %s", std::string(MCMainMenuModel::TitleOf(_Campaign)).c_str(),
+    SDL_Log("Co-op: HOST GAME hosts %s's %s as \"%s\" on %s", MCCoopRows::TitleOf(_Campaign, _Package).c_str(),
             _Rows[static_cast<size_t>(_Picked)].Id.value_or("new campaign").c_str(), choices.GameName.c_str(),
             choices.Where == MCGamesWhere::Internet ? "the internet" : "LAN");
-    MCCoopHostMenu::Host(_Campaign, _Rows[static_cast<size_t>(_Picked)].Id, choices);
+    MCCoopHostMenu::Host(_Campaign, _Rows[static_cast<size_t>(_Picked)].Id, choices, _Package);
 }
 
 void MCCoopHostWindow::PressCancel()
@@ -472,7 +475,7 @@ void MCCoopHostWindow::OnDestroy()
 // MCCoopHostMenu
 
 void MCCoopHostMenu::Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick,
-                          std::optional<bool> allTech)
+                          std::optional<bool> allTech, std::optional<std::string> package)
 {
     NewAllTech() = allTech;
 
@@ -482,7 +485,7 @@ void MCCoopHostMenu::Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::
         TheWindow() = layer.CreateChild<MCCoopHostWindow>([](MCCoopHostWindow&) {});
     }
 
-    TheWindow()->OpenFor(campaign, std::move(pick));
+    TheWindow()->OpenFor(campaign, std::move(pick), std::move(package));
 }
 
 MCGuiHandle<MCCoopHostWindow> MCCoopHostMenu::Window()
@@ -492,7 +495,7 @@ MCGuiHandle<MCCoopHostWindow> MCCoopHostMenu::Window()
 }
 
 void MCCoopHostMenu::Host(MCSaves::MCCampaign campaign, std::optional<std::string> kept,
-                          const MCCoopHostWindow::MCChoices& choices)
+                          const MCCoopHostWindow::MCChoices& choices, std::optional<std::string> package)
 {
     const bool internet = choices.Where == MCGamesWhere::Internet;
     // Landing on the games with MULTIPLAYER ACCESS and the main menu under them, as a room's way back finds them; a LAN
@@ -500,7 +503,7 @@ void MCCoopHostMenu::Host(MCSaves::MCCampaign campaign, std::optional<std::strin
     MCScreenFlow::Land(MCMenuScreens::GamesStack(internet, !internet));
     MCScreenFlow::Change(
         HostChange,
-        [campaign, kept = std::move(kept), choices, internet]
+        [campaign, kept = std::move(kept), choices, package = std::move(package), internet]
         {
             if (const MCGuiHandle<MCCoopHostWindow> window = Window(); window)
             {
@@ -513,7 +516,8 @@ void MCCoopHostMenu::Host(MCSaves::MCCampaign campaign, std::optional<std::strin
                 shown->get().Hide();
             }
 
-            // MULTIPLAYER's way in (logistics/MCMainMenuScreen): the release's own data, the multiplayer game made.
+            // MULTIPLAYER's way in (logistics/MCMainMenuScreen): the release's own data, the multiplayer game made. A fan
+            // campaign's are laid over them once its room is up (MCCoopSession::HostInRoom).
             if (MCFanCampaign::Change(std::nullopt))
             {
                 MCFanCampaign::Shown();
@@ -541,7 +545,7 @@ void MCCoopHostMenu::Host(MCSaves::MCCampaign campaign, std::optional<std::strin
             games->HostFor(MCHostWindow::MCHost{.GameName = choices.GameName,
                                                 .MaxPlayers = static_cast<int32_t>(MCCoopCampaign::MostSeats),
                                                 .Public = internet && choices.Public},
-                           [campaign, kept] { HostInRoom(campaign, kept); });
+                           [campaign, kept, package] { HostInRoom(campaign, kept, package); });
 
             // The room not up here (an internet game's, its wait to come; a LAN game refused): the games on top.
             if (MCMenuScreens::Top() != MCMenuScreens::Room())

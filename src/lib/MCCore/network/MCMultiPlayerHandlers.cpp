@@ -2185,8 +2185,14 @@ void HandleAppFileInquiry(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's packet, written here when this game lacks it.
-    MCCoopRoom::Provide(fileName);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's packet, written here when this game lacks it; a
+    // fan campaign's, its package laid first, or its player told why it can't be ("Hosting").
+    if (std::optional<std::string> lacking = MCCoopRoom::Provide(fileName);
+        lacking.has_value() && GlobalLog() != nullptr)
+    {
+        GlobalLog()->Room.SayCampaignLacking(fileName, std::move(*lacking));
+    }
+
     // Port: the hash of the mission's and the shared gameplay data (MCMatchRule::DataHashV2; 0 still none), where the
     // original sent the file's first four bytes, which told little more than that it was there. Port-only (Redux HD):
     // worked out over the frames that follow, the latest inquiry's alone (MCMultiPlayer::OweFileReport).
@@ -2238,7 +2244,15 @@ void HandleAppLoadMission(uint32_t fromID, std::span<const uint8_t> msg)
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
         // Port-only (Redux HD): a co-op room's packet, written here when this game lacks it (MCCoopRoom).
-        MCCoopRoom::Provide(fileName);
+        if (std::optional<std::string> lacking = MCCoopRoom::Provide(fileName); lacking.has_value())
+        {
+            // The host's inquiry found this game without the campaign, and never loads it: no other mission is made of it.
+            SDL_Log("Multiplayer: %.*s isn't loaded: %s", static_cast<int>(fileName.size()), fileName.data(),
+                    lacking->c_str());
+            GlobalLog()->Room.SayCampaignLacking(fileName, std::move(*lacking));
+            return;
+        }
+
         GlobalLog()->Room.LoadMission(fileName);
     }
 }

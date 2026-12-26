@@ -37,6 +37,7 @@
 #include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "sound/MCSoundSystem.h"
+#include "ui/MCRmlDialog.h"
 
 /// <summary>The GUI object the room's tick's timer goes to (the 1998 session screen's timer, as it was).</summary>
 class MCRoomTicker final : public MCGuiObject
@@ -136,6 +137,17 @@ namespace
     /// </summary>
     constexpr std::string_view LackingText = "Your copy of {} isn't the release's.";
     constexpr std::string_view LackingSeparator = ", ";
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a fan campaign's co-op room whose players can't all
+    /// play it: those whose games haven't its package, whose games play co-op on 1998's campaigns alone, and whose
+    /// package is another version's, each by name, the package too, and what they do.
+    /// </summary>
+    constexpr std::string_view GetCampaignFormat = "Tell {} to get {} in CAMPAIGNS.";
+    constexpr std::string_view UpgradeForCampaignFormat = "Tell {} to upgrade for {}.";
+    constexpr std::string_view OtherVersionFormat =
+        "{} has another version of {}. Update both games to the latest Redux HD.";
+    constexpr std::string_view OtherVersionsFormat =
+        "{} have other versions of {}. Update every game to the latest Redux HD.";
     /// <summary>
     /// Port: names the players whose builds can't check their game data, who play. Port-only (hotfix 0.8.1; your pick,
     /// 2 Dec): by their game, each kind's two lines, its players as a sentence names them, then "is" or "are" (one or
@@ -631,17 +643,24 @@ auto MCRoomModel::ChooseMission(std::string_view mission) -> void
 
 auto MCRoomModel::ReadyCoopMission(std::string_view mission) const -> bool
 {
-    return Made() && CanChangeTeams() && MCCoopRoom::Write(mission);
+    return Made() && CanChangeTeams() && MCCoopRoom::Write(mission).has_value();
 }
 
 auto MCRoomModel::ChooseCoopMission(std::string_view mission) -> bool
 {
-    if (!ReadyCoopMission(mission))
+    if (!Made() || !CanChangeTeams())
     {
         return false;
     }
 
-    LoadMission(MCCoopRoom::PacketName(mission));
+    const std::optional<std::string> packet = MCCoopRoom::Write(mission);
+
+    if (!packet.has_value())
+    {
+        return false;
+    }
+
+    LoadMission(*packet);
     return true;
 }
 
@@ -2079,6 +2098,23 @@ auto MCRoomModel::FilesAnswered() -> void
         return;
     }
 
+    // Port-only (Redux HD): a fan campaign's co-op, missed by its package rather than its room packet's file.
+    if (const std::optional<MCCoopRoom::MCNamed> campaign = MCCoopRoom::Named(Inquiry.Mission);
+        campaign.has_value() && campaign->Package.has_value())
+    {
+        if (const std::string said = CampaignLacking(campaign->Package->Id); !said.empty())
+        {
+            for (MCSeat& seat : Seats)
+            {
+                seat.Files = Status::NotAsked;
+            }
+
+            Inquiry = {};
+            ShowDialog(said, MPCancel, "bh_okay.tga", "bg_okay.tga", nullptr);
+            return;
+        }
+    }
+
     // Name the players missing the file (the original's text, the names run together). Port: and, on a line of their
     // own, those whose game data differ from this game's.
     std::string text;
@@ -2164,6 +2200,55 @@ auto MCRoomModel::FilesAnswered() -> void
 
     Inquiry = {};
     ShowDialog(text, MPCancel, "bh_okay.tga", "bg_okay.tga", nullptr);
+}
+
+auto MCRoomModel::CampaignLacking(std::string_view package) const -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const std::string title = MCCoopPackages::TitleOf(package);
+    std::string said;
+    const auto say = [this, &said, &title](const auto& these, std::string_view one, std::string_view many)
+    {
+        const auto count = std::ranges::count_if(Seats, these);
+
+        if (count > 0)
+        {
+            const std::string names =
+                MCNamedInSentence(Seats, these, [](const MCSeat& seat) -> const std::string& { return seat.Name; });
+            said +=
+                (said.empty() ? "" : "\n") + std::vformat(count == 1 ? one : many, std::make_format_args(names, title));
+        }
+    };
+
+    const auto plays = [&game](const MCSeat& seat)
+    { return (game->FeaturesOf(seat.Id) & MCMatchFeature::CoopPackages) != 0; };
+    // The packet among what differs: its package's files are another version's (MCCoopRoom).
+    const auto otherVersion = [&game](const MCSeat& seat)
+    {
+        return seat.Files == MCFileStatus::Differs &&
+               std::ranges::any_of(game->DataDifferences(seat.Id), [](const MCDataDifference& difference)
+                                   { return MCCoopRoom::Named(difference.Path).has_value(); });
+    };
+
+    say([&plays](const MCSeat& seat) { return seat.Files == MCFileStatus::Missing && !plays(seat); },
+        UpgradeForCampaignFormat, UpgradeForCampaignFormat);
+    say([&plays](const MCSeat& seat) { return seat.Files == MCFileStatus::Missing && plays(seat); }, GetCampaignFormat,
+        GetCampaignFormat);
+    say(otherVersion, OtherVersionFormat, OtherVersionsFormat);
+    return said;
+}
+
+auto MCRoomModel::SayCampaignLacking(std::string_view fileName, std::string why) -> void
+{
+    // Once a campaign: the host shows its room again, and asks again, as others come and go.
+    if (!Made() || LackingSaidFor == fileName)
+    {
+        return;
+    }
+
+    LackingSaidFor = fileName;
+    SDL_Log("Session screen: the host's campaign can't be played here: %s", why.c_str());
+    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Name(), .Text = std::move(why), .UntilAnswered = true});
 }
 
 auto MCRoomModel::LoadMission(std::string_view fileName) -> void

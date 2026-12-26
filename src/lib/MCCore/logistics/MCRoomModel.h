@@ -532,6 +532,13 @@ public:
     void FileReport(uint32_t playerId, MCFileCheck check, std::string_view file = {});
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"), a guest: its player told why this game can't play
+    /// the fan campaign its host asks about with room packet <paramref name="fileName"/> (<paramref name="why"/>:
+    /// MCCoopRoom::Provide's), once a campaign.
+    /// </summary>
+    void SayCampaignLacking(std::string_view fileName, std::string why);
+
+    /// <summary>
     /// The mission's files answered and the check's wait closed (the 1998 room's MPLoadWorked): every player told to load
     /// it, the points after. Port-only (Redux HD): while a player who joined meanwhile isn't seated (it wasn't asked),
     /// each seated player is told alone; the newcomer is given the room, or everyone shown it again, in its turn.
@@ -702,6 +709,13 @@ private:
     /// named and the mission is called off.
     /// </summary>
     void FilesAnswered();
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"), the host: what to tell which players, by name, of the
+    /// fan campaign's package <paramref name="package"/> their games lack or have another version of; empty for none.
+    /// </summary>
+    std::string CampaignLacking(std::string_view package) const;
+    /// <summary>Port-only (Redux HD): the packet <see cref="SayCampaignLacking"/> last told of.</summary>
+    std::string LackingSaidFor;
 
     /// <summary>Team <paramref name="team"/>'s points set, and its box's text.</summary>
     void SetPointsOf(int8_t team, int32_t resourcePoints);

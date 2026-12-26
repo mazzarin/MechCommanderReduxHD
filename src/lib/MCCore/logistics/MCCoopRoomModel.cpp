@@ -10,6 +10,7 @@
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
 
@@ -41,6 +42,8 @@ namespace
     constexpr std::string_view BackFormat = "{} is back and keeps their seat.";
     /// <summary>Where the mission is: the campaign's name, its operation's and the mission's number in it.</summary>
     constexpr std::string_view WhereFormat = "{} · {}, Mission {}";
+    /// <summary>An operation without a name, as some fan campaigns' are.</summary>
+    constexpr std::string_view NamelessOperationFormat = "Operation {}";
     /// <summary>Whose copy the room plays, and when it was saved ("today at 21:52", "on 5 Dec at 22:10").</summary>
     constexpr std::string_view CopySavedFormat = "{}'s copy, saved {}";
     constexpr std::string_view CopyFormat = "{}'s copy";
@@ -107,7 +110,9 @@ std::string MCCoopRoomModel::DifficultyName(uint8_t difficulty)
 MCCoopRoomMission MCCoopRoomModel::ReadMission(uint8_t planet, uint16_t mission)
 {
     const MCSaves::MCCampaign campaign = MCCoopRows::CampaignOf(MCCoopCopy{.Planet = planet});
-    const MCSaves::MCSave named = MCSaves::ReleaseMission(campaign, mission);
+    // (The room's data play here: a fan campaign's package laid, MCCoopPackages.)
+    const std::optional<std::string> package = MCFanCampaign::InPlayId();
+    const MCSaves::MCSave named = MCSaves::CampaignMission(campaign, package, mission);
     MCCoopRoomMission read;
 
     if (!named.Read)
@@ -117,7 +122,10 @@ MCCoopRoomMission MCCoopRoomModel::ReadMission(uint8_t planet, uint16_t mission)
     }
 
     read.Scenario = named.Scenario;
-    read.Where = std::format(WhereFormat, MCMainMenuModel::TitleOf(campaign), named.OperationName, named.Mission);
+    read.Where = std::format(WhereFormat, MCCoopRows::TitleOf(campaign, package),
+                             named.OperationName.empty() ? std::format(NamelessOperationFormat, named.Operation)
+                                                         : named.OperationName,
+                             named.Mission);
     const std::optional<std::string> path = MCLogistics::BriefingTextFile(named.Scenario);
     const std::string text = path.has_value() ? MCSmuti::ReadFile(*path) : std::string();
 
@@ -268,7 +276,7 @@ void MCCoopRoomModel::Read()
     _WaitWhat = std::string(me != players.end() && SittingIn(table, me->Id) == nullptr ? ToSeatYou : ToBeginPlanning);
 
     // The mission, its briefing read again only when the room's mission changes.
-    if (const std::pair mission{table.Planet, table.Mission}; _MissionOf != mission)
+    if (const std::tuple mission{table.Planet, table.Mission, table.Package}; _MissionOf != mission)
     {
         _MissionOf = mission;
         _Mission = ReadMission(table.Planet, table.Mission);

@@ -284,6 +284,13 @@ struct MCCoopCopy
     /// (<see cref="MCCoopCampaign::Copies"/>'s; 0 when it can't be told, and for a save not kept).
     /// </summary>
     SDL_Time Saved = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a fan campaign's package, and its current mission's
+    /// scenario ("mis0203"), which a later version of the package may have at another place; none and empty for 1998's
+    /// campaigns, whose saves say neither.
+    /// </summary>
+    std::optional<std::string> Package;
+    std::string Scenario;
 };
 
 /// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
@@ -375,6 +382,9 @@ struct MCCoopHeader
     uint32_t DealTurn = 0;
     std::vector<MCSeat> Seats;
     size_t Openings = 0;
+    /// <summary>A fan campaign's package and its mission's scenario (MCCoopCopy's).</summary>
+    std::optional<std::string> Package;
+    std::string Scenario;
 
     /// <summary>
     /// The campaign's save with this header, made of its companies' <paramref name="images"/>, none packed again; or why
@@ -582,6 +592,12 @@ struct MCCoopCampaign
     /// time; each that doesn't, logged.
     /// </summary>
     static std::vector<MCCoopCopy> Copies();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the copies kept of package <paramref name="package"/>'s
+    /// campaigns (none: 1998's), in its own saves' folder, whichever data plays; those of data not in play are listed
+    /// without their 'Mechs' chassis looked up, which hosting one does.
+    /// </summary>
+    static std::vector<MCCoopCopy> Copies(const std::optional<std::string>& package);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting" and "Joining"): when the copy kept of campaign
@@ -595,6 +611,8 @@ struct MCCoopCampaign
     /// (logged when one is).
     /// </summary>
     static bool DeleteCopy(std::string_view id);
+    /// <summary>The same of package <paramref name="package"/>'s campaign (<see cref="Copies"/>'s), whichever data plays.</summary>
+    static bool DeleteCopy(std::string_view id, const std::optional<std::string>& package);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the order a deal after a mission goes

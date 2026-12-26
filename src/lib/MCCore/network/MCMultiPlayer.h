@@ -374,10 +374,13 @@ std::string MCUpperText(std::string_view text);
 /// Port: what a joining game puts in its player's data for the host's check at the door (MCSessionManager::PlayerData):
 /// a tag, then <paramref name="rules"/>, the rules it plays by; port-only (Redux HD): then the player it was in the room
 /// it joins again (<paramref name="was"/>, its id; 0 none), every game's room taking it back as itself
-/// (network/MCLobbyUpdate.h); then the features it has (<paramref name="features"/>, MCMatchFeature bits). An older
-/// build's player has no data, the tag and rules alone, or those and the player it was.
+/// (network/MCLobbyUpdate.h); then the features it has (<paramref name="features"/>, MCMatchFeature bits); then the fan
+/// campaigns it plays in co-op (<paramref name="packages"/>, their keys: MCCoopPackages::Keys, at most
+/// MCCoopPackages::MostSaid). An older build's player has no data, the tag and rules alone, or those and the player it
+/// was, or no campaigns.
 /// </summary>
-std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0);
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0,
+                                std::span<const uint32_t> packages = {});
 
 /// <summary>
 /// Port-only (Redux HD): the features this game says it has: its build's, a launcher's (-host, -join) without the
@@ -405,6 +408,12 @@ std::vector<uint8_t> MCOwnJoinCard(uint32_t was = 0);
 /// older build's card, or no card.
 /// </summary>
 uint32_t MCJoinCardFeatures(std::span<const uint8_t> data);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the keys of the fan campaigns a joining player's data
+/// says its game plays in co-op (<see cref="MCJoinCard"/>); none for an older build's card, or no card.
+/// </summary>
+std::vector<uint32_t> MCJoinCardPackages(std::span<const uint8_t> data);
 
 /// <summary>
 /// Port-only (Redux HD): the player a joining player's data says it was in the room (<see cref="MCJoinCard"/>): 0 none;
@@ -930,6 +939,14 @@ public:
     /// the door: <see cref="RowsRefusing"/>, named as a line names them. None: it comes in.
     /// </summary>
     std::optional<std::string> RefusalFor(uint32_t rules, uint32_t features) const;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"), the host: the name of the fan campaign the co-op room
+    /// plays, when a game joining with <paramref name="data"/> (its join card) plays co-op's fan campaigns but not this one
+    /// as this game has it: not got, or another version's. None: it does, or it's refused for its features
+    /// (<see cref="RowsRefusing"/>).
+    /// </summary>
+    std::optional<std::string> PackageRefusing(std::span<const uint8_t> data) const;
 
     /// <summary>
     /// Port, the host: the MATCH OPTIONS rows a game joining with <paramref name="rules"/> can't play (MCOptionsRefusing

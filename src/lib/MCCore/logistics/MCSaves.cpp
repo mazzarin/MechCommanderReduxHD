@@ -1137,6 +1137,15 @@ auto MCSaves::ScenariosOf(MCCampaign campaign, const MCLookedCampaign& data) -> 
     return *scenarios;
 }
 
+std::vector<std::string> MCSaves::FilesPlayed(const std::vector<MCScenario>& scenarios)
+{
+    std::vector<std::string> files;
+    std::ranges::copy(scenarios | std::views::filter(&MCScenario::InCampaign) |
+                          std::views::transform(&MCScenario::File),
+                      std::back_inserter(files));
+    return files;
+}
+
 void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedCampaign& data)
 {
     const size_t campaign = static_cast<size_t>(settings.Campaign);
@@ -1153,12 +1162,8 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     // it. One it no longer has is listed by the save's name, and refused by its load.
     if (!data.Removed && settings.Record.has_value() && settings.Record->Package == data.Package)
     {
-        std::vector<std::string> files;
-        std::ranges::copy(scenarios | std::views::filter(&MCScenario::InCampaign) |
-                              std::views::transform(&MCScenario::File),
-                          std::back_inserter(files));
         const std::optional<int32_t> now =
-            MCFanCampaign::MissionNow(files, settings.MissionNumber, settings.Record->Mission);
+            MCFanCampaign::MissionNow(FilesPlayed(scenarios), settings.MissionNumber, settings.Record->Mission);
 
         if (!now.has_value())
         {
@@ -1331,15 +1336,39 @@ auto MCSaves::Unsaved(const MCMissionLaunch& launch, float time) -> MCSave
 
 auto MCSaves::ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission) -> MCSave
 {
-    // The game's own data, read through a reader of its own while a fan campaign's plays.
-    MCLookedCampaign data;
+    return CampaignMission(campaign, std::nullopt, mission);
+}
 
-    if (!InPlay(std::nullopt))
+auto MCSaves::CampaignMission(MCCampaign campaign, const std::optional<std::string>& package,
+                              std::optional<int32_t> mission, std::string_view scenario) -> MCSave
+{
+    // The data in play, or the campaign's read through a reader of its own while another's plays.
+    MCLookedCampaign data = InPlayCampaign();
+
+    if (!InPlay(package))
     {
-        data.Reader = std::make_shared<MCFanCampaign::MCReader>(std::nullopt);
+        const std::vector<MCFanCampaign::MCPackage> installed = package.has_value()
+                                                                    ? MCFanCampaign::Installed(MCFileSystem::GameRoot())
+                                                                    : std::vector<MCFanCampaign::MCPackage>();
+        const std::optional<MCLookedCampaign> looked = LookedOf(package, installed);
+
+        if (!looked.has_value())
+        {
+            SDL_Log("MCSaves: %s's missions can't be named: the game folder hasn't its package", package->c_str());
+            return MCSave{.Campaign = campaign, .When = MCWhen::Before};
+        }
+
+        data = *looked;
+        data.Reader = std::make_shared<MCFanCampaign::MCReader>(package, installed);
     }
 
     MCSaves& saves = Game();
+
+    if (mission.has_value() && !scenario.empty())
+    {
+        mission = MCFanCampaign::MissionNow(FilesPlayed(saves.ScenariosOf(campaign, data)), *mission, scenario)
+                      .value_or(*mission);
+    }
 
     if (!mission.has_value())
     {
@@ -1422,30 +1451,44 @@ auto MCSaves::ScenariosOf(MCCampaign campaign, const std::optional<std::string>&
         return ScenariosOf(campaign);
     }
 
-    MCLookedCampaign data{.Package = package};
+    std::optional<MCLookedCampaign> data = LookedOf(package, installed);
 
-    if (package.has_value())
+    if (!data.has_value())
     {
-        const auto found = std::ranges::find(installed, *package, &MCFanCampaign::MCPackage::Id);
-
-        if (found == installed.end())
-        {
-            static const std::vector<MCScenario> None;
-            return None;
-        }
-
-        data.Name = found->Name;
-        data.Stamp = found->Stamp;
+        static const std::vector<MCScenario> None;
+        return None;
     }
 
     // Read once, then kept (KeptFacts): the reader made only when they aren't.
-    if (const std::optional<std::vector<MCScenario>>& kept = KeptFacts(data).Scenarios[static_cast<size_t>(campaign)];
+    if (const std::optional<std::vector<MCScenario>>& kept = KeptFacts(*data).Scenarios[static_cast<size_t>(campaign)];
         !kept.has_value() || kept->empty())
     {
-        data.Reader = std::make_shared<MCFanCampaign::MCReader>(package, installed);
+        data->Reader = std::make_shared<MCFanCampaign::MCReader>(package, installed);
     }
 
-    return ScenariosOf(campaign, data);
+    return ScenariosOf(campaign, *data);
+}
+
+auto MCSaves::LookedOf(const std::optional<std::string>& package,
+                       const std::vector<MCFanCampaign::MCPackage>& installed) -> std::optional<MCLookedCampaign>
+{
+    MCLookedCampaign data{.Package = package};
+
+    if (!package.has_value())
+    {
+        return data;
+    }
+
+    const auto found = std::ranges::find(installed, *package, &MCFanCampaign::MCPackage::Id);
+
+    if (found == installed.end())
+    {
+        return std::nullopt;
+    }
+
+    data.Name = found->Name;
+    data.Stamp = found->Stamp;
+    return data;
 }
 
 auto MCSaves::ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> reader) -> MCSolo

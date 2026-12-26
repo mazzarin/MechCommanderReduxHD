@@ -3,8 +3,8 @@
 // INTERFACE STYLEs (the remade room's window draws it, logistics/MCChooseCampaignWindow; CLASSIC's will). A room opened
 // with nothing chosen whose PLAYERS is two or three offers it to its host beside CHOOSE MAP (four or more never; a
 // launcher's room, whose size is the launcher's, while three or fewer are in); a co-op room's host's CHANGE opens it on
-// the room's campaign. It lists 1998's two campaigns (MechCommander, Desperate Measures; never a fan campaign), one
-// picked, and the picked one's co-op campaigns this game holds, newest first, then a new one (logistics/MCCoopRows, as
+// the room's campaign. It lists 1998's two campaigns (MechCommander, Desperate Measures), then the fan campaigns got that
+// co-op plays (MCCoopPackages::Plays), one picked, and the picked one's co-op campaigns this game holds, newest first, then a new one (logistics/MCCoopRows, as
 // the co-op HOST GAME lists them), one picked. CHOOSE makes the room co-op on the one picked, or switches a co-op room to
 // it (MCCoopSession::HostInRoom), its players asking for their seats again by their keys. Going back to a match is leaving
 // and hosting again.
@@ -22,21 +22,28 @@ class MCRoomModel;
 /// <summary>Port-only (Redux HD): a co-op campaign as CHOOSE CAMPAIGN chooses it.</summary>
 struct MCCoopChoice
 {
-    /// <summary>The release's campaign it plays.</summary>
+    /// <summary>The campaign it plays, by its slot.</summary>
     MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
     /// <summary>The copy this game keeps (MCCoopCampaign::Id); none: a new co-op campaign.</summary>
     std::optional<std::string> Kept;
+    /// <summary>The fan campaign's package; none: 1998's.</summary>
+    std::optional<std::string> Package;
 
     bool operator==(const MCCoopChoice&) const = default;
 };
 
-/// <summary>Port-only (Redux HD): one of 1998's campaigns as CHOOSE CAMPAIGN lists it.</summary>
+/// <summary>Port-only (Redux HD): a campaign co-op plays as CHOOSE CAMPAIGN lists it.</summary>
 struct MCChooseCampaignEntry
 {
     MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
-    /// <summary>Its name ("MechCommander") over its line ("FASA Interactive · 30 missions").</summary>
+    /// <summary>The fan campaign's package; none: 1998's.</summary>
+    std::optional<std::string> Package;
+    /// <summary>
+    /// Its name ("MechCommander") over its line ("FASA Interactive · 30 missions"), and its authors as its page names them.
+    /// </summary>
     std::string Name;
     std::string Line;
+    std::string Authors;
 
     bool operator==(const MCChooseCampaignEntry&) const = default;
 };
@@ -111,6 +118,8 @@ public:
     static constexpr std::string_view TooManyText = "Co-op is for three players at most.";
 
 private:
+    /// <summary>The picked campaign; none while none is.</summary>
+    MCOptionalRef<const MCChooseCampaignEntry> Picked() const;
     /// <summary>The picked campaign's rows read from the copies kept, the copy <paramref name="kept"/> picked (none: the first).</summary>
     void ReadRows(const std::optional<std::string>& kept);
     /// <summary>The picked row's next mission (<see cref="Scenario"/>) read again.</summary>
@@ -118,7 +127,7 @@ private:
 
     std::vector<MCChooseCampaignEntry> _Campaigns;
     int _PickedCampaign = -1;
-    /// <summary>The co-op campaigns this game keeps, every campaign's, as last read.</summary>
+    /// <summary>The co-op campaigns this game keeps of the picked campaign's data (its package's, or 1998's), as last read.</summary>
     std::vector<MCCoopCopy> _Copies;
     std::vector<MCCoopRow> _Rows;
     int _PickedRow = -1;

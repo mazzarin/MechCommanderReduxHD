@@ -237,6 +237,7 @@
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
     <ClCompile Include="logistics\MCCoopHostWindow.cpp" />
     <ClCompile Include="logistics\MCCoopOrders.cpp" />
+    <ClCompile Include="logistics\MCCoopPackages.cpp" />
     <ClCompile Include="logistics\MCCoopRoom.cpp" />
     <ClCompile Include="logistics\MCCoopRoomModel.cpp" />
     <ClCompile Include="logistics\MCCoopRoomView.cpp" />
@@ -1015,6 +1016,7 @@
     <ClInclude Include="logistics\MCCoopCampaign.h" />
     <ClInclude Include="logistics\MCCoopHostWindow.h" />
     <ClInclude Include="logistics\MCCoopOrders.h" />
+    <ClInclude Include="logistics\MCCoopPackages.h" />
     <ClInclude Include="logistics\MCCoopRoom.h" />
     <ClInclude Include="logistics\MCCoopRoomModel.h" />
     <ClInclude Include="logistics\MCCoopRoomView.h" />

@@ -4,6 +4,7 @@
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
 #include "logistics/MCMechBay.h"
+#include "main/MCFanCampaign.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCNameFilter.h"
@@ -269,6 +270,15 @@ std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
         AppendText(bytes, name);
     }
 
+    if (table.Package.has_value())
+    {
+        MCMPCoopSeatsPackage package;
+        package.Key = table.Package->Key;
+        package.IdLength = static_cast<uint8_t>(table.Package->Id.size());
+        AppendLinkupMessage(bytes, package);
+        AppendText(bytes, table.Package->Id);
+    }
+
     return bytes;
 }
 
@@ -333,7 +343,28 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
                               .Stock = {.Mechs = entry->Mechs, .Pilots = entry->Pilots, .Points = entry->Points}});
     }
 
-    return at == message.size() ? std::optional(std::move(table)) : std::nullopt;
+    if (at == message.size())
+    {
+        return table;
+    }
+
+    const std::optional<MCMPCoopSeatsPackage> package = ReadNextLinkup<MCMPCoopSeatsPackage>(message, at);
+
+    if (!package.has_value() || message.size() - at != package->IdLength)
+    {
+        return std::nullopt;
+    }
+
+    const std::span<const uint8_t> idBytes = message.subspan(at);
+    std::string packageId(idBytes.begin(), idBytes.end());
+
+    if (!MCFanCampaign::IsId(packageId))
+    {
+        return std::nullopt;
+    }
+
+    table.Package = MCCoopPackage{.Id = std::move(packageId), .Key = package->Key};
+    return table;
 }
 
 std::vector<uint8_t> MCCoopResultsMessage(const MCCoopResults& results)

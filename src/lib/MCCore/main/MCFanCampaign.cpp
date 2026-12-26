@@ -21,6 +21,10 @@
 
 #include <nlohmann/json.hpp>
 
+// xxHash (lib/xxHash-0.8.4, header-only), as the other users of it include it.
+#define XXH_INLINE_ALL
+#include "xxhash.h"
+
 namespace
 {
     /// <summary>The longest id a package may have (it names folders).</summary>
@@ -86,6 +90,20 @@ namespace
     /// packages").
     /// </summary>
     constexpr std::string_view OverMember = "over";
+
+    /// <summary><c>campaign.json</c>'s list of the package's files, and a file's path and SHA-256 in it.</summary>
+    constexpr std::string_view FilesMember = "files";
+    constexpr std::string_view PathMember = "path";
+    constexpr std::string_view Sha256Member = "sha256";
+
+    /// <summary>
+    /// A package's folders whose files only show or sound (in lower case, with '/'): left out of what its files that play
+    /// are (MCPackage::PlayedFiles).
+    /// </summary>
+    constexpr std::array<std::string_view, 5> ShownFolders = {"hd/", "hold-lists/", "data/art/", "data/movies/",
+                                                              "data/sound/"};
+    /// <summary>The files beside its folders that play: its archives.</summary>
+    constexpr std::string_view ArchiveExtension = ".fst";
 
     /// <summary>The archives' pattern (the game's FastFiles, MCSystemConfig's OpenGameFastFiles).</summary>
     constexpr std::string_view ArchivePattern = "*.fst";
@@ -209,6 +227,69 @@ namespace
     }
 
     /// <summary>
+    /// Whether a package's file <paramref name="path"/> (in lower case, with '/') plays: an archive, or a file in a folder
+    /// but those that only show or sound (ShownFolders).
+    /// </summary>
+    bool Plays(std::string_view path)
+    {
+        return path.contains('/') ? std::ranges::none_of(ShownFolders, [path](std::string_view folder)
+                                                         { return path.starts_with(folder); })
+                                  : path.ends_with(ArchiveExtension);
+    }
+
+    /// <summary>
+    /// What the files of a package that play are, by its <c>campaign.json</c>'s list <paramref name="files"/>
+    /// (MCPackage::PlayedFiles); none when it lists none.
+    /// </summary>
+    std::optional<uint64_t> PlayedFilesOf(const nlohmann::json& files)
+    {
+        if (!files.is_array())
+        {
+            return std::nullopt;
+        }
+
+        std::vector<std::string> lines;
+
+        for (const nlohmann::json& file : files)
+        {
+            const std::optional<std::string> path = file.is_object() ? StringIn(file, PathMember) : std::nullopt;
+            const std::optional<std::string> hash = file.is_object() ? StringIn(file, Sha256Member) : std::nullopt;
+
+            if (!path.has_value() || !hash.has_value())
+            {
+                return std::nullopt;
+            }
+
+            std::string name = *path;
+            std::ranges::transform(
+                name, name.begin(),
+                [](char c) { return c == '\\'              ? '/'
+                                    : c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a')
+                                                           : c; });
+
+            if (Plays(name))
+            {
+                lines.push_back(std::format("{} {}\n", name, *hash));
+            }
+        }
+
+        if (lines.empty())
+        {
+            return std::nullopt;
+        }
+
+        std::ranges::sort(lines);
+        std::string text;
+
+        for (const std::string& line : lines)
+        {
+            text += line;
+        }
+
+        return XXH3_64bits(text.data(), text.size());
+    }
+
+    /// <summary>
     /// The package <paramref name="id"/> in folder <paramref name="folder"/> as its <c>campaign.json</c> describes it,
     /// once it's checked to name it; else why not.
     /// </summary>
@@ -277,6 +358,11 @@ namespace
         }
 
         std::ranges::stable_sort(package.Campaigns, {}, &MCFanCampaign::MCCampaign::Expansion);
+
+        if (const auto files = manifest.find(FilesMember); files != manifest.end())
+        {
+            package.PlayedFiles = PlayedFilesOf(*files);
+        }
 
         // The packages it sits on: a list of ids, or none (over the game's data).
         if (const auto over = manifest.find(OverMember); over != manifest.end())
@@ -639,6 +725,12 @@ namespace
                     played.Id.c_str(), MCFileSystem::ToUtf8(path).c_str());
         }
     }
+}
+
+bool MCFanCampaign::IsAdded(std::string_view id)
+{
+    const auto added = Added().find(id);
+    return added != Added().end() && PackageFolder(MCFileSystem::GameRoot(), id) == added->second;
 }
 
 bool MCFanCampaign::IsId(std::string_view id)

@@ -591,6 +591,9 @@
     <ClCompile Include="logistics\MCCoopOrders.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopPackages.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopRoom.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2552,6 +2555,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopOrders.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopPackages.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopRoom.h">

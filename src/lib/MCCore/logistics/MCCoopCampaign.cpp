@@ -16,6 +16,7 @@
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -25,6 +26,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCWeaponBans.h"
+#include "mission/MCMission.h"
 #include "network/MCCoopSeatMessages.h"
 #include "network/MCNameFilter.h"
 #include "platform/MCFileSystem.h"
@@ -231,6 +233,9 @@ namespace
     /// <summary>Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign whose tech base is ALL (written only then).</summary>
     constexpr std::string_view AllTechEntry = "AllTech";
     constexpr std::string_view DealTurnEntry = "DealTurn";
+    /// <summary>A fan campaign's package and its mission's scenario (MCCoopCopy::Package), which 1998's saves haven't.</summary>
+    constexpr std::string_view PackageEntry = "Package";
+    constexpr std::string_view ScenarioEntry = "Scenario";
     constexpr std::string_view SeatsEntry = "Seats";
     constexpr std::string_view OpeningsEntry = "Openings";
     constexpr std::string_view KeyEntry = "Key";
@@ -845,6 +850,19 @@ namespace
                                   .Won = ReadEntry<bool>(header, CoopBlock, WonEntry).value_or(false),
                                   .AllTech = ReadEntry<bool>(header, CoopBlock, AllTechEntry).value_or(false)},
                         .DealTurn = *dealTurn};
+
+        if (std::expected<std::string, std::string> package = ReadEntry<std::string>(header, CoopBlock, PackageEntry);
+            package.has_value())
+        {
+            if (!MCFanCampaign::IsId(*package))
+            {
+                return std::unexpected("its package isn't a fan campaign's");
+            }
+
+            read.Facts.Package = std::move(*package);
+            read.Facts.Scenario = ReadEntry<std::string>(header, CoopBlock, ScenarioEntry).value_or(std::string());
+        }
+
         int32_t packet = HeaderPacket + 1;
 
         for (size_t seat = 0; seat < *seats; seat++, packet++)
@@ -943,6 +961,13 @@ namespace
         }
 
         file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
+
+        if (campaign.Package.has_value())
+        {
+            file.WriteIdString(PackageEntry, *campaign.Package);
+            file.WriteIdString(ScenarioEntry, campaign.Scenario);
+        }
+
         file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
         file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings));
         size_t image = 0;
@@ -1020,6 +1045,11 @@ namespace
         {
         }
 
+        /// <summary>One only read, of a campaign whose data isn't in play: where <paramref name="reader"/> finds it.</summary>
+        MCCopyPlace(std::string_view id, MCFanCampaign::MCReader& reader) : Id(id), Read(reader.Resolve(CopyPath(id)))
+        {
+        }
+
         std::string Id;
         std::filesystem::path Read;
         std::filesystem::path Write;
@@ -1094,7 +1124,8 @@ namespace
     /// The copy kept at <paramref name="place"/> (its id checked: MCIsRandomId), read and checked (ReadCoopImage), and its
     /// campaign's; or why not. Nothing is logged: the caller says what it was.
     /// </summary>
-    std::expected<MCKeptCopy, MCCopyUnread> ReadKept(const MCCopyPlace& place)
+    std::expected<MCKeptCopy, MCCopyUnread> ReadKept(const MCCopyPlace& place,
+                                                     MCChassisCheck chassisCheck = MCChassisCheck::Looked)
     {
         std::expected<std::vector<uint8_t>, MCCopyUnread> whole = ReadKeptBytes(place);
 
@@ -1104,7 +1135,7 @@ namespace
         }
 
         std::vector<uint8_t> bytes = std::move(*whole);
-        std::expected<MCCoopRead, std::string> read = ReadCoopImage(bytes);
+        std::expected<MCCoopRead, std::string> read = ReadCoopImage(bytes, chassisCheck);
 
         if (!read.has_value())
         {
@@ -1783,7 +1814,16 @@ MCCoopHeader MCCoopCampaign::Header() const
                         .Won = Won,
                         .AllTech = AllTech,
                         .DealTurn = DealTurn,
-                        .Openings = Openings.size()};
+                        .Openings = Openings.size(),
+                        .Package = MCFanCampaign::InPlayId()};
+
+    if (const std::shared_ptr<MCMission> mission = ::Mission();
+        header.Package.has_value() && mission != nullptr && Mission >= 0 &&
+        static_cast<size_t>(Mission) < mission->Scenarios.size())
+    {
+        header.Scenario = mission->Scenarios[static_cast<size_t>(Mission)];
+    }
+
     std::ranges::transform(Seats, std::back_inserter(header.Seats), [](const MCCoopSeat& seat)
                            { return MCCoopHeader::MCSeat{.Key = seat.Key, .Name = seat.Name}; });
     return header;
@@ -1870,6 +1910,14 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
         return std::unexpected(std::move(read.error()));
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): on its own campaign's data alone.
+    if (read->Facts.Package != MCFanCampaign::InPlayId())
+    {
+        return Refused(std::format("co-op campaign {} is of {}, and the game's data are {}'s", read->Facts.Id,
+                                   read->Facts.Package.value_or("1998's campaigns"),
+                                   MCFanCampaign::InPlayId().value_or("1998's campaigns")));
+    }
+
     MCCoopCampaign campaign;
     campaign.Id = read->Facts.Id;
     campaign.Serial = read->Facts.Serial;
@@ -1913,8 +1961,18 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
     }
 
     // Every image a save of the campaign's mission and planet (ReadCoopImage), the loads leave the logistics there.
-    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-        logistics == nullptr || logistics->CurrentMission != campaign.Mission || CurPlanet != campaign.Planet)
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): but for a fan campaign's mission an update of its
+    // package moved, found by its name as single player's saves find it (MCLogistics' SavedMissionNow).
+    if (logistics != nullptr && read->Facts.Package.has_value() && logistics->CurrentMission != campaign.Mission)
+    {
+        SDL_Log("Co-op: campaign %s's mission %d, %s, is mission %d now", campaign.Id.c_str(), campaign.Mission,
+                read->Facts.Scenario.c_str(), logistics->CurrentMission);
+        campaign.Mission = logistics->CurrentMission;
+    }
+
+    if (logistics == nullptr || logistics->CurrentMission != campaign.Mission || CurPlanet != campaign.Planet)
     {
         return Refused(std::format("co-op campaign {} read, the logistics isn't at its planet {}'s mission {}",
                                    campaign.Id, campaign.Planet, campaign.Mission));
@@ -2261,12 +2319,11 @@ namespace
     }
 
     /// <summary>
-    /// Campaign <paramref name="id"/>'s kept copy's facts, its saved time its file's (<see cref="MCCoopCampaign::Copies"/>),
+    /// The kept copy at <paramref name="place"/>'s facts, its saved time its file's (<see cref="MCCoopCampaign::Copies"/>),
     /// or why it's refused: read whole unless its file's size and time are those it was last read whole at.
     /// </summary>
-    std::expected<MCCoopCopy, std::string> CopyFacts(std::string_view id)
+    std::expected<MCCoopCopy, std::string> CopyFacts(const MCCopyPlace& place, MCChassisCheck chassisCheck)
     {
-        const MCCopyPlace place(id);
         const std::filesystem::path& file = place.Read;
         // A file the disk can't tell the size or time of (one a test holds in memory) is read whole each time.
         const std::optional<MCFileStamp> stamp = StampOf(file);
@@ -2280,7 +2337,7 @@ namespace
             }
         }
 
-        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(place);
+        std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(place, chassisCheck);
 
         if (!kept.has_value())
         {
@@ -2302,11 +2359,29 @@ namespace
 
 std::vector<MCCoopCopy> MCCoopCampaign::Copies()
 {
+    return Copies(MCFanCampaign::InPlayId());
+}
+
+std::vector<MCCoopCopy> MCCoopCampaign::Copies(const std::optional<std::string>& package)
+{
     FinishKeeping();
     std::vector<MCCoopCopy> copies;
+    std::optional<MCFanCampaign::MCReader> reader;
+    std::vector<std::string> names;
+    const std::string pattern = GamePath(SavePath, "*", MCCoopCampaign::CopyExtension);
+
+    if (package == MCFanCampaign::InPlayId())
+    {
+        names = MCFileSystem::FindFiles(pattern);
+    }
+    else
+    {
+        reader.emplace(package);
+        std::ranges::transform(reader->FindFileSources(pattern), std::back_inserter(names), &MCFoundFile::Name);
+    }
 
     // (Each name ends with the extension, the pattern's, case ignored.)
-    for (const std::string& name : MCFileSystem::FindFiles(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)))
+    for (const std::string& name : names)
     {
         const std::string_view id =
             std::string_view(name).substr(0, name.size() - std::min(name.size(), CopyExtension.size()));
@@ -2318,7 +2393,9 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies()
             continue;
         }
 
-        std::expected<MCCoopCopy, std::string> facts = CopyFacts(id);
+        std::expected<MCCoopCopy, std::string> facts = reader.has_value()
+                                                           ? CopyFacts(MCCopyPlace(id, *reader), MCChassisCheck::Known)
+                                                           : CopyFacts(MCCopyPlace(id), MCChassisCheck::Looked);
 
         if (!facts.has_value())
         {
@@ -2340,6 +2417,11 @@ SDL_Time MCCoopCampaign::CopySaved(std::string_view id)
 
 bool MCCoopCampaign::DeleteCopy(std::string_view id)
 {
+    return DeleteCopy(id, MCFanCampaign::InPlayId());
+}
+
+bool MCCoopCampaign::DeleteCopy(std::string_view id, const std::optional<std::string>& package)
+{
     if (!MCIsRandomId(id))
     {
         SDL_Log("Co-op: no copy is deleted for an id that isn't a co-op campaign's (%zu characters)", id.size());
@@ -2348,7 +2430,8 @@ bool MCCoopCampaign::DeleteCopy(std::string_view id)
 
     FinishKeeping();
 
-    if (!MCFileSystem::RemoveSave(CopyPath(id)))
+    if (!(package == MCFanCampaign::InPlayId() ? MCFileSystem::RemoveSave(CopyPath(id))
+                                               : MCFanCampaign::MCReader(package).RemoveSave(CopyPath(id))))
     {
         SDL_Log("Co-op: %s couldn't be deleted", CopyPath(id).c_str());
         return false;

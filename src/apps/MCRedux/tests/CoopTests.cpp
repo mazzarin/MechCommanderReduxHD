@@ -177,19 +177,6 @@ namespace
         const size_t played = std::min(lists->Scenarios.size(), size_t{*lists->LastScenario} + 1);
         return {lists->Scenarios.begin(), lists->Scenarios.begin() + static_cast<ptrdiff_t>(played)};
     }
-
-    /// <summary>The names of <paramref name="keys"/>, between commas.</summary>
-    std::string RoutineNames(std::span<const MCAblRoutineKey> keys)
-    {
-        std::string names;
-
-        for (const MCAblRoutineKey key : keys)
-        {
-            names += std::format("{}{}", names.empty() ? "" : ", ", MCAblRoutineName(key));
-        }
-
-        return names;
-    }
 }
 
 TEST_CASE("co-op: the ledger sorts the script routines, each effect with what carries it")
@@ -1399,40 +1386,15 @@ TEST_CASE("game: every routine the campaigns' missions' scripts call is sorted i
     for (const std::string& mission : missions)
     {
         MCTest::Scope entry(mission);
-        const std::optional<MCMissionModules> loaded =
-            MCReadMissionModules(MCLowerPath(std::format("data\\missions\\{}.fit", mission)));
-        REQUIRE(loaded.has_value());
-        AblInit();
-        std::vector<MCAblRoutineKey> called;
-
-        for (const std::string& library : loaded->Libraries)
-        {
-            REQUIRE_EQ(AblLoadLibrary(library), 0);
-        }
-
-        // The libraries' calls, as the runtime registered them.
-        for (int32_t handle = 0; handle < AblRuntime()->ModuleCount(); handle++)
-        {
-            std::ranges::copy(AblRuntime()->Module(handle).RoutinesCalled, std::back_inserter(called));
-        }
-
-        for (const std::string& module : loaded->Modules)
-        {
-            MCTest::Scope moduleEntry(module);
-            auto compiled = MCAblCompiler::Compile(module, {});
-            REQUIRE(compiled.has_value());
-            std::ranges::copy(compiled->RoutinesCalled, std::back_inserter(called));
-        }
-
+        const std::vector<MCAblRoutineKey> called = MCMissionCalls(mission);
         const std::vector<MCAblRoutineKey> unsorted = MCCoopUnsortedRoutines(called);
 
         if (!unsorted.empty())
         {
-            FAIL_CHECK(std::format("not sorted for co-op: {}", RoutineNames(unsorted)));
+            FAIL_CHECK(std::format("not sorted for co-op: {}", MCRoutineNames(unsorted)));
         }
 
         everyCall.insert(called.begin(), called.end());
-        AblClose();
     }
 
     // Each campaign mission's script sets its objectives and reads its timers.

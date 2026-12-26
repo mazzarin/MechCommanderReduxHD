@@ -5,6 +5,7 @@
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
@@ -84,6 +85,11 @@ struct MCKeptDataHashes
     /// two players' logs name the file that differs.
     /// </summary>
     std::set<std::string> Listed;
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the fan campaign whose data the parts are of (none: the game's own). An archived
+    /// file's stamp says only that it's archived, so parts of other data would be taken for these.
+    /// </summary>
+    std::optional<std::string> Campaign;
 };
 
 namespace
@@ -1011,14 +1017,16 @@ namespace
         int32_t _Steps = 0;
     };
 
-    /// <summary>The current context's kept parts, made the first time.</summary>
+    /// <summary>The current context's kept parts, made the first time, and again as the data changes to a fan campaign's or back.</summary>
     std::shared_ptr<MCKeptDataHashes> KeptHashes()
     {
         std::shared_ptr<MCKeptDataHashes>& kept = MCGameContext::Current().KeptDataHashes();
 
-        if (kept == nullptr)
+        if (std::optional<std::string> campaign = MCFanCampaign::InPlayId();
+            kept == nullptr || kept->Campaign != campaign)
         {
             kept = std::make_shared<MCKeptDataHashes>();
+            kept->Campaign = std::move(campaign);
         }
 
         return kept;

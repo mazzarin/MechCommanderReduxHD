@@ -119,6 +119,9 @@
     <ClCompile Include="tests\CoopMissionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CoopPackageTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CoopRoomTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

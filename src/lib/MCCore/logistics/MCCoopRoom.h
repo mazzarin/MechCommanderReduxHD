@@ -6,6 +6,12 @@
 // as it picks the mission, a guest when asked about one it lacks.
 // The room's data check then covers the mission's file and script as a match map's (MCMissionDataHash). CHOOSE MAP
 // doesn't list it.
+// A fan campaign's packet names its package too (logistics/MCCoopPackages.h), in its name ("COOP_MIS0101(dh42-1a2b3c4d)":
+// the package's id and the host's key of its files) and its facts (this game's own key, so another version's packet is
+// another file), and needs co-op with packages of every game. Asked about one, a game lays that package over its data
+// first; asked about any other map, takes it off.
+#include "logistics/MCCoopPackages.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,8 +24,28 @@ namespace MCCoopRoom
     /// <summary>The 1998 room packet a co-op room's is made from: its logistics' start (the match shop, no units).</summary>
     inline constexpr std::string_view TemplatePacket = "ARENA";
 
-    /// <summary>The name (no folder or extension) of the co-op room packet of campaign mission <paramref name="mission"/>.</summary>
-    std::string PacketName(std::string_view mission);
+    /// <summary>What a co-op room packet's name names: its campaign mission, and the fan campaign's package it's of.</summary>
+    struct MCNamed
+    {
+        /// <summary>The mission, in lower case.</summary>
+        std::string Mission;
+        /// <summary>The package as the packet's writer has it; none: 1998's campaigns'.</summary>
+        std::optional<MCCoopPackage> Package;
+
+        bool operator==(const MCNamed&) const = default;
+    };
+
+    /// <summary>
+    /// The name (no folder or extension) of the co-op room packet of campaign mission <paramref name="mission"/>, of
+    /// package <paramref name="package"/>'s campaign (none: 1998's).
+    /// </summary>
+    std::string PacketName(std::string_view mission, const std::optional<MCCoopPackage>& package = std::nullopt);
+
+    /// <summary>
+    /// What co-op room packet <paramref name="packet"/> (its name, or its file's path) names; none for a name that isn't a
+    /// co-op packet's.
+    /// </summary>
+    std::optional<MCNamed> Named(std::string_view packet);
 
     /// <summary>
     /// The campaign mission co-op room packet <paramref name="packet"/> (its name, or its file's path) plays; none for a
@@ -35,15 +61,19 @@ namespace MCCoopRoom
     std::optional<std::string> PacketText(std::string_view mission);
 
     /// <summary>
-    /// Writes the co-op room packet of <paramref name="mission"/> in the save folder, unless it is there as it would be
-    /// written: whether it is there now.
+    /// Writes the co-op room packet of <paramref name="mission"/>, of the campaign data in play (the package laid, or
+    /// 1998's), in the save folder, unless it is there as it would be written: its name (<see cref="PacketName"/>); none
+    /// when it isn't there.
     /// </summary>
-    bool Write(std::string_view mission);
+    std::optional<std::string> Write(std::string_view mission);
 
     /// <summary>
-    /// For a guest asked about the room packet <paramref name="fileName"/> (a path, as the host sends it): a co-op
-    /// room's written here unless it is there as this build writes it (one another build left is written again), so its
-    /// data check finds the host's; anything else left alone.
+    /// For a guest asked about the room packet <paramref name="fileName"/> (a path, as the host sends it): its data made
+    /// the packet's (a fan campaign's package laid over them, or taken off for any other), and a co-op room's written here
+    /// unless it is there as this build writes it (one another build left is written again), so its data check finds the
+    /// host's; anything else left alone.
     /// </summary>
-    void Provide(std::string_view fileName);
+    /// <returns>For a fan campaign's packet this game can't play as its host does (its package not here, being changed, or
+    /// another version's): a sentence for the player saying what to do (MCCoopPackages::Lacking). None otherwise.</returns>
+    std::optional<std::string> Provide(std::string_view fileName);
 }

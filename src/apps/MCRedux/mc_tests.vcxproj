@@ -1000,6 +1000,7 @@
     <ClCompile Include="tests\CoopCampaignTests.cpp" />
     <ClCompile Include="tests\CoopChooseTests.cpp" />
     <ClCompile Include="tests\CoopMissionTests.cpp" />
+    <ClCompile Include="tests\CoopPackageTests.cpp" />
     <ClCompile Include="tests\CoopRoomTests.cpp" />
     <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />

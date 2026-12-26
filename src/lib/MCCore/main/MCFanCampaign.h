@@ -46,6 +46,12 @@ namespace MCFanCampaign
     /// </summary>
     void SetAdded(std::map<std::string, std::filesystem::path, std::less<>> added);
 
+    /// <summary>
+    /// Whether package <paramref name="id"/> is one the player added (<see cref="SetAdded"/>), rather than the game
+    /// folder's.
+    /// </summary>
+    bool IsAdded(std::string_view id);
+
     /// <summary>The slots a campaign fills, as <c>campaign.json</c> names them: MechCommander's and Desperate Measures'.</summary>
     inline constexpr std::string_view OriginalSlot = "original";
     inline constexpr std::string_view ExpansionSlot = "expansion";
@@ -269,6 +275,13 @@ namespace MCFanCampaign
         bool Removed = false;
         /// <summary>Its <c>campaign.json</c>'s stamp (the record's, for a removed one).</summary>
         MCManifestStamp Stamp;
+        /// <summary>
+        /// What its files that play are: a hash of the names and SHA-256s its <c>campaign.json</c> lists, whatever their
+        /// order, without those that only show or sound (its pictures, sounds, movies, HD art, read-ahead lists and
+        /// notes). The same in two games when their packages play alike, where the version stays "4.2" as our corrections
+        /// change its files. None when it lists none (a map maker's own).
+        /// </summary>
+        std::optional<uint64_t> PlayedFiles;
 
         /// <summary>Its campaign in slot <paramref name="expansion"/>; none when it fills only the other.</summary>
         const MCCampaign* CampaignIn(bool expansion) const;

@@ -228,6 +228,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
   CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
   chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** The fan campaigns play in co-op too: each one's page in CAMPAIGNS has CO-OP, and a room's CHOOSE CAMPAIGN
+  lists them. Every player needs the same version of the campaign. One without it is told to get it in CAMPAIGNS, and
+  the host is told who lacks it.
 - **Redux HD.** In a co-op battle the panel has SALVAGE beside CHAT, as in single player: the enemy 'Mechs left whole and
   what any player captured, one list for everyone. Alt+S opens it, Alt+C CHAT. The results share it out as before.
   Before, only CHAT was there. While the host has an earlier version, the others' lists stay empty.
@@ -678,6 +681,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   CLASSIC's does, in a match and in co-op. Before, it did nothing. The payload's weight and COMBAT EFFECTIVENESS there are
   the 'Mech's as its player outfitted it, in CLASSIC too: they were its variant's as sold.
 - **Redux HD.** MODERN's BRIEFING lists a vehicle's weapons and equipment, as CLASSIC's does.
+- **Redux HD.** A co-op campaign's BRIEFING lists the battle's own objectives, time limit and fire support, as single
+  player's does. It listed those its text names.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every

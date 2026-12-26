@@ -1,17 +1,19 @@
 #include "stdafx.h"
 #include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomModel.h"
+#include "main/MCFanCampaign.h"
 
 #include <algorithm>
 #include <array>
 
 namespace
 {
-    /// <summary>1998's campaigns, in CAMPAIGNS' order: the only ones co-op plays (no fan campaign has been checked for it).</summary>
+    /// <summary>1998's campaigns, in CAMPAIGNS' order; the fan campaigns co-op plays come after them (FanEntries).</summary>
     constexpr std::array ReleaseCampaigns = {MCSaves::MCCampaign::Original, MCSaves::MCCampaign::Expansion};
 
     /// <summary>What the log calls a co-op campaign kept, by its campaign and id, and a new one, by its campaign.</summary>
@@ -20,6 +22,34 @@ namespace
 
     /// <summary>The most players a co-op campaign has, as a room counts them.</summary>
     constexpr auto MostPlayers = static_cast<int32_t>(MCCoopCampaign::MostSeats);
+
+    /// <summary>A campaign's line: its authors and how many missions it has; its authors alone with none counted.</summary>
+    std::string LineOf(std::string_view authors, size_t missions)
+    {
+        return missions > 0 ? std::vformat(MCChooseCampaignModel::LineFormat, std::make_format_args(authors, missions))
+                            : std::string(authors);
+    }
+
+    /// <summary>The fan campaigns got that co-op plays (MCCoopPackages::Plays), in CAMPAIGNS' order, credited as there.</summary>
+    std::vector<MCChooseCampaignEntry> FanEntries()
+    {
+        std::vector<MCChooseCampaignEntry> entries;
+
+        for (const MCMainMenuModel::MCCampaignEntry& entry : MCMainMenuModel::Campaigns().Campaigns)
+        {
+            if (entry.Package.has_value() && entry.Stage == MCMainMenuModel::MCPackageStage::Got &&
+                MCCoopPackages::Plays(*entry.Package, entry.Campaign == MCSaves::MCCampaign::Expansion))
+            {
+                entries.push_back(MCChooseCampaignEntry{.Campaign = entry.Campaign,
+                                                        .Package = entry.Package,
+                                                        .Name = entry.Name,
+                                                        .Line = LineOf(entry.Authors, entry.Missions),
+                                                        .Authors = entry.PageAuthors});
+            }
+        }
+
+        return entries;
+    }
 
     /// <summary>Whether <paramref name="at"/> is a place in <paramref name="rows"/>.</summary>
     template <typename Rows> bool Holds(const Rows& rows, int at)
@@ -55,7 +85,9 @@ std::optional<MCCoopChoice> MCChooseCampaignModel::RoomsChoice()
     }
 
     const MCCoopCampaign& campaign = session->get().Campaign;
-    return MCCoopChoice{.Campaign = MCCoopRows::CampaignOf(MCCoopCopy{.Planet = campaign.Planet}), .Kept = campaign.Id};
+    return MCCoopChoice{.Campaign = MCCoopRows::CampaignOf(MCCoopCopy{.Planet = campaign.Planet}),
+                        .Kept = campaign.Id,
+                        .Package = MCFanCampaign::InPlayId()};
 }
 
 bool MCChooseCampaignModel::Host(const MCCoopChoice& choice)
@@ -73,7 +105,7 @@ bool MCChooseCampaignModel::Host(const MCCoopChoice& choice)
         return !cancelled || MCCoopSession::Current()->get().ChooseMission();
     }
 
-    if (!MCCoopSession::HostInRoom(MCSaves::StartFileOf(choice.Campaign), choice.Kept))
+    if (!MCCoopSession::HostInRoom(MCSaves::StartFileOf(choice.Campaign), choice.Kept, std::nullopt, choice.Package))
     {
         SDL_Log("CHOOSE CAMPAIGN: %s isn't hosted in the room", logged.c_str());
         return false;
@@ -87,13 +119,12 @@ std::string MCChooseCampaignModel::NotHostedText(const MCCoopChoice& choice)
 {
     return GlobalLog()->Room.PlayersIn() > MostPlayers
                ? std::string(TooManyText)
-               : std::format(MCCoopHostMenu::NotHostedFormat, MCMainMenuModel::TitleOf(choice.Campaign));
+               : std::format(MCCoopHostMenu::NotHostedFormat, MCCoopRows::TitleOf(choice.Campaign, choice.Package));
 }
 
 void MCChooseCampaignModel::Read(const std::optional<MCCoopChoice>& pick)
 {
     MCSaves& saves = MCSaves::Game();
-    _Copies = MCCoopCampaign::Copies();
     _Campaigns.clear();
 
     for (const MCSaves::MCCampaign campaign : ReleaseCampaigns)
@@ -101,24 +132,42 @@ void MCChooseCampaignModel::Read(const std::optional<MCCoopChoice>& pick)
         // The release's own data's missions, whichever data plays.
         const size_t missions = saves.MissionsOf(campaign, std::nullopt);
         const std::string_view authors = MCMainMenuModel::ReleaseAuthors;
-        _Campaigns.push_back(MCChooseCampaignEntry{
-            .Campaign = campaign,
-            .Name = std::string(MCMainMenuModel::TitleOf(campaign)),
-            .Line = missions > 0 ? std::vformat(LineFormat, std::make_format_args(authors, missions))
-                                 : std::string(authors)});
+        _Campaigns.push_back(MCChooseCampaignEntry{.Campaign = campaign,
+                                                   .Name = std::string(MCMainMenuModel::TitleOf(campaign)),
+                                                   .Line = LineOf(authors, missions),
+                                                   .Authors = std::string(authors)});
     }
 
-    const MCSaves::MCCampaign campaign = pick.has_value() ? pick->Campaign : ReleaseCampaigns.front();
-    const auto picked = std::ranges::find(_Campaigns, campaign, &MCChooseCampaignEntry::Campaign);
-    _PickedCampaign = static_cast<int>(picked - _Campaigns.begin());
+    std::ranges::move(FanEntries(), std::back_inserter(_Campaigns));
+    const MCCoopChoice of = pick.value_or(MCCoopChoice{.Campaign = ReleaseCampaigns.front()});
+    const auto picked = std::ranges::find_if(_Campaigns, [&of](const MCChooseCampaignEntry& entry)
+                                             { return entry.Campaign == of.Campaign && entry.Package == of.Package; });
+    // (One no longer listed, its package gone since: the first.)
+    _PickedCampaign = picked != _Campaigns.end() ? static_cast<int>(picked - _Campaigns.begin()) : 0;
     ReadRows(pick.has_value() ? pick->Kept : std::nullopt);
+}
+
+auto MCChooseCampaignModel::Picked() const -> MCOptionalRef<const MCChooseCampaignEntry>
+{
+    if (!Holds(_Campaigns, _PickedCampaign))
+    {
+        return std::nullopt;
+    }
+
+    return _Campaigns[static_cast<size_t>(_PickedCampaign)];
 }
 
 void MCChooseCampaignModel::ReadRows(const std::optional<std::string>& kept)
 {
-    _Rows = Holds(_Campaigns, _PickedCampaign)
-                ? MCCoopRows::RowsOf(_Campaigns[static_cast<size_t>(_PickedCampaign)].Campaign, _Copies)
-                : std::vector<MCCoopRow>();
+    _Copies.clear();
+    _Rows.clear();
+
+    if (const MCOptionalRef<const MCChooseCampaignEntry> entry = Picked(); entry.has_value())
+    {
+        _Copies = MCCoopCampaign::Copies(entry->get().Package);
+        _Rows = MCCoopRows::RowsOf(entry->get().Campaign, _Copies, entry->get().Package);
+    }
+
     const auto picked = kept.has_value() ? std::ranges::find(_Rows, kept, &MCCoopRow::Id) : _Rows.end();
     _PickedRow = picked != _Rows.end() ? static_cast<int>(picked - _Rows.begin()) : _Rows.empty() ? -1 : 0;
     ReadScenario();
@@ -129,22 +178,23 @@ void MCChooseCampaignModel::ReadScenario()
     _Scenario.clear();
     _Place.reset();
 
-    if (!Holds(_Campaigns, _PickedCampaign) || !Holds(_Rows, _PickedRow))
+    const std::optional<MCCoopChoice> choice = Choice();
+
+    if (!choice.has_value())
     {
         return;
     }
 
     // A copy's next mission, or a new campaign's first (the one its start file opens on).
-    const MCSaves::MCCampaign campaign = _Campaigns[static_cast<size_t>(_PickedCampaign)].Campaign;
-    const std::optional<std::string>& id = _Rows[static_cast<size_t>(_PickedRow)].Id;
-    const auto copy = id.has_value() ? std::ranges::find(_Copies, *id, &MCCoopCopy::Id) : _Copies.end();
-    const MCSaves::MCSave mission = MCSaves::ReleaseMission(
-        campaign, copy != _Copies.end() ? std::optional(copy->Mission) : std::optional<int32_t>(std::nullopt));
+    const auto copy =
+        choice->Kept.has_value() ? std::ranges::find(_Copies, *choice->Kept, &MCCoopCopy::Id) : _Copies.end();
+    const MCSaves::MCSave mission = copy != _Copies.end()
+                                        ? MCCoopRows::MissionOf(*copy)
+                                        : MCSaves::CampaignMission(choice->Campaign, choice->Package, std::nullopt);
 
     if (!mission.Read)
     {
-        SDL_Log("CHOOSE CAMPAIGN: the next mission of %s isn't in its campaign's data",
-                Logged(MCCoopChoice{.Campaign = campaign, .Kept = id}).c_str());
+        SDL_Log("CHOOSE CAMPAIGN: the next mission of %s isn't in its campaign's data", Logged(*choice).c_str());
         return;
     }
 
@@ -154,19 +204,21 @@ void MCChooseCampaignModel::ReadScenario()
 
 std::string MCChooseCampaignModel::Logged(const MCCoopChoice& choice)
 {
-    const std::string_view title = MCMainMenuModel::TitleOf(choice.Campaign);
+    const std::string title = MCCoopRows::TitleOf(choice.Campaign, choice.Package);
     return choice.Kept.has_value() ? std::vformat(KeptLogged, std::make_format_args(title, *choice.Kept))
                                    : std::vformat(NewLogged, std::make_format_args(title));
 }
 
 std::string MCChooseCampaignModel::Title() const
 {
-    return Holds(_Campaigns, _PickedCampaign) ? _Campaigns[static_cast<size_t>(_PickedCampaign)].Name : std::string();
+    const MCOptionalRef<const MCChooseCampaignEntry> picked = Picked();
+    return picked.has_value() ? picked->get().Name : std::string();
 }
 
 std::string MCChooseCampaignModel::Authors() const
 {
-    return Holds(_Campaigns, _PickedCampaign) ? std::string(MCMainMenuModel::ReleaseAuthors) : std::string();
+    const MCOptionalRef<const MCChooseCampaignEntry> picked = Picked();
+    return picked.has_value() ? picked->get().Authors : std::string();
 }
 
 bool MCChooseCampaignModel::PickCampaign(int at)
@@ -195,11 +247,14 @@ bool MCChooseCampaignModel::PickRow(int at)
 
 std::optional<MCCoopChoice> MCChooseCampaignModel::Choice() const
 {
-    if (!Holds(_Campaigns, _PickedCampaign) || !Holds(_Rows, _PickedRow))
+    const MCOptionalRef<const MCChooseCampaignEntry> picked = Picked();
+
+    if (!picked.has_value() || !Holds(_Rows, _PickedRow))
     {
         return std::nullopt;
     }
 
-    return MCCoopChoice{.Campaign = _Campaigns[static_cast<size_t>(_PickedCampaign)].Campaign,
-                        .Kept = _Rows[static_cast<size_t>(_PickedRow)].Id};
+    return MCCoopChoice{.Campaign = picked->get().Campaign,
+                        .Kept = _Rows[static_cast<size_t>(_PickedRow)].Id,
+                        .Package = picked->get().Package};
 }

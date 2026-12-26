@@ -5450,7 +5450,7 @@ TEST_CASE_ISOLATED("game: a co-op guest asks only in a room its host signed, the
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's LAN words (its session's dwUser1 and
 /// dwUser2) read back as its campaign, operation and mission; a match's are 0, and words that aren't a co-op room's
-/// (no campaign of 1998's, a number past the lists', another mark) are listed as a match's.
+/// (no campaign's number, a number past the lists', another mark) are listed as a match's.
 /// </summary>
 TEST_CASE("co-op listing: LAN's words carry a co-op room's campaign and mission, read back; a match's say none")
 {
@@ -5477,7 +5477,7 @@ TEST_CASE("co-op listing: LAN's words carry a co-op room's campaign and mission,
     CHECK_EQ(words.Facts, facts(1, 2, 3));
 
     for (const uint32_t wrong :
-         {facts(0, 2, 3), facts(3, 2, 3), facts(1, 0, 3), facts(1, 2, 0), facts(1, 100, 3), facts(1, 2, 100)})
+         {facts(0, 2, 3), facts(5, 2, 3), facts(1, 0, 3), facts(1, 2, 0), facts(1, 100, 3), facts(1, 2, 100)})
     {
         CHECK(!FromLan({.Mark = words.Mark, .Facts = wrong}).has_value());
     }

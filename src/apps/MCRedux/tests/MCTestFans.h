@@ -124,4 +124,42 @@ namespace MCTestFans
         MCScratchFolder _Folder;
         bool _Linked = false;
     };
+
+    /// <summary>
+    /// The user folder's writes of package <paramref name="id"/> (its saves, its record), taken away after. Only for a
+    /// test with a user folder of its own (MCTestGame::StartLogistics): without one the user folder is the game's, and
+    /// the same folder there is the package itself.
+    /// </summary>
+    class MCPackageWrites
+    {
+    public:
+        explicit MCPackageWrites(std::string_view id)
+            : _Folder(MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                      MCFileSystem::FromUtf8(id))
+        {
+            const std::filesystem::path package =
+                MCFileSystem::GameRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id);
+            REQUIRE(std::filesystem::weakly_canonical(_Folder) != std::filesystem::weakly_canonical(package));
+        }
+
+        ~MCPackageWrites()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(_Folder, error);
+
+            if (error)
+            {
+                MCTest::ReportSkip(std::format("a package's writes in {} not taken away: {}",
+                                               MCFileSystem::ToUtf8(_Folder), error.message()));
+            }
+        }
+
+        MCPackageWrites(const MCPackageWrites&) = delete;
+        MCPackageWrites& operator=(const MCPackageWrites&) = delete;
+
+        const std::filesystem::path& Folder() const { return _Folder; }
+
+    private:
+        std::filesystem::path _Folder;
+    };
 }

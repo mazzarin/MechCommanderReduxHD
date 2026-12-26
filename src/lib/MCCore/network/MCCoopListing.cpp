@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "network/MCCoopListing.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "network/MCCoopSeatMessages.h"
 
@@ -39,12 +41,19 @@ namespace
     constexpr uint32_t Mark = MarkWord();
 
     /// <summary>
-    /// The second word's bytes: the campaign's number (its planet's, from 1: 0 is none), its operation's and its
-    /// mission's; the fourth is 0, kept for what a later build may add.
+    /// The second word's bytes: the campaign's number (its planet's, from 1: 0 is none; a fan campaign's, from
+    /// FirstFan), its operation's and its mission's; the fourth is a fan campaign's package's (MCCoopPackages::ListedAs),
+    /// 0 for 1998's.
     /// </summary>
     constexpr uint32_t CampaignByte = 0;
     constexpr uint32_t OperationByte = 1;
     constexpr uint32_t MissionByte = 2;
+    constexpr uint32_t PackageByte = 3;
+    /// <summary>The first word's number of a fan campaign's first slot: past 1998's two.</summary>
+    constexpr int32_t FirstRelease = 1;
+    constexpr int32_t FirstFan = FirstRelease + MCCoopPlanets;
+    /// <summary>What LAN's list calls a fan campaign whose package this game has never heard of.</summary>
+    constexpr std::string_view UnknownFanCampaign = "Fan campaign";
     /// <summary>How many distinct bad co-op words LAN's reader logs (FromLan): a LAN session can say any.</summary>
     constexpr size_t MostBadWordsSaid = 64;
 
@@ -58,7 +67,7 @@ namespace
         return (value & ByteMask) << (at * ByteBits);
     }
 
-    /// <summary>1998's campaign of planet <paramref name="planet"/> (one of 1998's two).</summary>
+    /// <summary>The campaign of planet <paramref name="planet"/> (one of a campaign's two slots).</summary>
     MCSaves::MCCampaign CampaignOfPlanet(int32_t planet)
     {
         return MCCoopRows::CampaignOf(MCCoopCopy{.Planet = planet});
@@ -67,6 +76,18 @@ namespace
     bool IsPlanet(int64_t planet)
     {
         return planet >= 0 && planet < MCCoopPlanets;
+    }
+
+    /// <summary>
+    /// A campaign's name as the lists carry it: its title, or a fan campaign's shorter one when that's past what the
+    /// games service takes ("DH Expansion" for "Darkest Hours: Expansion Campaign").
+    /// </summary>
+    std::string ListedName(MCSaves::MCCampaign campaign, const std::optional<std::string>& package)
+    {
+        std::string title = MCCoopRows::TitleOf(campaign, package);
+        return title.size() <= MCServiceCampaignMost
+                   ? std::move(title)
+                   : MCMainMenuModel::NamesOf(campaign, package, MCMainMenuModel::KnownPackages()).Short;
     }
 }
 
@@ -82,28 +103,29 @@ auto MCCoopListings::Hosted() -> std::optional<MCHosted>
         return std::nullopt;
     }
 
-    return Of(session->get().Campaign.Planet, session->get().Campaign.Mission);
+    return Of(session->get().Campaign.Planet, session->get().Campaign.Mission, MCFanCampaign::InPlayId());
 }
 
-auto MCCoopListings::Of(int32_t planet, int32_t mission) -> std::optional<MCHosted>
+auto MCCoopListings::Of(int32_t planet, int32_t mission, const std::optional<std::string>& package)
+    -> std::optional<MCHosted>
 {
     // Read once for each mission the room moves to (the host's room asks every frame), on the game's thread.
-    static std::optional<std::pair<int32_t, int32_t>> readFor;
+    static std::optional<std::tuple<int32_t, int32_t, std::optional<std::string>>> readFor;
     static std::optional<MCHosted> read;
 
-    if (const std::pair asked{planet, mission}; readFor != asked)
+    if (const std::tuple asked{planet, mission, package}; readFor != asked)
     {
         readFor = asked;
         read.reset();
 
         if (!IsPlanet(planet))
         {
-            SDL_Log("Co-op listing: planet %d isn't one of 1998's campaigns'; the room is listed as a match", planet);
+            SDL_Log("Co-op listing: planet %d isn't one of a campaign's; the room is listed as a match", planet);
             return read;
         }
 
         const MCSaves::MCCampaign campaign = CampaignOfPlanet(planet);
-        const MCSaves::MCSave named = MCSaves::ReleaseMission(campaign, mission);
+        const MCSaves::MCSave named = MCSaves::CampaignMission(campaign, package, mission);
 
         if (!named.Read || !MCIsCoopNumber(named.Operation) || !MCIsCoopNumber(named.Mission))
         {
@@ -114,9 +136,10 @@ auto MCCoopListings::Of(int32_t planet, int32_t mission) -> std::optional<MCHost
         }
 
         read = MCHosted{.Planet = planet,
-                        .Listing = MCCoopListing{.Campaign = std::string(MCMainMenuModel::TitleOf(campaign)),
+                        .Listing = MCCoopListing{.Campaign = ListedName(campaign, package),
                                                  .Operation = named.Operation,
-                                                 .Mission = named.Mission}};
+                                                 .Mission = named.Mission},
+                        .Package = package};
     }
 
     return read;
@@ -129,10 +152,13 @@ auto MCCoopListings::LanWords(const std::optional<MCHosted>& hosted) -> MCLanWor
         return {};
     }
 
-    return MCLanWords{.Mark = Mark,
-                      .Facts = AsByte(static_cast<uint32_t>(hosted->Planet + 1), CampaignByte) |
-                               AsByte(static_cast<uint32_t>(hosted->Listing.Operation), OperationByte) |
-                               AsByte(static_cast<uint32_t>(hosted->Listing.Mission), MissionByte)};
+    const bool fan = hosted->Package.has_value();
+    return MCLanWords{
+        .Mark = Mark,
+        .Facts = AsByte(static_cast<uint32_t>(hosted->Planet + (fan ? FirstFan : FirstRelease)), CampaignByte) |
+                 AsByte(static_cast<uint32_t>(hosted->Listing.Operation), OperationByte) |
+                 AsByte(static_cast<uint32_t>(hosted->Listing.Mission), MissionByte) |
+                 AsByte(fan ? MCCoopPackages::ListedAs(*hosted->Package) : 0, PackageByte)};
 }
 
 std::optional<MCCoopListing> MCCoopListings::FromLan(const MCLanWords& words)
@@ -142,7 +168,9 @@ std::optional<MCCoopListing> MCCoopListings::FromLan(const MCLanWords& words)
         return std::nullopt;
     }
 
-    const int64_t planet = static_cast<int64_t>(ByteOf(words.Facts, CampaignByte)) - 1;
+    const auto campaign = static_cast<int32_t>(ByteOf(words.Facts, CampaignByte));
+    const bool fan = campaign >= FirstFan;
+    const int32_t planet = campaign - (fan ? FirstFan : FirstRelease);
     const auto operation = static_cast<int32_t>(ByteOf(words.Facts, OperationByte));
     const auto mission = static_cast<int32_t>(ByteOf(words.Facts, MissionByte));
 
@@ -164,8 +192,18 @@ std::optional<MCCoopListing> MCCoopListings::FromLan(const MCLanWords& words)
         return std::nullopt;
     }
 
-    return MCCoopListing{.Campaign =
-                             std::string(MCMainMenuModel::TitleOf(CampaignOfPlanet(static_cast<int32_t>(planet)))),
-                         .Operation = operation,
-                         .Mission = mission};
+    std::string name;
+
+    if (fan)
+    {
+        const std::optional<std::string> package =
+            MCCoopPackages::ListedBy(static_cast<uint8_t>(ByteOf(words.Facts, PackageByte)));
+        name = package.has_value() ? ListedName(CampaignOfPlanet(planet), package) : std::string(UnknownFanCampaign);
+    }
+    else
+    {
+        name = MCMainMenuModel::TitleOf(CampaignOfPlanet(planet));
+    }
+
+    return MCCoopListing{.Campaign = std::move(name), .Operation = operation, .Mission = mission};
 }

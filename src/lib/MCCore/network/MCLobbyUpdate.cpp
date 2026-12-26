@@ -11,6 +11,7 @@
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCGameStrings.h"
@@ -1394,7 +1395,8 @@ auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::c
             // (MCGamesList's DoorText).
             const std::string reason = MultiPlayer()->SessionManager->RefusalReason();
             const std::optional<std::chrono::seconds> left = MCRemove::DoorLeft(reason);
-            return left.has_value() ? MCRemove::KeptOutLine(TheRoom, *left) : MCRefusedText(reason);
+            return left.has_value() ? MCRemove::KeptOutLine(TheRoom, *left)
+                                    : MCCoopPackages::LackingNamed(reason).value_or(MCRefusedText(reason));
         }
         case MCRoomRefusal::Removed:
             return MCRemove::KeptOutLine(TheRoom, keptOut.value_or(MCRemove::KeptOutFor));

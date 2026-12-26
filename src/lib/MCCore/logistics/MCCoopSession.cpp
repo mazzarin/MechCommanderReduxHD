@@ -11,6 +11,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCDeploy.h"
@@ -21,6 +22,7 @@
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSettingsModel.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -454,7 +456,7 @@ bool MCCoopSession::HostKept(std::string_view id)
 }
 
 bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
-                               std::optional<bool> allTech)
+                               std::optional<bool> allTech, const std::optional<std::string>& package)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -477,15 +479,28 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
         return false;
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): the campaign's data, a fan campaign's package laid over the
+    // game's own or taken off; what the room's last campaign still has to save goes to that one's folder first.
+    const std::optional<std::string> laidBefore = MCFanCampaign::InPlayId();
+
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value() && laidBefore != package)
+    {
+        current->get().SaveIfDue(true);
+    }
+
+    const bool laid = MCCoopPackages::Lay(package);
     // The co-op room's players on one side, this game's in the first place.
     logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
 
-    if (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech))
+    if (laid && (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech)))
     {
         return true;
     }
 
-    // Not co-op's after all: the room's size again (a refusal is logged there).
+    // Not co-op's after all: the data as they were (one that can't be laid again is logged there).
+    MCCoopPackages::Lay(laidBefore);
+
+    // The room's size again (a refusal is logged there).
     if (most > Seats)
     {
         game->SessionManager->LimitPlayers(most);
@@ -917,6 +932,7 @@ MCCoopSeatTable MCCoopSession::TableNow()
         table.Opening = Campaign.Openings.empty() ? MCCoopStock{} : StockOf(Campaign.Openings.front());
     }
 
+    table.Package = MCCoopPackages::InPlay();
     return table;
 }
 
@@ -1240,18 +1256,18 @@ namespace
 
 void MCCoopSession::LetGo()
 {
-    const MCOptionalRef<MCCoopSession> current = Current();
-
-    if (!current.has_value())
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value())
     {
-        return;
+        SDL_Log("Co-op: campaign %s let go of", current->get().Campaign.Id.c_str());
+        TakeOwnSeatOut();
+        // (One refused before, in the room or the planning, is tried once more.)
+        current->get().SaveIfDue(true);
+        MultiPlayer()->CoopSession.reset();
     }
 
-    SDL_Log("Co-op: campaign %s let go of", current->get().Campaign.Id.c_str());
-    TakeOwnSeatOut();
-    // (One refused before, in the room or the planning, is tried once more.)
-    current->get().SaveIfDue(true);
-    MultiPlayer()->CoopSession.reset();
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): and its fan campaign's package, whose saves are written to its
+    // own folder; with no campaign held too (its match done with, or a room whose host's campaign never came).
+    MCCoopPackages::TakeOff();
 }
 
 MCCoopSession::~MCCoopSession()
@@ -2035,6 +2051,26 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 
     MCCoopSession& session = *current;
+
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): the campaign's data under it, a fan campaign's package laid or
+    // taken off, before its saves are looked for (they're in the package's own folder). One this game can't play as the
+    // host does isn't taken: the room's file check, which follows, says so to both players.
+    if (table.Package != MCCoopPackages::InPlay())
+    {
+        if (session.OwnSeatIn.has_value() || (table.Package.has_value() && MCCoopPackages::Lacking(*table.Package)))
+        {
+            SDL_Log("Co-op: a seat table of campaign %s dropped: this game doesn't play its data (%s)",
+                    table.CampaignId.c_str(), table.Package.has_value() ? table.Package->Id.c_str() : "the game's own");
+            return;
+        }
+
+        session.SaveIfDue(true);
+
+        if (!MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })))
+        {
+            return;
+        }
+    }
 
     // Another campaign hosted: what was held of the last one goes.
     if (table.CampaignId != session._Table.CampaignId && !session.OwnSeatIn.has_value())

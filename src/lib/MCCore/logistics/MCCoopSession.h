@@ -288,11 +288,14 @@ public:
     /// wants its players (MCRoomModel's: no one on the second team), a launcher's room for more made one for a campaign's
     /// seats (refused with more in; its size again if the campaign isn't hosted), then the copy it keeps of campaign
     /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
-    /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). Whether it could be
-    /// (logged when not).
+    /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). The campaign is of the
+    /// fan campaign's package <paramref name="package"/>, laid over the game's data from here until the room plays
+    /// something else or is left (<see cref="LetGo"/>); none: 1998's, on the game's own data. Whether it could be
+    /// (logged when not: the data as they were).
     /// </summary>
     static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
-                           std::optional<bool> allTech = std::nullopt);
+                           std::optional<bool> allTech = std::nullopt,
+                           const std::optional<std::string>& package = std::nullopt);
 
     // ---- Every game's ----
 

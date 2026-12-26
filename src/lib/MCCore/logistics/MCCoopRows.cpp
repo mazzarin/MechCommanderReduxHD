@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopRows.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCMainMenuModel.h"
 
 #include <algorithm>
@@ -44,15 +45,26 @@ std::vector<MCCoopCopy> MCCoopRows::CopiesOf(MCSaves::MCCampaign campaign, std::
     return of;
 }
 
-std::vector<MCCoopRow> MCCoopRows::RowsOf(MCSaves::MCCampaign campaign, std::span<const MCCoopCopy> copies)
+MCSaves::MCSave MCCoopRows::MissionOf(const MCCoopCopy& copy)
+{
+    return MCSaves::CampaignMission(CampaignOf(copy), copy.Package, copy.Mission, copy.Scenario);
+}
+
+std::string MCCoopRows::TitleOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package)
+{
+    return package.has_value() ? MCCoopPackages::CampaignNameOf(*package, campaign == MCSaves::MCCampaign::Expansion)
+                               : std::string(MCMainMenuModel::TitleOf(campaign));
+}
+
+std::vector<MCCoopRow> MCCoopRows::RowsOf(MCSaves::MCCampaign campaign, std::span<const MCCoopCopy> copies,
+                                          const std::optional<std::string>& package)
 {
     std::vector<MCCoopRow> rows;
     const MCSaves& saves = MCSaves::Game();
 
     for (const MCCoopCopy& copy : CopiesOf(campaign, copies))
     {
-        const std::string stands =
-            copy.Won ? std::string(WonWord) : StandsOf(MCSaves::ReleaseMission(campaign, copy.Mission));
+        const std::string stands = copy.Won ? std::string(WonWord) : StandsOf(MissionOf(copy));
         const std::string date = copy.Saved != 0 ? saves.DateText(copy.Saved) : std::string();
         std::string line = stands;
 
@@ -71,6 +83,6 @@ std::vector<MCCoopRow> MCCoopRows::RowsOf(MCSaves::MCCampaign campaign, std::spa
     }
 
     rows.push_back(MCCoopRow{.Name = std::string(NewCampaignWord),
-                             .Line = StandsOf(MCSaves::ReleaseMission(campaign, std::nullopt))});
+                             .Line = StandsOf(MCSaves::CampaignMission(campaign, package, std::nullopt))});
     return rows;
 }

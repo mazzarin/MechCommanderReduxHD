@@ -582,6 +582,14 @@ public:
     /// data names no such mission.
     /// </summary>
     static MCSave ReleaseMission(MCCampaign campaign, std::optional<int32_t> mission);
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the same of package <paramref name="package"/>'s campaign
+    /// (none: the release's own), its data read without playing it unless it's in play. With
+    /// <paramref name="scenario"/> (the one a copy's save names), the mission is that one, wherever an update of the
+    /// package moved it.
+    /// </summary>
+    static MCSave CampaignMission(MCCampaign campaign, const std::optional<std::string>& package,
+                                  std::optional<int32_t> mission, std::string_view scenario = {});
 
     /// <summary>Port-only (Redux HD): a file's time <paramref name="written"/> (its last write), as SDL tells time.</summary>
     static SDL_Time TimeOf(std::filesystem::file_time_type written);
@@ -846,6 +854,16 @@ private:
 
     /// <summary>Whether <paramref name="package"/> is the one in play (none: the release's own).</summary>
     static bool InPlay(const std::optional<std::string>& package);
+
+    /// <summary>
+    /// Package <paramref name="package"/>'s campaigns (none: the release's own) as looked at without playing them, the
+    /// package as <paramref name="installed"/> has it, with no reader yet; none when that hasn't it.
+    /// </summary>
+    static std::optional<MCLookedCampaign> LookedOf(const std::optional<std::string>& package,
+                                                    const std::vector<MCFanCampaign::MCPackage>& installed);
+
+    /// <summary>The scenarios of <paramref name="scenarios"/> its campaign plays, by their files' names, in order.</summary>
+    static std::vector<std::string> FilesPlayed(const std::vector<MCScenario>& scenarios);
 
     /// <summary>What reads the files of <paramref name="package"/>'s data; none for the one in play, read as the game reads its own.</summary>
     static std::optional<MCFanCampaign::MCReader> ReaderOf(const std::optional<std::string>& package);

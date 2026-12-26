@@ -1,7 +1,7 @@
 #pragma once
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op HOST GAME (ui/coop_host.rml), a window over
-// CAMPAIGNS (a 1998 campaign's CO-OP), in HOST GAME's shape: the campaign over its title ("MechCommander · Co-op");
+// CAMPAIGNS (the CO-OP of a campaign co-op plays: 1998's, or a fan campaign's, MCCoopPackages::Plays), in HOST GAME's shape: the campaign over its title ("MechCommander · Co-op");
 // CO-OP CAMPAIGN, that campaign's co-op campaigns this game holds (its own and its copies, newest first:
 // logistics/MCCoopRows) and a new one; WHERE (INTERNET or LAN), PLAYER NAME (the one remembered, as INTERNET's; HOST
 // GAME waits for one), GAME NAME, WHO CAN JOIN (an internet game's); CANCEL, DELETE and HOST GAME. HOST GAME hosts the
@@ -46,10 +46,12 @@ public:
     /// newest or the new one), the player's name remembered and the game's offered anew, WHERE and WHO CAN JOIN as last
     /// set.
     /// </summary>
-    void OpenFor(MCSaves::MCCampaign campaign, std::optional<std::string> pick);
+    void OpenFor(MCSaves::MCCampaign campaign, std::optional<std::string> pick,
+                 std::optional<std::string> package = std::nullopt);
 
     /// <summary>The campaign it hosts, its title over the window's ("MechCommander · Co-op"), its rows and the one picked.</summary>
     MCSaves::MCCampaign Campaign() const { return _Campaign; }
+    const std::optional<std::string>& Package() const { return _Package; }
     const std::string& Eyebrow() const { return _Eyebrow; }
     const std::vector<MCCoopRow>& Rows() const { return _Rows; }
     int Picked() const { return _Picked; }
@@ -100,6 +102,8 @@ private:
 
     std::unique_ptr<MCRmlModel> _Model;
     MCSaves::MCCampaign _Campaign = MCSaves::MCCampaign::Original;
+    /// <summary>The fan campaign's package; none: 1998's.</summary>
+    std::optional<std::string> _Package;
     /// <summary>The choices kept while the window isn't read (its first opening's, set before its document).</summary>
     MCChoices _Last;
 
@@ -121,10 +125,11 @@ namespace MCCoopHostMenu
     /// The window opened on <paramref name="layer"/> (the menus', where CAMPAIGNS is) for
     /// <paramref name="campaign"/>, <paramref name="pick"/> picked (<see cref="MCCoopHostWindow::OpenFor"/>); made at its
     /// first use and kept. Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a new campaign it hosts has its tech base ALL
-    /// with <paramref name="allTech"/> (none: as Preferences has it).
+    /// with <paramref name="allTech"/> (none: as Preferences has it). The campaign is package
+    /// <paramref name="package"/>'s (none: 1998's).
     /// </summary>
     void Open(MCRmlLayer& layer, MCSaves::MCCampaign campaign, std::optional<std::string> pick = std::nullopt,
-              std::optional<bool> allTech = std::nullopt);
+              std::optional<bool> allTech = std::nullopt, std::optional<std::string> package = std::nullopt);
 
     /// <summary>The window (none before its first use, or once destroyed).</summary>
     MCGuiHandle<MCCoopHostWindow> Window();
@@ -135,10 +140,11 @@ namespace MCCoopHostMenu
     /// makes them), landing on them with MULTIPLAYER ACCESS and the main menu under them; there the room is hosted as
     /// their HOST GAME hosts it, for a co-op campaign's players (MCGamesScreen::HostFor), and once it's up
     /// <paramref name="campaign"/>'s copy <paramref name="kept"/> (none: a new campaign) is hosted in it
-    /// (MCCoopSession::HostInRoom), or the room says why not.
+    /// (MCCoopSession::HostInRoom, which lays package <paramref name="package"/>'s data for a fan campaign's), or the room
+    /// says why not.
     /// </summary>
-    void Host(MCSaves::MCCampaign campaign, std::optional<std::string> kept,
-              const MCCoopHostWindow::MCChoices& choices);
+    void Host(MCSaves::MCCampaign campaign, std::optional<std::string> kept, const MCCoopHostWindow::MCChoices& choices,
+              std::optional<std::string> package = std::nullopt);
 
     /// <summary>
     /// For the tests: the address a LAN room is hosted on (none: the LAN games' own, DirectPlay's port), so runs side by

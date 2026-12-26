@@ -183,6 +183,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t EditorOrders = 16777216;
     /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): co-op on a fan campaign, its package laid over the game's data
+    /// for the room (logistics/MCCoopPackages.h). A co-op room on one needs it with <see cref="Coop"/>: an earlier game
+    /// plays co-op on its own data alone, so it's turned away at the door, told it's for CO-OP.
+    /// </summary>
+    inline constexpr uint32_t CoopPackages = 33554432;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -192,11 +198,11 @@ namespace MCMatchFeature
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
     /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
-    /// co-op's lances, and its mission's roster.
+    /// co-op's lances, its mission's roster, and co-op's fan campaigns.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
                                           McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots |
-                                          CoopLances | CoopRoster;
+                                          CoopLances | CoopRoster | CoopPackages;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its
@@ -240,11 +246,15 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopStates, .Word = "CoopStates", .Shown = "CO-OP", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::Disasters, .Word = "Disasters", .Shown = "DISASTERS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::EditorOrders, .Word = "EditorOrders", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::CoopPackages, .Word = "CoopPackages", .Shown = "CO-OP", .Plural = false},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>
 inline constexpr uint32_t MCCoopNeeds =
     MCMatchFeature::Coop | MCMatchFeature::CoopRelies | MCMatchFeature::CoopNumbers | MCMatchFeature::CoopStates;
+
+/// <summary>Port-only (Redux HD): what a co-op room on a fan campaign needs of every game: the campaigns' packages too.</summary>
+inline constexpr uint32_t MCCoopPackageNeeds = MCCoopNeeds | MCMatchFeature::CoopPackages;
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
 struct MCMatchNeeds

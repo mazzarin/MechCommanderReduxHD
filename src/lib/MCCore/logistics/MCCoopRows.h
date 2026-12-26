@@ -1,6 +1,6 @@
 #pragma once
 
-// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a 1998 campaign's co-op campaigns as the menus list
+// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a campaign's co-op campaigns as the menus list
 // them: the co-op HOST GAME over CAMPAIGNS (logistics/MCCoopHostWindow), and the room's CHOOSE CAMPAIGN.
 // Each this game holds (its own and its copies of other players': MCCoopCampaign::Copies), newest first, its players'
 // names over where it stands and when it was saved; then a new one, from the campaign's first mission.
@@ -37,7 +37,7 @@ namespace MCCoopRows
     inline constexpr std::string_view LineDot = " · ";
     inline constexpr std::string_view NamesComma = ", ";
 
-    /// <summary>The release's campaign copy <paramref name="copy"/> plays (its planet: 0 the original's, 1 the expansion's).</summary>
+    /// <summary>The campaign copy <paramref name="copy"/> plays, by its slot (its planet: 0 the original's, 1 the expansion's).</summary>
     MCSaves::MCCampaign CampaignOf(const MCCoopCopy& copy);
 
     /// <summary>Its players' names as its row and DELETE's question say them: "Fox, Ironside, Kestrel".</summary>
@@ -50,8 +50,22 @@ namespace MCCoopRows
     std::vector<MCCoopCopy> CopiesOf(MCSaves::MCCampaign campaign, std::span<const MCCoopCopy> copies);
 
     /// <summary>
-    /// <paramref name="campaign"/>'s rows: its co-op campaigns among <paramref name="copies"/> (<see cref="CopiesOf"/>),
-    /// then a new one.
+    /// The mission <paramref name="copy"/> stands before, named from its campaign's data, whichever data plays
+    /// (MCSaves::CampaignMission).
     /// </summary>
-    std::vector<MCCoopRow> RowsOf(MCSaves::MCCampaign campaign, std::span<const MCCoopCopy> copies);
+    MCSaves::MCSave MissionOf(const MCCoopCopy& copy);
+
+    /// <summary>
+    /// The name of <paramref name="campaign"/> ("MechCommander"), or of package <paramref name="package"/>'s
+    /// ("Darkest Hours: Original Campaign").
+    /// </summary>
+    std::string TitleOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package);
+
+    /// <summary>
+    /// <paramref name="campaign"/>'s rows, 1998's or a fan campaign's (package <paramref name="package"/>'s): its co-op
+    /// campaigns among <paramref name="copies"/> (that data's: MCCoopCampaign::Copies; <see cref="CopiesOf"/>), then a new
+    /// one.
+    /// </summary>
+    std::vector<MCCoopRow> RowsOf(MCSaves::MCCampaign campaign, std::span<const MCCoopCopy> copies,
+                                  const std::optional<std::string>& package = std::nullopt);
 }

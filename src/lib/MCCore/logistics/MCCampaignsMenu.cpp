@@ -2,6 +2,7 @@
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCCoopHostWindow.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
@@ -294,8 +295,11 @@ void MCCampaignsScreen::ShowPick()
     // A campaign with a save continues it (its LOAD and NEW CAMPAIGN before it); one not started starts; a package not
     // got its own action, STOP plain.
     _Started = picked.has_value() && got && !picked->get().Latest.empty();
-    // Port-only (the workspace's SPEC-coop.md, "Hosting"): co-op plays the release's two campaigns alone.
-    _Coop = picked.has_value() && !picked->get().Package.has_value() && got;
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): co-op plays 1998's two campaigns, and the fan campaigns checked
+    // for it mission by mission.
+    _Coop = got &&
+            (!picked->get().Package.has_value() ||
+             MCCoopPackages::Plays(*picked->get().Package, picked->get().Campaign == MCSaves::MCCampaign::Expansion));
     _MainWord = picked.has_value() ? std::string(MainWordOf(stage, _Started)) : std::string();
     _MainIsMain = stage != MCPackageStage::Downloading;
     Keys.clear();
@@ -391,7 +395,7 @@ void MCCampaignsScreen::PressCoop()
     if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
         picked.has_value() && _Coop)
     {
-        MCCoopHostMenu::Open(Layer(), picked->get().Campaign, std::nullopt, AllTech());
+        MCCoopHostMenu::Open(Layer(), picked->get().Campaign, std::nullopt, AllTech(), picked->get().Package);
     }
 }
 
