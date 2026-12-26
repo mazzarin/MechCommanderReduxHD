@@ -229,6 +229,26 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (TakeHoldRun): NextHeldPiece's, past those held already (a reader's read kept, KeepRead; read before
+    /// the hold stopped, ReadOnWithRoom).
+    /// </summary>
+    uint32_t NextMissingPiece(const MCFastFile& file, uint32_t from)
+    {
+        const uint32_t count = file.HoldPieceCount();
+
+        while (true)
+        {
+            const uint32_t next = NextHeldPiece(file, from);
+            from = next < count ? file.HeldPiecesEnd(next) : count;
+
+            if (from == next)
+            {
+                return next;
+            }
+        }
+    }
+
+    /// <summary>
     /// Port-only (MCHdArt::Manifest, MCHdArt::FillGpu): the bytes <paramref name="file"/>'s pieces the hold keeps take
     /// unpacked: its frames' pictures as the GPU takes them (BC7 colours and indices).
     /// </summary>
@@ -262,14 +282,28 @@ namespace
     /// <summary>
     /// Port-only (TakeHoldRun, SPEC-memory.md's ground): takes the hold's next run of the first archive's pieces named
     /// (HoldItem::Pieces), from its next one on: those lying no further than MCHdArt::ReaderRunGap past the bytes
-    /// before, while they lie in <paramref name="most"/> bytes (a larger one alone), and what lies between them; the
-    /// archive leaves the queue with its last one. Call with ReadAhead::Lock held, the first archive's pieces named.
+    /// before, while they lie in <paramref name="most"/> bytes (a larger one alone), and what lies between them, those
+    /// held already passed by; the archive leaves the queue with its last one. None when all left are held. Call with
+    /// ReadAhead::Lock held, the first archive's pieces named.
     /// </summary>
-    HoldSpan TakeNamedRun(HoldQueue& holding, uint64_t most)
+    std::optional<HoldSpan> TakeNamedRun(HoldQueue& holding, uint64_t most)
     {
         const HoldItem& item = holding.Archives.front();
         const MCFastFile& file = *item.Archive->File;
         size_t at = holding.NextStream;
+
+        while (at < item.Pieces.size() && file.HeldPiecesEnd(item.Pieces[at]) != item.Pieces[at])
+        {
+            ++at;
+        }
+
+        if (at == item.Pieces.size())
+        {
+            holding.Archives.pop_front();
+            holding.NextStream = 0;
+            return std::nullopt;
+        }
+
         const MCFastFile::HoldPiece head = file.HoldPieceAt(item.Pieces[at]);
         HoldSpan span{item.Archive, item.Pieces[at], item.Pieces[at] + 1, head.At, head.At + head.Stored, head.Stored};
 
@@ -308,21 +342,28 @@ namespace
     /// </summary>
     std::optional<HoldSpan> TakeHoldRun(HoldQueue& holding)
     {
-        // Port-only (SPEC-memory.md's "From the briefing"): behind a briefing's screens, shorter runs.
-        const uint64_t most = holding.Briefing ? MCHdArt::BriefingRunBytes : MCHdArt::HoldRunBytes;
+        // Port-only (SPEC-memory.md's "From the briefing"): behind a briefing's screens, and in play for what was given
+        // back (ReadOnWithRoom), shorter runs.
+        const bool behind = holding.Briefing || (holding.InPlay && !holding.Loading);
+        const uint64_t most = behind ? MCHdArt::BriefingRunBytes : MCHdArt::HoldRunBytes;
 
         while (!holding.Archives.empty())
         {
             // Port-only (SPEC-memory.md's ground): an archive's pieces named (HoldItem::Pieces), read as its own are.
             if (!holding.Archives.front().Pieces.empty())
             {
-                return TakeNamedRun(holding, most);
+                if (std::optional<HoldSpan> named = TakeNamedRun(holding, most); named.has_value())
+                {
+                    return named;
+                }
+
+                continue;
             }
 
             const std::shared_ptr<MCHdArchive> archive = holding.Archives.front().Archive;
             const MCFastFile& file = *archive->File;
             const uint32_t count = file.HoldPieceCount();
-            const uint32_t first = NextHeldPiece(file, holding.NextStream);
+            const uint32_t first = NextMissingPiece(file, holding.NextStream);
             uint32_t last = first + 1;
             uint64_t start = 0;
             uint64_t end = 0;
@@ -339,7 +380,8 @@ namespace
                     const uint64_t nextEnd = next.At + next.Stored;
 
                     // In the order they lie, so none starts before the run.
-                    if (!next.Kept || next.At > end + MCHdArt::ReaderRunGap || std::max(end, nextEnd) - start > most)
+                    if (!next.Kept || next.At > end + MCHdArt::ReaderRunGap || std::max(end, nextEnd) - start > most ||
+                        file.HeldPiecesEnd(last) != last)
                     {
                         break;
                     }
@@ -350,7 +392,7 @@ namespace
 
             // The archive leaves the queue with its last piece to keep, not at a later take, so the queue empties as
             // the hold's last run is read (NoteHeld then) whatever pieces it doesn't keep lie after.
-            holding.NextStream = first < count ? NextHeldPiece(file, last) : count;
+            holding.NextStream = first < count ? NextMissingPiece(file, last) : count;
 
             if (holding.NextStream == count)
             {
@@ -387,6 +429,13 @@ namespace
     /// </summary>
     constexpr uint64_t ColourFloorBytes = uint64_t{256} << 20;
 
+    /// <summary>
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): ColourFloorBytes while memory is scarce
+    /// (MCMemoryRoom::MCArtRoom::Scarce): colours are unpacked again from the hold in a fraction of a millisecond, and
+    /// what the hold gives back for them is read from the disk again.
+    /// </summary>
+    constexpr uint64_t ScarceColourFloorBytes = uint64_t{64} << 20;
+
     /// <summary>A ledger holder's bytes as allocated (and retired, not yet freed).</summary>
     uint64_t AllocatedOf(MCMemoryLedger::MCHolder holder)
     {
@@ -405,18 +454,57 @@ namespace
             return std::nullopt;
         }
 
-        return HoldShareOf(ArtPartsNow(), MCMemoryRoom::WorkingSetBytes);
+        const ArtParts parts = ArtPartsNow();
+        return HoldShareOf(parts, parts.WorkingSet);
     }
 
     /// <summary>
-    /// Port-only (HoldRun): the hold has met its room (<paramref name="room"/> bytes): it reads and queues no more this
-    /// mission, what it holds kept, and says so in the frame log. Call with ReadAhead::Lock held.
+    /// Port-only (KeepRead, GiveBackHold): the hold has let go of <paramref name="freed"/> bytes (MCFastFile::GiveBackHeld):
+    /// it stops, to read them again once there's room (ReadOnWithRoom), the bar's share without them (FillShareOf). Call
+    /// with ReadAhead::Lock held.
+    /// </summary>
+    void HasLetGo(HoldQueue& holding, size_t freed)
+    {
+        holding.ReadBytes = Less(holding.ReadBytes, freed);
+        holding.Full = true;
+        holding.Missing = true;
+    }
+
+    /// <summary>
+    /// Port-only (ReadOnWithRoom, BeginHolding): the hold is to read all it was handed and doesn't hold: its archives
+    /// queued again as they were, those pieces held passed by as they're read (TakeHoldRun). Call with ReadAhead::Lock
+    /// held.
+    /// </summary>
+    void QueueMissing(HoldQueue& holding)
+    {
+        holding.Archives.clear();
+        holding.NextStream = 0;
+        holding.Missing = false;
+
+        for (const std::shared_ptr<MCHdArchive>& archive : holding.Taken)
+        {
+            if (holding.Queued.contains(archive))
+            {
+                holding.Archives.push_back(HoldItem{archive, {}});
+            }
+
+            if (const auto named = holding.PiecesQueued.find(archive);
+                named != holding.PiecesQueued.end() && !named->second.empty())
+            {
+                HoldItem item{archive, {named->second.begin(), named->second.end()}};
+                std::ranges::sort(item.Pieces);
+                holding.Archives.push_back(std::move(item));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Port-only (HoldRun): the hold has met its room (<paramref name="room"/> bytes): it reads no more until there's room
+    /// again (ReadOnWithRoom), what it holds kept, and says so in the frame log. Call with ReadAhead::Lock held.
     /// </summary>
     void FillHold(HoldQueue& holding, uint64_t room)
     {
         holding.Full = true;
-        holding.Archives.clear();
-        holding.NextStream = 0;
 
         if (MCFrameLog::Enabled())
         {
@@ -448,8 +536,8 @@ namespace MCHdArtParts
 {
     /// <summary>
     /// Port-only (MCHdArt::LoadFillShare): what the hold has read of the bytes it was handed (HoldRun counts a run's
-    /// pieces read or not, so it reaches them): none while a load has handed it nothing yet, all once it met its room or
-    /// was let go of (it reads no more), or outside a load when it was handed none. Call with ReadAhead::Lock held.
+    /// pieces read or not, so it reaches them): none while a load has handed it nothing yet, all while it waits for
+    /// room or once it was let go of, or outside a load when it was handed none. Call with ReadAhead::Lock held.
     /// </summary>
     double FillShareOf(const HoldQueue& holding)
     {
@@ -472,19 +560,20 @@ namespace MCHdArtParts
         ArtParts parts{.Room = MCMemoryRoom::ArtRoom(), .Held = MCFastFile::HeldBytes()};
         parts.Kept = AllocatedOf(MCHolder::HdKeptStreams);
         parts.Rest = parts.Kept + AllocatedOf(MCHolder::HdReadAhead) + AllocatedOf(MCHolder::HdFramesLetGo);
-        parts.Floor = AllocatedOf(MCHolder::HdFrames) + ColourFloorBytes;
+        parts.Floor = AllocatedOf(MCHolder::HdFrames) + (parts.Room.Scarce ? ScarceColourFloorBytes : ColourFloorBytes);
+        parts.WorkingSet = parts.Room.Scarce ? MCMemoryRoom::ScarceWorkingSetBytes : MCMemoryRoom::WorkingSetBytes;
         parts.Pictures = parts.Room.Shared ? AllocatedOf(MCHolder::GpuHdPictures) : 0;
         return parts;
     }
 
     /// <summary>
     /// Port-only (SPEC-memory.md's "Filled in this order"): the hold's share of the room: what the rest and the floor
-    /// leave, less the pictures' working set (MCMemoryRoom::WorkingSetBytes) on shared memory, of which
+    /// leave, less the pictures' working set (ArtParts::WorkingSet) on shared memory, of which
     /// <paramref name="pictures"/> is counted (the hold reads into all of it, and gives back for what's drawn).
     /// </summary>
     uint64_t HoldShareOf(const ArtParts& parts, uint64_t pictures)
     {
-        const uint64_t workingSet = parts.Room.Shared ? std::min(pictures, MCMemoryRoom::WorkingSetBytes) : 0;
+        const uint64_t workingSet = parts.Room.Shared ? std::min(pictures, parts.WorkingSet) : 0;
         return Less(parts.Room.Bytes, parts.Rest + parts.Floor + workingSet);
     }
 }
@@ -556,6 +645,7 @@ namespace
         holding.GroundAsked.clear();
         holding.GroundGpuBytes = 0;
         holding.NextStream = 0;
+        holding.Missing = false;
         holding.QueuedBytes = 0;
         holding.ReadBytes = 0;
     }
@@ -579,18 +669,20 @@ namespace MCHdArtParts
             return;
         }
 
-        // Port-only (SPEC-memory.md's fill, as much as fits): a run past the room ends the hold's reads this mission.
+        // Port-only (SPEC-memory.md's fill, as much as fits): a run past the room stops the hold's reads until there's
+        // room again (ReadOnWithRoom).
         const uint64_t runBytes = run->Stop - run->Start;
 
         if (const std::optional<uint64_t> room = HoldRoomOf(ahead.Settings);
             room.has_value() && MCFastFile::HeldBytes() + holding.InFlightBytes + runBytes > *room)
         {
             FillHold(holding, *room);
+            holding.Missing = true;
             return;
         }
 
         holding.InFlightBytes += runBytes;
-        // The run belongs to the generations it was taken in: after a let-go, memory short's stop or a pack set, none kept.
+        // The run belongs to the generations it was taken in: after a let-go or a pack set, none kept.
         const uint64_t generation = ahead.Generation;
         const uint64_t holdGeneration = holding.Generation;
         WaitWhileRunsHeld(ahead, lock);
@@ -668,11 +760,6 @@ namespace MCHdArtParts
             holding.HandedGpuBytes += UnpackedKept(*archive->File);
         }
 
-        if (holding.Full)
-        {
-            return;
-        }
-
         // Port-only (SPEC-memory.md's ground): the ground's frames asked for by name while it opened (HoldGround).
         if (auto asked = holding.GroundAsked.extract(KeyOfPath(archive->Path)); !asked.empty())
         {
@@ -694,19 +781,26 @@ namespace MCHdArtParts
     }
 
     /// <summary>
-    /// Port-only (MCHdArt::StartHold, MCHdArt::StartLoadFill): the hold begins a mission's when it's off, or when it met
-    /// its room or gave some back (Full): what it was handed is handed again (an archive given back is read again), what
-    /// it holds kept. One on and not full holds what it holds and takes what's handed next. Call with ReadAhead::Lock held.
+    /// Port-only (MCHdArt::StartHold, MCHdArt::StartLoadFill): the hold begins a mission's when it's off. One on holds
+    /// what it holds and takes what's handed next, reading on what it had left or gave back if it had stopped for room
+    /// (Full). Call with ReadAhead::Lock held.
     /// </summary>
     void BeginHolding(HoldQueue& holding)
     {
-        if (holding.On && !holding.Full)
+        const bool stopped = std::exchange(holding.Full, false);
+        holding.InPlay = false;
+
+        if (holding.On)
         {
+            if (stopped)
+            {
+                QueueMissing(holding);
+            }
+
             return;
         }
 
         holding.On = true;
-        holding.Full = false;
         ForgetHoldQueue(holding);
         holding.Began = std::chrono::steady_clock::now();
     }
@@ -732,20 +826,13 @@ namespace MCHdArtParts
             if (holding.Queued.erase(archive) > 0)
             {
                 // The bar's share (FillShareOf) counts neither its bytes nor what was read of them.
-                const auto waiting = std::ranges::find(holding.Archives, archive, &HoldItem::Archive);
-                const bool first = waiting == holding.Archives.begin();
-                const uint64_t toRead = waiting == holding.Archives.end() ? 0
-                                        : first ? KeptBytes(file, holding.NextStream, file.HoldPieceCount())
-                                                : archive->HoldBytes;
+                const bool first = !holding.Archives.empty() && holding.Archives.front().Archive == archive;
                 holding.QueuedBytes = Less(holding.QueuedBytes, archive->HoldBytes);
-                holding.ReadBytes = Less(holding.ReadBytes, Less(archive->HoldBytes, toRead));
+                holding.ReadBytes =
+                    Less(holding.ReadBytes, std::min<uint64_t>(archive->HoldBytes, file.OwnHeldBytes()));
                 std::erase(holding.Taken, archive);
-
-                if (waiting != holding.Archives.end())
-                {
-                    holding.NextStream = first ? 0 : holding.NextStream;
-                    holding.Archives.erase(waiting);
-                }
+                holding.NextStream = first ? 0 : holding.NextStream;
+                std::erase_if(holding.Archives, [&archive](const HoldItem& item) { return item.Archive == archive; });
             }
 
             freed += file.LetGoOwnHeld();
@@ -777,6 +864,7 @@ namespace MCHdArtParts
         holding.HandedGpuBytes = 0;
         holding.Loading = false;
         holding.Full = false;
+        holding.InPlay = false;
         holding.Mission.clear();
         holding.Briefing = false;
         ++holding.Generation;
@@ -1580,8 +1668,61 @@ void MCHdArt::DropGround()
 namespace MCHdArtParts
 {
     /// <summary>
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): <paramref name="stored"/>, just read from the
+    /// disk as <paramref name="archive"/>'s entries <paramref name="first"/> to <paramref name="last"/> lie, kept as the
+    /// hold's own runs are, if they're of the pieces it keeps: art outside the hold (what didn't fit, or was given back)
+    /// is read once, then drawn from memory, in place of what the battle has used least recently. Call with
+    /// ReadAhead::Lock held.
+    /// </summary>
+    void KeepRead(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive, int32_t first, int32_t last,
+                  std::vector<uint8_t>&& stored)
+    {
+        HoldQueue& holding = ahead.Holding;
+        const MCFastFile& file = *archive->File;
+        const std::optional<uint32_t> from = file.PieceOf(first);
+        const std::optional<uint32_t> to = file.PieceOf(last);
+
+        if (!holding.On || !from.has_value() || !to.has_value())
+        {
+            return;
+        }
+
+        const auto named = holding.PiecesQueued.find(archive);
+        const auto keeps = [&](uint32_t piece)
+        {
+            return file.HoldPieceAt(piece).Kept ||
+                   (named != holding.PiecesQueued.end() && named->second.contains(piece));
+        };
+
+        // Not what the hold has read itself meanwhile.
+        if (!keeps(*from) || !keeps(*to) || file.HeldPiecesEnd(*from) > *to)
+        {
+            return;
+        }
+
+        const uint64_t bytes = stored.size();
+
+        if (const std::optional<uint64_t> room = HoldRoomOf(ahead.Settings);
+            room.has_value() && MCFastFile::HeldBytes() + holding.InFlightBytes + bytes > *room)
+        {
+            if (bytes > *room)
+            {
+                return;
+            }
+
+            // A run's worth at a time, so it isn't looked for at every read.
+            HasLetGo(holding, MCFastFile::GiveBackHeld(std::max<size_t>(bytes, MCHdArt::HoldRunBytes)));
+        }
+
+        if (file.HoldPieces(*from, *to + 1, static_cast<uint64_t>(file.EntryAt(first).Offset), std::move(stored), true))
+        {
+            holding.ReadBytes += bytes;
+        }
+    }
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's give-back): the hold lets go of up to <paramref name="bytes"/>, its runs asked for
-    /// least recently first, and reads no more this mission (its room is short), saying so in the frame log.
+    /// least recently first, to be read again once there's room (ReadOnWithRoom), saying so in the frame log.
     /// </summary>
     void GiveBackHold(size_t bytes)
     {
@@ -1595,8 +1736,7 @@ namespace MCHdArtParts
         {
             ReadAhead& ahead = TheState().Ahead;
             std::scoped_lock lock(ahead.Lock);
-            ahead.Holding.Full = true;
-            ahead.Holding.Archives.clear();
+            HasLetGo(ahead.Holding, freed);
         }
 
         if (MCFrameLog::Enabled())
@@ -1604,6 +1744,43 @@ namespace MCHdArtParts
             MCFrameLog::Note(std::format("HD hold: gave back {:.1f} MB, {:.1f} MB held",
                                          static_cast<double>(freed) / BytesPerMb,
                                          static_cast<double>(MCFastFile::HeldBytes()) / BytesPerMb));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-memory.md's give-back): the hold, stopped for want of room (HoldQueue::Full), reads on once its room
+    /// has grown by a step past what it holds, with pieces left to read: those it never got to and those it gave back.
+    /// Each frame's, on the game's thread, while memory isn't low.
+    /// </summary>
+    void ReadOnWithRoom()
+    {
+        ReadAhead& ahead = TheState().Ahead;
+        std::scoped_lock lock(ahead.Lock);
+        HoldQueue& holding = ahead.Holding;
+
+        if (!holding.On || !holding.Full || (holding.Archives.empty() && !holding.Missing))
+        {
+            return;
+        }
+
+        const uint64_t held = MCFastFile::HeldBytes();
+
+        if (const std::optional<uint64_t> room = HoldRoomOf(ahead.Settings);
+            room.has_value() && held + holding.InFlightBytes + MCMemoryRoom::LowStepBytes > *room)
+        {
+            return;
+        }
+
+        holding.Full = false;
+        holding.InPlay = true;
+        QueueMissing(holding);
+        StartReaders(ahead);
+        ahead.Changed.notify_all();
+
+        if (MCFrameLog::Enabled())
+        {
+            MCFrameLog::Note(std::format("HD hold: room again, reading on from {:.1f} MB held",
+                                         static_cast<double>(held) / BytesPerMb));
         }
     }
 }

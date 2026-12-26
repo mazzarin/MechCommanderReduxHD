@@ -4,6 +4,7 @@
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "lib/MCFatal.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopSession.h"
 #include "main/MCUpdater.h"
 #include "network/MCCoopListing.h"
@@ -173,12 +174,17 @@ namespace
 
     /// <summary>
     /// What a join to <paramref name="game"/> says of its host's refusal at the door <paramref name="refusal"/>: kept out
-    /// since the host removed this game's player (SPEC-mco-hosting.md's "REMOVE"), else the options it lacks.
+    /// since the host removed this game's player (SPEC-mco-hosting.md's "REMOVE"), its co-op's fan campaign (the
+    /// workspace's SPEC-coop.md, "Hosting": how to get it), else the options it lacks.
     /// </summary>
     std::string DoorText(std::string_view refusal, std::string_view game)
     {
-        const std::optional<std::chrono::seconds> left = MCRemove::DoorLeft(refusal);
-        return left.has_value() ? MCRemove::KeptOutLine(game, *left) : LacksText(refusal);
+        if (const std::optional<std::chrono::seconds> left = MCRemove::DoorLeft(refusal); left.has_value())
+        {
+            return MCRemove::KeptOutLine(game, *left);
+        }
+
+        return MCCoopPackages::LackingNamed(refusal).value_or(LacksText(refusal));
     }
 }
 
@@ -649,6 +655,9 @@ bool MCGameJoin::Begin(MCAsk ask)
     // a room before (its seats and save, which a room left to this game would be taken over by).
     multiPlayer->Played = {};
     MCCoopSession::LetGo();
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): and says the fan campaigns it has now: one may have been got,
+    // removed or updated since the multiplayer game was made.
+    multiPlayer->SessionManager->PlayerData = MCOwnJoinCard();
     // Port-only (Redux HD): nor what was said in it: the talk carries on through a room's matches and back, and starts
     // empty in another room.
     multiPlayer->Chat.Clear();

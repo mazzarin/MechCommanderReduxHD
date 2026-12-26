@@ -162,7 +162,7 @@ private:
     std::vector<MCCoopRoomWaiter> _Waiting;
     MCCoopRoomMission _Mission;
     /// <summary>The planet and mission <see cref="_Mission"/> was read for; none yet.</summary>
-    std::optional<std::pair<uint8_t, uint16_t>> _MissionOf;
+    std::optional<std::tuple<uint8_t, uint16_t, std::optional<MCCoopPackage>>> _MissionOf;
     std::string _Difficulty;
     uint8_t _DifficultyChoice = 0;
     std::string _WaitWhat;

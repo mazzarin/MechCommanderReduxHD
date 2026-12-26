@@ -299,7 +299,7 @@ namespace MCTestGuest
 
         const DPNAME name{_Name, std::nullopt};
         const std::vector<uint8_t> card =
-            _Card.has_value() ? MCJoinCard(*_Card, _Was, _Features) : std::vector<uint8_t>();
+            _Card.has_value() ? MCJoinCard(*_Card, _Was, _Features, _Packages) : std::vector<uint8_t>();
         uint32_t id = 0;
         _Refusal.clear();
 

@@ -12,6 +12,7 @@
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetLobby.h"
+#include "network/MCMultiPlayer.h"
 #include "save/MCMissionSave.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -243,9 +244,16 @@ void MCMainMenuScreen::OnShow()
 {
     // Port-only (SPEC-campaigns.md): MULTIPLAYER plays the release's own data, changed in place as it shows (no fade:
     // the painting holds no game picture); the main menu the campaign held's, changed back.
-    if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::Held() : std::nullopt))
+    // Port fix (Redux HD): not while a multiplayer game is on. The menus made anew after its battle show the main menu for
+    // a frame, in the dark, on the way to its room or the games, which play the data the battle did: the campaign held's
+    // stayed laid, so REMATCH's room, and a co-op campaign's next, had other data than its guests'. The main menu shown
+    // for good changes them as it lets that game go (MCLogistics::LeaveMatchAtMainMenu).
+    if (_Panel != MCMainPanel::Main || MultiPlayer() == nullptr)
     {
-        MCFanCampaign::Shown();
+        if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::Held() : std::nullopt))
+        {
+            MCFanCampaign::Shown();
+        }
     }
 
     if (_Panel == MCMainPanel::Main)

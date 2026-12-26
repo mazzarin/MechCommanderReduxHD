@@ -320,8 +320,12 @@ namespace
     constexpr std::string_view PlayersKind = ".cfg";
     constexpr std::string_view GameSettingsFile = "SYSTEM.CFG";
 
-    /// <summary>A save's kind (MCSaves' SaveExtension): in a fan campaign, its own folder's alone.</summary>
+    /// <summary>
+    /// A save's kind (MCSaves' SaveExtension), and a co-op save's (MCCoopCampaign::CopyExtension): in a fan campaign, its own
+    /// folder's alone.
+    /// </summary>
     constexpr std::string_view SaveKind = ".sav";
+    constexpr std::string_view CoopSaveKind = ".coop";
 
     /// <summary>A launcher's maps' and mods' kinds, and the folder its missions are in.</summary>
     constexpr std::string_view ArchiveKind = ".fst";
@@ -424,7 +428,7 @@ bool MCDiskFileSource::HasOverlay(std::string_view gamePath) const
 
 bool MCDiskFileSource::OverlayOnly(std::string_view gamePath) const
 {
-    return !_CampaignWriteRoot.empty() && IsKind(gamePath, SaveKind);
+    return !_CampaignWriteRoot.empty() && (IsKind(gamePath, SaveKind) || IsKind(gamePath, CoopSaveKind));
 }
 
 bool MCDiskFileSource::PackageMayGive(std::string_view gamePath) const

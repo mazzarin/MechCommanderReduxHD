@@ -461,34 +461,12 @@ namespace
         abl.GetCodeToken();
         abl.GetCodeToken();
         abl.ExecExpression();
-        int32_t commanderId = MCCoopIds::CommanderFromScript(abl.Top().Integer);
+        const int32_t commander = abl.Top().Integer;
         abl.Pop();
-        int32_t strikeType = abl.NextInteger();
-        int32_t count = abl.NextInteger();
-
-        if (commanderId > -1 && commanderId < NumCommanders() && strikeType > -1)
-        {
-            std::shared_ptr<MCCommander> commander = CommanderById(commanderId);
-
-            switch (strikeType)
-            {
-                case 0:
-                    commander->SetNumSmallStrikes(add ? commander->NumSmallStrikes + count : count);
-                    break;
-                case 1:
-                    commander->SetNumLargeStrikes(add ? commander->NumLargeStrikes + count : count);
-                    break;
-                case 2:
-                    commander->SetNumSensorStrikes(add ? commander->NumSensorStrikes + count : count);
-                    break;
-                case 3:
-                    commander->SetNumCameraDrones(add ? commander->NumCameraDrones + count : count);
-                    break;
-                default:
-                    break;
-            }
-        }
-
+        const int32_t strikeType = abl.NextInteger();
+        const int32_t count = abl.NextInteger();
+        MCAblEffects::Make({.Routine = add ? MCAblRoutineKey::AddStrikes : MCAblRoutineKey::SetStrikes,
+                            .Integers = {commander, strikeType, count}});
         abl.GetCodeToken();
     }
 }

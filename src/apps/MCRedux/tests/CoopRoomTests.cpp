@@ -74,6 +74,7 @@
 #include "network/MCRoomEnd.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
@@ -96,11 +97,15 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <tuple>
+
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op campaign's room, its host's and its guests':
 // SEATS, NOT IN A SEAT and the host's seat buttons, the mission from its briefing, DIFFICULTY; a returning player seated
 // by key at once, a newcomer waiting until the host seats them. With --coop-room-shots 1 and --shots <folder> the host's
 // room, a guest's and a newcomer's waiting are saved at 1920x1080.
 
+using MCCoopHostSide::AsGuestTold;
+using MCCoopHostSide::HostElsewhere;
 using MCTestGuest::Guest;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
@@ -160,6 +165,8 @@ namespace
     constexpr std::string_view LeftUnkeptPort = "29644";
     constexpr std::string_view LeftNewcomerPort = "29645";
     constexpr std::string_view LeftNewPort = "29647";
+    constexpr std::string_view LeftLostPort = "29665";
+    constexpr std::string_view NextHostsOlderPort = "29667";
     constexpr std::string_view LeftAskedPort = "29648";
     constexpr std::string_view LeftAsItOpensPort = "28726";
     /// <summary>The co-op room left for the games, and the ordinary match hosted after it.</summary>
@@ -211,8 +218,6 @@ namespace
     constexpr std::string_view UnusedStartFile = "mc_unused";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
-    /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
-    constexpr uint32_t WinResult = 5;
     /// <summary>The rooms of the ready players who pick again.</summary>
     constexpr std::string_view PickAgainPort = "29427";
     constexpr std::string_view PickAgainClassicPort = "29428";
@@ -243,6 +248,9 @@ namespace
     constexpr std::string_view RosterPort = "29918";
     constexpr std::string_view HostsRosterPort = "29112";
     constexpr std::string_view EscortLeftPort = "29920";
+    constexpr std::string_view LeftForMatchPort = "29233";
+    constexpr std::string_view HandedOverPort = "29234";
+    constexpr std::string_view OwnPlacesPort = "29235";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -432,35 +440,6 @@ namespace
     }
 
     // ---- A win's results and the orders by row ----
-
-    /// <summary>
-    /// The results of a win at the room's campaign's mission as the host's game gathers them, each seat's file written:
-    /// <paramref name="points"/> for each seat and nothing else, the host's player its one finisher.
-    /// </summary>
-    MCCoopAfterMission WinFor(uint32_t points)
-    {
-        const MCCoopCampaign& campaign = Session().Campaign;
-        const size_t seats = campaign.Seats.size();
-        MCCoopAfterMission after{.Result = WinResult,
-                                 .Won = true,
-                                 .Mission = campaign.Mission,
-                                 .DealTurn = campaign.DealTurn,
-                                 .Finishers = {0},
-                                 .ResultsFiles = std::vector<std::string>(seats),
-                                 .FirstSpare = std::vector<int32_t>(seats),
-                                 .Spares = std::vector<size_t>(seats),
-                                 .GoneVehicles = std::vector<std::vector<uint32_t>>(seats)};
-
-        for (size_t seat = 0; seat < seats; seat++)
-        {
-            after.ResultsFiles[seat] = MCCoopTempName(std::format("coopwin{}", seat));
-            REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Points = points},
-                                                                       after.FirstSpare[seat]),
-                       0);
-        }
-
-        return after;
-    }
 
     /// <summary>Where results file <paramref name="name"/> is.</summary>
     std::string ResultsPath(std::string_view name)
@@ -1684,43 +1663,10 @@ namespace
         return Session().MakeSave().value_or(std::vector<uint8_t>());
     }
 
-    /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
-    constexpr uint32_t HostElsewhere = 0x7A11;
-
-    /// <summary>
-    /// This game, hosting its room, its guest instead: told <paramref name="table"/> by a host elsewhere, then sent that
-    /// host's save <paramref name="save"/> whole, as its pieces come (none when empty).
-    /// </summary>
-    void AsGuestTold(const MCCoopSeatTable& table, const std::vector<uint8_t>& save = {})
-    {
-        MultiPlayer()->IsHost = 0;
-        Session().Hosting = false;
-        Session().Campaign = {};
-        Session().HoldImages({});
-        MCCoopSession::TakeSeatTable(table);
-
-        if (save.empty())
-        {
-            return;
-        }
-
-        for (const std::vector<uint8_t>& message : MCCoopImageMessages(
-                 MCMPMessageType::CoopSave, {.CampaignId = table.CampaignId, .Serial = table.Serial}, save))
-        {
-            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
-            REQUIRE(piece.has_value());
-            REQUIRE(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
-        }
-
-        REQUIRE(SaveHeld() == save);
-    }
-
-    /// <summary>That host gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).</summary>
+    /// <summary>The host elsewhere (MCCoopHostSide::AsGuestTold), Ironside, gone: the room this game's.</summary>
     void HostGone()
     {
-        MultiPlayer()->IsHost = 1;
-        MultiPlayer()->TakeRoomOptions();
-        GlobalLog()->Room.TakeOverRoom(IronsideName);
+        MCCoopHostSide::HostGone(IronsideName);
     }
 
     /// <summary>The save the host was sending lost with it: none of it held.</summary>
@@ -2040,6 +1986,43 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest as its next mission's roo
 }
 
 /// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a room whose host went from a co-op campaign to a
+/// match's map, then left, goes on under this game as a match's: the campaign it was told of is let go of as the map is
+/// loaded, not as it's asked about. Red before: the room was the campaign's again, or its players sent back to their
+/// games where its save hadn't come.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room that went from a co-op campaign to a match stays a match's when its host leaves")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftForMatchPort, TwoSeats);
+    AsGuestTold(Session().TableShown(), KeptBytes(Session().Campaign.Id));
+    constexpr std::string_view Match = "data\\savegame\\ARENA.mpk";
+    MCMPFileNameMessage named{};
+    named.Header = PlainHeader(MCMPMessageType::LoadMission);
+    const std::span<const uint8_t> head = LinkupBytes(named);
+    std::vector<uint8_t> load(head.begin(), head.end());
+    std::ranges::copy(Match, std::back_inserter(load));
+    load.push_back(0);
+    static_cast<void>(MCCoopRoom::Provide(Match));
+    CHECK(MCCoopSession::RoomTold());
+    HandleAppLoadMission(HostElsewhere, load);
+    CHECK(!MCCoopSession::Current().has_value());
+    HostGone();
+    Settle();
+    CHECK(!MCCoopSession::Current().has_value());
+    CHECK(MCTestGuest::InRoom());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    CHECK(!MCCoopRoom::MissionOf(GlobalLog()->Room.LoadedMission).has_value());
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest seated before the room lists it (two joining at
 /// once: its ask read a moment before the room's seats are filled) keeps its seat, and loses it as it leaves the
 /// session. Red before: the host's next look at the room took it for a player gone, and it never asked again.
@@ -2071,11 +2054,82 @@ TEST_CASE_ISOLATED("game: a co-op guest seated before the room lists it keeps it
     CHECK(!Session().Asked(id));
 }
 
+namespace
+{
+    /// <summary>
+    /// A new campaign hosted at <paramref name="port"/> by this game alone, then by a host elsewhere who goes, with this
+    /// game back from a planning of it if <paramref name="planned"/>; then Ironside comes.
+    /// </summary>
+    void LeaveNewRoom(std::string_view port, bool planned)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        MCTestGuest::OpenLan();
+        MCTestGuest::HostFromLan(std::format(HostAddressFormat, port), HostName, RoomGameName, RoomPlayers);
+        REQUIRE(SettleUntil(MCTestGuest::InRoom));
+        REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
+        Settle();
+        const auto mechs = [](size_t seat) { return Session().TableShown().Rows.at(seat).Stock.Mechs; };
+        const uint16_t alone = mechs(0);
+        AsGuestTold(Session().TableShown(), SaveHeld());
+
+        if (planned)
+        {
+            REQUIRE(MCCoopSession::PutOwnSeatIn());
+            MCCoopSession::TakeOwnSeatOut();
+        }
+
+        HostGone();
+        REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
+        CHECK(SettleUntil([planned] { return (RoomShown().Coop().Seen().Copy == "New campaign") == !planned; }));
+        const std::unique_ptr<Guest> ironside =
+            JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+
+        if (planned)
+        {
+            CHECK(!Session().Campaign.SeatOf(ironside->Id()).has_value());
+            CHECK_EQ(mechs(0), alone);
+            return;
+        }
+
+        CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
+        // The start's 'Mechs dealt again between the two.
+        CHECK_EQ(mechs(0) + mechs(IronsideSeat), int32_t{alone});
+        CHECK(mechs(IronsideSeat) > 0);
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new campaign's room left to this game before its
 /// first planning is a new campaign still: a player who comes then is dealt in at once, as under its first host.
 /// </summary>
 TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deals in who comes")
+{
+    LeaveNewRoom(LeftNewPort, false);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): the same once its first mission has been planned, then
+/// lost, which gives no save and no new table: what the planning bought stays each seat's, never dealt again to who
+/// comes. Red before: it was a new campaign still, and the newcomer had half of everything.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op campaign left to a guest after a first mission lost deals nobody's force again")
+{
+    LeaveNewRoom(LeftLostPort, true);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a guest's copy from a host who has gone,
+/// further on than the save the room's next host goes on from, is this game's own line: held in the room, and backed up
+/// as the planning's first save takes its place. Red before: taken for the next host's own, and written over.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's copy further on than the room's next host's save is backed up, not lost")
 {
     if (!MCTestGame::Available())
     {
@@ -2085,23 +2139,68 @@ TEST_CASE_ISOLATED("game: a new co-op campaign's room left to a guest still deal
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
-    MCTestGuest::OpenLan();
-    MCTestGuest::HostFromLan(std::format(HostAddressFormat, LeftNewPort), HostName, RoomGameName, RoomPlayers);
-    REQUIRE(SettleUntil(MCTestGuest::InRoom));
-    REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), std::nullopt));
-    Settle();
-    const auto mechs = [](size_t seat) { return Session().TableShown().Rows.at(seat).Stock.Mechs; };
-    const uint16_t alone = mechs(0);
-    AsGuestTold(Session().TableShown(), SaveHeld());
-    HostGone();
-    REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
-    CHECK_EQ(RoomShown().Coop().Seen().Copy, std::string("New campaign"));
-    const std::unique_ptr<Guest> ironside =
-        JoinAndAsk(LeftNewPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
-    CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(IronsideSeat));
-    // The start's 'Mechs dealt again between the two.
-    CHECK_EQ(mechs(0) + mechs(IronsideSeat), int32_t{alone});
-    CHECK(mechs(IronsideSeat) > 0);
+    HostKeptRoom(NextHostsOlderPort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    const std::vector<uint8_t> older = KeptBytes(id);
+    const MCCoopSeatTable table = Session().TableShown();
+    constexpr uint32_t Further = 2;
+    const std::vector<uint8_t> further = NewerCopy(table.Serial + Further, MCCoopSeatKey(id));
+    const auto playedApart = [&id, &table](uint32_t past)
+    {
+        return NewerCopy(table.Serial + past, MCCoopSeatKey(id), 0,
+                         [](MCCoopCampaign& campaign) { campaign.Seats[IronsideSeat].Company.ResourcePoints++; });
+    };
+
+    // The next host's saves since theirs from before: past the copy's serial, without what it has.
+    const std::vector<uint8_t> savedSince = playedApart(Further + 1);
+    const std::vector<uint8_t> next = playedApart(Further + 2);
+
+    // The first host's last save, taken and kept.
+    MCCoopSeatTable first = table;
+    first.Serial += Further;
+    AsGuestTold(first, further);
+    REQUIRE(MCCoopSession::PutOwnSeatIn());
+    MCCoopSession::TakeOwnSeatOut();
+    AsGuestTold(first, further);
+    MCCoopCampaign::FinishKeeping();
+    REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(further, false), MCCoopKept::NotNewer);
+
+    // The next host's room, from the save before: held, and again in that host's room after it (a mission lost, no one's
+    // company changed: red before, taken for that host's own by then), and in the one after that, its saves past the
+    // copy's serial by then (two seats' players swapped and back; red before, as the first was).
+    MCCoopSeatTable second = table;
+    second.HostKey = "the next host's";
+
+    for (const auto& [nonce, past, save] :
+         {std::tuple{"its room", 0u, &older}, std::tuple{"its room again", 0u, &older},
+          std::tuple{"its room, saved in since", Further + 1, &savedSince}})
+    {
+        const MCTest::Scope scope{std::string(nonce)};
+        second.Nonce = nonce;
+        second.Serial = table.Serial + past;
+        AsGuestTold(second, *save);
+        MCCoopCampaign::FinishKeeping();
+        CHECK(KeptBytes(id) == further);
+    }
+
+    // Its planning's first save.
+    REQUIRE(MCCoopSession::PutOwnSeatIn());
+    second.Serial++;
+    MCCoopSession::TakeSeatTable(second);
+
+    for (const std::vector<uint8_t>& message :
+         MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id, .Serial = second.Serial}, next))
+    {
+        std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+        REQUIRE(piece.has_value());
+        static_cast<void>(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
+    }
+
+    MCCoopCampaign::FinishKeeping();
+    CHECK(KeptBytes(id) == next);
+    const std::vector<std::string> backups = MCFileSystem::FindFiles(
+        GamePath(SavePath, std::format("{}-{}-*", id, table.Serial + Further), MCCoopCampaign::BackupExtension));
+    CHECK_EQ(backups.size(), size_t{1});
 }
 
 /// <summary>
@@ -3031,7 +3130,7 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
     for (size_t way = 0; way < spoilt.size(); way++)
     {
         const MCTest::Scope scope(spoilt[way]);
-        MCCoopAfterMission after = WinFor(Share);
+        MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, Share);
         const std::vector<std::string> files = after.ResultsFiles;
         const std::filesystem::path kestrels = MCFileSystem::ResolveWrite(ResultsPath(files[KestrelSeat]));
 
@@ -3060,7 +3159,7 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
     }
 
     // Whole: each seat's, once, though the way back asks again.
-    Session().AfterMission = WinFor(Share);
+    Session().AfterMission = MCCoopHostSide::WinFor(Session().Campaign, Share);
     MCCoopSession::ApplyResults();
     MCCoopSession::ApplyResults();
     std::vector<int32_t> won = points;
@@ -3071,9 +3170,80 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Salvage and shares"): a MechWarrior a won mission hands over to
+/// one seat (some fan missions'; 1998's hand over none) is hired in the one shop every seat's store shows, as one a
+/// player hires. Red before: for hire still, and another seat hired a second of him.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior a co-op win hands over to a seat is for hire to none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(HandedOverPort, TwoSeats);
+    // How the shop of seat <paramref name="seat"/>'s save has MechWarrior <paramref name="him"/>.
+    const auto statusFor = [](size_t seat, int32_t him)
+    {
+        const MCCoopHostSide::MCShopAside aside;
+        const std::vector<uint8_t> image = Session().SeatImages().at(seat);
+        REQUIRE(MCCoopCompany::FromImage(image, {}, CompanyOf(seat).NextSeatNumber).has_value());
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto entry = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
+        REQUIRE(entry != pilots.end());
+        return (*entry)->Status;
+    };
+
+    for (const size_t seat : {size_t{0}, IronsideSeat})
+    {
+        const MCTest::Scope scope(std::format("handed to seat {}", seat));
+        const auto offered =
+            std::ranges::find(GlobalLog()->PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+        REQUIRE(offered != GlobalLog()->PurPilotList->Pilots.end());
+        const int32_t him = (*offered)->DescIndex;
+        MCFitIniFile profile;
+        REQUIRE_EQ(profile.Open(GamePath(WarriorPath, (*offered)->FileName, ".fit")), 0);
+        const auto pilot = std::make_shared<MCMechWarrior>();
+        REQUIRE_EQ(pilot->Load(profile), 0);
+        REQUIRE_EQ(pilot->DescIndex, him);
+        (*offered)->Status = MCPurPilotData::ForHire;
+        Session().SeatChanged(0);
+        Session().SeatChanged(IronsideSeat);
+
+        MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
+        REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Spares = {pilot}},
+                                                                   after.FirstSpare[seat]),
+                   0);
+        after.Spares[seat] = 1;
+        const int32_t mission = Session().Campaign.Mission;
+        Session().AfterMission = std::move(after);
+        MCCoopSession::ApplyResults();
+        REQUIRE_EQ(Session().Campaign.Mission, mission + 1);
+
+        for (const size_t each : {size_t{0}, IronsideSeat})
+        {
+            const MCTest::Scope one(std::format("seat {}", each));
+            CHECK_EQ(std::ranges::count(CompanyOf(each).WarriorList->Warriors, him, &MCLogWarrior::DescIndex),
+                     each == seat ? 1 : 0);
+            CHECK_EQ(statusFor(each, him), MCPurPilotData::Hired);
+        }
+
+        // The shop the planning opens on.
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto now = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
+        REQUIRE(now != pilots.end());
+        CHECK_EQ((*now)->Status, MCPurPilotData::Hired);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): after a won mission each seat with nothing
 /// left to field, its player there or away, has its points brought up to the store's cheapest 'Mech and MechWarrior;
-/// a seat that can field is as it was. The next planning's chat says so of the players there, once.
+/// a seat that can field is as it was. The next planning's chat says so of the players there, once. With one MechWarrior
+/// left for hire between the two, the campaign's next is for hire early.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and the chat says who was helped")
 {
@@ -3099,12 +3269,27 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
         Session().SeatChanged(seat);
     }
 
+    // Of those the next mission's store has for hire FIEND alone is left; the store after it puts up SPICE.
+    for (const std::string_view killed :
+         {"SIREN", "ROOSTER", "ISIS", "GUNMAN", "SKATER", "HITMAN", "COUNTESS", "SCARAB"})
+    {
+        const auto pilot = std::ranges::find(GlobalLog()->PurPilotList->Pilots, killed, &MCPurPilotData::Callsign);
+        REQUIRE(pilot != GlobalLog()->PurPilotList->Pilots.end());
+        (*pilot)->Status = MCPurPilotData::Killed;
+    }
+
+    for (const size_t seat : {size_t{0}, IronsideSeat, KestrelSeat})
+    {
+        Session().SeatChanged(seat);
+    }
+
     const std::vector<int32_t> before = PointsOfSeats();
-    Session().AfterMission = WinFor(0);
+    Session().AfterMission = MCCoopHostSide::WinFor(Session().Campaign, 0);
     MCCoopSession::ApplyResults();
     // Two are short: the second cheapest of each, so that whoever shops last can still pay.
     std::vector<int32_t> mechs;
     std::vector<int32_t> hires;
+    std::set<std::string> forHire;
 
     for (const std::shared_ptr<MCPurMech>& sold : GlobalLog()->PurMechList->Mechs)
     {
@@ -3122,9 +3307,11 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
         if (pilot->Status == MCPurPilotData::ForHire)
         {
             hires.push_back(pilot->Cost);
+            forHire.insert(pilot->Callsign);
         }
     }
 
+    CHECK((forHire == std::set<std::string>{"FIEND", "SPICE"}));
     REQUIRE(mechs.size() > 1);
     REQUIRE(hires.size() > 1);
     std::ranges::sort(mechs);
@@ -3179,7 +3366,7 @@ TEST_CASE_ISOLATED("game: a co-op win spends the vehicle that was dropped, whoev
     // Kestrel's order the last.
     Session().Campaign.Seats[KestrelSeat].Company.ResourcePoints++;
     Session().SeatChanged(KestrelSeat);
-    MCCoopAfterMission after = WinFor(0);
+    MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
     after.GoneVehicles[IronsideSeat] = {
         Session().Campaign.Seats[IronsideSeat].Company.ForceVehicleList->Vehicles.front()->SeatNumber};
     Session().AfterMission = std::move(after);
@@ -5450,7 +5637,7 @@ TEST_CASE_ISOLATED("game: a co-op guest asks only in a room its host signed, the
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a co-op room's LAN words (its session's dwUser1 and
 /// dwUser2) read back as its campaign, operation and mission; a match's are 0, and words that aren't a co-op room's
-/// (no campaign of 1998's, a number past the lists', another mark) are listed as a match's.
+/// (no campaign's number, a number past the lists', another mark) are listed as a match's.
 /// </summary>
 TEST_CASE("co-op listing: LAN's words carry a co-op room's campaign and mission, read back; a match's say none")
 {
@@ -5477,7 +5664,7 @@ TEST_CASE("co-op listing: LAN's words carry a co-op room's campaign and mission,
     CHECK_EQ(words.Facts, facts(1, 2, 3));
 
     for (const uint32_t wrong :
-         {facts(0, 2, 3), facts(3, 2, 3), facts(1, 0, 3), facts(1, 2, 0), facts(1, 100, 3), facts(1, 2, 100)})
+         {facts(0, 2, 3), facts(5, 2, 3), facts(1, 0, 3), facts(1, 2, 0), facts(1, 100, 3), facts(1, 2, 100)})
     {
         CHECK(!FromLan({.Mark = words.Mark, .Facts = wrong}).has_value());
     }
@@ -6853,6 +7040,56 @@ TEST_CASE_ISOLATED("game: two co-op players share a mission's third lance, two p
     ironside->Leave();
     REQUIRE(SettleUntil([&game] { return game.SessionManager->OtherIds().empty(); }));
     CHECK((game.PlayedOptions().Features & MCMatchFeature::CoopLances) == 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op mission read has its own drop
+/// zones and places alone, whatever mission this game read before: every game of the room has the same. Red before: the
+/// zones past its own kept the last one's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission's drop zones and places are its own, none left from the one before")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(OwnPlacesPort);
+    MCLogistics& logistics = *GlobalLog();
+    constexpr float Left = 1234.0f;
+    // Every zone's and place's numbers after 1-1 (one zone) is read over ones that say <paramref name="before"/>.
+    const auto readOver = [&logistics](float before)
+    {
+        for (size_t zone = 0; zone < MCLogistics::MaxDropZones; zone++)
+        {
+            logistics.DropZonePositions[zone] = {.X = before, .Y = before};
+            logistics.DeploySlotPlacements[zone].fill({.OffsetX = before, .OffsetY = before, .Rotation = before});
+        }
+
+        const std::string planned = std::exchange(logistics.MpMissionName, "mis0101");
+        logistics.GetCurrentMission();
+        logistics.MpMissionName = planned;
+        std::vector<float> numbers;
+
+        for (size_t zone = 0; zone < MCLogistics::MaxDropZones; zone++)
+        {
+            numbers.insert(numbers.end(), {logistics.DropZonePositions[zone].X, logistics.DropZonePositions[zone].Y});
+
+            for (const MCLogistics::DeploySlotInfo& place : logistics.DeploySlotPlacements[zone])
+            {
+                numbers.insert(numbers.end(), {place.OffsetX, place.OffsetY, place.Rotation});
+            }
+        }
+
+        return numbers;
+    };
+
+    const std::vector<float> fresh = readOver(0.0f);
+    CHECK(readOver(Left) == fresh);
+    CHECK(!std::ranges::contains(fresh, Left));
 }
 
 /// <summary>

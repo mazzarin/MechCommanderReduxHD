@@ -19,6 +19,7 @@ namespace
     constexpr const char* OriginalKey = "original";
     constexpr const char* MapsKey = "maps";
     constexpr const char* BriefingsKey = "briefings";
+    constexpr const char* ObjectivesKey = "objectives";
     constexpr const char* NameKey = "name";
     constexpr const char* ByKey = "by";
     constexpr const char* ListedKey = "listed";
@@ -35,6 +36,9 @@ namespace
     /// <summary>The highest character Latin-1, the maps' texts' own, has.</summary>
     constexpr uint32_t HighestLatin1 = 0xff;
 
+    /// <summary>Fixes by a file's name, lower case.</summary>
+    using MCFixesByFile = std::unordered_map<std::string, std::vector<MCFix>>;
+
     struct MCTable
     {
         bool Read = false;
@@ -43,7 +47,9 @@ namespace
         /// <summary>1998's room packets, the same way.</summary>
         std::unordered_set<std::string> Original;
         /// <summary>The briefings' fixes by their file's name, lower case.</summary>
-        std::unordered_map<std::string, std::vector<MCFix>> Briefings;
+        MCFixesByFile Briefings;
+        /// <summary>The matches' objectives' names' fixes by their mission's Inner Sphere briefing, the same way.</summary>
+        MCFixesByFile Objectives;
     };
 
     MCTable& Table()
@@ -144,6 +150,34 @@ namespace
         }
 
         return fixes;
+    }
+
+    /// <summary>
+    /// The data file's (<paramref name="parsed"/>'s) lists of fixes by a file's name under <paramref name="key"/>, none
+    /// when it has no such key; why not when one isn't a list of fixes.
+    /// </summary>
+    std::expected<MCFixesByFile, std::string> FixesByFile(const Json& parsed, const char* key)
+    {
+        MCFixesByFile byFile;
+
+        if (!parsed.contains(key) || !parsed.at(key).is_object())
+        {
+            return byFile;
+        }
+
+        for (const auto& [file, json] : parsed.at(key).items())
+        {
+            auto fixes = FixesOf(json, file);
+
+            if (!fixes)
+            {
+                return std::unexpected(fixes.error());
+            }
+
+            byFile.insert_or_assign(MCMissionNames::Lowered(file), std::move(*fixes));
+        }
+
+        return byFile;
     }
 
     /// <summary>A fan map from the data file's <paramref name="json"/>; why not when it isn't one.</summary>
@@ -264,19 +298,17 @@ auto MCFanMaps::Load(const std::filesystem::path& file) -> std::expected<void, s
         }
     }
 
-    if (parsed.contains(BriefingsKey) && parsed.at(BriefingsKey).is_object())
+    for (const auto& [key, into] :
+         {std::pair(BriefingsKey, std::ref(table.Briefings)), std::pair(ObjectivesKey, std::ref(table.Objectives))})
     {
-        for (const auto& [briefing, json] : parsed.at(BriefingsKey).items())
+        auto fixes = FixesByFile(parsed, key);
+
+        if (!fixes)
         {
-            auto fixes = FixesOf(json, briefing);
-
-            if (!fixes)
-            {
-                return std::unexpected(std::format("the fan maps' table {}: {}", where, fixes.error()));
-            }
-
-            table.Briefings.insert_or_assign(MCMissionNames::Lowered(briefing), std::move(*fixes));
+            return std::unexpected(std::format("the fan maps' table {}: {}", where, fixes.error()));
         }
+
+        into.get() = std::move(*fixes);
     }
 
     Table() = std::move(table);
@@ -349,4 +381,18 @@ auto MCFanMaps::FixBriefing(std::string_view briefingFile, std::string text) -> 
     }
 
     return text;
+}
+
+auto MCFanMaps::FixObjective(std::string_view briefingFile, std::string name) -> std::string
+{
+    ReadDataFileOnce();
+    const auto found = Table().Objectives.find(MCMissionNames::Lowered(briefingFile));
+
+    if (found == Table().Objectives.end())
+    {
+        return name;
+    }
+
+    const auto fix = std::ranges::find(found->second, name, &MCFix::Quote);
+    return fix != found->second.end() ? fix->Shown : name;
 }

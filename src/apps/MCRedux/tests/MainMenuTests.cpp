@@ -1661,31 +1661,6 @@ namespace
     /// <summary>Where the package's folder is moved while it's away: no package's name (a '.' in it).</summary>
     constexpr std::string_view AwaySuffix = ".away";
 
-    /// <summary>The user folder's writes of package <paramref name="id"/> (its saves, its record), taken away after.</summary>
-    class MCPackageWrites
-    {
-    public:
-        explicit MCPackageWrites(std::string_view id)
-            : _Folder(MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
-                      MCFileSystem::FromUtf8(id))
-        {
-        }
-
-        ~MCPackageWrites()
-        {
-            std::error_code error;
-            std::filesystem::remove_all(_Folder, error);
-        }
-
-        MCPackageWrites(const MCPackageWrites&) = delete;
-        MCPackageWrites& operator=(const MCPackageWrites&) = delete;
-
-        const std::filesystem::path& Folder() const { return _Folder; }
-
-    private:
-        std::filesystem::path _Folder;
-    };
-
     /// <summary>
     /// A save named <paramref name="name"/> of the original campaign at its first mission in <paramref name="writes"/>'
     /// save folder: a packet file of its settings, written by the game's writer in the user folder and moved there.
@@ -1850,7 +1825,7 @@ TEST_CASE_ISOLATED("game: CAMPAIGNS keeps every row's page inside its panel, the
         CHECK_EQ(CheckEveryRow("got"), size_t{6});
 
         // Started: Darkest Hours' original, a save of it.
-        const MCPackageWrites writes(LongestPages[0].Id);
+        const MCTestFans::MCPackageWrites writes(LongestPages[0].Id);
         WriteFanSave(writes.Folder(), LongestPageSave);
         MCSaves::Game().Refresh();
         screen.SetUp(false);
@@ -1938,7 +1913,7 @@ TEST_CASE_ISOLATED("game: CAMPAIGNS shows a package's saves again once it's got 
     }
 
     // Played once: its record (what the game keeps of it, so its saves are named once it's gone) and a save.
-    const MCPackageWrites writes(ReturningPackId);
+    const MCTestFans::MCPackageWrites writes(ReturningPackId);
     std::filesystem::create_directories(writes.Folder());
     std::ofstream(writes.Folder() / MCFileSystem::FromUtf8(MCFanCampaign::Manifest)) << ReturningManifest;
     WriteFanSave(writes.Folder(), ReturningSave);
@@ -3309,9 +3284,13 @@ namespace
     constexpr int32_t CoopMission = 1;
     /// <summary>The scratch folders' group of the co-op tests' fan campaigns, and the package.</summary>
     constexpr std::string_view CoopFansGroup = "mc_coop_host_tests";
-    constexpr std::array<MCTestFans::MCFanManifest, 1> CoopFans{{
+    /// <summary>A fan campaign co-op hasn't been checked with, and one by the id of one it has (MCCoopPackages::Plays).</summary>
+    constexpr std::array<MCTestFans::MCFanManifest, 2> CoopFans{{
         {"coop-fan", R"j({"id": "coop-fan", "name": "Coop Fan 1", "version": "1", "campaigns": [
             {"slot": "original", "name": "Fan Front", "credit": "A fan", "missions": 2}]})j"},
+        {"dh42", R"j({"id": "dh42", "name": "Darkest Hours 4.2", "version": "4.2", "campaigns": [
+            {"slot": "original", "name": "Dark Front", "credit": "A fan", "missions": 2}], "files": [
+            {"path": "data/missions/mechcmdr1.fit", "bytes": 1, "sha256": "a1"}]})j"},
     }};
     /// <summary>The LAN room's port in the hosting test (the two-game tests' ports run to 29081).</summary>
     constexpr std::string_view CoopLanAddress = "127.0.0.1:29082";
@@ -3361,7 +3340,7 @@ namespace
 
 /// <summary>
 /// Port-only (the workspace's SPEC-coop.md, "What the player sees" and "Hosting"): CAMPAIGNS' CO-OP on MechCommander
-/// Gold's two campaigns' pages, none on a fan campaign's; from the keys it opens the co-op HOST GAME over CAMPAIGNS, its
+/// Gold's two campaigns' pages and a checked fan campaign's, none on another's; from the keys it opens the co-op HOST GAME over CAMPAIGNS, its
 /// title the campaign's, its rows the co-op campaign this game keeps (its players over where it stands and when it was
 /// saved), picked, then a new one; Up and Down pick, WHO CAN JOIN only for an internet game, Escape back to CAMPAIGNS.
 /// </summary>
@@ -3455,7 +3434,7 @@ TEST_CASE_ISOLATED(
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    // A fan campaign: no CO-OP.
+    // The fan campaigns: CO-OP on one co-op has been checked with, its own window; none on another.
     const MCTestFans::MCFansGot fans(CoopFansGroup, CoopFans);
 
     if (!fans.Linked())
@@ -3465,14 +3444,32 @@ TEST_CASE_ISOLATED(
 
     Press(SDL_SCANCODE_RETURN);
     REQUIRE(OnCampaigns());
-    const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen.Campaigns();
-    const auto fan = std::ranges::find(campaigns, std::optional<std::string>(CoopFans[0].Id),
-                                       &MCMainMenuModel::MCCampaignEntry::Package);
-    REQUIRE(fan != campaigns.end());
-    screen.Pick(static_cast<int>(fan - campaigns.begin()));
-    SettleWindow();
+    const auto pick = [&screen](std::string_view package)
+    {
+        const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen.Campaigns();
+        const auto fan = std::ranges::find(campaigns, std::optional<std::string>(package),
+                                           &MCMainMenuModel::MCCampaignEntry::Package);
+        REQUIRE(fan != campaigns.end());
+        screen.Pick(static_cast<int>(fan - campaigns.begin()));
+        SettleWindow();
+    };
+
+    pick(CoopFans[0].Id);
     CHECK(!screen.Coop());
     CHECK(!MCRemadeTest::Visible(screen, "coop"));
+    pick(CoopFans[1].Id);
+    CHECK(screen.Coop());
+    CHECK(MCRemadeTest::Visible(screen, "coop"));
+    screen.PressCoop();
+    SettleWindow();
+    MCCoopHostWindow& fanWindow = CoopWindowShown();
+    CHECK(fanWindow.Package() == std::optional<std::string>(CoopFans[1].Id));
+    CHECK_EQ(fanWindow.Eyebrow(), "Dark Front · Co-op");
+    REQUIRE_EQ(fanWindow.Rows().size(), size_t{1});
+    CHECK_EQ(fanWindow.Rows()[0].Name, "New campaign");
+    fanWindow.PressCancel();
+    SettleWindow();
+    REQUIRE(OnCampaigns());
 }
 
 /// <summary>

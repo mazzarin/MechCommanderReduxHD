@@ -3472,18 +3472,18 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0xe73436d6c996498c and Cal's 0x04248f93e3cdf362; with 0x3fffff, before CoopRoster, Ann's 0xe652fdbf4d15fb0e and
     // Cal's 0x0870de605ccce6dc; with 0x7fffff, before Disasters, Ann's 0xe7b4c71017797432 and Cal's
     // 0xf6cbfda577c35958; with 0xffffff, before EditorOrders, Ann's 0x11e50b91a92e1f87 and Cal's
-    // 0x9a6d40e9c0199129: the same messages but for those bits. Port fix (Redux HD): the
-    // players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started its game (before, Ann's
+    // 0x9a6d40e9c0199129; with 0x1ffffff, before CoopPackages, Ann's 0x7eca6ba0a377231e and Cal's
+    // 0xaf5d93cc5b8ec084: the same messages but for those bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started its game (before, Ann's
     // 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players' rules (50) once more
     // just before START (40), for every game to start by the same (before, Ann's 0x2cc1dd15852e0f35 without them; with
     // them and 0x9ffff, 0x43abdc3e21b14284).
     constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
                                                    37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
                                                    43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
-    constexpr uint64_t AnnDigest = 0x7eca6ba0a377231eull;
+    constexpr uint64_t AnnDigest = 0xea436eaec276bf5cull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xaf5d93cc5b8ec084ull;
+    constexpr uint64_t CalDigest = 0xaa9d1727618cf2daull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -4677,12 +4677,13 @@ TEST_CASE_ISOLATED(
     // shown twice 0x3e29f49f24f50054; with 0x1fffff, before CoopLances, 0x772221c664a56c4b, and shown twice
     // 0x39ff1d159a85c3be; with 0x3fffff, before CoopRoster, 0x7fc6367d75b43a8d, and shown twice 0x377356f129cecee8; with
     // 0x7fffff, before Disasters, 0xacd41e5c17574bb1, and shown twice 0x376f7f8ffd162a24; with 0xffffff, before
-    // EditorOrders, 0x8539532e18526bf0, and shown twice 0x7dd00d4424e69d25).
+    // EditorOrders, 0x8539532e18526bf0, and shown twice 0x7dd00d4424e69d25; with 0x1ffffff, before CoopPackages,
+    // 0x1842d44dc85c3a5d, and shown twice 0x5831f61a618686b8).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigest = 0x1842d44dc85c3a5dull;
+    constexpr uint64_t CatDigest = 0x2e05ccc74ae0a40bull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -4690,7 +4691,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
                                                              49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x5831f61a618686b8ull;
+    constexpr uint64_t CatDigestShownTwice = 0x580162650f17fd0eull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {
@@ -5520,7 +5521,8 @@ TEST_CASE("fan maps: the table names, credits, lists and fixes the fan maps by t
                     {"quote": "capture one", "shown": "Capture one"},
                     {"quote": "Caf\u00e9", "shown": "Bar"}]},
             "winterna.mpk": {"listed": false}},
-        "briefings": {"cArgePla.txt": [{"quote": "mechs", "shown": "'Mechs"}]}})json");
+        "briefings": {"cArgePla.txt": [{"quote": "mechs", "shown": "'Mechs"}]},
+        "objectives": {"isArgePla.txt": [{"quote": "CAPTURE DA HQ!!", "shown": "Capture Enemy HQ"}]}})json");
     REQUIRE(table.Read.has_value());
 
     for (const std::string_view file :
@@ -5565,12 +5567,17 @@ TEST_CASE("fan maps: the table names, credits, lists and fixes the fan maps by t
     CHECK(arena == std::vector<std::string>{"!!!! JUMP CAPABLE MECHS ARE A MUST !!!!"});
     CHECK_EQ(MCFanMaps::FixBriefing("CARGEPLA.TXT", "%fc1Bring mechs.%n"), std::string("%fc1Bring 'Mechs.%n"));
     CHECK_EQ(MCFanMaps::FixBriefing("isArgePla.txt", "Bring mechs."), std::string("Bring mechs."));
+    // An objective's fix is its whole name's, by the mission's Inner Sphere briefing.
+    CHECK_EQ(MCFanMaps::FixObjective("ISARGEPLA.TXT", "CAPTURE DA HQ!!"), std::string("Capture Enemy HQ"));
+    CHECK_EQ(MCFanMaps::FixObjective("isArgePla.txt", "CAPTURE DA HQ!! NOW"), std::string("CAPTURE DA HQ!! NOW"));
+    CHECK_EQ(MCFanMaps::FixObjective("cArgePla.txt", "CAPTURE DA HQ!!"), std::string("CAPTURE DA HQ!!"));
 
     // Points that aren't two counts, and a fix beyond Latin-1: not read, so no fan maps (every map 1998's, as written).
     for (const std::string_view bad :
          {R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1, -2]}}})json",
           R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1]}}})json",
-          R"json({"maps": {"a.mpk": {"description": [{"quote": "\u2019", "shown": "'"}]}}})json", "[1, 2]"})
+          R"json({"maps": {"a.mpk": {"description": [{"quote": "\u2019", "shown": "'"}]}}})json",
+          R"json({"objectives": {"isa.txt": [{"quote": "CAPTURE DA HQ!!"}]}})json", "[1, 2]"})
     {
         const MCTest::Scope scope{std::string(bad)};
         const MCScratchFanMaps wrong(folder.Path() / "wrong.json", bad);

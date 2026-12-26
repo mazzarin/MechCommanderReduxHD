@@ -12,9 +12,11 @@
 
 #include <atomic>
 #include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -98,6 +100,17 @@ struct MCCoopCompany
     /// its own from 1 (MCLogistics::GiveSeatNumbers). The start is left empty.
     /// </summary>
     static std::vector<MCCoopCompany> Deal(MCCoopCompany& start, size_t seats);
+
+    /// <summary>Reads a campaign's start, the same each time it's called (<see cref="ReadStart"/>); none when it's refused.</summary>
+    using MCStartReader = std::function<std::optional<MCCoopCompany>()>;
+
+    /// <summary>
+    /// The start <paramref name="read"/> gives, dealt among <paramref name="seats"/> players (<see cref="Deal"/>). A
+    /// start of fewer 'Mechs and vehicles than players (Prometheus' and Repulse's two vehicles) has its vehicles dealt
+    /// round again, from the first, until everyone has something to field. Its 'Mechs aren't: each has its own
+    /// MechWarrior, and there is one of each. None when the start is refused.
+    /// </summary>
+    static std::optional<std::vector<MCCoopCompany>> DealFor(size_t seats, const MCStartReader& read);
 
     /// <summary>
     /// The company's image: single player's save of it (MCMissionLogisticsBridge::PackSaveGame, packed as a save file
@@ -284,6 +297,13 @@ struct MCCoopCopy
     /// (<see cref="MCCoopCampaign::Copies"/>'s; 0 when it can't be told, and for a save not kept).
     /// </summary>
     SDL_Time Saved = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): a fan campaign's package, and its current mission's
+    /// scenario ("mis0203"), which a later version of the package may have at another place; none and empty for 1998's
+    /// campaigns, whose saves say neither.
+    /// </summary>
+    std::optional<std::string> Package;
+    std::string Scenario;
 };
 
 /// <summary>Port-only (Redux HD): what became of a co-op save offered to be kept (<see cref="MCCoopCampaign::KeepCopy"/>).</summary>
@@ -309,6 +329,8 @@ struct MCCoopLine
     std::atomic<bool> Own = false;
     /// <summary>The last save of a host's kept. The writer's alone till <see cref="MCCoopCampaign::FinishKeeping"/>.</summary>
     std::vector<uint8_t> Kept;
+    /// <summary>That host's key; as <see cref="Kept"/>, the writer's.</summary>
+    std::string From;
 };
 
 /// <summary>Port-only (Redux HD): how <see cref="MCCoopCampaign::KeepLater"/> keeps a save.</summary>
@@ -318,6 +340,8 @@ struct MCCoopKeepAs
     bool Hosts = false;
     /// <summary>With one: a copy kept that differs is backed up first, while it's this game's own line.</summary>
     std::shared_ptr<MCCoopLine> Line;
+    /// <summary>The key of the host whose save it is; none: this game's.</summary>
+    std::string From;
 };
 
 /// <summary>
@@ -375,6 +399,9 @@ struct MCCoopHeader
     uint32_t DealTurn = 0;
     std::vector<MCSeat> Seats;
     size_t Openings = 0;
+    /// <summary>A fan campaign's package and its mission's scenario (MCCoopCopy's).</summary>
+    std::optional<std::string> Package;
+    std::string Scenario;
 
     /// <summary>
     /// The campaign's save with this header, made of its companies' <paramref name="images"/>, none packed again; or why
@@ -582,6 +609,12 @@ struct MCCoopCampaign
     /// time; each that doesn't, logged.
     /// </summary>
     static std::vector<MCCoopCopy> Copies();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the copies kept of package <paramref name="package"/>'s
+    /// campaigns (none: 1998's), in its own saves' folder, whichever data plays; those of data not in play are listed
+    /// without their 'Mechs' chassis looked up, which hosting one does.
+    /// </summary>
+    static std::vector<MCCoopCopy> Copies(const std::optional<std::string>& package);
 
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting" and "Joining"): when the copy kept of campaign
@@ -595,6 +628,8 @@ struct MCCoopCampaign
     /// (logged when one is).
     /// </summary>
     static bool DeleteCopy(std::string_view id);
+    /// <summary>The same of package <paramref name="package"/>'s campaign (<see cref="Copies"/>'s), whichever data plays.</summary>
+    static bool DeleteCopy(std::string_view id, const std::optional<std::string>& package);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): the order a deal after a mission goes
@@ -629,6 +664,11 @@ struct MCCoopCampaign
     std::string Id;
     /// <summary>How many times the campaign has been saved (a game keeps the copy of the highest).</summary>
     uint32_t Serial = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the fan campaign's package it's of, as it was made
+    /// or read (MCCoopCopy's); its saves are kept in that one's save folder alone.
+    /// </summary>
+    std::optional<std::string> Package;
     /// <summary>The campaign's planet (CurPlanet: 0 1998's campaign, 1 the expansion's).</summary>
     int32_t Planet = 0;
     /// <summary>The campaign's current mission (MCLogistics::CurrentMission).</summary>
@@ -650,3 +690,15 @@ struct MCCoopCampaign
     /// </summary>
     std::vector<MCCoopCompany> Openings;
 };
+
+/// <summary>Port-only (Redux HD): the callsigns of the MechWarriors the seats of <paramref name="campaign"/> have.</summary>
+std::set<std::string> MCCoopCallsignsHeld(const MCCoopCampaign& campaign);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Nobody is left out"): with fewer MechWarriors for hire in the store
+/// of <paramref name="logistics"/> than seats of <paramref name="campaign"/> without one, puts up as many more as are
+/// short: the campaign's next, whom its later missions' stores put up (MCLogistics::NextPilotsForHire), at their own
+/// price. Returns them; none when there are enough, or when the campaign has no more.
+/// </summary>
+std::vector<std::shared_ptr<MCPurPilotData>> MCCoopHireEarly(const MCCoopCampaign& campaign,
+                                                             const MCLogistics& logistics);
