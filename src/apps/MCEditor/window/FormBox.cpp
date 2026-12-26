@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "window/FormBox.h"
 #include "EditorText.h"
+#include "MissionSettingsEdit.h"
 #include "resource.h"
 #include "window/WindowNumbers.h"
 
@@ -89,6 +90,6 @@ void FormBox::choose(const char* act, std::optional<int32_t> chosen) const
 
 void FormBox::refuse(const char* id, const CString& why) const
 {
-    showMessageBox(why, resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
+    showMessageBox(why, resourceText(IDS_MCEDITOR), refusalStyle(why));
     takeKeys(id);
 }

@@ -106,7 +106,7 @@ void SettingsPlayerDialog::OnOK()
 
         if (const std::optional<CString> refusal = edit.take(shown.number, typed); refusal.has_value())
         {
-            showMessageBox(*refusal, resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
+            showMessageBox(*refusal, resourceText(IDS_MCEDITOR), refusalStyle(*refusal));
             GotoDlgCtrl(GetDlgItem(shown.box));
             return;
         }
