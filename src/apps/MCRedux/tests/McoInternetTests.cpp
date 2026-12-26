@@ -1045,6 +1045,7 @@ TEST_CASE_ISOLATED("game: a join of a MechCommander Online room under way is cal
     REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 3; }));
     PickNamed(screen, "Solaris Night");
     const size_t registered = standIns.Mco.Asked("register_peer");
+    const uint64_t seats = MCMcoRooms::Now().Seen().Seats;
     standIns.Mco.Hold("register_peer");
     screen.PressJoin();
     REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Busy; }));
@@ -1061,7 +1062,84 @@ TEST_CASE_ISOLATED("game: a join of a MechCommander Online room under way is cal
     CHECK(standIns.Mco.Asked("register_peer") > registered);
     Settle();
     CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
+    // Not for a moment either.
+    CHECK_EQ(MCMcoRooms::Now().Seen().Seats, seats);
     CHECK(!screen.Seen().InRoom);
+    CHECK(DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): CANCEL on a join of MCO's room that waits behind a request MCO is slow to answer: MCO is never
+/// asked for the room.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a join of a MechCommander Online room called off before MechCommander Online is asked is never "
+    "asked for")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    PickNamed(screen, "Solaris Night");
+    const size_t polls = standIns.Mco.Asked("lobby_poll");
+    // The poll under way is answered, and the next waits.
+    standIns.Mco.Hold("lobby_poll");
+    std::this_thread::sleep_for(PollMost * 2);
+    const size_t registered = standIns.Mco.Asked("register_peer");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Busy; }));
+    PressDialogCancel();
+    standIns.Mco.LetGo();
+    REQUIRE(SettleUntil([] { return !MCMcoRooms::Now().Seen().Busy; }));
+    REQUIRE(SettleUntil([&] { return standIns.Mco.Asked("lobby_poll") > polls + 1; }));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
+    CHECK(!screen.Seen().InRoom);
+    CHECK(DialogText().empty());
+    CHECK_EQ(screen.Seen().Rows.size(), size_t{4});
+}
+
+/// <summary>
+/// Port-only (Redux HD): CANCEL on a join of MCO's room, then JOIN GAME again before MCO has answered: the first's end
+/// doesn't end the second's wait, and the player is in the room.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a MechCommander Online room joined again right after its join was called off keeps its wait up "
+    "until the player is in it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    PickNamed(screen, "Solaris Night");
+    // The poll under way is answered, and the next waits, the joins behind it.
+    standIns.Mco.Hold("lobby_poll");
+    std::this_thread::sleep_for(PollMost * 2);
+    const size_t registered = standIns.Mco.Asked("register_peer");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Busy; }));
+    PressDialogCancel();
+    screen.PressJoin();
+    Settle();
+    CHECK_EQ(DialogText(), std::string("Joining Solaris Night..."));
+
+    // The first is over, and MCO slow with the second.
+    standIns.Mco.Hold("register_peer");
+    std::this_thread::sleep_for(PollMost * 2);
+    Settle();
+    CHECK(MCMcoRooms::Now().Seen().Busy);
+    CHECK_EQ(DialogText(), std::string("Joining Solaris Night..."));
+
+    standIns.Mco.LetGo();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), registered + 1);
     CHECK(DialogText().empty());
 }
 

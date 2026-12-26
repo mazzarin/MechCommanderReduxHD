@@ -837,6 +837,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When INTERNET says to update, or that this copy is blocked, MechCommander Online's rooms can't be joined
   from it either. One picked just before could still be. INTERNET says it too when that was only told as a game was
   hosted or joined, and still does when it's left and opened again.
+- **Redux HD.** A MechCommander Online room whose joining is called off no longer shows for a moment.
 - **Redux HD.** A match whose other team has left in its planning no longer starts a battle against no one, whose
   loading divided by its players. When everyone left presses BEGIN MISSION, they go back to the room, the host's picks
   kept.

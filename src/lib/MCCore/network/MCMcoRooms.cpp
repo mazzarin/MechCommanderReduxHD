@@ -1149,6 +1149,7 @@ bool MCMcoRooms::Prepared(bool quiet)
 void MCMcoRooms::Join(std::string roomId, std::string password, std::string guestName)
 {
     // Busy from the ask (each way the join ends says so), the last refusal gone: a screen waits on it at once.
+    ++_JoinsAsked;
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -1164,6 +1165,8 @@ void MCMcoRooms::Join(std::string roomId, std::string password, std::string gues
     Post(
         [this, roomId = std::move(roomId), password = std::move(password), guestName = std::move(guestName)] mutable
         {
+            --_JoinsAsked;
+
             if (!guestName.empty())
             {
                 Rename(guestName);
@@ -1171,6 +1174,11 @@ void MCMcoRooms::Join(std::string roomId, std::string password, std::string gues
 
             DoJoin(roomId, std::move(password));
         });
+}
+
+void MCMcoRooms::EndJoinUnsaid()
+{
+    Show([this](MCMcoSeen& seen) { seen.Busy = _JoinsAsked > 0; });
 }
 
 void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
@@ -1188,10 +1196,11 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
         }
     }
 
-    if (_Seat)
+    // Port-only (Redux HD): or called off (CANCEL, the service turning this game away) before MCO was asked.
+    if (_Seat || CalledOff())
     {
         Wipe(password);
-        Show([](MCMcoSeen& seen) { seen.Busy = false; });
+        EndJoinUnsaid();
         return;
     }
 
@@ -1203,7 +1212,17 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
     }
 
     // The game's data read, the player in the lobby (Prepared says why not when its data can't be read).
-    if (!Prepared())
+    const bool prepared = Prepared();
+
+    // Port-only (Redux HD): called off while MCO's lobby answered.
+    if (CalledOff())
+    {
+        Wipe(password);
+        EndJoinUnsaid();
+        return;
+    }
+
+    if (!prepared)
     {
         Wipe(password);
 
@@ -1242,13 +1261,26 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
     auto seat = _Service->JoinRoom(_Peer, *room, password, _Content, true);
     Wipe(password);
 
-    if (!seat)
+    if (!seat && SignsOut(seat.error()))
     {
-        if (!SignsOut(seat.error()))
+        return;
+    }
+
+    // Port-only (Redux HD): called off while MCO answered: its seat goes back, and no room shows for a moment.
+    if (CalledOff())
+    {
+        if (seat)
         {
-            Refused(seat.error());
+            _InLobby = GiveBack(*seat);
         }
 
+        EndJoinUnsaid();
+        return;
+    }
+
+    if (!seat)
+    {
+        Refused(seat.error());
         return;
     }
 
@@ -2244,13 +2276,14 @@ void MCMcoRooms::LetSeatGo()
 
 void MCMcoRooms::Leave()
 {
-    // A look for the match on our games service under way stops at once: the leave waits behind it on this thread.
-    _LeaveAsked = true;
+    // A join, or a look for the match on our games service, under way stops: the leave waits behind it on the model's
+    // thread.
+    ++_LeavesAsked;
     Post(
         [this]
         {
             DoLeave();
-            _LeaveAsked = false;
+            --_LeavesAsked;
         });
 }
 
@@ -2284,18 +2317,20 @@ void MCMcoRooms::DoLeave()
     }
 
     EndMatch(MCMatchEnd::Interrupted);
+    _InLobby = GiveBack(*_Seat);
+    LetSeatGo();
+}
 
-    if (const auto left = _Service->LeaveRoom(_Peer, *_Seat); left)
-    {
-        // Leaving is registering back in the lobby.
-        _InLobby = true;
-    }
-    else
+bool MCMcoRooms::GiveBack(const MCMcoApi::MCSeat& seat)
+{
+    // Leaving is registering back in the lobby.
+    if (const auto left = _Service->LeaveRoom(_Peer, seat); !left)
     {
         SDL_Log("MechCommander Online: leaving the room: %s", MCMcoApi::Describe(left.error()).c_str());
+        return false;
     }
 
-    LetSeatGo();
+    return true;
 }
 
 void MCMcoRooms::LetSeatGoAtQuit()
@@ -3122,7 +3157,7 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
     if (std::optional<MCServiceMcoGame> ours = OurGame(match))
     {
         // Left as it was found: not joined (the leave comes next).
-        if (_LeaveAsked)
+        if (CalledOff())
         {
             return;
         }
@@ -3146,7 +3181,7 @@ void MCMcoRooms::PlayAsGuest(const MCMcoApi::MCMatch& match)
     }
 
     // Left while looking: no relay joined (the leave comes next).
-    if (_LeaveAsked)
+    if (CalledOff())
     {
         return;
     }
@@ -3174,7 +3209,7 @@ std::optional<MCServiceMcoGame> MCMcoRooms::OurGame(const MCMcoApi::MCMatch& mat
     // A match called off before (GameFailed) doesn't cut this one's look short.
     _Cancel = false;
     const Clock::time_point until = Clock::now() + _Setup.OursWait;
-    const std::function<bool()> stopped = [this] { return _Cancel || _LeaveAsked || StoppingNow(); };
+    const std::function<bool()> stopped = [this] { return _Cancel || CalledOff() || StoppingNow(); };
 
     // The host's game may still be starting: asked again until the wait is up.
     for (;;)
