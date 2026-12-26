@@ -9,6 +9,9 @@
 #include "../../MCEditor/EditorPath.h"
 #include "../../MCEditor/HdTacticalMap.h"
 #include "../../MCEditor/HeightEdit.h"
+#include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapFeaturesModel.h"
+#include "../../MCEditor/MapView.h"
 #include "../../MCEditor/TacticalMapShape.h"
 #include "../../MCEditor/TypedNumber.h"
 #include "../../MCEditor/window/EditorSettings.h"
@@ -637,5 +640,67 @@ TEST_CASE_ISOLATED("Editor window: the tactical map shows the map's water, woods
         CHECK(map.take());
         CHECK(!map.isDrawn());
     }
+}
+
+namespace
+{
+    /// <summary>Counts what Map Features asks of the view: a walk over what is selected, each.</summary>
+    class CountedTaker final : public PieceTaker
+    {
+    public:
+        void takePiece(UINT command) override { _picked = command; }
+        void takeBuilding(int32_t, int32_t) override {}
+        void takeUnit(int32_t, int32_t) override {}
+
+        CommandState stateOfPiece(UINT command) override
+        {
+            Asked++;
+            return {.isChecked = command == _picked};
+        }
+
+        size_t Asked = 0;
+
+    private:
+        UINT _picked = 0;
+    };
+}
+
+/// <summary>A pick asks of the page's pieces once, and what shows the matches after it asks of those that show alone.</summary>
+TEST_CASE("Editor window: a pick in Map Features asks of each piece once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("features-asked");
+    game.TakeStockMap("Achilles");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath("Achilles"), true));
+    CountedTaker taker;
+    MapFeaturesModel model(taker);
+    model.start(true);
+    const auto isFirst = [](size_t match) { return match == 0; };
+
+    const uint64_t before = model.version();
+    taker.Asked = 0;
+    model.pick(1);
+    CHECK_EQ(taker.Asked, model.tiles().size());
+    CHECK(model.tiles()[1].isPicked);
+    // The picture's frame moves with it.
+    CHECK(model.version() != before);
+
+    taker.Asked = 0;
+    model.updateFound(isFirst);
+    CHECK_EQ(taker.Asked, size_t{0});
+    model.search("concrete");
+    REQUIRE(model.found().size() > 1);
+    taker.Asked = 0;
+    model.updateFound(isFirst);
+    CHECK_EQ(taker.Asked, size_t{1});
+    taker.Asked = 0;
+    model.update(isFirst);
+    CHECK_EQ(taker.Asked, model.tiles().size() + 1);
 }
 #endif

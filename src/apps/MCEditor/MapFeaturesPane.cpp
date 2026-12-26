@@ -343,8 +343,23 @@ void MapFeaturesPane::showListed()
 void MapFeaturesPane::showPicked()
 {
     showListed();
-    OnUpdateCmdUI(nullptr, FALSE);
+    _pieces.updateFound([this](size_t match) { return isMatchShown(match); });
+    makeRoomForChoices();
     Invalidate(FALSE);
+}
+
+bool MapFeaturesPane::isMatchShown(size_t match) const
+{
+    CRect visible;
+    return visible.IntersectRect(tileRect(match), _grid) != FALSE || match == _marked.picked();
+}
+
+void MapFeaturesPane::makeRoomForChoices()
+{
+    if (_pieces.isSearching() && _pieces.showsChoices() != (_choicesLine > 0))
+    {
+        layOut();
+    }
 }
 
 void MapFeaturesPane::OnCategoryPicked()
@@ -375,18 +390,8 @@ void MapFeaturesPane::OnUpdateCmdUI([[maybe_unused]] CFrameWnd* pTarget, [[maybe
         return;
     }
 
-    // Of the matches, those that show, and the one Enter picks.
-    const bool changed = _pieces.update(
-        [&](size_t match)
-        {
-            CRect visible;
-            return visible.IntersectRect(tileRect(match), _grid) != FALSE || match == _marked.picked();
-        });
-
-    if (_pieces.isSearching() && _pieces.showsChoices() != (_choicesLine > 0))
-    {
-        layOut();
-    }
+    const bool changed = _pieces.update([this](size_t match) { return isMatchShown(match); });
+    makeRoomForChoices();
 
     if (changed)
     {
