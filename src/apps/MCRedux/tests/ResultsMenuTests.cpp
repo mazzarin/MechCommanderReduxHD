@@ -1363,6 +1363,65 @@ TEST_CASE_ISOLATED("game: CLASSIC's rematch choices write a name whole where it 
 }
 
 /// <summary>
+/// CLASSIC's scroll column (release 12's, MCClassicParts::MCScroll) at the panes that have one, over lists from just past
+/// the pane to one of thousands of lines: a press under the thumb pages down and one over it up, the thumb dragged to
+/// either end of its track shows the list's, and the wheel goes a line each way. Red before: a press just under a thumb
+/// shorter than the arrow paged up, and a list of more than 19 panes never reached its last lines.
+/// </summary>
+TEST_CASE("classic: a list's column pages toward the press and drags to its end, however long the list")
+{
+    constexpr int ArrowHeight = MCClassicTokens::Scroll::ArrowHeight;
+    constexpr int LineHeight = MCClassicTokens::Results::SalvageStep;
+
+    for (const int pane : {MCClassicTokens::Results::SalvageHeight, 120, 184, 300, 380})
+    {
+        for (const int panes : {2, 4, 7, 15, 25, 100})
+        {
+            const MCTest::Scope scope(std::format("a pane of {}, {} panes of lines", pane, panes));
+            const int height = pane * panes / LineHeight * LineHeight;
+            // (An end's offset can be a rounding short of it, as release 12's.)
+            const int furthest = height - pane;
+            MCClassicParts::MCScroll scroll(pane);
+            scroll.SetRowHeight(LineHeight);
+            scroll.Show(height, false);
+            REQUIRE(scroll.Scrolls());
+
+            CHECK(scroll.Wheel(MCClassicParts::WheelParts));
+            CHECK(scroll.Offset() >= LineHeight - 1);
+            CHECK(scroll.Offset() <= LineHeight);
+            CHECK(scroll.Wheel(-MCClassicParts::WheelParts));
+            CHECK_EQ(scroll.Offset(), 0);
+
+            // From the middle: under the thumb, then over it.
+            scroll.SetSliderPos((pane - scroll.SliderHeight()) / 2);
+            const int middle = scroll.Offset();
+            scroll.Press(scroll.SliderPos() + scroll.SliderHeight() + 1);
+            scroll.Release(true);
+            const int lower = scroll.Offset();
+            CHECK(lower > middle);
+            scroll.Press(scroll.SliderPos() - 1);
+            scroll.Release(true);
+            CHECK(scroll.Offset() < lower);
+
+            const auto drag = [&scroll](int to)
+            {
+                const int thumb = scroll.SliderPos() + 1;
+                scroll.Press(thumb);
+                scroll.Drag(thumb + to);
+                scroll.Release(true);
+            };
+
+            drag(pane);
+            CHECK(scroll.Offset() >= furthest - 1);
+            CHECK(scroll.Offset() <= furthest);
+            CHECK(scroll.SliderPos() + scroll.SliderHeight() <= pane - ArrowHeight);
+            drag(-pane);
+            CHECK_EQ(scroll.Offset(), 0);
+        }
+    }
+}
+
+/// <summary>
 /// Port-only: CLASSIC's results' tabs over the pilots' boxes: 1998's letters where the names fit, smaller together where
 /// they don't, and only past the least size cut, whole letters at a time.
 /// </summary>

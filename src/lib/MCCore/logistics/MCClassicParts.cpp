@@ -603,7 +603,9 @@ void MCClassicParts::MCScroll::SetSliderPos(int position)
     _SliderPos = std::max(std::min(position, _SliderMax), ArrowHeight);
     const auto scrollPos = static_cast<float>(static_cast<double>(_SliderPos - ArrowHeight) /
                                               static_cast<double>(_PaneHeight - 2 * ArrowHeight) * Percent);
-    _ScrollPos = std::min(scrollPos, _MaxScroll);
+    // The slider at its track's foot shows the content's: one kept at its least height, over a very long list, stands
+    // for more than its share of the track, and stopped short of the last lines.
+    _ScrollPos = _SliderPos == _SliderMax ? _MaxScroll : std::min(scrollPos, _MaxScroll);
     _LastOffset = Offset();
 }
 
@@ -653,7 +655,9 @@ void MCClassicParts::MCScroll::Press(int y)
         return;
     }
 
-    SetSliderPos(ArrowHeight + _SliderPos <= y ? _SliderHeight + _SliderPos : _SliderPos - _SliderHeight);
+    // OB-320 (fixed): the original took a press as under the slider from an arrow's height below its top, so one just
+    // under a shorter slider (a long list's) paged up.
+    SetSliderPos(_SliderPos + _SliderHeight <= y ? _SliderPos + _SliderHeight : _SliderPos - _SliderHeight);
 }
 
 void MCClassicParts::MCScroll::Release(bool overColumn)
