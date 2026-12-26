@@ -48,6 +48,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -813,6 +814,96 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
     CHECK(GroundOf(map) != before);
     CHECK(action->undo());
     CheckSame("tile", before, GroundOf(map));
+}
+
+/// <summary>
+/// A stroke that comes back to ground it changed already, as beside a hill it raised, is undone to what was there before
+/// it, concrete and crops too: each tool in turn, over what the ones before it left.
+/// </summary>
+TEST_CASE("Editor tools: a stroke over ground it changed itself is undone to what it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr uint32_t Rounds = 6;
+    constexpr int32_t Presses = 14;
+    constexpr POINT Corner = {40, 40};
+    constexpr int32_t Across = 7;
+    constexpr int32_t LowerStep = -1;
+    const MCEditorTestGame game("tools-again");
+    MapDocument document;
+    MakeEmptyMap(document, true);
+    EditorMap& map = *document.map;
+    const auto ground = [&map]
+    {
+        std::vector<std::string> lines = GroundOf(map);
+
+        for (size_t tile = 0; tile < lines.size(); tile++)
+        {
+            lines[tile] += std::format(", concrete {}, crop {}", map.tiles[tile].concIndex, map.tiles[tile].cropIndex);
+        }
+
+        return lines;
+    };
+
+    TextureTool dirt(TEXTURE_DIRT, 0);
+    ConcreteTool concrete(TEXTURE_CONC, 1);
+    ConcreteTool crops(TEXTURE_CROP, 1);
+    VertexTool raise(RaiseStep, TEXTURE_GRASS, true, 0);
+    VertexTool lower(LowerStep, TEXTURE_GRASS, true, 0);
+    HillTool hills(false);
+    HillTool flatten(true);
+    CliffTool cliff;
+    WaterTool water;
+    const std::pair<std::string_view, EditorTool*> tools[] = {
+        {"dirt", &dirt},   {"concrete", &concrete}, {"hills", &hills},     {"crops", &crops}, {"raise", &raise},
+        {"cliff", &cliff}, {"lower", &lower},       {"flatten", &flatten}, {"water", &water}};
+    std::mt19937 places(1);
+    seedRandom(1);
+    int32_t changes = 0;
+
+    for (uint32_t round = 0; round < Rounds; round++)
+    {
+        for (const auto& [name, tool] : tools)
+        {
+            const std::vector<std::string> before = ground();
+            tool->begin(map);
+
+            for (int32_t press = 0; press < Presses; press++)
+            {
+                const auto middle = [&places](int32_t first)
+                { return (2 * (first + static_cast<int32_t>(places() % Across)) + 1) * tileWorldWidth / 2; };
+
+                const int32_t x = middle(Corner.x);
+                const int32_t y = middle(Corner.y);
+                int32_t viewX = 0;
+                int32_t viewY = 0;
+                map.mapToView(x, y, map.terrainHeight(x, y), &viewX, &viewY);
+                static_cast<void>(tool->apply(map, viewX, viewY, 0));
+            }
+
+            const std::unique_ptr<EditorAction> action(tool->end());
+
+            if (action == nullptr)
+            {
+                CheckSame("tile", before, ground());
+                continue;
+            }
+
+            changes++;
+            const std::string what = std::format("round {}, {}: tile", round, name);
+            const std::vector<std::string> after = ground();
+            CHECK(action->undo());
+            CheckSame(what, before, ground());
+            CHECK(action->redo());
+            CheckSame(what, after, ground());
+        }
+    }
+
+    CHECK(changes > static_cast<int32_t>(Rounds));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
 }
 
 /// <summary>

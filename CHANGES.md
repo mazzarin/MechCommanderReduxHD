@@ -1317,6 +1317,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   building alone, or after water on level ground, nothing.
 - Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
   changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
+- Undoing hills, cliffs, water, concrete, crops or a change of height brings back the ground there was before the drag. The
+  original left some of it as the drag had painted it, such as grass where there was concrete or dirt.
 - **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
 - **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
   order names it, as every other change of height does. The original left units and buildings under water.

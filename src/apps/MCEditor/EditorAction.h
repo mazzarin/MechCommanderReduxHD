@@ -65,6 +65,11 @@ public:
     void recordVertex(int32_t col, int32_t row);
     /// <summary>Whether tile (<paramref name="col"/>, <paramref name="row"/>) is recorded.</summary>
     bool isRecorded(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): adds the records of <paramref name="other"/>, an action of the same use. A tile both have is
+    /// kept as the earlier record has it, which is how it was before the use.
+    /// </summary>
+    void takeRecords(const TileAction& other);
 
     /// <summary>One recorded tile: where and how it was.</summary>
     /// <remarks>0x3c bytes (a 0x44-byte list node).</remarks>
@@ -73,6 +78,8 @@ public:
         int32_t col;
         int32_t row;
         EditorTile tile;
+        /// <summary>Port-only (Redux HD): its place among all the records made, the earliest lowest.</summary>
+        uint64_t order = 0;
     };
 
     /// <summary>The recorded tiles, in the order recorded (+0x18).</summary>
@@ -81,4 +88,8 @@ public:
     EditorMap* map;
     /// <summary>Which tiles are recorded: bit <c>row * 240 + col</c> (+0x24).</summary>
     uint8_t recorded[0x1c20] = {};
+
+private:
+    /// <summary>Port-only (Redux HD): how many records all actions have made.</summary>
+    static inline uint64_t recordsMade = 0;
 };

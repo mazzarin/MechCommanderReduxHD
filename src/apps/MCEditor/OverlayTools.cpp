@@ -355,15 +355,9 @@ bool OverlayTool::applyAgain(EditorMap& map, int32_t x, int32_t y, ToolKeys keys
     ObjectsAction* erased = eraser.objectsAction;
     eraser.objectsAction = nullptr;
 
-    if (!erased->objects.empty() || !erased->records.empty())
+    if (heightAction != nullptr)
     {
-        for (const TileAction::TileRecord& record : erased->records)
-        {
-            if (heightAction != nullptr)
-            {
-                heightAction->recordTile(record.col, record.row, record.tile);
-            }
-        }
+        heightAction->takeRecords(*erased);
     }
 
     delete erased;
