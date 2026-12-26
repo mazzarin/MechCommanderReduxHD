@@ -1,0 +1,16 @@
+# From Lukas-tek-no-logic's Linux build, pull request 7.
+[Desktop Entry]
+Type=Application
+Name=MechCommander Redux HD
+GenericName=Real-time tactics game
+Comment=Play MechCommander Gold with HD art
+Exec=MCRedux
+Icon=MCRedux
+Terminal=false
+Categories=Game;StrategyGame;
+StartupWMClass=MCRedux
+Actions=ChooseFolder;
+
+[Desktop Action ChooseFolder]
+Name=Choose the Game Folder Again
+Exec=env MCREDUX_CHOOSE_FOLDER=1 MCRedux

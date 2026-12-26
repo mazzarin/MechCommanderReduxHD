@@ -135,6 +135,12 @@ add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/app
                         ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
 target_link_libraries(MCEditor PRIVATE mc_editor MCCore)
 
+# A crash's places have their lines, as Windows' .pdb files give them, in the programs as built, which the run keeps.
+# The AppImage's are stripped of them (appimage.sh).
+foreach(program_part IN ITEMS MCCore mc_editor MCRedux MCEditor)
+  target_compile_options(${program_part} PRIVATE -g1)
+endforeach()
+
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
