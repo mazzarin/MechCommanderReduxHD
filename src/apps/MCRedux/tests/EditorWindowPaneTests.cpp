@@ -630,11 +630,12 @@ TEST_CASE_ISOLATED("Editor window: the tactical map shows the map's water, woods
         const auto read = readTileTable(table);
         REQUIRE(!read.has_value());
         CHECK_EQ(read.error(), std::format("{} {}", table.GetString(), wrong));
+        // The drawing's thread reads it: what was drawn before goes as that one is taken.
         map.mapChanged();
-        CHECK(!map.start(document, size, [] {}));
-        CHECK(!map.isBusy());
-        CHECK(!map.isDrawn());
+        REQUIRE(map.start(document, size, [] {}));
         CHECK(!map.isStale());
+        CHECK(map.take());
+        CHECK(!map.isDrawn());
     }
 }
 #endif
