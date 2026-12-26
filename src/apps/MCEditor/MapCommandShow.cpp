@@ -39,7 +39,8 @@ namespace
             , _area(area)
             , _isArea(isArea)
             , _hasMission(open.hasMission())
-            , _mission(missionOf(open.map()))
+            , _isShown(_hasMission && open.mistakes() == 0)
+            , _mission(open.mistakes() == 0 ? missionOf(open.map()) : MCMissionSource{})
         {
         }
 
@@ -52,7 +53,7 @@ namespace
                 showGround();
             }
 
-            if (_hasMission)
+            if (_isShown)
             {
                 showBuildings();
                 showUnits();
@@ -60,7 +61,7 @@ namespace
             }
 
             // An area has no objectives or events of its own.
-            if (_hasMission && !_isArea)
+            if (_isShown && !_isArea)
             {
                 showObjectives();
                 showEvents();
@@ -99,11 +100,10 @@ namespace
                              : _open.added ? ", an added map"
                                            : ", one of the game's own"));
 
-            if (const size_t mistakes = _open.document.missionText.mistakes.size(); mistakes > 0)
+            if (_open.mistakes() > 0)
             {
-                _report.json["mistakes"] = mistakes;
-                line(std::format("{} has {}, so its mission isn't shown: check {} lists them.", _open.textName(),
-                                 counted(mistakes, "mistake", "mistakes"), _open.name));
+                _report.json["mistakes"] = _open.mistakes();
+                line(_open.whyMissionIsnt("shown"));
             }
             else if (!_hasMission)
             {
@@ -587,6 +587,8 @@ namespace
         CellArea _area;
         bool _isArea;
         bool _hasMission;
+        /// <summary>Whether that is the mission its text says: with mistakes in it, the map has the one last saved.</summary>
+        bool _isShown;
         MCMissionSource _mission;
         /// <summary>The cells of the mission's buildings.</summary>
         std::set<std::pair<int32_t, int32_t>> _ofMission;

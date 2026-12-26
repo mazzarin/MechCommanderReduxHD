@@ -149,6 +149,14 @@ struct CommandMap
     bool hasMission();
     /// <summary>Why a save leaves its mission as it is, a sentence; nothing when it doesn't.</summary>
     std::optional<std::string> whyMissionStays() const;
+    /// <summary>
+    /// How many mistakes its mission's text has. With any, the mission on the map is the one last saved, not the text's.
+    /// </summary>
+    size_t mistakes() const { return document.missionText.mistakes.size(); }
+    /// <summary>
+    /// "yard.mission.json has 1 mistake, so its mission isn't <paramref name="shown"/>: check yard lists them."
+    /// </summary>
+    std::string whyMissionIsnt(std::string_view shown) const;
     /// <summary>What <see cref="name"/> is called in a sentence.</summary>
     std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
 };

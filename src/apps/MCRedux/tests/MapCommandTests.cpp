@@ -408,6 +408,23 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     const nlohmann::json drawn = Run({"picture", name, "--out", file.string(), "--json"}).Json();
     CHECK_EQ(drawn["names left out"].size(), size_t{0});
 
+    // Its text mistaken again, what was built from it before isn't shown as its mission.
+    WriteBytes(game.TextPath(name), mistaken);
+    const nlohmann::json unread = Run({"show", name, "--json"}).Json();
+    CHECK_EQ(unread["mistakes"], 1);
+    CHECK_EQ(unread["title"], "");
+    CHECK_EQ(unread["mission"], true);
+
+    for (const std::string_view part : {"buildings", "units", "drop zones", "objectives", "events"})
+    {
+        CHECK_EQ(unread.contains(part) ? part : "", "");
+    }
+
+    CHECK_EQ(Run({"picture", name, "--out", file.string(), "--json"}).Json()["mistakes"], 1);
+    CHECK(Has(Run({"picture", name, "--out", file.string()}).Text,
+              "yard.mission.json has 1 mistake, so its mission isn't drawn: check yard lists them.\n"));
+    WriteBytes(game.TextPath(name), YardMission);
+
     // A copy's mission is the same, comments and all.
     CHECK_EQ(Run({"new", "copied", "--from", name}).Code, Done);
     CHECK_EQ(Bytes(game.TextPath("copied")), YardMission);

@@ -324,7 +324,7 @@ namespace
                 return copied;
             }
 
-            if (const size_t mistakes = (*copied)->document.missionText.mistakes.size(); mistakes > 0)
+            if (const size_t mistakes = (*copied)->mistakes(); mistakes > 0)
             {
                 return std::unexpected(std::format("{} has {}, so its mission can't be copied: check {} lists them.",
                                                    (*copied)->textName(), counted(mistakes, "mistake", "mistakes"),
@@ -493,6 +493,12 @@ std::vector<MCMapProblem> CommandMap::problems()
 bool CommandMap::hasMission()
 {
     return hasText || document.findProblems().hasMission;
+}
+
+std::string CommandMap::whyMissionIsnt(std::string_view shown) const
+{
+    return std::format("{} has {}, so its mission isn't {}: check {} lists them.", textName(),
+                       counted(mistakes(), "mistake", "mistakes"), shown, name);
 }
 
 std::optional<std::string> CommandMap::whyMissionStays() const

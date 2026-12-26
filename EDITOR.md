@@ -1961,6 +1961,8 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
 name with spaces in quotation marks. You cannot change a map of the game. Make a copy of it first.
 
+If the text file of the map has mistakes, `show` and `picture` do not show the mission. `check` shows the mistakes.
+
 | Option | Commands | Function |
 |---|---|---|
 | `--at 180,180` | `show`, `picture` | The column and the row of the center of an area |
