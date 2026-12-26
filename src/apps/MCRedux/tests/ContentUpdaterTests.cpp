@@ -4901,8 +4901,12 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
              std::string("THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN."));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Refused}),
              std::string("A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN."));
-    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}),
-             std::string("THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN."));
+#ifdef __linux__
+    constexpr std::string_view ProxyText = "THIS COMPUTER'S PROXY ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#else
+    constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#endif
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}), std::string(ProxyText));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Network}), std::string(NetworkText));
 
     // The host there, but without the release's files: anything else.

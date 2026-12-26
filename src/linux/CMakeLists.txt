@@ -114,11 +114,10 @@ set_source_files_properties(${MC_SRC}/lib/bc7enc_rdo/ert.cpp PROPERTIES COMPILE_
 
 include(${MC_SRC}/cmake/game.cmake)
 
-# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads and the relay's
-# trust (MC_CURL_SOURCES), the AppImage's updates, the memory, the reports and the crashes' trace.
-# TODO: the rooms' WebSocket over curl. MCWebSocketStandIn.cpp stands in for it, and goes when MCWebSocketCurl.cpp comes.
+# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads, the internet
+# games and the relay's trust (MC_CURL_SOURCES), the AppImage's updates, the memory, the reports and the crashes' trace.
 set(MC_LINUX_OWN ${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryLinux.cpp
-                 ${MC_SRC}/apps/MCRedux/MCCrashTraceLinux.cpp ${CMAKE_CURRENT_SOURCE_DIR}/MCWebSocketStandIn.cpp)
+                 ${MC_SRC}/apps/MCRedux/MCCrashTraceLinux.cpp)
 set_source_files_properties(${MC_LINUX_OWN} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # Vulkan's types, for the cards' memory: from SDL's copy of Khronos' headers, for that file alone.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp PROPERTIES

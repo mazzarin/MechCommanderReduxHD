@@ -42,14 +42,14 @@ namespace
     }
 
     /// <summary>
-    /// What shows a transfer moved on: its steps' times, each 0 until it's done, and the bytes both ways. None when curl
-    /// won't say.
+    /// What shows a transfer moved on: its steps' times, each 0 until it's done, the bytes both ways, and the headers',
+    /// which those leave out. None when curl won't say.
     /// </summary>
     constexpr std::array ProgressInfos = {CURLINFO_NAMELOOKUP_TIME_T,    CURLINFO_CONNECT_TIME_T,
                                           CURLINFO_APPCONNECT_TIME_T,    CURLINFO_PRETRANSFER_TIME_T,
                                           CURLINFO_STARTTRANSFER_TIME_T, CURLINFO_REDIRECT_TIME_T,
                                           CURLINFO_SIZE_UPLOAD_T,        CURLINFO_SIZE_DOWNLOAD_T};
-    using MCProgress = std::array<curl_off_t, ProgressInfos.size()>;
+    using MCProgress = std::array<curl_off_t, ProgressInfos.size() + 1>;
 
     std::optional<MCProgress> Progress(CURL* easy)
     {
@@ -63,6 +63,14 @@ namespace
             }
         }
 
+        long headers = 0;
+
+        if (curl_easy_getinfo(easy, CURLINFO_HEADER_SIZE, &headers) != CURLE_OK)
+        {
+            return std::nullopt;
+        }
+
+        progress.back() = headers;
         return progress;
     }
 
@@ -194,6 +202,13 @@ MCCurlRunner::MCEnd MCCurlRunner::Run(std::chrono::milliseconds step)
             if (message->msg == CURLMSG_DONE)
             {
                 const CURLcode code = message->data.result;
+
+                if (code == CURLE_OK)
+                {
+                    // Nothing it wrote on the way failed the transfer, so none of it is what fails later (Why).
+                    _Error.front() = '\0';
+                }
+
                 return {
                     .Code = code, .Why = code == CURLE_OK ? std::string() : Why(code), .Cancelled = _Cancelled.load()};
             }
@@ -296,5 +311,14 @@ int64_t MCCurlRunner::Number(CURLINFO info) const
 
 std::string MCCurlRunner::Why(CURLcode code) const
 {
-    return _Error.front() != '\0' ? _Error.data() : curl_easy_strerror(code);
+    std::string why = _Error.front() != '\0' ? _Error.data() : curl_easy_strerror(code);
+
+    // One line, for the log: a certificate's faults come a line each.
+    while (why.ends_with('\n'))
+    {
+        why.pop_back();
+    }
+
+    std::ranges::replace(why, '\n', ' ');
+    return why;
 }

@@ -215,6 +215,9 @@ namespace
             // None waited for: the body goes with the headers.
             _Runner.Header("Expect:");
             _Runner.Set<CURLOPT_POST>(true);
+            // On a connection of its own: when one kept from before ends with no answer, curl sends the request again,
+            // and the host may have done what the first asked (made an account, which the second is then refused).
+            _Runner.Set<CURLOPT_FRESH_CONNECT>(true);
             _Runner.Set<CURLOPT_POSTFIELDSIZE_LARGE>(post.Body.size());
             _Runner.Set<CURLOPT_POSTFIELDS>(post.Body.data());
 
@@ -316,8 +319,13 @@ namespace
             const int64_t system = _Runner.Number(CURLINFO_OS_ERRNO);
             const bool connecting = end.Code == CURLE_COULDNT_CONNECT || end.Code == CURLE_OPERATION_TIMEDOUT;
 
-            if (end.Code == CURLE_COULDNT_RESOLVE_PROXY || end.Code == CURLE_PROXY ||
-                (connecting && !began && _Runner.Number(CURLINFO_USED_PROXY) != 0))
+            // Offline first, as on Windows: with no network nothing answers, a proxy or a firewall no more than the host.
+            if (!OnNetwork())
+            {
+                error.Why = MCHttpSource::MCUnreached::Offline;
+            }
+            else if (end.Code == CURLE_COULDNT_RESOLVE_PROXY || end.Code == CURLE_PROXY ||
+                     (connecting && !began && _Runner.Number(CURLINFO_USED_PROXY) != 0))
             {
                 error.Why = MCHttpSource::MCUnreached::Proxy;
             }
@@ -325,10 +333,6 @@ namespace
             {
                 // This computer's own firewall answers so; a refusal from beyond it is ECONNREFUSED.
                 error.Why = MCHttpSource::MCUnreached::Refused;
-            }
-            else if (!OnNetwork())
-            {
-                error.Why = MCHttpSource::MCUnreached::Offline;
             }
 
             return error;

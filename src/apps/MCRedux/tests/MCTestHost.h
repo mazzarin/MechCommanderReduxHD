@@ -111,6 +111,16 @@ namespace MCTestHosts
         /// </summary>
         void StallAfter(int64_t bytes) { _StallAfter = bytes; }
 
+        /// <summary>
+        /// Answers with a file have <paramref name="lines"/> more lines in their heads, each sent <paramref name="wait"/>
+        /// after the one before.
+        /// </summary>
+        void SlowHead(int lines, std::chrono::milliseconds wait)
+        {
+            _HeadLines = lines;
+            _HeadWait = wait;
+        }
+
         /// <summary>Answers send their body <paramref name="bytes"/> at a time, waiting <paramref name="wait"/> after each.</summary>
         void Pace(size_t bytes, std::chrono::milliseconds wait)
         {
@@ -301,6 +311,13 @@ namespace MCTestHosts
                                      ? std::format("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\n",
                                                    first, bytes.size() - 1, bytes.size())
                                      : std::string("HTTP/1.1 200 OK\r\n");
+
+            for (int line = 0; line < _HeadLines; line++)
+            {
+                Send(client, std::exchange(answer, std::format("X-Line: {}\r\n", line)));
+                std::this_thread::sleep_for(_HeadWait.load());
+            }
+
             answer += std::format("Content-Length: {}\r\nConnection: close\r\n\r\n", bytes.size() - first);
             const int64_t cut = _CutAfter.exchange(-1);
             const int64_t stall = _StallAfter.exchange(-1);
@@ -395,6 +412,8 @@ namespace MCTestHosts
         std::atomic<int64_t> _CutAfter = -1;
         std::atomic<uint64_t> _Passed = 0;
         std::atomic<int64_t> _StallAfter = -1;
+        std::atomic<int> _HeadLines = 0;
+        std::atomic<std::chrono::milliseconds> _HeadWait{};
         std::atomic<size_t> _PaceBytes = 0;
         std::atomic<std::chrono::milliseconds> _PaceWait{};
         std::atomic<int> _FailStatus = 0;
@@ -408,8 +427,10 @@ namespace MCTestHosts
     };
 
     /// <summary>
-    /// A server on this machine for the platform's POST: takes the requests that come, one connection at a time, each
-    /// read whole (its head, then its Content-Length's body) and kept, and answers each with the next scripted answer.
+    /// A server on this machine for the platform's POST: takes the requests that come, one at a time, each read whole
+    /// (its head, then its Content-Length's body) and kept, and answers each with the next scripted answer. The
+    /// connection is then closed, or with an answer that doesn't say so ("Connection: close") waits for another request
+    /// while new ones are taken too. An empty answer, or none left: the connection closed with no answer.
     /// </summary>
     class MCPostServer
     {
@@ -445,18 +466,24 @@ namespace MCTestHosts
     private:
         void Serve()
         {
+            constexpr std::string_view Closing = "Connection: close";
             size_t answered = 0;
+            MCSocket::Handle kept = MCSocket::InvalidHandle;
 
             while (!_Stop)
             {
+                std::array<MCSocketTransport::MCWaiting, 2> waiting{{{.Socket = _Listener}, {.Socket = kept}}};
+                MCSocketTransport::Wait(waiting, static_cast<int>(PollTime.count()));
                 MCSocket::Address from;
-                const MCSocket::Handle client = _Net.AcceptTcp(_Listener, from);
+                const MCSocket::Handle client =
+                    waiting[1].Ready ? std::exchange(kept, MCSocket::InvalidHandle) : _Net.AcceptTcp(_Listener, from);
 
                 if (client == MCSocket::InvalidHandle)
                 {
-                    std::this_thread::sleep_for(PollTime);
                     continue;
                 }
+
+                bool keep = false;
 
                 if (std::string request = Read(client); !request.empty())
                 {
@@ -467,12 +494,16 @@ namespace MCTestHosts
 
                     if (answered < _Answers.size())
                     {
-                        Send(client, _Answers[answered++]);
+                        const std::string& answer = _Answers[answered++];
+                        Send(client, answer);
+                        keep = !answer.empty() && !answer.contains(Closing);
                     }
                 }
 
-                _Net.Close(client);
+                _Net.Close(keep ? std::exchange(kept, client) : client);
             }
+
+            _Net.Close(kept);
         }
 
         /// <summary>A request whole, or empty when it doesn't come in time.</summary>

@@ -1,9 +1,10 @@
 #pragma once
 
 // Port: a WebSocket to the internet games' service (SPEC-in-game-lobby.md's "The service"), polled. Each platform's own
-// (the Mac's NSURLSession, Windows' WinHTTP: apps/MCRedux's MCWebSocketMac.mm and MCWebSocketWin.cpp), so the
-// service's certificate is checked against the system's own roots and the system's proxy settings apply. (libdatachannel's
-// WebSocket checks no certificate on Windows, and on the Mac only against roots the game would ship.)
+// (the Mac's NSURLSession, Windows' WinHTTP, Linux's curl: apps/MCRedux's MCWebSocketMac.mm, MCWebSocketWin.cpp and
+// MCWebSocketCurl.cpp), so the service's certificate is checked against the system's own roots and the system's proxy
+// settings apply. (libdatachannel's WebSocket checks no certificate on Windows, and on the Mac only against roots the
+// game would ship.)
 
 #include <cstddef>
 #include <cstdint>

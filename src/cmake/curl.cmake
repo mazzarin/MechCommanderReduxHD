@@ -69,7 +69,7 @@ mc_add_curl()
 
 set(MC_CURL_SOURCES)
 
-foreach(name MCCertificates MCCurl MCHttpGetCurl)
+foreach(name MCCertificates MCCurl MCHttpGetCurl MCWebSocketCurl)
   list(APPEND MC_CURL_SOURCES ${MC_SRC}/apps/MCRedux/${name}.cpp)
 endforeach()
 
