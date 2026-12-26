@@ -1954,20 +1954,12 @@ TEST_CASE_ISOLATED("game: a left click's attack stops within reach of the unit's
 
     REQUIRE(turret != nullptr);
     DefaultAttackRange = FanRange;
-    std::vector<int32_t> shots(lance.size());
-    std::vector<std::vector<float>> ready(lance.size());
     std::shared_ptr<MCMover> farthest = lance.front();
 
-    for (size_t unit = 0; unit < lance.size(); unit++)
+    for (const std::shared_ptr<MCMover>& mover : lance)
     {
-        MCMover& mover = *lance[unit];
-        CHECK_EQ(mover.GetFireRange(ByDefault), std::min(FanRange, mover.GetFireRange(Longest)));
-        farthest = mover.GetFireRange(Longest) > farthest->GetFireRange(Longest) ? lance[unit] : farthest;
-
-        for (int32_t weapon = mover.NumOther; weapon < mover.NumOther + mover.NumWeapons; weapon++)
-        {
-            ready[unit].push_back(mover.Inventory[weapon].ReadyTime);
-        }
+        CHECK_EQ(mover->GetFireRange(ByDefault), std::min(FanRange, mover->GetFireRange(Longest)));
+        farthest = mover->GetFireRange(Longest) > farthest->GetFireRange(Longest) ? mover : farthest;
 
         MCTacticalOrder order;
         order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
@@ -1976,27 +1968,47 @@ TEST_CASE_ISOLATED("game: a left click's attack stops within reach of the unit's
         order.AttackParams.Method = 0;
         order.AttackParams.Range = ByDefault;
         order.AttackParams.Pursue = 1;
-        mover.HandleTacticalOrder(order, 1, 0);
-        CHECK_EQ(mover.GetPilot()->OrderFireRange, mover.GetFireRange(ByDefault));
+        mover->HandleTacticalOrder(order, 1, 0);
     }
 
-    for (int32_t frame = 0; frame < MostFrames && std::ranges::contains(shots, 0); frame++)
+    // The battle until each of the units has fired, or the time is up: the shots of each (its weapons readying again).
+    const auto fight = [&turret](const std::vector<std::shared_ptr<MCMover>>& units)
     {
-        MCTestGame::RunFrame(FrameSeconds);
-        // (Kept standing, so each has the time to come up to it.)
-        turret->SetDamage(0.0f);
-
-        for (size_t unit = 0; unit < lance.size(); unit++)
+        const auto readyTimes = [](const MCMover& mover)
         {
-            for (size_t weapon = 0; weapon < ready[unit].size(); weapon++)
+            std::vector<float> times;
+
+            for (int32_t weapon = mover.NumOther; weapon < mover.NumOther + mover.NumWeapons; weapon++)
             {
-                const float now =
-                    lance[unit]->Inventory[lance[unit]->NumOther + static_cast<int32_t>(weapon)].ReadyTime;
-                shots[unit] += now != ready[unit][weapon] ? 1 : 0;
-                ready[unit][weapon] = now;
+                times.push_back(mover.Inventory[weapon].ReadyTime);
+            }
+
+            return times;
+        };
+
+        std::vector<int32_t> shots(units.size());
+        std::vector<std::vector<float>> ready;
+        std::ranges::transform(units, std::back_inserter(ready),
+                               [&readyTimes](const std::shared_ptr<MCMover>& unit) { return readyTimes(*unit); });
+
+        for (int32_t frame = 0; frame < MostFrames && std::ranges::contains(shots, 0); frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+            // (Kept standing, so each has the time to come up to it.)
+            turret->SetDamage(0.0f);
+
+            for (size_t unit = 0; unit < units.size(); unit++)
+            {
+                std::vector<float> now = readyTimes(*units[unit]);
+                shots[unit] += now != ready[unit] ? 1 : 0;
+                ready[unit] = std::move(now);
             }
         }
-    }
+
+        return shots;
+    };
+
+    const std::vector<int32_t> shots = fight(lance);
 
     for (size_t unit = 0; unit < lance.size(); unit++)
     {
@@ -2004,11 +2016,13 @@ TEST_CASE_ISOLATED("game: a left click's attack stops within reach of the unit's
         CHECK(shots[unit] > 0);
     }
 
-    // The PPC gone, its attack goes on at what the rest reach.
+    // The PPC gone under way, the same order brings the rest to bear.
     REQUIRE_EQ(farthest->GetFireRange(ByDefault), FanRange);
     REQUIRE_EQ(farthest->GetPilot()->CurTacOrder.AttackParams.Range, ByDefault);
+    CHECK_EQ(farthest->GetPilot()->OrderFireRange, FanRange);
     farthest->Inventory[farthest->LongestRangeWeapon].Disabled = 1;
     farthest->CalcLongestRangeWeapon();
+    CHECK_EQ(farthest->GetFireRange(ByDefault), farthest->GetFireRange(Longest));
     CHECK(farthest->GetFireRange(ByDefault) < FanRange);
-    CHECK_EQ(farthest->GetPilot()->OrderFireRange, farthest->GetFireRange(ByDefault));
+    CHECK(fight({farthest}).front() > 0);
 }

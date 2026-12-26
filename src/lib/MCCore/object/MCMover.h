@@ -246,6 +246,8 @@ public:
     virtual void CalcAmmoTotals();
     virtual int CalcOptimalRange(std::shared_ptr<MCGameObject> target);
     virtual int32_t CalcLongestRangeWeapon();
+    /// <summary>GetFireRange's selector of a left click's attack: the rules' DefaultAttackRange.</summary>
+    static constexpr int32_t DefaultAttackRangeSelector = -4;
     virtual float GetFireRange(int32_t which);
     /// <summary>getFireRange(-2).</summary>
     virtual float GetMaxFireRange();

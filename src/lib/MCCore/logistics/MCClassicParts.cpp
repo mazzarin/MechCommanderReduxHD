@@ -649,7 +649,7 @@ void MCClassicParts::MCScroll::Press(int y)
     }
 
     // The track: grab the slider, or page toward the click.
-    if (_SliderPos < y && y < _SliderHeight + _SliderPos)
+    if (_SliderPos <= y && y < _SliderHeight + _SliderPos)
     {
         _DragY = y;
         _Dragging = true;

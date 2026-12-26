@@ -476,7 +476,14 @@ auto MCMover::CalcMoveGoal(std::shared_ptr<MCGameObject> target, MCVector3D move
         }
 
         ringRange = 0;
-        const float orderFireRange = Pilot.lock()->OrderFireRange;
+        float orderFireRange = Pilot.lock()->OrderFireRange;
+
+        // OB-321: a left click's attack given at the rules' distance goes on at what the unit reaches now, its long weapon
+        // lost since (or its order from a battle saved before the fix). At 1998's rules, the same distance.
+        if (attackRange == DefaultAttackRangeSelector && orderFireRange == DefaultAttackRange)
+        {
+            orderFireRange = GetFireRange(DefaultAttackRangeSelector);
+        }
 
         if (orderFireRange > 0.0f)
         {

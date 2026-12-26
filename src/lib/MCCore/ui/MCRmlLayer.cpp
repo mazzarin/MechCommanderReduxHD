@@ -163,7 +163,7 @@ namespace
         }
 
         // Right Alt alone types letters on many keyboards (AltGr+L is a Polish one's crossed l).
-        if ((key.mod & SDL_KMOD_ALT) == SDL_KMOD_RALT)
+        if ((key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI)) == SDL_KMOD_RALT)
         {
             return true;
         }
