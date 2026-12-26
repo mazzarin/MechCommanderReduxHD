@@ -58,6 +58,11 @@ inline constexpr std::string_view LaunchedUnitFile = "mech";
 inline constexpr std::string_view LaunchedMatchUnitFile = "part";
 /// <summary>What their pilots' are called before theirs ("warr0000").</summary>
 inline constexpr std::string_view LaunchedPilotFile = "warr";
+/// <summary>
+/// What a match's start's own brain parameter file is called after it, its computer units' orders, as the map editor names
+/// a mission's (<c>&lt;mission&gt;Params</c>).
+/// </summary>
+inline constexpr std::string_view StartOrdersSuffix = "Params";
 
 /// <summary>
 /// What a campaign's state for each mission is called before its number ("start1" for the second), in the save folder,

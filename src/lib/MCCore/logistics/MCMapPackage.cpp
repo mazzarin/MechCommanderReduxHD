@@ -178,7 +178,8 @@ namespace
         return (folder == MissionFolder && name == MissionStartFile) ||
                (folder == SaveFolder && IsCampaignStateFile(name)) ||
                (folder == ProfileFolder && (isNumbered(LaunchedUnitFile) || isNumbered(LaunchedMatchUnitFile))) ||
-               (folder == WarriorFolder && isNumbered(LaunchedPilotFile));
+               (folder == WarriorFolder && (isNumbered(LaunchedPilotFile) ||
+                                            name == Lowered(std::format("{}{}", MissionStartFile, StartOrdersSuffix))));
     }
 
     /// <summary>What's wrong with <paramref name="path"/> as any map's file, a sentence.</summary>

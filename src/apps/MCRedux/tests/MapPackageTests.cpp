@@ -979,8 +979,9 @@ TEST_CASE("Map package: a name the game writes a launch's files by is refused")
     forged.Add("data/missions/profiles/mech0000.fit", "x");
     CHECK_EQ(forged.Refused(), "data/missions/profiles/mech0000.fit has a name the game keeps for itself.");
 
-    for (const std::string_view path : {"data/missions/profiles/mech0000.fit", "data/missions/profiles/part12.fit",
-                                        "data/missions/warriors/warr0011.fit"})
+    for (const std::string_view path :
+         {"data/missions/profiles/mech0000.fit", "data/missions/profiles/part12.fit",
+          "data/missions/warriors/warr0011.fit", "data/missions/warriors/bridgeparams.fit"})
     {
         std::vector<MCMapFile> files = FilesFor(MapFile);
         files.push_back({.Path = std::string(path), .Bytes = BytesOf("a weaker unit")});
