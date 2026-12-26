@@ -132,12 +132,16 @@ public:
     /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
     /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
     /// </summary>
+    /// <param name="toClear">
+    /// Port-only (Redux HD): gets the units whose orders the map maker lets the save clear, for the caller to clear once it
+    /// is to be made; those in it aren't asked about again.
+    /// </param>
     /// <remarks>
     /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
     /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
     /// were its game's memory, and it plays in Redux HD, which has no such limit.
     /// </remarks>
-    bool checkMission(DaoDatabase& database, const CString& name);
+    bool checkMission(DaoDatabase& database, const CString& name, std::vector<MoverObject*>& toClear);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>

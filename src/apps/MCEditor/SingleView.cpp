@@ -281,7 +281,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
     const CString archive = guid + ".FST";
     const CString archiveName = distributionArchiveName(name);
-    buildFastFile(RESPONSE_FILE, archive);
+    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the terrain, missions and warriors folders.
     const CString copies = "*" + guid + "*.*";
@@ -311,11 +311,12 @@ void SingleView::OnFileWriteDistributionFileDpk()
     response.WriteString("data\\savegame\\" + name + ".sol\n");
     response.WriteString(archiveName + "\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, folder + dpkName + DPK_EXTENSION,
-                  ListedElsewhere{.name = archiveName, .path = archive});
+    const CString dpk = folder + dpkName + DPK_EXTENSION;
+    const bool isWritten =
+        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
     DeleteFileA(archive);
 
-    playDistributionSound();
+    tellDistributionFile(dpk, isWritten);
     EndWaitCursor();
 }

@@ -12,3 +12,9 @@ CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& 
 
 /// <summary>Plays the sound a distribution file is done with.</summary>
 void playDistributionSound();
+
+/// <summary>
+/// Port-only (Redux HD): plays that sound for the distribution file <paramref name="path"/>, or says that it couldn't be
+/// written when it isn't <paramref name="isWritten"/>. The original played it either way.
+/// </summary>
+void tellDistributionFile(const CString& path, bool isWritten);

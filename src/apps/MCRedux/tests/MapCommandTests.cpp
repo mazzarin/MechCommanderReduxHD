@@ -77,30 +77,6 @@ namespace
         return times;
     }
 
-    /// <summary>A file or folder without some of its owner's rights, for as long as this is there.</summary>
-    class WithoutRights
-    {
-    public:
-        WithoutRights(std::filesystem::path path, std::filesystem::perms rights)
-            : _path(std::move(path)), _rights(rights)
-        {
-            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::remove);
-        }
-
-        ~WithoutRights()
-        {
-            std::error_code error;
-            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::add, error);
-        }
-
-        WithoutRights(const WithoutRights&) = delete;
-        WithoutRights& operator=(const WithoutRights&) = delete;
-
-    private:
-        std::filesystem::path _path;
-        std::filesystem::perms _rights;
-    };
-
     /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
     constexpr std::string_view StockMap = "achilles";
     constexpr std::string_view OwnMap = "yard";
@@ -1366,6 +1342,18 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         WriteBytes(copysPart, "// Another\n");
         CHECK_EQ(Run({"new", "yard2", "--from", name}).Text,
                  "yard2_OWN.abi is there already, with another script than yard_OWN.abi. Move it away first.\n");
+
+        // One that can't be read isn't taken for none, whichever's it is.
+        for (const std::filesystem::path& script : {copysPart, ownPart})
+        {
+            const WithoutRights sealed(script, std::filesystem::perms::owner_read);
+            const Ran stopped = Run({"new", "yard2", "--from", name});
+            CHECK_EQ(stopped.Code, NotRun);
+            CHECK(Has(stopped.Text, std::format("{}.\n", script.filename().string())));
+            CHECK(stopped.Text.starts_with("Couldn't read "));
+        }
+
+        CHECK(Bytes(copysPart) == "// Another\n");
         std::filesystem::remove(copysPart);
         REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
@@ -1382,6 +1370,18 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
         WriteBytes(ownPart, OwnPart);
+
+        // Save Map Only: the mission's files are of the ground before.
+        {
+            MapDocument document;
+            document.openMissions();
+            REQUIRE(document.openMission(CString(name.c_str()), true));
+            REQUIRE(document.saveAll(maker.MapPath(name), false));
+        }
+
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
+                 "yard.elv has changed since the map was built: --map build yard first.\n");
+        REQUIRE_EQ(Run({"build", name}).Code, Done);
 
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");

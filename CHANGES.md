@@ -1375,6 +1375,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
+- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
+  a mission script or a `.dpk` cut short passed for a whole one.
+- Cancelling a save no longer clears the orders of a unit whose wall is gone.
+- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
+  could still show it.
 - Fixed several memory, file and handle leaks.
 
 ---

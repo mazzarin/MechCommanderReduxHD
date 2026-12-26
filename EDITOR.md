@@ -1178,6 +1178,9 @@ To delete a map:
 3. Click **Delete**.
 4. Click **Yes**.
 
+If the editor cannot remove a file of the map, it shows the name of the file and removes nothing. The map stays in the
+list. Make sure that the file is not read-only and that no other program uses it. Then delete the map again.
+
 ### Save
 
 1. Click **File > Save...** (Ctrl+S).
@@ -1195,7 +1198,7 @@ A name must obey these rules:
 |---|---|
 | **Save...** | Saves the map and its mission. |
 | **Save As...** | Saves them with a new name. |
-| **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
+| **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. Use **Save...** before you give the map to other players. |
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
@@ -2229,7 +2232,7 @@ To use `--data` each time, make a shortcut:
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |
-| "Couldn't write..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. A full disk can also make the files of the mission incomplete. If this occurs, make space on the disk. Then save again. |
+| "Couldn't write..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
 | "The game is putting an update in place..." | Wait until the game starts. Then open the editor again. |
 | "The game's last update stopped partway..." | Start the game. Then open the editor again. |
 | "The editor doesn't know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
