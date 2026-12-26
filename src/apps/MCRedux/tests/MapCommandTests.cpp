@@ -57,6 +57,47 @@ namespace
         return *found;
     }
 
+    /// <summary>When a trial says <paramref name="what"/> of the unit or thing <paramref name="who"/>, by a key of its line.</summary>
+    std::vector<double> TimesOf(const nlohmann::json& trial, std::string_view what, std::string_view key,
+                                const nlohmann::json& who)
+    {
+        std::vector<double> times;
+
+        for (const nlohmann::json& event : trial["events"])
+        {
+            if (event.value("what", "") == what && event.contains(key) && event[key] == who)
+            {
+                times.push_back(event["at"].get<double>());
+            }
+        }
+
+        return times;
+    }
+
+    /// <summary>A file or folder without some of its owner's rights, for as long as this is there.</summary>
+    class WithoutRights
+    {
+    public:
+        WithoutRights(std::filesystem::path path, std::filesystem::perms rights)
+            : _path(std::move(path)), _rights(rights)
+        {
+            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::remove);
+        }
+
+        ~WithoutRights()
+        {
+            std::error_code error;
+            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::add, error);
+        }
+
+        WithoutRights(const WithoutRights&) = delete;
+        WithoutRights& operator=(const WithoutRights&) = delete;
+
+    private:
+        std::filesystem::path _path;
+        std::filesystem::perms _rights;
+    };
+
     /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
     constexpr std::string_view StockMap = "achilles";
     constexpr std::string_view OwnMap = "yard";
@@ -451,6 +492,123 @@ TEST_CASE("Map command: a save draws the HD pictures, and one that stops part wa
     CHECK(Has(stopped.Text, "Stopped"));
     CHECK(Has(stopped.Text, " Its files are as they were.\n"));
     CHECK(FilesIn(game.DataFolder()) == before);
+}
+
+TEST_CASE("Map command: what another program wrote since the map was opened isn't saved over")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-meanwhile");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    REQUIRE_EQ(Edit(game, YardList).Code, Done);
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    const auto refused = [&](bool withMission, const std::filesystem::path& changed, std::string_view bytes)
+    {
+        const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(name);
+        REQUIRE(open.has_value());
+        WriteBytes(changed, bytes);
+        const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+        const CommandResult<SavedFiles> saved = saveCommandMap(**open, withMission);
+        CHECK_EQ(saved.has_value() ? "" : saved.error(),
+                 "Another program changed yard after this command opened it. Nothing was written: do the command "
+                 "again.");
+        CHECK(FilesIn(game.DataFolder()) == before);
+    };
+
+    std::string theirs(YardMission);
+    theirs.replace(theirs.find("The Yard"), std::string_view("The Yard").size(), "Theirs");
+    refused(true, game.TextPath(name), theirs);
+    CHECK_EQ(Bytes(game.TextPath(name)), theirs);
+    // The ground saved by the editor's window, whatever is in it.
+    const std::filesystem::path ground = game.TerrainFolder() / "yard.elv";
+    refused(true, ground, Bytes(ground));
+    refused(false, ground, Bytes(ground));
+    // With nothing changed meanwhile, it's saved.
+    const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(name);
+    REQUIRE(open.has_value());
+    CHECK(saveCommandMap(**open, true).has_value());
+}
+
+TEST_CASE("Map command: a file it can't read stays, and a new map that can't be finished leaves nothing")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    using std::filesystem::perms;
+    const MCEditorTestGame game("map-command-rights");
+    const std::string name(OwnMap);
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    std::filesystem::create_directories(missions);
+
+    // The ground can be written and the mission's text can't: the next try starts as this one did.
+    {
+        const WithoutRights sealed(missions, perms::owner_write);
+        const Ran stopped = Run({"new", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, "yard.mission.json."));
+        CHECK(Has(stopped.Text, " Its files are as they were.\n"));
+        CHECK(FilesIn(game.TerrainFolder()).empty());
+    }
+
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    REQUIRE_EQ(Edit(game, YardList).Code, Done);
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+
+    // A file a save would write over, which can't be kept to be put back.
+    const std::filesystem::path paths = game.TerrainFolder() / "yard.gmm";
+    const std::string kept = Bytes(paths);
+    REQUIRE(!kept.empty());
+    {
+        const WithoutRights sealed(paths, perms::owner_all);
+        const Ran stopped = Run({"build", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, "yard.gmm can't be read, so it couldn't be put back if the save failed. Nothing was "
+                                "written.\n"));
+    }
+
+    CHECK(Bytes(paths) == kept);
+
+    // A text that can't be read is there all the same: neither read nor new writes one in its place.
+    {
+        const WithoutRights sealed(game.TextPath(name), perms::owner_all);
+        CHECK_EQ(Run({"read", name}).Text, "yard's mission has its text already: Data/Missions/yard.mission.json.\n");
+    }
+
+    CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+    WriteBytes(game.TextPath("alone"), YardMission);
+    {
+        const WithoutRights sealed(game.TextPath("alone"), perms::owner_all);
+        CHECK(Has(Run({"new", "alone"}).Text, "There is a mission's text called alone.mission.json already"));
+    }
+
+    CHECK_EQ(Bytes(game.TextPath("alone")), YardMission);
+}
+
+TEST_CASE("Map command: a new map isn't called as a mission that is there, whatever that mission's ground is called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-taken");
+    // A player's old map: its room file and its mission have names of their own.
+    WriteBytes(game.DataFolder() / "SaveGame" / "harbor.mpk", "a room file");
+    WriteBytes(game.DataFolder() / "Missions" / "quay.fit", "a mission");
+    CHECK_EQ(Run({"new", "Harbor"}).Text,
+             "There is a mission called harbor already: Data/SaveGame/harbor.mpk. A new map needs another name.\n");
+    CHECK_EQ(Run({"new", "quay", "--solo"}).Text,
+             "There is a mission called quay already: Data/Missions/quay.fit. A new map needs another name.\n");
+    CHECK(FilesIn(game.TerrainFolder()).empty());
+    CHECK_EQ(Run({"new", "harbors"}).Code, Done);
 }
 
 TEST_CASE("Map command: a map's files made by hand are read whatever is in them, and the game's names aren't written")

@@ -1950,7 +1950,7 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 | `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
-| `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
+| `new NAME` | Makes a new map with an empty mission. It does not replace a map or a mission. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |

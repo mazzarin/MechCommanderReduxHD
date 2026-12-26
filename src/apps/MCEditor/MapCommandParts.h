@@ -171,8 +171,8 @@ struct SavedFiles
 };
 
 /// <summary>
-/// Saves the map, with its mission or alone. A save that stops part way leaves the files as they were, but for the rows of
-/// the editor's database, which the mission's text goes before.
+/// Saves the map, with its mission or alone, unless another program has written it since it was opened. A save that stops
+/// part way leaves the files as they were, but for the rows of the editor's database, which the mission's text goes before.
 /// </summary>
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
 

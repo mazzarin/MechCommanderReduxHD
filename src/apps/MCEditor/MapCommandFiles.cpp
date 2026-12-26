@@ -96,6 +96,22 @@ namespace
         return files;
     }
 
+    /// <summary>The files saving <paramref name="open"/> writes, its pictures among them.</summary>
+    std::vector<CString> filesToSave(CommandMap& open, bool withMission)
+    {
+        CommandDocument& document = open.document;
+        const CString base = document.dataPath + TERRAIN_FOLDER + open.name.c_str();
+        std::vector<CString> files = ownPictureFiles(base);
+        std::ranges::transform(document.filesOfSave(base + ".fit", withMission, MissionSave::Full),
+                               std::back_inserter(files), &EditorSaveFile::path);
+        return files;
+    }
+
+    bool isThere(const CString& file)
+    {
+        return FileStamp::of(file) != FileStamp();
+    }
+
     /// <summary>Files as they were before a save, to be put back when it stops part way.</summary>
     class FilesBefore
     {
@@ -104,14 +120,26 @@ namespace
         {
             for (const CString& file : files)
             {
-                _files.emplace_back(file, FileBytes(file));
+                std::optional<std::vector<uint8_t>> bytes = FileBytes(file);
+
+                // One that's there and can't be read isn't one the save made.
+                if (!bytes.has_value() && isThere(file))
+                {
+                    _unread = utf8(file);
+                    continue;
+                }
+
+                _files.emplace_back(file, std::move(bytes));
             }
         }
 
-        /// <returns>The files that couldn't be, by name.</returns>
-        std::vector<std::string> putBack() const
+        /// <summary>A file that is there and couldn't be read, which nothing could put back.</summary>
+        const std::optional<std::string>& unread() const { return _unread; }
+
+        /// <returns>What to say of them, after why the save stopped.</returns>
+        std::string putBack() const
         {
-            std::vector<std::string> left;
+            std::string left;
 
             for (const auto& [file, bytes] : _files)
             {
@@ -121,16 +149,37 @@ namespace
 
                 if (!isBack)
                 {
-                    left.push_back(utf8(file));
+                    left += " " + utf8(file);
                 }
             }
 
-            return left;
+            return left.empty() ? " Its files are as they were." : " Its files were put back, but for these:" + left;
         }
 
     private:
         std::vector<std::pair<CString, std::optional<std::vector<uint8_t>>>> _files;
+        std::optional<std::string> _unread;
     };
+
+    /// <summary>
+    /// Whether another program has written the ground or the mission's text of <paramref name="open"/> since it was opened.
+    /// </summary>
+    bool isChangedSince(CommandMap& open)
+    {
+        CommandDocument& document = open.document;
+        const CString name(open.name.c_str());
+
+        // A new map, or a copy, has none of its own yet.
+        if (document.missionName().CompareNoCase(name) != 0)
+        {
+            return false;
+        }
+
+        // The document's first look at a change waits for its writer to finish; its second says so.
+        const bool isChanged = document.changedOnDisk() || document.changedOnDisk();
+        const std::optional<std::string> text = readMissionText(name);
+        return isChanged || (text.has_value() && *text != document.missionText.text);
+    }
 
     /// <summary>A map's problems in a line.</summary>
     std::string headline(const std::string& name, size_t problems, size_t stopping)
@@ -231,10 +280,27 @@ namespace
                                                        : "a map of the game's own");
         }
 
-        return known != maps.end() ? std::optional(std::format("There is a map called {0} already: --map edit {0} "
-                                                               "changes it. A new map needs another name.",
-                                                               name))
-                                   : std::nullopt;
+        if (known != maps.end())
+        {
+            return std::format("There is a map called {0} already: --map edit {0} changes it. A new map needs another "
+                               "name.",
+                               name);
+        }
+
+        // The list goes by the grounds: a mission that a player put there may be on one called something else.
+        const std::string file = CString(name.c_str()).MakeLower().GetString();
+
+        for (const std::string& path :
+             {"Data/SaveGame/" + file + ".mpk", "Data/SaveGame/" + file + ".sol", "Data/Missions/" + file + ".fit"})
+        {
+            if (isThere(EditorDataPath() + "\\" + path.c_str()))
+            {
+                return std::format("There is a mission called {} already: {}. A new map needs another name.", file,
+                                   path);
+            }
+        }
+
+        return std::nullopt;
     }
 
     /// <summary>Makes the map the options ask for, or copies the one they name.</summary>
@@ -553,6 +619,13 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
 
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
 {
+    if (isChangedSince(open))
+    {
+        return std::unexpected(std::format("Another program changed {} after this command opened it. Nothing was "
+                                           "written: do the command again.",
+                                           open.name));
+    }
+
     CommandDocument& document = open.document;
     const auto before = savedFiles(document.dataPath);
     const CString path = document.dataPath + TERRAIN_FOLDER + open.name.c_str() + ".fit";
@@ -560,25 +633,23 @@ CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
     std::error_code error;
     std::filesystem::create_directories(filePath(document.dataPath + TERRAIN_FOLDER), error);
 
-    std::vector<CString> files = ownPictureFiles(document.dataPath + TERRAIN_FOLDER + open.name.c_str());
-    std::ranges::transform(document.filesOfSave(path, withMission, MissionSave::Full), std::back_inserter(files),
-                           &EditorSaveFile::path);
-    const FilesBefore untouched(files);
+    const FilesBefore untouched(filesToSave(open, withMission));
+
+    if (untouched.unread().has_value())
+    {
+        return std::unexpected(
+            std::format("{} can't be read, so it couldn't be put back if the save failed. Nothing was "
+                        "written.",
+                        *untouched.unread()));
+    }
+
     const bool saved = document.saveAll(path, withMission);
     SavedFiles result{.notes = document.finishPictures()};
 
     if (!saved)
     {
-        std::string why = whyFailed(std::format("{} couldn't be saved.", open.name));
-        const std::vector<std::string> left = untouched.putBack();
-        why += left.empty() ? " Its files are as they were." : " Its files were put back, but for these:";
-
-        for (const std::string& file : left)
-        {
-            why += " " + file;
-        }
-
-        return std::unexpected(why);
+        const std::string why = whyFailed(std::format("{} couldn't be saved.", open.name));
+        return std::unexpected(why + untouched.putBack());
     }
 
     std::vector<std::string>& written = result.written;
@@ -684,11 +755,15 @@ CommandReport readCommand(const CommandOptions& options)
 
     const CString name(open.name.c_str());
 
-    if (open.hasText || !open.hasMission())
+    if (isThere(missionTextPath(name)))
     {
-        return CommandReport::notRun(open.hasText ? std::format("{}'s mission has its text already: Data/Missions/{}.",
-                                                                open.name, open.textName())
-                                                  : std::format("{} has no mission to read.", open.name));
+        return CommandReport::notRun(
+            std::format("{}'s mission has its text already: Data/Missions/{}.", open.name, open.textName()));
+    }
+
+    if (!open.hasMission())
+    {
+        return CommandReport::notRun(std::format("{} has no mission to read.", open.name));
     }
 
     CommandReport report;
@@ -720,7 +795,7 @@ CommandReport newCommand(const CommandOptions& options)
 
     const CString name(options.name.c_str());
 
-    if (readMissionText(name).has_value())
+    if (isThere(missionTextPath(name)))
     {
         return CommandReport::notRun(std::format("There is a mission's text called {}{} already, without a map. Move "
                                                  "it away first.",
@@ -738,6 +813,13 @@ CommandReport newCommand(const CommandOptions& options)
     // A copy's mission comes with it, in its text's own words where it has one.
     const std::string text = open.document.writtenText();
     open.name = options.name;
+    // All of it or nothing: a map left without its mission would keep the next try from the name.
+    std::vector<CString> files = filesToSave(open, false);
+    files.push_back(missionTextPath(name));
+    files.push_back(ownScriptPath(name));
+    const FilesBefore untouched(files);
+    const auto couldntWrite = [&untouched](const CString& file)
+    { return CommandReport::notRun(std::format("Couldn't write {}.{}", utf8(file), untouched.putBack())); };
     CommandResult<SavedFiles> written = saveCommandMap(open, false);
 
     if (!written)
@@ -747,12 +829,12 @@ CommandReport newCommand(const CommandOptions& options)
 
     if (!writeMissionText(name, text))
     {
-        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
+        return couldntWrite(missionTextPath(name));
     }
 
     if (!copyOwnScript(CString(options.from.c_str()), name))
     {
-        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(ownScriptPath(name))));
+        return couldntWrite(ownScriptPath(name));
     }
 
     written->written.push_back(std::format("Data/Missions/{}", open.textName()));
