@@ -798,6 +798,13 @@ CommandReport playCommand(const CommandOptions& options)
         first.solo = true;
         campaign->source.Operations = {{.Name = {}, .Missions = {first.name}}};
         openCampaignMissions(*campaign, false, {});
+
+        // As the mission is refused when it's played by its own name.
+        if (campaign->notBuilt.has_value())
+        {
+            return CommandReport::notRun(*campaign->notBuilt);
+        }
+
         return campaign->mistakes.empty() ? playMap(first) : campaignReport(*campaign);
     }
 

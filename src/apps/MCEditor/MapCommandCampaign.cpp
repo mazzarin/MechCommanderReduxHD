@@ -200,6 +200,7 @@ namespace
 
         if (!build)
         {
+            campaign.notBuilt = why;
             return std::unexpected(
                 std::format("{} --map campaign {} --build builds every mission that needs it.", *why, campaign.name));
         }

@@ -206,6 +206,8 @@ struct CommandCampaign
     std::vector<std::string> notes;
     /// <summary>Why a mission couldn't be built that has no mistake: a file that couldn't be written.</summary>
     std::optional<std::string> notRun;
+    /// <summary>Why a mission can't be played as it is: its files aren't what its text says, or aren't there.</summary>
+    std::optional<std::string> notBuilt;
 };
 
 /// <summary>Whether <paramref name="name"/> is a campaign's: there's a text of one by it.</summary>
