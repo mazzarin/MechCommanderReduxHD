@@ -76,9 +76,10 @@ namespace MCMemoryRoom
 
         /// <summary>
         /// Port-only: how much more memory the art may take with the system still short of low by a margin (Windows':
-        /// halfway between its marks for plenty and low); none when it can't say. Not asked while memory is low.
+        /// halfway between its marks for plenty and low); under 0, how much it should give back to leave that margin; none
+        /// when the system can't say.
         /// </summary>
-        virtual std::optional<uint64_t> SpareBytes() { return std::nullopt; }
+        virtual std::optional<int64_t> SpareBytes() { return std::nullopt; }
 
         /// <summary>
         /// Port-only (the reports, main/MCTelemetry.h): the memory a program could take now, the system's file cache among
@@ -202,12 +203,20 @@ namespace MCMemoryRoom
     };
 
     /// <summary>
-    /// Port-only (SPEC-memory.md's "When the system says memory is short"): while memory is low the art's room falls by
-    /// LowStepBytes, then waits this long for the system to answer before the next step: Windows says low or not from what
-    /// it has at hand, which rises only once the pages let go of have reached it.
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): while memory is low the art's room falls by what
+    /// the system is short of (MCSystem::SpareBytes), LowStepBytes at the least, then waits this long for the system to
+    /// answer before it falls again: Windows says low or not from what it has at hand, which rises only once the pages let
+    /// go of have reached it.
     /// </summary>
     inline constexpr uint64_t LowStepBytes = TrimmedBytesPerFrame;
     inline constexpr std::chrono::milliseconds LowStepInterval{250};
+
+    /// <summary>
+    /// Port-only: once memory was low the art takes no more for this long, by a system that says what it has to spare:
+    /// Windows writes other programs' memory to its page file to have some available, and it is theirs again as they use
+    /// it. Art that took it at once fought them for it (the A10, 26 Dec: a program that took 2.5 GB crawled for 30 s).
+    /// </summary>
+    inline constexpr std::chrono::seconds SettleInterval{10};
 
     /// <summary>
     /// Port-only: with plenty again, the room grows back by LowStepBytes each time this passes where the system can't say

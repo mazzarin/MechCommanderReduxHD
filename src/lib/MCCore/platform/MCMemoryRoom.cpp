@@ -23,11 +23,13 @@ namespace
         std::string DrawnDevice;
         /// <summary>
         /// Port-only (FollowMemory): the most the art may take by how the system's memory stands (none: the plan's alone),
-        /// how it stood at the last frame, and when it falls or grows by its next step.
+        /// how it stood at the last frame, when it falls or grows by its next step, and until when it takes no more, memory
+        /// having been low (SettleInterval).
         /// </summary>
         std::optional<uint64_t> ArtMost;
         MCMemoryRoom::MCStanding Stood = MCMemoryRoom::MCStanding::Plenty;
         std::chrono::steady_clock::time_point NextStep;
+        std::optional<std::chrono::steady_clock::time_point> SettlesUntil;
     };
 
     MCRoomState& TheState()
@@ -141,6 +143,7 @@ void MCMemoryRoom::SetSystem(std::shared_ptr<MCSystem> system)
         state.LastCard.reset();
         state.ArtMost.reset();
         state.Stood = MCStanding::Plenty;
+        state.SettlesUntil.reset();
     }
 
     AskAgain();
@@ -195,23 +198,35 @@ namespace
     /// by how the system's memory stands at <paramref name="now"/>, the art taking <paramref name="art"/> bytes: with
     /// plenty, as much more as the system says it has to spare (<paramref name="spare"/>; where it can't say, a step more
     /// each PlentyStepInterval, up to <paramref name="ceiling"/>); between plenty and low, what it takes, or what there is
-    /// to spare past it; and low, a step less each LowStepInterval; never less than <paramref name="least"/>. Call with the state's lock held.
+    /// to spare past it; and low, what the system is short of less, a step at the least, each LowStepInterval, and no more
+    /// than that for SettleInterval after; never less than <paramref name="least"/>. Call with the state's lock held.
     /// </summary>
-    void FollowMemory(MCRoomState& state, MCMemoryRoom::MCStanding standing, std::optional<uint64_t> spare,
-                      uint64_t art, uint64_t least, uint64_t ceiling, std::chrono::steady_clock::time_point now)
+    void FollowMemory(MCRoomState& state, MCMemoryRoom::MCStanding standing, std::optional<int64_t> spare, uint64_t art,
+                      uint64_t least, uint64_t ceiling, std::chrono::steady_clock::time_point now)
     {
         using MCMemoryRoom::MCStanding;
         const bool changed = standing != state.Stood;
         const uint64_t taken = std::min(state.ArtMost.value_or(art), art);
+        const uint64_t more = static_cast<uint64_t>(std::max<int64_t>(spare.value_or(0), 0));
+        const uint64_t missing = static_cast<uint64_t>(std::max<int64_t>(-spare.value_or(0), 0));
+        const bool settles = state.SettlesUntil.has_value() && now < *state.SettlesUntil;
         state.Stood = standing;
 
         switch (standing)
         {
             case MCStanding::Plenty:
             {
-                if (spare.has_value())
+                if (spare.has_value() && settles)
                 {
-                    state.ArtMost = std::max(art + *spare, least);
+                    // Held still, as between plenty and low.
+                    if (changed)
+                    {
+                        state.ArtMost = std::max(taken, least);
+                    }
+                }
+                else if (spare.has_value())
+                {
+                    state.ArtMost = std::max(art + more, least);
                 }
                 else if (state.ArtMost.has_value() && (changed || now >= state.NextStep))
                 {
@@ -234,9 +249,9 @@ namespace
                     state.ArtMost = std::max(taken, least);
                 }
 
-                if (spare.value_or(0) > 0)
+                if (more > 0 && !settles)
                 {
-                    state.ArtMost = std::max(state.ArtMost.value_or(0), art + *spare);
+                    state.ArtMost = std::max(state.ArtMost.value_or(0), art + more);
                 }
 
                 break;
@@ -244,10 +259,15 @@ namespace
 
             case MCStanding::Low:
             {
+                state.SettlesUntil = now + MCMemoryRoom::SettleInterval;
+
                 if (changed || now >= state.NextStep)
                 {
-                    state.ArtMost =
-                        std::max(taken > MCMemoryRoom::LowStepBytes ? taken - MCMemoryRoom::LowStepBytes : 0, least);
+                    // Of what the art takes now, as the system counts what it's short of now: what a fall before this one
+                    // has yet to let go of is still in both.
+                    const uint64_t left =
+                        std::min(taken - std::min(taken, MCMemoryRoom::LowStepBytes), art - std::min(art, missing));
+                    state.ArtMost = std::max(left, least);
                     state.NextStep = now + MCMemoryRoom::LowStepInterval;
                 }
 
@@ -417,8 +437,7 @@ MCMemoryRoom::MCFrameRoom MCMemoryRoom::MCReader::Frame(uint64_t held)
 
     const uint64_t machine = TotalBytes();
     const uint64_t ceiling = MCMemoryLedger::Ceiling(MCMemoryLedger::MCRoom{.MachineBytes = machine, .Shared = shares});
-    const std::optional<uint64_t> spare =
-        system != nullptr && standing != MCStanding::Low ? system->SpareBytes() : std::nullopt;
+    const std::optional<int64_t> spare = system != nullptr ? system->SpareBytes() : std::nullopt;
     const uint64_t art = HeldBytes(shares, true);
     bool changed = false;
     uint64_t most = 0;

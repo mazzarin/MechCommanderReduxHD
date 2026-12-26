@@ -2027,9 +2027,10 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
 
     CHECK(frameDrawn(Drawn) <= Least);
 
-    // Plenty: the frames asked for are read again and kept.
+    // Plenty, once memory has settled: the frames asked for are read again and kept.
     system->Stands = MCMemoryRoom::MCStanding::Plenty;
-    system->Spare = Total;
+    system->Spare = static_cast<int64_t>(Total);
+    clock.Now += MCMemoryRoom::SettleInterval;
     CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
     CHECK_EQ(frameDrawn(Drawn), Frames * frameBytes);
 

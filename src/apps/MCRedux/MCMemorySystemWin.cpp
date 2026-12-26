@@ -113,7 +113,7 @@ namespace
                                                                  : MCMemoryRoom::MCStanding::Between;
         }
 
-        std::optional<uint64_t> SpareBytes() override
+        std::optional<int64_t> SpareBytes() override
         {
             const std::optional<MEMORYSTATUSEX> memory = Status();
 
@@ -124,7 +124,7 @@ namespace
 
             const uint64_t plenty = std::min<uint64_t>(memory->ullTotalPhys / PlentyShare, MostPlentyMark);
             const uint64_t left = plenty / LeftOfPlentyDenominator * LeftOfPlentyNumerator;
-            return memory->ullAvailPhys > left ? memory->ullAvailPhys - left : 0;
+            return static_cast<int64_t>(memory->ullAvailPhys) - static_cast<int64_t>(left);
         }
 
         std::optional<uint64_t> AvailableBytes() override
