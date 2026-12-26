@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,6 +83,9 @@ namespace MCJsonText
     /// <summary>Whether two values say the same, an object's members in any order.</summary>
     bool Same(const MCOrderedJson& a, const MCOrderedJson& b);
 
+    /// <summary>Whether an object of a text is another kind of thing after a change than before it.</summary>
+    using MCIsAnother = std::function<bool(const MCOrderedJson& before, const MCOrderedJson& after)>;
+
     /// <summary>How <see cref="Changed"/> treats a text whose members mean more than their values.</summary>
     struct MCChange
     {
@@ -91,10 +95,9 @@ namespace MCJsonText
         /// </summary>
         std::string_view Ordered = {};
         /// <summary>
-        /// Whether an object loses the members only the text has when it may be another kind of thing: one of its other
-        /// members came or went, or a value in it that is no object nor list changed.
+        /// Which objects lose the members only the text has, as their new kind mayn't have them. None: empty.
         /// </summary>
-        bool DropsSpelledOut = false;
+        MCIsAnother IsAnother = {};
     };
 
     /// <summary>
