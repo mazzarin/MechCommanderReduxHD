@@ -69,8 +69,11 @@ mc_add_curl()
 
 set(MC_CURL_SOURCES)
 
-foreach(name MCCertificates MCCurl MCHttpGetCurl)
+foreach(name MCCertificates MCCurl MCHttpGetCurl MCWebSocketCurl)
   list(APPEND MC_CURL_SOURCES ${MC_SRC}/apps/MCRedux/${name}.cpp)
 endforeach()
+
+# The trust the relay's own TLS link asks (MCSystemTrust.h): Mbed TLS alone, with the same file of certificates.
+list(APPEND MC_CURL_SOURCES ${MC_SRC}/apps/MCRedux/MCSystemTrustLinux.cpp)
 
 set_source_files_properties(${MC_CURL_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)

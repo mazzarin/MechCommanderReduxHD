@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "fakes/MCServiceScript.h"
 #include "lib/MCThreadKeeper.h"
+#include "network/MCGamesList.h"
 #include "network/MCInternetLobby.h"
 #include "network/MCMcoApi.h"
 #include "platform/MCServiceSignaling.h"
@@ -304,6 +305,42 @@ TEST_CASE("internet lobby: the list as the service sends it, a game that isn't o
     CHECK(!script.ClosedByGame);
     again.reset();
     CHECK(script.ClosedByGame);
+}
+
+TEST_CASE("internet lobby: the service's last word is heard though its close comes with it, as the list has just taken "
+          "its messages")
+{
+    ListScript script;
+    LobbySetupScope scope(script, nullptr);
+    std::unique_ptr<MCInternetList> list = MCInternetList::Open();
+    REQUIRE(list != nullptr);
+    script.Part(Json{{"t", "update"}});
+    CHECK(!list->Update());
+    CHECK(list->Update());
+    CHECK(list->Refusal() == MCServiceRefusal::Update);
+    CHECK(!list->Trouble().has_value());
+    CHECK(script.Opened.size() == 1);
+}
+
+TEST_CASE("internet lobby: a socket's end is told as offline by each system's own error, never by the service's words")
+{
+    for (const std::string_view offline :
+         {"NSURLErrorDomain error -1009", "NSURLErrorDomain error -1003", "The socket failed (WinHTTP error 12007)",
+          "Reaching the service failed: Could not resolve host: games.test (libcurl error 6)"})
+    {
+        const MCTest::Scope scope(offline);
+        CHECK(MCSocketOffline(offline));
+    }
+
+    for (const std::string_view reached :
+         {"closed (1006)", "closed (1001): offline for maintenance", "closed (4001): the room could not be found",
+          "closed (4001): NSURLErrorDomain error -1009", "NSURLErrorDomain error -1001",
+          "Reaching the service failed (WinHTTP error 12029)",
+          "the service's certificate wasn't trusted (Reaching the service failed: expired (libcurl error 60))"})
+    {
+        const MCTest::Scope scope(reached);
+        CHECK(!MCSocketOffline(reached));
+    }
 }
 
 /// <summary>

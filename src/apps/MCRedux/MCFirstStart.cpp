@@ -56,7 +56,11 @@ namespace
     constexpr std::string_view OfflineText =
         "THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN.";
     constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
+#ifdef __linux__
+    constexpr std::string_view ProxyText = "THIS COMPUTER'S PROXY ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#else
     constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#endif
     constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
     constexpr std::string_view DiskFullText =
         "NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY "

@@ -12,13 +12,13 @@
 #include "MCTest.h"
 #include "MCTestHost.h"
 #include "MCTestTlsServer.h"
+#include "MCTestTrust.h"
 #include "MCTestVariable.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCHttpSource.h"
 
 #include <mbedtls/md.h>
 
-#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <thread>
@@ -26,6 +26,7 @@
 namespace
 {
     using namespace MCTestHosts;
+    using namespace MCTestTls;
     using namespace std::chrono_literals;
     using MCHttpSource::MCUnreached;
 
@@ -41,28 +42,14 @@ namespace
     /// <summary>How soon a transfer cancelled or given up on ends, on a busy machine.</summary>
     constexpr auto EndsWithin = 5s;
     constexpr const char* HttpProxyVariable = "http_proxy";
-
-    /// <summary>Trusts the authorities of <paramref name="pem"/> alone, for as long as this lasts.</summary>
-    class MCTrusting
-    {
-    public:
-        MCTrusting(const MCScratchFolder& folder, std::string_view pem)
-            : _Variable(MCCertificates::FileVariable, Written(folder.Path() / "trusted.pem", pem))
-        {
-        }
-
-    private:
-        static std::string Written(const std::filesystem::path& path, std::string_view pem)
-        {
-            std::ofstream file(path, std::ios::binary | std::ios::trunc);
-            file << pem;
-            file.close();
-            REQUIRE(file.good());
-            return MCFileSystem::ToUtf8(path);
-        }
-
-        MCVariable _Variable;
-    };
+    constexpr const char* HttpsProxyVariable = "https_proxy";
+    /// <summary>The hosts reached without it: this machine, but where a test has its proxy used (MCTest.cpp's main).</summary>
+    constexpr const char* NoProxyVariable = "no_proxy";
+    constexpr const char* NoHost = "no-host.invalid";
+    /// <summary>An address whose host no lookup finds.</summary>
+    constexpr const char* UnknownHost = "https://redux-test.invalid/";
+    /// <summary>A step's wait with room for the proxy's answer on a busy machine, within the server's own (5 s).</summary>
+    constexpr auto TunnelStep = 2s;
 
     /// <summary>What a transfer passed on, and how it ended.</summary>
     struct MCFetched
@@ -248,15 +235,55 @@ TEST_CASE("curl: a POST sends its body whole with its own headers, and a redirec
     CHECK(Lower(requests[2]).contains("\r\nuser-agent: mechcommander redux\r\n"));
 }
 
+TEST_CASE("curl: a POST whose connection ends with no answer isn't sent again, though a connection was kept from "
+          "before; a GET is")
+{
+    constexpr std::string_view Kept = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    const auto path = [](const std::string& request) { return request.substr(0, request.find(" HTTP/")); };
+    MCPostServer server({std::string(Kept), "", std::string(Kept), "", std::string(Kept)});
+    const auto transfer = MCMakeCurlGet();
+    CHECK_EQ(Fetch(*transfer, server.Address("/check")).Reason(), std::string());
+
+    MCGathered dropped;
+    const auto posted = transfer->Post(server.Address("/create"), {.ContentType = "text/plain", .Body = "x"}, dropped);
+    CHECK(!posted.has_value());
+    CHECK_EQ(dropped.Statuses, 0);
+
+    CHECK_EQ(Fetch(*transfer, server.Address("/after")).Reason(), std::string());
+    CHECK_EQ(Fetch(*transfer, server.Address("/again")).Reason(), std::string());
+
+    std::vector<std::string> paths;
+    std::ranges::transform(server.Requests(), std::back_inserter(paths), path);
+    CHECK_EQ(paths, std::vector<std::string>({"GET /check", "POST /create", "GET /after", "GET /again", "GET /again"}));
+}
+
+TEST_CASE("curl: a host whose headers come slowly isn't given up on while they come")
+{
+    // Longer in all than the wait for each step, each line a tenth of it.
+    constexpr auto HeadStep = 3000ms;
+    constexpr auto LineWait = 300ms;
+    constexpr int Lines = 12;
+    const std::string file = Bytes(FileBytes);
+    MCTestHost host({{std::string(FileName), file}});
+    host.SlowHead(Lines, LineWait);
+    const auto transfer = MCMakeCurlGet(HeadStep);
+    const MCFetched slow = Fetch(*transfer, FileAt(host));
+    CHECK_EQ(slow.Reason(), std::string());
+    CHECK(slow.Reply.Text == file);
+    CHECK(slow.Took > HeadStep);
+}
+
 TEST_CASE("curl: a cancel from another thread ends a transfer under way at once, and every later one")
 {
     MCTestHost host({{std::string(FileName), Bytes(FileBytes)}});
     host.StallAfter(static_cast<int64_t>(FileBytes / 2));
     const auto transfer = MCMakeCurlGet();
+    // (One that ends before it asks fails the test, not the wait.)
+    std::atomic<bool> ended = false;
     std::thread canceller(
         [&]
         {
-            while (host.Asked(FileName) == 0)
+            while (host.Asked(FileName) == 0 && !ended)
             {
                 std::this_thread::sleep_for(PollTime);
             }
@@ -264,6 +291,7 @@ TEST_CASE("curl: a cancel from another thread ends a transfer under way at once,
             transfer->Cancel();
         });
     const MCFetched cancelled = Fetch(*transfer, FileAt(host));
+    ended = true;
     canceller.join();
     CHECK_EQ(cancelled.Reason(), std::string("stopped"));
     CHECK(!cancelled.Done.error().Unreachable);
@@ -312,19 +340,26 @@ TEST_CASE("curl: a connection refused, one dropped, a name not found and an answ
     MCTestHost host({{std::string(FileName), Bytes(FileBytes)}});
     host.DropNext(1);
     CHECK(Fetch(*transfer, FileAt(host)).Unreached(MCUnreached::Network));
-    CHECK(Fetch(*transfer, "https://redux-test.invalid/").Unreached(MCUnreached::Network));
+
+    {
+        // Looked up here, whatever proxy the environment names.
+        const MCVariable direct(NoProxyVariable, "*");
+        CHECK(Fetch(*transfer, UnknownHost).Unreached(MCUnreached::Network));
+    }
 
     MCPostServer garbled({"what is this? it isn't an answer to anything\r\n\r\n"});
     CHECK(Fetch(*transfer, garbled.Address("/")).Unreached(MCUnreached::Network));
 
     {
         const MCVariable proxy(HttpProxyVariable, nowhere);
+        const MCVariable forAll(NoProxyVariable, NoHost);
         CHECK(Fetch(*transfer, FileAt(host)).Unreached(MCUnreached::Proxy));
     }
 
     // One that passes nothing on is to blame too, but not one that had begun to.
     {
         const MCVariable proxy(HttpProxyVariable, host.Root());
+        const MCVariable forAll(NoProxyVariable, NoHost);
         const auto brief = MCMakeCurlGet(SilentStep);
         host.SilentNext(1);
         CHECK(Fetch(*brief, FileAt(host)).Unreached(MCUnreached::Proxy));
@@ -332,6 +367,16 @@ TEST_CASE("curl: a connection refused, one dropped, a name not found and an answ
         const MCFetched stalled = Fetch(*brief, FileAt(host));
         CHECK_EQ(stalled.Reply.Code, HttpOk);
         CHECK(stalled.Unreached(MCUnreached::Network));
+    }
+
+    // One that made the way through to a host that then says nothing.
+    {
+        MCPostServer tunnel({"HTTP/1.1 200 Connection established\r\n\r\n"});
+        const MCVariable proxy(HttpsProxyVariable, tunnel.Address(""));
+        const MCVariable forAll(NoProxyVariable, NoHost);
+        CHECK(Fetch(*MCMakeCurlGet(TunnelStep), UnknownHost).Unreached(MCUnreached::Network));
+        REQUIRE(tunnel.Requests().size() == 1);
+        CHECK(tunnel.Requests().front().starts_with("CONNECT "));
     }
 
     for (const char* const wrong : {"http://", "ftp://127.0.0.1/file", "file:///etc/hosts"})

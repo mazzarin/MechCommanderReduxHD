@@ -23,6 +23,7 @@
     </ClCompile>
     <ClCompile Include="MCConsole.cpp" />
     <ClCompile Include="MCContentAtStart.cpp" />
+    <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
@@ -612,6 +613,7 @@
     </ClInclude>
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
+    <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
@@ -790,6 +792,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestTlsServer.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestTrust.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestVariable.h">

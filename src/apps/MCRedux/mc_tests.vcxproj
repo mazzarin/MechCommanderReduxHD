@@ -940,6 +940,7 @@
     <ClCompile Include="MCContentAtStart.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1193,6 +1194,7 @@
     <ClInclude Include="..\MCInstaller\MCSetupPlace.h" />
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
+    <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
@@ -1261,6 +1263,7 @@
     <ClInclude Include="tests\MCTestMenus.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
     <ClInclude Include="tests\MCTestTlsServer.h" />
+    <ClInclude Include="tests\MCTestTrust.h" />
     <ClInclude Include="tests\MCTestVariable.h" />
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />

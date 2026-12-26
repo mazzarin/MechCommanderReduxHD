@@ -1134,6 +1134,30 @@ namespace
         return std::async(std::launch::async, [command = ChildCommand(ProgramPath(), selection, options, folder, life)]
                           { return RunCaptured(command, Echo::No, [](std::string_view) {}); });
     }
+
+#ifndef _WIN32
+    /// <summary>
+    /// Has curl reach the tests' own servers, all on this machine, directly, whatever proxy the environment names for
+    /// the rest (MCHttpGetCurl.cpp, MCWebSocketCurl.cpp): this machine's names join those it's not used for.
+    /// </summary>
+    bool ReachOwnServersDirectly()
+    {
+        constexpr const char* Variable = "no_proxy";
+        constexpr std::string_view Everything = "*";
+        std::string direct = "localhost,127.0.0.1";
+
+        for (const char* const name : {Variable, "NO_PROXY"})
+        {
+            if (const char* const named = std::getenv(name); named != nullptr)
+            {
+                direct = named == Everything ? named : std::format("{},{}", named, direct);
+                break;
+            }
+        }
+
+        return setenv(Variable, direct.c_str(), 1) == 0;
+    }
+#endif
 }
 
 std::string_view MCTest::Program()
@@ -1196,6 +1220,15 @@ int main(int argc, char** argv)
     // The CONTROLS screen names keys as a US keyboard does, whatever this machine's layout, so its pictures are the
     // same on every machine.
     MCKeyBindings::SetLayout(nullptr);
+#ifndef _WIN32
+
+    if (!ReachOwnServersDirectly())
+    {
+        std::cerr << "the environment's no_proxy can't be set\n";
+        return 1;
+    }
+#endif
+
     std::vector<std::string> arguments;
 
     for (int i = 0; i < argc; i++)

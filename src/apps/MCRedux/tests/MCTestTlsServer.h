@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <thread>
 
 /// <summary>
@@ -133,7 +134,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
     /// <summary>
     /// A TLS server on 127.0.0.1 for one connection, with the test authority's certificate for localhost: it speaks
     /// <see cref="MCSetup::Alpn"/> (none: no protocol) and echoes what it's sent, or answers a request's head with
-    /// <see cref="MCSetup::Answer"/> and ends; or, not <see cref="MCSetup::Speaks"/>,
+    /// <see cref="MCSetup::Answer"/> (or AnswerTo's) and ends; or, not <see cref="MCSetup::Speaks"/>,
     /// takes the connection and never answers; or, not <see cref="MCSetup::Reads"/>, never reads past the handshake.
     /// <see cref="MCSetup::Tls12"/>: it speaks nothing newer than TLS 1.2, and with <see cref="MCSetup::ClaimsTls13"/> its
     /// hello claims TLS 1.3 all the same. <see cref="MCSetup::Certificate"/> is what it shows instead, if any, a PEM of
@@ -150,6 +151,8 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             bool Tls12 = false;
             bool ClaimsTls13 = false;
             std::string Answer;
+            /// <summary>What it answers instead, made from the request's head (a WebSocket's, whose key it answers).</summary>
+            std::function<std::string(const std::string& head)> AnswerTo;
             std::string Certificate;
         };
 
@@ -261,7 +264,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
                     }
                 }
 
-                if (code == 0 && !_Setup.Answer.empty())
+                if (code == 0 && (!_Setup.Answer.empty() || _Setup.AnswerTo))
                 {
                     Answer(ssl, socket);
                 }
@@ -350,8 +353,9 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
                 head.append(bytes.begin(), bytes.begin() + read);
             }
 
-            if (Write(ssl, socket,
-                      {reinterpret_cast<const unsigned char*>(_Setup.Answer.data()), _Setup.Answer.size()}))
+            const std::string answer = _Setup.AnswerTo ? _Setup.AnswerTo(head) : _Setup.Answer;
+
+            if (Write(ssl, socket, {reinterpret_cast<const unsigned char*>(answer.data()), answer.size()}))
             {
                 mbedtls_ssl_close_notify(&ssl);
             }

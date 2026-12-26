@@ -530,7 +530,7 @@ std::filesystem::path MCGameFolder::ProgramFolder()
     const std::filesystem::path folder = basePath != nullptr ? FromUtf8(basePath) : std::filesystem::path();
 
 #if defined(__linux__)
-    if (const auto appImage = MCAppImage::Of(*MakeDisk(), folder))
+    if (const auto appImage = MCAppImage::Of(folder))
     {
         return appImage->Path.parent_path();
     }

@@ -4,6 +4,7 @@
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="MCConsole.cpp" />
     <ClCompile Include="MCContentAtStart.cpp" />
+    <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
     <ClCompile Include="MCDisplayDriverWin.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
@@ -25,6 +26,7 @@
   <ItemGroup>
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
+    <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCDisplayDriver.h" />
     <ClInclude Include="MCFirstStart.h" />

@@ -345,6 +345,16 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;
     }
+#elifdef __linux__
+    // Mesa's software device (a build machine's), whose figures would be the whole computer's.
+    if (constexpr std::string_view Software = "llvmpipe"; std::string_view(name).starts_with(Software))
+    {
+        CHECK(!before.has_value());
+        MCTest::ReportSkip(std::format("{} has no memory of the game's to say", Software));
+        device.reset();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return;
+    }
 #endif
 
     REQUIRE(before.has_value());

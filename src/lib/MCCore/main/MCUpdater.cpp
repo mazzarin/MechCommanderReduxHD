@@ -532,6 +532,7 @@ namespace
         Current = {.Stage = again ? MCStage::Downloading : MCStage::Found,
                    .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
                    .Brings = Offer->ProgramBuild ? MCBrings::Version : MCBrings::Files,
+                   .Required = Offer->Forced,
                    .Notes = Printable(Offer->Release.Notes, MaxNotesLength, true),
                    .Expected = DownloadBytes()};
         SDL_Log("Updater: %s is out (%llu bytes to download)", Current.Version.c_str(),

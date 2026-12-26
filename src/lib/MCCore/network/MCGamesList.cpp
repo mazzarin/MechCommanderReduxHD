@@ -95,11 +95,14 @@ namespace
     /// <summary>What a host's refusal names when it names nothing.</summary>
     constexpr std::string_view LacksNothing = "options";
 
-    /// <summary>How the macOS and Windows sockets say there's no way to the internet (MCWebSocket::WhyClosed).</summary>
-    constexpr std::array<std::string_view, 3> OfflineMarks = {
-        "offline",             // NSURLErrorNotConnectedToInternet's words
-        "could not be found",  // NSURLErrorCannotFindHost's: the service's name not looked up
-        "WinHTTP error 12007", // ERROR_WINHTTP_NAME_NOT_RESOLVED
+    /// <summary>
+    /// How the platforms' sockets say there's no way to the internet (MCWebSocket::WhyClosed): each system's own error.
+    /// </summary>
+    constexpr std::array<std::string_view, 4> OfflineMarks = {
+        "NSURLErrorDomain error -1009", // NSURLErrorNotConnectedToInternet
+        "NSURLErrorDomain error -1003", // NSURLErrorCannotFindHost: the service's name not looked up
+        "WinHTTP error 12007",          // ERROR_WINHTTP_NAME_NOT_RESOLVED
+        "libcurl error 6)", // CURLE_COULDNT_RESOLVE_HOST, on Linux (its bracket tells it from 60, an untrusted one)
     };
 
     /// <summary>The continents Cloudflare names a host's location by, as the list says them.</summary>
@@ -241,7 +244,9 @@ std::string_view MCRegionName(std::string_view region)
 
 bool MCSocketOffline(std::string_view whyClosed)
 {
-    return std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark) { return whyClosed.contains(mark); });
+    // The service was reached if it closed the socket, whatever its own words say.
+    return !whyClosed.starts_with(MCWebSocketServiceClosed) &&
+           std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark) { return whyClosed.contains(mark); });
 }
 
 // ---- the list ----

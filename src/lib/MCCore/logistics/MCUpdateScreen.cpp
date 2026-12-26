@@ -480,7 +480,7 @@ void MCUpdateScreen::Refresh()
         case MCStage::Found:
         {
             main = byHand ? MCAct::Browse : MCAct::Install;
-            second = MCAct::Skip;
+            second = status.Required ? MCAct::None : MCAct::Skip;
             break;
         }
         case MCStage::Downloading:

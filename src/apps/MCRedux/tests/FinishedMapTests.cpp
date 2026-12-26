@@ -648,7 +648,8 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
 
             std::ranges::replace(path, '/', '\\');
             const bool isRoom = path.ends_with(".mpk");
-            (isRoom ? room : packed.emplace_back()) = {.Name = "data\\" + path, .Data = {bytes.begin(), bytes.end()}};
+            (isRoom ? room : packed.emplace_back()) = MCFastFileFixture::FastEntry{
+                .Name = "data\\" + path, .Data = std::vector<uint8_t>(bytes.begin(), bytes.end())};
         }
 
         was = MCReadMission(Bytes(game.TextPath(OwnMap)));

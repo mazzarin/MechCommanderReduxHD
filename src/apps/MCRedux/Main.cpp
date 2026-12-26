@@ -873,8 +873,8 @@ int main(int argc, char** argv)
     }
 
     // The file this copy started from, looked at before it can be moved or replaced: for RESTART, and for updates.
-    const auto appImage = MCAppImage::Of(*MakeDisk(), MCProgramPath());
-    const auto updatable = MCAppImage::Running(*MakeDisk(), MCProgramPath());
+    const auto appImage = MCAppImage::Of(MCProgramPath());
+    const auto updatable = MCAppImage::Running(MCProgramPath());
 #endif
 
     MCCrashTrace::Install();

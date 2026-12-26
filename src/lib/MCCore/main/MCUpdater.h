@@ -266,6 +266,8 @@ namespace MCUpdater
         std::string Version;
         /// <summary>What it puts in (the program's backend alone: a program).</summary>
         MCBrings Brings = MCBrings::Version;
+        /// <summary>No copy may stay below it: no SKIP (it came by itself, and didn't run here).</summary>
+        bool Required = false;
         /// <summary>What it brings, as plain text (lines apart by newlines).</summary>
         std::string Notes;
         /// <summary>

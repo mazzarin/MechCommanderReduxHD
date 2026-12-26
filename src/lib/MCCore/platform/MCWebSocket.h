@@ -1,9 +1,10 @@
 #pragma once
 
 // Port: a WebSocket to the internet games' service (SPEC-in-game-lobby.md's "The service"), polled. Each platform's own
-// (the Mac's NSURLSession, Windows' WinHTTP: apps/MCRedux's MCWebSocketMac.mm and MCWebSocketWin.cpp), so the
-// service's certificate is checked against the system's own roots and the system's proxy settings apply. (libdatachannel's
-// WebSocket checks no certificate on Windows, and on the Mac only against roots the game would ship.)
+// (the Mac's NSURLSession, Windows' WinHTTP, Linux's curl: apps/MCRedux's MCWebSocketMac.mm, MCWebSocketWin.cpp and
+// MCWebSocketCurl.cpp), so the service's certificate is checked against the system's own roots and the system's proxy
+// settings apply. (libdatachannel's WebSocket checks no certificate on Windows, and on the Mac only against roots the
+// game would ship.)
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,12 @@
 /// name, or from no root the system trusts), on every platform.
 /// </summary>
 inline constexpr std::string_view MCWebSocketUntrusted = "the service's certificate wasn't trusted";
+
+/// <summary>
+/// How <see cref="MCWebSocket::WhyClosed"/> starts when the service closed the socket, on every platform: its code
+/// follows, then the service's own words, if any.
+/// </summary>
+inline constexpr std::string_view MCWebSocketServiceClosed = "closed (";
 
 /// <summary>
 /// The close code <see cref="MCWebSocket::CloseAway"/> sends: the application's own (4000 to 4999), which the service
