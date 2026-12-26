@@ -166,7 +166,7 @@ ON_COMMAND(ID_FILE_NEW, &CWinApp::OnFileNew)
 ON_COMMAND(ID_FILE_OPEN, &CWinApp::OnFileOpen)
 ON_COMMAND(ID_FILE_PRINT_SETUP, &CWinApp::OnFilePrintSetup)
 ON_COMMAND_RANGE(ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, &DreditorApp::OnFileMruFirstRange)
-ON_UPDATE_COMMAND_UI(ID_FILE_MRU_FILE1, &DreditorApp::OnUpdateRecentMaps)
+ON_UPDATE_COMMAND_UI_RANGE(ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, &DreditorApp::OnUpdateRecentMaps)
 END_MESSAGE_MAP()
 
 BOOL DreditorApp::InitInstance()
@@ -502,6 +502,18 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     document.tellOfHiddenObjects();
 }
 
+bool DreditorApp::canOpenRecentMap(int index) const
+{
+    if (index >= m_pRecentFileList->GetSize() || (*m_pRecentFileList)[index].IsEmpty())
+    {
+        return false;
+    }
+
+    // All of them wait for a pick on the map, as the other commands do (MapView::waitsForPick).
+    const auto* view = dynamic_cast<const DreditorView*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveView());
+    return (view == nullptr || !view->isPicking()) && IsMapOfThisGame(filePath((*m_pRecentFileList)[index]));
+}
+
 void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
 {
     // As the File menu opens, MFC asks about the menu in it by that one's first item (m_pSubMenu), and its list would then
@@ -511,18 +523,20 @@ void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
         return;
     }
 
+    // MFC's drawn menu asks about each of its lines as it shows, and turns one on that has a command and no answer.
+    if (pCmdUI->m_pMenu == nullptr || pCmdUI->m_nID != ID_FILE_MRU_FIRST)
+    {
+        pCmdUI->Enable(canOpenRecentMap(static_cast<int>(pCmdUI->m_nID - ID_FILE_MRU_FIRST)));
+        return;
+    }
+
+    // Puts all of them in the menu, on.
     OnUpdateRecentFileMenu(pCmdUI);
 
-    // All of them wait for a pick on the map, as the other commands do (MapView::waitsForPick).
-    const auto* view = dynamic_cast<const DreditorView*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveView());
-    const bool isPicking = view != nullptr && view->isPicking();
-
     // Port-only (Redux HD): every copy of the game has the one list; the maps of the others, shown with their folder, are off.
-    for (int index = 0; pCmdUI->m_pMenu != nullptr && index < m_pRecentFileList->GetSize(); index++)
+    for (int index = 0; index < m_pRecentFileList->GetSize(); index++)
     {
-        const CString& path = (*m_pRecentFileList)[index];
-
-        if (!path.IsEmpty() && (isPicking || !IsMapOfThisGame(filePath(path))))
+        if (!(*m_pRecentFileList)[index].IsEmpty() && !canOpenRecentMap(index))
         {
             pCmdUI->m_pMenu->EnableMenuItem(ID_FILE_MRU_FIRST + index, MF_BYCOMMAND | MF_GRAYED);
         }
