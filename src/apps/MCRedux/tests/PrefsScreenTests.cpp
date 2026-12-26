@@ -407,12 +407,12 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
         MCScreenInput::RealKey(SDL_SCANCODE_E);
         CHECK(prefs->Section() == MCSection::Display);
 
-        // The scroll speed's stepper: Up goes to the row above (the arrows stay in the rows), Tab from the section's
-        // last row (FRAME LOG) to the buttons at the foot, and Right on the speed changes it as it moves.
+        // Up from RENDERER goes to the row above (the arrows stay in the rows), Tab from the section's last row (FRAME LOG)
+        // to the buttons at the foot, and Right on the scroll speed's stepper changes it as it moves.
         Rml::Element& speed = Find(*prefs, "scroll-speed");
-        speed.Focus();
+        Find(*prefs, "renderer").Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_UP);
-        CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "renderer"));
+        CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "vsync"));
         Find(*prefs, "frame-log").Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_TAB);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "cancel"));
@@ -945,6 +945,59 @@ TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is p
     CHECK(!GVSync);
     CHECK_EQ(vsync->get().Get(), 1);
     GUnlimitedFrames = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a game Direct3D 9 shows starts with VSync turned off, kept in PREFS as the player's own choice is;
+/// the player who turns it on again keeps it on at the next starts.
+/// </summary>
+TEST_CASE_ISOLATED("game: VSync goes off once for Direct3D 9, and the player's on stays on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    GVSync = GVSyncPreference = true;
+    GUnlimitedFrames = Direct3D9VSyncOff = false;
+    const auto kept = [](std::string_view key)
+    {
+        FinishPrefsWrites();
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+        REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
+        const MCFitResult<bool> value = prefs.Read<bool>(key);
+        return value.has_value() ? std::optional(*value) : std::nullopt;
+    };
+
+    GuiSystem().TurnVSyncOffOnce();
+    RunFrames(SettleFrames);
+    CHECK(!GVSync);
+    CHECK(!GVSyncPreference);
+    CHECK_EQ(kept("VSync"), std::optional(false));
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
+
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+    prefs->ShowSection(MCSection::Display);
+    RunFrames(SettleFrames);
+    Find(*prefs, "vsync").Focus();
+    CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 0);
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    RunFrames(SettleFrames);
+    ClickOn(Find(*prefs, "accept"));
+    CheckOnMainMenu();
+    CHECK(GVSync);
+
+    // The next starts.
+    GuiSystem().TurnVSyncOffOnce();
+    RunFrames(SettleFrames);
+    CHECK(GVSync);
+    CHECK(!kept("VSync").has_value());
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
 }
 
 /// <summary>

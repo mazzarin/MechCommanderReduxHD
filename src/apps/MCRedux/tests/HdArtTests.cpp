@@ -14692,6 +14692,177 @@ TEST_CASE_ISOLATED("tool: --hd-extract-menus writes the menus' art for the HD ar
     CHECK(!written.empty());
 }
 
+namespace
+{
+    /// <summary>
+    /// How many pixels to the right <paramref name="moved"/> shows the picture <paramref name="still"/> does: the move
+    /// that best accounts for their difference by how much the picture changes from pixel to pixel (Lucas and Kanade's),
+    /// for moves of about a pixel. Only pixels that differ count: the interface over the world is the same in both.
+    /// </summary>
+    double SlidAcross(const Shown& still, const Shown& moved)
+    {
+        double apart = 0.0;
+        double slope = 0.0;
+
+        for (int32_t y = 0; y < still.Height; ++y)
+        {
+            for (int32_t x = 1; x + 1 < still.Width; ++x)
+            {
+                const auto at = [&](const Shown& shown, int32_t column)
+                {
+                    const size_t first = (static_cast<size_t>(y) * shown.Width + column) * BytesPerPixel;
+                    return static_cast<double>(shown.Pixels[first] + shown.Pixels[first + 1] + shown.Pixels[first + 2]);
+                };
+
+                const double change = at(still, x) - at(moved, x);
+
+                if (change == 0.0)
+                {
+                    continue;
+                }
+
+                const double across = (at(still, x + 1) - at(still, x - 1)) / 2.0;
+                apart += change * across;
+                slope += across * across;
+            }
+        }
+
+        return slope > 0.0 ? apart / slope : 0.0;
+    }
+}
+
+/// <summary>
+/// PREFS "BattleResolution": the world is drawn at that many lines of its own shape and enlarged where it was, as much of
+/// the map in it, under a screen (the interface) that shows the same pixels as ever; at no fewer lines than the window
+/// has it's drawn at the window's. (Text and its box are drawn over the world's middle, as the interface draws them.)
+/// </summary>
+TEST_CASE_ISOLATED("game: BATTLE RESOLUTION draws the battlefield smaller under an interface as sharp as ever")
+{
+    constexpr int32_t BoxWidth = 120;
+    constexpr int32_t BoxHeight = 24;
+    constexpr int32_t TextInset = 4;
+    constexpr int32_t Black = 16;
+    constexpr int32_t SettleFrames = 10;
+    constexpr int FewerLines = 720;
+    constexpr int MoreLines = 1440;
+    // Two drawn pixels a window pixel at the window's size, whose drawn grid then never moves the picture.
+    constexpr int32_t ShownWidth = 1280;
+    constexpr int32_t ShownHeight = 960;
+    constexpr float WholeScale = static_cast<float>(ShownHeight) / static_cast<float>(ScaledUpLines);
+    constexpr float FewerScale = static_cast<float>(FewerLines) / static_cast<float>(ScaledUpLines);
+    constexpr int32_t PanSteps = 4;
+    // How far across the enlarged picture may lie from the full-size one, in the window's pixels (1998's art at one and a
+    // half drawn pixels each lies a quarter of a drawn pixel left), and how much of that may change as the world pans:
+    // well under the two thirds of a pixel its drawn grid moves it by.
+    constexpr double MostSlid = 0.5;
+    constexpr double MostUnsteady = 0.2;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCVulkanRenderer> renderer = StartScaledUp(MCGpuDrawing::On);
+
+    if (renderer == nullptr)
+    {
+        return;
+    }
+
+    ScaleUp(ShownWidth, ShownHeight, ScaledUpLines);
+
+    for (int32_t frame = 0; frame < SettleFrames; ++frame)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_battle_resolution";
+    std::filesystem::create_directories(scratch);
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    GamePaused = true;
+
+    // The same moment at `lines`, its text over the world, and the size its world was drawn at.
+    const auto shown = [&](int lines)
+    {
+        GBattleResolution = lines;
+        MCTestGame::RunFrame(FrameSeconds);
+        MCPane box = ScreenPort()->Frame();
+        box.X0 += (display->Width() - BoxWidth) / 2;
+        box.Y0 += (display->Height() - BoxHeight) / 2;
+        box.X1 = box.X0 + BoxWidth - 1;
+        box.Y1 = box.Y0 + BoxHeight - 1;
+        VfxPaneWipe(box, Black);
+        WhiteFont->WriteString(box, TextInset, TextInset, "SENSOR CONTACT", -1);
+        return ReadShown(scratch);
+    };
+
+    const auto drawnAs = [&](float scale)
+    {
+        const std::span<const MCShownGrid> grids = display->Presenter().ShownGrids();
+        REQUIRE_EQ(grids.size(), 1u);
+        const MCRect& rect = grids[0].Rect;
+
+        // Enlarged, the picture is put back where the camera has it, and the mouse reads it there.
+        if (scale < WholeScale)
+        {
+            CHECK((grids[0].Offset == std::array{0, 0}));
+        }
+
+        CHECK_EQ(grids[0].Drawn[0],
+                 static_cast<uint32_t>(std::lround(static_cast<float>(rect.X1 - rect.X0 + 1) * scale)));
+        CHECK_EQ(grids[0].Drawn[1],
+                 static_cast<uint32_t>(std::lround(static_cast<float>(rect.Y1 - rect.Y0 + 1) * scale)));
+        return grids[0].Window;
+    };
+
+    const Shown whole = shown(0);
+    const std::array<uint32_t, 2> map = drawnAs(WholeScale);
+    CHECK_EQ(display->WorldScale(), 1.0f);
+    const Shown fewer = shown(FewerLines);
+    CHECK(drawnAs(FewerScale) == map);
+    CHECK(std::fabs(display->UnderlayScale() - WholeScale) < 0.01f);
+    shown(MoreLines);
+    CHECK(drawnAs(WholeScale) == map);
+    CHECK_EQ(display->WorldScale(), 1.0f);
+
+    // The box and its text, the pixels wholly inside it.
+    const auto left =
+        static_cast<int32_t>(std::ceil(static_cast<float>((display->Width() - BoxWidth) / 2) * WholeScale));
+    const auto top =
+        static_cast<int32_t>(std::ceil(static_cast<float>((display->Height() - BoxHeight) / 2) * WholeScale));
+    const MCRect words{left, top, left + static_cast<int32_t>(BoxWidth * WholeScale) - 2,
+                       top + static_cast<int32_t>(BoxHeight * WholeScale) - 2};
+    CHECK_EQ(Compare(whole, fewer, words).Count, 0);
+    CHECK(Compare(whole, fewer).Count > 0);
+
+    // Panned by a window pixel across at a time, which moves the drawn grid by part of a drawn pixel each time.
+    const float across = 1.0f / (2.0f * MCTerrain::ProjectionCos);
+    int32_t moves = 0;
+    std::array<double, PanSteps> slid{};
+
+    for (double& each : slid)
+    {
+        const Shown full = shown(0);
+        const Shown enlarged = shown(FewerLines);
+        each = SlidAcross(full, enlarged);
+        const std::array<int32_t, 2> offset = WorldGridOffset(*renderer).value_or(std::array{0, 0});
+        moves += offset[0] != 0 ? 1 : 0;
+        std::cout << std::format("  {} lines for {}, the grid's offset {}, {}: {:.2f} pixels across\n", FewerLines,
+                                 ShownHeight, offset[0], offset[1], each);
+        CHECK(std::fabs(each) < MostSlid);
+        MCVector3D position = Eye()->GetPosition();
+        position.X += across;
+        position.Y += across;
+        Eye()->SetPosition(position);
+    }
+
+    CHECK(moves > 0);
+    const auto [least, most] = std::ranges::minmax(slid);
+    CHECK(most - least < MostUnsteady);
+    GamePaused = false;
+    std::filesystem::remove_all(scratch);
+}
+
 /// <summary>
 /// With HD art on, a mission's screen is drawn at the window's resolution (a sharp screen: INTERFACE SIZE 200% at UI
 /// RESOLUTION 1080P in a 1600x1200 window shows a 540-line screen, 1200 drawn pixels a 540 screen pixels), and what it
@@ -16797,9 +16968,9 @@ namespace
 /// <c>--showcase-range-rings-held 0</c>: selected, the key up, for the take without them). The player's mechs are
 /// printed first, and
 /// each second's mix level, state and the force's health bars.
-/// A run plays out the same every time, so two runs with the same gameplay settings (MechBraking, MoreUnits,
+/// A run plays out the same every time, so two runs with the same gameplay settings (MoreUnits, BetterPathfinding,
 /// RepairWalkOut) and sound differ only in how they look and sound; a 1998 run (--hd-original 1) parts from the
-/// player's game where its rules differ (a mech braking to a stop).
+/// player's game where its rules differ (units finding their way as a group).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sound, for a before/after video")
 {
@@ -16930,6 +17101,8 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     const int32_t from = ShowcaseOption("from", 0);
     const int32_t peek = ShowcaseOption("peek", 0);
     const int32_t hud = ShowcaseOption("hud", 0);
+    // --showcase-battle-lines <lines>: PREFS BattleResolution's, the same battle drawn smaller and enlarged.
+    GBattleResolution = ShowcaseOption("battle-lines", 0);
     const bool video = ShowcaseOption("video", 0) != 0;
     // --showcase-pictures 0 records the sound alone (a mix's measures need no pictures).
     const bool pictures = ShowcaseOption("pictures", 1) != 0;

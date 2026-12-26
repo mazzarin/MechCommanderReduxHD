@@ -58,7 +58,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   (`-benchmark rain,night`).
 - **Redux HD.** On a Windows PC drawing without its graphics card, a mission stays smooth beside a program that keeps
   the processor busy, such as OBS streaming it. Windows gave the game's core to the other program for 15-20 ms at a
-  time; the threads that draw the mission now run a step above it while the game is in front.
+  time; the threads that draw the mission now run a step above it while the game is in front, with VSync off too.
 - **Redux HD.** ALT+L starts a frame log, in the menus or a battle, and ALT+L again stops it, or it ends by itself after
   5 minutes. It records how long each frame took and why; its time shows at the top of the window while it runs. The
   logs are kept in the saves folder's `frame logs` (Preferences' Display section opens it), and while anonymous reports
@@ -68,6 +68,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
   whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
+- **Redux HD.** VSync is off to begin with on a PC that shows the game through Direct3D 9, where a frame that just missed
+  the screen's refresh could wait for the whole of the next, battle after battle (37 frames a second at 75 Hz). The game
+  turns it off once; turned on again in Preferences, it stays on.
+- **Redux HD.** Battle resolution, in Preferences, draws the battlefield at fewer pixels on a slow graphics card, for
+  more frames a second and a softer picture. It offers sizes of your screen's own shape, 1440 lines to 720; the same
+  part of the map shows, and the interface, its text and the menus stay as sharp as ever. Native is the default.
 - Missions render at your window's resolution (640x480 minimum) and follow the window live when it is resized. The
   `Resolution` setting in `PREFS.CFG` is no longer used, and the fan resolution patches aren't needed.
 - The terrain is built far enough to cover large screens. The original's terrain was sized for 640x480, so at higher
@@ -83,8 +89,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Maximizing the window goes full screen, and leaving full screen gives back the window as it was. The
   Preferences screen's FULL SCREEN switches it too, as Alt+Enter does. However it's switched (the Mac's green button
   too), the game starts that way next time.
-- UI RESOLUTION's NATIVE setting follows the screen's scale: on a Retina screen or a scaled Windows desktop, the
-  in-mission UI is the size it is on a standard screen instead of half that.
+- The in-mission UI follows the screen's scale: on a Retina screen or a scaled Windows desktop, it is the size it is
+  on a standard screen instead of half that.
+- **Redux HD.** INTERFACE SIZE alone sets how big the interface is. UI RESOLUTION, which did nearly the same, is gone
+  from Preferences, and one set before is ignored.
+- **Redux HD.** Preferences' DISPLAY groups its settings: the picture, the interface, the battlefield, and the frame log.
 - Alt+= and Alt+- during a mission make the interface (tactical map, command palette, mech bar, unit overlays) bigger
   or smaller, from 100% to 200% in steps of 25%, without changing how much of the battlefield shows. It starts at AUTO,
   the size that keeps the original's proportions (the screen's lines over the original's 480: 200% at 1080P), which
@@ -129,7 +138,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Screen, Mission Control...).
 - Scrolling the battlefield, at the screen's edges or with the scroll keys, keeps its speed at any frame rate. The
   original moved whole pixels each frame and dropped the rest, so the faster the game ran, the slower it scrolled. It
-  crosses the screen at the original's pace at any UI resolution (SCROLL SPEED's AUTO), or up to three times faster.
+  crosses the screen at the original's pace at any interface size (SCROLL SPEED's AUTO), or up to three times faster.
 - An item dragged in the logistics inventory moves with the cursor.
 - The mouse wheel works; the original didn't use it. Over the battlefield, wheel up zooms in and wheel down zooms out,
   a little per notch. Over the tactical map it zooms the map, as its zoom buttons do. Over any list or text with a
@@ -287,15 +296,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and tech base, and who is on which team (`-matchmap`, `-team1rp`, `-team2rp`, `-team1tech`, `-team2tech`, `-slot`).
   Once everyone has joined, the game goes straight from "Waiting for Players" to the mech bay, without the ready room or
   the map selector. See the [manual](MANUAL.md#premade-matches).
-- **Redux HD.** With `MechBraking` in `PREFS.CFG`, mechs brake to a halt through the stopping art the original drew for every mech
-  (its walk to stand and run to walk), instead of dropping from mid-stride to standing where a move ends. Six of the
-  expansion's mechs have no run to walk drawn (the Wendigo, Turkina, BushWhacker and Mauler none, the ShadowCat and
-  FireFalcon a blank one, so they vanished as they slowed from a run): theirs is made from their own run and walk, cut
-  where the two look most alike. They stop where the original stops them. The expansion's mechs' stops are given the slowing their data leaves out (OB-186). BRAKING
-  is off by default, for players who had it on too, and this build never brakes in multiplayer: MATCH OPTIONS has no
-  BRAKING row, and its game joins an older Redux HD host that chose BRAKING, whose game still brakes until it updates.
-  With it on, a mech sent to capture isn't braked (the
-  capture halts it, as the original's), and a mech knocked down mid-stop falls at once.
+- **Redux HD.** BRAKING is gone from Preferences, and a player's own turned on before is ignored: every mech stops as in
+  the original, dead where its move ends. This build's game still joins an older Redux HD host that chose BRAKING, whose
+  game brakes until it updates.
 - **Redux HD.** The host can set a team's tech base to **ALL**, beside I.S. and CLAN: its players buy both sides'
   'Mechs and components. Every player's game needs to have it.
 - **Redux HD.** A new campaign can be on **ALL** too, set in Preferences (GAME) or on CAMPAIGNS' TECH BASE: the side it
@@ -1210,8 +1213,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   fall and crumble from an empty first frame, which the original's frame lock (15 a second) steps past; the fall now
   starts as it does there at any frame rate.
 - **Redux HD.** In multiplayer, a guest's screen no longer freezes a mech mid-stride for three seconds when it reaches
-  the end of its move, and with BRAKING a guest's mechs no longer quicken and slow their stride as they walk, braking
-  for stops the host's don't make: they stop as on the host's. A mech made to wait for a unit in its way keeps its
+  the end of its move. A mech made to wait for a unit in its way keeps its
   stride on a guest's screen too, even in its move's last few steps, and a guest's mechs no longer stop for a moment
   at a way point or a turn in a long move where the host's walk on (OB-189): the host says in its moves' messages
   whether a move ends there, and sends a mech's next steps as soon as they're planned. With an older host, guests see

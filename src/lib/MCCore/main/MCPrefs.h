@@ -39,6 +39,12 @@ extern bool TouchpadNoticeSeen;
 extern bool GraphicsDriverNoticeSeen;
 
 /// <summary>
+/// Port-only (Redux HD): the game turned VSync off for Direct3D 9 (PREFS "Direct3D9VSyncOff";
+/// MCGuiSystem::TurnVSyncOffOnce): it never does again, so the player who turns it on keeps it on.
+/// </summary>
+extern bool Direct3D9VSyncOff;
+
+/// <summary>
 /// OB-245 (fixed): writes the settings file <paramref name="target"/> (a game path: MCFileSystem::SettingsToWrite's)
 /// with <paramref name="fill"/>, now, after the saves asked before (<see cref="SavePrefs"/>): made in memory, written
 /// beside it under a name of its own, then put in its place durably (PutBytesDurably), so whatever stops the write,

@@ -76,8 +76,8 @@ extern int GRenderer;
 /// WritePrefs; it takes effect at the next start). <see cref="GRenderer"/> is what this run uses.</summary>
 extern int GRendererPreference;
 /// <summary>
-/// Port-only: the most lines the in-mission UI is drawn at (PREFS "UIResolution", the preferences screen's UI
-/// RESOLUTION box): 480, 600, 720, 900 or 1080, or 0 for native (the window's height in points, which is half its
+/// Port-only: the most lines the in-mission UI is drawn at: 480, 600, 720, 900 or 1080 for the tests and tools, or 0,
+/// the game's (INTERFACE SIZE alone sets how big a player's is), for native (the window's height in points, which is half its
 /// pixels on a Retina screen, so the UI is the size it is on a 1x screen). The screen is never taller than
 /// the window nor than <see cref="MaxUiResolution"/>, and is as wide as the window's aspect makes it; the world view is
 /// still drawn at the window's pixels (<see cref="MCGuiSystem::FollowWindowSize"/>).
@@ -85,8 +85,16 @@ extern int GRendererPreference;
 extern int GUiResolution;
 /// <summary>Port-only: the tallest the in-mission UI is drawn, native included.</summary>
 inline constexpr int MaxUiResolution = 1080;
-/// <summary>Port-only: the choices of <see cref="GUiResolution"/> other than native.</summary>
-inline constexpr std::array<int, 5> UiResolutions = {480, 600, 720, 900, 1080};
+/// <summary>
+/// Port-only (Redux HD): the lines the battlefield is drawn at by the graphics card (PREFS "BattleResolution", the
+/// preferences screen's Battle resolution): one of <see cref="BattleResolutions"/>, or 0 for native (the window's
+/// pixels), as any no fewer than the window's lines is. As wide as the window's shape makes it, it's enlarged to the
+/// window under the interface, which keeps its own size and sharpness; as much of the map shows. The game never lowers
+/// it by itself.
+/// </summary>
+extern int GBattleResolution;
+/// <summary>Port-only: the choices of <see cref="GBattleResolution"/> other than native.</summary>
+inline constexpr std::array<int, 4> BattleResolutions = {1440, 1080, 900, 720};
 /// <summary>
 /// Port-only: how fast the battlefield scrolls, at the screen's edges and by the scroll keys, in percent of the
 /// original's pace across the screen (PREFS "ScrollSpeed", the preferences screen's SCROLL SPEED box): one of
@@ -102,8 +110,8 @@ inline constexpr int OriginalScrollSpeed = 100;
 inline constexpr std::array<int, 5> ScrollSpeeds = {AutoScrollSpeed, 150, 200, 250, 300};
 /// <summary>
 /// Port-only: the in-mission interface's size in percent (PREFS "InterfaceSize", the preferences screen's INTERFACE
-/// SIZE, which alt+= and alt+- step and save in a mission): one of <see cref="InterfaceSizes"/>. The screen gets that many times fewer lines than UI RESOLUTION
-/// gives it (480 at the fewest), so the tactical map, the command palette, the mech bar and the unit overlays, drawn at
+/// SIZE, which alt+= and alt+- step and save in a mission): one of <see cref="InterfaceSizes"/>. The screen gets that many times fewer lines than
+/// <see cref="GUiResolution"/> gives it (480 at the fewest), so the tactical map, the command palette, the mech bar and the unit overlays, drawn at
 /// fixed sizes, are that much bigger; the world view keeps the window's pixels and shows as much of the battlefield. It
 /// takes effect at once, as a window resize does. <see cref="AutoInterfaceSize"/> (the default) picks the choice that
 /// keeps the screen nearest the original's 480 lines (MCDisplay::AutoInterfaceScale), which the keys step on from.

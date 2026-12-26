@@ -16,7 +16,7 @@ class MCFitIniFile;
 void UseHdByDefault();
 
 /// <summary>
-/// Personal build: PREFS.CFG's gameplay settings (<see cref="MCHdSettings::MCSetting::Gameplay"/>: BRAKING, MoreUnits, RepairWalkOut)
+/// Personal build: PREFS.CFG's gameplay settings (<see cref="MCHdSettings::MCSetting::Gameplay"/>: MoreUnits, RepairWalkOut)
 /// and RANGE RINGS (<see cref="MCHdSettings::MCSetting::NeedsNoHd"/>) read as their personal defaults when it lacks them,
 /// whether or not the looks do (<see cref="UseHdByDefault"/>, which follows the HD answer): they need nothing of the HD
 /// pack. The app calls it before the game starts; the tests don't.
@@ -46,7 +46,7 @@ namespace MCHdSettings
         /// <summary>The player's own answer, not a look (REPORTS): DEFAULTS and ORIGINAL leave it.</summary>
         bool Player = false;
         /// <summary>
-        /// Changes play, not the look (BRAKING, MoreUnits, RepairWalkOut): its personal default needs no HD
+        /// Changes play, not the look (MoreUnits, RepairWalkOut): its personal default needs no HD
         /// (<see cref="UsePersonalGameplay"/>).
         /// </summary>
         bool Gameplay = false;
@@ -55,11 +55,6 @@ namespace MCHdSettings
         /// needs no HD (<see cref="UsePersonalGameplay"/>); unlike one, a saved game doesn't keep it.
         /// </summary>
         bool NeedsNoHd = false;
-        /// <summary>
-        /// A PREFS of an older format (its PrefsVersion below this; main/MCSystemConfig.h) reads it as its default, the
-        /// player's own choice too: a release that changed it for every player (BRAKING off, PrefsBrakingOff).
-        /// </summary>
-        int32_t DefaultBelow = 0;
     };
 
     /// <summary>Every HD setting, in PREFS' order.</summary>

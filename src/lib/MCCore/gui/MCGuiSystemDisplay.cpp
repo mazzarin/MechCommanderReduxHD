@@ -38,7 +38,7 @@ namespace
     constexpr int32_t FirstGameColor = 10;
     constexpr int32_t EndGameColor = 0xf6;
 
-    /// <summary>The tallest the screen gets: PREFS "UIResolution", native (0) and every choice no taller than 1080.</summary>
+    /// <summary>The tallest the screen gets: native (0) and every choice of GUiResolution no taller than 1080.</summary>
     int MaxScreenHeight()
     {
         return GUiResolution > 0 ? std::min(GUiResolution, MaxUiResolution) : MaxUiResolution;
@@ -93,7 +93,7 @@ auto MCGuiSystem::OpenDisplay() -> void
     // window, a GDI palette and an 8-bit DIB section. The port opens the SDL display, whose 8-bit buffer the game
     // draws into. The screen is the window's size in pixels (at least 640x480), not the mode PREFS "Resolution" asks
     // for; a scenario draws on all of it and follows the window (FollowWindowSize), the 640x480 screens use its
-    // top-left corner. A window taller than PREFS "UIResolution" (1080 at most) gets a screen that many lines tall at
+    // top-left corner. A window taller than GUiResolution (1080 at most) gets a screen that many lines tall at
     // its aspect, shown scaled up, with the world view composited at the window's pixels; PREFS "InterfaceSize" takes
     // that many times fewer lines.
     MCDisplayOptions options;
@@ -215,6 +215,7 @@ auto MCGuiSystem::FollowWindowSize() -> bool
     _Display->SetMaxHeight(MaxScreenHeight());
     _Display->SetFollowDisplayScale(GUiResolution == 0);
     _Display->SetInterfaceScale(InterfaceScale());
+    _Display->SetWorldHeight(GBattleResolution);
     _Display->WindowScreenSize(width, height);
 
     if (width == _Display->Width() && height == _Display->Height())
@@ -271,10 +272,32 @@ auto MCGuiSystem::FollowWindowSize() -> bool
     return true;
 }
 
+auto MCGuiSystem::BattleSize(int lines) const -> std::optional<SDL_Point>
+{
+    SDL_Point window{};
+
+    if (_Display == nullptr || !_Display->WindowPixelSize(window.x, window.y))
+    {
+        return std::nullopt;
+    }
+
+    if (lines <= 0)
+    {
+        return window;
+    }
+
+    if (lines >= window.y)
+    {
+        return std::nullopt;
+    }
+
+    const float width = static_cast<float>(window.x) * static_cast<float>(lines) / static_cast<float>(window.y);
+    return SDL_Point{static_cast<int>(std::lround(width)), lines};
+}
+
 auto MCGuiSystem::AutoInterfaceSizeNow() const -> int
 {
-    // The limits FollowWindowSize gives the display, from the settings as they are now (the preferences screen may
-    // have just changed UI RESOLUTION).
+    // The limits FollowWindowSize gives the display.
     const float scale =
         _Display != nullptr ? _Display->AutoInterfaceScaleNow(MaxScreenHeight(), GUiResolution == 0) : 1.0f;
     return static_cast<int>(std::lround(scale * static_cast<float>(OriginalInterfaceSize)));

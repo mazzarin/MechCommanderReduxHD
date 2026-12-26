@@ -92,6 +92,9 @@ namespace
     /// <summary>The groups' names (cyan over their rows).</summary>
     constexpr std::string_view GameGroup = "Game";
     constexpr std::string_view PictureGroup = "Picture";
+    constexpr std::string_view InterfaceGroup = "Interface";
+    constexpr std::string_view BattlefieldGroup = "Battlefield";
+    constexpr std::string_view TroubleGroup = "Troubleshooting";
     constexpr std::string_view PackGroup = "Pack";
     constexpr std::string_view LightingGroup = "Lighting";
     constexpr std::string_view EffectsGroup = "Effects";
@@ -148,6 +151,15 @@ namespace
         return GRendererPreference == static_cast<int>(MCRendererKind::Software) || GpuFellBack();
     }
 
+    /// <summary>Port-only: the battlefield's lines the window has more of (<see cref="GBattleResolution"/>'s choices), most first.</summary>
+    std::vector<int> BattleLinesOffered()
+    {
+        std::vector<int> offered;
+        std::ranges::copy_if(BattleResolutions, std::back_inserter(offered),
+                             [](int lines) { return GuiSystem().BattleSize(lines).has_value(); });
+        return offered;
+    }
+
     /// <summary>"VULKAN" as a line writes it: "Vulkan".</summary>
     std::string SentenceCaseWord(std::string_view word)
     {
@@ -159,6 +171,12 @@ namespace
         }
 
         return written;
+    }
+
+    /// <summary>Why a row the GPU alone draws is held while the CPU draws, as its line.</summary>
+    std::string GpuNeeded()
+    {
+        return std::format("Needs {}.", SentenceCaseWord(MCGpuRendererChoice));
     }
 
     /// <summary>A row of an HD setting (main/MCHdSettings): its choices by index from the setting's least.</summary>
@@ -176,7 +194,7 @@ namespace
         std::string_view Needs;
         std::string_view NeedsName;
         /// <summary>
-        /// ORIGINAL turns it off: a look, HD's. Not another tab's (BRAKING, HD AUDIO), which its button, on HD, would change
+        /// ORIGINAL turns it off: a look, HD's. Not another tab's (HD AUDIO), which its button, on HD, would change
         /// unseen.
         /// </summary>
         bool Look = true;
@@ -208,7 +226,7 @@ namespace
             {
                 if (gpu && CpuDrawsAsSet())
                 {
-                    return std::format("Needs {}.", SentenceCaseWord(MCGpuRendererChoice));
+                    return GpuNeeded();
                 }
 
                 if (!needs.empty() && MCHdSettings::Find(needs).Value.get() == 0)
@@ -474,16 +492,6 @@ namespace
                                 .Set = [](int choice) { GameDifficulty = choice; },
                                 .UseDefault = [] { GameDifficulty = MCPrefsDefaults::Difficulty; },
                                 .InMission = MCInMission::BetweenMissions});
-        MCSetting braking = HdSetting({.Id = "braking",
-                                       .Section = MCSection::Game,
-                                       .Group = GameGroup,
-                                       .Name = "Braking",
-                                       .Key = "MechBraking",
-                                       .Choices = OffOn,
-                                       .Look = false});
-        braking.ChangesPlay = true;
-        braking.InMission = MCInMission::BetweenMissions;
-        all.push_back(std::move(braking));
         MCSetting pathfinding = HdSetting({.Id = "better-pathfinding",
                                            .Section = MCSection::Game,
                                            .Group = GameGroup,
@@ -515,7 +523,8 @@ namespace
         route.Line = [] { return std::string("How your game reaches the host."); };
         all.push_back(std::move(route));
 
-        // DISPLAY: the picture's settings. Port-only (Redux HD): FULL SCREEN first, switched as it's chosen, as
+        // DISPLAY: the picture (what a slow PC changes near its top), the interface, the battlefield's own aids, and the
+        // frame log last. Port-only (Redux HD): FULL SCREEN first, switched as it's chosen, as
         // Alt+Enter and maximizing the window switch it (KeepFullScreen keeps it with the screen's answer): CANCEL
         // leaves it, and DEFAULTS too (no UseDefault), the window being the player's own, as REPORTS' answer is.
         all.push_back(MCSetting{.Id = "full-screen",
@@ -529,83 +538,47 @@ namespace
                                 .Line = [] { return std::string(FullScreenLine); },
                                 // Switched from anywhere (Alt+Enter, the window's own control) while it shows.
                                 .Live = true});
-        all.push_back(MCSetting{.Id = "brightness",
+        // Port-only (Redux HD): a slow graphics card's battles, faster and softer. Most of its work is the battlefield's
+        // pixels; the processor's drawing hardly follows them (it draws at the map's scale), so it's held there.
+        all.push_back(MCSetting{.Id = "battle-resolution",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,
-                                .Name = "Screen brightness",
-                                .Control = MCControl::Slider,
-                                .Get = [] { return std::clamp(GuiSystem().GammaLevel, 0, BrightnessMost); },
-                                .Set = [](int level) { GuiSystem().GammaCorrectCurrentPalette(level); },
-                                .UseDefault = [] { GuiSystem().GammaCorrectCurrentPalette(MCPrefsDefaults::Gamma); },
-                                .Quick = MCQuick::View,
-                                .Most = BrightnessMost,
-                                .Step = 1});
-        all.push_back(MCSetting{
-            .Id = "interface-size",
-            .Section = MCSection::Display,
-            .Group = PictureGroup,
-            .Name = "Interface size",
-            .Control = MCControl::Stepper,
-            .Choices =
-                []
-            {
-                std::vector<std::string> choices = {std::format("Auto ({}%)", GuiSystem().AutoInterfaceSizeNow())};
-
-                for (const int percent : InterfaceSizes)
-                {
-                    choices.push_back(std::format("{}%", percent));
-                }
-
-                return choices;
-            },
-            .Get = [] { return GInterfaceSize == AutoInterfaceSize ? 0 : IndexOf(InterfaceSizes, GInterfaceSize, 1); },
-            .Set =
-                [](int choice)
-            {
-                GInterfaceSize = choice <= 0 || std::cmp_greater(choice, InterfaceSizes.size())
-                                     ? AutoInterfaceSize
-                                     : InterfaceSizes[static_cast<size_t>(choice - 1)];
-            },
-            .Line = [] { return std::string("Alt+= and Alt+- in a mission."); },
-            .UseDefault = [] { GInterfaceSize = AutoInterfaceSize; },
-            .Quick = MCQuick::View,
-            // AUTO's percent is the window's, which can change while the page is open.
-            .Live = true});
-        all.push_back(HdSetting({.Id = "smooth-font",
-                                 .Section = MCSection::Display,
-                                 .Group = PictureGroup,
-                                 .Name = "Smooth font",
-                                 .Key = "SmoothFont",
-                                 .Choices = OffOn,
-                                 .Needs = HdArtKey,
-                                 .NeedsName = "HD art",
-                                 .Look = false}));
-        all.push_back(MCSetting{.Id = "ui-resolution",
-                                .Section = MCSection::Display,
-                                .Group = PictureGroup,
-                                .Name = "UI resolution",
+                                .Name = "Battle resolution",
                                 .Control = MCControl::Stepper,
                                 .Choices =
                                     []
                                 {
-                                    std::vector<std::string> choices = {"Native"};
+                                    const std::optional<SDL_Point> native = GuiSystem().BattleSize(0);
+                                    std::vector<std::string> choices = {
+                                        native ? std::format("Native ({}x{})", native->x, native->y) : "Native"};
 
-                                    for (const int lines : UiResolutions)
+                                    for (const int lines : BattleLinesOffered())
                                     {
-                                        choices.push_back(std::format("{}p", lines));
+                                        const SDL_Point size = GuiSystem().BattleSize(lines).value_or(SDL_Point{});
+                                        choices.push_back(std::format("{}x{}", size.x, size.y));
                                     }
 
                                     return choices;
                                 },
-                                .Get = [] { return GUiResolution == 0 ? 0 : IndexOf(UiResolutions, GUiResolution, 1); },
+                                .Get =
+                                    []
+                                {
+                                    const std::vector<int> offered = BattleLinesOffered();
+                                    const auto set = std::ranges::find(offered, GBattleResolution);
+                                    return set == offered.end() ? 0 : static_cast<int>(set - offered.begin()) + 1;
+                                },
                                 .Set =
                                     [](int choice)
                                 {
-                                    GUiResolution = choice <= 0 || std::cmp_greater(choice, UiResolutions.size())
-                                                        ? 0
-                                                        : UiResolutions[static_cast<size_t>(choice - 1)];
+                                    const std::vector<int> offered = BattleLinesOffered();
+                                    GBattleResolution = choice <= 0 || std::cmp_greater(choice, offered.size())
+                                                            ? 0
+                                                            : offered[static_cast<size_t>(choice - 1)];
                                 },
-                                .UseDefault = [] { GUiResolution = MCPrefsDefaults::UiResolution; }});
+                                .Held = [] { return CpuDrawsAsSet() ? GpuNeeded() : std::string(); },
+                                .UseDefault = [] { GBattleResolution = MCPrefsDefaults::BattleResolution; },
+                                // The sizes are the window's, which can change while the page is open.
+                                .Live = true});
         // Port-only (Redux HD): off, a frame a little late shows at once, not a whole refresh later (a PC that just misses
         // its screen's refresh plays at half of it with vsync).
         all.push_back(MCSetting{.Id = "vsync",
@@ -636,9 +609,60 @@ namespace
             .Line = [] { return std::string("Takes a restart."); },
             .UseDefault = [] { GRendererPreference = static_cast<int>(MCRendererKind::Vulkan); },
             .InMission = MCInMission::NotInMission});
-        all.push_back(MCSetting{.Id = "scroll-speed",
+        all.push_back(MCSetting{.Id = "brightness",
                                 .Section = MCSection::Display,
                                 .Group = PictureGroup,
+                                .Name = "Screen brightness",
+                                .Control = MCControl::Slider,
+                                .Get = [] { return std::clamp(GuiSystem().GammaLevel, 0, BrightnessMost); },
+                                .Set = [](int level) { GuiSystem().GammaCorrectCurrentPalette(level); },
+                                .UseDefault = [] { GuiSystem().GammaCorrectCurrentPalette(MCPrefsDefaults::Gamma); },
+                                .Quick = MCQuick::View,
+                                .Most = BrightnessMost,
+                                .Step = 1});
+        all.push_back(MCSetting{
+            .Id = "interface-size",
+            .Section = MCSection::Display,
+            .Group = InterfaceGroup,
+            .Name = "Interface size",
+            .Control = MCControl::Stepper,
+            .Choices =
+                []
+            {
+                std::vector<std::string> choices = {std::format("Auto ({}%)", GuiSystem().AutoInterfaceSizeNow())};
+
+                for (const int percent : InterfaceSizes)
+                {
+                    choices.push_back(std::format("{}%", percent));
+                }
+
+                return choices;
+            },
+            .Get = [] { return GInterfaceSize == AutoInterfaceSize ? 0 : IndexOf(InterfaceSizes, GInterfaceSize, 1); },
+            .Set =
+                [](int choice)
+            {
+                GInterfaceSize = choice <= 0 || std::cmp_greater(choice, InterfaceSizes.size())
+                                     ? AutoInterfaceSize
+                                     : InterfaceSizes[static_cast<size_t>(choice - 1)];
+            },
+            .Line = [] { return std::string("Alt+= and Alt+- in a mission."); },
+            .UseDefault = [] { GInterfaceSize = AutoInterfaceSize; },
+            .Quick = MCQuick::View,
+            // AUTO's percent is the window's, which can change while the page is open.
+            .Live = true});
+        all.push_back(HdSetting({.Id = "smooth-font",
+                                 .Section = MCSection::Display,
+                                 .Group = InterfaceGroup,
+                                 .Name = "Smooth font",
+                                 .Key = "SmoothFont",
+                                 .Choices = OffOn,
+                                 .Needs = HdArtKey,
+                                 .NeedsName = "HD art",
+                                 .Look = false}));
+        all.push_back(MCSetting{.Id = "scroll-speed",
+                                .Section = MCSection::Display,
+                                .Group = BattlefieldGroup,
                                 .Name = "Scroll speed",
                                 .Control = MCControl::Stepper,
                                 .Choices =
@@ -669,7 +693,7 @@ namespace
         // play, not HD's art, so ORIGINAL leaves it (Look false).
         MCSetting rangeRings = HdSetting({.Id = "range-rings",
                                           .Section = MCSection::Display,
-                                          .Group = PictureGroup,
+                                          .Group = BattlefieldGroup,
                                           .Name = "Range rings",
                                           .Key = RangeRingsKey,
                                           .Choices = {"Off", "Hold", "Toggle"},
@@ -692,7 +716,7 @@ namespace
         // Port-only (Redux HD): the ground a jump being aimed reaches (iface/MCJumpRing.h), beside them.
         all.push_back(HdSetting({.Id = "jump-range",
                                  .Section = MCSection::Display,
-                                 .Group = PictureGroup,
+                                 .Group = BattlefieldGroup,
                                  .Name = "Jump range",
                                  .Key = JumpRingKey,
                                  .Choices = OffOn,
@@ -701,7 +725,7 @@ namespace
         // Port-only (Redux HD): the frame log (main/MCFrameRecording): its key, and the folder its logs are in.
         MCSetting frameLog{.Id = "frame-log",
                            .Section = MCSection::Display,
-                           .Group = PictureGroup,
+                           .Group = TroubleGroup,
                            .Name = "Frame log",
                            .Control = MCControl::Button,
                            .Press = [] { MCFrameRecording::OpenFolder(); },
@@ -1053,7 +1077,7 @@ auto MCSettingsModel::Save() -> MCSaved
                   .Difficulty = GameDifficulty,
                   .Renderer = GRendererPreference,
                   .VSync = GVSyncPreference,
-                  .UiResolution = GUiResolution,
+                  .BattleResolution = GBattleResolution,
                   .InterfaceSize = GInterfaceSize,
                   .ScrollSpeed = GScrollSpeed,
                   .Hd = MCHdSettings::Now()};
@@ -1090,7 +1114,7 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GameDifficulty = saved.Difficulty;
     GRendererPreference = saved.Renderer;
     GuiSystem().SetVSync(saved.VSync);
-    GUiResolution = saved.UiResolution;
+    GBattleResolution = saved.BattleResolution;
     GInterfaceSize = saved.InterfaceSize;
     GScrollSpeed = saved.ScrollSpeed;
     MCHdSettings::Restore(saved.Hd);

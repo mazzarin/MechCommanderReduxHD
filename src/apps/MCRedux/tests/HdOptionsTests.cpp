@@ -94,7 +94,7 @@ namespace
 
 /// <summary>
 /// The table of HD settings: each PREFS key once, each value its own global, the original's defaults off (fleck style
-/// at the edge) and the personal build's on (but the fleck style, BRAKING since 7 Dec, a campaign's ALL, and REPORTS,
+/// at the edge) and the personal build's on (but the fleck style, a campaign's ALL, and REPORTS,
 /// the player's own answer, off in both).
 /// </summary>
 TEST_CASE("hd settings: each HD setting has its own key and global, off in the original, on in the personal build")
@@ -116,23 +116,21 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
                                       (setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle"));
         CHECK((setting.Personal != setting.Original) ==
               (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && setting.Key != "MenusStyle" &&
-               setting.Key != "MechBraking" && setting.Key != "CampaignAllTech" && !setting.Player));
+               setting.Key != "CampaignAllTech" && !setting.Player));
         // The tests keep the original's defaults (only the app calls UseHdByDefault and UsePersonalGameplay).
         CHECK_EQ(MCHdSettings::Default(setting), setting.Original);
-        CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
-                                       setting.Key == "BetterPathfinding" || setting.Key == "RepairWalkOut" ||
-                                       setting.Key == "CampaignAllTech");
+        CHECK_EQ(setting.Gameplay, setting.Key == "MoreUnits" || setting.Key == "BetterPathfinding" ||
+                                       setting.Key == "RepairWalkOut" || setting.Key == "CampaignAllTech");
         CHECK_EQ(setting.NeedsNoHd,
                  setting.Key == "RangeRings" || setting.Key == "JumpRing" || setting.Key == "FastestRoute");
     }
 
-    CHECK_EQ(keys.size(), size_t{27});
+    CHECK_EQ(keys.size(), size_t{26});
 }
 
 /// <summary>
 /// A copy without HD, its looks the original's: MoreUnits and RepairWalkOut, which play rather than look and need
-/// nothing of the pack, and the range rings and the jump ring, views of play, still read as on when PREFS lacks them (BRAKING, off by
-/// default since 7 Dec, as off); the HD answer then turns the looks on too.
+/// nothing of the pack, and the range rings and the jump ring, views of play, still read as on when PREFS lacks them; the HD answer then turns the looks on too.
 /// </summary>
 TEST_CASE_ISOLATED(
     "hd settings: the gameplay settings and the range rings take their personal defaults in a copy without HD, whose "
@@ -146,7 +144,6 @@ TEST_CASE_ISOLATED(
                  setting.Gameplay || setting.NeedsNoHd ? setting.Personal : setting.Original);
     }
 
-    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MoreUnits")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("BetterPathfinding")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
@@ -209,7 +206,7 @@ TEST_CASE("hd settings: PREFS keeps every HD setting and reads it back")
     }
 
     const std::vector<int32_t> most = MCHdSettings::Now();
-    // As SavePrefs writes them: the format first (an older one's BRAKING reads off: MCSetting::DefaultBelow).
+    // As SavePrefs writes them: the format first.
     write(
         [](MCFitIniFile& prefs)
         {
@@ -242,51 +239,6 @@ TEST_CASE("hd settings: PREFS keeps every HD setting and reads it back")
 
     std::filesystem::remove(path);
     MCHdSettings::Restore(was);
-}
-
-/// <summary>
-/// BRAKING is off by default (7 Dec: it slowed captures and held up falls), for players who had it on too: a PREFS
-/// older than PrefsBrakingOff (one from before 4 Nov wrote every setting, MechBraking TRUE among them) reads it as off,
-/// once; the player's ON, written with this build's format, is kept.
-/// </summary>
-TEST_CASE_ISOLATED("hd settings: BRAKING is off by default, and an older PREFS turns a player's BRAKING off once")
-{
-    UseHdByDefault();
-    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("MechBraking")), 0);
-    const std::filesystem::path path = std::filesystem::temp_directory_path() / "mc_braking_off_prefs.cfg";
-
-    for (const std::optional<int32_t> format :
-         {std::optional<int32_t>(), std::optional<int32_t>(1), std::optional<int32_t>(PrefsBrakingOff)})
-    {
-        MCTest::Scope scope(std::format("PrefsVersion {}", format.has_value() ? std::to_string(*format) : "missing"));
-        WriteHdPrefs(path,
-                     [&format](MCFitIniFile& prefs)
-                     {
-                         if (format.has_value())
-                         {
-                             prefs.WriteIdLong("PrefsVersion", *format);
-                         }
-
-                         prefs.WriteIdBoolean("MechBraking", true);
-                     });
-        ReadHdPrefs(path);
-        CHECK_EQ(GMechBraking, format == PrefsBrakingOff ? 1 : 0);
-    }
-
-    // The player's ON, saved as SavePrefs saves it, is written and read back.
-    GMechBraking = 1;
-    WriteHdPrefs(path,
-                 [](MCFitIniFile& prefs)
-                 {
-                     prefs.WriteIdLong("PrefsVersion", PrefsVersion);
-                     MCHdSettings::Write(prefs);
-                 });
-    CHECK_EQ(SavedSetting(path, "MechBraking"), std::optional<int32_t>(1));
-    GMechBraking = 0;
-    ReadHdPrefs(path);
-    CHECK_EQ(GMechBraking, 1);
-    GMechBraking = 0;
-    std::filesystem::remove(path);
 }
 
 /// <summary>
@@ -368,7 +320,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
     GStretchToFit = MCPrefsDefaults::StretchToFit ? 1 : 0;
     GSoftwareCursor = MCPrefsDefaults::SoftwareCursor ? 1 : 0;
     GRendererPreference = static_cast<int>(MCRendererKind::Vulkan);
-    GUiResolution = MCPrefsDefaults::UiResolution;
+    GBattleResolution = MCPrefsDefaults::BattleResolution;
     GScrollSpeed = AutoScrollSpeed;
     GInterfaceSize = AutoInterfaceSize;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 1 : 0;
@@ -443,7 +395,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     constexpr uint8_t Effects = 0x23;
     constexpr uint8_t Interface = 0x24;
     constexpr int32_t Hard = 2;
-    constexpr int32_t UiResolutionChoice = 720;
+    constexpr int32_t BattleResolutionChoice = 900;
     constexpr int32_t ScrollSpeedChoice = 200;
     constexpr int32_t InterfaceSizeChoice = 150;
     constexpr uint32_t JumpKey = 0x25;
@@ -462,7 +414,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     GStretchToFit = MCPrefsDefaults::StretchToFit ? 0 : 1;
     GSoftwareCursor = MCPrefsDefaults::SoftwareCursor ? 0 : 1;
     GRendererPreference = static_cast<int>(MCRendererKind::Software);
-    GUiResolution = UiResolutionChoice;
+    GBattleResolution = BattleResolutionChoice;
     GScrollSpeed = ScrollSpeedChoice;
     GInterfaceSize = InterfaceSizeChoice;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 0 : 1;
@@ -483,7 +435,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     }
 
     // As the 1998 preferences screen's SavePrefs wrote them (captured from it before the move), in the port's latest
-    // format (2 since 7 Dec: PrefsBrakingOff), with the port's own keys since.
+    // format (2 since 7 Dec), with the port's own keys since.
     static_assert(PrefsVersion == 2, "the bytes below name the format");
     constexpr std::string_view Written = "FITini \r\n"
                                          "\r\n"
@@ -502,7 +454,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
                                          "b StretchToFit=TRUE\r\n"
                                          "b SoftwareCursor=TRUE\r\n"
                                          "st Renderer=\"software\"\r\n"
-                                         "l UIResolution=720\r\n"
+                                         "l BattleResolution=900\r\n"
                                          "l ScrollSpeed=200\r\n"
                                          "l InterfaceSize=150\r\n"
                                          "b VSync=FALSE\r\n"
@@ -712,7 +664,7 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
 /// A run that asked for the GPU renderer and draws on the CPU, the GPU having failed to start (the display's
 /// fallback): Preferences' RENDERER says "Vulkan (failed)" and keeps VULKAN for the next start; the HD settings only the
 /// GPU draws are held, each line saying it needs Vulkan, and refuse a click; the ones the CPU keeps (HD AUDIO,
-/// FOOTPRINTS, the mechs' motion, BRAKING, REPORTS, RANGE RINGS, JUMP RANGE, a campaign's tech base) aren't. With SOFTWARE chosen they stay held; a run on the software
+/// FOOTPRINTS, the mechs' motion, REPORTS, RANGE RINGS, JUMP RANGE, a campaign's tech base) aren't. With SOFTWARE chosen they stay held; a run on the software
 /// renderer by choice with VULKAN chosen for the next start holds none of them for the GPU.
 /// </summary>
 TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what only the GPU draws and RENDERER says so")
@@ -749,8 +701,8 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 11> cpuKeeps = {
-        "hd-audio",    "footprints",    "smooth-turns",       "held-strides",  "braking",   "reports",
+    constexpr std::array<std::string_view, 10> cpuKeeps = {
+        "hd-audio",    "footprints",    "smooth-turns",       "held-strides",  "reports",
         "range-rings", "campaign-tech", "better-pathfinding", "network-route", "jump-range"};
     // Held for HD ART, off here (DISPLAY's).
     constexpr std::array<std::string_view, 1> artOnly = {"smooth-font"};

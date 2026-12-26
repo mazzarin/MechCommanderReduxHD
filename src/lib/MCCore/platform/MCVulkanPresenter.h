@@ -431,6 +431,12 @@ private:
     /// </summary>
     MCGpuHandle<SDL_GPUShader> _CrownsShader;
     MCGpuHandle<SDL_GPUGraphicsPipeline> _CrownsPipeline;
+    /// <summary>
+    /// Port-only (PREFS "BattleResolution"): the screen over a world drawn smaller than it's shown, enlarged, the
+    /// composite's shader built for it alone (shaders/composite_over.pshader).
+    /// </summary>
+    MCGpuHandle<SDL_GPUShader> _OverShader;
+    MCGpuHandle<SDL_GPUGraphicsPipeline> _OverPipeline;
     MCGpuHandle<SDL_GPUSampler> _Nearest;
     /// <summary>Port-only (HD lighting): linear between texels and mips, for the bloom.</summary>
     MCGpuHandle<SDL_GPUSampler> _Linear;
@@ -460,6 +466,13 @@ private:
     /// in the same order.
     /// </summary>
     std::vector<Texture> _Crowns;
+    /// <summary>
+    /// Port-only (PREFS "BattleResolution"): the underlays' worlds composited at the size they're drawn at, in the same
+    /// order, before they're enlarged under the screen; none while they're drawn at the size they're shown.
+    /// </summary>
+    std::vector<Texture> _WorldFrames;
+    /// <summary>Port-only: a texel of no colour, the screen over a world composited alone (_WorldFrames).</summary>
+    Texture _NoScreen;
     /// <summary>
     /// Port-only (HD lighting): the underlays' light tiles (composite.pshader's lightTileTex), in the same order, and
     /// one bound where there are none (never read; made empty).
