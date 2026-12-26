@@ -2129,7 +2129,7 @@ The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
 - When a unit started the next of its orders, and the cause
-- Which units, buildings, walls and bridges were destroyed, and which side captured a building
+- Which units, buildings, walls and bridges the battle destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
 - The position of each unit at the end
