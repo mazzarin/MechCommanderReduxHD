@@ -7,7 +7,6 @@
         .box { width: 380dp; }
         .fact { display: flex; flex-direction: row; }
         .fact > .name { flex: 0 0 108dp; color: var(--dim); }
-        .right { margin-top: 10dp; color: var(--dim); }
     </style>
 </head>
 <body>
@@ -15,9 +14,8 @@
         <div class="box">
             <div class="caption">About MechCommander Mission Editor</div>
             <div class="inside">
-                <div class="fact"><div class="name">Version</div><div>02.99.07.26.01</div></div>
-                <div class="fact"><div class="name">FitAbl Version</div><div>02.99.04.2801</div></div>
-                <div class="right">Copyright (C) 1999</div>
+                <div class="fact"><div class="name">Version</div><div id="version"></div></div>
+                <div class="fact"><div class="name">Original editor</div><div>Copyright (C) 1999</div></div>
             </div>
             <div class="foot">
                 <div class="space"></div>

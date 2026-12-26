@@ -21,11 +21,11 @@ endif()
 add_library(mc_editor_window STATIC ${MC_EDITOR_WINDOW_SOURCES} ${MC_EDITOR_MENU_BAR})
 target_compile_definitions(mc_editor_window PRIVATE MC_EDITOR_PORTABLE)
 target_compile_options(mc_editor_window PRIVATE ${MC_EDITOR_OPTIONS})
-target_include_directories(mc_editor_window PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
+target_include_directories(mc_editor_window PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor ${MC_GENERATED_DIR})
 target_precompile_headers(mc_editor_window PRIVATE ${MC_EDITOR_DIR}/stdafx.h)
 target_link_libraries(mc_editor_window PUBLIC mc_editor MCCore)
-# The resource script's strings and menus are made for the core first.
-add_dependencies(mc_editor_window mc_editor)
+# The resource script's strings and menus are made for the core first; About shows the version.
+add_dependencies(mc_editor_window mc_editor mc_version)
 
 # The window's documents and sheets: in its app's resources, and beside the programs of the build folder, copied again
 # whenever one changes.

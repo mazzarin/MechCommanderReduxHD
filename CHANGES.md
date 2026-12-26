@@ -351,6 +351,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   that server had nothing to call; the rebuild doesn't.
 - The mission script writer (the original's Visual Basic `FitAbl.dll`) is rebuilt into the editor and writes the same
   `.FIT` and `.ABL` files.
+- **Help > About** shows Redux HD's version. The original's had its own and `FitAbl.dll`'s, which is part of the editor now.
 - The mission database is SQLite. The first time the editor opens it, it converts `Teditor\FitAbl.mdb` into
   `FitAbl.db` next to it and uses that from then on; the `.mdb` is left untouched.
 - On its first run, the editor copies its own files (the `Teditor` folder and its six sounds) from the CD, a mounted

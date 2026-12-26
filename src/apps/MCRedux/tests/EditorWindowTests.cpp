@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorWindowRun.h"
+#include "MCTestVersion.h"
 
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorText.h"
@@ -464,6 +465,23 @@ namespace
         const std::unique_ptr<EditorAction> undo(tool.end());
         CHECK(undo != nullptr);
     }
+}
+
+/// <summary>About has the build's own version, whole.</summary>
+TEST_CASE_ISOLATED("Editor window: About shows the build's version")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-about");
+    MakeOwnMap(game);
+    RunWindow(game, std::format("menu Help > About Mission Editor\n"
+                                "expect text #version {}\n"
+                                "expect whole #version\n"
+                                "key Enter\n",
+                                MCTestVersion::Shown()));
 }
 
 /// <summary>

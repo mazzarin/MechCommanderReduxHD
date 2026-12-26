@@ -2,6 +2,8 @@
 #include "window/StartBoxes.h"
 #include "window/WindowNumbers.h"
 
+#include "MCVersion.h"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -12,6 +14,7 @@ namespace
     constexpr char FIRST[] = "first";
     constexpr char CAPTION[] = "caption";
     constexpr char ACCEPT[] = "ok";
+    constexpr char VERSION[] = "version";
     constexpr std::string_view CHOOSE = "choose";
     constexpr std::string_view MATCH_EDITOR = "match";
     constexpr std::string_view NEW_MISSION = "new";
@@ -179,5 +182,6 @@ void NewMapBox::act(const UiAct& act)
 
 void AboutBox::opened(Rml::ElementDocument& document)
 {
+    document.GetElementById(VERSION)->SetInnerRML(MC_VERSION_SHOWN);
     document.GetElementById(ACCEPT)->Focus();
 }

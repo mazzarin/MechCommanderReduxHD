@@ -2,6 +2,9 @@
 // Decompiled from the original program by tools/re/res_extract.py.
 //
 #include "resource.h"
+// The game's version, which About shows and the version resource has (MCVersion.h, written by MechCommander.props from
+// version.json and the git history).
+#include "MCVersion.h"
 
 #define APSTUDIO_READONLY_SYMBOLS
 #include "afxres.h"
@@ -415,16 +418,18 @@ END
 // Dialog
 //
 
-IDD_ABOUTBOX DIALOG 0, 0, 220, 82
+// The game's version. The original's said 02.99.07.26.01, and FitAbl.dll's 02.99.04.2801, which is part of the editor now.
+IDD_ABOUTBOX DIALOG 0, 0, 220, 70
 STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
 CAPTION "About MechCommander Mission Editor"
 FONT 9, "Segoe UI"
 BEGIN
     CONTROL IDR_MAINFRAME, IDC_STATIC, "Static", SS_ICON, 12, 12, 20, 20
-    CONTROL "Version\t\t02.99.07.26.01", IDC_STATIC, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 44, 12, 164, 8
-    CONTROL "FitAbl Version\t02.99.04.2801", IDC_STATIC, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 44, 24, 164, 8
-    CONTROL "Copyright (C) 1999", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 44, 36, 164, 8
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 148, 56, 60, 14
+    CONTROL "Version", IDC_STATIC, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 44, 12, 60, 8
+    CONTROL MC_VERSION_SHOWN, IDC_STATIC, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 108, 12, 100, 8
+    CONTROL "Original editor", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 44, 24, 60, 8
+    CONTROL "Copyright (C) 1999", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 108, 24, 100, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 148, 44, 60, 14
 END
 
 IDD_PLAYER_BRIEFING_DIALOG DIALOGEX 0, 0, 512, 244
@@ -1082,9 +1087,7 @@ END
 // Version
 //
 
-// The game's version (MCVersion.h, written by MechCommander.props from version.json and the git history), as
-// MCRedux.rc has it. The original's block said 1.99.04.08 / "MCEditor MFC Application".
-#include "MCVersion.h"
+// The game's version, as MCRedux.rc has it. The original's block said 1.99.04.08 / "MCEditor MFC Application".
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION MC_VERSION_COMMAS
