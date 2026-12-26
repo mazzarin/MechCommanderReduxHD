@@ -107,7 +107,7 @@ namespace
 0: Little time is left | The time left is 2:00 or less
 0: Another event has happened | "acts" has happened
 0: An objective is done or failed | Objective 1 of team 1 (Win) is done
-0: Any of these | Any of these: none | Add what may be so.
+0: Any of these | Any of these: none | Add a condition.
 1: Units are near a place | One of team 1's units is within 100 m of the depot
 1: A building is damaged | The depot is at least 50 % damaged
 1: Buildings are destroyed | No building is destroyed | Tick a building.
@@ -117,7 +117,7 @@ namespace
 1: Little time is left | The time left is 2:00 or less
 1: Another event has happened | "acts" has happened
 1: An objective is done or failed | Objective 1 of team 1 (Win) is done
-1: Any of these | Any of these: none | Add what may be so.
+1: Any of these | Any of these: none | Add a condition.
 1: By chance | 50 % of the time
 2: Play the computer's voice | The computer's voice to both teams: Objective complete
 2: Wake units | Wake the sleeper
@@ -143,7 +143,7 @@ a solo mission
 0: Little time is left | The time left is 2:00 or less
 0: Another event has happened | "strikes" has happened
 0: An objective is done or failed | Objective 1 (destroy all enemies) is done
-0: Any of these | Any of these: none | Add what may be so.
+0: Any of these | Any of these: none | Add a condition.
 1: Units are near a place | One of the player's units is within 100 m of the depot
 1: A building is damaged | The depot is at least 50 % damaged
 1: Buildings are destroyed | The depot is destroyed
@@ -153,7 +153,7 @@ a solo mission
 1: Little time is left | The time left is 2:00 or less
 1: Another event has happened | "strikes" has happened
 1: An objective is done or failed | Objective 1 (destroy all enemies) is done
-1: Any of these | Any of these: none | Add what may be so.
+1: Any of these | Any of these: none | Add a condition.
 1: By chance | 50 % of the time
 2: Play the computer's voice | The computer's voice: Objective complete
 2: Wake units | Wake no unit | No unit is asleep. Choose Asleep until woken in a unit's settings.
@@ -586,7 +586,7 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     any.removeAmong(0);
     any.removeAmong(0);
     any.removeAmong(0);
-    CHECK_EQ(any.mistake(), "Add what may be so.");
+    CHECK_EQ(any.mistake(), "Add a condition.");
 }
 
 TEST_CASE("Events box: an action's settings are the map's own things, and say what is missing")

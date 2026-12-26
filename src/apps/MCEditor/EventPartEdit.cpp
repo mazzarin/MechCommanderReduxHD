@@ -1150,7 +1150,7 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
                        : std::string();
         }
         case EventSettingKind::Parts:
-            return ask().Among.empty() ? "Add what may be so." : std::string();
+            return ask().Among.empty() ? "Add a condition." : std::string();
     }
 
     return {};

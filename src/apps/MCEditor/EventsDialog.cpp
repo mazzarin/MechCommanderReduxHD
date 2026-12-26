@@ -137,7 +137,7 @@ BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
     // A name typed, what sets the event off is next.
     if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN && pMsg->hwnd == _name.m_hWnd)
     {
-        listOf(EventList::When).SetFocus();
+        GotoDlgCtrl(&listOf(EventList::When));
         return TRUE;
     }
 
@@ -609,7 +609,7 @@ void EventsDialog::openDraft()
     _draft.reset();
     showLines();
     pickLine(picked);
-    listOf(list).SetFocus();
+    GotoDlgCtrl(&listOf(list));
 }
 
 LRESULT EventsDialog::OnOpenDraft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)

@@ -798,6 +798,7 @@ LRESULT EventPartDialog::OnRemoveAmong([[maybe_unused]] WPARAM wParam, [[maybe_u
         if (const size_t left = _draft.edit.among().size(); left > 0)
         {
             amongList()->pick((std::min)(*line, left - 1));
+            GotoDlgCtrl(amongList());
         }
     }
 
@@ -829,7 +830,8 @@ LRESULT EventPartDialog::OnOpenAmong([[maybe_unused]] WPARAM wParam, [[maybe_unu
     if (SearchList* const list = amongList(); line.has_value() && list != nullptr)
     {
         list->pick(*line);
-        list->SetFocus();
+        // OK is Enter's again: the button that opened the box was, and is gone.
+        GotoDlgCtrl(list);
     }
 
     return 0;

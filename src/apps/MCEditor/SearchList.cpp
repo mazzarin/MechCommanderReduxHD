@@ -14,8 +14,6 @@ namespace
     /// <summary>Where the system draws the first line's text, in pixels at any scale.</summary>
     constexpr int TEXT_LEFT = 6;
     constexpr int TEXT_TOP = 2;
-    /// <summary>Between a line's picture and its text, in pixels at any scale.</summary>
-    constexpr int PICTURE_GAP = 2;
 }
 
 BEGIN_MESSAGE_MAP(SearchList, CListCtrl)
@@ -259,7 +257,7 @@ void SearchList::OnPaint()
         int width = 0;
         int height = 0;
         ImageList_GetIconSize(pictures->GetSafeHandle(), &width, &height);
-        line.left += width + PICTURE_GAP;
+        line.left += width;
     }
 
     CFont* before = dc.SelectObject(GetFont());
