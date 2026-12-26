@@ -4,6 +4,7 @@
 #include "DaoRecordset.h"
 #include "OwnScript.h"
 #include "VbRuntime.h"
+#include "lib/MCOptionalRef.h"
 #include "mission/MCEventsScript.h"
 #include "network/MCScriptEvents.h"
 
@@ -51,7 +52,15 @@ enum class UnitEntriesIn
 class FitAbl
 {
 public:
-    FitAbl() = default;
+    /// <summary>
+    /// Port-only (Redux HD): one that reads the rows through <paramref name="open"/>, a save's connection, which has them
+    /// before they are committed; without it, through one of its own.
+    /// </summary>
+    explicit FitAbl(MCOptionalRef<DaoDatabase> open = std::nullopt)
+        : isOwnDatabase(!open.has_value()), database(open.has_value() ? open->get() : ownDatabase)
+    {
+    }
+
     FitAbl(const FitAbl&) = delete;
     FitAbl& operator=(const FitAbl&) = delete;
 
@@ -279,8 +288,16 @@ private:
     /// <summary>The mission's id.</summary>
     short missionNumber = 0;
 
+    /// <summary>Port-only (Redux HD): the writer's own connection, when it isn't given one.</summary>
+    DaoDatabase ownDatabase;
+    bool isOwnDatabase;
     /// <summary>The database (DAO's Database object).</summary>
-    DaoDatabase database;
+    DaoDatabase& database;
+    /// <summary>
+    /// Port: a transaction to read the rows in while it lives. Without one SQLite locks and checks the file again for every
+    /// value, most of the time this took. A save's connection has its own.
+    /// </summary>
+    std::optional<DaoTransaction> reading();
     /// <summary>The database file's path.</summary>
     CString databaseFile;
     /// <summary>The output folder, ending with a backslash.</summary>

@@ -16,6 +16,7 @@
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/PictureFont.h"
+#include "../../MCEditor/SaveBackup.h"
 
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
@@ -607,11 +608,10 @@ TEST_CASE("Map command: a file it can't read stays, and a new map that can't be 
     const std::string kept = Bytes(paths);
     REQUIRE(!kept.empty());
     {
-        const WithoutRights sealed(paths, perms::owner_all);
+        const WithoutRights sealed(paths, perms::owner_read);
         const Ran stopped = Run({"build", name});
         CHECK_EQ(stopped.Code, NotRun);
-        CHECK(Has(stopped.Text, "yard.gmm can't be read, so it couldn't be put back if the save failed. Nothing was "
-                                "written.\n"));
+        CHECK(Has(stopped.Text, "yard.gmm before saving. Its files are as they were.\n"));
     }
 
     CHECK(Bytes(paths) == kept);
@@ -703,6 +703,27 @@ TEST_CASE("Map command: two commands that write one map take turns")
     CHECK_EQ(Edit(game, YardList).Code, Done);
     finishing.join();
     static_cast<void>(hold(name));
+}
+
+/// <summary>A command stopped as it made a map left half of one: it didn't open, and kept the next from the name.</summary>
+TEST_CASE("Map command: a new map that was cut short leaves its name to the next")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-cut");
+    const std::filesystem::path elevations = game.TerrainFolder() / "harbor.elv";
+    SaveBackup backup("Harbor");
+    REQUIRE(!backup.take({CString(elevations.c_str())}).has_value());
+    WriteBytes(elevations, "cut sh");
+    const Ran made = Run({"new", "harbor"});
+    CHECK_EQ(made.Code, Done);
+    CHECK(Has(made.Text,
+              "The editor stopped before it had written all of Harbor. Its files are as they were before that."));
+    CHECK(Bytes(elevations).size() > std::string_view("cut sh").size());
+    CHECK_EQ(Run({"show", "harbor"}).Code, Done);
 }
 
 TEST_CASE("Map command: a new map isn't called as a mission that is there, whatever that mission's ground is called")

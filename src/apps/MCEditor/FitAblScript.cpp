@@ -140,9 +140,7 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
 
 bool FitAbl::writeScriptFiles(short missionId)
 {
-    // Port: held while the rows are read. Without it SQLite locks and checks the file again for every value, most of the
-    // time this took.
-    const DaoTransaction reading(database, DaoAccess::Read);
+    const std::optional<DaoTransaction> held = reading();
 
     if (!openMission(missionId))
     {

@@ -18,6 +18,7 @@
 #include "OwnScript.h"
 #include "QuietSave.h"
 #include "TileLibrary.h"
+#include "UnitBrain.h"
 #include "WaysOut.h"
 #include "MapOverlay.h"
 #include "vfx/vfxtile.h"
@@ -46,6 +47,11 @@ namespace
     const char* const FILE_WRITE_FAILED = "Couldn't write %s.";
     /// <summary>Port-only (Redux HD): what's said of a file a save needs that is there and can't be read.</summary>
     const char* const FILE_READ_FAILED = "Couldn't read %s.";
+    /// <summary>Port-only (Redux HD): what's said of a file that couldn't be kept as it was (SaveBackup::take).</summary>
+    const char* const FILE_COPY_FAILED = "Couldn't copy %s before saving.";
+    /// <summary>Port-only (Redux HD): what's said of a map that the map command writes.</summary>
+    const char* const MAP_WRITTEN_BY_ANOTHER =
+        "Another program is writing %s. Nothing was saved: save it again when that has finished.";
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
@@ -68,20 +74,17 @@ namespace
     };
 
     /// <summary>
-    /// Port-only (Redux HD): the map's files every save writes (saveMap), and those a full save adds (saveAll). Its Redux
-    /// HD pictures' suffixes' literals end in a null.
+    /// Port-only (Redux HD): the map's files every save writes (saveMap), those a full save adds (saveAll), and its Redux HD
+    /// pictures, drawn after it (drawHdPictures), whose suffixes' literals end in a null.
     /// </summary>
     const MapFile SAVED_MAP_FILES[] = {{ELV_EXTENSION, EditorFileWrite::Shared},
                                        {OBJ_EXTENSION, EditorFileWrite::Alone},
                                        {FIT_EXTENSION, EditorFileWrite::Alone}};
-    const MapFile FULL_SAVE_MAP_FILES[] = {{BDG_EXTENSION, EditorFileWrite::Alone},
-                                           {DAT_EXTENSION, EditorFileWrite::Alone},
-                                           {GMM_EXTENSION, EditorFileWrite::Alone},
-                                           {PRE_EXTENSION, EditorFileWrite::Alone},
-                                           {TGA_EXTENSION, EditorFileWrite::Alone},
-                                           {LOGISTIC_TGA_EXTENSION, EditorFileWrite::Alone},
-                                           {MCMapPictures::BriefingMapSuffix.data(), EditorFileWrite::Shared},
-                                           {MCMapPictures::MinimapSuffix.data(), EditorFileWrite::Shared}};
+    const MapFile FULL_SAVE_MAP_FILES[] = {
+        {BDG_EXTENSION, EditorFileWrite::Alone}, {DAT_EXTENSION, EditorFileWrite::Alone},
+        {GMM_EXTENSION, EditorFileWrite::Alone}, {PRE_EXTENSION, EditorFileWrite::Alone},
+        {TGA_EXTENSION, EditorFileWrite::Alone}, {LOGISTIC_TGA_EXTENSION, EditorFileWrite::Alone}};
+    const char* const HD_PICTURES[] = {MCMapPictures::BriefingMapSuffix.data(), MCMapPictures::MinimapSuffix.data()};
 
     /// <summary>The folder under the game folder the mission's files go to, and the pilots' orders' in it.</summary>
     const char* const MISSIONS_FOLDER = "Data\\Missions";
@@ -234,6 +237,14 @@ bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSav
 {
     std::vector<EditorSaveFile> files = filesOfSave(path, withMission, save);
 
+    if (save == MissionSave::Full)
+    {
+        for (const char* picture : HD_PICTURES)
+        {
+            files.push_back({withoutExtension(path) + picture, EditorFileWrite::Shared});
+        }
+    }
+
     if (withMission)
     {
         files.push_back({dataPath + TEDITOR_FOLDER + "\\" + FITABL_FILE, EditorFileWrite::Shared});
@@ -295,14 +306,24 @@ bool MapDocument::saveText(const CString& name)
 {
     std::string text = writtenText();
 
-    if (!writeMissionText(name, text))
+    if (!writeText(name, text))
     {
-        reportOpenFailure(FILE_WRITE_FAILED, missionTextPath(name));
         return false;
     }
 
     missionText = {.text = std::move(text)};
     readBackNotes.reset();
+    return true;
+}
+
+bool MapDocument::writeText(const CString& name, const std::string& text)
+{
+    if ((_backup.has_value() && !_backup->noteText(text)) || !writeMissionText(name, text))
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, missionTextPath(name));
+        return false;
+    }
+
     return true;
 }
 
@@ -328,28 +349,7 @@ bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave sav
     // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
     const ScenarioMap* movement = movementNow();
     map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
-
-    // Port: the mission's rows in one transaction (DaoTransaction).
-    const auto writeRows = [&]
-    {
-        DaoTransaction transaction(rows);
-
-        if (!map->saveMission(rows, name, save))
-        {
-            return false;
-        }
-
-        transaction.Commit();
-        return true;
-    };
-
-    if (!SayAfter(writeRows))
-    {
-        return false;
-    }
-
-    map->keepOrders(save);
-    return true;
+    return map->saveMission(rows, name, save);
 }
 
 bool MapDocument::writeMovement(const CString& datName)
@@ -545,13 +545,18 @@ bool MapDocument::checkMission(const CString& name)
     return passed;
 }
 
-void MapDocument::clearOrders()
+std::vector<MapDocument::ClearedOrders> MapDocument::clearOrders()
 {
+    std::vector<ClearedOrders> cleared;
+
     for (MoverObject* const unit : std::exchange(_ordersToClear, {}))
     {
+        cleared.push_back({.unit = unit, .orders = std::unique_ptr<UnitBrain>(std::exchange(unit->brain, nullptr))});
         unit->resetBrain();
         _edits++;
     }
+
+    return cleared;
 }
 
 void MapDocument::forgetOrdersToClear()
@@ -630,36 +635,15 @@ void MapDocument::buildPathMaps()
 
 bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave save)
 {
-    const OpenMissionText text = missionText;
-    const std::optional<std::vector<std::string>> notes = readBackNotes;
-    std::optional<FilesBefore> before;
+    bool isSaved = false;
+    isPutBack = true;
 
     try
     {
-        // A file it couldn't write stops the save before the first is written, not halfway. The files are read once every
+        // A file it couldn't write stops the save before the first is written, not halfway. The files are copied once every
         // question is answered: another program may write them while one waits.
-        if (canWriteSave(path, withMission, save) && mayBeSaved(path, withMission, save))
-        {
-            std::vector<CString> files;
-            std::ranges::transform(filesOfSave(path, withMission, save), std::back_inserter(files),
-                                   &EditorSaveFile::path);
-            before.emplace(files);
-
-            if (before->unread().has_value())
-            {
-                reportOpenFailure(FILE_READ_FAILED, *before->unread());
-                before.reset();
-            }
-            else
-            {
-                clearOrders();
-
-                if (writeSave(path, withMission, save))
-                {
-                    return true;
-                }
-            }
-        }
+        isSaved = canWriteSave(path, withMission, save) && mayBeSaved(path, withMission, save) &&
+                  SayAfter([&] { return writeWhole(path, withMission, save); });
     }
     catch (CException* exception)
     {
@@ -674,36 +658,104 @@ bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave s
     }
 
     forgetOrdersToClear();
+    return isSaved;
+}
 
-    if (before.has_value())
+bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave save)
+{
+    const CString name = mapNameOf(withoutExtension(path));
+    const std::optional<MapTurn> turn = takeMapTurn(name, WINDOW_TURN_WAIT);
+
+    if (!turn.has_value())
     {
-        const std::array<FileStamp, 3> written = fileStamps();
-
-        if (const std::vector<CString> left = before->putBack(); !left.empty())
-        {
-            reportOpenFailure(FILE_WRITE_FAILED, left.front());
-        }
-
-        // What was put back is no other program's change either.
-        const std::array<FileStamp, 3> now = fileStamps();
-
-        for (size_t i = 0; i < now.size(); i++)
-        {
-            _stamps[i] = now[i] != written[i] ? now[i] : _stamps[i];
-        }
-
-        missionText = text;
-        readBackNotes = notes;
+        reportOpenFailure(MAP_WRITTEN_BY_ANOTHER, name);
+        return false;
     }
 
-    return false;
+    if (!putBackCutShort(name))
+    {
+        isPutBack = false;
+        return false;
+    }
+
+    std::vector<CString> files;
+    std::ranges::transform(filesOfSave(path, withMission, save), std::back_inserter(files), &EditorSaveFile::path);
+    _backup.emplace(name);
+
+    if (const std::optional<CString> uncopied = _backup->take(files); uncopied.has_value())
+    {
+        reportOpenFailure(FILE_COPY_FAILED, *uncopied);
+        _backup.reset();
+        return false;
+    }
+
+    const OpenMissionText text = missionText;
+    const std::optional<std::vector<std::string>> notes = readBackNotes;
+    const std::array<FileStamp, 3> stamps = _stamps;
+    std::vector<ClearedOrders> cleared = clearOrders();
+    const auto putBack = [&]
+    {
+        isPutBack = _backup->putBack();
+        _backup.reset();
+        missionText = text;
+        readBackNotes = notes;
+        // The files have the times they had: only another program's change is one.
+        _stamps = stamps;
+
+        for (ClearedOrders& each : cleared)
+        {
+            delete std::exchange(each.unit->brain, each.orders.release());
+            _edits++;
+        }
+    };
+
+    bool isWritten = false;
+
+    try
+    {
+        // The rows are the save's too: they are kept once every file is written, before the copies go.
+        std::optional<DaoTransaction> rows;
+
+        if (withMission)
+        {
+            rows.emplace(database);
+        }
+
+        isWritten = writeSave(path, withMission, save);
+
+        if (isWritten && withMission)
+        {
+            map->keepOrders(save);
+            rows->Commit();
+        }
+    }
+    catch (...)
+    {
+        putBack();
+        throw;
+    }
+
+    if (!isWritten)
+    {
+        putBack();
+        return false;
+    }
+
+    _backup->drop();
+    _backup.reset();
+
+    // Nothing names those of the save before any more.
+    if (withMission && save == MissionSave::Full)
+    {
+        deleteOwnFiles(name, map->ownFiles(name));
+    }
+
+    return true;
 }
 
 bool MapDocument::writeSave(const CString& path, bool withMission, MissionSave save)
 {
-    const bool isFull = save == MissionSave::Full;
-
-    if (!saveMap(path, withMission, save) || (isFull && !writeRest(path, withMission)))
+    if (!saveMap(path, withMission, save) || (save == MissionSave::Full && !writeRest(path, withMission)))
     {
         return false;
     }
@@ -716,18 +768,7 @@ bool MapDocument::writeSave(const CString& path, bool withMission, MissionSave s
     // Last, once the mission that takes its place is whole.
     const CString name = mapNameOf(withoutExtension(path));
 
-    if (!deleteFiles(filesOfOtherKind(database, name, map->isMatchMap())))
-    {
-        return false;
-    }
-
-    // Nothing names those of the save before any more.
-    if (isFull)
-    {
-        deleteOwnFiles(name, map->ownFiles(name));
-    }
-
-    return true;
+    return deleteFiles(filesOfOtherKind(database, name, map->isMatchMap()));
 }
 
 bool MapDocument::writeRest(const CString& path, bool withMission)
@@ -803,7 +844,6 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
     {
         const CString missionsFolder = dataPath + MISSIONS_FOLDER;
         const CString teditorFolder = dataPath + TEDITOR_FOLDER;
-        warnStuckMovers();
 
         MissionRecordSet missions(&database);
         missions.Open(dbOpenDynaset, nullptr, 0);
@@ -816,7 +856,7 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
 
         // The original creates FitAbl.WriteFitAbl through COM from its registered class id ("GuidFromString
         // failed", "LoadFitAbl.dll failed" when it can't); the port's FitAbl is built in.
-        FitAbl writer;
+        FitAbl writer(database);
         const OwnProfiles own = unitProfilesOf(*map, name);
         writeOwnFiles(own.files);
         std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownProfiles),
@@ -872,6 +912,8 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
     {
         SetModifiedFlag(FALSE);
         forgetRecoveryCopies();
+        // Once nothing waits for the answers.
+        warnStuckMovers();
     }
 
     return true;

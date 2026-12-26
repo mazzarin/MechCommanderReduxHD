@@ -268,6 +268,7 @@ std::unique_ptr<MissionRecordSet> MapDocument::openMissions()
 {
     const CString databasePath = dataPath + MISSION_DATABASE;
     _chdir(dataPath);
+    putBackAllCutShort();
 
     try
     {
@@ -488,6 +489,7 @@ bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
 bool MapDocument::openMap(const char* path, bool multiplayer)
 {
+    putBackAllCutShort();
     const CString name = withoutExtension(path);
     const CString elvName = name + ".elv";
     const CString objName = name + ".obj";
