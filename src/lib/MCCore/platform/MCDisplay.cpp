@@ -336,6 +336,23 @@ float MCDisplay::AutoInterfaceScale(int lines)
     return static_cast<float>(std::clamp(std::round(wanted / AutoScaleStep) * AutoScaleStep, 1.0, AutoScaleMost));
 }
 
+int MCDisplay::UnscaledLinesNow(int maxHeight, bool followDisplayScale) const
+{
+    int pixelWidth = 0;
+    int pixelHeight = 0;
+
+    if (!WindowPixelSize(pixelWidth, pixelHeight))
+    {
+        return 0;
+    }
+
+    MCScreenFit fit = ScreenFit();
+    fit.MaxHeight = std::max(maxHeight, 0);
+    fit.FollowDisplayScale = followDisplayScale;
+    const int most = UnscaledMaxHeight(pixelHeight, SDL_GetWindowDisplayScale(_Window.get()), fit);
+    return most > 0 ? std::min(most, pixelHeight) : pixelHeight;
+}
+
 float MCDisplay::AutoInterfaceScaleNow(int maxHeight, bool followDisplayScale) const
 {
     int pixelWidth = 0;
@@ -349,8 +366,7 @@ float MCDisplay::AutoInterfaceScaleNow(int maxHeight, bool followDisplayScale) c
     MCScreenFit fit = ScreenFit();
     fit.MaxHeight = std::max(maxHeight, 0);
     fit.FollowDisplayScale = followDisplayScale;
-    const int most = UnscaledMaxHeight(pixelHeight, SDL_GetWindowDisplayScale(_Window.get()), fit);
-    const int lines = most > 0 ? std::min(most, pixelHeight) : pixelHeight;
+    const int lines = UnscaledLinesNow(maxHeight, followDisplayScale);
     const float scale = AutoInterfaceScale(lines);
 
     // Port fix: AUTO's stretch made whole (WholeStretch) gives it the lines that takes instead.

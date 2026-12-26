@@ -230,9 +230,9 @@ void ReadPreferences(MCFitIniFile& file)
     // Port-only: the in-mission interface's size in percent (one of InterfaceSizes, else AUTO).
     const int32_t interfaceSize = file.Read<int32_t>("InterfaceSize").value_or(AutoInterfaceSize);
     GInterfaceSize = std::ranges::contains(InterfaceSizes, interfaceSize) ? interfaceSize : AutoInterfaceSize;
-    // Port-only (Redux HD): an earlier version's UI RESOLUTION, which Preferences no longer has: the size it made. The next
-    // save leaves the key out.
-    GInterfaceSize = InterfaceSizeOfUiLines(GInterfaceSize, file.Read<int32_t>("UIResolution").value_or(0));
+    // Port-only (Redux HD): an earlier version's UI RESOLUTION, which Preferences no longer has. The next save leaves it out.
+    const int32_t uiResolution = file.Read<int32_t>("UIResolution").value_or(0);
+    GSavedUiResolution = std::ranges::contains(UiResolutions, uiResolution) ? uiResolution : 0;
 
     // Port: the mode is still read, but the screen is the window's size (MCGuiSystem::OpenDisplay).
     switch (file.Read<int32_t>("Resolution").value_or(0))

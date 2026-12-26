@@ -79,7 +79,7 @@ public:
     /// </summary>
     void TurnVSyncOffOnce();
     /// <summary>
-    /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than PREFS "UIResolution",
+    /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than
     /// <see cref="GUiResolution"/>, at the window's aspect, and that many times fewer lines for PREFS "InterfaceSize",
     /// <see cref="GInterfaceSize"/>) when the window or the settings have changed: the display's
     /// buffer, <see cref="GWidth"/>/<see cref="DisplayWidth"/>/<see cref="ScreenWidth"/>, the screen window, then the
@@ -90,10 +90,15 @@ public:
     bool FollowWindowSize();
     /// <summary>
     /// Port-only: the interface size in percent AUTO (<see cref="GInterfaceSize"/>'s) picks for the window as it is
-    /// now, at the UI RESOLUTION set (<see cref="GUiResolution"/>), as the next <see cref="FollowWindowSize"/> takes
+    /// now, as the next <see cref="FollowWindowSize"/> takes
     /// it; the original's size before the display opens.
     /// </summary>
     int AutoInterfaceSizeNow() const;
+    /// <summary>
+    /// Port-only (Redux HD): an earlier version's UI RESOLUTION (<see cref="GSavedUiResolution"/>), once the display's open
+    /// and the window's lines are known: the interface size that looks the same (<see cref="InterfaceSizeKept"/>).
+    /// </summary>
+    void TakeSavedUiResolution();
     /// <summary>
     /// Port-only (Redux HD): the size in pixels a battlefield of <paramref name="lines"/> lines is drawn at in the window
     /// as it is now, or the window's own for 0 (<see cref="GBattleResolution"/>); none for lines the window hasn't more

@@ -198,6 +198,12 @@ public:
     float AutoInterfaceScaleNow(int maxHeight, bool followDisplayScale) const;
 
     /// <summary>
+    /// Port-only: the lines the screen has in the window as it is now at the original's interface size (0 when it has no
+    /// size), within <see cref="AutoInterfaceScaleNow"/>'s limits.
+    /// </summary>
+    int UnscaledLinesNow(int maxHeight, bool followDisplayScale) const;
+
+    /// <summary>
     /// Sets the tallest a window-following screen gets (0: as tall as the window), from the next
     /// <see cref="WindowScreenSize"/> on. A screen shorter than the window is shown scaled up, but its underlays (the
     /// world view) are composited at the window's pixels (<see cref="UnderlayScale"/>): only the UI drawn on the screen

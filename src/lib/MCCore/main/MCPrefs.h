@@ -92,12 +92,11 @@ void FinishPrefsWrites();
 void SetPrefsDisk(std::function<std::unique_ptr<MCUpdateDisk>()> make);
 
 /// <summary>
-/// Port-only (Redux HD): the interface size that draws the interface nearest as big as <paramref name="size"/> did with
-/// the interface held to <paramref name="lines"/> lines (PREFS "UIResolution", which 0.9.5's Preferences and before
-/// offered as UI RESOLUTION; the size as it is for other lines), on a screen of MaxUiResolution lines or more. AUTO stays:
-/// it made up for the lines itself, to an eighth.
+/// Port-only (Redux HD): the interface size that draws the interface nearest as big from <paramref name="now"/> lines as
+/// <paramref name="size"/> did from <paramref name="was"/> (<see cref="GSavedUiResolution"/>). AUTO stays: it made up for
+/// the lines itself, to an eighth.
 /// </summary>
-int InterfaceSizeOfUiLines(int size, int lines);
+int InterfaceSizeKept(int size, int was, int now);
 
 /// <summary>
 /// Port-only: the interface size (<see cref="GInterfaceSize"/>'s percent) <paramref name="steps"/> choices of

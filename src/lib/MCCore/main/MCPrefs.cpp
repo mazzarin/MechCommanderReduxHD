@@ -252,14 +252,14 @@ namespace
     }
 }
 
-int InterfaceSizeOfUiLines(int size, int lines)
+int InterfaceSizeKept(int size, int was, int now)
 {
-    if (size == AutoInterfaceSize || !std::ranges::contains(UiResolutions, lines))
+    if (size == AutoInterfaceSize || was <= 0 || was == now)
     {
         return size;
     }
 
-    const int same = size * MaxUiResolution / lines;
+    const int same = size * now / was;
     return *std::ranges::min_element(InterfaceSizes, {}, [same](int each) { return std::abs(each - same); });
 }
 

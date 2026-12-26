@@ -83,6 +83,11 @@ extern int GRendererPreference;
 /// still drawn at the window's pixels (<see cref="MCGuiSystem::FollowWindowSize"/>).
 /// </summary>
 extern int GUiResolution;
+/// <summary>
+/// Port-only (Redux HD): the lines a PREFS of 0.9.5 or before held the in-mission UI to ("UIResolution", its Preferences'
+/// UI RESOLUTION), or 0, until <see cref="MCGuiSystem::TakeSavedUiResolution"/> makes an INTERFACE SIZE of it.
+/// </summary>
+extern int GSavedUiResolution;
 /// <summary>Port-only: the tallest the in-mission UI is drawn, native included.</summary>
 inline constexpr int MaxUiResolution = 1080;
 /// <summary>Port-only: the choices of <see cref="GUiResolution"/> other than native.</summary>
@@ -112,8 +117,8 @@ inline constexpr int OriginalScrollSpeed = 100;
 inline constexpr std::array<int, 5> ScrollSpeeds = {AutoScrollSpeed, 150, 200, 250, 300};
 /// <summary>
 /// Port-only: the in-mission interface's size in percent (PREFS "InterfaceSize", the preferences screen's INTERFACE
-/// SIZE, which alt+= and alt+- step and save in a mission): one of <see cref="InterfaceSizes"/>. The screen gets that many times fewer lines than UI RESOLUTION
-/// gives it (480 at the fewest), so the tactical map, the command palette, the mech bar and the unit overlays, drawn at
+/// SIZE, which alt+= and alt+- step and save in a mission): one of <see cref="InterfaceSizes"/>. The screen gets that many times fewer lines than
+/// <see cref="GUiResolution"/> gives it (480 at the fewest), so the tactical map, the command palette, the mech bar and the unit overlays, drawn at
 /// fixed sizes, are that much bigger; the world view keeps the window's pixels and shows as much of the battlefield. It
 /// takes effect at once, as a window resize does. <see cref="AutoInterfaceSize"/> (the default) picks the choice that
 /// keeps the screen nearest the original's 480 lines (MCDisplay::AutoInterfaceScale), which the keys step on from.
