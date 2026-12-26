@@ -1,12 +1,14 @@
 #include "stdafx.h"
 #include "MissionScriptText.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <format>
 #include <limits>
 
 #include "OwnScript.h"
+#include "abl/MCAblIncludes.h"
 #include "network/MCMapPacket.h"
 
 namespace
@@ -18,6 +20,7 @@ namespace
     constexpr size_t MOST_LINES = 200'000;
     /// <summary>The deepest one check is in another.</summary>
     constexpr int32_t MOST_DEPTH = 32;
+    constexpr std::string_view SCRIPT_EXTENSION = ".abl";
     /// <summary>How a script's line that includes a file starts, up to the file's name.</summary>
     constexpr std::string_view INCLUDE = "#include_ \"";
     /// <summary>The game's own names, which every script includes.</summary>
@@ -183,6 +186,16 @@ std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_vi
     return text;
 }
 
+std::string ownPartOf(const GameFileReader& read, const std::string& name)
+{
+    const std::string script = gameTextOf(read, MISSIONS_FOLDER, name, SCRIPT_EXTENSION).value_or(std::string());
+    const std::string suffix = lowerOf(OWN_SCRIPT_SUFFIX);
+    const std::vector<std::string> included = MCAblIncludes(script, {});
+    const auto part = std::ranges::find_if(included, [&suffix](const std::string& file)
+                                           { return isFileName(file) && lowerOf(file).ends_with(suffix); });
+    return part != included.end() ? *part : name + OWN_SCRIPT_SUFFIX;
+}
+
 FitText::FitText(std::string_view text)
 {
     std::vector<Value>* values = nullptr;
@@ -273,9 +286,9 @@ std::optional<int32_t> wholeNumberOf(std::string_view text)
 }
 
 MissionScript::MissionScript(const GameFileReader& read, const std::string& name)
-    : _read(read), _ownPart(lowerOf(name + OWN_SCRIPT_SUFFIX))
+    : _read(read), _ownPart(lowerOf(ownPartOf(read, name)))
 {
-    addFile(name, ".abl");
+    addFile(name, SCRIPT_EXTENSION);
 }
 
 void MissionScript::addFile(const std::string& name, std::string_view extension)
