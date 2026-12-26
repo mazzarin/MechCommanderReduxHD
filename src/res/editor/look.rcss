@@ -4,7 +4,7 @@
 body, div, p { display: block; }
 body { font-family: Editor; font-size: 13dp; font-weight: 400; line-height: 18dp; color: var(--text); }
 button { display: inline-block; box-sizing: border-box; cursor: pointer; tab-index: auto; focus: auto; }
-button:disabled, .off { cursor: arrow; }
+button:disabled, .off { cursor: arrow; tab-index: none; }
 
 input.text { display: block; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field);
              border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
@@ -21,6 +21,8 @@ select { display: block; box-sizing: border-box; height: 26dp; background-color:
          border-bottom-color: var(--under-edge); border-radius: 4dp; cursor: pointer; tab-index: auto; focus: auto; }
 select:hover { background-color: var(--hover); }
 select:focus-visible { border-color: var(--accent); }
+select.off { background-color: var(--bar); border-color: var(--line); color: var(--disabled); }
+select.off selectarrow { opacity: 0.4; }
 select selectvalue { width: auto; margin-right: 24dp; padding: 3dp 8dp; height: 18dp; }
 select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; image-color: var(--dim);
                      decorator: image("sign:3" contain center center); }
@@ -28,6 +30,7 @@ select selectbox { box-sizing: border-box; padding: 3dp; margin-top: 2dp; backgr
                    border-radius: 6dp; max-height: 420dp; overflow: auto; }
 select option { display: block; padding: 4dp 7dp; border-radius: 4dp; }
 select option:hover { background-color: var(--hover); }
+select option.none { display: none; }
 select option:checked { background-color: var(--on); }
 
 scrollbarvertical { width: 12dp; }
@@ -87,6 +90,15 @@ scrollbarcorner { width: 0; height: 0; }
 .push.first:focus-visible { border-color: var(--text); }
 .push.off { background-color: var(--bar); border-color: var(--line); color: var(--disabled); }
 .push.start { margin-left: 0; }
+
+/* A field of a box (BoxFields.h): its name, and what's typed, chosen or picked on the map. */
+.field.off > .label { color: var(--disabled); }
+.pick { display: flex; flex-direction: row; }
+.picked { flex: 1 1 0; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge);
+          border-radius: 4dp; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick .push { flex: 0 0 30dp; min-width: 30dp; height: 26dp; padding: 3dp 0; margin-left: 5dp; }
+
+.box .hidden { display: none; }
 
 /* A check box: a square with a tick, its words beside it. */
 .check { display: flex; flex-direction: row; align-items: center; height: 22dp; }

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -73,10 +74,14 @@ namespace MCEditorWindowRun
         return said.str();
     }
 
-    /// <summary>Does the same, and checks that the editor said <paramref name="messages"/> alone.</summary>
-    inline void RunWindow(const MCEditorTestGame& game, const std::string& script, std::string_view messages = {})
+    /// <summary>
+    /// Does the same, and checks that the editor said <paramref name="messages"/> alone. <paramref name="whenOpen"/> is
+    /// called before the first step.
+    /// </summary>
+    inline void RunWindow(const MCEditorTestGame& game, const std::string& script, std::string_view messages = {},
+                          std::function<void(MainWindow&)> whenOpen = {})
     {
-        CHECK_EQ(SaidBy(game, script, {.isDark = true}), std::string(messages));
+        CHECK_EQ(SaidBy(game, script, {.isDark = true, .whenOpen = std::move(whenOpen)}), std::string(messages));
     }
 
     /// <summary>

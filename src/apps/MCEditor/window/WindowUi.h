@@ -39,6 +39,11 @@ struct UiAct
     Rml::EventId kind = Rml::EventId::Invalid;
     /// <summary>What a field has in it now, for a change of one.</summary>
     std::string typed;
+    /// <summary>The mouse's button, for a press.</summary>
+    int32_t button = LEFT_BUTTON;
+
+    static constexpr int32_t LEFT_BUTTON = 0;
+    static constexpr int32_t RIGHT_BUTTON = 1;
 };
 
 /// <summary>Collects the events of documents.</summary>

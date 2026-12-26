@@ -137,7 +137,13 @@
     <ClCompile Include="tests\EditorEventTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorFieldTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorMapTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveBoxTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\EditorObjectiveTests.cpp">

@@ -57,6 +57,8 @@ using CommandTest = std::function<bool(uint32_t command)>;
 /// <paramref name="has"/> says there are: a menu left empty goes, and the lines around nothing.
 /// </summary>
 std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has);
+/// <summary>The text of <paramref name="command"/> in <paramref name="menus"/>; empty for one they haven't.</summary>
+std::string menuTextOf(const std::vector<MenuEntry>& menus, uint32_t command);
 /// <summary>
 /// Adds the maps last opened to the File menu of <paramref name="menus"/>, under Open: a menu of their
 /// <paramref name="names"/>, whose commands go on from ID_FILE_MRU_FIRST. Without any there is none.

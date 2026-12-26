@@ -1,6 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <charconv>
 #include <string>
+#include <string_view>
 
 #include "platform/MCWindows1252.h"
 
@@ -16,6 +19,21 @@ inline CString resourceText(UINT id)
 inline CString shownText(const std::string& text)
 {
     return MCWindows1252::BytesOf(text).value_or(text).c_str();
+}
+
+/// <summary><paramref name="number"/> as a box's field shows it: nothing for 0.</summary>
+inline CString numberFieldText(int32_t number)
+{
+    return number > 0 ? std::to_string(number).c_str() : "";
+}
+
+/// <summary>The number typed in a field, <paramref name="most"/> at most; 0 for none.</summary>
+inline int32_t typedNumber(const CString& typed, int32_t most)
+{
+    const std::string_view text = typed.GetString();
+    int32_t number = 0;
+    const std::from_chars_result read = std::from_chars(text.data(), text.data() + text.size(), number);
+    return read.ec == std::errc() ? (std::min)(number, most) : 0;
 }
 
 #ifndef MC_EDITOR_PORTABLE

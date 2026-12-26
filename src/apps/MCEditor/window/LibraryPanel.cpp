@@ -9,6 +9,7 @@
 #include <RmlUi/Core/ElementUtilities.h>
 
 #include <format>
+#include <ranges>
 
 namespace
 {
@@ -16,7 +17,8 @@ namespace
     constexpr float TILE_WIDTH = 66.0f;
     constexpr float TILE_BOX_HEIGHT = 58.0f;
     constexpr float NAME_HEIGHT = 18.0f;
-    constexpr float SECOND_LINE = 13.0f;
+    /// <summary>Each line more of a name.</summary>
+    constexpr float NEXT_LINE = 14.0f;
     constexpr float TILE_GAP = 6.0f;
     constexpr float PICTURE_MARGIN = 3.0f;
     constexpr float HEADING_TOP = 12.0f;
@@ -36,6 +38,28 @@ namespace
     constexpr char SEARCH_CLEAR[] = "library-clear";
     constexpr char SIDE_CHOICE[] = "library-side";
     constexpr char VARIANT_CHOICE[] = "library-variant";
+
+    /// <summary>
+    /// The lines that <paramref name="name"/> takes in <paramref name="widest"/> pixels in the letters of
+    /// <paramref name="element"/>: it's cut between words alone, as RmlUi does.
+    /// </summary>
+    int32_t linesOf(const std::string& name, Rml::Element& element, float widest)
+    {
+        int32_t lines = 1;
+        std::string line;
+
+        for (const auto part : std::views::split(name, ' '))
+        {
+            const std::string word(part.begin(), part.end());
+            const std::string longer = line.empty() ? word : line + ' ' + word;
+            const bool isFull =
+                !line.empty() && static_cast<float>(Rml::ElementUtilities::GetStringWidth(&element, longer)) > widest;
+            lines += isFull ? 1 : 0;
+            line = isFull ? word : longer;
+        }
+
+        return lines;
+    }
 
     std::string choicesRml(const std::vector<MapFeaturesModel::Choice>& choices, int32_t chosen, bool isEnabled,
                            const char* act)
@@ -170,28 +194,22 @@ void LibraryPanel::showChoices()
 
 void LibraryPanel::addRow(std::vector<ScrollPlace>& places, size_t first, size_t last, float& top)
 {
-    // A name of two lines makes its row higher.
+    // A row is as high as its longest name.
     Rml::Element& grid = find(TILES);
     const float widest = TILE_WIDTH * _document.GetContext()->GetDensityIndependentPixelRatio();
-    const auto isLong = [&](size_t piece)
-    {
-        const std::string name = uiText(shown()[piece].piece.name);
-        return static_cast<float>(Rml::ElementUtilities::GetStringWidth(&grid, name)) > widest;
-    };
-
-    bool isHigher = false;
+    int32_t lines = 1;
     float left = 0.0f;
     const size_t start = places.size();
 
     for (size_t piece = first; piece < last; piece++)
     {
-        isHigher = isHigher || isLong(piece);
+        lines = (std::max)(lines, linesOf(uiText(shown()[piece].piece.name), grid, widest));
         places.push_back({.left = left, .top = top, .width = TILE_WIDTH});
         _cells.push_back({.piece = piece});
         left += TILE_WIDTH + TILE_GAP;
     }
 
-    const float height = TILE_BOX_HEIGHT + NAME_HEIGHT + (isHigher ? SECOND_LINE : 0.0f);
+    const float height = TILE_BOX_HEIGHT + NAME_HEIGHT + static_cast<float>(lines - 1) * NEXT_LINE;
     std::for_each(places.begin() + static_cast<ptrdiff_t>(start), places.end(),
                   [height](ScrollPlace& place) { place.height = height; });
     top += height + TILE_GAP;

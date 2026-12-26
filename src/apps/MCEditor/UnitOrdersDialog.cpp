@@ -252,7 +252,7 @@ std::unique_ptr<ParameterField> UnitOrdersDialog::fieldOf(Parameter& value) cons
 
         case PARAMETER_NUMBER:
         {
-            return std::make_unique<NumberField>(static_cast<NumberParameter&>(value), false);
+            return std::make_unique<NumberField>(static_cast<NumberParameter&>(value));
         }
 
         case PARAMETER_PATH:
