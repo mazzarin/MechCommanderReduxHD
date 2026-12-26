@@ -70,6 +70,24 @@ public:
     ParameterType valueType(size_t field) const;
     /// <summary>What is to be destroyed and to be captured for it to end; none for an order that can't end so.</summary>
     const std::vector<std::shared_ptr<ParameterEdit>>& endFields() const { return _endFields; }
+    /// <summary>The columns the box's lists and fields stand in.</summary>
+    static constexpr int32_t COLUMNS = 4;
+
+    /// <summary>Where a field stands in its row.</summary>
+    struct Place
+    {
+        int32_t column = 0;
+        /// <summary>How many columns it takes.</summary>
+        int32_t columns = 1;
+    };
+
+    /// <summary>
+    /// The places of its own values' <see cref="fields"/>, from the left, those without a field aside; a patrol's rounds are
+    /// in the last column. A path takes all the columns that would stay empty, a target's name one of them.
+    /// </summary>
+    std::vector<Place> places() const;
+    /// <summary>The columns each of the <see cref="endFields"/> takes, one after the other: they share their row.</summary>
+    static constexpr int32_t END_FIELD_COLUMNS = COLUMNS / 2;
     /// <summary>Whether it's a patrol, which goes round a number of times.</summary>
     bool hasRounds() const { return kind() == BRAIN_CIRCLE || kind() == BRAIN_PATROL; }
     /// <summary>Whether something can end it: to leave the map, or to begin again, is the last a unit does.</summary>

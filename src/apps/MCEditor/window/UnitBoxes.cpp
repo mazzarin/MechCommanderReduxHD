@@ -83,6 +83,15 @@ namespace
         return rml;
     }
 
+    /// <summary>Has <paramref name="field"/> take <paramref name="columns"/> of its row (unit-settings.rml's classes).</summary>
+    void takeColumns(Rml::Element& field, int32_t columns)
+    {
+        for (int32_t count = 2; count < OrderEdit::COLUMNS; count++)
+        {
+            field.SetClass(std::format("over-{}", count), count == columns);
+        }
+    }
+
     BoxField choiceOf(const char* id, const char* name, std::vector<CString> choices, int32_t chosen)
     {
         return {
@@ -177,6 +186,8 @@ void UnitSettingsBox::showOrder()
 
     say(ORDER_DESCRIPTION, readText(order.description()));
 
+    const std::vector<OrderEdit::Place> places = order.places();
+
     for (size_t i = 0; i < std::size(VALUES); i++)
     {
         const bool isThere = i < order.fields().size() && order.fields()[i] != nullptr;
@@ -184,6 +195,7 @@ void UnitSettingsBox::showOrder()
         field.name = readText(field.name);
         field.isShown = isThere;
         _fields.show(field);
+        takeColumns(find(VALUES[i]), isThere ? places[i].columns : 1);
     }
 
     _fields.show(numberOfOrder(ROUNDS, "Rounds (0 for no end)", order.rounds, order.hasRounds()));
@@ -202,6 +214,7 @@ void UnitSettingsBox::showOrder()
         BoxField field = canEnd ? boxFieldOf(*order.endFields()[i], END_TARGETS[i]) : BoxField{.id = END_TARGETS[i]};
         field.isShown = canEnd;
         _fields.show(field);
+        takeColumns(find(END_TARGETS[i]), OrderEdit::END_FIELD_COLUMNS);
     }
 }
 

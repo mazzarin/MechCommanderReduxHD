@@ -152,6 +152,35 @@ ParameterType OrderEdit::valueType(size_t field) const
     return static_cast<ParameterType>(valueOf(field)->type);
 }
 
+std::vector<OrderEdit::Place> OrderEdit::places() const
+{
+    const auto hasField = [](const std::shared_ptr<ParameterEdit>& field) { return field != nullptr; };
+    int32_t empty = COLUMNS - static_cast<int32_t>(std::ranges::count_if(_fields, hasField)) - (hasRounds() ? 1 : 0);
+    int32_t column = 0;
+    std::vector<Place> places;
+
+    for (size_t field = 0; field < _fields.size(); field++)
+    {
+        Place& place = places.emplace_back(Place{.column = column});
+
+        if (_fields[field] == nullptr)
+        {
+            continue;
+        }
+
+        if (_fields[field]->kind() == ParameterEdit::Kind::Pick)
+        {
+            const int32_t taken = valueType(field) == PARAMETER_PATH ? empty : (std::min)(empty, 1);
+            place.columns += taken;
+            empty -= taken;
+        }
+
+        column += place.columns;
+    }
+
+    return places;
+}
+
 void OrderEdit::take(EditorMap& map)
 {
     if (hasCommonValues())

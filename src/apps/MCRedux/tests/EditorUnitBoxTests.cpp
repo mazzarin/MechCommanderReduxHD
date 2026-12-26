@@ -239,6 +239,37 @@ TEST_CASE("Unit settings: an order has what its kind has")
     }
 }
 
+/// <summary>A target or a path takes the columns its row has empty, and a patrol's rounds keep the last.</summary>
+TEST_CASE("Unit settings: a picked value takes the empty room of its row")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const auto placesOf = [](int32_t kind)
+    {
+        const std::unique_ptr<UnitBrain> order(createBrain(kind));
+        const OrderEdit edit(*order, 1);
+        std::string text;
+
+        for (size_t field = 0; field < edit.fields().size(); field++)
+        {
+            const OrderEdit::Place place = edit.places()[field];
+            text += edit.fields()[field] != nullptr ? std::format("[{}+{}]", place.column, place.columns) : "-";
+        }
+
+        return text;
+    };
+
+    CHECK_EQ(placesOf(BRAIN_GOTO), "[0+1][1+1][2+2]");
+    CHECK_EQ(placesOf(BRAIN_PATROL), "[0+1][1+1][2+1]");
+    CHECK_EQ(placesOf(BRAIN_DESTROY), "[0+1][1+1][2+2]");
+    CHECK_EQ(placesOf(BRAIN_GUARD), "[0+2]");
+    CHECK_EQ(placesOf(BRAIN_ESCORT), "[0+1][1+2][3+1]");
+    CHECK_EQ(placesOf(BRAIN_NULL), "");
+}
+
 /// <summary>
 /// The orders are added after the one shown, moved, removed and made others; those that can't be done are refused, and shown.
 /// </summary>
