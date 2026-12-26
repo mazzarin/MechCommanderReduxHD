@@ -110,6 +110,8 @@ namespace
         float Went = 0.0f;
         /// <summary>The order it's on, of a unit with several (MCOrdersScriptOrder).</summary>
         int32_t Order = 1;
+        /// <summary>How often an event has given it orders, which may be those it's on already.</summary>
+        int32_t Told = 0;
     };
 
     /// <summary>One of the mission's events as the trial last saw it: how often it had happened and been stopped.</summary>
@@ -568,7 +570,15 @@ namespace
             const std::optional<int32_t> order = pilot->Brain->StaticInteger(MCOrdersScriptOrder);
 
             // None before the unit's first turn.
-            if (!cause.has_value() || order.value_or(0) < 1 || std::exchange(seen.Order, *order) == *order)
+            if (!cause.has_value() || order.value_or(0) < 1)
+            {
+                return;
+            }
+
+            const int32_t told = pilot->Brain->StaticInteger(MCOrdersScriptTold).value_or(0);
+            const bool isSame = std::exchange(seen.Order, *order) == *order;
+
+            if (std::exchange(seen.Told, told) == told && isSame)
             {
                 return;
             }
@@ -617,17 +627,13 @@ namespace
                 return;
             }
 
-            // A solo mission's building is taken once, and a match's is taken back too, by a team. One that the script gives
-            // to another side isn't taken.
-            const bool isTaken = now.IsCaptured && !before.IsCaptured;
-            const bool isTakenBack = !_Asked.Solo && now.IsCaptured && now.Alignment != before.Alignment &&
-                                     SideOf(now.Alignment) != MCMapSide::Neutral;
-
             if (now.IsGone && !before.IsGone)
             {
                 write(MCTrialEvent::Destroyed);
             }
-            else if (isTaken || isTakenBack)
+
+            // Not told by its side, which an event can give to another without a capture.
+            else if (now.IsCaptured && !before.IsCaptured)
             {
                 write(MCTrialEvent::Captured);
             }

@@ -146,6 +146,24 @@ namespace
         return Run(arguments);
     }
 
+    /// <summary>
+    /// The map maker's own script, which marks the mission's building <paramref name="name"/> as captured, by the number
+    /// show gives it, between two times of the mission's.
+    /// </summary>
+    void WriteCapture(const MCEditorTestGame& game, std::string_view map, std::string_view name, double after,
+                      double before)
+    {
+        const nlohmann::json shown = Run({"show", std::string(map), "--json"}).Json();
+        const auto building = std::ranges::find_if(shown["buildings"], [name](const nlohmann::json& one)
+                                                   { return one.value("name", "") == name; });
+        REQUIRE(building != shown["buildings"].end());
+        WriteBytes(
+            game.DataFolder() / "Missions" / std::format("{}_OWN.abi", map),
+            std::format("function OwnPass;\n\n    code\n\n        if ((gametime > {:.1f}) AND (gametime < {:.1f})) "
+                        "then\n            setCaptured({});\n        endif;\n\nendfunction;\n",
+                        after, before, (*building)["number"].get<int32_t>()));
+    }
+
     /// <summary>A walled yard with a gate, its control, two hangars, a road to it and trees beside it.</summary>
     constexpr std::string_view YardList = R"(// The yard
 [
@@ -925,7 +943,8 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     REQUIRE_EQ(Run({"new", std::string(OwnMap)}).Code, Done);
     REQUIRE_EQ(
         Edit(game,
-             R"([{ "place": "Processing Plant", "at": [160, 200] }, { "place": "Large Tree A", "at": [200, 200] }])")
+             R"([{ "place": "Processing Plant", "at": [160, 200] }, { "place": "Large Tree A", "at": [200, 200] },
+                 { "place": "Farmhouse", "at": [250, 100] }])")
             .Code,
         Done);
     WriteBytes(game.TextPath(OwnMap), R"({
@@ -934,7 +953,10 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
   "title": "Played",
   "third side": { "name": "Garrison", "fights": "alongside team 1" },
   "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
-  "buildings": { "plant": { "type": "Processing Plant", "at": [160, 200] } },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200] },
+    "depot": { "type": "Farmhouse", "at": [250, 100], "side": "team 1" }
+  },
   "units": {
     "walker": { "type": "Bulldog", "at": [140, 110], "side": "team 1",
                 "orders": { "do": "go to", "path": [[155, 110]], "speed": "run" } },
@@ -949,6 +971,7 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     "ally": { "type": "Bulldog", "at": [100, 245], "side": "third side", "orders": { "do": "none" } }
   },
   "events": {
+    "handed over": { "when": { "time": "0:02" }, "do": { "side": ["depot"], "is": "team 2" } },
     "plant down": { "when": { "destroyed": "plant" }, "do": { "say": "The plant is down.", "to": "team 1" } },
     "too early": {
       "when": { "time": "0:03" },
@@ -966,6 +989,7 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     const Ran early = Run({"play", std::string(OwnMap)});
     CHECK_EQ(early.Code, NotRun);
     CHECK(Has(early.Text, "yard hasn't been built yet: --map build yard writes the files the game plays."));
+    WriteCapture(game, OwnMap, "depot", 0.5, 1.5);
     const Ran built = Run({"build", std::string(OwnMap)});
     CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
     REQUIRE_EQ(built.Code, Done);
@@ -1001,7 +1025,9 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
         }
     }
 
-    CHECK_EQ(told, "too early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
+    CHECK_EQ(told, "handed over: happened\ntoo early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
+    // An event that gives a captured building to the other team doesn't capture it.
+    CHECK_EQ(TimesOf(json, "was captured", "name", "depot"), std::vector<double>{0.0});
     CHECK_EQ(json["never happened"].dump(),
              R"([{"name":"too early","state":"never"},{"name":"too late","state":"never","untrue":{"time":"30:00"}}])");
 
@@ -1028,6 +1054,8 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
 
     // One that starts over goes through its orders again: each time in JSON, and once in the text.
     CHECK(TimesOf(json, "next order", "name", "looper").size() > 3);
+    // Starting over is no end of an order's own, so it has no cause.
+    CHECK(!Has(ran.Text, "its 0 seconds were up"));
     const std::string again = Run({"play", std::string(OwnMap), "--minutes", "1"}).Text;
     constexpr std::string_view Second = "\"looper\" (Bulldog, team 1) went on to its order 2, ";
     CHECK(Has(again, Second));
@@ -1139,13 +1167,18 @@ TEST_CASE("Map command: play tells what a mission does as it starts, what falls,
     "ambusher": { "type": "Bulldog", "at": [250, 250], "side": "enemy", "orders": { "do": "ambush" } },
     "ambush mech": { "type": "Mad Cat W", "at": [250, 100], "side": "enemy", "orders": { "do": "ambush" } },
     "late": { "type": "Armored Car", "at": [100, 240], "side": "enemy", "comes in at": "never",
-              "orders": { "do": "none" } }
+              "orders": { "do": "none" } },
+    "runner": { "type": "Bulldog", "at": [250, 200], "side": "enemy",
+                "orders": { "do": "patrol loop", "path": [[250, 212], [250, 200]], "speed": "run" } },
+    "keeper": { "type": "Bulldog", "at": [280, 200], "side": "enemy", "orders": { "do": "none" } }
   },
   "events": {
     "at once": { "when": { "time": "0:00" },
                  "do": [{ "destroy": ["farm"] }, { "bring in": ["late"] }, { "objective": 2, "is": "done" }] },
     "breach": { "when": { "time": "0:05" }, "do": { "destroy": [[136, 187]] } },
-    "handed over": { "when": { "time": "0:10" }, "do": { "side": ["depot"], "is": "neutral" } }
+    "handed over": { "when": { "time": "0:10" }, "do": { "side": ["depot"], "is": "neutral" } },
+    "passed": { "when": { "near": [250, 212], "who": ["runner"], "within": 30 },
+                "do": { "orders": { "do": "none" }, "for": ["keeper"] }, "again": true }
   },
   "objectives": [
     { "do": "destroy all enemies" },
@@ -1153,15 +1186,7 @@ TEST_CASE("Map command: play tells what a mission does as it starts, what falls,
   ]
 }
 )");
-    // The map maker's own script marks the depot as captured, by the number show gives it.
-    const nlohmann::json shown = Run({"show", std::string(OwnMap), "--json"}).Json();
-    const auto depot = std::ranges::find_if(shown["buildings"],
-                                            [](const nlohmann::json& building) { return building["name"] == "depot"; });
-    REQUIRE(depot != shown["buildings"].end());
-    WriteBytes(game.DataFolder() / "Missions" / "yard_OWN.abi",
-               std::format("function OwnPass;\n\n    code\n\n        if ((gametime > 3.0) AND (gametime < 4.0)) then\n"
-                           "            setCaptured({});\n        endif;\n\nendfunction;\n",
-                           (*depot)["number"].get<int32_t>()));
+    WriteCapture(game, OwnMap, "depot", 3.0, 4.0);
     const Ran built = Run({"build", std::string(OwnMap)});
     CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
     REQUIRE_EQ(built.Code, Done);
@@ -1179,6 +1204,11 @@ TEST_CASE("Map command: play tells what a mission does as it starts, what falls,
     // Given to another side after that, it isn't captured again.
     CHECK_EQ(TimesOf(json, "was captured", "name", "depot"), std::vector<double>{3.0});
     CHECK_EQ(json["played"], 60.0);
+
+    // An order that an event gives again is told each time, though the unit is on it already.
+    const std::vector<double> passed = TimesOf(json, "event", "name", "passed");
+    CHECK(passed.size() > 1);
+    CHECK_EQ(TimesOf(json, "next order", "name", "keeper").size(), passed.size());
 
     // The player's own: the 'Mech and both vehicles.
     CHECK_EQ(std::ranges::count_if(json["units"], [](const nlohmann::json& unit) { return unit.contains("player's"); }),
