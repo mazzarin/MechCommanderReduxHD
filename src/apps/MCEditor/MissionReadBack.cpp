@@ -1769,6 +1769,7 @@ namespace
                                                count, "The number of team 1's objectives");
 
             _objectives.assign(static_cast<size_t>(count), {});
+            bool isPreviousRead = false;
 
             for (int32_t objective = 0; objective < count; objective++)
             {
@@ -1781,6 +1782,15 @@ namespace
                 const int32_t first = team == 0 ? 0 : team1Count;
                 std::unique_ptr<Objective> read =
                     check != nullptr ? readObjective(*check, team, objective, objective > first) : nullptr;
+
+                // Without the one it waits for, it would wait for the one before that.
+                if (read != nullptr && read->afterLastAction != 0 && !isPreviousRead)
+                {
+                    _notUnderstood = std::format("it waits for objective {}, which is left out too", objective - first);
+                    read.reset();
+                }
+
+                isPreviousRead = read != nullptr;
 
                 if (read == nullptr)
                 {
@@ -1853,11 +1863,13 @@ namespace
 
                 std::optional<FoundAction> action = actionOf(part, values, TEAM_WORDS[team], number, hasPrevious);
 
-                // Of those without a building, the map editor's have one.
-                const bool isSecond = !actions.empty() && action.has_value() &&
-                                      (actions.front().kind != action->kind || action->target == nullptr);
+                // Of those without a building, the map editor's have one; all its buildings have one time limit and wait.
+                const bool isAnother = !actions.empty() && action.has_value() &&
+                                       (actions.front().kind != action->kind || action->target == nullptr ||
+                                        actions.front().timeLimit != action->timeLimit ||
+                                        actions.front().afterPrevious != action->afterPrevious);
 
-                if (!action.has_value() || isSecond || actions.size() == MCMissionLimit::Targets)
+                if (!action.has_value() || isAnother || actions.size() == MCMissionLimit::Targets)
                 {
                     return isUnknown(part);
                 }
@@ -1949,31 +1961,50 @@ namespace
             return (std::max)(limit, 0);
         }
 
+        /// <summary>What a script's messages make of an objective.</summary>
+        enum class Outcome
+        {
+            /// <summary>None of them says: it is one of its buildings'.</summary>
+            Unsaid,
+            Won,
+            Lost,
+            /// <summary>Neither, or both.</summary>
+            Unknown
+        };
+
         /// <summary>
-        /// Whether a message of <paramref name="sends"/> fails objective <paramref name="objective"/>:
-        /// "SetObjectiveStatus(0,FAILED);" in its case of handleMessage.
+        /// What the messages of <paramref name="sends"/> make of objective <paramref name="objective"/>:
+        /// "SetObjectiveStatus(0,FAILED);" in one's case of handleMessage.
         /// </summary>
-        bool isFailure(const std::vector<ScriptCheck>& sends, int32_t objective) const
+        Outcome outcomeOf(const std::vector<ScriptCheck>& sends, int32_t objective) const
         {
             const std::vector<ScriptLine>& lines = _script.lines;
-            const std::string failure = std::format("setobjectivestatus({},failed)", objective);
+            const std::string decides = std::format("setobjectivestatus({},", objective);
             const auto messages = std::ranges::find(lines, "function handlemessage", &ScriptLine::text);
-            return std::ranges::any_of(
-                sends,
-                [&](const ScriptCheck& send)
+            Outcome outcome = Outcome::Unsaid;
+
+            for (const ScriptCheck& send : sends)
+            {
+                const auto code = partsOf(lines[send.line].text, "sendmessage(?,0)");
+                const auto start = code.has_value()
+                                       ? std::ranges::find(messages, lines.end(),
+                                                           std::format("case {}:", code->front()), &ScriptLine::text)
+                                       : lines.end();
+                const auto end = std::ranges::find(start, lines.end(), "endcase", &ScriptLine::text);
+
+                for (const ScriptLine& line : std::ranges::subrange(start, end))
                 {
-                    const auto code = partsOf(lines[send.line].text, "sendmessage(?,0)");
-
-                    if (!code.has_value())
+                    if (line.text.starts_with(decides))
                     {
-                        return false;
+                        const Outcome said = line.text == decides + "success)"  ? Outcome::Won
+                                             : line.text == decides + "failed)" ? Outcome::Lost
+                                                                                : Outcome::Unknown;
+                        outcome = outcome == Outcome::Unsaid || outcome == said ? said : Outcome::Unknown;
                     }
+                }
+            }
 
-                    const auto start = std::ranges::find(messages, lines.end(), std::format("case {}:", code->front()),
-                                                         &ScriptLine::text);
-                    const auto end = std::ranges::find(start, lines.end(), "endcase", &ScriptLine::text);
-                    return std::ranges::find(start, end, failure, &ScriptLine::text) != end;
-                });
+            return outcome;
         }
 
         /// <summary>
@@ -1985,6 +2016,13 @@ namespace
         {
             if (check.otherwise.size() != 1 || !check.otherwise.front().otherwise.empty() ||
                 !onlySends(_script, check.then) || !onlySends(_script, check.otherwise.front().then))
+            {
+                return std::nullopt;
+            }
+
+            const Outcome outcome = outcomeOf(check.then, objective);
+
+            if (outcome == Outcome::Unknown || outcomeOf(check.otherwise.front().then, objective) == Outcome::Unknown)
             {
                 return std::nullopt;
             }
@@ -2022,7 +2060,7 @@ namespace
             }
 
             // A building to guard with a time limit of its own is asked for as one to destroy is, but is lost by it.
-            const bool isLost = action.timeLimit > 0 && fails == TIME_OUT && isFailure(check.then, objective);
+            const bool isLost = action.timeLimit > 0 && fails == TIME_OUT && outcome == Outcome::Lost;
 
             if (!action.afterPrevious && (isLost || endsWithPrevious || endsWith(team.enemyDead)))
             {
