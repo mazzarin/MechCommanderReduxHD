@@ -73,7 +73,8 @@ public:
     /// <summary>
     /// Port-only (the menus' names, ui/missions.json): each objective's name as the menus put it for the mission whose
     /// briefing is <paramref name="briefingFile"/> ("Destroy 12 of 12 Ordnance Trucks": "Destroy all 12 Ordnance
-    /// Trucks"), so the tactical map and the results say what the briefing does. MCMissionNames::Objective.
+    /// Trucks"), so the tactical map and the results say what the briefing does. MCMissionNames::Objective. A fan match
+    /// map's by the fan maps' table (its Inner Sphere briefing's file): MCFanMaps::FixObjective.
     /// </summary>
     void NameAsMenus(std::string_view briefingFile);
 
