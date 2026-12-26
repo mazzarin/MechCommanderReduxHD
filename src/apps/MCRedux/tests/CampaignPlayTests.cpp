@@ -569,4 +569,83 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
     REQUIRE(kept.has_value());
     CHECK(kept->get().Removed);
 }
+
+/// <summary>
+/// A campaign whose next version starts with a mission on the other ground: a save of the first goes on, and a new
+/// company's saves are in the same row.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign's new version that starts on the other planet keeps its saves, old and new")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCScratchFolder folder(Group, "versions");
+    const MCAddedMaps::MCPlaces places{.Game = folder.Path() / "game", .User = folder.Path() / "user"};
+    std::filesystem::create_directories(places.Game / MCAddedMaps::Folder);
+    const std::filesystem::path first = places.Game / MCAddedMaps::Folder / "first.mcgmap";
+    const std::filesystem::path second = folder.Path() / "second.mcgmap";
+    {
+        const MCEditorTestGame maker("campaign-versions");
+        maker.TakeMapArchive();
+        maker.TakeUnitArchive();
+        MakeFrontier(maker);
+        REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
+        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Wren", "--out", first.string()}).Code, Done);
+        WriteBytes(CampaignText(maker, "frontier"),
+                   R"({ "format": 1, "name": "Frontier Days", "missions": ["river", "patrol"] })");
+        REQUIRE_EQ(Run({"pack", "frontier", "--out", second.string()}).Code, Done);
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::FinishChanges());
+    std::string id;
+
+    // A new company of the version in the Maps folder, saved as <name>.
+    const auto begin = [&](std::string_view title, const std::string& name)
+    {
+        const MCAddedMaps::MCStarted started = MCAddedMaps::Start(places);
+        REQUIRE_EQ(started.Campaigns.size(), 1);
+        id = started.Campaigns[0].Id;
+        MCFanCampaign::SetAdded({{id, started.Campaigns[0].Folder}});
+        const std::optional<MCMainMenuModel::MCCampaignEntry> row = RowOf("Frontier Days");
+        REQUIRE(row.has_value());
+        CHECK(row->Campaign == MCSaves::MCCampaign::Original);
+        MCMainMenuModel::NewCampaign(row->Campaign, row->Package);
+        RunUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); });
+        CHECK_EQ(MCCampaignMenu::ReadMission().Title, title);
+        CHECK_EQ(CurPlanet, 0);
+        REQUIRE_EQ(MCLogistics::SaveCampaign(name), 0);
+    };
+
+    const auto toMain = []
+    {
+        GlobalLog()->SetUpMainScreen();
+        RunUntil([] { return MCTestGuest::OnMainMenu(); });
+        GlobalLog()->CurrentMission = -1;
+        REQUIRE(MCFanCampaign::Change(std::nullopt));
+        MCSaves::Game().Refresh();
+        MCTestGuest::Panel(MCMainPanel::Main).Refresh();
+        static_cast<void>(MCTestGuest::Settle());
+    };
+
+    begin("The Patrol", "Old company");
+    toMain();
+    std::filesystem::remove(first);
+    std::filesystem::copy_file(second, places.Game / MCAddedMaps::Folder / "second.mcgmap");
+    begin("The River", "New company");
+    toMain();
+
+    // CONTINUE has the latest, and the first version's save goes on where it was, on the same row.
+    MCSaves::Game().Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> latest = MCSaves::Game().Latest(MCSaves::MCCampaign::Original, id);
+    REQUIRE(latest.has_value());
+    CHECK_EQ(latest->get().Name, "New company");
+    LoadGame("Old company", id);
+    RunUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); });
+    CHECK_EQ(MCCampaignMenu::ReadMission().Title, "The Patrol");
+    CHECK_EQ(CurPlanet, 0);
+}
 #endif

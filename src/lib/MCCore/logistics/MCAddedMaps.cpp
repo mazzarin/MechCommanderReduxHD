@@ -291,10 +291,15 @@ namespace
         return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
     }
 
+    bool IsStart(const MCList& list, std::string_view path)
+    {
+        return list.Facts.Kind == MCKind::Campaign && path == MCMapPackage::StartOf(list.Facts);
+    }
+
     /// <summary>Where in its folder file <paramref name="path"/> of <paramref name="list"/> is unpacked to.</summary>
     std::vector<std::string_view> PathsUnpacked(const MCList& list, std::string_view path)
     {
-        if (list.Facts.Kind != MCKind::Campaign || path != MCMapPackage::StartOf(list.Facts))
+        if (!IsStart(list, path))
         {
             return {path};
         }
@@ -312,18 +317,20 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="folder"/> has every file of <paramref name="list"/>, by their sizes, and those made of it as
-    /// this game makes them.
+    /// this game makes them. A campaign's start may have been written again (MCCampaignFiles::StartFor), in a size of its
+    /// own.
     /// </summary>
     bool IsWhole(const std::filesystem::path& folder, const MCList& list)
     {
         const auto isThere = [&folder, &list](const MCListedFile& file)
         {
+            const bool isStart = IsStart(list, file.Path);
             return std::ranges::all_of(PathsUnpacked(list, file.Path),
                                        [&](std::string_view path)
                                        {
                                            std::error_code error;
-                                           return std::filesystem::file_size(folder / path, error) == file.Bytes &&
-                                                  !error;
+                                           const uintmax_t bytes = std::filesystem::file_size(folder / path, error);
+                                           return !error && (bytes == file.Bytes || (isStart && bytes != 0));
                                        });
         };
 
@@ -445,9 +452,14 @@ namespace
 
         for (const MCMapFile& file : package.Files)
         {
+            const std::optional<std::vector<uint8_t>> start =
+                IsStart(package.List, file.Path)
+                    ? MCCampaignFiles::StartFor(file.Bytes, package.List.Facts.Campaign.Expansion)
+                    : std::nullopt;
+
             for (const std::string_view to : PathsUnpacked(package.List, file.Path))
             {
-                write(to, file.Bytes);
+                write(to, start.has_value() ? *start : file.Bytes);
             }
         }
 

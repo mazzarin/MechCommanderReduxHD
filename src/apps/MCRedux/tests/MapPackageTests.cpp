@@ -4,6 +4,7 @@
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFitText.h"
 #include "lib/MCJsonText.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCAddedMaps.h"
@@ -1089,6 +1090,89 @@ TEST_CASE("Campaign package: one that isn't right is refused")
                       }
                   }),
               "more than a campaign can"));
+}
+
+namespace
+{
+    /// <summary>A single-player mission's start on planet <paramref name="planet"/>, its settings and its shop packed.</summary>
+    std::vector<uint8_t> StartOn(int32_t planet)
+    {
+        MCTestContextScope scope;
+        scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+        const MCScratchFolder folder(Group, "start-file");
+        MCFileSystem::SetUserRoot(folder.Path());
+        MCPacketFile packets;
+        REQUIRE_EQ(packets.Create("start.sol"), 0);
+        packets.Reserve(2, true);
+        packets.WritePacket(
+            0,
+            BytesOf(std::format("FITini\r\n[General]\r\nl MissionNumber=0\r\n[Planet]\r\nl Setting={}\r\n"
+                                "b Solo=T\r\nFITend\r\n",
+                                planet)),
+            MCPacketStorage::Lzd);
+        packets.WritePacket(1, BytesOf("the shop, the shop, the shop"), MCPacketStorage::Lzd);
+        REQUIRE_EQ(packets.Finish(), 0);
+        return BytesOf(Read(folder.Path() / "start.sol"));
+    }
+
+    /// <summary>The packets of start file <paramref name="path"/>, as the game reads them.</summary>
+    std::vector<std::string> PacketsOf(const std::filesystem::path& path)
+    {
+        MCTestContextScope scope;
+        MCPacketFile packets;
+        REQUIRE_EQ(packets.OpenImage("start.pkk", BytesOf(Read(path))), 0);
+        std::vector<std::string> texts;
+
+        for (int32_t packet = 0; packet < packets.GetNumPackets(); packet++)
+        {
+            REQUIRE_EQ(packets.SeekPacket(packet), 0);
+            std::vector<uint8_t> bytes(static_cast<size_t>(packets.GetPacketSize()));
+            CHECK_EQ(packets.ReadPacket(packet, bytes), packets.GetPacketSize());
+            texts.push_back(Text(bytes));
+        }
+
+        return texts;
+    }
+}
+
+TEST_CASE(
+    "Added campaigns: one starts on its slot's planet, where its saves are, whatever ground its first mission is on")
+{
+    constexpr std::string_view StartFile = "data/savegame/start0.pkk";
+    constexpr int32_t PortArthur = 0;
+    constexpr int32_t Cermak = 1;
+
+    for (const auto& [ground, isExpansion] :
+         {std::pair{Cermak, false}, std::pair{PortArthur, true}, std::pair{Cermak, true}})
+    {
+        const MCGameToAddTo game("slot");
+        MCFacts facts = CampaignFacts();
+        facts.Campaign.Expansion = isExpansion;
+        std::vector<MCMapFile> files = CampaignFiles(facts);
+        const std::vector<uint8_t> start = StartOn(ground);
+        std::ranges::find(files, StartOf(facts), &MCMapFile::Path)->Bytes = start;
+        Write(game.Maps() / "frontier.mcgmap", Text(Packed(facts, files)));
+        const MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
+        REQUIRE_EQ(started.Campaigns.size(), 1);
+        const std::filesystem::path folder = started.Campaigns[0].Folder;
+        const std::vector<std::string> packets = PacketsOf(folder / StartFile);
+        REQUIRE_EQ(packets.size(), 2);
+        const MCFitText settings(packets[0]);
+        CHECK_EQ(settings.Value("Planet", "Setting"), std::to_string(isExpansion ? Cermak : PortArthur));
+        CHECK_EQ(settings.Value("Planet", "Solo"), "T");
+        CHECK_EQ(settings.Value("General", "MissionNumber"), "0");
+        CHECK_EQ(packets[1], "the shop, the shop, the shop");
+        CHECK_EQ(Read(folder / "data/savegame/xstart0.pkk"), Read(folder / StartFile));
+        CHECK_EQ(Read(folder / StartFile) == Text(start), (ground == Cermak) == isExpansion);
+
+        // The next start finds it whole, and makes it again when it's gone.
+        const std::map<std::string, std::string> unpacked = FolderContents(game.Unpacked());
+        CHECK_EQ(MCAddedMaps::Start(game.Places).Campaigns.size(), 1);
+        CHECK_EQ(FolderContents(game.Unpacked()), unpacked);
+        std::filesystem::remove(folder / StartFile);
+        CHECK_EQ(MCAddedMaps::Start(game.Places).Campaigns.size(), 1);
+        CHECK_EQ(FolderContents(game.Unpacked()), unpacked);
+    }
 }
 
 TEST_CASE("Added campaigns: one is unpacked for the game to play, beside maps with its missions' names, and taken out")
