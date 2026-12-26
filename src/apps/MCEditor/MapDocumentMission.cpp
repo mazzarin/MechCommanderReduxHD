@@ -56,6 +56,10 @@ namespace
     /// </summary>
     constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
     constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
+    /// <summary>Said of a save whose units' orders would go over a script that somebody wrote.</summary>
+    constexpr const char* TAKEN_ORDERS_SCRIPT =
+        "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
+        "another name.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -400,16 +404,14 @@ bool MapDocument::mayReplaceText(const CString& name)
                ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
     }
 
-    const bool changed = onDisk.has_value() && *onDisk != missionText.text;
-
-    if (!changed && missionText.mistakes.empty())
+    // One changed since it was read was asked about with the ground (mayReplaceFiles).
+    if (missionText.mistakes.empty() || (onDisk.has_value() && *onDisk != missionText.text))
     {
         return true;
     }
 
     CString question;
-    question.Format(changed ? IDS_MISSION_TEXT_CHANGED : IDS_MISSION_TEXT_MISTAKEN,
-                    static_cast<LPCTSTR>(name + MISSION_TEXT_SUFFIX));
+    question.Format(IDS_MISSION_TEXT_MISTAKEN, static_cast<LPCTSTR>(name + MISSION_TEXT_SUFFIX));
     return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
 
@@ -425,23 +427,42 @@ std::array<FileStamp, 3> MapDocument::fileStamps() const
             FileStamp::of(missionTextPath(mapNameOf(base)))};
 }
 
-bool MapDocument::mayReplaceGround()
+bool MapDocument::mayReplaceFiles(bool withMission)
 {
     constexpr const char* EXTENSIONS[] = {ELEVATIONS_EXTENSION.data(), OBJECTS_EXTENSION};
     const std::array<FileStamp, 3> now = fileStamps();
+    std::vector<CString> changed;
 
     for (size_t i = 0; i < std::size(EXTENSIONS); i++)
     {
         // One that's gone is written again.
         if (now[i] != _stamps[i] && now[i] != FileStamp{})
         {
-            CString question;
-            question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(missionName() + EXTENSIONS[i]));
-            return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+            changed.push_back(missionName() + EXTENSIONS[i]);
         }
     }
 
-    return true;
+    if (const std::optional<std::string> text = withMission ? readMissionText(missionName()) : std::nullopt;
+        text.has_value() && *text != missionText.text)
+    {
+        changed.push_back(missionName() + MISSION_TEXT_SUFFIX);
+    }
+
+    if (changed.empty())
+    {
+        return true;
+    }
+
+    CString names = changed.front();
+
+    for (size_t i = 1; i < changed.size(); i++)
+    {
+        names += (i + 1 < changed.size() ? ", " : " and ") + changed[i];
+    }
+
+    CString question;
+    question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(names));
+    return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
 }
 
 bool MapDocument::mayTakeBriefings(const CString& name)
@@ -483,6 +504,20 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
     question.Format(SCRIPT_OF_REPLACED, static_cast<LPCTSTR>(file));
     return FileStamp::of(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION) == FileStamp{} ||
            ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
+}
+
+bool MapDocument::mayWriteOrdersScript(const CString& name)
+{
+    const bool may = map->mayWriteOrdersScript(name);
+
+    if (!may)
+    {
+        CString message;
+        message.Format(TAKEN_ORDERS_SCRIPT, static_cast<LPCTSTR>(ordersScriptOf(name)));
+        ask(message, MB_OK | MB_ICONWARNING);
+    }
+
+    return may;
 }
 
 void MapDocument::noteFiles()

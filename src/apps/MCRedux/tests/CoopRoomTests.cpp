@@ -1214,7 +1214,7 @@ TEST_CASE_ISOLATED("game: a co-op room's newcomer waits until the host seats the
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining" and "Done means"): the host's button that gives an absent
-/// player's seat to a newcomer names whom it replaces and asks first, saying they lose their company for good. CANCEL
+/// player's seat to a newcomer names whom it replaces and asks first, saying what the newcomer takes over. CANCEL
 /// changes nothing; nor does REPLACE once the absent player has come back, or once the seat is another absent player's;
 /// agreed to while they're away, the seat and its company are the newcomer's. Red before: "Seat 3", done unasked.
 /// </summary>
@@ -1267,7 +1267,7 @@ TEST_CASE_ISOLATED("game: a co-op room's host is asked before an absent player i
     REQUIRE(MCRmlDialogs::Shown());
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Eyebrow, RoomGameName);
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Heading, "Replace Kestrel with Talon?");
-    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, "Kestrel loses their company for good.");
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, "Talon takes over Kestrel's seat, with its 'Mechs, pilots and RP.");
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Main, "Replace");
     CHECK_EQ(MCRmlDialogs::Dialog()->Said().Other, "Cancel");
     Shot("coop_room_replace_question");

@@ -46,7 +46,8 @@ std::vector<CString> ownBriefingsOf(DaoDatabase& database, const CString& name, 
 
 /// <summary>
 /// The files there are of mission <paramref name="name"/> as it was, which one of the other kind, a match map's with
-/// <paramref name="isMatch"/>, hasn't when it's saved over it: the game would go on listing its start. None when it was of
-/// that kind too.
+/// <paramref name="isMatch"/>, hasn't when it's saved over it: the game would go on listing its start. They're found by
+/// its room file or save game, whatever the mission's text says now: its kind may have been changed there. None without
+/// one.
 /// </summary>
 std::vector<CString> filesOfOtherKind(DaoDatabase& database, const CString& name, bool isMatch);

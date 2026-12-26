@@ -149,15 +149,17 @@ std::vector<CString> ownBriefingsOf(DaoDatabase& database, const CString& name, 
 
 std::vector<CString> filesOfOtherKind(DaoDatabase& database, const CString& name, bool isMatch)
 {
-    const std::optional<bool> was = isMatchMission(database, name);
+    const std::vector<CString> starts = launchFilesOf(name, !isMatch);
 
-    if (!was.has_value() || *was == isMatch)
+    // Its campaign alone can be another's: one called the same.
+    if (!isThere(starts.front()))
     {
         return {};
     }
 
-    std::vector<CString> files = launchFilesOf(name, *was);
-    std::ranges::move(ownBriefingsOf(database, name, *was), std::back_inserter(files));
+    // What it's found by last: what a delete that fails leaves is found again.
+    std::vector<CString> files = ownBriefingsOf(database, name, !isMatch);
+    files.insert(files.end(), starts.rbegin(), starts.rend());
     std::erase_if(files, [](const CString& path) { return !isThere(path); });
     return files;
 }

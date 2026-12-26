@@ -530,6 +530,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
   way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
   the orders you had queued after never came.
+- A unit you order to attack in a campaign whose rules stop it far from its target (Darkest Hours' and Prometheus's 150 m,
+  where 1998's say 70) comes as near as its own weapons need (OB-321). The original stopped every unit at the rules'
+  distance, so one with only short-range weapons circled out of their reach and never fired. 1998's campaigns and
+  multiplayer play as before.
 
 ### Logistics and Menus
 
@@ -698,6 +702,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
   (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
   battle.
+- **Redux HD.** A click just under a short scroll thumb, as a long chat's in CLASSIC's menus, scrolls down (OB-320). In
+  the original, and in 0.9.5, it scrolled up. The thumb dragged to the foot of its track shows the last line, however long
+  the list. Before, a very long one stopped short of it.
 - **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
   Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
   and a strike you were aiming was called. The strike waits for you to pick its target again.
@@ -859,8 +866,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
   hands over, which the second try left out.
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
-  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
-  done at once. If they come back before the host answers, they keep their seat.
+  replaced ("Replace Kestrel") and asks first, saying that the newcomer takes over the seat's 'Mechs, pilots and RP. It
+  read "Seat 3" and was done at once. If they come back before the host answers, they keep their seat.
 - **Redux HD.** In a co-op campaign every player starts with the campaign's full starting resource points, and three
   players who finish a mission earn 40% of its points each. A share of each left three players short of what one player
   or two could buy.
@@ -1262,6 +1269,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
 - The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
   looked for it under a path with the game folder written twice, and then opened no map.
+- When a map can't be opened because one of the game's files is missing, the editor waits for you to open another. The
+  original had closed the one before by then, and crashed when the mouse next moved over it.
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.
@@ -1287,8 +1296,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** (Ctrl+A) selects the whole map with its buildings, units and Drop Zones. The original's command
   had no menu line or key, and left the units out.
-- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
-  The mission now counts as changed, so closing it asks to save.
+- Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
+  to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
+  several.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
@@ -1299,6 +1309,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
   changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
 - **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
+  order names it, as every other change of height does. The original left units and buildings under water.
+- A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
+  off the water there, and Undo didn't bring it back.
+- Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
 - Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
   changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
@@ -1319,6 +1334,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- A turret control linked to another power station leaves the first. In the original both could keep it.
 - Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
   numbers could end too soon or never. The game's own maps play as they did.
 - A 240-tile map gets a movement map of its own size. The original gave it a 180-tile map's.
@@ -1329,6 +1345,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Objectives: "After Last Action" works for every kind, those about units can be used in a match, holding a building works,
   a time limit and resource points of an objective's own are saved, and a second action about the allies looks at the
   allies. The original's did nothing, or stopped the mission's script.
+- A side's first objective waits for none, though "After Last Action" is on, as once the objectives before it are removed.
+  The original's waited for one that wasn't there, or team 2's for team 1's last.
 - "Allow enemies" on an area to reach says what it does. It said the opposite.
 - A mission with a building to salvage can be saved.
 - A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
@@ -1342,7 +1360,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Tab goes through every row of the objectives. It went round in one.
 - Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
   windmill's had no sails.
-- A second editor can be opened beside the first. It had no tiles, and crashed when it saved.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
@@ -1373,6 +1390,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
+- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
+  a mission script or a `.dpk` cut short passed for a whole one.
+- Cancelling a save no longer clears the orders of a unit whose wall is gone.
+- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
+  could still show it.
 - Fixed several memory, file and handle leaks.
 
 ---

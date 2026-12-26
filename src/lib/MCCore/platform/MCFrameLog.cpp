@@ -2,6 +2,7 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCMemoryRoom.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <stop_token>
 #include <thread>
@@ -118,9 +119,11 @@ namespace
         /// </summary>
         uint64_t ShowWait = 0;
         uint64_t Held = 0;
+        /// <summary>The ticks waited on the graphics chip's driver (MCFrameLog::GraphicsScope); none until one is timed.</summary>
+        std::optional<uint64_t> GraphicsWait;
         std::optional<uint32_t> ShowTimeouts;
-        /// <summary>Whether they're timed (MCFrameLog::TimeWaits).</summary>
-        bool WaitsTimed = false;
+        /// <summary>The thread whose waits are timed, the game's; none's while they aren't (MCFrameLog::TimeWaits).</summary>
+        std::atomic<std::thread::id> WaitsTimed;
     };
 
     /// <summary>A frame's parts, counts and notes, taken from the state to be written.</summary>
@@ -150,10 +153,14 @@ namespace
         return clock ? clock() : SDL_GetPerformanceCounter();
     }
 
-    /// <summary>When a wait or a hold begins, for the reports; none, and no clock read, while they don't ask (MCFrameLog::TimeWaits).</summary>
+    /// <summary>
+    /// When a wait or a hold begins, for the reports; none, and no clock read, while they don't ask, or on another thread
+    /// than the game's (MCFrameLog::TimeWaits).
+    /// </summary>
     std::optional<uint64_t> waitStart()
     {
-        return state().WaitsTimed ? std::optional(now()) : std::nullopt;
+        return state().WaitsTimed.load(std::memory_order_relaxed) == std::this_thread::get_id() ? std::optional(now())
+                                                                                                : std::nullopt;
     }
 
     /// <summary>The writer's thread: writes the text handed it as it comes, until stopped with none left.</summary>
@@ -762,9 +769,28 @@ namespace MCFrameLog
         }
     }
 
+    GraphicsScope::GraphicsScope() : _Start(waitStart())
+    {
+    }
+
+    GraphicsScope::~GraphicsScope()
+    {
+        if (_Start.has_value())
+        {
+            std::optional<uint64_t>& wait = state().GraphicsWait;
+            wait = wait.value_or(0) + (now() - *_Start);
+        }
+    }
+
     void TimeWaits(bool timed)
     {
-        state().WaitsTimed = timed;
+        MCFrameLogState& log = state();
+        log.WaitsTimed.store(timed ? std::this_thread::get_id() : std::thread::id{}, std::memory_order_relaxed);
+
+        if (!timed)
+        {
+            log.GraphicsWait.reset();
+        }
     }
 
     void NoteScreenWaits(uint32_t timeouts)
@@ -776,8 +802,17 @@ namespace MCFrameLog
     MCWaits TakeWaits()
     {
         MCFrameLogState& log = state();
+        const std::optional<uint64_t> graphics = log.GraphicsWait;
+
+        // Once a presenter waits on the driver, a frame with no such wait has waited none, not an unknown time.
+        if (graphics.has_value())
+        {
+            log.GraphicsWait = 0;
+        }
+
         return {.ShowMilliseconds = toMs(std::exchange(log.ShowWait, 0)),
                 .HeldMilliseconds = toMs(std::exchange(log.Held, 0)),
+                .GraphicsMilliseconds = graphics.transform(toMs),
                 .Timeouts = std::exchange(log.ShowTimeouts, std::nullopt)};
     }
 }

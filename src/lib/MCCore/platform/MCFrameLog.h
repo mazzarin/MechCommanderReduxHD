@@ -185,8 +185,27 @@ namespace MCFrameLog
     };
 
     /// <summary>
+    /// The frame's wait on the graphics chip's driver, or on the thread that hands it the frame before, apart from the
+    /// wait to show it (<see cref="ShowScope"/>): timed with no log open too, for the reports' freezes
+    /// (<see cref="TakeWaits"/>), while they ask it (<see cref="TimeWaits"/>), and on the game's thread alone. Never one
+    /// inside another, nor inside a <see cref="ShowScope"/>: both would count.
+    /// </summary>
+    class GraphicsScope
+    {
+    public:
+        GraphicsScope();
+        ~GraphicsScope();
+        GraphicsScope(const GraphicsScope&) = delete;
+        GraphicsScope& operator=(const GraphicsScope&) = delete;
+
+    private:
+        std::optional<uint64_t> _Start;
+    };
+
+    /// <summary>
     /// Whether the waits and holds that begin from now on are timed for <see cref="TakeWaits"/>: only while a report can
-    /// come of them, as their clocks are read in every frame; off at first. On the game's thread.
+    /// come of them, as their clocks are read in every frame; off at first. On the game's thread, whose waits they are:
+    /// another's are never timed.
     /// </summary>
     void TimeWaits(bool timed);
 
@@ -197,6 +216,11 @@ namespace MCFrameLog
         double ShowMilliseconds = 0.0;
         /// <summary>The time the game held them itself (<see cref="HoldScope"/>).</summary>
         double HeldMilliseconds = 0.0;
+        /// <summary>
+        /// The time waited on the graphics chip's driver (<see cref="GraphicsScope"/>); none where no frame timed one
+        /// since the waits were first asked for, as with the presenter that has no GPU (MCSdlPresenter).
+        /// </summary>
+        std::optional<double> GraphicsMilliseconds;
         /// <summary>
         /// The waits for the screen that timed out (<see cref="NoteScreenWaits"/>); none when none was made on a frame
         /// latency waitable.

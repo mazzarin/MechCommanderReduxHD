@@ -15,6 +15,7 @@
 #include "../../MCEditor/EditorWindow.h"
 #include "../../MCEditor/GroundTools.h"
 #include "../../MCEditor/GroupAction.h"
+#include "../../MCEditor/HillTool.h"
 #include "../../MCEditor/LinkTool.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapFind.h"
@@ -156,8 +157,10 @@ namespace
     class OpenedMap
     {
     public:
-        OpenedMap(std::string_view name, std::string_view text) : _Game(name)
+        /// <summary>Makes the map of <paramref name="text"/>'s mission, in Port Arthur's terrain or Cermak's.</summary>
+        OpenedMap(std::string_view name, std::string_view text, bool isCermak = false) : _Game(name)
         {
+            useTileSet(isCermak);
             const MCMissionReading reading = MCReadMission(text);
             REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
             MCEditorPlay::MakeMap(Document, reading.Mission);
@@ -259,6 +262,19 @@ namespace
         }
     }
 
+    void SelectAllCorners(EditorMap& map)
+    {
+        map.selectedVertices.clear();
+
+        for (int32_t row = 0; row <= map.maxCol; row++)
+        {
+            for (int32_t col = 0; col <= map.maxRow; col++)
+            {
+                map.setVertexSelected(col, row, true);
+            }
+        }
+    }
+
     /// <summary>
     /// Lays <paramref name="kind"/> over <paramref name="tile"/>, on as many of its corners as there is a picture for.
     /// </summary>
@@ -314,6 +330,22 @@ namespace
         }
 
         return lines;
+    }
+
+    /// <summary>A palette file's colours, of three parts of six bits each.</summary>
+    constexpr size_t PaletteColors = 256;
+    constexpr size_t PaletteColorBytes = 3 * PaletteColors;
+
+    /// <summary>
+    /// Puts a palette of one grey loose in <paramref name="game"/>'s folder: its header of four bytes, and
+    /// <paramref name="colorBytes"/> of its colours' bytes.
+    /// </summary>
+    void WriteLoosePalette(const MCEditorTestGame& game, size_t colorBytes)
+    {
+        constexpr size_t HeaderSize = 4;
+        constexpr char Part = 21;
+        MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
+                                      std::string(HeaderSize, '\0') + std::string(colorBytes, Part));
     }
 
     /// <summary>What <paramref name="call"/> threw of a file's (CFileException's cause); none when it threw nothing.</summary>
@@ -532,6 +564,227 @@ TEST_CASE("Editor tools: a No to losing an objective keeps its unit and the grou
     CheckSame("undo: line", before, opened.Contents());
 }
 
+/// <summary>
+/// Concrete is laid at one height. A No to what the change takes off, here a unit an old map has in the water, leaves the
+/// ground as it was and nothing to undo.
+/// </summary>
+TEST_CASE("Editor tools: a No as concrete is laid takes its heights back")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Slope = {30, 20};
+    constexpr int32_t Flooded[4] = {0, 0, 0, 0};
+    OpenedMap opened("tools-no-concrete", Workshop);
+    EditorMap& map = opened.Map();
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    heights.moveVertex(map, Slope.x + 1, Slope.y + 1, RaiseStep);
+    const std::unique_ptr<EditorAction> raised(heights.end());
+    const POINT wet = TileOf(opened.Get("prey"));
+    map.getTile(wet.x, wet.y)->setElevations(Flooded);
+    map.getTile(Slope.x, Slope.y)->selected = true;
+    SelectCorners(map, Slope);
+    const std::vector<std::string> before = opened.Contents();
+
+    for (const uint8_t texture : {uint8_t{TEXTURE_CONC}, uint8_t{TEXTURE_CROP}})
+    {
+        ConcreteTool concrete(texture, 1);
+        concrete.begin(map);
+        answerNextEditorMessage(IDNO);
+        CHECK(!concrete.applyToSelection(map, 0));
+        CHECK(concrete.end() == nullptr);
+        CheckSame("line", before, opened.Contents());
+    }
+
+    CHECK(!MCEditorTestGame::Said().empty());
+}
+
+/// <summary>
+/// The whole map set under water asks about the units and buildings there, as a part of it does: a No keeps the ground, a
+/// Yes takes them off, and an undo brings all of it back.
+/// </summary>
+TEST_CASE("Editor tools: the whole map flooded asks about what stands on it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-flood", Workshop);
+    EditorMap& map = opened.Map();
+    const std::vector<std::string> before = opened.Contents();
+    SelectAllCorners(map);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    answerNextEditorMessage(IDNO);
+    heights.setSelectedElevation(map, 0);
+    CHECK(heights.isRefused);
+    CHECK(heights.end() == nullptr);
+    CheckSame("refused: line", before, opened.Contents());
+
+    heights.begin(map);
+    heights.setSelectedElevation(map, 0);
+    CHECK(!heights.isRefused);
+    const std::unique_ptr<EditorAction> action(heights.end());
+    REQUIRE(action != nullptr);
+    CHECK(!MCEditorTestGame::Said().empty());
+    CHECK(map.movers.empty());
+    CHECK(map.objects.empty());
+    CHECK(map.objectives.empty());
+    CHECK(action->undo());
+    CheckSame("undone: line", before, opened.Contents());
+}
+
+/// <summary>Make Hilly on low ground asks about the unit it would put in the water, and a No ends the drag.</summary>
+TEST_CASE("Editor tools: hills made on low ground ask about the unit they flood")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr uint32_t Seeds = 20;
+    OpenedMap opened("tools-hills", Workshop);
+    EditorMap& map = opened.Map();
+    const POINT at = TileOf(opened.Get("prey"));
+    EditorTile& tile = *map.getTile(at.x, at.y);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectCorners(map, at);
+    heights.setSelectedElevation(map, 1);
+    map.selectedVertices.clear();
+    const std::unique_ptr<EditorAction> lowered(heights.end());
+    REQUIRE(lowered != nullptr);
+    static_cast<void>(takeDragEnded());
+    const POINT pressed = ViewOfTile(map, at);
+    HillTool hills(false);
+    bool isFlooded = false;
+
+    for (uint32_t seed = 1; !isFlooded && seed <= Seeds; seed++)
+    {
+        seedRandom(seed);
+        hills.begin(map);
+        answerNextEditorMessage(IDNO);
+        const bool isDone = hills.apply(map, pressed.x, pressed.y, 0);
+        isFlooded = tile.hasTexture(TEXTURE_WATER);
+        CHECK_EQ(isDone, !isFlooded);
+
+        if (const std::unique_ptr<EditorAction> made(hills.end()); made != nullptr)
+        {
+            CHECK(!isFlooded);
+            CHECK(made->undo());
+        }
+
+        CHECK(!tile.hasTexture(TEXTURE_WATER));
+    }
+
+    CHECK(isFlooded);
+    CHECK(takeDragEnded());
+    CHECK(opened.Find("prey") != nullptr);
+    CHECK_EQ(map.objectives.size(), size_t{2});
+    CHECK(!MCEditorTestGame::Said().empty());
+}
+
+/// <summary>
+/// A height set where the ground has it already leaves a lake's bridge, and small hills undone bring back the concrete they
+/// were made on, whichever corners moved.
+/// </summary>
+TEST_CASE("Editor tools: a corner that stays leaves its tiles' bridge and concrete")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Lake = {20, 20};
+    constexpr POINT Yard = {50, 60};
+    constexpr uint32_t Seeds = 12;
+    OpenedMap opened("tools-stay", Workshop);
+    EditorMap& map = opened.Map();
+    WaterTool water;
+    water.begin(map);
+    const POINT pressed = ViewOfTile(map, Lake);
+    CHECK(water.apply(map, pressed.x, pressed.y, 0));
+    const std::unique_ptr<EditorAction> flooded(water.end());
+    EditorTile& bridge = *map.getTile(Lake.x, Lake.y);
+    REQUIRE(bridge.hasTexture(TEXTURE_WATER));
+    Lay(bridge, OVERLAY_BRIDGE);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectCorners(map, Lake);
+    heights.setSelectedElevation(map, bridge.elevations[0]);
+    CHECK(heights.end() == nullptr);
+    CHECK(bridge.overlay != nullptr);
+
+    ConcreteTool concrete(TEXTURE_CONC, 1);
+    concrete.begin(map);
+    const POINT laid = ViewOfTile(map, Yard);
+    CHECK(concrete.apply(map, laid.x, laid.y, 0));
+    const std::unique_ptr<EditorAction> paved(concrete.end());
+    const EditorTile& yard = *map.getTile(Yard.x, Yard.y);
+    const int32_t look = yard.concIndex;
+    REQUIRE(look != -1);
+
+    for (uint32_t seed = 1; seed <= Seeds; seed++)
+    {
+        seedRandom(seed);
+        heights.begin(map);
+        SelectCorners(map, Yard);
+        heights.makeHilly(map);
+
+        if (const std::unique_ptr<EditorAction> made(heights.end()); made != nullptr)
+        {
+            CHECK(made->undo());
+        }
+
+        CHECK_EQ(std::format("{}: {}", seed, yard.concIndex), std::format("{}: {}", seed, look));
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+/// <summary>Concrete and crops lowered to height 0 are water, which takes the unit on them.</summary>
+TEST_CASE("Editor tools: concrete and crops lowered under water are gone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    for (const uint8_t texture : {uint8_t{TEXTURE_CONC}, uint8_t{TEXTURE_CROP}})
+    {
+        OpenedMap opened("tools-sunk", Workshop);
+        EditorMap& map = opened.Map();
+        const POINT at = TileOf(opened.Get("prey"));
+        const POINT pressed = ViewOfTile(map, at);
+        const EditorTile& tile = *map.getTile(at.x, at.y);
+        ConcreteTool concrete(texture, 1);
+        concrete.begin(map);
+        CHECK(concrete.apply(map, pressed.x, pressed.y, 0));
+        const std::unique_ptr<EditorAction> laid(concrete.end());
+        const std::vector<std::string> before = opened.Contents();
+        VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+        heights.begin(map);
+        SelectCorners(map, at);
+        heights.setSelectedElevation(map, 1);
+        CHECK(tile.hasTexture(texture));
+        heights.setSelectedElevation(map, 0);
+        CHECK(!tile.hasTexture(texture));
+        CHECK(tile.hasTexture(TEXTURE_WATER));
+        CHECK(opened.Find("prey") == nullptr);
+        const std::unique_ptr<EditorAction> action(heights.end());
+        REQUIRE(action != nullptr);
+        CHECK(action->undo());
+        CHECK(tile.hasTexture(texture));
+        CheckSame("line", before, opened.Contents());
+    }
+
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
 /// <summary>The height box's Apply twice on the whole map is one step, which an undo takes back to before the first.</summary>
 TEST_CASE("Editor tools: the whole map's height set twice is undone to what it was")
 {
@@ -545,14 +798,7 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
     const std::vector<std::string> before = GroundOf(map);
     VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
     heights.begin(map);
-
-    for (int32_t row = 0; row <= map.maxCol; row++)
-    {
-        for (int32_t col = 0; col <= map.maxRow; col++)
-        {
-            map.setVertexSelected(col, row, true);
-        }
-    }
+    SelectAllCorners(map);
 
     for (const int32_t height : {9, 7})
     {
@@ -722,6 +968,101 @@ TEST_CASE("Editor tools: a turret linked after an undo is its control's")
 }
 
 /// <summary>
+/// A turret control given to a power station and then to another is the second's alone, though its own set of turrets comes
+/// before theirs; undone and done again too.
+/// </summary>
+TEST_CASE("Editor tools: a turret control given to another power station leaves the first")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text =
+        MCEditorPlay::With(Workshop, R"("control": {)", R"("main": { "type": "Main Power", "at": [200, 150] },
+    "spare": { "type": "Main Power", "at": [240, 150] },
+    "control": {)");
+    OpenedMap opened("tools-power", text);
+    EditorMap& map = opened.Map();
+    const EditorObject& control = opened.Get("control");
+    REQUIRE(map.controlLinkFor(control) != nullptr);
+    const auto isLinked = [&](std::string_view station)
+    {
+        const ControlLink* const links = map.controlLinkFor(opened.Get(station));
+        return links != nullptr && links->isLinked(control);
+    };
+
+    std::vector<std::unique_ptr<EditorAction>> actions;
+
+    for (const std::string_view station : {"main", "spare"})
+    {
+        LinkTool link(opened.Document, true);
+        link.begin(map);
+
+        for (const EditorObject* object : {&std::as_const(opened.Get(station)), &control})
+        {
+            const POINT at = ViewOf(map, *object);
+            CHECK(link.apply(map, at.x, at.y, 0));
+        }
+
+        actions.emplace_back(link.end());
+        REQUIRE(actions.back() != nullptr);
+        CHECK(isLinked(station));
+    }
+
+    CHECK(!isLinked("main"));
+    CHECK(actions.back()->undo());
+    CHECK(isLinked("main"));
+    CHECK(!isLinked("spare"));
+    CHECK(actions.back()->redo());
+    CHECK(!isLinked("main"));
+    CHECK(isLinked("spare"));
+    CHECK(map.controlLinkFor(control)->isLinked(opened.Get("gun")));
+}
+
+/// <summary>
+/// What a new side of a unit's takes with it: each objective about it, not the first alone, and the orders of the units that
+/// aim at it. They are found without a change to the map, and go together.
+/// </summary>
+TEST_CASE("Editor tools: a unit's side goes with every objective and order about it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::string text = MCEditorPlay::With(Workshop, R"("prey": {)",
+                                          R"("hunter": { "type": "Bulldog", "at": [200, 100], "side": "allied",
+      "orders": { "do": "destroy unit", "target": "prey" } },
+    "watcher": { "type": "Bulldog", "at": [180, 100], "side": "allied", "orders": { "do": "none" } },
+    "prey": {)");
+    text = MCEditorPlay::With(text, R"("primary": false })", R"("primary": false },
+    { "do": "guard units", "targets": ["watcher"], "primary": false },
+    { "do": "capture units", "targets": ["prey"], "primary": false })");
+    OpenedMap opened("tools-side", text);
+    EditorMap& map = opened.Map();
+    const auto orders = [&opened](std::string_view unit)
+    { return static_cast<const MoverObject&>(opened.Get(unit)).brain->type; };
+
+    const std::vector<std::string> before = opened.Contents();
+    const LostReferences lost = map.referencesTo(opened.Get("prey"));
+    CHECK((lost.objectives ==
+           std::vector<Objective*>{*std::next(map.objectives.begin()), *std::prev(map.objectives.end())}));
+    CHECK((lost.units == std::vector<MoverObject*>{static_cast<MoverObject*>(&opened.Get("hunter"))}));
+    CheckSame("line", before, opened.Contents());
+    CHECK_EQ(orders("hunter"), int32_t{BRAIN_KILL});
+
+    map.loseReferences(lost);
+    CHECK_EQ(map.objectives.size(), size_t{2});
+    CHECK_EQ(orders("hunter"), int32_t{BRAIN_ATTACK});
+    CHECK_EQ(orders("watcher"), int32_t{BRAIN_NULL});
+    const LostReferences none = map.referencesTo(opened.Get("prey"));
+    CHECK(none.objectives.empty());
+    CHECK(none.units.empty());
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+/// <summary>
 /// A lake pasted level with the ground beside a wall and a bridge: its shore takes the wall off, as the water tool does,
 /// and leaves the bridge, which crosses water.
 /// </summary>
@@ -803,12 +1144,10 @@ TEST_CASE("Editor tools: a unit on a dirt road isn't pasted into a crack of the 
             CHECK(fits(opened.Map(), false));
         }
 
-        useTileSet(true);
-        OpenedMap opened("tools-crack", Workshop);
+        OpenedMap opened("tools-crack", Workshop, /*isCermak=*/true);
         CHECK(objectLibrary->gTiles);
         CHECK_EQ(fits(opened.Map(), true), road == OVERLAY_PAVED_ROAD);
         CHECK_EQ(fits(opened.Map(), false), road == OVERLAY_PAVED_ROAD);
-        useTileSet(false);
     }
 
     static_cast<void>(MCEditorTestGame::Said());
@@ -926,7 +1265,8 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
   "objectives": [{ "do": "destroy all enemies" }]
 }
 )";
-    constexpr double NoSuchVehicle = 999;
+    // The second is the Sedan's number but for the digit that is a 'Mech's variant.
+    constexpr double NoSuchVehicles[] = {999, 31590};
     const MCEditorTestGame game("wrong-unit");
     {
         const MCMissionReading reading = MCReadMission(Text);
@@ -948,9 +1288,10 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
         return document.map;
     };
 
+    for (const double vehicle : NoSuchVehicles)
     {
         MapDocument document;
-        CHECK_EQ(opened(document)->movers.size(), size_t{3});
+        CHECK_EQ(opened(document)->movers.size(), vehicle == NoSuchVehicles[0] ? size_t{3} : size_t{2});
         CHECK(std::ranges::any_of(document.map->movers, [](const EditorObject* unit)
                                   { return std::string_view(objectTypeName(unit->id)) == "Elemental"; }));
 
@@ -970,18 +1311,19 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
         rows.Open(dbOpenDynaset, stranger, 0);
         REQUIRE(!rows.IsEOF());
         rows.Edit();
-        rows.m_VehicleID = NoSuchVehicle;
+        rows.m_VehicleID = vehicle;
         rows.Update();
-    }
+        rows.Close();
 
-    MapDocument document;
-    const EditorMap& map = *opened(document);
-    CHECK_EQ(map.movers.size(), size_t{2});
-    CHECK_EQ(map.unlistedUnits, 1);
+        MapDocument again;
+        const EditorMap& map = *opened(again);
+        CHECK_EQ(map.movers.size(), size_t{2});
+        CHECK_EQ(map.unlistedUnits, 1);
 
-    for (const EditorObject* unit : map.movers)
-    {
-        CHECK_EQ(static_cast<const MoverObject*>(unit)->brain->type, int32_t{BRAIN_NULL});
+        for (const EditorObject* unit : map.movers)
+        {
+            CHECK_EQ(static_cast<const MoverObject*>(unit)->brain->type, int32_t{BRAIN_NULL});
+        }
     }
 }
 
@@ -1190,6 +1532,13 @@ TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
     CHECK(found.starts_with("The path \"Reinforce\" gives "));
     CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
     CHECK_EQ(std::ranges::count(found, '\n'), 1);
+
+    // An event's orders do nothing to a unit that runs its own script: they are another's, or nobody's.
+    unit.script = "lookout";
+    CHECK_EQ(ProblemsOf(document, MCMapProblemKind::BlockedPoint), "");
+    AddMech(*document.map, 120, 120, MCMapSide::Team2).name = "second";
+    document.map->events.front().Do.front().Units.push_back("second");
+    CHECK_EQ(std::ranges::count(ProblemsOf(document, MCMapProblemKind::BlockedPoint), '\n'), 1);
 }
 
 TEST_CASE("Editor core: a third side that fights alongside a team is mended at that team's bays")
@@ -1220,6 +1569,70 @@ TEST_CASE("Editor core: a third side that fights alongside a team is mended at t
     // Its own script says what it does, not its settings.
     unit.script = "lookout";
     CHECK_EQ(unmended(), "");
+}
+
+/// <summary>
+/// The units' orders that no brain of 1998's can do go in a script a save writes, by a name a script of the map maker's
+/// own can have too: the save stops before it writes a file.
+/// </summary>
+TEST_CASE("Editor core: a save doesn't write the units' orders over a script somebody wrote")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Units",
+  "drop zones": [[60, 60]],
+  "units": {
+    "scripted": { "type": "Bulldog", "at": [100, 100], "side": "enemy", "script": "CopiedOrders" },
+    "mended": { "type": "Bulldog", "at": [120, 120], "side": "enemy", "orders": { "do": "guard" }, "repairs at": 40 }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr std::string_view Own = "module Lookout : integer;\n";
+    const MCEditorTestGame game("taken-orders");
+    // Named in letters of its own, which are one file's name to the game.
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "copiedOrders.abl";
+    MCEditorTestFiles::WriteBytes(script, std::string(Own));
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    putMission(*document.map, reading.Mission);
+
+    CHECK(!document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "CopiedOrders.abl is a script that the editor didn't write, and this mission's "
+                                       "orders need that name. Give the script another name.\n");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+    CHECK(!std::filesystem::exists(std::filesystem::path(game.MapPath(CopyName).GetString())));
+
+    // With no orders that need it, it stays as it is.
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->repairsAt = 0;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+
+    // One that a save wrote is written again.
+    std::filesystem::remove(script);
+
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->script.clear();
+        static_cast<MoverObject*>(unit)->repairsAt = 40;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
 }
 
 TEST_CASE("Editor core: Find finds a unit by its name in the mission")
@@ -1255,12 +1668,7 @@ TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
     }
 
     const MCEditorTestGame game("loose-palette");
-    // A header of four bytes, and 256 colours of six bits a part.
-    constexpr size_t HeaderSize = 4;
-    constexpr size_t ColorBytes = 0x300;
-    constexpr char Part = 21;
-    MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
-                                  std::string(HeaderSize, '\0') + std::string(ColorBytes, Part));
+    WriteLoosePalette(game, PaletteColorBytes);
     MapDocument document;
     CHECK_EQ(ThrownBy([&document] { MakeEmptyMap(document, false); }), CFileException::none);
     REQUIRE(editorPalette->bitmapInfo != nullptr);
@@ -1268,6 +1676,78 @@ TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
     CHECK_EQ(color.rgbRed, color.rgbGreen);
     CHECK_EQ(color.rgbRed, color.rgbBlue);
     CHECK(color.rgbRed != 0);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+/// <summary>
+/// The fade table is in the archive whether the palette is loose or not, and what is read with it once a run of the editor,
+/// the 'Mechs' tonnages, gives a new one its pilot.
+/// </summary>
+TEST_CASE("Editor core: a new 'Mech's pilot is the same with a loose palette as without")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("loose-palette-pilots");
+    const auto pilotsOf = []
+    {
+        MechTonnages.clear();
+        MapDocument document;
+        MakeEmptyMap(document, false);
+        std::string pilots;
+
+        for (const ObjectGroup& group : objectLibrary->moverGroups)
+        {
+            for (const ObjectType& type : group.types)
+            {
+                const uint32_t id = type.frames.front().slots[0].id;
+
+                if (objectIdClass(id) == OBJECT_CLASS_MECH)
+                {
+                    pilots += std::format("{}", static_cast<int32_t>(MechObject(id, 0, 0, MCMapSide::Team2, 0).rank));
+                }
+            }
+        }
+
+        return pilots;
+    };
+
+    const std::string archived = pilotsOf();
+    // Green, and up by their weight.
+    REQUIRE(archived.contains('1') && archived.contains('4'));
+    WriteLoosePalette(game, PaletteColorBytes);
+    CHECK_EQ(pilotsOf(), archived);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+TEST_CASE("Editor core: of a loose palette cut short, the archive's is the one used")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("cut-palette");
+    const auto colorsOf = []
+    {
+        MapDocument document;
+        MakeEmptyMap(document, false);
+        REQUIRE(editorPalette->bitmapInfo != nullptr);
+        const auto* const colors = reinterpret_cast<const char*>(editorPalette->bitmapInfo->bmiColors);
+        return std::string(colors, PaletteColors * sizeof(RGBQUAD));
+    };
+
+    const std::string archived = colorsOf();
+
+    // Its header alone, and all but its last byte.
+    for (const size_t left : {size_t{0}, PaletteColorBytes - 1})
+    {
+        WriteLoosePalette(game, left);
+        CHECK(colorsOf() == archived);
+    }
+
     CHECK_EQ(MCEditorTestGame::Said(), std::string());
 }
 

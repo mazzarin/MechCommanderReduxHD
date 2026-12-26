@@ -68,7 +68,10 @@ namespace
             return event;
         }
 
-        /// <summary>The part numbers of what the events and the units' orders wait to see captured (partsToCapture).</summary>
+        /// <summary>
+        /// The part numbers of what the events and the units' orders wait to see captured, and of what an event refuses
+        /// (partsToCapture): that may be captured until then.
+        /// </summary>
         std::vector<int32_t> toCapture() const
         {
             std::vector<int32_t> parts;
@@ -81,6 +84,11 @@ namespace
 
                 for (const MCEventAction& act : event.Do)
                 {
+                    if (act.Act == MCEventAct::Capture)
+                    {
+                        std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
+                    }
+
                     std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
                                            { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
                 }

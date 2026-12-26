@@ -75,14 +75,21 @@ namespace
     std::string PackingId;
     bool Sending = false;
 
+    /// <summary>Why a log isn't sent, and whether it may be at a later start.</summary>
+    struct MCNotSent
+    {
+        std::string Why;
+        bool Later = false;
+    };
+
     Clock::time_point Now()
     {
         return TestClock ? TestClock() : Clock::now();
     }
 
-    MCNewestJob<std::expected<std::string, std::string>>& Packer()
+    MCNewestJob<std::expected<std::string, MCNotSent>>& Packer()
     {
-        static MCNewestJob<std::expected<std::string, std::string>> packer;
+        static MCNewestJob<std::expected<std::string, MCNotSent>> packer;
         return packer;
     }
 
@@ -102,14 +109,18 @@ namespace
                            local.minute, local.second);
     }
 
-    std::expected<std::string, std::string> ReadWhole(const std::filesystem::path& path)
+    /// <summary>A file's bytes. One that's there but can't be read, as another program holds it, may be later.</summary>
+    std::expected<std::string, MCNotSent> ReadWhole(const std::filesystem::path& path)
     {
         std::ifstream file(path, std::ios::binary);
         std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 
         if (!file.is_open() || file.bad())
         {
-            return std::unexpected(std::format("{} can't be read", MCFileSystem::ToUtf8(path)));
+            std::error_code error;
+            const bool there = std::filesystem::exists(path, error) || error;
+            return std::unexpected(
+                MCNotSent{.Why = std::format("{} can't be read", MCFileSystem::ToUtf8(path)), .Later = there});
         }
 
         return bytes;
@@ -250,6 +261,19 @@ namespace
         return {found.begin(), found.end()};
     }
 
+    /// <summary>The log that <paramref name="unsent"/> marks to be sent.</summary>
+    std::filesystem::path LogOf(std::filesystem::path unsent)
+    {
+        unsent.replace_extension(LogExtension);
+        return unsent;
+    }
+
+    bool Deleted(const std::filesystem::path& path)
+    {
+        std::error_code error;
+        return !std::filesystem::exists(path, error) && !error;
+    }
+
     /// <summary>The first of the logs that wait is dealt with: its unsent file gone unless <paramref name="kept"/>.</summary>
     void NextUnsent(bool kept)
     {
@@ -261,12 +285,26 @@ namespace
         Unsent->pop_front();
     }
 
+    /// <summary>The first of the logs that wait isn't sent: its unsent file is kept only for a later start's try.</summary>
+    void DontSend(const MCNotSent& reason)
+    {
+        SDL_Log("Frame log: one isn't sent%s: %s", reason.Later ? " yet" : "", reason.Why.c_str());
+        Packing.reset();
+        NextUnsent(reason.Later);
+    }
+
     /// <summary>The first of the logs that wait on its way: packed on a thread of its own, then sent.</summary>
     void SendUnsent()
     {
+        // The menus' every frame: with none waiting, not even the ID is copied.
+        if (Sending || (Unsent.has_value() && Unsent->empty()))
+        {
+            return;
+        }
+
         const std::string id = MCTelemetry::ReportingId();
 
-        if (Sending || id.empty())
+        if (id.empty())
         {
             return;
         }
@@ -281,26 +319,27 @@ namespace
             return;
         }
 
-        const std::expected<std::string, std::string> madeUnder =
+        const std::expected<std::string, MCNotSent> madeUnder =
             Packing.has_value() ? PackingId : ReadWhole(Unsent->front());
 
-        // Made under an ID the player let go of since (REPORTS off, before or while it was packed): never sent.
-        if (madeUnder != id)
+        if (!madeUnder.has_value())
         {
-            SDL_Log("Frame log: one isn't sent: %s",
-                    madeUnder.has_value() ? "reports went off since" : madeUnder.error().c_str());
-            Packing.reset();
-            NextUnsent(false);
+            DontSend(madeUnder.error());
+            return;
+        }
+
+        // Made under an ID the player let go of since (REPORTS off, before or while it was packed): never sent.
+        if (*madeUnder != id)
+        {
+            DontSend({.Why = "reports went off since"});
             return;
         }
 
         if (!Packing.has_value())
         {
             PackingId = id;
-            std::filesystem::path log = Unsent->front();
-            log.replace_extension(LogExtension);
             Packing = Packer().Ask(
-                [log = std::move(log), like = MCCurrentThreadPriority()]
+                [log = LogOf(Unsent->front()), like = MCCurrentThreadPriority()]
                 {
                     constexpr bool Below = true;
 
@@ -310,8 +349,14 @@ namespace
                     }
 
                     const Clock::time_point start = Clock::now();
-                    auto packed =
-                        ReadWhole(log).transform(MCFrameRecording::Sendable).and_then(MCFrameRecording::Packed);
+                    auto packed = ReadWhole(log)
+                                      .transform(MCFrameRecording::Sendable)
+                                      .and_then(
+                                          [](const std::string& text)
+                                          {
+                                              return MCFrameRecording::Packed(text).transform_error(
+                                                  [](std::string why) { return MCNotSent{.Why = std::move(why)}; });
+                                          });
                     const std::chrono::duration<double, std::milli> took = Clock::now() - start;
                     SDL_Log("Frame log: packed to %zu KB in %.0f ms",
                             packed.has_value() ? packed->size() / BytesPerKb : 0, took.count());
@@ -320,22 +365,27 @@ namespace
             return;
         }
 
-        const std::optional<std::expected<std::string, std::string>> packed = Packer().Ended(*Packing);
+        const std::optional<std::expected<std::string, MCNotSent>> packed = Packer().Ended(*Packing);
 
         if (!packed.has_value())
         {
             return;
         }
 
-        Packing.reset();
-
         if (!packed->has_value() || (*packed)->size() > MostPackedBytes)
         {
-            SDL_Log("Frame log: one isn't sent: %s", packed->has_value() ? "it's too large" : packed->error().c_str());
-            NextUnsent(false);
+            DontSend(packed->has_value() ? MCNotSent{.Why = "it's too large"} : packed->error());
             return;
         }
 
+        // Its log, or the file that marks it, deleted since it was read (a new log puts off this one's sending).
+        if (Deleted(LogOf(Unsent->front())) || Deleted(Unsent->front()))
+        {
+            DontSend({.Why = "it was deleted"});
+            return;
+        }
+
+        Packing.reset();
         Sending = true;
         MCTelemetry::SendFrameLog(**packed,
                                   [](MCTelemetry::MCTaken taken)

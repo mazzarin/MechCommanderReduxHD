@@ -212,8 +212,9 @@ namespace MCEditorPlay
         for (int32_t save = 0; save < saves; save++)
         {
             const bool saved = document.saveAll(game.MapPath(PlayedMap), true);
-            // The first save says that a script there already, under the map's name, will run in it.
-            const bool hasOwn = save == 0 && scripts.contains(std::format("{}_OWN.abi", PlayedMap));
+            // A script under the map's name before there's such a map was written for it: only a save over the map says that
+            // it will run in this one.
+            const bool hasOwn = save > 0 && scripts.contains(std::format("{}_OWN.abi", PlayedMap));
             CHECK_EQ(MCEditorTestGame::Said(),
                      hasOwn
                          ? std::format("{}_OWN.abi, the script of the map you replace, will run in this mission too.\n",

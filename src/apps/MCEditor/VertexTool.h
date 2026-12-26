@@ -89,14 +89,15 @@ public:
     bool applyToSelection(EditorMap& map, int32_t step) override;
 
     /// <summary>
-    /// Sets the selected vertices to <paramref name="elevation"/> (the neighbours following), repairs the tiles and
-    /// removes stranded objects; with every vertex selected, sets every tile flat at it instead.
+    /// Sets the selected vertices to <paramref name="elevation"/> (the neighbours following) and repairs the tiles, or with
+    /// every vertex selected sets every tile flat at it; then removes stranded objects.
     /// </summary>
     /// <returns>Whether every follow-up move was possible.</returns>
     /// <remarks>0x00414f30.</remarks>
     bool setSelectedElevation(EditorMap& map, int32_t elevation);
     /// <summary>
-    /// Moves each selected vertex up, down or not at all at random (the neighbours following) and repairs the tiles.
+    /// Moves each selected vertex up, down or not at all at random (the neighbours following), repairs the tiles and
+    /// removes stranded objects.
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x00415cd0.</remarks>
@@ -183,9 +184,13 @@ protected:
     /// <remarks>0x00415a20.</remarks>
     void setAllElevations(EditorMap& map, int32_t elevation);
 
-    /// <summary>Notes what tile (<paramref name="col"/>, <paramref name="row"/>) has, for the repairs.</summary>
-    /// <remarks>0x00416df0.</remarks>
+    /// <summary>
+    /// Notes the cliff, water and mountain of tile (<paramref name="col"/>, <paramref name="row"/>), for the repairs.
+    /// </summary>
+    /// <remarks>0x00416df0, which notes <see cref="noteLaid"/>'s too.</remarks>
     static void noteTile(const EditorTile& tile, int32_t col, int32_t row, Work& work);
+    /// <summary>Notes the tile's overlay, concrete and crop.</summary>
+    static void noteLaid(const EditorTile& tile, int32_t col, int32_t row, Work& work);
     /// <summary>Adds change (<paramref name="col"/>, <paramref name="row"/>, <paramref name="value"/>), or keeps the larger one.</summary>
     /// <remarks>0x004157c0.</remarks>
     static void pushChange(std::list<VertexChange>& changes, int32_t col, int32_t row, int32_t value);
@@ -218,7 +223,7 @@ protected:
     /// <summary>Repaints the tiles of <paramref name="tiles"/> with a corner at 0 with their first texture but mountain.</summary>
     /// <remarks>0x004156a0. The tool's texture keeps the last one.</remarks>
     void repairMountain(EditorMap& map, std::list<POINT>& tiles);
-    /// <summary>Gives the concrete and crop tiles of <paramref name="tiles"/> that are flat their look again.</summary>
+    /// <summary>Gives the concrete and crop tiles of <paramref name="tiles"/> that are flat and dry their look again.</summary>
     /// <remarks>0x00416c50.</remarks>
     static void repairConcCrop(EditorMap& map, std::list<VertexChange>& tiles);
 

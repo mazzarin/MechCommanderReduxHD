@@ -256,6 +256,10 @@ public:
     virtual void CalcAmmoTotals();
     virtual int CalcOptimalRange(std::shared_ptr<MCGameObject> target);
     virtual int32_t CalcLongestRangeWeapon();
+    /// <summary>GetFireRange's selector of a left click's attack: the rules' DefaultAttackRange.</summary>
+    static constexpr int32_t DefaultAttackRangeSelector = -4;
+    /// <summary>1998's own DefaultAttackRange, in meters: rules that say more are a fan campaign's (OB-321).</summary>
+    static constexpr float RetailAttackRange = 70.0f;
     virtual float GetFireRange(int32_t which);
     /// <summary>getFireRange(-2).</summary>
     virtual float GetMaxFireRange();

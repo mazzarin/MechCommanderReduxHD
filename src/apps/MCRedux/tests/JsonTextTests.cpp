@@ -165,6 +165,77 @@ TEST_CASE("a thing taken out of a mission's text goes with its comments, and a n
              "{ \"a\": [[1, 2]] }");
 }
 
+TEST_CASE("a thing that becomes one of a list keeps its comments, and so does the one a list is left with")
+{
+    // A unit's order, and a second one after it.
+    constexpr std::string_view One = R"({
+  "units": {
+    "tank": {
+      "orders": { /* from the west */ "do": "go to", "path": [[150, 150]] }, // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    constexpr std::string_view Two = R"({
+  "units": {
+    "tank": {
+      "orders": [
+        { /* from the west */ "do": "go to", "path": [[150, 150]] },
+        { "do": "attack" }
+      ], // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    const auto orders = [](MCOrderedJson& value) -> MCOrderedJson& { return value["units"]["tank"]["orders"]; };
+    CHECK_EQ(After(One, [&](MCOrderedJson& value)
+                   { orders(value) = MCOrderedJson::array({orders(value), Json(R"({"do": "attack"})")}); }),
+             std::string(Two));
+    CHECK_EQ(After(Two, [&](MCOrderedJson& value) { orders(value) = MCOrderedJson(orders(value)[0]); }),
+             std::string(One));
+
+    // Set out over lines, with a new one before it; and changed, with one after it.
+    constexpr std::string_view Lines = R"({
+  "do": {
+    // The way out
+    "say": "Go"
+  }
+}
+)";
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"wait": "0:30"}, {"say": "Go"}])"); }),
+             R"({
+  "do": [
+    { "wait": "0:30" },
+    {
+      // The way out
+      "say": "Go"
+    }
+  ]
+}
+)");
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"say": "Stay"}, {"wait": "0:30"}])"); }),
+             R"({
+  "do": [
+    {
+      // The way out
+      "say": "Stay"
+    },
+    { "wait": "0:30" }
+  ]
+}
+)");
+
+    // A list of one in the text, of which the values say the one thing alone: it stays a list.
+    const std::string_view listed = R"({ "orders": [ /* first */ { "do": "go to" } ] })";
+    const MCOrderedJson before = Json(R"({"orders": {"do": "go to"}})");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": {"do": "sentry"}})")),
+             R"({ "orders": [ /* first */ { "do": "sentry" } ] })");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": [{"do": "go to"}, {"do": "attack"}]})")),
+             R"({ "orders": [ /* first */ { "do": "go to" }, { "do": "attack" } ] })");
+}
+
 TEST_CASE("a value a mission's text spells out though it needn't stays")
 {
     // "facing" is the starting value: what the text says leaves it out, before and after.

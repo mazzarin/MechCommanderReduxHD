@@ -104,6 +104,25 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): the script a full save of mission <paramref name="name"/> writes for its units' orders.
+    /// </summary>
+    CString ordersScriptPathOf(const CString& name)
+    {
+        return warriorsFolder() + ordersScriptOf(name) + SCRIPT_EXTENSION;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a save writes the orders of <paramref name="unit"/> in the mission's own script: those
+    /// no brain of 1998's can do, and those of a unit that goes for repairs or that events give others
+    /// (<paramref name="given"/>). One that runs the map maker's own script has none.
+    /// </summary>
+    bool isOrderedByScript(const MoverObject& unit, const std::vector<MCScriptGivenOrders>& given)
+    {
+        return unit.script.empty() && unit.brain != nullptr &&
+               (unit.brain->isScripted() || !given.empty() || unit.repairsAt > 0);
+    }
+
+    /// <summary>
     /// Port-only (Redux HD): writes the script of <paramref name="units"/> as <paramref name="path"/>; without any, the
     /// one an earlier save wrote goes.
     /// </summary>
@@ -432,6 +451,7 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
         bool written = writeStructures(database, missionId) && unitsWritten;
         guardWarningShown = false;
         long number = 0;
+        std::set<int32_t> begunSides;
 
         for (Objective* objective : objectives)
         {
@@ -454,8 +474,11 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
             mainRows.m_Description = objective->name;
             mainRows.Update();
             mainRows.MoveLast();
+            // Port: a side's first has none before it to wait for, as when those are gone: it keeps its setting for an undo.
+            // The original's script waits all the same, for one there isn't or the other side's last.
+            const bool isFirst = begunSides.insert(objective->side).second;
             written = objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
-                                                objective->afterLastAction != 0) &&
+                                                !isFirst && objective->afterLastAction != 0) &&
                       written;
             number++;
         }
@@ -584,8 +607,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
 
         // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
-        // used. Port-only (Redux HD): orders no brain of 1998's can do, and those of a unit an event gives others or that
-        // goes for repairs, are in the mission's own script.
+        // used.
         std::vector<MCScriptGivenOrders> given = ordersGivenTo(*this, mover);
 
         if (!mover.script.empty())
@@ -593,7 +615,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
             unit.m_BrainFile = mover.script.c_str();
             WriteScriptedWarrior(warriors, warrior);
         }
-        else if (mover.brain != nullptr && (mover.brain->isScripted() || !given.empty() || mover.repairsAt > 0))
+        else if (isOrderedByScript(mover, given))
         {
             unit.m_BrainFile = ordersScriptOf(mission.m_MissionFileName);
             WriteScriptedWarrior(warriors, warrior);
@@ -634,8 +656,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     if (save == MissionSave::Full)
     {
-        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted,
-                          waysOut, ordersTold);
+        writeOrdersScript(ordersScriptPathOf(mission.m_MissionFileName), scripted, waysOut, ordersTold);
     }
 
     return true;
@@ -652,6 +673,19 @@ void EditorMap::keepOrders(MissionSave save)
     {
         ThrowDaoException("Couldn't replace " + quickOrdersPath + ".");
     }
+}
+
+bool EditorMap::mayWriteOrdersScript(const CString& name)
+{
+    const std::vector<uint8_t> there = FileBytes(ordersScriptPathOf(name)).value_or(std::vector<uint8_t>());
+    const std::string_view script(reinterpret_cast<const char*>(there.data()), there.size());
+    return script.empty() || script.starts_with(MCOrdersScriptMark) ||
+           std::ranges::none_of(movers,
+                                [this](const EditorObject* object)
+                                {
+                                    const auto& unit = static_cast<const MoverObject&>(*object);
+                                    return isOrderedByScript(unit, ordersGivenTo(*this, unit));
+                                });
 }
 
 std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
@@ -680,7 +714,7 @@ std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const
     // The units' script and own profiles go with the mission FIT that names them.
     if (save == MissionSave::Full)
     {
-        files.push_back({warriorsFolder() + ordersScriptOf(name) + SCRIPT_EXTENSION, EditorFileWrite::Shared});
+        files.push_back({ordersScriptPathOf(name), EditorFileWrite::Shared});
         addOwnFiles(files, EditorMap::ownFiles(name));
     }
 
@@ -1117,13 +1151,12 @@ namespace
     }
 }
 
-bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name)
+bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name,
+                             std::vector<MoverObject*>& toClear)
 {
     // Only what stops a save is asked for here: the units that can't move are said once it's written.
     const MCMapFacts map = mapFactsOf(*this, nullptr);
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(map);
-    // Cleared once nothing stops the save any more: a No to a later question leaves every unit its orders.
-    std::vector<MoverObject*> toClear;
 
     for (const MCMapProblem& problem : problems)
     {
@@ -1158,11 +1191,6 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
     if (const CString refusal = shopRefusal(*this, name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
-    }
-
-    for (MoverObject* const mover : toClear)
-    {
-        mover->resetBrain();
     }
 
     return true;
