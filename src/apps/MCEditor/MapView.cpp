@@ -1730,6 +1730,34 @@ bool MapView::isTakenInUse(UINT id)
     return std::ranges::contains(COMMANDS_IN_USE, id);
 }
 
+bool MapView::waitsForPick(UINT id)
+{
+    constexpr UINT WAITING_COMMANDS[] = {ID_FILE_NEW,
+                                         ID_FILE_OPEN,
+                                         ID_FILE_SAVE,
+                                         ID_FILE_SAVE_AS,
+                                         ID_FILE_SAVE_MAP_ONLY,
+                                         ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
+                                         ID_APP_EXIT,
+                                         ID_APP_ABOUT,
+                                         ID_EDIT_FIND,
+                                         IDS_ASSIGN_A_SPECIFIC_HEIGHT,
+                                         ID_UNIT_SETTINGS,
+                                         ID_MISSION_OBJECTIVES_TEAM_1,
+                                         ID_MISSION_OBJECTIVES_TEAM_2,
+                                         ID_MISSION_SETTINGS_TEAM_1,
+                                         ID_MISSION_SETTINGS_TEAM_2,
+                                         ID_MISSION_DESCRIPTION,
+                                         ID_MISSION_EVENTS,
+                                         ID_MISSION_STARTING_FORCE,
+                                         ID_MISSION_SHOP,
+                                         ID_MISSION_THIRD_SIDE,
+                                         ID_MISSION_TIME_LIMIT,
+                                         ID_MISSION_MATCH_OPTIONS,
+                                         ID_MISSION_PREVIEW};
+    return std::ranges::contains(WAITING_COMMANDS, id) || (id >= ID_FILE_MRU_FIRST && id <= ID_FILE_MRU_FILE16);
+}
+
 EditorObject* MapView::unitNear(const POINT& point) const
 {
     EditorMap& editorMap = *map();

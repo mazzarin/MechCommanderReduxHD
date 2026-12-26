@@ -116,6 +116,11 @@ public:
     /// Port-only (Redux HD): whether a target or path is being picked on the map for a dialog, hidden meanwhile.
     /// </summary>
     bool isPicking() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether command <paramref name="id"/> waits while a value is picked on the map for a box: it
+    /// opens another box, or opens, saves, writes or closes the map without what was changed in the box.
+    /// </summary>
+    static bool waitsForPick(UINT id);
     /// <summary>Port-only (Redux HD): what the view shows, for the Find bar.</summary>
     ViewPlace viewPlace() const;
     /// <summary>Port-only (Redux HD): scrolls <paramref name="position"/>, a view position, to the window's middle.</summary>

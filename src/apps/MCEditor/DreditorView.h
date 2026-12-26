@@ -172,8 +172,6 @@ protected:
     /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
     afx_msg void OnMissionEvents();
     afx_msg void OnUpdateMissionEvents(CCmdUI* pCmdUI);
-    /// <summary>Port-only (Redux HD): Mission > Objectives waits while a box does for a pick on the map.</summary>
-    afx_msg void OnUpdateMissionObjectives(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_WM_LBUTTONDOWN().</summary>
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);

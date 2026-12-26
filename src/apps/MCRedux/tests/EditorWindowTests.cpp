@@ -83,6 +83,44 @@ TEST_CASE("Editor window: the menus are the resource script's, without what the 
                                 [](uint32_t command) { return command == ID_ENEMY || command == ID_EDIT_CUT; })),
              std::string("Enemy\n-\nCut\n"));
     CHECK(menuBarOf(false, [](uint32_t) { return false; }).empty());
+
+    // Windows' menu of the maps last opened has a line MFC fills, so the window puts in its own, after Open.
+    CHECK(!TextOf(match).contains("Open Recent"));
+    std::vector<MenuEntry> withRecent = match;
+    addRecentMaps(withRecent, {"mine"});
+    CHECK(
+        TextOf(withRecent).contains("File > Open...\nFile > Open Recent\nFile > Open Recent > mine\nFile > Save...\n"));
+}
+
+/// <summary>
+/// While a value is picked on the map for a box, what would open another box or another map, or save without what was
+/// changed in the box, waits in both windows; the tools and what only shows something don't.
+/// </summary>
+TEST_CASE("Editor window: a box's pick on the map keeps the other boxes and the map's file waiting")
+{
+    const std::string file =
+        "File\nFile > New...\nFile > Open...\nFile > Save...\nFile > Save As...\nFile > -\n"
+        "File > Write Distribution File...\nFile > -\nFile > Save Map Only\nFile > -\nFile > Exit\n"
+        "Edit\nEdit > Find...\nMission\n";
+    const std::string help = "Help\nHelp > About Mission Editor\n";
+    CHECK_EQ(TextOf(menuBarOf(true, MapView::waitsForPick)),
+             file +
+                 "Mission > Objectives - Team 1\nMission > Objectives - Team 2\nMission > Events...\nMission > -\n"
+                 "Mission > Description\nMission > -\nMission > Settings - Team 1\nMission > Settings - Team 2\n"
+                 "Mission > -\nMission > Third Side...\nMission > Time Limit...\nMission > Match Options...\n"
+                 "Mission > -\nMission > Preview in Redux HD\n" +
+                 help);
+    CHECK_EQ(TextOf(menuBarOf(false, MapView::waitsForPick)),
+             file +
+                 "Mission > Objectives\nMission > Events...\nMission > Settings\nMission > -\n"
+                 "Mission > Starting Force...\nMission > Shop...\n" +
+                 help);
+
+    for (const uint32_t command :
+         {ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, IDS_ASSIGN_A_SPECIFIC_HEIGHT, ID_UNIT_SETTINGS})
+    {
+        CHECK(MapView::waitsForPick(command));
+    }
 }
 
 /// <summary>A key does the command of its shortcut, with just what is held; a character does whatever types it.</summary>

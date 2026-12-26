@@ -99,17 +99,6 @@ namespace
         return pane != std::end(PANES) ? std::optional(*pane) : std::nullopt;
     }
 
-    /// <summary>
-    /// Whether <paramref name="command"/> can be used while a value is picked on the map for a box: the map's own, of which
-    /// another tool ends the pick, and what only shows something.
-    /// </summary>
-    bool isForPicking(uint32_t command)
-    {
-        constexpr uint32_t SHOWING_COMMANDS[] = {ID_EDIT_SEARCH_FEATURES, ID_HELP, ID_VIEW_DARK_THEME};
-        return MapPanel::hasCommand(command) || paneOf(command).has_value() ||
-               std::ranges::contains(SHOWING_COMMANDS, command);
-    }
-
     /// <summary>The first element under <paramref name="element"/> that <paramref name="isIt"/>; null for none.</summary>
     Rml::Element* findUnder(Rml::Element& element, const std::function<bool(const Rml::Element&)>& isIt)
     {
@@ -281,7 +270,7 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     }
 
     // The box that waits for a pick comes back to the map it knows, and no other box opens over it.
-    if (_isPicking && !isForPicking(command))
+    if (_isPicking && MapView::waitsForPick(command))
     {
         return {.isEnabled = false};
     }
