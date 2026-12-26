@@ -332,6 +332,10 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
         const Ran shown = Run({"show", "king of the hill"});
         CHECK_EQ(std::format("{}: {}", shown.Code, shown.Code == Done ? "" : shown.Text), "0: ");
         CHECK_EQ(shown.Text.substr(0, shown.Text.find('"')), "kinghill: ");
+        // By a name with an accent too, which the command line has in UTF-8.
+        WriteBytes(game.DataFolder() / "savegame" / "fan_maps.json",
+                   "{\"maps\": {\"captisld.mpk\": {\"name\": \"Le Caf\u00e9\"}}}");
+        CHECK_EQ(Run({"show", "le caf\u00e9"}).Text.substr(0, 10), "captisld: ");
         CHECK_EQ(Run({"show", std::string(BaseTitle)}).Text,
                  "Capture Base has 2 missions: cptbasna (Capture Base), cptrbase (Capture Base). Name one of them.\n");
         const Ran many = Run({"show", std::string(SharedGround)});

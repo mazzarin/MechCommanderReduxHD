@@ -212,7 +212,8 @@ namespace
 
         const auto fileOf = [](const MapListing& map) { return std::string_view(map.name.GetString()); };
         const auto roomOf = [](const MapListing& map) { return std::string_view(map.room); };
-        const auto titleOf = [](const MapListing& map) { return std::string_view(map.title); };
+        // The game's names are the editor's text, and a command line is UTF-8.
+        const auto titleOf = [](const MapListing& map) { return utf8(map.title.c_str()); };
         std::vector<MapListing> found = named(fileOf);
 
         if (found.size() != 1 || !found.front().own)
@@ -239,11 +240,11 @@ namespace
 
             for (const MapListing& map : maps)
             {
-                for (const std::string_view known : {fileOf(map), roomOf(map), titleOf(map)})
+                for (std::string known : {std::string(fileOf(map)), map.room, titleOf(map)})
                 {
                     if (!known.empty())
                     {
-                        names.push_back(utf8(CString(std::string(known).c_str())));
+                        names.push_back(std::move(known));
                     }
                 }
             }
