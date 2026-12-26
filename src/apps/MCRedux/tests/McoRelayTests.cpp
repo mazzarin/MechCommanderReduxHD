@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "../MCSystemTrust.h"
+#include "../MCSystemTrustLinux.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCTestTlsServer.h"
+#include "MCTestTrust.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoContent.h"
@@ -658,6 +660,64 @@ TEST_CASE("mco relay: a TLS link hands the computer's trust the server's chain a
         CHECK(link.error().starts_with("the server's certificate isn't trusted: "));
     }
 }
+
+#ifndef _WIN32
+// Linux's trust (MCSystemTrustLinux.cpp), which the Mac's tests run too.
+TEST_CASE("mco relay: the system's file of authorities vouches for a server one of them signed, by its own name, and "
+          "for no other")
+{
+    const MCScratchFolder folder("mc_tests_relay", "trust");
+    const std::unique_ptr<MCTlsLink::MCTrust> trust = MCMakeCertificateFileTrust();
+    mbedtls_x509_crt sent;
+    mbedtls_x509_crt_init(&sent);
+    const std::shared_ptr<mbedtls_x509_crt> freed(&sent, &mbedtls_x509_crt_free);
+    const auto pem = PemBytes(ServerPem);
+    REQUIRE(mbedtls_x509_crt_parse(&sent, pem.data(), pem.size()) == 0);
+    const std::array<std::span<const uint8_t>, 1> chain{std::span<const uint8_t>(sent.raw.p, sent.raw.len)};
+
+    {
+        // No such file: nothing is trusted, and the next check looks for it again.
+        const MCVariable missing(MCCertificates::FileVariable, MCFileSystem::ToUtf8(folder.Path() / "none.pem"));
+        CHECK_EQ(trust->Check(chain, ServerName), std::string(MCCertificates::Missing));
+    }
+
+    {
+        const MCTrusting trusting(folder, "no certificate\n");
+        CHECK_EQ(trust->Check(chain, ServerName), std::string("this system's trusted certificates can't be read"));
+    }
+
+    {
+        const MCTrusting trusting(folder, TestAuthorityPem);
+        CHECK_EQ(trust->Check(chain, ServerName), std::string());
+        // The certificate has this machine's address too, and no other name.
+        CHECK_EQ(trust->Check(chain, "127.0.0.1"), std::string());
+        const std::string misnamed = trust->Check(chain, "relay.invalid");
+        const MCTest::Scope said(misnamed);
+        CHECK(misnamed.contains("does not match with the expected CN"));
+        CHECK(!misnamed.contains('\n'));
+        CHECK_EQ(trust->Check({}, ServerName), std::string("nothing to check"));
+        const std::array<uint8_t, 1> unreadable{};
+        const std::array<std::span<const uint8_t>, 1> broken{unreadable};
+        CHECK_EQ(trust->Check(broken, ServerName), std::string("a certificate the server sent can't be read"));
+
+        MCTlsServer server({});
+        MCTlsLink::MCSettings settings = TestSettings(server.Port());
+        settings.AnchorPem.clear();
+        settings.Trust = *trust;
+
+        if (const auto link = MCTlsLink::Connect(settings); !link.has_value())
+        {
+            FAIL_CHECK(link.error());
+        }
+    }
+
+    // The file is read once: a trust of its own for another.
+    const MCTrusting trusting(folder, OtherAuthorityPem);
+    const std::string stranger = MCMakeCertificateFileTrust()->Check(chain, ServerName);
+    const MCTest::Scope said(stranger);
+    CHECK(stranger.contains("not correctly signed by the trusted CA"));
+}
+#endif
 
 TEST_CASE("mco relay: a TLS link gives up on a server that takes the connection and never answers")
 {
