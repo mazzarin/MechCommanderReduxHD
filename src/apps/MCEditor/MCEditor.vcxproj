@@ -711,6 +711,7 @@
     <ClInclude Include="window\MapPanel.h" />
     <ClInclude Include="window\MenuBar.h" />
     <ClInclude Include="window\MenuModel.h" />
+    <ClInclude Include="window\MessageButtons.h" />
     <ClInclude Include="window\MissionBoxes.h" />
     <ClInclude Include="window\NumberField.h" />
     <ClInclude Include="window\ObjectiveBoxes.h" />

@@ -9,6 +9,7 @@
 #include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/NewMapModel.h"
 #include "../../MCEditor/window/EditorSettings.h"
+#include "../../MCEditor/window/MessageButtons.h"
 #include "logistics/MCMapPackage.h"
 
 #include <fcntl.h>
@@ -45,6 +46,14 @@ namespace
     std::filesystem::path Folder(const MCEditorTestGame& game)
     {
         return game.DataFolder().parent_path();
+    }
+
+    /// <summary>Leaves <see cref="OwnMap"/>'s recovery copy, with a change that isn't saved, as a crash does.</summary>
+    void LeaveCopy(const MCEditorTestGame& game)
+    {
+        SaidBy(game, OpenOwnMap + std::string(PlaceHangar) + std::string(PassTwoMinutes) +
+                         std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
+        std::filesystem::copy_file(Folder(game) / "copy.txt", Folder(game) / FirstCopy);
     }
 
     /// <summary>The names of the files that differ between <paramref name="a"/> and <paramref name="b"/>, a line each.</summary>
@@ -255,9 +264,7 @@ TEST_CASE_ISOLATED("Editor window: a copy refused is forgotten, and one that can
         std::filesystem::remove(recovery);
     }
 
-    SaidBy(game, OpenOwnMap + std::string(PlaceHangar) + std::string(PassTwoMinutes) +
-                     std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
-    std::filesystem::copy_file(Folder(game) / "copy.txt", copy);
+    LeaveCopy(game);
     SaidBy(game, "answer no\n"
                  "start\n"
                  "click #first\n"
@@ -276,6 +283,48 @@ TEST_CASE_ISOLATED("Editor window: a copy refused is forgotten, and one that can
                  "menu File > Exit\n"
                  "expect title nor after it quit\n");
     CHECK(!std::filesystem::exists(copy));
+}
+
+/// <summary>
+/// Escape is Cancel's, and OK's alone: a question of yes or no waits for one of its buttons, as on Windows. The one about
+/// the recovery copies loses them with No.
+/// </summary>
+TEST_CASE("Editor window: Escape doesn't answer a question of yes or no")
+{
+    const auto escapeOf = [](UINT style)
+    {
+        const std::vector<MessageButton> buttons = messageButtonsOf(style);
+        const auto button = std::ranges::find_if(buttons, &MessageButton::isEscape);
+        return button != buttons.end() ? button->answer : 0;
+    };
+
+    CHECK_EQ(escapeOf(MB_YESNO | MB_ICONQUESTION), 0);
+    CHECK_EQ(escapeOf(MB_YESNOCANCEL), IDCANCEL);
+    CHECK_EQ(escapeOf(MB_OKCANCEL), IDCANCEL);
+    CHECK_EQ(escapeOf(MB_OK), IDOK);
+    CHECK_EQ(messageButtonsOf(MB_YESNO).front().answer, IDYES);
+}
+
+/// <summary>
+/// Only No forgets the copies: a question that got no answer, as from a script without one, leaves them for the next start.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: the copy of a mission stays while the question about it has no answer")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-recovery-unanswered");
+    MakeOwnMap(game);
+    LeaveCopy(game);
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "start\n");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.script = script}, said), 1);
+    CHECK(said.str().contains("line 1: the editor asks, and the script has no answer"));
+    CHECK(std::filesystem::exists(Folder(game) / FirstCopy));
+    SaidBy(game, std::format("answer yes\nstart\nexpect title {}\nanswer no\nmenu File > Exit\n", OwnMap));
 }
 
 /// <summary>

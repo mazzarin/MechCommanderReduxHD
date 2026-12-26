@@ -758,9 +758,8 @@ int WindowScript::answer(const EditorMessage& message)
     if (_answers.empty())
     {
         fail(_steps[_next - 1].line, std::format("the editor asks, and the script has no answer: {}", _lastMessage));
-        return (message.style & MB_TYPEMASK) == MB_YESNO ? IDNO
-               : (message.style & MB_TYPEMASK) == MB_OK  ? IDOK
-                                                         : IDCANCEL;
+        // None at all to a question of yes or no, as to a box that can't be shown: No may lose something.
+        return (message.style & MB_TYPEMASK) == MB_YESNO ? 0 : (message.style & MB_TYPEMASK) == MB_OK ? IDOK : IDCANCEL;
     }
 
     const int answer = _answers.front();

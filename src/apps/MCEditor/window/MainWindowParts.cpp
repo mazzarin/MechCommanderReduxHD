@@ -7,6 +7,7 @@
 #include "MultiMap.h"
 #include "ThemeColors.h"
 #include "resource.h"
+#include "window/MessageButtons.h"
 #include "window/MissionBoxes.h"
 
 #include "network/MCMapProblems.h"
@@ -686,24 +687,13 @@ int MainWindow::showSystemMessage(const EditorMessage& message)
 {
     const UINT buttons = message.style & MB_TYPEMASK;
     std::vector<SDL_MessageBoxButtonData> shown;
-    const auto add = [&shown](int id, const char* text, SDL_MessageBoxButtonFlags flags)
-    { shown.push_back({.flags = flags, .buttonID = id, .text = text}); };
-    constexpr SDL_MessageBoxButtonFlags ENTER = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
-    constexpr SDL_MessageBoxButtonFlags ESCAPE = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 
-    if (buttons == MB_YESNO || buttons == MB_YESNOCANCEL)
+    for (const MessageButton& button : messageButtonsOf(message.style))
     {
-        add(IDYES, "Yes", ENTER);
-        add(IDNO, "No", buttons == MB_YESNO ? ESCAPE : 0);
-    }
-    else
-    {
-        add(IDOK, "OK", buttons == MB_OK ? ENTER | ESCAPE : ENTER);
-    }
-
-    if (buttons == MB_YESNOCANCEL || buttons == MB_OKCANCEL)
-    {
-        add(IDCANCEL, "Cancel", ESCAPE);
+        shown.push_back({.flags = (button.isEnter ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0) |
+                                  (button.isEscape ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT : 0),
+                         .buttonID = button.answer,
+                         .text = button.text});
     }
 
     const UINT icon = message.style & MB_ICONMASK;

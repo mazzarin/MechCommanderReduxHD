@@ -726,6 +726,9 @@
     <ClInclude Include="window\MenuModel.h">
       <Filter>window</Filter>
     </ClInclude>
+    <ClInclude Include="window\MessageButtons.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\MissionBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
