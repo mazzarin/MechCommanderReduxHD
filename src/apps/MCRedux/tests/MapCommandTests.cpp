@@ -846,7 +846,10 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     CHECK(!Has(Run({"show", std::string(StockMap), "--types"}).Text, "Infantry"));
 }
 
-/// <summary>A strike an event calls falls where it says, whether or not one of the enemy's units sees the place.</summary>
+/// <summary>
+/// A strike an event calls falls where it says, whether or not one of the enemy's units sees the place; and an objective
+/// an event has won already is done with the one above it, which the strike wins.
+/// </summary>
 TEST_CASE("Map command: play tells what a single-player mission's artillery strike destroys")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -870,8 +873,17 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
   "units": {
     "far": { "type": "Armored Car", "at": [100, 220], "side": "enemy", "orders": { "do": "none" } }
   },
-  "events": { "barrage": { "when": { "time": "0:10" }, "do": { "strike": "farm", "with": "large artillery" } } },
-  "objectives": [{ "do": "destroy all enemies" }]
+  "events": {
+    "barrage": {
+      "when": { "time": "0:10" },
+      "do": [{ "objective": 2, "is": "done" }, { "strike": "farm", "with": "large artillery" }]
+    }
+  },
+  "objectives": [
+    { "do": "destroy buildings", "targets": ["farm"], "primary": false, "description": "The farm" },
+    { "do": "decided by events", "primary": false, "complete previous": true, "description": "The call" },
+    { "do": "destroy all enemies" }
+  ]
 }
 )");
     const Ran built = Run({"build", std::string(OwnMap)});
@@ -883,6 +895,18 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
     const nlohmann::json json = ran.Json();
     CHECK(EventOf(json, "event")["name"] == "barrage");
     CHECK(EventOf(json, "was destroyed")["name"] == "farm");
+    std::string won;
+
+    for (const nlohmann::json& event : json["events"])
+    {
+        if (event.value("what", "") == "objective" && event.value("state", "") == "done")
+        {
+            won += event.value("description", "") + "\n";
+            CHECK(event["at"].get<double>() >= EventOf(json, "was destroyed")["at"].get<double>());
+        }
+    }
+
+    CHECK_EQ(won, "The farm\nThe call\n");
 }
 
 TEST_CASE("Map command: a built map is packed, and another game adds it, lists it, plays its files and removes it")

@@ -163,8 +163,8 @@ public:
     std::vector<MCScriptVariable> Variables() const;
 
     /// <summary>
-    /// In a match, the line handleMessage runs for each message the events send, in the order <see cref="Checks"/> takes
-    /// their codes; none in a solo mission.
+    /// In a match, the line handleMessage runs for each message the events send, in the order <see cref="Checks"/> and
+    /// <see cref="GiveWaiting"/> take their codes; none in a solo mission.
     /// </summary>
     std::vector<std::string> Messages() const;
 
@@ -177,6 +177,13 @@ public:
     /// </summary>
     std::string Checks(std::span<const int32_t> messages) const;
 
+    /// <summary>
+    /// For what decides the objectives, which only the host of a match runs, just before the one at
+    /// <paramref name="place"/>: gives it the success an event had for it before the objective above was decided, once
+    /// that is. Empty for an objective without one.
+    /// </summary>
+    std::string GiveWaiting(size_t place, std::span<const int32_t> messages) const;
+
     /// <summary>The script's name of a number of the event at <paramref name="place"/>, from 0: "Event3Times".</summary>
     static std::string VariableOf(size_t place, std::string_view count);
 
@@ -186,6 +193,8 @@ private:
     bool _isMatch = false;
     /// <summary>In a match, the buildings whose capture an event asks about, allows or refuses, each once.</summary>
     std::vector<int32_t> _held;
-    /// <summary>The places of the objectives an event may win before the one above, which they wait for, is decided.</summary>
+    /// <summary>
+    /// The places, in order, of the objectives an event may win before the one above, which they wait for, is decided.
+    /// </summary>
     std::vector<size_t> _waiting;
 };

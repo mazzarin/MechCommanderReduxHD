@@ -4412,6 +4412,17 @@ namespace
     }
 
     /// <summary>
+    /// Whether this game has team 1's first two objectives won, the second's success kept till the first's, and what
+    /// would lose the second after both.
+    /// </summary>
+    bool HasWonBoth()
+    {
+        const auto isWon = [](int32_t place)
+        { return Scenario()->Objectives[place].Status == MCScenarioObjective::Succeeded; };
+        return TimesOf(MCWavesMap::Undone) == 1 && isWon(0) && isWon(1);
+    }
+
+    /// <summary>
     /// A guest's part of the waves' test: the first wave in BOB's battle, the second in ANN's, once in each game, and
     /// team 1's win by the depot it took while BOB hosted.
     /// </summary>
@@ -4430,6 +4441,7 @@ namespace
         CHECK(!IsAwake(map.Second));
         CHECK(IsCaptured(map.Depot));
         PlayTo("the mill taken", [&map] { return IsCaptured(map.Mill); });
+        PlayTo("the two objectives won", HasWonBoth);
         // The computer's unit that withdraws leaves BOB's game, and with it this one.
         PlayTo("the leaver gone", [&map] { return HasLeft(map.Leaver); });
         Say(WordOf(folder, HeardWord, name), "1");
@@ -4494,6 +4506,7 @@ namespace
         CHECK(!IsAwake(map.Second));
         // It stays so though the event lets no one take it again.
         CHECK(IsCaptured(map.Depot));
+        CHECK(HasWonBoth());
         CHECK(HasLeft(map.Leaver));
         DropLinks();
         Say(folder / HostActedSignal, "1");

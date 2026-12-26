@@ -109,12 +109,24 @@ namespace
         return place > 0 && place < objectives.size() && objectives[place].AfterPrevious;
     }
 
+    /// <summary>The function that gives the successes that waited, each once the objective above it is decided.</summary>
+    constexpr std::string_view GiveWaitingName = "GiveWaitingObjectives";
+
+    /// <summary>That the objective at <paramref name="place"/> has a success which waited and counts now.</summary>
+    std::string CanBeGiven(size_t place)
+    {
+        return std::format("({}) AND (Objective_{}_Decided) AND (checkObjectiveStatus({}) == INCOMPLETE)",
+                           WonName(place), place - 1, place);
+    }
+
     /// <summary>A mission's facts as an event's functions need them.</summary>
     struct MCEventFacts
     {
         const std::vector<MCScriptObjective>& Objectives;
         const std::vector<int32_t>& Held;
         bool IsMatch = false;
+        /// <summary>Whether an event may win an objective that waits for the one above it.</summary>
+        bool HasWaiting = false;
     };
 
     /// <summary>Whether an event can wait for its "when" again: it may happen again, or be stopped by its "only if".</summary>
@@ -532,12 +544,18 @@ namespace
 
             if (act.IsOn && WaitsForPrevious(_facts.Objectives, place))
             {
-                // It counts once the one above it is won or lost (Checks).
+                // It counts once the one above it is won or lost: now, if that is so already.
                 _text.Line(4, std::format("{} = TRUE;", WonName(place)));
-                return;
+            }
+            else
+            {
+                Decide(place, act.IsOn, 4);
             }
 
-            Decide(place, act.IsOn, 4);
+            if (_facts.HasWaiting)
+            {
+                _text.Line(4, std::format("{};", GiveWaitingName));
+            }
         }
 
         /// <summary>That no team has all of its primary objectives, as the script asks it.</summary>
@@ -778,6 +796,8 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
             }
         }
     }
+
+    std::ranges::sort(_waiting);
 }
 
 std::vector<MCScriptVariable> MCEventsScript::Variables() const
@@ -846,18 +866,42 @@ std::vector<std::string> MCEventsScript::Messages() const
         lines.push_back(std::format("Event{}(MsgParams);", i + 1));
     }
 
+    if (!_waiting.empty())
+    {
+        lines.push_back(std::format("{};", GiveWaitingName));
+    }
+
     return lines;
 }
 
 std::string MCEventsScript::Functions() const
 {
     MCScriptText text;
-    const MCEventFacts facts{.Objectives = _objectives, .Held = _held, .IsMatch = _isMatch};
+    const MCEventFacts facts{
+        .Objectives = _objectives, .Held = _held, .IsMatch = _isMatch, .HasWaiting = !_waiting.empty()};
 
     if (std::ranges::any_of(_events, [](const MCScriptEvent& event)
                             { return AsksUnitsLeft(event.When) || AsksUnitsLeft(event.OnlyIf); }))
     {
         text.Line(0, UnitsLeftFunction);
+    }
+
+    if (!_waiting.empty())
+    {
+        text.Line(0, std::format("function {};", GiveWaitingName));
+        text.Line();
+        text.Line(1, "code");
+
+        for (const size_t place : _waiting)
+        {
+            text.Line(2, std::format("if ({}) then", CanBeGiven(place)));
+            MCActWriter(text, facts).Decide(place, true, 3);
+            text.Line(2, "endif;");
+        }
+
+        text.Line();
+        text.Line(0, "endfunction;");
+        text.Line();
     }
 
     for (size_t i = 0; i < _events.size(); i++)
@@ -980,15 +1024,29 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
         text.Line();
     }
 
-    // In every game of a match: each learns from the host's messages what these wait for.
-    const MCEventFacts facts{.Objectives = _objectives, .Held = _held, .IsMatch = _isMatch};
+    return std::move(text).Text();
+}
 
-    for (const size_t place : _waiting)
+std::string MCEventsScript::GiveWaiting(size_t place, std::span<const int32_t> messages) const
+{
+    MCScriptText text;
+
+    if (std::ranges::contains(_waiting, place))
     {
-        text.Line(3, std::format("if (({}) AND (Objective_{}_Decided)) then", WonName(place), place - 1));
-        MCActWriter(text, facts).Decide(place, true, 4);
+        text.Line(3, std::format("if ({}) then", CanBeGiven(place)));
+
+        if (_isMatch)
+        {
+            // Its message is the last.
+            text.Line(4, MCScriptEventSend(messages.back(), "0") + ";");
+            text.Line(4, "handleMessage;");
+        }
+        else
+        {
+            text.Line(4, std::format("{};", GiveWaitingName));
+        }
+
         text.Line(3, "endif;");
-        text.Line();
     }
 
     return std::move(text).Text();

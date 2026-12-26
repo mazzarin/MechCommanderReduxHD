@@ -307,6 +307,49 @@ namespace
   }
 }
 )";
+    /// <summary>
+    /// When an event is judged, and what is so then: a success that waits for the objective above it, given at once or by
+    /// its deadline.
+    /// </summary>
+    constexpr std::string_view Judged = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events judged",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "guarded": { "type": "Processing Plant", "at": [160, 250] }
+  },
+  "units": {
+    "visitor": { "type": "Bulldog", "at": [150, 120], "side": "team 1", "orders": { "do": "none" } },
+    "keeper": { "type": "Bulldog", "at": [100, 185], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "early": {
+      "when": { "time": "0:02" },
+      "do": [{ "objective": 2, "of": "team 1", "is": "done" }, { "objective": 3, "of": "team 2", "is": "done" }]
+    },
+    "first": { "when": { "time": "0:03" }, "do": { "objective": 1, "of": "team 2", "is": "done" } },
+    "second": { "when": { "time": "0:06" }, "do": { "objective": 2, "of": "team 2", "is": "done" } },
+    "with it": {
+      "when": { "time": "0:06" },
+      "only if": [{ "objective": 2, "of": "team 2", "is": "done" }, { "objective": 3, "of": "team 2", "is": "done" }],
+      "do": { "voice": "objective complete" }
+    }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "guard buildings", "targets": ["guarded"], "time limit": 1 },
+      { "do": "decided by events", "complete previous": true, "time limit": 1 }
+    ],
+    "team 2": [
+      { "do": "decided by events", "primary": false },
+      { "do": "decided by events", "primary": false, "complete previous": true },
+      { "do": "decided by events", "primary": false, "complete previous": true },
+      { "do": "decided by events" }
+    ]
+  }
+}
+)";
     // The events' places in the mission.
     constexpr size_t FirstLight = 0;
     constexpr size_t Taken = 1;
@@ -628,6 +671,58 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
 }
 
 /// <summary>
+/// An event is judged the moment its "when" is true, by what is so then: a success before it counts at once if the
+/// objective above is decided, and by that objective's deadline if it isn't.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, and a success that waited counts in time")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    enum Event : size_t
+    {
+        Early,
+        First,
+        Second,
+        WithIt,
+    };
+
+    const PlayedMission played = Start(Judged);
+    const auto times = [](size_t event) { return CountOf(event, MCEventCount::Times); };
+    const auto playUntil = [](float second)
+    {
+        while (ScenarioTime < second)
+        {
+            MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+        }
+    };
+
+    playUntil(5.5f);
+    CHECK_EQ(Stand(), "..W...");
+
+    // The second objective's success, and the third's that waited for it, are so for the event after theirs.
+    playUntil(7.0f);
+    CHECK_EQ(Stand(), "..WWW.");
+    CHECK_EQ(times(WithIt), 1);
+
+    // The first objective is won as its time ends, and the second, whose own ends too, with it: that wins team 1 the
+    // match, and team 2 loses what it has left.
+    CHECK_EQ(Stand(), "..WWW.");
+    playUntil(61.0f);
+    CHECK_EQ(Stand(), "WWWWWL");
+
+    // In a match the host alone gives a success that waited, by a message: what every game runs gives none.
+    const std::string script = Written("zzorders.ABL");
+    const size_t host = script.find("// SERVER CODE");
+    // The last before it: the mission's title is a comment too.
+    const size_t events = script.rfind("// Events", host);
+    REQUIRE(events < host);
+    CHECK(!script.substr(events, host - events).contains("setObjectiveStatus("));
+}
+
+/// <summary>
 /// An event's orders take the place of those a unit is on, whatever it is doing, each list by itself; one still asleep
 /// begins them once it wakes.
 /// </summary>
@@ -740,7 +835,8 @@ bool MCWavesMap::CanMake()
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
     // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
-    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about.
+    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about. The second
+    // objective is won before the first, which it waits for, and lost by an event as soon as the first is won.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -775,11 +871,20 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     }},
     "held": {{
       "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 24 }}],
-      "do": [{{ "capture": "mill", "is": "refused" }}, {{ "objective": 1, "of": "team 1", "is": "done" }}]
+      "do": [{{ "capture": "mill", "is": "refused" }}, {{ "objective": 3, "of": "team 1", "is": "done" }}]
+    }},
+    "early": {{ "when": {{ "time": "0:01" }}, "do": {{ "objective": 2, "of": "team 1", "is": "done" }} }},
+    "undone": {{
+      "when": {{ "objective": 1, "of": "team 1", "is": "done" }},
+      "do": {{ "objective": 2, "of": "team 1", "is": "failed" }}
     }}
   }},
   "objectives": {{
-    "team 1": [{{ "do": "decided by events" }}],
+    "team 1": [
+      {{ "do": "capture buildings", "targets": ["depot"], "primary": false }},
+      {{ "do": "decided by events", "primary": false, "complete previous": true }},
+      {{ "do": "decided by events" }}
+    ],
     "team 2": [{{ "do": "destroy all enemies" }}]
   }}
 }}
