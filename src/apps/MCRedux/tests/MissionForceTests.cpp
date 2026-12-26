@@ -3,6 +3,7 @@
 // (src/mac/CMakeLists.txt's mc_editor). Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/EditorMap.h"
@@ -284,7 +285,27 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK(refused.starts_with("not saved\n"));
     CHECK(refused.contains("was made by hand."));
     CHECK_EQ(Bytes(shopPath), handMade);
+
+    // One that starts as 1998's and changes nothing of it writes none, so the file stays and the save goes on.
+    const MCMissionShop sells = map.shop;
+    map.shop = {.Start = static_cast<int32_t>(MCShopStart::Clan), .Pilots = {{"Hawk", 1}}};
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    CHECK_EQ(Bytes(shopPath), handMade);
+    map.shop = sells;
     std::ofstream(shopPath, std::ios::binary) << ours;
+
+    // Nor is a profile, by its first lines: a save's says whose it is.
+    const std::filesystem::path profilePath =
+        game.DataFolder() / "Missions" / "Profiles" / std::format("{}.fit", parts[1]);
+    const std::string profile = Bytes(profilePath);
+    REQUIRE(!profile.empty());
+    std::ofstream(profilePath, std::ios::binary) << handMade;
+    const std::string keeps = Saved(document, game, RaidMap);
+    CHECK(keeps.starts_with("not saved\n"));
+    CHECK(keeps.contains(" was made by hand. This mission's own equipment would be written over it: "));
+    CHECK_EQ(Bytes(profilePath), handMade);
+    std::ofstream(profilePath, std::ios::binary) << profile;
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
 
     // Opened by its text it's the same mission, and with a unit's equipment and the shop gone so are their files.
     MapDocument again;
@@ -299,6 +320,33 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     files = MissionFiles(game);
     CHECK((ProfilesIn(files) == std::vector<std::string>{std::min(parts[0], commando), std::max(parts[0], commando)}));
     CHECK(!files.contains(shopFile));
+
+    const std::filesystem::path profiles = game.DataFolder() / "Missions" / "Profiles";
+    const std::filesystem::path itsOwn = profiles / std::format("{}.fit", commando);
+    REQUIRE(std::filesystem::exists(itsOwn));
+
+    // With a profile that can't be deleted, or read to tell whose it is, all of it stays.
+    for (const std::filesystem::perms right : {std::filesystem::perms::owner_write, std::filesystem::perms::owner_read})
+    {
+        {
+            const MCEditorTestFiles::WithoutRights sealed(itsOwn, right);
+            CHECK(!deleteMap(document.database, RaidMap));
+        }
+
+        CHECK(MCEditorTestGame::Said().ends_with(".fit. The map is still in the list.\n"));
+        CHECK(MissionFiles(game) == files);
+    }
+
+    // A save, which takes away those it no longer names, leaves one that it can't tell.
+    const std::filesystem::path another = profiles / std::format("{}0000000.fit", OwnLetter);
+    std::ofstream(another, std::ios::binary) << "another's";
+    {
+        const MCEditorTestFiles::WithoutRights sealed(another, std::filesystem::perms::owner_read);
+        CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+        CHECK(std::filesystem::exists(another));
+    }
+
+    std::filesystem::remove(another);
 
     // Deleted, the mission leaves nothing.
     deleteMap(document.database, RaidMap);
@@ -480,6 +528,19 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     CHECK(missionOf(map) == before);
     CHECK(action.redo());
     CHECK(missionOf(map) == after);
+
+    // Another variant alone is a step of its own, before the equipment it had already is undone.
+    constexpr int32_t VariantW = 1;
+    MoverObject& changed = *units[0];
+    CHECK(equipUnits("Variant", map, units, given.equipment(), changed, 0) == nullptr);
+    const std::unique_ptr<EquipmentAction> step = equipUnits("Variant", map, {}, given.equipment(), changed, VariantW);
+    REQUIRE(step != nullptr);
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
+    CHECK(changed.equipment == given.equipment());
+    CHECK(step->undo());
+    CHECK(missionOf(map) == after);
+    CHECK(step->redo());
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
 }
 
 TEST_CASE("Mission force: the box of the starting force keeps to a player's 50 units")

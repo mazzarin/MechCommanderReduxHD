@@ -71,6 +71,8 @@ struct MCUnscriptedUnit
 {
     MCMapPiece Unit;
     std::string Script;
+    /// <summary>Its name has a letter that no script's can, there or not.</summary>
+    bool IsMisnamed = false;
 };
 
 /// <summary>A drop zone on ground its units can't walk on.</summary>
@@ -109,6 +111,11 @@ struct MCMapFacts
     /// <summary>Its objectives and drop zones, each team's on a match map (Team 1's first).</summary>
     std::array<int32_t, 2> Objectives{};
     std::array<int32_t, 2> DropZones{};
+    /// <summary>
+    /// Whose objectives have no primary one among them, each team's on a match map, the player's (the first) in a solo
+    /// mission: the script asks for all of none, so that side wins whatever happens.
+    /// </summary>
+    std::array<bool, 2> LacksPrimary{};
     int32_t Units = 0;
     /// <summary>
     /// The map maker set an objective or added an event. The objectives count for nothing in this: a new map has some.
@@ -175,6 +182,8 @@ enum class MCMapProblemKind
     UnscriptedUnit,
     // An event can't happen, or none decides an objective that waits for one.
     EventWarning,
+    // A side has objectives, and none is primary.
+    NoPrimary,
     // The time limit.
     NeverEnds,
     ShortTimeLimit,

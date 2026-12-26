@@ -226,6 +226,19 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
              {}});
     }
 
+    for (size_t team = 0; team < map.LacksPrimary.size(); team++)
+    {
+        if (map.LacksPrimary[team])
+        {
+            problems.push_back(
+                {MCMapProblemKind::NoPrimary,
+                 map.IsMatch
+                     ? std::format("Team {} has no primary objective, so it wins whatever happens.", team + 1)
+                     : std::string("This mission has no primary objective, so the player wins whatever happens."),
+                 {}});
+        }
+    }
+
     if (MCMayNeverEnd(map.HasGuardObjective, map.TimeLimit))
     {
         problems.push_back({MCMapProblemKind::NeverEnds,
@@ -273,10 +286,13 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
 
     for (const MCUnscriptedUnit& unit : map.UnscriptedUnits)
     {
-        problems.push_back({MCMapProblemKind::UnscriptedUnit,
-                            std::format("{} runs the script \"{}\", which isn't in Data\\Missions\\Warriors.",
-                                        WithArticle(unit.Unit.Name), unit.Script),
-                            unit.Unit});
+        problems.push_back(
+            {MCMapProblemKind::UnscriptedUnit,
+             std::format("{} runs the script \"{}\"{}", WithArticle(unit.Unit.Name), unit.Script,
+                         unit.IsMisnamed ? ". A script's name can have only the letters A to Z, numbers, "
+                                           "spaces, \"-\", \".\" and \"_\"."
+                                         : ", which isn't in Data\\Missions\\Warriors."),
+             unit.Unit});
     }
 
     for (const MCUnmendedUnit& unit : map.UnmendedUnits)

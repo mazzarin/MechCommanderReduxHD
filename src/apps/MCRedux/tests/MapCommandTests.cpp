@@ -16,6 +16,7 @@
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/PictureFont.h"
+#include "../../MCEditor/SaveBackup.h"
 
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
@@ -377,6 +378,19 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
              "yard.mission.json has 1 mistake, so its mission can't be copied: check yard lists them.\n");
     CHECK(!std::filesystem::exists(game.DataFolder() / "SaveGame" / "yard.mpk"));
 
+    // A warning is said, and the mission is built.
+    constexpr std::string_view Last = "\"description\": \"Destroy all enemies\"";
+    std::string warned(YardMission);
+    warned.replace(warned.find(Last), Last.size(), std::format("{}, \"primary\": false", Last));
+    WriteBytes(game.TextPath(name), warned);
+
+    for (const std::string_view command : {"check", "build"})
+    {
+        const Ran ran = Run({std::string(command), name});
+        CHECK_EQ(ran.Code, Done);
+        CHECK(Has(ran.Text, "  (warning) Team 2 has no primary objective, so it wins whatever happens.\n"));
+    }
+
     WriteBytes(game.TextPath(name), YardMission);
     const Ran built = Run({"build", name});
     CHECK_EQ(built.Code, Done);
@@ -607,11 +621,10 @@ TEST_CASE("Map command: a file it can't read stays, and a new map that can't be 
     const std::string kept = Bytes(paths);
     REQUIRE(!kept.empty());
     {
-        const WithoutRights sealed(paths, perms::owner_all);
+        const WithoutRights sealed(paths, perms::owner_read);
         const Ran stopped = Run({"build", name});
         CHECK_EQ(stopped.Code, NotRun);
-        CHECK(Has(stopped.Text, "yard.gmm can't be read, so it couldn't be put back if the save failed. Nothing was "
-                                "written.\n"));
+        CHECK(Has(stopped.Text, "yard.gmm before saving. Its files are as they were.\n"));
     }
 
     CHECK(Bytes(paths) == kept);
@@ -675,6 +688,8 @@ TEST_CASE("Map command: two commands that write one map take turns")
         CHECK_EQ(stopped.Code, NotRun);
         CHECK_EQ(stopped.Text, "Another command is writing yard. Nothing was changed: do this one again when that has "
                                "finished.\n");
+        // Two packages of a map would have the version and the id of one.
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stopped.Text);
         // One that only reads it goes on, and so does one for another map.
         CHECK_EQ(Run({"show", name}).Code, Done);
         CHECK_EQ(Run({"new", "other"}).Code, Done);
@@ -702,7 +717,44 @@ TEST_CASE("Map command: two commands that write one map take turns")
         });
     CHECK_EQ(Edit(game, YardList).Code, Done);
     finishing.join();
+
+    // One that copies a map waits too: it would copy it half written.
+    const std::filesystem::path objects = game.TerrainFolder() / "yard.obj";
+    const std::string whole = Bytes(objects);
+    WriteBytes(objects, whole.substr(0, whole.size() / 2));
+    other = hold(name);
+    std::jthread writing(
+        [&]
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            WriteBytes(objects, whole);
+            other.reset();
+        });
+    CHECK_EQ(Run({"new", "copy", "--from", name}).Code, Done);
+    writing.join();
+    CHECK(Bytes(game.TerrainFolder() / "copy.obj") == whole);
     static_cast<void>(hold(name));
+}
+
+/// <summary>A command stopped as it made a map left half of one: it didn't open, and kept the next from the name.</summary>
+TEST_CASE("Map command: a new map that was cut short leaves its name to the next")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-cut");
+    const std::filesystem::path elevations = game.TerrainFolder() / "harbor.elv";
+    SaveBackup backup("Harbor");
+    REQUIRE(!backup.take({CString(elevations.c_str())}).has_value());
+    WriteBytes(elevations, "cut sh");
+    const Ran made = Run({"new", "harbor"});
+    CHECK_EQ(made.Code, Done);
+    CHECK(Has(made.Text,
+              "The editor stopped before it had written all of Harbor. Its files are as they were before that."));
+    CHECK(Bytes(elevations).size() > std::string_view("cut sh").size());
+    CHECK_EQ(Run({"show", "harbor"}).Code, Done);
 }
 
 TEST_CASE("Map command: a new map isn't called as a mission that is there, whatever that mission's ground is called")
@@ -1379,7 +1431,9 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK(Bytes(copysPart) == "// Another\n");
         std::filesystem::remove(copysPart);
-        REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
+        const Ran copied = Run({"new", "yard2", "--from", name});
+        REQUIRE_EQ(copied.Code, Done);
+        CHECK(Has(copied.Text, "\n  Data/Missions/yard2_OWN.abi\n"));
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
         CHECK(Bytes(copysPart) == OwnPart);
 
@@ -1405,6 +1459,15 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
                  "yard.elv has changed since the map was built: --map build yard first.\n");
+        // A mission saved before there were texts is in the editor's database alone.
+        {
+            const std::filesystem::path aside = sent.Path() / "text";
+            std::filesystem::rename(maker.TextPath(name), aside);
+            CHECK(Run({"pack", name, "--author", "Wren"})
+                      .Text.starts_with("yard.elv has changed since the map was built: --map build yard first.\n"));
+            std::filesystem::rename(aside, maker.TextPath(name));
+        }
+
         REQUIRE_EQ(Run({"build", name}).Code, Done);
 
         CHECK_EQ(Run({"pack", name}).Text,

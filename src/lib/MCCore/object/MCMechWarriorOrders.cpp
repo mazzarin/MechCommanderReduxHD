@@ -4,6 +4,7 @@
 #include "lib/MCFatal.h"
 #include "main/MCGameSession.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCGroupMoves.h"
@@ -1070,7 +1071,7 @@ auto MCMechWarrior::OrderGetFixed(MCOrderOrigin origin, std::shared_ptr<MCGameOb
     order.SelectionIndex = -1;
     order.MoveParams.WayPath.Mode[0] = static_cast<uint8_t>(params & 1);
     order.MoveParams.FaceObject = 1;
-    order.MoveParams.Wait = 0;
+    order.MoveParams.Wait = (params & MCMendsVehicles) != 0 ? 1 : 0;
 
     if (origin == MCOrderOrigin::Commander)
     {

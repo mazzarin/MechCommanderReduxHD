@@ -12,6 +12,7 @@
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
 
+class DaoDatabase;
 class EditorMap;
 
 /// <summary>What a package is asked to say, in UTF-8.</summary>
@@ -34,8 +35,12 @@ MapPackAsked nextMapPack(const CString& name);
 /// </summary>
 std::optional<bool> keptExpansion(const CString& name);
 
-/// <summary>Why map <paramref name="name"/>'s files aren't its text as it stands, a sentence; nothing when they are.</summary>
-std::optional<std::string> whyMapNotBuilt(const CString& name);
+/// <summary>
+/// Why map <paramref name="name"/>'s files aren't its mission and its ground as they stand, a sentence; nothing when they
+/// are. The mission is in its text, or in <paramref name="database"/> for one saved before there were texts; the files of a
+/// finished map from elsewhere, which has neither, are taken as they are.
+/// </summary>
+std::optional<std::string> whyMapNotBuilt(DaoDatabase& database, const CString& name);
 
 /// <summary>The game's folder as the added maps' code takes it: the editor's, with no launcher's or player's.</summary>
 MCAddedMaps::MCPlaces editorPlaces();

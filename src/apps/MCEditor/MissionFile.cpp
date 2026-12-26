@@ -393,7 +393,8 @@ namespace
             {
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
-                     (!object->name.empty() && !isMadeName(*object)) || !object->salvage.empty()))
+                     (!object->name.empty() && (object->isNamedByAuthor || !isMadeName(*object))) ||
+                     !object->salvage.empty()))
                 {
                     addBuilding(object);
                 }
@@ -560,7 +561,7 @@ namespace
                     _mission.Teams[1].Briefing.Title = std::move(title);
                 }
 
-                _mission.ThirdSide = map.thirdSide.Name;
+                _mission.ThirdSide = MCWindows1252::Utf8Of(map.thirdSide.Name);
                 _mission.ThirdSideFights = map.thirdSide.Ally.has_value() ? *map.thirdSide.Ally + 1 : 0;
                 _mission.MatchOptions = map.matchOptions;
                 timeLimit = map.teams[0].timeLimit;
@@ -670,7 +671,7 @@ namespace
 
             source.Equipment = unit.equipment;
             source.RepairsAt = unit.repairsAt;
-            source.Script = unit.script;
+            source.Script = MCWindows1252::Utf8Of(unit.script);
 
             return source;
         }
@@ -1172,7 +1173,8 @@ namespace
             }
 
             checkTarget(path + "/until/destroyed", who, orders.Until.Destroyed);
-            checkTarget(path + "/until/captured", who, orders.Until.Captured);
+            // An order waits for ever for what can't be captured.
+            checkCapture(path + "/until/captured", who, orders.Until.Captured);
         }
 
         void checkWall(const std::string& path, std::string_view who, const std::optional<MCMapCell>& wall)
@@ -1196,7 +1198,10 @@ namespace
             }
         }
 
-        /// <summary>Notes a target to capture that the game can't: a turret, a gate, a rock.</summary>
+        /// <summary>
+        /// Notes a target to capture that the game can't: a turret, a gate, a rock; and of the units, any but a vehicle,
+        /// which alone a script lets be captured (setCaptureable, MCAblEffects).
+        /// </summary>
         void checkCapture(std::string_view path, std::string_view who, std::string_view name)
         {
             const MCOptionalRef<const MCMissionBuilding> building = _mission.FindBuilding(name);
@@ -1205,6 +1210,14 @@ namespace
             if (object != nullptr && !objectLibrary->isCapturable(object->id))
             {
                 note(path, std::format("{}: a \"{}\" can't be captured", who, objectTypeName(object->id)));
+            }
+
+            const MCOptionalRef<const MCMissionUnitSource> unit = _mission.FindUnit(name);
+            const std::optional<UnitType> type = unit.has_value() ? _names.findType(unit->get().Type) : std::nullopt;
+
+            if (type.has_value() && (type->type->objectClass != OBJECT_CLASS_VEHICLE || type->type->isInfantry))
+            {
+                note(path, std::format("{}: a \"{}\" can't be captured", who, type->name()));
             }
         }
 
@@ -1408,9 +1421,33 @@ namespace
 
             std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
             _map.events = _mission.Events;
+            keepAuthorsNames();
         }
 
     private:
+        /// <summary>
+        /// Marks the buildings a save would leave out, named as the editor names one and with nothing about them: the text
+        /// has them because its author named them.
+        /// </summary>
+        void keepAuthorsNames()
+        {
+            std::vector<EditorObject*> made;
+            std::ranges::copy_if(_map.objects, std::back_inserter(made), [](const EditorObject* object)
+                                 { return !object->name.empty() && isMadeName(*object); });
+
+            if (made.empty())
+            {
+                return;
+            }
+
+            const MCMissionSource saved = missionOf(_map);
+
+            for (EditorObject* const object : made)
+            {
+                object->isNamedByAuthor = !saved.FindBuilding(object->name).has_value();
+            }
+        }
+
         /// <summary>Takes the map's own mission off it, its Extraction Markers too: the text has all there are.</summary>
         void takeOff()
         {
@@ -1438,6 +1475,7 @@ namespace
             {
                 object->side = MCMapSide::Neutral;
                 object->name.clear();
+                object->isNamedByAuthor = false;
             }
         }
 
@@ -1474,7 +1512,7 @@ namespace
                 putTeam(map.teams[0], _mission.Teams[0], _mission.TimeLimit);
                 putTeam(map.teams[1], _mission.Teams[1], _mission.TimeLimit);
                 putBriefing(map.clanText, _mission.Teams[1].Briefing, _mission.Title);
-                map.thirdSide = {.Name = _mission.ThirdSide,
+                map.thirdSide = {.Name = MCWindows1252::BytesOf(_mission.ThirdSide).value_or(_mission.ThirdSide),
                                  .Ally = _mission.ThirdSideFights > 0 ? std::optional(_mission.ThirdSideFights - 1)
                                                                       : std::nullopt};
                 map.matchOptions = _mission.MatchOptions;
@@ -1565,7 +1603,7 @@ namespace
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
                 unit->repairsAt = source.RepairsAt;
-                unit->script = source.Script;
+                unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
 
                 if (_map.addMover(unit.get()))
                 {

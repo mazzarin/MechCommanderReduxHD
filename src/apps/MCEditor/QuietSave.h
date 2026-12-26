@@ -13,7 +13,8 @@ void ShowOfSave(const CString& text, const CString& caption, UINT style);
 
 /// <summary>
 /// Does <paramref name="work"/>, a save's while it holds the missions' database, and then shows what it had to say: a box
-/// that waits for an answer would keep the map command and other editors from the database.
+/// that waits for an answer would keep the map command and other editors from the database. In another's work, that one
+/// shows it.
 /// </summary>
 /// <returns>What <paramref name="work"/> returned.</returns>
 bool SayAfter(const std::function<bool()>& work);

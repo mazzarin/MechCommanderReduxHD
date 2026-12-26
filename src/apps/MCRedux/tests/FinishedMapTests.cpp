@@ -439,6 +439,9 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(refused.Text,
              "mybase's mission is only in its finished files. --map read mybase writes its text, which can "
              "then be changed.\n");
+    // It's packed as it came, in whatever order its files were put there: here its ground after its mission.
+    const Ran packed = Run({"pack", OwnMap, "--author", "Wren", "--out", (game.DataFolder() / "sent.mcgmap").string()});
+    CHECK_EQ(std::format("{}: {}", packed.Code, packed.Code == Done ? "" : packed.Text), "0: ");
     const Ran read = Run({"read", OwnMap});
     CHECK_EQ(std::format("{}: {}", read.Code, read.Code == Done ? "" : read.Text), "0: ");
     const MCMissionReading was = MCReadMission(text);
@@ -459,12 +462,14 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
     }
 
     static constexpr std::string_view TextEnd = ".mission.json";
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     std::string packed;
     std::string text;
 
     {
         const MCEditorTestGame game("finished-packed");
         TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
         static_cast<void>(MakeOwnMap(game));
         const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
         const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
@@ -525,7 +530,76 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
         CHECK(is.Mistakes.empty());
         CHECK_EQ(is.Mission.Title, was.Mission.Title);
         CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+        // Its script comes too, which is in the package alone, to a copy the window saves as well.
+        CHECK(copied.Text.contains("\n  Data/Missions/mycopy_OWN.abi\n"));
         CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("saved"), true));
+        }
+
+        const std::filesystem::path missions = game.DataFolder() / "Missions";
+
+        // Nor is it lost to Save Map Only, which names the map and leaves its mission to the next save.
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+
+            for (const bool withMission : {false, true})
+            {
+                REQUIRE(document.saveAll(game.MapPath("ground"), withMission));
+                document.nameDocument(game.MapPath("ground"));
+                CHECK_EQ(std::filesystem::exists(missions / "ground_OWN.abi"), withMission);
+            }
+
+            // From then on it's the file's: one deleted isn't brought back.
+            std::filesystem::rename(missions / "ground_OWN.abi", missions / "ground_OWN.old");
+            const auto script = document.ownScript();
+            CHECK(script.has_value() && !script->has_value());
+            std::filesystem::rename(missions / "ground_OWN.old", missions / "ground_OWN.abi");
+        }
+
+        // Another's script that has the name isn't taken for it.
+        {
+            const std::filesystem::path theirs = missions / "theirs_OWN.abi";
+            WriteBytes(theirs, "// theirs\n");
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("theirs"), false));
+            document.nameDocument(game.MapPath("theirs"));
+
+            for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+            {
+                answerNextEditorMessage(IDNO);
+                CHECK(!document.saveWhole(game.MapPath("theirs"), true, save));
+                CHECK_EQ(Bytes(theirs), "// theirs\n");
+            }
+
+            answerNextEditorMessage(IDYES);
+            CHECK(document.saveWhole(game.MapPath("theirs"), true, MissionSave::Full));
+        }
+
+        // Quick Save leaves all of the mission for the next time the map is open.
+        for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(save == MissionSave::Quick ? OwnMap : "quick"), true));
+            CHECK(document.saveWhole(game.MapPath("quick"), true, save));
+            CHECK_EQ(Bytes(missions / "quick_OWN.abi"), OwnPart);
+        }
+
+        for (const std::string_view copy : {"mycopy", "saved", "ground", "theirs", "quick"})
+        {
+            CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
+            CHECK(Bytes(missions / std::format("{}.ABL", copy)).contains(" OwnPass;"));
+        }
+
         CHECK_EQ(Bytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap"), bytes);
     }
 }

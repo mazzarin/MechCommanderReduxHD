@@ -5,11 +5,12 @@
 #include "InstallShieldCabinet.h"
 #endif
 #include "lib/packet.h"
+#include "logistics/MCMapPackage.h"
 
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
+#include <limits>
 
 namespace fs = std::filesystem;
 
@@ -387,14 +388,8 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
 
 std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path)
 {
-    std::ifstream file(filePath(path), std::ios::binary);
-
-    if (!file)
-    {
-        return std::nullopt;
-    }
-
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    // One read short is one that can't be read: a copy of it, or what puts it back, would be cut short too.
+    return MCMapPackage::BytesOf(filePath(path), (std::numeric_limits<uint64_t>::max)());
 }
 
 bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
@@ -422,40 +417,6 @@ bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes)
 bool isFileUnread(const CString& path)
 {
     return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES && !FileBytes(path).has_value();
-}
-
-FilesBefore::FilesBefore(const std::vector<CString>& files)
-{
-    for (const CString& file : files)
-    {
-        // One that's there and can't be read isn't one the save made.
-        if (isFileUnread(file))
-        {
-            _unread = file;
-            continue;
-        }
-
-        _files.emplace_back(file, FileBytes(file));
-    }
-}
-
-std::vector<CString> FilesBefore::putBack() const
-{
-    std::vector<CString> left;
-
-    for (const auto& [file, bytes] : _files)
-    {
-        std::error_code error;
-        const bool isBack = bytes.has_value() ? FileBytes(file) == bytes || WriteFileBytes(file, *bytes)
-                                              : fs::remove(filePath(file), error) || !error;
-
-        if (!isBack)
-        {
-            left.push_back(file);
-        }
-    }
-
-    return left;
 }
 
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)

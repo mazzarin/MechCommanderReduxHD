@@ -1045,7 +1045,7 @@ TEST_CASE("Map package: a single-player mission has its campaign of one and its 
 TEST_CASE("Map package: what a map's own scripts include goes with it, but for the game's own")
 {
     const MCGameToAddTo maker("includes");
-    Write(maker.Places.Game / "SCRIPTS.FST",
+    Write(maker.Places.Game / "MISC.FST",
           Text(BuildFastFile({{.Name = "data\\missions\\warriors\\OConst.abi", .Data = BytesOf("the game's own")}})));
 
     for (const MCMapFile& file : FilesFor(MapFile))
@@ -1099,6 +1099,103 @@ TEST_CASE("Map package: what a map's own scripts include goes with it, but for t
     Write(missions / "starfall_own.abi", "#include \"data\\missions\\warriors\\deeper.abi\"\n");
     CHECK_EQ(packed().error(),
              "data/missions/warriors/deeper.abi includes data/missions/local.abi, which isn't there.");
+}
+
+/// <summary>
+/// A unit whose script isn't there stops the game as the mission loads. Any archive in the game's folder counted as the
+/// game's, so one from somebody's old map was left out of the package, and whoever got it hadn't the script.
+/// </summary>
+TEST_CASE("Map package: a unit's script that not every player has goes with the map, or stops it")
+{
+    const MCGameToAddTo maker("unit-scripts");
+    const std::filesystem::path missions = maker.Places.Game / "data" / "missions";
+    const auto archive = [&maker](std::string_view name, std::string_view script)
+    {
+        Write(maker.Places.Game / name,
+              Text(BuildFastFile({{.Name = "data\\missions\\warriors\\" + std::string(script), .Data = BytesOf("")}})));
+    };
+
+    for (const MCMapFile& file : FilesFor(MapFile))
+    {
+        Write(maker.Places.Game / file.Path, Text(file.Bytes));
+    }
+
+    archive("Misc.FST", "Guard.abl");
+    archive("Starbase.FST", "Gate.abl");
+    archive("Old.FST", "Lookout.abl");
+    archive("Older.FST", "Rules.abi");
+
+    // The names of the units' files packed with a map whose second unit runs a script, or why it can't be packed.
+    std::string orders;
+    const auto packed = [&](std::string_view script)
+    {
+        Write(missions / "starfall.fit",
+              std::format("FITini\n[Warriors]\nul NumWarriors = 2\n{}[Warrior1]\nst Brain = \"GUARD\"\n[Warrior2]\n"
+                          "st Brain = \"{}\"\n[Warrior3]\nst Brain = \"past its number\"\nFITend\n",
+                          orders, script));
+        const MCResult<std::vector<MCMapFile>> files =
+            MCAddedMaps::MCMapsThere(maker.Places).FilesOf(MapFile, MCKind::Match, {});
+
+        if (!files.has_value())
+        {
+            return files.error();
+        }
+
+        std::string scripts;
+
+        for (const MCMapFile& file : *files)
+        {
+            const size_t name = file.Path.rfind('/') + 1;
+            scripts += file.Path.contains("/warriors/") ? file.Path.substr(name) + " " : "";
+        }
+
+        return scripts;
+    };
+
+    const auto lacks = [](std::string_view script)
+    {
+        return std::format(
+            "A unit runs the script \"{}\", which isn't in Data\\Missions\\Warriors. If another map brought "
+            "it, copy it there first.",
+            script);
+    };
+
+    CHECK_EQ(packed("Guard"), "");
+
+    // A release's own map has archives too, which its record lists: every player has them.
+    CHECK_EQ(packed("Gate"), lacks("Gate"));
+    Write(maker.Places.Game / "Redux update" / "installed.json",
+          R"({"files": [{"path": "STARBASE.FST", "set": "game"}, {"path": 7}, "none"]})");
+    CHECK_EQ(packed("Gate"), "");
+
+    CHECK_EQ(packed("Lookout"), lacks("Lookout"));
+    Write(missions / "warriors" / "Lookout.abl", "module Lookout : integer;\n");
+    CHECK_EQ(packed("Lookout"), "lookout.abl ");
+
+    // What it includes is as much another map's.
+    Write(missions / "warriors" / "Lookout.abl", "module Lookout : integer;\n#include_ \"Rules.abi\"\n");
+    CHECK_EQ(packed("Lookout"),
+             "data/missions/warriors/lookout.abl includes data/missions/warriors/rules.abi, which isn't there.");
+    Write(missions / "warriors" / "Rules.abi", "");
+    CHECK_EQ(packed("Lookout"), "lookout.abl rules.abi ");
+
+    // The script a save writes of its units' orders.
+    CHECK_EQ(packed("StarfallOrders"), "Its save's StarfallOrders.abl is missing. Save it again.");
+    Write(missions / "warriors" / "StarfallOrders.abl", "module StarfallOrders : integer;\n");
+    CHECK_EQ(packed("StarfallOrders"), "starfallorders.abl ");
+
+    // And the file of their orders: a solo mission doesn't start without it, and a match's units have none.
+    orders = "st BrainParameterFile = \"StarfallParams\"\n";
+    CHECK_EQ(packed("Guard"), "Its save's StarfallParams.fit is missing. Save it again.");
+    Write(missions / "warriors" / "StarfallParams.fit", "FITini\nFITend\n");
+    CHECK_EQ(packed("Guard"), "starfallparams.fit ");
+
+    // For a .dpk, one that two units have in other letters goes once: a map with a file twice doesn't open.
+    const MCResult<std::vector<MCMapFile>> scripts =
+        MCAddedMaps::MCMapsThere(maker.Places).ScriptsOf({"Lookout", "lookout"}, "");
+    REQUIRE(scripts.has_value());
+    CHECK_EQ(scripts->size(), 2U);
+    CHECK_EQ(std::ranges::count(*scripts, "data/missions/warriors/lookout.abl", &MCMapFile::Path), 1);
 }
 
 TEST_CASE("Added maps: a new version keeps the place its map had before another map of its name")

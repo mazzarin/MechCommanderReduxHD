@@ -266,6 +266,10 @@ public:
     virtual int IsWeaponIndex(int32_t itemIndex);
     virtual int IsWeaponReady(int32_t weaponIndex);
     virtual int IsWeaponWorking(int32_t weaponIndex);
+    /// <summary>
+    /// Port-only (Redux HD): how many of its weapons neither are destroyed nor have run out of ammunition.
+    /// </summary>
+    int32_t NumWorkingWeapons();
     virtual int IsWeaponMissile(int32_t weaponIndex);
     /// <summary>Sets the weapon's ready time: now plus its recycle time. Unnamed in Ghidra; MechCommander 2's
     /// name.</summary>

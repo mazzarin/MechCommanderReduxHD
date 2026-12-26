@@ -82,7 +82,10 @@ struct MCTacOrderMoveParams
     MCWayPath WayPath{};
     /// <summary>MoveToObject: passed as move flag 4 (default 1).</summary>
     int32_t FaceObject = 0;
-    /// <summary>MoveToPoint: move flag 2.</summary>
+    /// <summary>
+    /// MoveToPoint: move flag 2. Port-only (Redux HD): GetFixed's, 1 for a map maker's unit (MCMendsVehicles), which is
+    /// mended from where it stands when that is at the bay's way in already.
+    /// </summary>
     int32_t Wait = 0;
     /// <summary>1 adds move flag 8.</summary>
     int32_t Mode = 0;

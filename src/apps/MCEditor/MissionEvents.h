@@ -27,7 +27,10 @@ std::vector<std::string> eventWarnings(EditorMap& map);
 /// <summary>What <paramref name="reading"/>'s events say that isn't so on <paramref name="map"/> (mistakesOnMap).</summary>
 std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading);
 
-/// <summary>The pieces of <paramref name="map"/>'s script that play its events; none without events.</summary>
+/// <summary>
+/// The pieces of <paramref name="map"/>'s script that play its events, and tell a match's games what was captured for its
+/// units' orders that wait for it; none without either.
+/// </summary>
 /// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);
 

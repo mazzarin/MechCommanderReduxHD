@@ -220,10 +220,22 @@ namespace
                 const std::string held = HeldName(static_cast<size_t>(found - _facts.Held.begin()));
                 Met(isAny ? std::format("{} <> 0", held) : std::format("{} == {}", held, ask.Side));
             }
+            else if (isAny)
+            {
+                Met(std::format("isCaptured({}) == 1", part));
+            }
             else
             {
-                Met(isAny ? std::format("isCaptured({}) == 1", part)
-                          : std::format("(isCaptured({0}) == 1) AND (objectSide({0}) == {1})", part, ask.Side));
+                // The player and the allies are of one side: only the commander it has of the unit that captured it tells
+                // them apart.
+                constexpr int32_t PlayersSide = 1;
+                constexpr int32_t AlliesCommander = 2;
+                const bool byAllies = ask.Side == MCAlliedCaptors;
+                const int32_t side = byAllies ? PlayersSide : ask.Side;
+                const std::string by = side == PlayersSide ? std::format(" AND (objectCommander({}) {} {})", part,
+                                                                         byAllies ? "==" : "<>", AlliesCommander)
+                                                           : "";
+                Met(std::format("(isCaptured({0}) == 1) AND (objectSide({0}) == {1}){2}", part, side, by));
             }
         }
 
@@ -789,7 +801,7 @@ std::string MCEventsScript::RefusedOf(int32_t part)
 }
 
 MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
-                               bool isMatch)
+                               const std::vector<int32_t>& awaited, bool isMatch)
     : _events(std::move(events)), _objectives(std::move(objectives)), _isMatch(isMatch)
 {
     for (const MCScriptEvent& event : _events)
@@ -817,13 +829,18 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
         }
     }
 
-    // A match's objectives ask the host's game what was captured, and the next host's must say the same.
+    // A match's objectives and orders ask the host's game what was captured, and the next host's must say the same.
     for (const MCScriptObjective& objective : _objectives)
     {
         if (_isMatch)
         {
             AddHeld(objective.Captures, _held);
         }
+    }
+
+    if (_isMatch)
+    {
+        AddHeld(awaited, _held);
     }
 
     std::ranges::sort(_waiting);

@@ -15,7 +15,6 @@
 #include "MapDocument.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
-#include "update/MCUpdateLock.h"
 
 class EditorMap;
 class EditorObject;
@@ -115,12 +114,25 @@ void addSaid(CommandReport& report, const std::vector<SaidMessage>& said);
 class CommandDocument : public MapDocument
 {
 public:
+    /// <summary>The mission a new map gets, which isn't built yet: its text, and its own script, a copy of another's.</summary>
+    struct NewMission
+    {
+        std::string text;
+        /// <summary>The script that comes with a copy; none for a map without one.</summary>
+        std::optional<std::vector<uint8_t>> script;
+    };
+
+    std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save) override;
     /// <summary>Has the pictures the last save asked for drawn and written, or an earlier save's removed.</summary>
     /// <returns>What there is to tell of them, in sentences.</returns>
     std::vector<std::string> finishPictures();
 
+    /// <summary>What the next save writes with the map, or not at all.</summary>
+    std::optional<NewMission> newMission;
+
 protected:
     void drawHdPictures(const CString& base) override;
+    bool writeSave(const CString& path, bool withMission, MissionSave save) override;
 
 private:
     OwnPictures _pictures;
@@ -130,7 +142,7 @@ private:
 struct CommandMap
 {
     /// <summary>This command's turn to write the map, let go last or as the program ends, however it ends.</summary>
-    std::unique_ptr<MCUpdateLock> turn;
+    MapTurn turn;
     CommandDocument document;
     /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
@@ -186,7 +198,7 @@ struct SavedFiles
 
 /// <summary>
 /// Saves the map, with its mission or alone, unless another program has written it since it was opened. A save that stops
-/// part way leaves the files as they were, but for the rows of the editor's database, which the mission's text goes before.
+/// part way leaves all as it was.
 /// </summary>
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
 

@@ -962,11 +962,18 @@ std::expected<MCJsonNode, MCTextMistake> MCJsonText::Read(std::string_view text)
     }
 }
 
-MCTextPlaces::MCTextPlaces(std::string_view text) : _text(text)
+MCTextPlaces::MCTextPlaces(std::string_view text) : _size(text.size())
 {
-    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n', end + 1))
+    for (size_t at = 0; at < text.size(); at++)
     {
-        _lineStarts.push_back(end + 1);
+        if (text[at] == '\n')
+        {
+            _lineStarts.push_back(at + 1);
+        }
+        else if (IsRestOfLetter(text[at]))
+        {
+            _restsOfLetters.push_back(at);
+        }
     }
 }
 
@@ -974,8 +981,10 @@ MCTextPlace MCTextPlaces::Of(size_t offset) const
 {
     const auto next = std::ranges::upper_bound(_lineStarts, offset);
     const size_t start = next == _lineStarts.begin() ? 0 : *std::prev(next);
-    const auto letters =
-        std::ranges::count_if(_text.substr(start, offset - start), [](char byte) { return !IsRestOfLetter(byte); });
+    const size_t end = (std::min)(offset, _size);
+    const auto rests =
+        std::ranges::lower_bound(_restsOfLetters, end) - std::ranges::lower_bound(_restsOfLetters, start);
+    const size_t letters = end - start - static_cast<size_t>(rests);
     return {.Line = static_cast<int32_t>(next - _lineStarts.begin()) + 1, .Column = static_cast<int32_t>(letters) + 1};
 }
 

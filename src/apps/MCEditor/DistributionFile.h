@@ -85,7 +85,8 @@ struct ListedElsewhere
 /// </param>
 /// <remarks>
 /// 0x0047e1f0. EB-128 fixed: when the list or a listed file doesn't open, or the FastFile can't be made, the original
-/// prints a fatal error to the (missing) console and exits the editor; the port stops, leaving what it has written.
+/// prints a fatal error to the (missing) console and exits the editor; the port stops. Port-only (Redux HD): it is
+/// written beside the file there and takes its place once whole, so one that can't be made leaves that as it was.
 /// </remarks>
 /// <returns>Whether all of it was written.</returns>
 bool buildFastFile(const char* responseName, const char* fastFileName,

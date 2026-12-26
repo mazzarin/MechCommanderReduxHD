@@ -48,6 +48,8 @@ inline constexpr std::string_view MCMayQuakeName = "MayQuake";
 
 /// <summary>Any side, where a condition may ask for one: the game's own numbers are 1, -1 and 3, and 0 for neutral.</summary>
 inline constexpr int32_t MCAnySide = -99;
+/// <summary>A solo mission's allies as the captors of a building, which is then of the player's side, 1, as they are.</summary>
+inline constexpr int32_t MCAlliedCaptors = 2;
 
 /// <summary>Units a script asks about: a force by its name (<see cref="MCScriptForces"/>), or each by its part number.</summary>
 struct MCScriptUnits
@@ -66,7 +68,7 @@ struct MCScriptAsk
     std::vector<int32_t> Parts;
     /// <summary>Whether what must be damaged is a gate.</summary>
     bool IsGate = false;
-    /// <summary>The side it is captured by; <see cref="MCAnySide"/> for any.</summary>
+    /// <summary>The side it is captured by, or <see cref="MCAlliedCaptors"/>; <see cref="MCAnySide"/> for any.</summary>
     int32_t Side = MCAnySide;
     /// <summary>The place units are near, and how near, in metres.</summary>
     MCScriptPlace At;
@@ -157,9 +159,11 @@ class MCEventsScript
 public:
     /// <summary>
     /// <paramref name="events"/> of a match's script or a solo mission's, whose objectives are
-    /// <paramref name="objectives"/>, in the script's order.
+    /// <paramref name="objectives"/>, in the script's order; <paramref name="awaited"/> are the buildings whose capture its
+    /// units' orders wait for.
     /// </summary>
-    MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives, bool isMatch);
+    MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
+                   const std::vector<int32_t>& awaited, bool isMatch);
 
     /// <summary>The variables the events need, each with the value it starts at (none for one that needs none).</summary>
     std::vector<MCScriptVariable> Variables() const;
@@ -200,7 +204,8 @@ private:
     std::vector<MCScriptObjective> _objectives;
     bool _isMatch = false;
     /// <summary>
-    /// In a match, the buildings whose capture an event asks about, allows or refuses, or an objective asks for, each once.
+    /// In a match, the buildings whose capture an event asks about, allows or refuses, an objective asks for, or a unit's
+    /// order waits for, each once.
     /// </summary>
     std::vector<int32_t> _held;
     /// <summary>

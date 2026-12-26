@@ -3,6 +3,7 @@
 
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionSource.h"
+#include "network/MCMapNeeds.h"
 
 #include <array>
 #include <format>
@@ -750,7 +751,7 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "5: \"title\" has a letter the game can't show: \"\u732b\"");
     CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"D\u00e9p\u00f4t \u2122\""), "");
     // A name's length is its letters', not its bytes'.
-    const auto named = [](size_t letters)
+    const auto quotedAccents = [](size_t letters)
     {
         std::string name = "\"";
 
@@ -759,8 +760,10 @@ TEST_CASE("each mistake in a mission's text is named with its line")
             name += "\u00e9";
         }
 
-        return MistakesWith("\"guard 1\"", name + "\"");
+        return name + "\"";
     };
+
+    const auto named = [&quotedAccents](size_t letters) { return MistakesWith("\"guard 1\"", quotedAccents(letters)); };
 
     CHECK_EQ(named(MCMissionLimit::Name), "");
     CHECK_EQ(named(MCMissionLimit::Name + 1), "25: a name in \"units\" has 1 to 40 characters");
@@ -768,6 +771,8 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "11: team 1's title is the mission's own \"title\"");
     CHECK_EQ(MistakesWith("\"name\": \"Garrison\"", "\"name\": \" Garrison\""),
              "13: third side: \"name\" can't be empty, or have a \" in it or a space at an end");
+    // As long as the game keeps it, in its letters.
+    CHECK_EQ(MistakesWith("\"Garrison\"", quotedAccents(MCThirdSideNameMost)), "");
     CHECK_EQ(MistakesWith("\"sensors\": \"off\"", "\"sensor\": \"off\""),
              "14: \"sensor\" isn't known here; did you mean \"sensors\"?");
     CHECK_EQ(MistakesWith("\"format\": 1", "\"format\": 2"),
@@ -970,6 +975,10 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "36: sent: no building is named \"towre\"; did you mean \"tower\"?");
     CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"until\": { \"destroyed\": \"late\" }", text),
              "36: sent: a unit's orders can't wait for its own end\n36: sent: \"go to\" needs a \"path\"");
+    CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"path\": [[90, 90]], \"until\": { \"captured\": \"late\" }", text),
+             "36: sent: a unit's orders can't wait for its own end");
+    CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"path\": [[90, 90]], \"until\": { \"captured\": \"towre\" }", text),
+             "36: sent: no building or unit is named \"towre\"; did you mean \"tower\"?");
     CHECK_EQ(MistakesWith("\"for\": \"late\"", "\"for\": \"later\"", text),
              "36: sent: no unit is named \"later\"; did you mean \"late\"?");
     CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),
