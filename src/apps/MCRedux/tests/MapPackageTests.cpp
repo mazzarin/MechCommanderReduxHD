@@ -1016,6 +1016,10 @@ TEST_CASE("Campaign package: a campaign packed is read back as it was, and a map
     const std::string id = NewId("a_campaign_with_quite_a_long_name", MCKind::Campaign);
     CHECK(MCFanCampaign::IsId(id));
     CHECK_EQ(id.size(), 32);
+
+    // It starts with a letter or a digit, whatever its file's name does.
+    CHECK(NewId("_-test", MCKind::Campaign).starts_with("test-"));
+    CHECK(MCMapPackage::IsIdOf(NewId("_", MCKind::Campaign), MCKind::Campaign));
 }
 
 TEST_CASE("Campaign package: one that isn't right is refused")

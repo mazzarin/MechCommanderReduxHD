@@ -1237,7 +1237,16 @@ bool MCMapPackage::IsIdOf(std::string_view text, MCKind kind)
 
 std::string MCMapPackage::NewId(std::string_view file, MCKind kind)
 {
-    const size_t most = (kind == MCKind::Campaign ? LongestCampaignId : LongestId) - IdDigits - 1;
+    const bool isCampaign = kind == MCKind::Campaign;
+
+    // A campaign's id starts with a letter or a digit, as its file's name needn't.
+    if (isCampaign)
+    {
+        file.remove_prefix((std::min)(file.find_first_not_of("_-"), file.size()));
+        file = file.empty() ? CampaignWord : file;
+    }
+
+    const size_t most = (isCampaign ? LongestCampaignId : LongestId) - IdDigits - 1;
     std::string id = std::format("{}-{:0{}x}", Lowered(file.substr(0, most)), std::random_device{}(), IdDigits);
     std::ranges::replace(id, '_', '-');
     return id;

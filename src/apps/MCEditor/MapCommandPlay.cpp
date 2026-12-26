@@ -543,6 +543,35 @@ namespace
         std::optional<double> _endedAt;
         std::string _stopped;
     };
+
+    /// <summary>The map the options name, played with nobody at the controls.</summary>
+    CommandReport playMap(const CommandOptions& options)
+    {
+        CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo);
+
+        if (!open)
+        {
+            return CommandReport::notRun(open.error());
+        }
+
+        if ((*open)->own)
+        {
+            if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
+            {
+                return CommandReport::notRun(*why);
+            }
+        }
+
+        if (options.attack && (*open)->map().isMatchMap())
+        {
+            return CommandReport::notRun(std::format(
+                "{} is a match map: it plays with the map's own units alone, so no force is there to --attack.",
+                (*open)->name));
+        }
+
+        const CommandResult<Trial> trial = played(**open, options);
+        return trial ? TrialTeller(**open, options).tell(*trial) : CommandReport::notRun(trial.error());
+    }
 }
 
 void setMapCommandGame(const std::filesystem::path& program)
@@ -555,7 +584,7 @@ CommandReport playCommand(const CommandOptions& options)
     // A campaign's first mission is where it starts.
     if (isCommandCampaign(options.name))
     {
-        const CommandResult<CommandCampaign> campaign = readCommandCampaign(options.name);
+        CommandResult<CommandCampaign> campaign = readCommandCampaign(options.name);
 
         if (!campaign)
         {
@@ -567,33 +596,14 @@ CommandReport playCommand(const CommandOptions& options)
             return campaignReport(*campaign);
         }
 
+        // That mission alone looked at, as the campaign is: the others aren't played.
         CommandOptions first = options;
         first.name = MCCampaignMissions(campaign->source.Operations).front();
-        return playCommand(first);
+        first.solo = true;
+        campaign->source.Operations = {{.Name = {}, .Missions = {first.name}}};
+        openCampaignMissions(*campaign, false, {});
+        return campaign->mistakes.empty() ? playMap(first) : campaignReport(*campaign);
     }
 
-    CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo);
-
-    if (!open)
-    {
-        return CommandReport::notRun(open.error());
-    }
-
-    if ((*open)->own)
-    {
-        if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
-        {
-            return CommandReport::notRun(*why);
-        }
-    }
-
-    if (options.attack && (*open)->map().isMatchMap())
-    {
-        return CommandReport::notRun(
-            std::format("{} is a match map: it plays with the map's own units alone, so no force is there to --attack.",
-                        (*open)->name));
-    }
-
-    const CommandResult<Trial> trial = played(**open, options);
-    return trial ? TrialTeller(**open, options).tell(*trial) : CommandReport::notRun(trial.error());
+    return playMap(options);
 }

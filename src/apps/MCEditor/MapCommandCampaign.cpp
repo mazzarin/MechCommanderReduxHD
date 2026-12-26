@@ -174,6 +174,13 @@ namespace
             return std::unexpected(std::format("{} is a match map, and a campaign has single-player missions", name));
         }
 
+        if (!MCMapPackage::IsFileName(name))
+        {
+            return std::unexpected(std::format("save {} under another name first: a campaign's mission has a short "
+                                               "name, of the letters a to z, 0 to 9, _ and - alone",
+                                               name));
+        }
+
         const std::optional<std::string> why = whyMapNotBuilt(name.c_str());
 
         if (!why.has_value())
@@ -203,8 +210,8 @@ namespace
     /// <summary>What there is to say of the missions after the first: their own force and shop aren't used.</summary>
     std::string leftOutNote(const std::vector<std::string>& missions, const std::vector<std::string>& later)
     {
-        return std::format("The campaign starts with {}'s force and shop. {} own aren't used: {}.", missions.front(),
-                           later.size() == 1 ? "One later mission's" : "Later missions'", MCMapPackage::NamesOf(later));
+        return std::format("The campaign starts with {}'s force and shop. Those of {} aren't used.", missions.front(),
+                           MCMapPackage::NamesOf(later));
     }
 }
 

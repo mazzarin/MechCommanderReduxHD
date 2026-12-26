@@ -37,7 +37,12 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
+
+// The game's planet (ai/MCMoveGeometry.h): the name is the editor's own here (portable/PortableNames.h).
+#undef CurPlanet
+extern int32_t CurPlanet;
 
 namespace
 {
@@ -118,9 +123,11 @@ namespace
     /// <summary>The maps of both missions and their texts, not built, and the campaign's.</summary>
     void MakeFrontier(const MCEditorTestGame& game)
     {
-        for (const auto& [name, text] : {std::pair{"patrol", Patrol}, std::pair{"river", River}})
+        // The second on the other tile set, Cermak's.
+        for (const auto& [name, ground, text] :
+             {std::tuple{"patrol", "grass", Patrol}, std::tuple{"river", "sand", River}})
         {
-            REQUIRE_EQ(Run({"new", name, "--solo"}).Code, Done);
+            REQUIRE_EQ(Run({"new", name, "--solo", "--ground", ground}).Code, Done);
             WriteBytes(game.TextPath(name), text);
         }
 
@@ -286,6 +293,13 @@ TEST_CASE(
                   "line 7: achilles isn't a mission of your own. Make a copy to put in a campaign: --map new "
                   "NAME --from achilles\n"));
         CHECK(Has(wrong.Text, "line 8: patrol hasn't been built yet"));
+
+        // To play one, its first mission alone is looked at, as the campaign is.
+        WriteBytes(CampaignText(maker, "yards"),
+                   "{ \"format\": 1, \"name\": \"Yards\", \"missions\": [\"yard\", \"rivr\"] }");
+        CHECK_EQ(Run({"play", "yards"}).Text,
+                 "yards: 1 mistake.\n"
+                 "  yards.campaign.json, line 1: yard is a match map, and a campaign has single-player missions\n");
         CHECK(Has(wrong.Text, "line 9: \"patrol\" is in the campaign twice: it's in line 8 too\n"));
 
         // A campaign's own name, beside a map's and the game's.
@@ -302,8 +316,9 @@ TEST_CASE(
         CHECK_EQ(built.Code, Done);
         CHECK_EQ(built.Text, "Built patrol.\nBuilt river.\nfrontier: nothing wrong.\nFrontier Days, 2 missions:\n"
                              "  Operation 1, Border\n    1 patrol\n  Operation 2, Crossing\n    1 river\n"
-                             "The campaign starts with patrol's force and shop. One later mission's own aren't used: "
-                             "river.\n");
+                             "The campaign starts with patrol's force and shop. Those of river aren't used.\n"
+                             "river is on the other tile set from patrol: the campaign's music and road speeds are "
+                             "patrol's.\n");
         CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("frontier: nothing wrong.\n"));
 
         CHECK_EQ(Run({"pack", "frontier"}).Text,
@@ -452,8 +467,10 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
     LoadGame("At the river", id);
     isBack();
 
-    // The last mission won: the main menu, as the campaign has no movies.
+    // The last mission won: the main menu, as the campaign has no movies. On Cermak, it has the campaign's planet still,
+    // the first mission's (its music and its roads' speeds).
     Drop();
+    CHECK_EQ(CurPlanet, 0);
     Win();
     LeaveResults();
     RunUntil([] { return MCTestGuest::OnMainMenu() && !MCScreenChange::Running(); });
