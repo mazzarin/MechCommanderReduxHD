@@ -34,9 +34,10 @@ namespace
     /// <summary>Whether the key message <paramref name="message"/>, for a text field, is one of the frame's shortcuts.</summary>
     bool isFrameKey(const MSG& message)
     {
+        // Alt+Backspace takes back what was typed, as Ctrl+Z does; to the frame it's the map's Undo.
         if (message.message == WM_SYSKEYDOWN || message.message == WM_SYSKEYUP || message.message == WM_SYSCHAR)
         {
-            return true;
+            return message.wParam != VK_BACK;
         }
 
         if (message.message != WM_KEYDOWN)
@@ -49,8 +50,9 @@ namespace
             return true;
         }
 
-        // Ctrl with a letter, but those a text field takes itself. (AltGr is Ctrl and Alt, and types a character.)
-        constexpr std::string_view FIELD_LETTERS = "ACVXZ";
+        // Ctrl with a letter, but those a text field takes itself, and Y: after a Ctrl+Z here, the map's Redo isn't what is
+        // meant. (AltGr is Ctrl and Alt, and types a character.)
+        constexpr std::string_view FIELD_LETTERS = "ACVXYZ";
         return isDown(VK_CONTROL) && !isDown(VK_MENU) && message.wParam >= 'A' && message.wParam <= 'Z' &&
                FIELD_LETTERS.find(static_cast<char>(message.wParam)) == std::string_view::npos;
     }
