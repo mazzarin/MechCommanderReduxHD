@@ -11,6 +11,7 @@
 #include "ai/move.h"
 
 #include <set>
+#include <unordered_set>
 
 // The map's editing operations: selection, the tile under the cursor, and removing and moving objects with what refers
 // to them.
@@ -405,6 +406,17 @@ bool EditorMap::askToResetOrders(const EditorObject& object, const EditorObject&
 std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorObject*>& group)
 {
     LostReferences lost;
+    // A whole map's objects are tens of thousands, too many to look through for each unit about each.
+    const std::unordered_set<const EditorObject*> going(group.begin(), group.end());
+    std::vector<MoverObject*> staying;
+
+    for (EditorObject* mover : movers)
+    {
+        if (!going.contains(mover))
+        {
+            staying.push_back(static_cast<MoverObject*>(mover));
+        }
+    }
 
     for (const EditorObject* object : group)
     {
@@ -423,12 +435,9 @@ std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorOb
             lost.objectives.push_back(objective);
         }
 
-        for (EditorObject* other : movers)
+        for (MoverObject* unit : staying)
         {
-            auto* unit = static_cast<MoverObject*>(other);
-
-            if (std::ranges::contains(lost.units, unit) || std::ranges::contains(group, other) ||
-                !unit->brain->referencesObject(*object, *this))
+            if (std::ranges::contains(lost.units, unit) || !unit->brain->referencesObject(*object, *this))
             {
                 continue;
             }
