@@ -1960,6 +1960,76 @@ namespace
     };
 
     /// <summary>
+    /// The players' units mended after every frame (MendPlayersUnits) and their enemies without armor from the battle's
+    /// start (StripEnemies), on every game: a force that lives to meet the mission's objectives, so its script's later
+    /// parts play too. Its runs are compared with each other only, in an out folder of their own. A guest may ask for a frail
+    /// unit: it takes in one frame two hits the host mended it between.
+    /// </summary>
+    constexpr std::string_view SweepMendedOption = "coop-sweep-mended";
+    /// <summary>The enemy's side, against the players' lead's (MCTeam::Alignment: the Inner Sphere's 1, the clan's -1).</summary>
+    int32_t EnemySide(MCMover& lead)
+    {
+        return -lead.GetAlignment();
+    }
+
+    /// <summary>
+    /// The players' units still up with all their armor, structure and ammunition again (<see cref="SweepMendedOption"/>):
+    /// every co-op game does so to its own, so they stay alike.
+    /// </summary>
+    void MendPlayersUnits()
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+            if (mover == nullptr || !IsPlayersCommander(mover->GetCommanderId()) || mover->IsDisabled() != 0)
+            {
+                continue;
+            }
+
+            for (MCBodyLocation& location : mover->Body)
+            {
+                location.CurInternalStructure = static_cast<float>(location.MaxInternalStructure);
+            }
+
+            for (MCArmorLocation& location : mover->Armor)
+            {
+                location.CurArmor = static_cast<float>(location.MaxArmor);
+            }
+
+            for (MCAmmoTally& ammo : mover->AmmoTypeTotal)
+            {
+                ammo.CurAmount = ammo.StartAmount;
+            }
+        }
+    }
+
+    /// <summary>The players' enemies' armor gone, those the script brings later included (SweepMendedOption).</summary>
+    void StripEnemies()
+    {
+        const std::shared_ptr<MCMover> lead = PlayersLead(false);
+
+        if (lead == nullptr)
+        {
+            return;
+        }
+
+        const int32_t enemy = EnemySide(*lead);
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && mover->GetAlignment() == enemy)
+            {
+                for (MCArmorLocation& location : mover->Armor)
+                {
+                    location.CurArmor = 0.0f;
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Plays this game's part of 1-1 on the scripted orders, its frames by <paramref name="frame"/>, until the mission
     /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>.
     /// </summary>
@@ -1986,6 +2056,12 @@ namespace
         size_t frames = 0;
         size_t longFrames = 0;
         float longest = 0.0f;
+        const bool mends = MCTest::Option(SweepMendedOption).has_value();
+
+        if (mends)
+        {
+            StripEnemies();
+        }
 
         while (ScenarioResult == 0 && ScenarioTime < MissionOneCap && !stop())
         {
@@ -2002,6 +2078,12 @@ namespace
             longest = std::max(longest, ScenarioTime - before);
             // (A game that lost its match in that frame has no mission.)
             REQUIRE(Scenario() != nullptr);
+
+            if (mends)
+            {
+                MendPlayersUnits();
+            }
+
             NoteObjectives(last, run.Steps);
         }
 
@@ -2086,6 +2168,16 @@ namespace
     /// <summary>The fan campaign's package the campaign test plays on (its tool alone), and that tool's port.</summary>
     constexpr std::string_view CampaignPackageOption = "coop-campaign-package";
     constexpr std::string_view CampaignPackagePort = "29227";
+
+    /// <summary>
+    /// Whether the campaign test plays a fan campaign's data (<see cref="CampaignPackageOption"/>), whose start needn't be
+    /// 1998's: no 'Mech or MechWarrior in it, a store of other goods, a mission that pays nothing.
+    /// </summary>
+    bool CampaignOnPackage()
+    {
+        return MCTest::Option(CampaignPackageOption).has_value();
+    }
+
     constexpr std::string_view CoopHostDropPort = "29080";
     /// <summary>The host-drop test's guest's own room, where it hosts its copy of the campaign again.</summary>
     constexpr std::string_view CoopRehostPort = "29081";
@@ -2357,6 +2449,14 @@ namespace
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         frame();
         const std::vector<std::shared_ptr<MCLogPart>> ready = DroppableUnits();
+
+        // (A fan campaign's start may deal a seat fewer than 1998's.)
+        if (CampaignOnPackage())
+        {
+            mechs = std::min(mechs, ready.size());
+            REQUIRE(mechs > 0);
+        }
+
         REQUIRE(ready.size() >= mechs);
 
         for (const std::shared_ptr<MCLogPart>& unit : std::span(ready).first(mechs))
@@ -2544,6 +2644,29 @@ namespace
     }
 
     /// <summary>
+    /// Checks the campaign dealt this game's seat <paramref name="seat"/> (CoopSeatText); a fan campaign's own deal
+    /// (<see cref="CampaignPackageOption"/>) is said instead.
+    /// </summary>
+    void CheckDealt(std::string_view seat)
+    {
+        if (CampaignOnPackage())
+        {
+            std::cout << std::format("  dealt: {}\n", CoopSeatText());
+            return;
+        }
+
+        CHECK_EQ(CoopSeatText(), seat);
+    }
+
+    /// <summary>
+    /// For a failure's log: where two co-op saves differ (the guest's and the host's, unless <paramref name="first"/>
+    /// and <paramref name="second"/> name them): their facts (serial, mission, players), then each seat's image the
+    /// same or not, and each differing one's packets' lines that differ.
+    /// </summary>
+    void SaySaveDifference(std::span<const uint8_t> guests, std::span<const uint8_t> hosts,
+                           std::string_view first = "guest's", std::string_view second = "host's");
+
+    /// <summary>
     /// The session's campaign's save as this game makes it from the seats it holds; a guest's, the one it would write from
     /// what its host sent (MCCoopSession::HeldSave) too, once nothing of its own is out.
     /// </summary>
@@ -2555,7 +2678,13 @@ namespace
 
         if (!session.Hosting && !MCPlanningActions::AheadOfHost())
         {
-            CHECK(session.HeldSave() == save);
+            const std::expected<std::vector<uint8_t>, std::string> held = session.HeldSave();
+            CHECK(held == save);
+
+            if (held.has_value() && held != save)
+            {
+                SaySaveDifference(*held, *save, "save held", "same made again");
+            }
         }
 
         return *save;
@@ -3333,42 +3462,86 @@ namespace
         BoardSpares(player);
     }
 
-    /// <summary>
-    /// The store's cheapest 'Mech the points pay for bought, put in the force and boarded by the healthiest spare
-    /// MechWarrior, each through its order.
-    /// </summary>
-    void BuyForTheDrop(int32_t player)
+    /// <summary>The cheapest of the store's <paramref name="goods"/> this player can have; none when there's none.</summary>
+    template <class T, class TCanHave, class TPrice>
+    std::optional<int16_t> CheapestInStore(const std::vector<std::shared_ptr<T>>& goods, const TCanHave& canHave,
+                                           const TPrice& price)
     {
-        const std::vector<std::shared_ptr<MCPurMech>>& store = GlobalLog()->PurMechList->Mechs;
         std::optional<size_t> cheapest;
 
-        for (size_t mech = 0; mech < store.size(); mech++)
+        for (size_t at = 0; at < goods.size(); at++)
         {
-            const auto price = [&store](size_t at) { return store[at]->Variants[store[at]->CurVariant]->Cost; };
-
-            if (store[mech] != nullptr && MCStore::WhyNotBuy(*store[mech]) == MCStore::MCRefusal::None &&
-                (!cheapest.has_value() || price(mech) < price(*cheapest)))
+            if (goods[at] != nullptr && canHave(*goods[at]) &&
+                (!cheapest.has_value() || price(*goods[at]) < price(*goods[*cheapest])))
             {
-                cheapest = mech;
+                cheapest = at;
             }
         }
 
-        if (!cheapest.has_value())
+        return cheapest.transform([](size_t at) { return static_cast<int16_t>(at); });
+    }
+
+    /// <summary>
+    /// The store's cheapest 'Mech the points pay for bought, put in the force and boarded by the healthiest spare
+    /// MechWarrior, one hired first when none is spare; the store's cheapest vehicle where there's no such 'Mech or
+    /// MechWarrior; each through its order.
+    /// </summary>
+    void BuyForTheDrop(int32_t player)
+    {
+        MCLogistics& logistics = *GlobalLog();
+        constexpr auto CanBuy = [](const auto& goods) { return MCStore::WhyNotBuy(goods) == MCStore::MCRefusal::None; };
+
+        if (logistics.WarriorList->Warriors.empty())
         {
-            std::cout << std::format("  no 'Mech to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
+            if (const std::optional<int16_t> pilot = CheapestInStore(
+                    logistics.PurPilotList->Pilots,
+                    [](const MCPurPilotData& hire) { return MCStore::WhyNotHire(hire) == MCStore::MCRefusal::None; },
+                    [](const MCPurPilotData& hire) { return hire.Cost; });
+                pilot.has_value())
+            {
+                GiveDone([pilot] { return MCCoopOrders::HirePilot(*pilot); });
+            }
         }
 
-        REQUIRE(cheapest.has_value());
-        const MCPurMech& bought = *store[*cheapest];
-        const std::string name = bought.Variants[bought.CurVariant]->FileName;
-        GiveDone([&] { return MCCoopOrders::BuyMechs(static_cast<int16_t>(*cheapest), bought.CurVariant, 1); });
-        const std::vector<std::shared_ptr<MCLogMech>>& spares = GlobalLog()->MechList->Mechs;
-        const auto spare = std::ranges::find(spares, name, &MCLogMech::FileName);
-        REQUIRE(spare != spares.end());
-        const auto spareIndex = static_cast<int16_t>(spare - spares.begin());
-        GiveDone([spareIndex] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Mech, spareIndex); });
-        BoardSpares(player);
-        std::cout << std::format("  player {} bought a {} for the mission: {}\n", player, name, CoopSeatDetail());
+        const std::optional<int16_t> mech =
+            logistics.WarriorList->Warriors.empty()
+                ? std::nullopt
+                : CheapestInStore(logistics.PurMechList->Mechs, CanBuy,
+                                  [](const MCPurMech& goods) { return goods.Variants[goods.CurVariant]->Cost; });
+
+        if (mech.has_value())
+        {
+            GiveDone(
+                [&]
+                {
+                    return MCCoopOrders::BuyMechs(
+                        *mech, logistics.PurMechList->Mechs[static_cast<size_t>(*mech)]->CurVariant, 1);
+                });
+            const std::vector<std::shared_ptr<MCLogMech>>& spares = logistics.MechList->Mechs;
+            const auto spare = std::ranges::find_if(spares, [](const std::shared_ptr<MCLogMech>& bought)
+                                                    { return !DamagedOutOfDrop(*bought); });
+            REQUIRE(spare != spares.end());
+            const auto spareIndex = static_cast<int16_t>(spare - spares.begin());
+            GiveDone([spareIndex] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Mech, spareIndex); });
+            BoardSpares(player);
+        }
+        else
+        {
+            const std::optional<int16_t> vehicle = CheapestInStore(
+                logistics.PurVehicleList->Vehicles, CanBuy, [](const MCPurVehicle& goods) { return goods.Data->Cost; });
+
+            if (!vehicle.has_value())
+            {
+                std::cout << std::format("  nothing to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
+            }
+
+            REQUIRE(vehicle.has_value());
+            GiveDone([vehicle] { return MCCoopOrders::BuyVehicles(*vehicle, 1); });
+            REQUIRE(!logistics.VehicleList->Vehicles.empty());
+            GiveDone([] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Vehicle, 0); });
+        }
+
+        std::cout << std::format("  player {} bought a unit for the mission: {}\n", player, CoopSeatDetail());
     }
 
     /// <summary>
@@ -3593,7 +3766,9 @@ namespace
         for (size_t seat = 0; seat < seats; seat++)
         {
             MCTest::Scope scope(std::format("seat {} after mission {}", seat, mission));
-            CHECK_EQ(now[seat].Points, before[seat].Points + after.Shares[seat]);
+            const int32_t paid = before[seat].Points + after.Shares[seat];
+            // (A seat left with nothing to field, its one vehicle spent, is given the points for a unit: MCCoopTopUp.)
+            CHECK((now[seat].Points == paid || (CampaignOnPackage() && now[seat].Points > paid)));
 
             for (const auto& [id, count] : partsGiven[seat])
             {
@@ -3731,7 +3906,7 @@ namespace
             lines.insert(pilot->Callsign);
         }
 
-        CHECK(!fielded.empty());
+        CHECK((!fielded.empty() || CampaignOnPackage()));
         CHECK(lines == fielded);
         return screen.Results().ResourcePointsEarned;
     }
@@ -3905,8 +4080,10 @@ namespace
         for (size_t page = 0; page < results.Pages().size(); ++page)
         {
             CHECK_EQ(results.PageShown(), page);
-            CHECK(
-                std::ranges::all_of(session.Campaign.Seats, [&writes](const auto& seat) { return writes(seat.Name); }));
+            // (The players' names head their pages, where there's more than this game's own.)
+            CHECK((results.Pages().size() < session.Campaign.Seats.size() ||
+                   std::ranges::all_of(session.Campaign.Seats,
+                                       [&writes](const auto& seat) { return writes(seat.Name); })));
             CHECK(std::ranges::all_of(results.Pages()[page].Cards, [&writes](const MCResultsScreen::MCPilotCard& card)
                                       { return writes(card.Name); }));
             press(SDL_SCANCODE_C);
@@ -4052,7 +4229,7 @@ namespace
                 static_cast<int32_t>(pre.first[PilotingSkill]), static_cast<int32_t>(post.first[PilotingSkill]));
         }
 
-        CHECK(checked > 0);
+        CHECK((checked > 0 || CampaignOnPackage()));
     }
 
     /// <summary>Packet file image <paramref name="image"/>'s packets, unpacked; none when it doesn't open.</summary>
@@ -4077,7 +4254,10 @@ namespace
         return packets;
     }
 
-    /// <summary>For a failure's log: packet <paramref name="packet"/>'s lines that differ, the guest's then the host's.</summary>
+    /// <summary>
+    /// For a failure's log: packet <paramref name="packet"/>'s lines that differ, the guest's then the host's, after the
+    /// one before them (what a block's second line is of).
+    /// </summary>
     void SayLinesDiffering(size_t packet, std::string_view guests, std::string_view hosts)
     {
         constexpr size_t MostLines = 12;
@@ -4106,26 +4286,24 @@ namespace
 
             if (guest != host)
             {
-                std::cout << std::format("      line {}: \"{}\" and \"{}\"\n", line, guest, host);
+                std::cout << std::format("      line {}, after \"{}\": \"{}\" and \"{}\"\n", line,
+                                         line > 0 && line <= guestLines.size() ? guestLines[line - 1] : "", guest,
+                                         host);
                 said++;
             }
         }
     }
 
-    /// <summary>
-    /// For a failure's log: where two co-op saves differ (the guest's and the host's, unless <paramref name="first"/>
-    /// and <paramref name="second"/> name them): their facts (serial, mission, players), then each seat's image the
-    /// same or not, and each differing one's packets' lines that differ.
-    /// </summary>
-    void SaySaveDifference(std::span<const uint8_t> guests, std::span<const uint8_t> hosts,
-                           std::string_view first = "guest's", std::string_view second = "host's")
+    void SaySaveDifference(std::span<const uint8_t> guests, std::span<const uint8_t> hosts, std::string_view first,
+                           std::string_view second)
     {
         for (const auto& [whose, save] : {std::pair{first, guests}, std::pair{second, hosts}})
         {
             if (const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save); facts.has_value())
             {
-                std::cout << std::format("  the {} save: serial {}, mission {}, planet {}, {} seats\n", whose,
-                                         facts->Serial, facts->Mission, facts->Planet, facts->Names.size());
+                std::cout << std::format("  the {} save: serial {}, mission {} ({}), planet {}, {} seats\n", whose,
+                                         facts->Serial, facts->Mission, facts->Scenario, facts->Planet,
+                                         facts->Names.size());
             }
             else
             {
@@ -4133,7 +4311,14 @@ namespace
             }
         }
 
-        const auto seats = [](const MCCoopImages& images) { return images.Seats; };
+        // Every seat's image, then each opening's (a player's still to join).
+        const auto seats = [](const MCCoopImages& images)
+        {
+            std::vector<std::vector<uint8_t>> all = images.Seats;
+            std::ranges::copy(images.Openings, std::back_inserter(all));
+            return all;
+        };
+
         const auto guestSeats = MCCoopCampaign::Images(guests).transform(seats);
         const auto hostSeats = MCCoopCampaign::Images(hosts).transform(seats);
 
@@ -4228,6 +4413,8 @@ namespace
     /// cap, 1-2 ended at 1500 s on the host's word all the same, nothing salvaged or dealt (9 Dec), in six minutes.
     /// </summary>
     constexpr float CampaignSecondMissionSeconds = 60.0f;
+    /// <summary>The same with the players' units mended (SweepMendedOption): long enough to destroy some and salvage.</summary>
+    constexpr float CampaignMendedSeconds = 150.0f;
 
     /// <summary>
     /// The host: plays 1-2 on the scripted orders for <see cref="CampaignSecondMissionSeconds"/>; unless it has ended by
@@ -4237,8 +4424,10 @@ namespace
     /// </summary>
     MCScriptedRun PlayCampaignMission(MCTestGuest::PeerProcess& ann)
     {
-        MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann]
-                                         { return ann.Ended() || ScenarioTime >= CampaignSecondMissionSeconds; });
+        const float seconds =
+            MCTest::Option(SweepMendedOption).has_value() ? CampaignMendedSeconds : CampaignSecondMissionSeconds;
+        MCScriptedRun run =
+            PlayScripted(MCTwoGames::PacedFrame, [&ann, seconds] { return ann.Ended() || ScenarioTime >= seconds; });
 
         if (run.Result != 0)
         {
@@ -4370,7 +4559,7 @@ namespace
             GiveFieldedExperience(session);
 
             const MCScriptedRun run = round == 0 ? PlayLostRound(ann)
-                                      : played == 0
+                                      : played == 0 && !MCTest::Option(SweepMendedOption).has_value()
                                           ? PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); })
                                           : PlayCampaignMission(ann);
             REQUIRE(run.Result != 0);
@@ -4393,12 +4582,14 @@ namespace
             const MCFieldedRanks endedRanks = FieldedRanks(session);
             const std::string guestCards = CardsOf(session, 1, started, ended, startedRanks, endedRanks);
             const std::string hostCards = CardsOf(session, 0, started, ended, startedRanks, endedRanks);
-            CHECK(!guestCards.empty());
-            CHECK(!hostCards.empty());
+            CHECK((!guestCards.empty() || CampaignOnPackage()));
+            CHECK((!hostCards.empty() || CampaignOnPackage()));
             const std::string guestPage = PageText(session.Campaign.Seats[1].Name, guestCards);
             const std::string hostPage = PageText(session.Campaign.Seats[0].Name, hostCards);
-            CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round)), guestPage + hostPage);
-            CHECK_EQ(CardsShown(), hostPage + guestPage);
+            // (Another player's who sent vehicles alone has no page.)
+            CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round)),
+                     guestPage + (hostCards.empty() ? "" : hostPage));
+            CHECK_EQ(CardsShown(), hostPage + (guestCards.empty() ? "" : guestPage));
             // Who got which salvage, the same on both.
             CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestSalvageFile, round)), SalvageShown());
             std::cout << std::format("  salvage listed on both games:\n{}", SalvageShown());
@@ -4444,7 +4635,7 @@ namespace
                 // Each game's results showed the share its seat was paid.
                 REQUIRE_EQ(session.AfterMission->Shares.size(), size_t{2});
                 CHECK_EQ(earned, session.AfterMission->Shares[0]);
-                CHECK(earned > 0);
+                CHECK((earned > 0 || CampaignOnPackage()));
                 CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestEarnedFile, round)),
                          std::format("{}", session.AfterMission->Shares[1]));
             }
@@ -8444,7 +8635,7 @@ namespace
         }
 
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
-        CHECK_EQ(CoopSeatText(), play == MCCoopPlay::Expansion ? CoopExpansionGuestSeat : CoopGuestSeat);
+        CheckDealt(play == MCCoopPlay::Expansion ? CoopExpansionGuestSeat : CoopGuestSeat);
 
         if (play == MCCoopPlay::Seats)
         {
@@ -8933,6 +9124,11 @@ namespace
         if (package.has_value())
         {
             asked.emplace_back(CampaignPackageOption, *package);
+
+            if (MCTest::Option(SweepMendedOption).has_value())
+            {
+                asked.emplace_back(SweepMendedOption, "1");
+            }
         }
 
         MCTestGuest::PeerProcess ann(CoopGuestName, std::move(asked),
@@ -9151,7 +9347,7 @@ namespace
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
         screen->PressBegin();
         MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
-        CHECK_EQ(CoopSeatText(), play == MCCoopPlay::Expansion ? CoopExpansionHostSeat : CoopHostSeat);
+        CheckDealt(play == MCCoopPlay::Expansion ? CoopExpansionHostSeat : CoopHostSeat);
 
         if (play == MCCoopPlay::Seats)
         {
@@ -9800,13 +9996,14 @@ TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the resul
 
 /// <summary>
 /// Tool (Redux HD; the workspace's SPEC-coop.md, "Done means"): <c>--coop-campaign-package lostech</c> plays the test
-/// above on a fan campaign's data (<c>--game</c>'s Campaigns\), one whose first two missions are 1998's (LosTech's): its
-/// own 'Mechs, parts and MechWarriors through the deal, the battle, the salvage, the results and both games' saves.
+/// above on a fan campaign's data (<c>--game</c>'s Campaigns\): its own 'Mechs, parts and MechWarriors through the deal,
+/// the battle, the salvage, the results and both games' saves. LosTech's first two missions are 1998's, its battles as the
+/// test's; with <c>--coop-sweep-mended 1</c> a harder campaign's are won too, its 1-1 played as long as its 1-2.
 /// </summary>
 TEST_CASE_ISOLATED(
     "tool: --coop-campaign-package plays a fan campaign's 1-1 then 1-2 in co-op, the results as the rules")
 {
-    if (MCTest::Option(CampaignPackageOption).has_value())
+    if (CampaignOnPackage())
     {
         PlayCoop(CampaignPackagePort, MCCoopPlay::Campaign);
     }
@@ -11058,12 +11255,6 @@ namespace
     /// </summary>
     constexpr std::string_view SweepPackageOption = "coop-sweep-package";
     /// <summary>
-    /// The players' units mended after every frame, on every game (MendPlayersUnits): a force that lives to meet the
-    /// mission's objectives, so its script's later parts play too. Its runs are compared with each other only, in an out
-    /// folder of their own.
-    /// </summary>
-    constexpr std::string_view SweepMendedOption = "coop-sweep-mended";
-    /// <summary>
     /// The mission's seconds a run's trace (MCSweepTrace) notes every unit in every frame, as "from-to"; else once a
     /// second.
     /// </summary>
@@ -11895,12 +12086,6 @@ namespace
 
         MCTestGame::RunFrame(FixedFrameSeconds);
         due = std::max(due + interval, Clock::now() - std::chrono::duration_cast<Clock::duration>(MostBehind));
-    }
-
-    /// <summary>The enemy's side, against the players' lead's (MCTeam::Alignment: the Inner Sphere's 1, the clan's -1).</summary>
-    int32_t EnemySide(MCMover& lead)
-    {
-        return -lead.GetAlignment();
     }
 
     /// <summary>The enemy unit up and on the map nearest <paramref name="lead"/>, and how far; none when every one is down.</summary>
@@ -13308,38 +13493,6 @@ namespace
     };
 
     /// <summary>
-    /// The players' units still up with all their armor, structure and ammunition again (<see cref="SweepMendedOption"/>):
-    /// every co-op game does so to its own, so they stay alike.
-    /// </summary>
-    void MendPlayersUnits()
-    {
-        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
-        {
-            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
-
-            if (mover == nullptr || !IsPlayersCommander(mover->GetCommanderId()) || mover->IsDisabled() != 0)
-            {
-                continue;
-            }
-
-            for (MCBodyLocation& location : mover->Body)
-            {
-                location.CurInternalStructure = static_cast<float>(location.MaxInternalStructure);
-            }
-
-            for (MCArmorLocation& location : mover->Armor)
-            {
-                location.CurArmor = static_cast<float>(location.MaxArmor);
-            }
-
-            for (MCAmmoTally& ammo : mover->AmmoTypeTotal)
-            {
-                ammo.CurAmount = ammo.StartAmount;
-            }
-        }
-    }
-
-    /// <summary>
     /// Plays this game's part of the mission on the sweep's orders, its frames by <paramref name="frame"/>, until the
     /// mission ends, <paramref name="cap"/> seconds into it or <paramref name="stop"/>.
     /// </summary>
@@ -13368,6 +13521,12 @@ namespace
         float nextOrders = 0.0f;
         std::cout << std::format("  the battle starts at {:.4f} s, turn {}, dice {:08x}\n", ScenarioTime, Turn,
                                  MCPort::RandState());
+
+        if (SweepMends)
+        {
+            StripEnemies();
+        }
+
         traced.Note();
         hits.Note();
 
@@ -14336,7 +14495,8 @@ namespace
 /// <c>--coop-sweep-lag frames</c> (split only) its second lance's taken that many frames late, as a co-op host takes a
 /// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption); with
 /// <c>--coop-sweep-package id</c> the mission is a fan campaign's, of that package in the game folder; with
-/// <c>--coop-sweep-mended 1</c> the players' units are mended every frame (SweepMendedOption). A co-op
+/// <c>--coop-sweep-mended 1</c> the players' units are mended every frame, their enemies' armor gone
+/// (SweepMendedOption). A co-op
 /// run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's
 /// did. Every run writes each game's trace and hits there (MCSweepTrace, MCSweepHits: "mission-play[-guestN]-trace.txt"
 /// and "-hits.txt"), each unit in every frame of <c>--coop-sweep-detail from-to</c>'s seconds.
