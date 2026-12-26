@@ -362,14 +362,47 @@ TEST_CASE("Distribution file: the archive in it is kept under another name while
     CHECK(!sent.contains("copies.FST"));
     CHECK(sent.ends_with("a savethe map's files"));
 
-    // One that isn't all written, or lacks a file, isn't taken for made.
+    // One that isn't all written, or lacks a file, isn't taken for made, and the one before it stays.
+    const auto isKept = [&]
+    { return Bytes(folder.Path() / "sent.dpk") == sent && !std::filesystem::exists(folder.Path() / "sent.dpk.new"); };
     {
         const FullDisk full(sent.size() - 1);
         CHECK(!build());
     }
 
+    CHECK(isKept());
     std::filesystem::remove(folder.Path() / "copies.FST");
     CHECK(!build());
+    CHECK(isKept());
+}
+
+/// <summary>
+/// A script of the mission's that couldn't be copied was left out of the .dpk as if there were none, and the mission in it
+/// had units without their orders.
+/// </summary>
+TEST_CASE("Distribution file: a script that is there and can't be copied is listed, so no file is made without it")
+{
+    const MCScratchFolder folder("mc_editor", "distribution-scripts");
+    const CString missions((folder.Path().string() + "/").c_str());
+
+    for (const std::string_view script : {"yard_OWN.abi", "yardOrders.abl"})
+    {
+        const auto listed = [&]
+        {
+            CStringArray lines;
+            const CString line = script.contains("OWN") ? copyOwnScriptToPack("yard", "copy", missions, lines)
+                                                        : copyOrdersScript("yard", "copy", missions, 1, lines);
+            CHECK_EQ(lines.GetSize(), line.IsEmpty() ? 0 : 1);
+            return !line.IsEmpty();
+        };
+
+        MCTest::Scope named(script);
+        CHECK(!listed());
+        WriteBytes(folder.Path() / script, "a script");
+        CHECK(listed());
+        const WithoutRights sealed(folder.Path() / script, std::filesystem::perms::owner_read);
+        CHECK(listed());
+    }
 }
 
 /// <summary>

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "DistributionFile.h"
 #include "DialogTheme.h"
+#include "EditorFiles.h"
 #include "OwnScript.h"
 #include "lib/file.h"
 #include "lib/lzcomp.h"
@@ -52,6 +53,17 @@ namespace
         file.read(data.data(), size);
         return data;
     }
+
+    /// <summary>
+    /// Copies a script a mission needn't have, as <see cref="copyMissionFile"/> does. One that is there and couldn't be
+    /// copied is listed all the same: the distribution file then isn't made, not made without it.
+    /// </summary>
+    /// <returns>Whether the mission has it.</returns>
+    bool copyScript(const CString& name, const CString& copyName, const char* folder, const char* extension)
+    {
+        return copyMissionFile(name, copyName, folder, extension) ||
+               GetFileAttributesA(CString(folder) + name + extension) != INVALID_FILE_ATTRIBUTES;
+    }
 }
 
 bool copyMissionFile(const CString& name, const CString& copyName, const char* folder, const char* extension)
@@ -79,7 +91,7 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
 
 CString copyOwnScriptToPack(const CString& name, const CString& copyName, const char* folder, CStringArray& lines)
 {
-    if (!copyMissionFile(name, copyName, folder, OWN_SCRIPT_SUFFIX))
+    if (!copyScript(name, copyName, folder, OWN_SCRIPT_SUFFIX))
     {
         return CString();
     }
@@ -94,7 +106,7 @@ CString copyOrdersScript(const CString& name, const CString& copyName, const cha
     const CString suffix(MCOrdersScriptSuffix.data());
     const CString file = suffix + ".abl";
 
-    if (!copyMissionFile(name, copyName, folder, file))
+    if (!copyScript(name, copyName, folder, file))
     {
         return CString();
     }
@@ -186,7 +198,9 @@ CString distributionArchiveName(const CString& name)
     return name + (isGames ? MAP_ARCHIVE_SUFFIX : "") + ".FST";
 }
 
-bool buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+/// <summary>Writes the FastFile of <see cref="buildFastFile"/> over what is there; one it stops in is left unfinished.</summary>
+static bool writeFastFile(const char* responseName, const char* fastFileName,
+                          const std::optional<ListedElsewhere>& elsewhere)
 {
     const auto pathOf = [&elsewhere](const char* name) -> CString
     { return elsewhere.has_value() && elsewhere->name == name ? elsewhere->path : CString(name); };
@@ -284,4 +298,18 @@ bool buildFastFile(const char* responseName, const char* fastFileName, const std
 
     fastFile.close();
     return isWhole;
+}
+
+bool buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+{
+    const CString beside = CString(fastFileName) + NEW_FILE_SUFFIX;
+
+    if (writeFastFile(responseName, beside, elsewhere) &&
+        MoveFileExA(beside, fastFileName, MOVEFILE_REPLACE_EXISTING) != FALSE)
+    {
+        return true;
+    }
+
+    DeleteFileA(beside);
+    return false;
 }

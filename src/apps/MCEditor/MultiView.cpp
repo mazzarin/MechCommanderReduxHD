@@ -372,7 +372,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
     static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
-    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix);
+    // The FIT of a map with units names it: one that can't be copied is listed all the same, and no file is made.
+    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix) || !map()->movers.empty();
 
     // The copies' script and FIT file name the copies. The first rewrite lower-cases the name.
     CStringArray lines;

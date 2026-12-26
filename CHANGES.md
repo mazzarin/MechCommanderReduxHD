@@ -1387,6 +1387,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A map can be called Working. The editor wrote its own files over it.
 - A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
   a mission script or a `.dpk` cut short passed for a whole one.
+- A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
+  orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
   could still show it.
