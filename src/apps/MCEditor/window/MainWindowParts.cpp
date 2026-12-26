@@ -281,6 +281,12 @@ MenuItemState MainWindow::stateOf(uint32_t command)
         return {};
     }
 
+    // A field here takes nothing back, and the map's last change isn't what is meant: Windows' fields keep these too.
+    if (_ui->isTyping() && (command == ID_UNDO || command == ID_REDO))
+    {
+        return {.isEnabled = false};
+    }
+
     // The box that waits for a pick comes back to the map it knows, and no other box opens over it.
     if (_isPicking && !isForPicking(command))
     {

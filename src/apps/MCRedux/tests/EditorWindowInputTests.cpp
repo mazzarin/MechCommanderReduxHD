@@ -263,6 +263,34 @@ TEST_CASE_ISOLATED("Editor window: a fast stroke takes all that the pointer went
     CHECK(document.map->objects.empty());
 }
 
+/// <summary>Undo in a field is the field's, not the map's.</summary>
+TEST_CASE_ISOLATED("Editor window: Undo leaves the map alone while a field has the keys")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-field-undo");
+    MakeOwnMap(game, Mission);
+    RunWindow(game, std::string(Open) + "key Cmd+Shift+F\n"
+                                        "type hangar\n"
+                                        "click piece Hangar\n"
+                                        "click cell 180,189\n"
+                                        "key Cmd+Shift+F\n"
+                                        "type gate\n"
+                                        "expect menu off Edit > Undo\n"
+                                        "key Cmd+Z\n"
+                                        "expect value #library-search gate\n"
+                                        "key Esc\n"
+                                        "key Esc\n"
+                                        "menu Tools > Select\n"
+                                        "expect menu on Edit > Undo\n"
+                                        "key Cmd+Z\n"
+                                        "expect menu off Edit > Undo\n"
+                                        "expect menu on Edit > Redo\n");
+}
+
 /// <summary>
 /// The arrows go through an open list and change nothing: a kind passed over would take the settings of the one before with
 /// it. Enter, a click and leaving the list choose; Escape doesn't.
