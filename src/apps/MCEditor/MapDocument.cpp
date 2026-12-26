@@ -300,9 +300,10 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     defaultTexture = settings.texture;
     const int32_t size = MAP_BLOCK_TILES * (settings.size * NEW_MAP_BLOCK_STEP + NEW_MAP_MIN_BLOCKS) - 1;
     letGoOfMap();
-    // The text and the notes were the old map's.
+    // The text, the notes and the script were the old map's.
     missionText = {};
     readBackNotes.reset();
+    _scriptAsOpened.reset();
     // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
     delete map;
     map = nullptr;
@@ -537,6 +538,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     m_strPathName.Empty();
     missionText = {};
     readBackNotes.reset();
+    _scriptAsOpened.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;

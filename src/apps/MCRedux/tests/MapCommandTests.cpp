@@ -675,6 +675,8 @@ TEST_CASE("Map command: two commands that write one map take turns")
         CHECK_EQ(stopped.Code, NotRun);
         CHECK_EQ(stopped.Text, "Another command is writing yard. Nothing was changed: do this one again when that has "
                                "finished.\n");
+        // Two packages of a map would have the version and the id of one.
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stopped.Text);
         // One that only reads it goes on, and so does one for another map.
         CHECK_EQ(Run({"show", name}).Code, Done);
         CHECK_EQ(Run({"new", "other"}).Code, Done);
@@ -1379,7 +1381,9 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK(Bytes(copysPart) == "// Another\n");
         std::filesystem::remove(copysPart);
-        REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
+        const Ran copied = Run({"new", "yard2", "--from", name});
+        REQUIRE_EQ(copied.Code, Done);
+        CHECK(Has(copied.Text, "\n  Data/Missions/yard2_OWN.abi\n"));
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
         CHECK(Bytes(copysPart) == OwnPart);
 
@@ -1405,6 +1409,15 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
                  "yard.elv has changed since the map was built: --map build yard first.\n");
+        // A mission saved before there were texts is in the editor's database alone.
+        {
+            const std::filesystem::path aside = sent.Path() / "text";
+            std::filesystem::rename(maker.TextPath(name), aside);
+            CHECK(Run({"pack", name, "--author", "Wren"})
+                      .Text.starts_with("yard.elv has changed since the map was built: --map build yard first.\n"));
+            std::filesystem::rename(aside, maker.TextPath(name));
+        }
+
         REQUIRE_EQ(Run({"build", name}).Code, Done);
 
         CHECK_EQ(Run({"pack", name}).Text,

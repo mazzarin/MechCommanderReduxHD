@@ -218,8 +218,7 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
             }
 
             // The map maker's own script comes with the mission to another name.
-            if (const CString from = missionName();
-                !from.IsEmpty() && from.CompareNoCase(name) != 0 && ownScriptOf(from).isThere)
+            if (missionName().CompareNoCase(name) != 0 && ownScript().value_or(std::nullopt).has_value())
             {
                 files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
                 files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});
@@ -832,7 +831,16 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         writer.allowedLater = partsAllowedLater(*map);
         writer.takenSides = sidesOfTaken(*map);
 
-        if (!copyOwnScript(missionName(), name))
+        // Read again, for a question may have waited: one that's gone unread since isn't one the mission hasn't.
+        const std::expected<std::optional<std::vector<uint8_t>>, CString> script = ownScript();
+
+        if (!script.has_value())
+        {
+            reportOpenFailure(FILE_READ_FAILED, script.error());
+            return false;
+        }
+
+        if (!copyOwnScript(*script, name))
         {
             reportOpenFailure(FILE_WRITE_FAILED, ownScriptPath(name));
             return false;

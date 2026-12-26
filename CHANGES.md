@@ -823,6 +823,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
   and plays. On the release's own maps, a leftover file in the map's folder that the game never reads doesn't count.
+  Every file that a script's includes lead to does, whatever its ending.
   When both games have the same release, the session screen names the files that differ instead of saying to update.
 - **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
   (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
@@ -1392,6 +1393,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A map can be called Working. The editor wrote its own files over it.
 - A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
   a mission script or a `.dpk` cut short passed for a whole one.
+- A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
+  orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
   could still show it.

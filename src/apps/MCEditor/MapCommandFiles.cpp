@@ -805,28 +805,6 @@ CommandReport newCommand(const CommandOptions& options)
                                                  options.name, MISSION_TEXT_SUFFIX));
     }
 
-    // A copy brings the map maker's own script, which isn't to go over another.
-    const CString from(options.from.c_str());
-
-    for (const CString& script : {ownScriptPath(from), ownScriptPath(name)})
-    {
-        if (!from.IsEmpty() && isFileUnread(script))
-        {
-            return CommandReport::notRun(std::format("{} can't be read. Nothing was written.", utf8(script)));
-        }
-    }
-
-    const std::optional<std::vector<uint8_t>> ownScript =
-        from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
-
-    if (const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
-        ownScript.has_value() && there.has_value() && *ownScript != *there)
-    {
-        return CommandReport::notRun(std::format("{0}{1} is there already, with another script than {2}{1}. Move it "
-                                                 "away first.",
-                                                 options.name, OWN_SCRIPT_SUFFIX, options.from));
-    }
-
     const CommandResult<std::unique_ptr<CommandMap>> made = madeMap(options);
 
     if (!made)
@@ -835,6 +813,25 @@ CommandReport newCommand(const CommandOptions& options)
     }
 
     CommandMap& open = **made;
+    // A copy brings the map maker's own script, which isn't to go over another. A new map has none, but may take one that
+    // was written for it.
+    const std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript = open.document.ownScript();
+    const CString scriptPath = ownScriptPath(name);
+
+    if (!ownScript.has_value() || (ownScript->has_value() && isFileUnread(scriptPath)))
+    {
+        return CommandReport::notRun(std::format("{} can't be read. Nothing was written.",
+                                                 utf8(ownScript.has_value() ? scriptPath : ownScript.error())));
+    }
+
+    const std::optional<std::vector<uint8_t>> there = FileBytes(scriptPath);
+
+    if (ownScript->has_value() && there.has_value() && *ownScript != there)
+    {
+        return CommandReport::notRun(std::format("{0}{1} is there already, with another script than {2}{1}. Move it "
+                                                 "away first.",
+                                                 options.name, OWN_SCRIPT_SUFFIX, options.from));
+    }
 
     if (const std::optional<BriefingOwner> other =
             briefingOfAnother(open.document.database, name, open.map().isMatchMap());
@@ -852,7 +849,7 @@ CommandReport newCommand(const CommandOptions& options)
     // All of it or nothing: a map left without its mission would keep the next try from the name.
     std::vector<CString> files = filesToSave(open, false);
     files.push_back(missionTextPath(name));
-    files.push_back(ownScriptPath(name));
+    files.push_back(scriptPath);
     const FilesBefore untouched(files);
     const auto couldntWrite = [&untouched](const CString& file)
     { return CommandReport::notRun(std::format("Couldn't write {}.{}", utf8(file), putBack(untouched))); };
@@ -868,12 +865,18 @@ CommandReport newCommand(const CommandOptions& options)
         return couldntWrite(missionTextPath(name));
     }
 
-    if (!copyOwnScript(from, name))
+    if (!copyOwnScript(*ownScript, name))
     {
-        return couldntWrite(ownScriptPath(name));
+        return couldntWrite(scriptPath);
     }
 
     written->written.push_back(std::format("Data/Missions/{}", open.textName()));
+
+    if (ownScript->has_value() && !there.has_value())
+    {
+        written->written.push_back(std::format("Data/Missions/{}{}", open.name, OWN_SCRIPT_SUFFIX));
+    }
+
     const EditorMap& map = open.map();
     CommandReport report;
     report.json["map"] = open.name;

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -389,6 +390,13 @@ public:
     /// </summary>
     std::optional<std::vector<std::string>> readBackNotes;
 
+    /// <summary>
+    /// Port-only (Redux HD): the map maker's own script (OwnScript.h) of the open mission, for a save under another name:
+    /// its file as it is now, or for a map without files of its own, as an added one, what it was as the map opened. None
+    /// without one; the path of one that is there and can't be read.
+    /// </summary>
+    std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript() const;
+
 protected:
     /// <summary>
     /// Port-only (Redux HD): puts the mission <paramref name="reading"/> says onto the open map, or keeps what's wrong
@@ -448,6 +456,9 @@ protected:
     MapState _movementState;
 
 private:
+    /// <summary>The <see cref="ownScript"/> of a map without files of its own.</summary>
+    std::optional<std::vector<uint8_t>> _scriptAsOpened;
+
     /// <summary>
     /// Port-only (Redux HD): what a save to <paramref name="path"/> asks and refuses before it writes anything, with
     /// <paramref name="withMission"/> of the mission too.

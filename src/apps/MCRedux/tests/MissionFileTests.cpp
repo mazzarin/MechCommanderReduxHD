@@ -973,6 +973,28 @@ TEST_CASE("Mission file: a save over another map asks about the scripts written 
     }
 
     CHECK(Bytes(script("other")) == Others);
+
+    // Nor is one that goes unread while the save's questions wait: it's asked for again as it's written.
+    const auto mine = [&document]() -> std::string
+    {
+        const auto own = document.ownScript();
+
+        if (!own.has_value())
+        {
+            return "unread";
+        }
+
+        return own->has_value() ? std::string((*own)->begin(), (*own)->end()) : "none";
+    };
+
+    CHECK_EQ(mine(), Mine);
+    {
+        const WithoutRights sealed(script("mine"), std::filesystem::perms::owner_read);
+        CHECK_EQ(mine(), "unread");
+    }
+
+    std::filesystem::remove(script("mine"));
+    CHECK_EQ(mine(), "none");
 }
 
 /// <summary>
