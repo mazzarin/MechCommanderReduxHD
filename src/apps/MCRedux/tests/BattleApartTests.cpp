@@ -10,12 +10,15 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 #include "main/MCHdSettings.h"
 #include "main/MCMissionGlobals.h"
 #include "iface/MCTacticalInterface.h"
 #include "mission/MCScenario.h"
 #include "object/MCArtillery.h"
+#include "object/MCForces.h"
 #include "object/MCGate.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMiscTerrainObject.h"
@@ -25,6 +28,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
+#include "object/MCTeam.h"
 #include "object/MCTree.h"
 #include "object/MCTreeBuilding.h"
 #include "object/MCTreeBuildingType.h"
@@ -56,6 +60,30 @@ namespace
         bool Hd = false;
         /// <summary>The turn a minute's pause comes after; none by default.</summary>
         int32_t PauseAfter = -1;
+    };
+
+    /// <summary>What a battle comes to see, of its shots and what they do.</summary>
+    struct MCSeen
+    {
+        /// <summary>The most units in play at once, and those out of it at the end.</summary>
+        int32_t MostUnits = 0;
+        int32_t Lost = 0;
+        /// <summary>The turns with one at least of each.</summary>
+        int32_t Missiles = 0;
+        int32_t Strikes = 0;
+        int32_t Fires = 0;
+        int32_t Jumps = 0;
+    };
+
+    /// <summary>A battle: its mission, its turns, and the orders and the camera's place before each.</summary>
+    struct MCFight
+    {
+        int32_t Segment = StageSegment;
+        int32_t Turns = StageTurns;
+        std::function<void(int32_t)> Orders = Stage;
+        std::function<MCVector3D(int32_t)> View = InView;
+        /// <summary>Told each turn, once it's played.</summary>
+        std::function<void()> Played;
     };
 
     /// <summary>A child of the battle's view that draws the battle again once the view has.</summary>
@@ -94,7 +122,7 @@ namespace
     /// --battle-log <file> lists each turn's hashes, and --battle-listing <file> with --battle-turn <turn> that turn's
     /// fields, to find the first value two runs part on.
     /// </summary>
-    MCTestGame::MCPartHashes PlayBattle(const MCShowing& showing)
+    MCTestGame::MCPartHashes PlayBattle(const MCShowing& showing, const MCFight& fight = {})
     {
         MCTestGame::BootOptions.WindowWidth = showing.WindowWidth;
         MCTestGame::BootOptions.WindowHeight = showing.WindowHeight;
@@ -105,7 +133,7 @@ namespace
             MCTestGame::BootOptions.Started = [] { SetHd(MCHdKind::Looks, true); };
         }
 
-        REQUIRE(MCTestGame::StartMission(StageSegment));
+        REQUIRE(MCTestGame::StartMission(fight.Segment));
         const std::shared_ptr<MCViewWindow> view = MCMainView();
         REQUIRE(view != nullptr);
 
@@ -135,13 +163,18 @@ namespace
 
         MCTestGame::MCPartHashes folded{};
 
-        for (int32_t turn = 0; turn < StageTurns; turn++)
+        for (int32_t turn = 0; turn < fight.Turns; turn++)
         {
-            Stage(turn);
-            MCVector3D looksAt = showing.Away ? MCVector3D(0.0f, 5000.0f, 0.0f) : InView(turn);
+            fight.Orders(turn);
+            MCVector3D looksAt = showing.Away ? MCVector3D(0.0f, 5000.0f, 0.0f) : fight.View(turn);
             ActiveMainCamera()->SetPosition(looksAt);
             MCTestGame::RunFrame(TurnSeconds);
             const MCTestGame::MCPartHashes parts = MCTestGame::PartHashes();
+
+            if (fight.Played)
+            {
+                fight.Played();
+            }
 
             for (size_t part = 0; part < folded.size(); part++)
             {
@@ -193,6 +226,20 @@ namespace
     constexpr MCTestGame::MCPartHashes RecordedBattle{0x9a9392fe, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xddb83c5f,
                                                       0xf4788038, 0x2a103630, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
 
+    /// <summary>The long fight's recorded run, part by part.</summary>
+    constexpr MCTestGame::MCPartHashes RecordedLongFight{0x83e0e251, 0x68765497, 0x39af8b07, 0xc6963867, 0xd1afe0ec,
+                                                         0xa7b3b2d3, 0x5f195273, 0x8df64e7a, 0x904d6ee8, 0x7732a3d0};
+
+    /// <summary>A battle's run is the recorded one, part by part.</summary>
+    void CheckRecorded(const MCTestGame::MCPartHashes& played, const MCTestGame::MCPartHashes& recorded)
+    {
+        for (size_t part = 0; part < played.size(); part++)
+        {
+            std::cout << std::format("  {}: 0x{:08x}\n", MCTestGame::StatePartNames[part], played[part]);
+            CHECK_EQ(played[part], recorded[part]);
+        }
+    }
+
     /// <summary>The battle shown as <paramref name="showing"/> says is the recorded one, turn by turn.</summary>
     void BattleIsTheSame(const MCShowing& showing)
     {
@@ -201,14 +248,76 @@ namespace
             return;
         }
 
-        const MCTestGame::MCPartHashes played = PlayBattle(showing);
-
-        for (size_t part = 0; part < played.size(); part++)
-        {
-            std::cout << std::format("  {}: 0x{:08x}\n", MCTestGame::StatePartNames[part], played[part]);
-            CHECK_EQ(played[part], RecordedBattle[part]);
-        }
+        CheckRecorded(PlayBattle(showing), RecordedBattle);
     }
+
+    /// <summary>Adds this turn's units, shots and fires to <paramref name="seen"/>.</summary>
+    void LookOver(MCSeen& seen)
+    {
+        std::array<int32_t, static_cast<size_t>(MCObjectClass::Light) + 1> of{};
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                of[static_cast<size_t>(object->ObjectClass)]++;
+            }
+        }
+
+        const auto shown = [&of](MCObjectClass kind) { return of[static_cast<size_t>(kind)] > 0 ? 1 : 0; };
+        seen.Missiles += shown(MCObjectClass::Bullet);
+        seen.Strikes += shown(MCObjectClass::Artillery);
+        seen.Fires += shown(MCObjectClass::Fire);
+        int32_t units = 0;
+        int32_t lost = 0;
+        int32_t jumping = 0;
+
+        for (const std::shared_ptr<MCTeam>& team : {HomeTeam(), EnemyTeam()})
+        {
+            for (const std::shared_ptr<MCMover>& mover : team->GetRoster())
+            {
+                units += mover->IsDisabled() == 0 && mover->GetObjPosition() != nullptr ? 1 : 0;
+                lost += mover->IsDisabled() != 0 ? 1 : 0;
+                jumping += mover->IsJumping() != 0 ? 1 : 0;
+            }
+        }
+
+        seen.MostUnits = std::max(seen.MostUnits, units);
+        seen.Lost = lost;
+        seen.Jumps += jumping > 0 ? 1 : 0;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a fight of four minutes between many units, sent at each other over and over (BusyBattle's
+/// LongFight), comes out the recorded one on every system: the Mac, Windows and Linux, whose compilers and libraries
+/// aren't the same. It reaches what the short battle doesn't: units crowded on the way to one another, salvos of missiles
+/// from both sides, jumps, strikes and fires by the dozen, and units lost. It's never drawn, nor held to the display's
+/// rate, which change nothing of it.
+/// </summary>
+TEST_CASE_ISOLATED("battle apart: a long fight of many units is the recorded one on every system")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t ManyUnits = 50;
+    MCTestGame::BootOptions.Started = [] { MCInput::Display()->SetVSync(false); };
+    MCSeen seen;
+    const MCFight fight{.Segment = LongFightSegment,
+                        .Turns = LongFightTurns,
+                        .Orders = LongFight,
+                        .View = [](int32_t) { return GetMoverFromPartId(PlayerPart)->GetPosition(); },
+                        .Played = [&seen] { LookOver(seen); }};
+    const MCTestGame::MCPartHashes played = PlayBattle({.Draws = 0}, fight);
+    std::cout << std::format("  {} units at most, {} lost; turns with missiles {}, strikes {}, fires {}, jumps {}\n",
+                             seen.MostUnits, seen.Lost, seen.Missiles, seen.Strikes, seen.Fires, seen.Jumps);
+    // The fight it's recorded for.
+    CHECK(seen.MostUnits >= ManyUnits);
+    CHECK(seen.Lost > 0);
+    CHECK(std::ranges::min({seen.Missiles, seen.Strikes, seen.Fires, seen.Jumps}) > 0);
+    CheckRecorded(played, RecordedLongFight);
 }
 
 TEST_CASE_ISOLATED("battle apart: drawn once a frame")

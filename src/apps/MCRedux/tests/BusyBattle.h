@@ -81,6 +81,20 @@ namespace MCBusyBattle
     void Stage(int32_t turn);
 
     /// <summary>
+    /// Port-only: the mission a long fight is staged in, and its turns: a battle of many units on both sides, for the
+    /// maths and the orders a short one never reaches.
+    /// </summary>
+    inline constexpr int32_t LongFightSegment = 24;
+    inline constexpr int32_t LongFightTurns = 3600;
+
+    /// <summary>
+    /// The long fight's orders before turn <paramref name="turn"/>: every so often the player's units left are put down
+    /// near the enemy's, and between, they're sent into it as <see cref="SendInto"/> does (attacks, jumps, strikes, ways of
+    /// several points, a withdrawal), with a tree by the enemy set on fire.
+    /// </summary>
+    void LongFight(int32_t turn);
+
+    /// <summary>
     /// Where the camera looks at the battle: on the tank and the tree as they burn and fall, then on a jump, a mech's walk
     /// and one that paces.
     /// </summary>
