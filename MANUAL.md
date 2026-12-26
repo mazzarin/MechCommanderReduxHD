@@ -71,13 +71,17 @@ The game looks for its data in the first of these folders that contains `SYSTEM.
 
 1. The folder given with `-d` / `--data` (if it has no game, it shows an error listing every folder it tried)
 2. The current folder
-3. The folder `MCRedux.exe` is in
+3. The folder `MCRedux.exe` is in (in a Linux build, the folder the AppImage is in)
 4. The folder chosen or found last time
 5. On a Mac, a copy of the game (`SYSTEM.CFG` beside `MCX.EXE`) beside the app, in `/Applications` or `~/Applications`
    (including inside a Wineskin, Porting Kit or Kegworks app) or in a CrossOver bottle
+6. In a Linux build, a copy beside the program, the game it downloaded before, or a copy in `~/Games`, on the Windows
+   drive of Wine (`~/.wine`, or `WINEPREFIX`), Lutris, Heroic, Bottles, CrossOver, winetricks, PlayOnLinux or Steam's
+   Proton, or in a folder a game set up in Lutris uses
 
-If it finds several copies, or none, it asks which folder to play and remembers the answer. Hold Option (⌥) as the Mac
-app opens to choose again.
+If it finds several copies, or none, it asks which folder to play and remembers the answer. To choose again, hold Option
+(⌥) as the Mac app opens, or start a Linux build with `MCREDUX_CHOOSE_FOLDER=1` set. A copy in the first three places is
+played without asking.
 
 ### Keys
 
@@ -183,10 +187,11 @@ WEATHER or HD LIGHTING off still sees the original's clear day.
 
 ### Saves and Settings
 
-Without `--user`, saves and preferences go to your user profile, in `%APPDATA%\MechCommander Redux\` on Windows and
-`~/Library/Application Support/MechCommander Redux/` on a Mac, never to the game folder. Saves already in the game
-folder still show up in LOAD GAME. Saving over one writes your profile's copy and leaves the game folder's as it was;
-deleting a save removes it from both.
+Without `--user`, saves and preferences go to your user profile, never to the game folder:
+`%APPDATA%\MechCommander Redux\` on Windows, `~/Library/Application Support/MechCommander Redux/` on a Mac, and
+`~/.local/share/MechCommander Redux/` on Linux (in `XDG_DATA_HOME` when it's set). Saves already in the game folder
+still show up in LOAD GAME. Saving over one writes your profile's copy and leaves the game folder's as it was; deleting
+a save removes it from both.
 
 ## Reports
 
