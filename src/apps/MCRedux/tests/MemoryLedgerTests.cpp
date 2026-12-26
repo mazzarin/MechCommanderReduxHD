@@ -289,7 +289,8 @@ TEST_CASE_ISOLATED("memory ledger: a GPU object counts from its making to its re
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+    std::shared_ptr<SDL_GPUDevice> device =
+        MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver, MCGpuLimits::MCDevices::Any);
 
     if (device == nullptr)
     {

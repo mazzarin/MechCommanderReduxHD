@@ -42,6 +42,7 @@ int GFullScreen = 0;
 int GStretchToFit = 0;
 int GSoftwareCursor = 0;
 bool GHiddenWindow = false;
+bool GProcessorDevice = false;
 int GRenderer = 0;
 int GRendererPreference = 0;
 int GUiResolution = 0;

@@ -321,7 +321,8 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+    std::shared_ptr<SDL_GPUDevice> device =
+        MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver, MCGpuLimits::MCDevices::Any);
 
     if (device == nullptr)
     {

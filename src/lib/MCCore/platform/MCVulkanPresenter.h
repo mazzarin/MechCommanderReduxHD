@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/MCGpuLimits.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCUiGpu.h"
 #include "platform/MCVulkanRenderer.h"
@@ -57,10 +58,13 @@ public:
     /// <summary>A presenter with no device yet.</summary>
     explicit MCVulkanPresenter(Key) {}
 
-    /// <summary>Makes the device, claims <paramref name="window"/> and loads the shaders.</summary>
+    /// <summary>
+    /// Makes the device, one of <paramref name="devices"/>, claims <paramref name="window"/> and loads the shaders.
+    /// </summary>
     static std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> Create(std::shared_ptr<SDL_Window> window,
                                                                                  bool vsync,
-                                                                                 const MCPresentation& presentation);
+                                                                                 const MCPresentation& presentation,
+                                                                                 MCGpuLimits::MCDevices devices);
 
     ~MCVulkanPresenter() override;
 

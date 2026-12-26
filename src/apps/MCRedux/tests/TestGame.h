@@ -63,6 +63,11 @@ namespace MCTestGame
         /// </summary>
         bool PicturesAtOnce = true;
         /// <summary>
+        /// Port-only (Redux HD): whether Vulkan may draw on the processor, on a Linux machine without a graphics card
+        /// (GitHub's), so what the GPU draws is tested there too; off, as the game has it (MCDisplayOptions).
+        /// </summary>
+        bool ProcessorDevice = true;
+        /// <summary>
         /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the style a menus' boot (StartLogistics, StartLobby)
         /// shows: MODERN, which the menus' tests were written for, or CLASSIC, the original's (CLASSIC's tests, and those
         /// that find every setting the original's). A mission's boot keeps the original's.

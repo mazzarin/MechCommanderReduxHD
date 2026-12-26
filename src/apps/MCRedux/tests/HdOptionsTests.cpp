@@ -1,8 +1,10 @@
 #include "stdafx.h"
+#include "MCMemorySystem.h"
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCFakeReports.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
@@ -15,9 +17,11 @@
 #include "main/MCLogistics.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
+#include "main/MCTelemetry.h"
 #include "main/MCUpdater.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCMemoryRoom.h"
 #include "platform/MCPresenter.h"
 #include "sound/MCHdAudio.h"
 #include "sound/MCSoundSystem.h"
@@ -802,3 +806,57 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "cancel"));
     CHECK(MCHdSettings::Now() == OriginalSettings());
 }
+
+#if defined(__linux__)
+/// <summary>
+/// Port-only (Redux HD): the game as a player starts it on a Linux computer without a graphics card, whose Vulkan draws on
+/// the processor (Mesa's llvmpipe): the CPU draws, as on a PC without Vulkan, the HD settings only the GPU draws are held,
+/// nothing is said of a card (the HD art's memory, the set it downloads, the reports), and a mission plays.
+/// </summary>
+TEST_CASE_ISOLATED("game: on a Linux computer without a graphics card the CPU draws, and nothing takes it for one")
+{
+    constexpr int32_t FramesPlayed = 60;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Vulkan);
+    MCTestGame::BootOptions.ProcessorDevice = false;
+    MCMemoryRoom::SetSystem(MCMakeMemorySystem());
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
+    REQUIRE(display != nullptr);
+
+    if (display->RendererKind() == MCRendererKind::Vulkan)
+    {
+        MCTest::ReportSkip(std::format("this machine has a graphics card: {}", display->RendererName()));
+        return;
+    }
+
+    CHECK(GpuFellBack());
+    CHECK(MCRenderer::GpuDrawing() == MCGpuDrawing::Off);
+    CHECK(!MCMemoryRoom::DrawnCard().has_value());
+    CHECK(!MCOwnCardBytes().has_value());
+
+    for (int32_t frame = 0; frame < FramesPlayed; ++frame)
+    {
+        MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+    }
+
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    MCTelemetry::LoadRefused({.Reason = MCTelemetry::MCLoadRefusal::Unopened, .Kind = "pkk"});
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& report = reports.Log->Requests.front().second;
+    const MCTest::Scope scope(report);
+    CHECK(report.contains(R"("renderer":"software)"));
+    CHECK(report.contains(R"("gpuFailed":true)"));
+    CHECK(!report.contains("cardMemoryGb"));
+    CHECK(!report.contains("gpuBudgetGb"));
+    CHECK(!report.contains("llvmpipe"));
+    MCMemoryRoom::SetSystem(nullptr);
+}
+#endif

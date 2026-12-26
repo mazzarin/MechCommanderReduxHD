@@ -118,6 +118,7 @@ auto MCGuiSystem::OpenDisplay() -> void
     }
 
     options.Renderer = static_cast<MCRendererKind>(GRenderer);
+    options.ProcessorDevice = GProcessorDevice;
     options.VSync = GVSync;
     options.LimitFrames = !GUnlimitedFrames;
     auto display = MCDisplay::Create(options);

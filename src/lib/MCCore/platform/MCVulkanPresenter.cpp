@@ -891,12 +891,12 @@ struct MCVulkanPresenter::PlannedFrame
 };
 
 std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter::Create(
-    std::shared_ptr<SDL_Window> window, bool vsync, const MCPresentation& presentation)
+    std::shared_ptr<SDL_Window> window, bool vsync, const MCPresentation& presentation, MCGpuLimits::MCDevices devices)
 {
     auto presenter = std::make_unique<MCVulkanPresenter>(Key{});
     presenter->_Window = std::move(window);
     presenter->_Presentation = presentation;
-    presenter->_Device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+    presenter->_Device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver, devices);
     SDL_GPUDevice* device = presenter->_Device.get();
 
     if (device == nullptr)

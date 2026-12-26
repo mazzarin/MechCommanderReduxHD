@@ -247,15 +247,69 @@ namespace
             SDL_Log("GPU: Vulkan lists %zu devices (asked in %.1f ms)", Answer.Devices->size(), ms);
         }
     }
+
+#if defined(__linux__)
+    /// <summary>
+    /// SDL's device of <paramref name="driver"/> on a graphics card, as SDL_CreateGPUDevice makes one on any; none, with
+    /// those turned down in the log, where Vulkan lists no card.
+    /// </summary>
+    SDL_GPUDevice* MakeOnCard(SDL_GPUShaderFormat format, const char* driver)
+    {
+        const SDL_PropertiesID asked = SDL_CreateProperties();
+        // Vulkan's shaders: the only ones a driver of SDL's on Linux draws with.
+        SDL_SetBooleanProperty(asked, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN,
+                               (format & SDL_GPU_SHADERFORMAT_SPIRV) != 0);
+        SDL_SetBooleanProperty(asked, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+        SDL_SetStringProperty(asked, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
+        SDL_SetBooleanProperty(asked, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
+        SDL_GPUDevice* const device = SDL_CreateGPUDeviceWithProperties(asked);
+        SDL_DestroyProperties(asked);
+        const std::scoped_lock lock(Answer.Lock);
+
+        if (device == nullptr && Answer.Devices)
+        {
+            for (const MCGpuLimits::MCVulkanDevice& listed : *Answer.Devices)
+            {
+                if (const std::string_view why = MCGpuLimits::WhyNotCard(listed); !why.empty())
+                {
+                    SDL_Log("GPU: Vulkan's %s turned down: %s", listed.Name.c_str(), why.data());
+                }
+            }
+        }
+
+        return device;
+    }
+#endif
 }
 
 namespace MCGpuLimits
 {
-    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver)
+    std::string_view WhyNotCard(const MCVulkanDevice& device)
+    {
+        switch (device.Type)
+        {
+            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+                return {};
+            case VK_PHYSICAL_DEVICE_TYPE_CPU:
+                return "it draws on the processor";
+            default:
+                return "it isn't said to be a graphics card";
+        }
+    }
+
+    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver,
+                                              [[maybe_unused]] MCDevices devices)
     {
         AskVulkanBeforeDevice(format, driver);
         InstancesBeforeDevice = InstancesMade.load();
+#if defined(__linux__)
+        SDL_GPUDevice* const device =
+            devices == MCDevices::Cards ? MakeOnCard(format, driver) : SDL_CreateGPUDevice(format, false, driver);
+#else
         SDL_GPUDevice* const device = SDL_CreateGPUDevice(format, false, driver);
+#endif
 
         // Truly empty when there's none: one holding a null would end it as it goes, over SDL's error saying why.
         return device != nullptr ? std::shared_ptr<SDL_GPUDevice>(device, MCSdlDeleter{}) : nullptr;

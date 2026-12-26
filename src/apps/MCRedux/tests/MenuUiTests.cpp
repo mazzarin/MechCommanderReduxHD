@@ -2483,7 +2483,7 @@ namespace
     /// <summary>SDL's GPU device of <paramref name="driver"/>; none (why printed) when this machine has none.</summary>
     std::shared_ptr<SDL_GPUDevice> GpuDevice(SDL_GPUShaderFormat format, const char* driver)
     {
-        std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(format, driver);
+        std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(format, driver, MCGpuLimits::MCDevices::Any);
 
         if (device == nullptr)
         {
@@ -2693,7 +2693,8 @@ TEST_CASE_ISOLATED("gpu: Vulkan is asked for its devices once, before SDL's devi
 
     // The game's own presenter: its device is Vulkan's but on the Mac, where nothing is asked of Vulkan.
     {
-        const auto display = MCDisplay::Create({.Hidden = true, .Renderer = MCRendererKind::Vulkan});
+        const auto display =
+            MCDisplay::Create({.Hidden = true, .Renderer = MCRendererKind::Vulkan, .ProcessorDevice = true});
         REQUIRE_EQ(WhyNot(display), "");
 
         if ((*display)->RendererKind() == MCRendererKind::Vulkan)
@@ -2720,6 +2721,61 @@ TEST_CASE_ISOLATED("gpu: Vulkan is asked for its devices once, before SDL's devi
     else
     {
         MCTest::ReportSkip("no Vulkan device on this machine");
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port-only (Redux HD): on Linux the game draws on a graphics card alone, a virtual machine's too: Mesa's Vulkan on the
+/// processor (llvmpipe), which most systems install and SDL takes where there's no card, is turned down, and the CPU draws
+/// as on a PC without Vulkan. The tests take it, which draw here on GitHub's machine without a card.
+/// </summary>
+TEST_CASE_ISOLATED("gpu: a Vulkan that draws on the processor isn't taken for a graphics card, but by the tests")
+{
+    using MCGpuLimits::MCDevices;
+    const auto whyNot = [](uint32_t type) { return MCGpuLimits::WhyNotCard({.Name = "A device", .Type = type}); };
+    // VkPhysicalDeviceType: other, integrated, discrete, a virtual machine's, the processor.
+    CHECK_EQ(whyNot(0), "it isn't said to be a graphics card");
+    CHECK_EQ(whyNot(1), "");
+    CHECK_EQ(whyNot(2), "");
+    CHECK_EQ(whyNot(3), "");
+    CHECK_EQ(whyNot(4), "it draws on the processor");
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
+        return;
+    }
+
+    std::shared_ptr<SDL_GPUDevice> any = GpuDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+
+    if (any == nullptr)
+    {
+        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return;
+    }
+
+    const std::string name = DeviceName(*any);
+    any.reset();
+    // Mesa's own name for it, before its version and the processor's width.
+    [[maybe_unused]] const bool processor = name.starts_with("llvmpipe");
+    const bool card =
+        MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver, MCDevices::Cards) != nullptr;
+    std::cout << std::format("  ({}: {})\n", name, card ? "a card" : SDL_GetError());
+#if defined(__linux__)
+    CHECK_EQ(card, !processor);
+#else
+    // SDL's choice, whatever it draws on.
+    CHECK(card);
+#endif
+
+    // The display the game opens is then the CPU's.
+    {
+        const auto display = MCDisplay::Create({.Hidden = true, .Renderer = MCRendererKind::Vulkan});
+        REQUIRE_EQ(WhyNot(display), "");
+        CHECK_EQ((*display)->RendererKind() == MCRendererKind::Vulkan, card);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
