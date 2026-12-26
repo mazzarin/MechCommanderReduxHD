@@ -623,6 +623,21 @@ void MapDocument::keepMovement(const CString& name, const CString& elvName, std:
 
 bool MapDocument::loadLibraries()
 {
+    const bool isLoaded = loadEachLibrary();
+
+    // Some may be of the set asked for and some of the one before: the next map loads them all, whichever its set is.
+    if (!isLoaded)
+    {
+        objectTypesPath.Empty();
+        tileLibrary->reloadNeeded = true;
+        objectLibrary->reloadNeeded = true;
+    }
+
+    return isLoaded;
+}
+
+bool MapDocument::loadEachLibrary()
+{
     if (dataPath.IsEmpty() || dataPath[dataPath.GetLength() - 1] != '\\')
     {
         dataPath += '\\';

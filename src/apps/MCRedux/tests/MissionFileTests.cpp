@@ -1399,6 +1399,70 @@ TEST_CASE("Mission file: a save without the movement map's table fails and leave
     CHECK_EQ(Bytes(game.TerrainFolder() / "mine.gmm"), before.at("Terrain/mine.gmm"));
 }
 
+/// <summary>
+/// A map in the other terrain set, one of whose files isn't there, didn't open; asked for again, it opened with the set of
+/// the map before.
+/// </summary>
+TEST_CASE("Mission file: a map whose terrain set couldn't be loaded isn't opened in another set")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("terrain-set");
+    game.TakeStockMap(YardMap);
+
+    for (const char* extension : {".elv", ".obj"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / std::format("{}{}", YardMap, extension),
+                                   game.TerrainFolder() / std::format("greens{}", extension));
+    }
+
+    const std::string settings = Bytes(game.TerrainFolder() / std::format("{}.fit", YardMap));
+    WriteBytes(game.TerrainFolder() / "greens.fit", Replaced(settings, "\"GTiles\"", "\"Tiles\""));
+    // The set's tiles, but for one file.
+    const std::filesystem::path tiles = game.DataFolder() / "tiles";
+    const std::filesystem::path all = std::filesystem::read_symlink(tiles);
+    std::filesystem::path missing;
+    std::filesystem::remove(tiles);
+    std::filesystem::create_directory(tiles);
+
+    for (const auto& entry : std::filesystem::directory_iterator(all))
+    {
+        std::string name = entry.path().filename().string();
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        if (name == "tiles90.pak")
+        {
+            missing = entry.path();
+            continue;
+        }
+
+        std::filesystem::create_symlink(entry.path(), tiles / entry.path().filename());
+    }
+
+    REQUIRE(!missing.empty());
+    MapDocument document;
+    OpenYard(document, game);
+
+    for (int tried = 0; tried < 2; tried++)
+    {
+        CHECK(!document.openMap(game.MapPath("greens"), true));
+        CHECK(MCEditorTestGame::Said().contains("iles90.pak"));
+        CHECK(document.map == nullptr);
+    }
+
+    std::filesystem::create_symlink(missing, tiles / missing.filename());
+    CHECK(document.openMap(game.MapPath("greens"), true));
+    CHECK(!objectLibrary->gTiles);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    // The one before opens in its own again.
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK(objectLibrary->gTiles);
+}
+
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
 {
     if (!MCEditorTestGame::HasEditor())

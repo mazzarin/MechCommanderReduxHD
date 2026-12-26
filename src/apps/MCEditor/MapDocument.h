@@ -487,6 +487,8 @@ private:
     /// <summary>Port-only (Redux HD): clears the orders the map maker let a save clear.</summary>
     /// <returns>Those they were, for a save that isn't made after all.</returns>
     std::vector<ClearedOrders> clearOrders();
+    /// <summary>Loads the libraries (<see cref="loadLibraries"/>), up to the first that doesn't.</summary>
+    bool loadEachLibrary();
 
     /// <summary>Port-only (Redux HD): the units whose orders the save being made may clear.</summary>
     std::vector<MoverObject*> _ordersToClear;
