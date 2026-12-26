@@ -437,7 +437,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
     // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
     const CString archive = guid + ".FST";
     const CString archiveName = distributionArchiveName(name);
-    buildFastFile(RESPONSE_FILE, archive);
+    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the missions, warriors and terrain folders.
     const CString copies = "*" + guid + "*.*";
@@ -470,7 +470,9 @@ void MultiView::OnFileWriteDistributionFileDpk()
     CFile::Rename(name + ".MPK", SAVE_HOLDER);
     CFile::Rename(guid + ".MPK", name + ".MPK");
     _chdir("..\\..");
-    buildFastFile(RESPONSE_FILE, folder + dpkName + ".DPK", ListedElsewhere{.name = archiveName, .path = archive});
+    const CString dpk = folder + dpkName + ".DPK";
+    const bool isWritten =
+        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
     _chdir("data\\savegame");
     DeleteFileA(name + ".MPK");
@@ -478,6 +480,6 @@ void MultiView::OnFileWriteDistributionFileDpk()
     _chdir("..\\..");
     DeleteFileA(archive);
 
-    playDistributionSound();
+    tellDistributionFile(dpk, isWritten);
     EndWaitCursor();
 }

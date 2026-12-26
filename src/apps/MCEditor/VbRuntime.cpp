@@ -458,28 +458,39 @@ void Vb::SetMessageLog(std::vector<CString>* log)
 
 VbFile::~VbFile()
 {
-    Close();
+    if (file != nullptr)
+    {
+        fclose(file);
+    }
 }
 
-void VbFile::Open(const CString& path)
+void VbFile::Open(const CString& name)
 {
     Close();
 
-    if (fopen_s(&file, path, "wb") != 0 || file == nullptr)
+    if (fopen_s(&file, name, "wb") != 0 || file == nullptr)
     {
         file = nullptr;
         throw VbError(Vb::VB_ERROR_PATH_NOT_FOUND, "Path not found");
     }
 
+    path = name;
     column = 1;
 }
 
 void VbFile::Close()
 {
-    if (file != nullptr)
+    if (file == nullptr)
     {
-        fclose(file);
-        file = nullptr;
+        return;
+    }
+
+    const bool isWritten = ferror(file) == 0;
+    const bool isClosed = fclose(std::exchange(file, nullptr)) == 0;
+
+    if (!isWritten || !isClosed)
+    {
+        throw VbError(Vb::VB_ERROR_DISK_FULL, "Couldn't write " + path + ".");
     }
 }
 

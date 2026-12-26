@@ -136,3 +136,14 @@ void playDistributionSound()
     const CString sound = EditorDataPath() + "\\Data\\Sound\\cmpwin.wav";
     PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
 }
+
+void tellDistributionFile(const CString& path, bool isWritten)
+{
+    if (isWritten)
+    {
+        playDistributionSound();
+        return;
+    }
+
+    AfxMessageBox("Couldn't write " + path + ".", MB_OK | MB_ICONERROR);
+}

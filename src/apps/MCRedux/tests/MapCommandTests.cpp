@@ -74,30 +74,6 @@ namespace
         return times;
     }
 
-    /// <summary>A file or folder without some of its owner's rights, for as long as this is there.</summary>
-    class WithoutRights
-    {
-    public:
-        WithoutRights(std::filesystem::path path, std::filesystem::perms rights)
-            : _path(std::move(path)), _rights(rights)
-        {
-            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::remove);
-        }
-
-        ~WithoutRights()
-        {
-            std::error_code error;
-            std::filesystem::permissions(_path, _rights, std::filesystem::perm_options::add, error);
-        }
-
-        WithoutRights(const WithoutRights&) = delete;
-        WithoutRights& operator=(const WithoutRights&) = delete;
-
-    private:
-        std::filesystem::path _path;
-        std::filesystem::perms _rights;
-    };
-
     /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
     constexpr std::string_view StockMap = "achilles";
     constexpr std::string_view OwnMap = "yard";
