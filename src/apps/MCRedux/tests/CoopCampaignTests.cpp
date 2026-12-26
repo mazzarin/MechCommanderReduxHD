@@ -1359,8 +1359,15 @@ TEST_CASE_ISOLATED("game: co-op save: a copy kept that doesn't read is backed up
 
     // One this game may not read stays too: red before, taken for none and written over. (Windows' permissions here only
     // stop a file being written.)
-    REQUIRE(MCCoopCampaign::KeepHostsCopy(*image, true) == MCCoopKept::Kept);
     const std::filesystem::path locked = MCFileSystem::Resolve(copy);
+
+    {
+        // (Written past this game, which knows what it wrote itself.)
+        std::ofstream file(locked, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(image->data()), static_cast<std::streamsize>(image->size()));
+    }
+
+    std::filesystem::last_write_time(locked, std::filesystem::last_write_time(locked) - std::chrono::hours(1));
     const std::filesystem::perms readable = std::filesystem::status(locked).permissions();
     std::filesystem::permissions(locked, std::filesystem::perms::none);
 

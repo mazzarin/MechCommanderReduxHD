@@ -328,6 +328,8 @@ struct MCCoopLine
     std::atomic<bool> Own = false;
     /// <summary>The last save of a host's kept. The writer's alone till <see cref="MCCoopCampaign::FinishKeeping"/>.</summary>
     std::vector<uint8_t> Kept;
+    /// <summary>That host's key; as <see cref="Kept"/>, the writer's.</summary>
+    std::string From;
 };
 
 /// <summary>Port-only (Redux HD): how <see cref="MCCoopCampaign::KeepLater"/> keeps a save.</summary>
@@ -337,6 +339,8 @@ struct MCCoopKeepAs
     bool Hosts = false;
     /// <summary>With one: a copy kept that differs is backed up first, while it's this game's own line.</summary>
     std::shared_ptr<MCCoopLine> Line;
+    /// <summary>The key of the host whose save it is; none: this game's.</summary>
+    std::string From;
 };
 
 /// <summary>

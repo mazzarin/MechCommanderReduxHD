@@ -2290,6 +2290,7 @@ namespace
         {
             as.Line->Own = false;
             as.Line->Kept = image;
+            as.Line->From = as.From;
         }
 
         return result;

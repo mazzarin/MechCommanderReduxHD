@@ -1929,9 +1929,12 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
                 .value_or(0);
         };
 
-        const bool sameHost = std::exchange(_LineHost, _Table.HostKey) == _Table.HostKey;
-        const auto isHosts = [this, sameHost, &serial, save](std::span<const uint8_t> copy)
-        { return std::ranges::equal(copy, _Line->Kept) && (sameHost || MCSerialBefore(serial(copy), serial(save))); };
+        const auto isHosts = [this, &serial, save](std::span<const uint8_t> copy)
+        {
+            return std::ranges::equal(copy, _Line->Kept) &&
+                   (_Line->From == _Table.HostKey || MCSerialBefore(serial(copy), serial(save)));
+        };
+
         _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !isHosts(*kept);
         _LineJudged = true;
 
@@ -1958,7 +1961,8 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
     // A refusal or a disk that didn't take it (logged): the session goes on with the save it holds, and the next save is
     // tried as this one was, a backup not written with it. (Written in place of one still waiting, whose serial the host
     // may wait to hear of.)
-    const uint64_t write = MCCoopCampaign::KeepLater(id, {save.begin(), save.end()}, {.Hosts = _Played, .Line = _Line});
+    const uint64_t write = MCCoopCampaign::KeepLater(id, {save.begin(), save.end()},
+                                                     {.Hosts = _Played, .Line = _Line, .From = _Table.HostKey});
     _Keeping = MCKeeping{.Write = write, .Taken = taken.has_value() || !_Keeping.has_value() ? taken : _Keeping->Taken};
 }
 
@@ -4261,6 +4265,19 @@ bool MCCoopSession::TakeOverRoom()
     // (Its own seat is there: looked for above.)
     static_cast<void>(session.OpenAnew());
     session._Table = session.TableNow();
+
+    // A packet of other data than the campaign's (its host had just changed campaigns) isn't among these to load: the
+    // room is shown again without it, the campaign's own chosen then (RoomTakenOver).
+    std::string& loaded = GlobalLog()->Room.LoadedMission;
+
+    if (const std::optional<MCCoopRoom::MCNamed> shown = MCCoopRoom::Named(loaded);
+        (shown.has_value() ? shown->Package : std::nullopt) != session._Table.Package)
+    {
+        SDL_Log("Co-op: the room's packet %s isn't of campaign %s's data: the room is shown again without it",
+                loaded.c_str(), session.Campaign.Id.c_str());
+        loaded.clear();
+    }
+
     SDL_Log("Co-op: campaign %s hosted on by this game at serial %u, its host gone%s%s", session.Campaign.Id.c_str(),
             session.Campaign.Serial, session._Fresh ? ", a new campaign still" : "",
             session._SaveUnkept ? "; it isn't this game's copy yet" : "");

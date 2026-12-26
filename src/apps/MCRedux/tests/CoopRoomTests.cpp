@@ -2116,7 +2116,7 @@ namespace
 
         HostGone();
         REQUIRE(SettleUntil([] { return RoomShown().Coop().Seen().CanBegin; }));
-        CHECK_EQ(RoomShown().Coop().Seen().Copy == "New campaign", !planned);
+        CHECK(SettleUntil([planned] { return (RoomShown().Coop().Seen().Copy == "New campaign") == !planned; }));
         const std::unique_ptr<Guest> ironside =
             JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
 
@@ -2187,12 +2187,19 @@ TEST_CASE_ISOLATED("game: a co-op guest's copy further on than the room's next h
     MCCoopCampaign::FinishKeeping();
     REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(further, false), MCCoopKept::NotNewer);
 
-    // The next host's room, from the save before: held.
+    // The next host's room, from the save before: held, and again in that host's room after it (a mission lost, no one's
+    // company changed: red before, taken for that host's own by then).
     MCCoopSeatTable second = table;
     second.HostKey = "the next host's";
-    AsGuestTold(second, older);
-    MCCoopCampaign::FinishKeeping();
-    CHECK(KeptBytes(id) == further);
+
+    for (const std::string_view nonce : {"its room", "its room again"})
+    {
+        const MCTest::Scope scope{std::string(nonce)};
+        second.Nonce = nonce;
+        AsGuestTold(second, older);
+        MCCoopCampaign::FinishKeeping();
+        CHECK(KeptBytes(id) == further);
+    }
 
     // Its planning's first save.
     REQUIRE(MCCoopSession::PutOwnSeatIn());

@@ -1035,15 +1035,16 @@ TEST_CASE_ISOLATED("game: a fan campaign's room left to a guest as its host aske
     const std::string id = Session().Campaign.Id;
     const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
     REQUIRE(!save.empty());
-    const std::string packet = PacketPath(PackFirst, PackHere());
+    const std::string packet = MCCoopRoom::PacketName(PackFirst, PackHere());
+    const std::string original = MCCoopRoom::PacketName(PackFirst);
 
     // The packet the room last loaded: the campaign's, or 1998's of the mission of the same name, the campaign's own not
     // here yet (red before: that one stayed the room's).
-    for (const std::string& loaded : {packet, PacketPath(PackFirst, std::nullopt)})
+    for (const std::string& loaded : {packet, original})
     {
         const MCTest::Scope scope{loaded};
         MCCoopHostSide::AsGuestTold(Session().TableShown(), save);
-        CHECK(!MCCoopRoom::Provide(GamePath(SavePath, "ARENA", Extension)).has_value());
+        CHECK(!MCCoopRoom::Provide(PacketPath(PackFirst, std::nullopt)).has_value());
         REQUIRE(OwnDataPlay());
         GlobalLog()->Room.LoadedMission = loaded;
         MCCoopHostSide::HostGone(GuestName);
@@ -1463,22 +1464,33 @@ namespace
 
     /// <summary>
     /// What a new co-op campaign on the data in play deals each of <paramref name="seats"/> players from start file
-    /// <paramref name="startFile"/>, as the tool prints it: "2 'Mechs, 0 vehicles, 2 pilots, 80000 RP; ...".
+    /// <paramref name="startFile"/>, as the tool prints it: "2 'Mechs, 0 vehicles, 2 pilots, 80000 RP; ...",
+    /// those who may come after them last.
     /// </summary>
     std::string DealtText(std::string_view startFile, size_t seats)
     {
         const MCCoopHostSide::MCShopAside aside;
-        const std::optional<std::vector<MCCoopCompany>> dealt =
-            MCCoopCompany::DealFor(seats, [startFile] { return MCCoopCompany::ReadStart(startFile); });
+        MCCoopCampaign campaign;
 
-        if (!dealt.has_value())
+        for (size_t seat = 0; seat < seats; seat++)
+        {
+            const auto player = static_cast<uint32_t>(seat + 1);
+            REQUIRE_EQ(campaign.Seat(MCRandomId(), std::format("Player {}", player), player), std::optional(seat));
+        }
+
+        if (!campaign.DealStart(startFile))
         {
             return "its start file isn't read";
         }
 
+        std::vector<MCCoopCompany> dealt;
+        std::ranges::move(campaign.Seats | std::views::transform(&MCCoopSeat::Company), std::back_inserter(dealt));
+        // And who comes after them: dealt as if there from the start.
+        std::ranges::move(campaign.Openings, std::back_inserter(dealt));
+        CHECK_EQ(dealt.size(), MCCoopCampaign::MostSeats);
         std::string text;
 
-        for (const MCCoopCompany& seat : *dealt)
+        for (const MCCoopCompany& seat : dealt)
         {
             // Everyone has something to field in the first mission.
             CHECK(seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size() + seat.VehicleList->Vehicles.size() +
