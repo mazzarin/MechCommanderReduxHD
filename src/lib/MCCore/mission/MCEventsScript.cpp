@@ -1044,7 +1044,8 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
         }
         else
         {
-            // Its "only if" is asked as the "when" comes true, even while it rests, and the answer kept till it has.
+            // Its "only if" is asked as the "when" comes true, even while it rests, and the answer kept till it has: a yes
+            // though the "when" is over by then.
             const std::string judged = VariableOf(i, "Judged");
             text.Line(inHost, std::format("if ({} == 0) then", stage));
             text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
@@ -1054,11 +1055,13 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
             text.Line(inHost + 4, std::format("{} = {};", judged, FirstPart));
             text.Line(inHost + 3, "endif;");
             text.Line(inHost + 2, "endif;");
-            text.Line(inHost + 2, std::format("if ({}) then", isRested));
-            send(inHost + 3, i, judged);
+            text.Line(inHost + 1, "else");
+            text.Line(inHost + 2, std::format("if ({} == {}) then", judged, StoppedPart));
             text.Line(inHost + 3, std::format("{} = {};", judged, NotJudged));
             text.Line(inHost + 2, "endif;");
-            text.Line(inHost + 1, "else");
+            text.Line(inHost + 1, "endif;");
+            text.Line(inHost + 1, std::format("if (({} <> {}) AND ({})) then", judged, NotJudged, isRested));
+            send(inHost + 2, i, judged);
             text.Line(inHost + 2, std::format("{} = {};", judged, NotJudged));
             text.Line(inHost + 1, "endif;");
         }

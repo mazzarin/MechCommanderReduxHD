@@ -369,6 +369,11 @@ namespace
       "only if": { "time": "0:10" },
       "do": { "voice": "objective complete" }
     },
+    "call": {
+      "when": { "near": [60, 230], "within": 50, "who": ["visitor"] },
+      "only if": { "time": "0:15" },
+      "do": { "voice": "objective complete" }
+    },
     "gone": { "when": { "units left": ["leaver"], "at most": 0 }, "do": { "voice": "objective complete" } },
     "not near": {
       "when": { "not": { "near": [60, 165], "within": 2000, "who": ["leaver"] } },
@@ -792,6 +797,7 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
         Second,
         WithIt,
         Visit,
+        Call,
         Gone,
         NotNear,
         Nobody,
@@ -845,6 +851,20 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
     putVisitor(110.0f, 230.0f);
     playUntil(13.0f);
     CHECK_EQ(times(Visit), 1);
+
+    // Before its time, then in time, but gone again within the second an event rests after it was judged: it happens.
+    playUntil(14.6f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(14.8f);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
+    putVisitor(150.0f, 120.0f);
+    playUntil(15.1f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(15.4f);
+    putVisitor(150.0f, 120.0f);
+    playUntil(16.5f);
+    CHECK_EQ(times(Call), 1);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
 
     playUntil(19.0f);
     CHECK(played.Unit("leaver")->HasWithdrawn());
