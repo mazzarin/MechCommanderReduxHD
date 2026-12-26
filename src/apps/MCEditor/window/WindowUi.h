@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FindingTone.h"
 #include "window/WindowSdl.h"
 
 #include "platform/MCUiSdl.h"
@@ -18,6 +19,9 @@
 std::string uiText(const CString& text);
 /// <summary>The same for text in UTF-8 already.</summary>
 std::string uiText(std::string_view text);
+
+/// <summary>The sign of a line that says what is wrong, for a document; none for a plain one.</summary>
+std::string signRml(FindingTone tone);
 
 /// <summary>Picks the whole text of <paramref name="field"/>, when it's a field of one line.</summary>
 void pickTextOf(Rml::Element& field);

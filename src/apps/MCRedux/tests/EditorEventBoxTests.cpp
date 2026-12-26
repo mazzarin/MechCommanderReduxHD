@@ -1,5 +1,6 @@
 // Port-only (Redux HD; the workspace's SPEC-mission-events.md): the Events box, and the box of a condition or an action,
-// apart from their windows (EventsBoxEdit.h, EventSettingsLayout.h). Built as EditorWriterTests.cpp is.
+// apart from their windows (EventsBoxEdit.h, EventSettingsLayout.h), and in the window of the systems without MFC
+// (window/EventBoxes.h). Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
 #include "EditorWindowRun.h"
@@ -576,6 +577,268 @@ TEST_CASE("Events box: a setting keeps its field while its value changes")
     CHECK_EQ(Text(numberText(OutOfRange)), "70000");
     CHECK_EQ(Text(numberText(-1)), "");
     CHECK_EQ(Text(numberText(std::nullopt)), "");
+}
+
+/// <summary>
+/// Events made in the window, by the keys, the pointer and picks on the map, give the files of a mission's text that says
+/// the same; their one step is undone and done again.
+/// </summary>
+TEST_CASE_ISOLATED("Events box: events made in the window are saved as the text's own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    CheckSavedAs(MissionWith({}),
+                 "menu Mission > Events...\n"
+                 "expect text #events This mission has no events yet.\n"
+                 "expect class #copy off\n"
+                 "expect class #when-add off\n"
+                 // Adding is the first thing to do, and then naming.
+                 "key Enter\n"
+                 "expect value #name-box event 1\n"
+                 "expect class #ok off\n"
+                 "expect text #finding It needs something that sets it off.\n"
+                 "key Cmd+A\n"
+                 "type the plant falls\n"
+                 "key Enter\n"
+                 "expect text #events the plant falls\n"
+                 // The keys are now in When: Enter adds its first line.
+                 "key Enter\n"
+                 "expect text #title When\n"
+                 "choose #kind-box Buildings are destroyed\n"
+                 "expect text #finding Tick a building.\n"
+                 "expect class #ok off\n"
+                 "click #setting-0-pick\n"
+                 "expect status Click a b\n"
+                 "expect menu off Mission > Events...\n"
+                 "click cell 180,180\n"
+                 "expect text #finding The plant is destroyed.\n"
+                 "click #ok\n"
+                 "expect text #when The plant is destroyed\n"
+                 "expect text #finding It needs something to do.\n"
+                 "click #only-if-add\n"
+                 "expect text #title Only If\n"
+                 "choose #kind-box The mission has run for a time\n"
+                 "click #not-box\n"
+                 "click #setting-0-box\n"
+                 "key Cmd+A\n"
+                 "type 1:30\n"
+                 "key Enter\n"
+                 "click #do-add\n"
+                 "choose #kind-box Show a message\n"
+                 "expect text #finding Type the message.\n"
+                 "click #setting-0-box\n"
+                 "type Down.\n"
+                 "choose #setting-1-box Team 1\n"
+                 "click #ok\n"
+                 "click #do-add\n"
+                 "choose #kind-box Sound or stop the alarm\n"
+                 "key Enter\n"
+                 "click #do-add\n"
+                 "choose #kind-box Wait\n"
+                 "click #setting-0-box\n"
+                 "key Cmd+A\n"
+                 "type 0:05\n"
+                 "key Enter\n"
+                 "expect class #line-down off\n"
+                 "click #line-up\n"
+                 "click #add\n"
+                 "expect value #name-box event 2\n"
+                 "key Cmd+A\n"
+                 "type they come\n"
+                 "click #again-box\n"
+                 "expect text #events they come\n"
+                 "click #when-add\n"
+                 "choose #kind-box Any of these\n"
+                 "expect text #finding Add a condition.\n"
+                 "expect class #setting-0-among-edit off\n"
+                 "click #setting-0-among-add\n"
+                 "expect text #title Any of These\n"
+                 "choose #kind-box Units are near a place\n"
+                 "click #setting-0-pick\n"
+                 "click cell 186,189\n"
+                 "expect value #setting-1-box 186\n"
+                 "expect value #setting-1-row-box 189\n"
+                 "click #setting-2-box\n"
+                 "key Cmd+A\n"
+                 "type 60\n"
+                 "choose #setting-3-box Team 2\n"
+                 "click #ok\n"
+                 "expect text #setting-0-list within 60 m of the place at [186, 189]\n"
+                 "click #setting-0-among-add\n"
+                 "choose #kind-box The mission has run for a time\n"
+                 "key Enter\n"
+                 "expect text #setting-0-list The mission has run for 5:00\n"
+                 "click #ok\n"
+                 "click #do-add\n"
+                 "choose #kind-box Decide an objective\n"
+                 "choose #setting-0-box Objective 2 of team 1 (Hold on)\n"
+                 "key Enter\n"
+                 "click #do-add\n"
+                 "choose #kind-box Damage buildings\n"
+                 "click line #setting-0-list plant\n"
+                 "expect text #finding Tick a building.\n"
+                 "key Space\n"
+                 "click #setting-1-box\n"
+                 "key Cmd+A\n"
+                 "type 40\n"
+                 "expect text #finding Make the plant 40 % damaged.\n"
+                 "key Enter\n"
+                 "click #ok\n"
+                 "expect menu on Edit > Undo\n"
+                 "key Cmd+Z\n"
+                 "menu Mission > Events...\n"
+                 "expect text #events This mission has no events yet.\n"
+                 "key Esc\n"
+                 "menu Edit > Redo\n",
+                 MissionWith(R"(  "events": {
+    "the plant falls": {
+      "when": { "destroyed": "plant" },
+      "only if": { "not": { "time": "1:30" } },
+      "do": [{ "say": "Down.", "to": "team 1" }, { "wait": "0:05" }, { "alarm": "on" }]
+    },
+    "they come": {
+      "when": { "any of": [{ "near": [186, 189], "within": 60, "who": "team 2" }, { "time": "5:00" }] },
+      "again": true,
+      "do": [{ "objective": 2, "of": "team 1", "is": "done" }, { "damage": "plant", "to": 40 }]
+    }
+  },
+)"));
+}
+
+/// <summary>
+/// The keys go through the box as in Windows': Enter does what a double click does, Delete takes out what's picked, a name
+/// it can't have gives way, and a box with changes asks before it goes.
+/// </summary>
+TEST_CASE_ISOLATED("Events box: the keys pick, open and take out, and a changed box asks before it closes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("event-box-keys");
+    MakeOwnMap(game, MissionWith(ThreeEvents));
+    RunWindow(game,
+              std::format("menu File > Open...\n"
+                          "type {0}\n"
+                          "key Enter\n"
+                          "menu Mission > Events...\n"
+                          "expect value #name-box falls\n"
+                          "expect class #up off\n"
+                          "expect class #line-edit off\n"
+                          "key Down\n"
+                          "expect value #name-box follows\n"
+                          "expect text #when has happened\n"
+                          "key Enter\n"
+                          // A letter the game hasn't doesn't stay.
+                          "key Cmd+A\n"
+                          "type \u0141ast\n"
+                          "expect value #name-box ?ast\n"
+                          "key Cmd+A\n"
+                          "type last\n"
+                          "expect text #finding Another event has this name.\n"
+                          "expect class #ok off\n"
+                          "key Enter\n"
+                          "expect value #name-box follows\n"
+                          "key Down\n"
+                          "key Enter\n"
+                          "expect text #title When\n"
+                          "expect value #kind-box 7\n"
+                          "key Esc\n"
+                          "key Del\n"
+                          "expect text #when Nothing yet\n"
+                          "expect text #finding It needs something that sets it off.\n"
+                          "expect class #ok off\n"
+                          "answer no\n"
+                          "key Esc\n"
+                          "expect message Close without keeping the changes to the events?\n"
+                          "expect value #name-box follows\n"
+                          "click line #do Sound double\n"
+                          "expect text #title Do\n"
+                          "choose #setting-0-box Stops\n"
+                          "click #cancel\n"
+                          "expect text #do Sound the alarm\n"
+                          "click line #events falls double\n"
+                          "key Cmd+A\n"
+                          "type fell\n"
+                          "click line #events last\n"
+                          "expect text #events fell\n"
+                          "expect value #name-box last\n"
+                          "key Del\n"
+                          "expect value #name-box follows\n"
+                          "expect class #down off\n"
+                          "answer yes\n"
+                          "key Esc\n"
+                          "menu Mission > Events...\n"
+                          "expect text #events falls\n"
+                          "expect text #events last\n"
+                          "key Esc\n"
+                          "expect menu off Edit > Undo\n",
+                          OwnMap),
+              "message: Close without keeping the changes to the events?\n"
+              "message: Close without keeping the changes to the events?\n");
+}
+
+/// <summary>"Any of these" is changed in its box, but for another such list in it; what a kind has stays while it's another.</summary>
+TEST_CASE_ISOLATED("Events box: \"any of these\" is changed in a box of its own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("event-box-any");
+    MakeOwnMap(game, MissionWith(R"(  "events": {
+    "any": {
+      "when": { "any of": [{ "any of": [{ "time": "1:00" }, { "destroyed": "plant" }] }, { "time": "2:00" }, { "time": "3:00" }] },
+      "do": { "objective": 2, "of": "team 1", "is": "done" }
+    }
+  },
+)"));
+    RunWindow(game, std::format("menu File > Open...\n"
+                                "type {0}\n"
+                                "key Enter\n"
+                                "menu Mission > Events...\n"
+                                "click line #when Any of these\n"
+                                "click #line-edit\n"
+                                "expect text #settings One of these is enough\n"
+                                "click line #setting-0-list Any of these: the\n"
+                                "expect text #finding Edit it in the mission's text.\n"
+                                "expect class #setting-0-among-edit off\n"
+                                "key Enter\n"
+                                "expect text #title When\n"
+                                "key Down\n"
+                                "expect text #finding Any of these: (any of these\n"
+                                "key Enter\n"
+                                "expect text #title Any of These\n"
+                                "expect value #setting-0-box 2:00\n"
+                                "click #setting-0-box\n"
+                                "key Cmd+A\n"
+                                "type 2:3x\n"
+                                "expect class #ok off\n"
+                                "key Backspace\n"
+                                "type 0\n"
+                                "click #ok\n"
+                                "expect text #setting-0-list The mission has run for 2:30\n"
+                                "click line #setting-0-list Any of these: the\n"
+                                "key Del\n"
+                                "click line #setting-0-list 3:00\n"
+                                "click #setting-0-among-remove\n"
+                                "expect text #finding Any of these: the mission has run for 2:30.\n"
+                                "click #not-box\n"
+                                "expect text #settings None of these may be so\n"
+                                // Another kind and back: the list is as it was.
+                                "choose #kind-box A building is captured\n"
+                                "choose #kind-box Any of these\n"
+                                "expect text #setting-0-list The mission has run for 2:30\n"
+                                "click #setting-0-among-edit\n"
+                                "expect text #title When\n"
+                                "click #cancel\n"
+                                "key Esc\n",
+                                OwnMap));
 }
 
 #endif

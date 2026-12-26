@@ -145,6 +145,7 @@ private:
     void showGuide();
     /// <summary>Mission > Objectives: the box of the side <paramref name="command"/> is about.</summary>
     void showObjectives(uint32_t command);
+    void showEvents();
     /// <summary>A box put another mission's part on the map: the map shows it, and is to be saved.</summary>
     void boxChangedMap();
     /// <summary>Whether <paramref name="command"/>, as Copy, is now the text field's that has the keys.</summary>

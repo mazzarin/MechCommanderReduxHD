@@ -30,6 +30,10 @@ public:
         CString kind;
         /// <summary>Whether the check box before it is ticked; none for a line without one.</summary>
         std::optional<bool> tick;
+        /// <summary>
+        /// The sign before it, whose room a plain one has too; none for a line of a list without signs.
+        /// </summary>
+        std::optional<FindingTone> sign;
     };
 
     /// <summary>

@@ -81,6 +81,7 @@ public:
     bool doCommand(UINT id);
     /// <summary>Whether <paramref name="id"/> is one of the view's.</summary>
     static bool hasCommand(UINT id);
+    using MapView::canEditObjects;
     CommandState stateOfCommand(UINT id);
     void pickBuilding(int32_t id, int32_t side) { pickObject(id, side); }
     void pickUnit(int32_t id, int32_t sideAndVariant) { pickMover(id, sideAndVariant); }

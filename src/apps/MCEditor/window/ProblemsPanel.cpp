@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "window/ProblemsPanel.h"
-#include "IconPaths.h"
 #include "window/WindowBox.h"
 #include "window/WindowNumbers.h"
 
@@ -26,8 +25,7 @@ ScrollThing ProblemsPanel::lineOf(size_t line) const
     const MCMapProblem& problem = _problems[line];
     const bool stops = MCStopsSave(problem.Kind);
     return {.classes = _picked == line ? "line on" : "line",
-            .rml = std::format("<img class=\"{}\" src=\"sign:{}\"/><div>{}</div>", stops ? "stop" : "warning",
-                               static_cast<int>(stops ? EditorIcon::Stop : EditorIcon::Warning),
+            .rml = std::format("{}<div>{}</div>", signRml(stops ? FindingTone::Mistake : FindingTone::Warning),
                                uiText(CString(problem.Sentence.c_str())))};
 }
 

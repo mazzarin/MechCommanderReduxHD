@@ -352,6 +352,10 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\EventBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\FileBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -666,6 +670,7 @@
     <ClInclude Include="WaysOut.h" />
     <ClInclude Include="window\BoxFields.h" />
     <ClInclude Include="window\EditorSettings.h" />
+    <ClInclude Include="window\EventBoxes.h" />
     <ClInclude Include="window\FileBoxes.h" />
     <ClInclude Include="window\FindPanel.h" />
     <ClInclude Include="window\ForceBoxes.h" />

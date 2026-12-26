@@ -8,6 +8,7 @@
 #include "MissionRecovery.h"
 #include "resource.h"
 #include "ui/MCRmlInput.h"
+#include "window/EventBoxes.h"
 #include "window/MapBoxes.h"
 #include "window/MissionBoxes.h"
 #include "window/ObjectiveBoxes.h"
@@ -1143,6 +1144,16 @@ void MainWindow::showObjectives(uint32_t command)
     }
 }
 
+void MainWindow::showEvents()
+{
+    EventsBox box(*_document.map, *this);
+
+    if (runBox(box) && box.isMapChanged())
+    {
+        boxChangedMap();
+    }
+}
+
 void MainWindow::boxChangedMap()
 {
     _document.SetModifiedFlag(TRUE);
@@ -1169,6 +1180,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_HELP,
         ID_MISSION_OBJECTIVES_TEAM_1,
         ID_MISSION_OBJECTIVES_TEAM_2,
+        ID_MISSION_EVENTS,
         ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
         ID_EDIT_FIND,
         ID_VIEW_PROBLEMS,
@@ -1272,6 +1284,9 @@ void MainWindow::doCommand(uint32_t command)
         case ID_MISSION_OBJECTIVES_TEAM_1:
         case ID_MISSION_OBJECTIVES_TEAM_2:
             showObjectives(command);
+            break;
+        case ID_MISSION_EVENTS:
+            showEvents();
             break;
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:
