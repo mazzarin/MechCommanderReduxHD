@@ -65,9 +65,10 @@ REFUSED_INCLUDES = [
     ("MCVersion.h", TESTS, os.path.join(TESTS, "VersionTests.cpp"),
      "every commit changes it: take the version from MCTestVersion.h"),
 ]
-# Where no long is, and the files there whose long is another's: Windows' flags and error codes, and RmlUi's interface.
+# Where no long is, and the files there whose long is another's: Windows' flags and error codes, RmlUi's interface,
+# and curl's options.
 LONG_REFUSED = [os.path.join(REPO, "src", "lib", "MCCore"), os.path.join(REPO, "src", "apps", "MCRedux")]
-LONG_ALLOWED = re.compile(r"(?:Win\.cpp|/MCSetupRun\.h|/MCSdlDirect3D\.cpp|/MCRmlSystem\.(?:cpp|h))$")
+LONG_ALLOWED = re.compile(r"(?:Win\.cpp|/MCSetupRun\.h|/MCSdlDirect3D\.cpp|/(?:MCRmlSystem|MCCurl)\.(?:cpp|h))$")
 # long long is 8 bytes everywhere.
 LONG = re.compile(r"\b(?<!long )long\b(?! long)|\b(?:atol|strtou?l|wcstou?l|stou?l)\b(?=\s*\()")
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)

@@ -139,6 +139,8 @@ endforeach()
 set(MC_EDITOR_OPTIONS -Werror=mismatched-tags)
 include(${MC_SRC}/cmake/libraries.cmake)
 include(${MC_SRC}/cmake/editor.cmake)
+# Linux's curl and the game's files over it, for the tests alone (mc_tests): the app goes through NSURLSession.
+include(${MC_SRC}/cmake/curl.cmake)
 
 # The files Visual Studio builds without the precompiled header, because Windows.h (or here CoreGraphics) and MCCore's
 # Win32 stand-ins can't meet.
@@ -248,7 +250,8 @@ add_dependencies(MCInstallerMac MCInstallerMacApp)
 # The tests run the Mac's real reports backend too (TelemetryBackendTests.cpp).
 # The Mac's shared installer's download too (InstallerTests.cpp), POSIX alone, without the precompiled header.
 set_source_files_properties(${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_TELEMETRY_BACKEND} ${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm)
+add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_TELEMETRY_BACKEND} ${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm
+                        ${MC_CURL_SOURCES})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
@@ -268,7 +271,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
-target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+target_link_libraries(mc_tests PRIVATE mc_editor MCCore CURL::libcurl "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")
 # The menus' documents beside mc_tests, copied again whenever one changes (not only when mc_tests is linked).
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_tests_ui.stamp

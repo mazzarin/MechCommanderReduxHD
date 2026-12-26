@@ -6,7 +6,8 @@
 #include <memory>
 
 // Port-only (the personal build): this platform's transfer for the release's host (update/MCHttpSource.h): the Mac's
-// NSURLSession (MCHttpGetMac.mm) or Windows' WinHTTP (MCHttpGetWin.cpp), as the reports use.
+// NSURLSession (MCHttpGetMac.mm), Windows' WinHTTP (MCHttpGetWin.cpp) or Linux's curl (MCHttpGetCurl.cpp), as the
+// reports use.
 
 /// <summary>
 /// How long a transfer waits for each step (the host's name found, the connection made, the request sent, the host's
