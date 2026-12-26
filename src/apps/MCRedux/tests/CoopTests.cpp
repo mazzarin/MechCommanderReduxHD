@@ -7079,8 +7079,11 @@ namespace
     constexpr int32_t TogetherGuestSupport = MCBattleModel::SupportCommands[2];
     /// <summary>1-1's Clan Uller by the mission's number (MCCoopIds::FromScript gives the game's), whose pilot ejects.</summary>
     constexpr int32_t TogetherUllerPart = 896;
-    /// <summary>A mover's salvage roll before any (MCMover::SalvageRoll), and its status once blown apart (MCMover::Disable).</summary>
+    /// <summary>
+    /// A mover's salvage roll before any (MCMover::SalvageRoll), its status standing, and once blown apart (MCMover::Disable).
+    /// </summary>
     constexpr int32_t NotRolled = -999;
+    constexpr int32_t StandingStatus = 0;
     constexpr int32_t BlownApartStatus = 2;
     /// <summary>The window the together test's games play in: the shots' 1920x1080.</summary>
     constexpr int TogetherWindowWidth = 1920;
@@ -7231,13 +7234,18 @@ namespace
     }
 
     /// <summary>
-    /// The capture test's salvage: the host's list once the Uller is on it, then the guest's; both again once the Uller is
-    /// blown apart and each game has had its SALVAGE page open.
+    /// The capture test's salvage, a file a step for each game's list: the Uller on it, left whole; the Uller blown apart
+    /// since, each game's SALVAGE page opened; the Uller taken off it by its salvage roll.
     /// </summary>
-    constexpr std::string_view SalvageHostFile = "salvage-host";
-    constexpr std::string_view SalvageGuestFile = "salvage-guest";
-    constexpr std::string_view SalvageWreckHostFile = "salvage-wreck-host";
-    constexpr std::string_view SalvageWreckGuestFile = "salvage-wreck-guest";
+    enum class MCSalvageStep : uint8_t
+    {
+        Whole,
+        Wrecked,
+        RolledOff
+    };
+
+    constexpr std::string_view SalvageHostFile = "salvage-host-";
+    constexpr std::string_view SalvageGuestFile = "salvage-guest-";
     /// <summary>How long the page stays open in a style, in the mission's seconds: past its look over the list (0.5 s).</summary>
     constexpr float SalvageOpenSeconds = 1.0f;
 
@@ -7297,25 +7305,46 @@ namespace
         }
     }
 
-    /// <summary>
-    /// This game's list to <paramref name="said"/> once it is the one in <paramref name="hosts"/>, or after as long as a
-    /// step gets.
-    /// </summary>
-    void SaySalvageAsHosts(const std::filesystem::path& hosts, const std::filesystem::path& said)
+    /// <summary>A game's file (SalvageHostFile, SalvageGuestFile) for <paramref name="step"/>.</summary>
+    std::filesystem::path SalvageFile(const std::filesystem::path& folder, std::string_view whose, MCSalvageStep step)
     {
+        return folder / std::format("{}{}", whose, static_cast<int32_t>(step));
+    }
+
+    /// <summary>The host's list, said to the guest: its game's comes to the same, line for line, in the same order.</summary>
+    void SalvageAlike(const std::filesystem::path& folder, MCSalvageStep step, const MCTestGuest::PeerProcess& ann)
+    {
+        MCTest::Scope scope(std::format("salvage step {}", static_cast<int32_t>(step)));
+        const std::string listed = SalvageListed();
+        std::cout << std::format("  the salvage:\n{}", listed);
+        MCTwoGames::Say(SalvageFile(folder, SalvageHostFile, step), listed);
+        const std::filesystem::path seen = SalvageFile(folder, SalvageGuestFile, step);
+        MCTwoGames::PlayTo("the guest's salvage",
+                           [&seen, &ann] { return std::filesystem::exists(seen) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(seen), listed);
+    }
+
+    /// <summary>
+    /// The guest's list, said to the host once it is the host's for <paramref name="step"/>, or after as long as a step
+    /// gets.
+    /// </summary>
+    void SaySalvageAsHosts(const std::filesystem::path& folder, MCSalvageStep step)
+    {
+        const std::filesystem::path hosts = SalvageFile(folder, SalvageHostFile, step);
         MCTwoGames::PlayTo("the host's salvage", [&hosts] { return std::filesystem::exists(hosts); });
         const float from = ScenarioTime;
         MCTwoGames::PlayTo(
             "the same salvage on the guest's game",
             [&] { return SalvageListed() == WordsSaid(hosts) || ScenarioTime >= from + CaptureSeenSeconds; });
-        MCTwoGames::Say(said, SalvageListed());
+        MCTwoGames::Say(SalvageFile(folder, SalvageGuestFile, step), SalvageListed());
     }
 
     /// <summary>
     /// The capture test's end on its host: the Uller's pilot ejects, leaving it whole (its roll pinned), so it is salvage
     /// beside what the players took; the guest's list is the same, line for line, in the same order. Then it is blown
     /// apart, and each game's SALVAGE page opened: the lists stay alike, and what the end would deal is as before (the 25
-    /// Dec review's 1: an open page took the wreck off the list the host deals from).
+    /// Dec review's 1: an open page took the wreck off the list the host deals from). Last, standing again on this game,
+    /// it is blown apart by its salvage roll, as one the mission's script had listed: off both lists.
     /// </summary>
     void SalvageAsHost(const std::filesystem::path& folder, const MCTestGuest::PeerProcess& ann)
     {
@@ -7325,13 +7354,7 @@ namespace
         MCTwoGames::PlayTo("the Uller disabled", [&uller] { return uller->IsDisabled() != 0; });
         CHECK(std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
                                     std::static_pointer_cast<MCGameObject>(uller)));
-        const std::string listed = SalvageListed();
-        std::cout << std::format("  the salvage:\n{}", listed);
-        MCTwoGames::Say(folder / SalvageHostFile, listed);
-        const std::filesystem::path seen = folder / SalvageGuestFile;
-        MCTwoGames::PlayTo("the guest's salvage",
-                           [&seen, &ann] { return std::filesystem::exists(seen) || ann.Ended(); });
-        CHECK_EQ(WordsSaid(seen), listed);
+        SalvageAlike(folder, MCSalvageStep::Whole, ann);
         const std::string dealt = SalvageDealt();
         std::cout << std::format("  dealt at the end:\n{}", dealt);
         OpenSalvage("coop_salvage");
@@ -7344,27 +7367,30 @@ namespace
         MultiPlayer()->SendCoopUnits(std::nullopt, wreck);
         OpenSalvage("coop_salvage_wreck");
         CHECK_EQ(SalvageDealt(), dealt);
-        const std::string left = SalvageListed();
-        std::cout << std::format("  the salvage with the Uller blown apart:\n{}", left);
-        MCTwoGames::Say(folder / SalvageWreckHostFile, left);
-        const std::filesystem::path wreckSeen = folder / SalvageWreckGuestFile;
-        MCTwoGames::PlayTo("the guest's salvage after",
-                           [&wreckSeen, &ann] { return std::filesystem::exists(wreckSeen) || ann.Ended(); });
-        CHECK_EQ(WordsSaid(wreckSeen), left);
+        SalvageAlike(folder, MCSalvageStep::Wrecked, ann);
+
+        uller->Status = StandingStatus;
+        uller->SalvageRoll = 0;
+        uller->Disable(0);
+        CHECK_EQ(uller->Status, BlownApartStatus);
+        CHECK(!std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
+                                     std::static_pointer_cast<MCGameObject>(uller)));
+        SalvageAlike(folder, MCSalvageStep::RolledOff, ann);
     }
 
     /// <summary>
     /// The capture test's end on its guest: what its SALVAGE page lists once that is the host's list, then once the Uller is
-    /// blown apart here too, the page left open. It stays in the mission until the host's checks are done.
+    /// blown apart here too, the page left open, and once it is off the host's. It stays in the mission until the host's checks are done.
     /// </summary>
     void SalvageAsGuest(const std::filesystem::path& folder)
     {
-        SaySalvageAsHosts(folder / SalvageHostFile, folder / SalvageGuestFile);
+        SaySalvageAsHosts(folder, MCSalvageStep::Whole);
         OpenSalvage("coop_salvage_guest");
         const std::shared_ptr<MCBattleMech> uller = TogetherUller();
         MCTwoGames::PlayTo("the Uller blown apart here", [&uller] { return uller->Status == BlownApartStatus; });
         OpenSalvage("coop_salvage_guest_wreck");
-        SaySalvageAsHosts(folder / SalvageWreckHostFile, folder / SalvageWreckGuestFile);
+        SaySalvageAsHosts(folder, MCSalvageStep::Wrecked);
+        SaySalvageAsHosts(folder, MCSalvageStep::RolledOff);
         MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 

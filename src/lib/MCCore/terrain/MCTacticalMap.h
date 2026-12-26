@@ -135,7 +135,7 @@ public:
     /// <summary>The screen area the video window's picture occupies (below its name line).</summary>
     tagRECT GetVideoRect() const;
 
-    /// <summary>Drops salvage that has been destroyed (MCBattleModel::DropWreckedSalvage), then rebuilds the page.</summary>
+    /// <summary>Drops what MCBattleModel::DropWreckedSalvage does (nothing in co-op), then rebuilds the page.</summary>
     void UpdateSalvage();
 
     /// <summary>Appends the salvage line of <paramref name="obj"/> to the salvage page (MCTacticalInterface::AddSalvage).</summary>
