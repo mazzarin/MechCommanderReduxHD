@@ -1,0 +1,99 @@
+Installing MechCommander Redux HD on Linux
+==========================================
+
+MechCommander Redux HD is one file, MechCommander-Redux-HD.AppImage. There is nothing to
+install: you start the game by opening it. It plays your own copy of MechCommander Gold,
+or downloads the game for you.
+
+You need:
+- a 64-bit PC with an Intel or AMD processor,
+- a Linux from 2024 or later (glibc 2.38 or later). The game is made on Ubuntu 24.04, and
+  is expected to run on Debian 13, Fedora 40 and others as new,
+- a graphics driver with Vulkan, which most desktops already have,
+- 10 GB of free disk space with the HD art, or 2 GB without it.
+
+
+Starting the game
+-----------------
+
+1. Put the file in a folder of your own, such as Games in your home folder. The game
+   updates that file later, so it needs a folder you can write to.
+
+2. Allow the file to run. In most file managers, right-click it, open Properties and turn
+   on "Executable" or "Allow running as a program". Or type this in a terminal, in the
+   file's folder:
+
+       chmod +x MechCommander-Redux-HD.AppImage
+
+3. Double-click the file.
+
+The game then looks for MechCommander Gold:
+- next to the file,
+- in Games in your home folder,
+- where Wine, Lutris, Heroic, Bottles, CrossOver, PlayOnLinux and Steam's Proton keep
+  their Windows games.
+
+If it finds one copy, it plays that one. If it finds several, it asks which one to play. If
+it finds none, choose Download to get the game, or choose the folder that has your copy (the
+one with SYSTEM.CFG and MCX.EXE).
+
+To get the HD art, movies and sound, open HD OPTIONS on the main menu.
+
+UPDATE on the main menu gets new versions. Choose INSTALL, then RESTART: the new version
+takes the old file's place, under the same name.
+
+
+Playing from Steam
+------------------
+
+1. In Steam, open the Games menu and choose Add a Non-Steam Game to My Library. Choose
+   Browse, find MechCommander-Redux-HD.AppImage and add it. On a Steam Deck, do this in
+   Desktop Mode.
+
+2. Start the game from Steam once, and answer its questions. On a Steam Deck, do this in
+   Desktop Mode too. From then on it's in your library in Gaming Mode as well.
+
+3. If PLAY does nothing, right-click the game in Steam, choose Properties, and type this
+   under Launch Options:
+
+       %command% --appimage-extract-and-run
+
+   The game then opens without FUSE, which Steam's own environment and some Steam Decks
+   don't have.
+
+The game is played with a mouse and keyboard. On a Steam Deck, choose a controller layout
+that has both.
+
+UPDATE works from Steam too: the file keeps its name, and RESTART stays in Steam.
+
+
+If it doesn't start
+-------------------
+
+- If nothing happens, or a message names FUSE, install the package fuse3 and try again. Or
+  start it this way, which needs no FUSE. It opens more slowly, as it unpacks 100 MB into
+  the temporary folder while you play:
+
+       ./MechCommander-Redux-HD.AppImage --appimage-extract-and-run
+
+- If it doesn't find your copy of the game and Choose Folder can't open, name the game's
+  folder yourself:
+
+       ./MechCommander-Redux-HD.AppImage --data "$HOME/Games/MechCommander Gold"
+
+
+Good to know
+------------
+
+- The game remembers the copy you chose. To choose again, start it this way:
+
+       MCREDUX_CHOOSE_FOLDER=1 ./MechCommander-Redux-HD.AppImage
+
+  If the file is in the game's own folder (the one with SYSTEM.CFG), or you start it from
+  there, it always plays that copy.
+
+- To have it in your applications menu, open the file with AppImageLauncher or Gear Lever.
+
+- Your saved games and settings are in your home folder, in .local/share/MechCommander
+  Redux. The game that Download gets is there too. Games you saved in your MechCommander
+  Gold folder show up as well.

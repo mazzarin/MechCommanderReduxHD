@@ -112,12 +112,12 @@ namespace MCTestHosts
         void StallAfter(int64_t bytes) { _StallAfter = bytes; }
 
         /// <summary>
-        /// Answers with a file have <paramref name="lines"/> more lines in their heads, each sent <paramref name="wait"/>
-        /// after the one before.
+        /// Answers with a file have one more line in their heads, sent in <paramref name="pieces"/> pieces,
+        /// <paramref name="wait"/> before each.
         /// </summary>
-        void SlowHead(int lines, std::chrono::milliseconds wait)
+        void SlowHead(int pieces, std::chrono::milliseconds wait)
         {
-            _HeadLines = lines;
+            _HeadPieces = pieces;
             _HeadWait = wait;
         }
 
@@ -312,10 +312,15 @@ namespace MCTestHosts
                                                    first, bytes.size() - 1, bytes.size())
                                      : std::string("HTTP/1.1 200 OK\r\n");
 
-            for (int line = 0; line < _HeadLines; line++)
+            if (_HeadPieces > 0)
             {
-                Send(client, std::exchange(answer, std::format("X-Line: {}\r\n", line)));
-                std::this_thread::sleep_for(_HeadWait.load());
+                Send(client, std::exchange(answer, "\r\n") + "X-Slow: ");
+
+                for (int piece = 0; piece < _HeadPieces; piece++)
+                {
+                    std::this_thread::sleep_for(_HeadWait.load());
+                    Send(client, "x");
+                }
             }
 
             answer += std::format("Content-Length: {}\r\nConnection: close\r\n\r\n", bytes.size() - first);
@@ -412,7 +417,7 @@ namespace MCTestHosts
         std::atomic<int64_t> _CutAfter = -1;
         std::atomic<uint64_t> _Passed = 0;
         std::atomic<int64_t> _StallAfter = -1;
-        std::atomic<int> _HeadLines = 0;
+        std::atomic<int> _HeadPieces = 0;
         std::atomic<std::chrono::milliseconds> _HeadWait{};
         std::atomic<size_t> _PaceBytes = 0;
         std::atomic<std::chrono::milliseconds> _PaceWait{};
@@ -463,6 +468,9 @@ namespace MCTestHosts
             return _Requests;
         }
 
+        /// <summary>How many connections have come.</summary>
+        size_t Connections() const { return _Connections; }
+
     private:
         void Serve()
         {
@@ -483,6 +491,7 @@ namespace MCTestHosts
                     continue;
                 }
 
+                _Connections += waiting[1].Ready ? 0 : 1;
                 bool keep = false;
 
                 if (std::string request = Read(client); !request.empty())
@@ -576,6 +585,7 @@ namespace MCTestHosts
         MCSocket::Handle _Listener = MCSocket::InvalidHandle;
         uint16_t _Port = 0;
         std::atomic<bool> _Stop = false;
+        std::atomic<size_t> _Connections = 0;
         std::mutex _Lock;
         std::vector<std::string> _Requests;
         std::thread _Thread;

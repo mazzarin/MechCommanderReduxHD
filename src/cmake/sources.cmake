@@ -32,9 +32,16 @@ mc_vcxproj_sources(MCCORE_SOURCES ${MC_SRC}/lib/MCCore/MCCore.vcxproj ${MC_SRC}/
 mc_vcxproj_sources(MCREDUX_SOURCES ${MC_SRC}/apps/MCRedux/MCRedux.vcxproj ${MC_SRC}/apps/MCRedux)
 mc_vcxproj_sources(MCTESTS_SOURCES ${MC_SRC}/apps/MCRedux/mc_tests.vcxproj ${MC_SRC}/apps/MCRedux)
 
-# The AppImage's own update, plain C++: a Linux build puts it in the game; the Mac's in its tests alone.
-set(MC_APPIMAGE_SOURCES ${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCAppImageBackend.cpp)
-set_source_files_properties(${MC_SRC}/apps/MCRedux/MCAppImage.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+# The AppImage's own update, and Steam's variables kept from what the game opens, plain C++: a Linux build puts them in
+# the game; the Mac's in its tests alone.
+set(MC_APPIMAGE_SOURCES ${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCAppImageBackend.cpp
+                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp)
+set_source_files_properties(${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp
+                            PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
+# Linux's search of the home folder for a copy of the game, which MCGameFolder.cpp calls there: the same.
+set(MC_HOME_SEARCH_SOURCES ${MC_SRC}/apps/MCRedux/MCHomeSearch.cpp)
+set_source_files_properties(${MC_HOME_SEARCH_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # The GPU renderer's HLSL shaders, which MCCore.vcxproj compiles with dxc.
 mc_vcxproj_items(MCCORE_SHADERS ${MC_SRC}/lib/MCCore/MCCore.vcxproj ${MC_SRC}/lib/MCCore CustomBuild

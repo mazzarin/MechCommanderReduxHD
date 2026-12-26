@@ -79,4 +79,11 @@ namespace MCFanMaps
     /// briefing), <paramref name="text"/> as its file has it (its format codes and all), with its fixes.
     /// </summary>
     std::string FixBriefing(std::string_view briefingFile, std::string text);
+
+    /// <summary>
+    /// A match's objective, <paramref name="name"/> as its mission's file names it, as the tactical map and the results
+    /// say it: the fix whose quote is the whole name, of those the table has for the mission's Inner Sphere briefing's
+    /// file, <paramref name="briefingFile"/> (its name, case ignored; one list for both sides' objectives).
+    /// </summary>
+    std::string FixObjective(std::string_view briefingFile, std::string name);
 }

@@ -43,7 +43,7 @@ inline constexpr std::string_view MCReportTitle = "MechCommander Redux HD";
 
 /// <summary>
 /// Port-only: how the player repairs a copy missing what the program brings: the setup run again on Windows; the Mac's
-/// app, which comes whole, downloaded again.
+/// app and Linux's AppImage, which come whole, downloaded again.
 /// </summary>
 #ifdef _WIN32
 inline constexpr std::string_view MCRepairText = "Run the Redux HD setup again to repair the install.";

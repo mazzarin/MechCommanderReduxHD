@@ -46,6 +46,9 @@ namespace MCFirstStart
     constexpr std::string_view TryAgainButton = "TRY AGAIN";
     constexpr std::string_view QuitButton = "QUIT";
 
+    /// <summary>The most lines a question shows, unless it asks for more (<see cref="MCWindowOptions::MostLines"/>).</summary>
+    constexpr size_t MostLines = 12;
+
     /// <summary>
     /// The start's log, kept in memory from its making until <see cref="Stop"/> (SDL's log passed on as before, and put
     /// back then): what a first start's window copies for the player to send us (<see cref="MCCopyKeys"/>), as the game
@@ -98,6 +101,8 @@ namespace MCFirstStart
         std::optional<size_t> Answer;
         /// <summary>The log A, B, C copy to the clipboard (none: nothing is copied).</summary>
         MCOptionalRef<const MCStartLog> Log;
+        /// <summary>The most lines <see cref="Ask"/>'s text shows (<see cref="Wrapped"/>).</summary>
+        size_t MostLines = MCFirstStart::MostLines;
     };
 
     /// <summary>
@@ -145,16 +150,23 @@ namespace MCFirstStart
 
     /// <summary>
     /// <paramref name="text"/> as <see cref="Ask"/> shows it: lines of at most <paramref name="width"/> letters, broken
-    /// between words (a word too long for a line, within it), each '\n' starting a line. Past 12 lines the last
-    /// paragraph (the step to take) still shows whole and the text before it is cut short, ending "...".
+    /// between words (a word too long for a line, within it), each '\n' starting a line. Past <paramref name="mostLines"/>
+    /// the last paragraph (the step to take) still shows whole and the text before it is cut short, ending "...".
     /// </summary>
-    std::vector<std::string> Wrapped(std::string_view text, size_t width);
+    std::vector<std::string> Wrapped(std::string_view text, size_t width, size_t mostLines = MostLines);
 
     /// <summary>
-    /// Shows <paramref name="heading"/> and <paramref name="text"/>, wrapped, over a row of <paramref name="buttons"/>,
-    /// and waits for the player to press one: by the mouse, or the arrows and Enter (Escape presses the last).
+    /// Shows <paramref name="heading"/> and <paramref name="text"/>, wrapped, over a row of <paramref name="buttons"/> (more
+    /// rows when one can't hold them), and waits for the player to press one: by the mouse, or the arrows and Enter
+    /// (Escape presses the last).
     /// </summary>
     /// <returns>The button pressed; none when the window is closed, or can't open (logged).</returns>
     std::optional<size_t> Ask(std::string_view heading, std::string_view text,
                               std::span<const std::string_view> buttons, const MCWindowOptions& options = {});
+
+    /// <summary>As <see cref="Ask"/>, for a caller that must tell a question closed from one that couldn't be asked.</summary>
+    /// <returns>The button pressed, none when the window is closed; or why the question can't be shown (logged too).</returns>
+    std::expected<std::optional<size_t>, std::string> TryAsk(std::string_view heading, std::string_view text,
+                                                             std::span<const std::string_view> buttons,
+                                                             const MCWindowOptions& options = {});
 }

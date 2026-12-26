@@ -54,7 +54,7 @@ namespace
     }
 
     /// <summary>
-    /// The Mac's answers: short while the system's memory pressure is at warn or critical (a dispatch source tells each
+    /// The Mac's answers: memory low while the system's memory pressure is at warn or critical (a dispatch source tells each
     /// change; normal ends it), and on the card Metal's recommended working set for the device against what the
     /// process has allocated on it.
     /// </summary>
@@ -95,7 +95,10 @@ namespace
         MCMacMemory(const MCMacMemory&) = delete;
         MCMacMemory& operator=(const MCMacMemory&) = delete;
 
-        bool Short() override { return _Short->load(); }
+        MCMemoryRoom::MCStanding Standing() override
+        {
+            return _Short->load() ? MCMemoryRoom::MCStanding::Low : MCMemoryRoom::MCStanding::Plenty;
+        }
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override
         {

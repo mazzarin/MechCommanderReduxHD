@@ -1,6 +1,7 @@
 // Built without the precompiled header: MCCore's Win32 stand-ins (MCWin32Defs.h) and Windows.h cannot meet.
 #include "MCConsole.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <format>
 #include <iostream>
@@ -127,22 +128,48 @@ std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& 
 
 #else
 
-#include <cstring>
-
-#ifdef __APPLE__
 #include <cerrno>
-#include <crt_externs.h>
-#include <readpassphrase.h>
+#include <cstring>
 #include <unistd.h>
 #include <vector>
+
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <readpassphrase.h>
 #else
+#include <fstream>
 #include <memory>
 #include <termios.h>
 #endif
 
-#ifndef __APPLE__
 namespace
 {
+    /// <summary>This command line's words as the system keeps them, the program's first, or the system's error.</summary>
+    std::expected<std::vector<std::string>, int> CommandLine()
+    {
+#ifdef __APPLE__
+        return std::vector<std::string>(*_NSGetArgv(), *_NSGetArgv() + *_NSGetArgc());
+#else
+        // Each word ends with a zero.
+        errno = 0;
+        std::ifstream kept("/proc/self/cmdline", std::ios::binary);
+        std::vector<std::string> words;
+
+        for (std::string word; std::getline(kept, word, '\0');)
+        {
+            words.push_back(std::move(word));
+        }
+
+        if (words.empty())
+        {
+            return std::unexpected(errno != 0 ? errno : EIO);
+        }
+
+        return words;
+#endif
+    }
+
+#ifndef __APPLE__
     struct MCFileCloser
     {
         void operator()(FILE* file) const { std::fclose(file); }
@@ -193,8 +220,8 @@ namespace
 
         return got;
     }
-}
 #endif
+}
 
 void MCConsole::AttachParent()
 {
@@ -245,25 +272,28 @@ std::optional<std::string> MCConsole::ReadLine(std::string_view prompt, bool hid
     return line;
 }
 
-#ifdef __APPLE__
-
 std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& program)
 {
-    std::string name = program.string();
-    std::vector<char*> words(*_NSGetArgv(), *_NSGetArgv() + *_NSGetArgc());
+    auto line = CommandLine();
 
-    if (words.empty())
+    if (!line)
     {
-        words.push_back(nullptr);
+        return std::unexpected(static_cast<uint32_t>(line.error()));
     }
 
-    words.front() = name.data();
+    line->resize(std::max<size_t>(line->size(), 1));
+    line->front() = program.string();
+    std::vector<char*> words;
+
+    for (std::string& word : *line)
+    {
+        words.push_back(word.data());
+    }
+
     words.push_back(nullptr);
-    execv(name.c_str(), words.data());
+    execv(program.c_str(), words.data());
     // Only a program that couldn't be started comes back.
     return std::unexpected(static_cast<uint32_t>(errno));
 }
-
-#endif
 
 #endif

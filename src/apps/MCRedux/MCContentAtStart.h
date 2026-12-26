@@ -31,6 +31,13 @@ namespace MCContentAtStart
         MCUpdateWork::MCSourceMaker Source;
         /// <summary>The lowest content release the program plays (0: any).</summary>
         uint64_t LowestContentRelease = 0;
+        /// <summary>
+        /// Linux: no setup made the folder, nor can one be run again. The game downloads itself only where the player began
+        /// that (MCContentUpdater::InstallBegun), so nothing is put into a copy of their own; a copy whose record says its
+        /// content is in, but whose SYSTEM.CFG is gone, gets what's missing as a first start gets it all; and
+        /// <c>--get-content</c> answers for the art a program came for too, and for a question that can't be shown.
+        /// </summary>
+        bool NoSetup = false;
         /// <summary>How the first start's windows open (the tests': hidden, their answer given).</summary>
         MCFirstStart::MCWindowOptions Window;
         /// <summary>How long a lobby's start means the swap to take, at most (the tests': no time at all).</summary>

@@ -1174,6 +1174,45 @@ TEST_CASE("mco api: the match's ticket is asked for its session, the room's engi
     CHECK(service.Ticket(peer, Match(), epoch, true));
 }
 
+/// <summary>
+/// Port-only (Redux HD): only the requests that change nothing at MCO say it may get them twice, so a poll each second goes
+/// on one connection where the rest open their own (MCHttpSource::MCPost::Repeatable).
+/// </summary>
+TEST_CASE("mco api: the polls of the lobby and a room may be sent twice, and nothing that changes something at MCO")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{.Room = "Solaris Night", .RoomId = RoomId};
+    // Each one's answer is a success with nothing in it: what was asked is all that's looked at.
+    const auto repeatable = [&](std::string_view action, const auto& ask)
+    {
+        const size_t before = mco.Asked().size();
+        mco.AnswerJson(Success());
+        ask();
+        const MCTest::Scope scope(std::format("{}", action));
+        REQUIRE(mco.Asked().size() > before);
+        CHECK_EQ(Field(mco.Asked()[before].Post.Body, "action"), std::optional<std::string>(action));
+        return mco.Asked()[before].Post.Repeatable;
+    };
+
+    CHECK(repeatable("room_poll", [&] { static_cast<void>(service.RoomPoll(peer, seat)); }));
+    CHECK(repeatable("redux_stock_status", [&] { static_cast<void>(service.StockBuild(peer)); }));
+    // The lobby's, its answer without rooms: get_rooms after it.
+    mco.AnswerJson(Success());
+    CHECK(repeatable("lobby_poll", [&] { static_cast<void>(service.Lobby(peer)); }));
+    CHECK_EQ(Field(mco.Asked().back().Post.Body, "action"), std::optional<std::string>("get_rooms"));
+    CHECK(mco.Asked().back().Post.Repeatable);
+
+    CHECK(!repeatable("heartbeat", [&] { static_cast<void>(service.SetReady(peer, seat, true)); }));
+    CHECK(!repeatable("register_peer", [&] { static_cast<void>(service.LeaveRoom(peer)); }));
+    CHECK(!repeatable("unregister_peer", [&] { static_cast<void>(service.Unregister(peer)); }));
+    // The account's: making one twice is refused the second time.
+    mco.AnswerJson(LoginAnswer());
+    static_cast<void>(service.Create(peer, "PILOT", "pilot@example.com", "pass"));
+    CHECK(!mco.Asked().back().Post.Repeatable);
+}
+
 TEST_CASE("mco api: READY is a heartbeat; a match is published and closed by its session, a played one with the "
           "room's engine; leaving a room registers in the lobby")
 {

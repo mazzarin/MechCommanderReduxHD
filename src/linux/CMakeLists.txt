@@ -115,14 +115,15 @@ set_source_files_properties(${MC_SRC}/lib/bc7enc_rdo/ert.cpp PROPERTIES COMPILE_
 include(${MC_SRC}/cmake/game.cmake)
 
 # What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads, the internet
-# games and the relay's trust (MC_CURL_SOURCES), the AppImage's updates, the memory, the reports and the crashes' trace.
+# games and the relay's trust (MC_CURL_SOURCES), the AppImage's updates, the search of the home folder for a copy of the
+# game, the memory, the reports and the crashes' trace.
 set(MC_LINUX_OWN ${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryLinux.cpp
                  ${MC_SRC}/apps/MCRedux/MCCrashTraceLinux.cpp)
 set_source_files_properties(${MC_LINUX_OWN} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # Vulkan's types, for the cards' memory: from SDL's copy of Khronos' headers, for that file alone.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${MC_SRC}/lib/SDL-release-3.4.22/src/video/khronos)
-set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES} ${MC_LINUX_OWN})
+set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES} ${MC_HOME_SEARCH_SOURCES} ${MC_LINUX_OWN})
 
 add_executable(MCRedux ${MCREDUX_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)
@@ -132,8 +133,15 @@ target_link_libraries(MCRedux PRIVATE MCCore CURL::libcurl)
 # Port-only: the map editor's program beside the game's, as MCEditor.exe is on Windows: its core, and so the map command
 # (--map, apps/MCEditor/MapCommand.h), without its windows.
 add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
-                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
+                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp ${MC_SRC}/apps/MCRedux/MCAppImage.cpp
+                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp ${MC_HOME_SEARCH_SOURCES})
 target_link_libraries(MCEditor PRIVATE mc_editor MCCore)
+
+# A crash's places have their lines, as Windows' .pdb files give them, in the programs as built, which the run keeps.
+# The AppImage's are stripped of them (appimage.sh).
+foreach(program_part IN ITEMS MCCore mc_editor MCRedux MCEditor)
+  target_compile_options(${program_part} PRIVATE -g1)
+endforeach()
 
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)

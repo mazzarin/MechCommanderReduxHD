@@ -77,8 +77,6 @@ namespace
     constexpr float ButtonHeight = 16.0f;
     constexpr float ButtonSpacing = 8.0f;
     constexpr float LetterWidth = static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE);
-    /// <summary>The most lines a question shows (<see cref="MCFirstStart::Wrapped"/>).</summary>
-    constexpr size_t MostLines = 12;
     constexpr std::string_view CutShort = "...";
 
     /// <summary>How often the window is drawn while the work goes on.</summary>
@@ -200,10 +198,13 @@ namespace
         SDL_RenderPresent(renderer);
     }
 
+    /// <summary>The drawing's width between its margins.</summary>
+    constexpr float DrawingWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
+
     /// <summary>The letters a line of the drawing holds between its margins.</summary>
     size_t LineLetters()
     {
-        return static_cast<size_t>((static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin) / LetterWidth);
+        return static_cast<size_t>(DrawingWidth / LetterWidth);
     }
 
     /// <summary>A line cut short to <paramref name="width"/> letters, ending "...".</summary>
@@ -220,15 +221,27 @@ namespace
         std::string_view Label;
     };
 
-    /// <summary>The buttons in a row from the left margin, at <paramref name="top"/>.</summary>
+    /// <summary>
+    /// The buttons in a row from the left margin, at <paramref name="top"/>; one that doesn't fit begins the next row, and a
+    /// word longer than a row is cut.
+    /// </summary>
     std::vector<MCButton> LaidOut(std::span<const std::string_view> labels, float top)
     {
+        constexpr auto MostLetters = static_cast<size_t>((DrawingWidth - 2 * ButtonPadding) / LetterWidth);
         std::vector<MCButton> buttons;
         float left = Margin;
 
-        for (const std::string_view label : labels)
+        for (const std::string_view whole : labels)
         {
+            const std::string_view label = whole.substr(0, MostLetters);
             const float width = static_cast<float>(label.size()) * LetterWidth + 2 * ButtonPadding;
+
+            if (left > Margin && left + width > Margin + DrawingWidth)
+            {
+                left = Margin;
+                top += ButtonHeight + ButtonSpacing;
+            }
+
             buttons.push_back({{left, top, width, ButtonHeight}, label});
             left += width + ButtonSpacing;
         }
@@ -357,11 +370,10 @@ namespace
             SDL_RenderDebugText(renderer, Margin, RateTop, rate.c_str());
         }
 
-        const float barWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
-        const SDL_FRect filled = FilledBar(shown, barWidth);
+        const SDL_FRect filled = FilledBar(shown, DrawingWidth);
         SDL_RenderFillRect(renderer, &filled);
         SetColor(renderer, BarEdge);
-        const SDL_FRect edge{Margin, BarTop, barWidth, BarHeight};
+        const SDL_FRect edge{Margin, BarTop, DrawingWidth, BarHeight};
         SDL_RenderRect(renderer, &edge);
         Present(renderer, shot);
     }
@@ -558,7 +570,7 @@ std::expected<bool, MCFirstStart::MCFailure> MCFirstStart::Run(std::string_view 
     return RunIn(**open, heading, std::move(work), options);
 }
 
-std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t width)
+std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t width, size_t mostLines)
 {
     std::vector<std::string> lines;
     // Where the last paragraph's lines begin.
@@ -607,7 +619,7 @@ std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t wid
         lines.push_back(std::move(line));
     }
 
-    if (lines.size() <= MostLines)
+    if (lines.size() <= mostLines)
     {
         return lines;
     }
@@ -616,16 +628,16 @@ std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t wid
     const size_t last = lines.size() - lastStart;
     const size_t blank = lastStart > 0 && lines[lastStart - 1].empty() ? 1 : 0;
 
-    if (last + blank < MostLines)
+    if (last + blank < mostLines)
     {
-        const size_t before = MostLines - last - blank;
+        const size_t before = mostLines - last - blank;
         std::vector<std::string> shown(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
         CutLine(shown.back(), width);
         shown.insert(shown.end(), lines.begin() + static_cast<std::ptrdiff_t>(lastStart - blank), lines.end());
         return shown;
     }
 
-    lines.resize(MostLines);
+    lines.resize(mostLines);
     CutLine(lines.back(), width);
     return lines;
 }
@@ -640,20 +652,23 @@ namespace
         int Height = 0;
     };
 
-    MCQuestion LaidOutQuestion(std::string_view text, std::span<const std::string_view> buttons)
+    MCQuestion LaidOutQuestion(std::string_view text, std::span<const std::string_view> buttons, size_t mostLines)
     {
-        MCQuestion question{.Lines = MCFirstStart::Wrapped(text, LineLetters())};
+        MCQuestion question{.Lines = MCFirstStart::Wrapped(text, LineLetters(), mostLines)};
         const float buttonsTop = TextTop + static_cast<float>(question.Lines.size()) * LineHeight + ButtonsGap;
         question.Buttons = LaidOut(buttons, buttonsTop);
-        question.Height = static_cast<int>((buttonsTop + ButtonHeight + Margin) * DrawingScale);
+        const float lastTop = question.Buttons.empty() ? buttonsTop : question.Buttons.back().Area.y;
+        question.Height = static_cast<int>((lastTop + ButtonHeight + Margin) * DrawingScale);
         return question;
     }
 
-    /// <summary><see cref="MCFirstStart::Ask"/> in a window open already, made the question's height.</summary>
-    std::optional<size_t> AskIn(MCOpenWindow& window, std::string_view heading, std::string_view text,
-                                std::span<const std::string_view> buttons, const MCFirstStart::MCWindowOptions& options)
+    /// <summary><see cref="MCFirstStart::TryAsk"/> in a window open already, made the question's height.</summary>
+    std::expected<std::optional<size_t>, std::string> AskIn(MCOpenWindow& window, std::string_view heading,
+                                                            std::string_view text,
+                                                            std::span<const std::string_view> buttons,
+                                                            const MCFirstStart::MCWindowOptions& options)
     {
-        const MCQuestion question = LaidOutQuestion(text, buttons);
+        const MCQuestion question = LaidOutQuestion(text, buttons, options.MostLines);
         const std::vector<std::string>& lines = question.Lines;
         const std::vector<MCButton>& laidOut = question.Buttons;
         window.SetHeight(question.Height);
@@ -690,8 +705,9 @@ namespace
             }
             else if (!SDL_WaitEvent(&event))
             {
-                SDL_Log("First start: the question's window gets no events: %s", SDL_GetError());
-                return std::nullopt;
+                const std::string error = SDL_GetError();
+                SDL_Log("First start: the question's window gets no events: %s", error.c_str());
+                return std::unexpected(std::format("its window gets no events ({})", error));
             }
 
             do
@@ -777,18 +793,25 @@ namespace
 std::optional<size_t> MCFirstStart::Ask(std::string_view heading, std::string_view text,
                                         std::span<const std::string_view> buttons, const MCWindowOptions& options)
 {
+    return TryAsk(heading, text, buttons, options).value_or(std::nullopt);
+}
+
+std::expected<std::optional<size_t>, std::string> MCFirstStart::TryAsk(std::string_view heading, std::string_view text,
+                                                                       std::span<const std::string_view> buttons,
+                                                                       const MCWindowOptions& options)
+{
     if (buttons.empty())
     {
         return std::nullopt;
     }
 
-    const auto open = MCOpenWindow::Open(LaidOutQuestion(text, buttons).Height, options.Hidden);
+    const auto open = MCOpenWindow::Open(LaidOutQuestion(text, buttons, options.MostLines).Height, options.Hidden);
 
     if (!open)
     {
         SDL_Log("First start: the question \"%.*s\" can't be asked: %s", static_cast<int>(heading.size()),
                 heading.data(), open.error().c_str());
-        return std::nullopt;
+        return std::unexpected(open.error());
     }
 
     return AskIn(**open, heading, text, buttons, options);
@@ -825,7 +848,8 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
 
         // Last, as Escape presses it.
         buttons.push_back(QuitButton);
-        const std::optional<size_t> answer = AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options);
+        const std::optional<size_t> answer =
+            AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options).value_or(std::nullopt);
 
         if (!answer || buttons[*answer] == QuitButton)
         {

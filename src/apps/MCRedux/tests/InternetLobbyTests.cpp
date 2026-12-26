@@ -326,7 +326,8 @@ TEST_CASE("internet lobby: a socket's end is told as offline by each system's ow
 {
     for (const std::string_view offline :
          {"NSURLErrorDomain error -1009", "NSURLErrorDomain error -1003", "The socket failed (WinHTTP error 12007)",
-          "Reaching the service failed: Could not resolve host: games.test (libcurl error 6)"})
+          "Reaching the service failed: Could not resolve host: games.test (libcurl error 6)",
+          "Reaching the service failed: Could not resolve proxy: proxy.test (libcurl error 5)"})
     {
         const MCTest::Scope scope(offline);
         CHECK(MCSocketOffline(offline));
@@ -336,6 +337,7 @@ TEST_CASE("internet lobby: a socket's end is told as offline by each system's ow
          {"closed (1006)", "closed (1001): offline for maintenance", "closed (4001): the room could not be found",
           "closed (4001): NSURLErrorDomain error -1009", "NSURLErrorDomain error -1001",
           "Reaching the service failed (WinHTTP error 12029)",
+          "The socket failed: Recv failure: Connection reset by peer (libcurl error 56)",
           "the service's certificate wasn't trusted (Reaching the service failed: expired (libcurl error 60))"})
     {
         const MCTest::Scope scope(reached);

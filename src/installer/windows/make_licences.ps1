@@ -1,17 +1,20 @@
-# Port-only (the personal build): writes the setup's licences file, the open-source code built into the Windows
-# program (MCRedux.exe, SDL3.dll, MCEditor.exe) with each one's licence, for MechCommanderRedux.iss. The libraries and
-# their licences are src\lib\licences.json's (the Mac bundle's are made from it too); a folder in src\lib it doesn't
-# name stops it.
+# Port-only (the personal build): writes the licences file, the open-source code built into the Windows program
+# (MCRedux.exe, SDL3.dll, MCEditor.exe) with each one's licence, for MechCommanderRedux.iss; or with -Platform linux,
+# the AppImage's (src\linux\appimage.sh). The libraries and their licences are src\lib\licences.json's (the Mac
+# bundle's are made from it too); a folder in src\lib it doesn't name stops it. -Also names a file of notices for what
+# isn't in src\lib, added at the end as it is.
 #
-#   pwsh -NoProfile -File src\installer\windows\make_licences.ps1 -LibDir src\lib -Out <file>
+#   pwsh -NoProfile -File src\installer\windows\make_licences.ps1 -LibDir src\lib -Out <file> [-Platform linux]
+#       [-Also <file>]
 param(
     [Parameter(Mandatory)][string]$LibDir,
-    [Parameter(Mandatory)][string]$Out
+    [Parameter(Mandatory)][string]$Out,
+    [ValidateSet('windows', 'linux')][string]$Platform = 'windows',
+    [string]$Also
 )
 
 $ErrorActionPreference = 'Stop'
 
-$platform = 'windows'
 $manifest = Get-Content -LiteralPath (Join-Path $LibDir 'licences.json') -Raw -Encoding utf8 | ConvertFrom-Json
 $named = @($manifest.Ours) + @($manifest.Libraries | ForEach-Object { $_.Folder })
 $unnamed = @(Get-ChildItem -LiteralPath $LibDir -Directory | Where-Object { $named -notcontains $_.Name })
@@ -32,7 +35,7 @@ $lines.Add('')
 
 foreach ($library in $manifest.Libraries) {
     # One platform, or a list of them: -notcontains takes either.
-    if ($library.Only -and $library.Only -notcontains $platform) {
+    if ($library.Only -and $library.Only -notcontains $Platform) {
         continue
     }
 
@@ -55,7 +58,17 @@ foreach ($library in $manifest.Libraries) {
     $lines.Add('')
 }
 
+if ($Also) {
+    $lines.Add((Get-Content -LiteralPath $Also -Raw -Encoding utf8).Trim())
+    $lines.Add('')
+}
+
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
-# One kind of line ending throughout (the licence files differ), as Notepad shows it.
-$text = ($lines -join "`n") -replace "`r`n", "`n" -replace "`n", "`r`n"
+# One kind of line ending throughout (the licence files differ): Windows' as Notepad shows it, or the system's own.
+$text = ($lines -join "`n") -replace "`r`n", "`n"
+
+if ($Platform -eq 'windows') {
+    $text = $text -replace "`n", "`r`n"
+}
+
 [System.IO.File]::WriteAllText($Out, $text, [System.Text.UTF8Encoding]::new($false))

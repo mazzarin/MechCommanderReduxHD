@@ -41,8 +41,9 @@ namespace MCAppImage
     constexpr std::string_view MovedText = "Redux HD's file has moved. Start the game again to update it.";
     /// <summary>The new version doesn't start here: it, and the version that goes on.</summary>
     constexpr std::string_view RefusedFormat = "Version {} doesn't run on this Linux. You can still play {}.";
-    /// <summary>RESTART didn't start the version that's in (<see cref="StartAgain"/>).</summary>
+    /// <summary>RESTART didn't start the game (<see cref="StartAgain"/>): a new version in, or none.</summary>
     constexpr std::string_view NotStartedFormat = "Version {} is in. Start the game again to play it.";
+    constexpr std::string_view NotStartedText = "Start the game again to play.";
     /// <summary>
     /// What isn't the new version's fault, so RETRY may do: another program changed its file, or the system couldn't
     /// run it just then (and why).
@@ -84,11 +85,52 @@ namespace MCAppImage
     };
 
     /// <summary>
-    /// The AppImage that <paramref name="program"/>, the program running, started from, asked as the game starts. None,
-    /// and why, when an update can't replace it: the program doesn't lie in an AppImage (APPIMAGE then names another
-    /// program's: a launcher that is one hands its own down), or its folder can't be written to.
+    /// The AppImage that <paramref name="program"/> (the program running, or its folder) started from, whether or not an
+    /// update can replace it, asked as the game starts: the file may be moved later. None, and why, when the program
+    /// doesn't lie in an AppImage (APPIMAGE then names another program's: a launcher that is one hands its own down).
     /// </summary>
-    std::expected<MCFile, std::string> Running(MCUpdateDisk& disk, const std::filesystem::path& program);
+    std::expected<MCFile, std::string> Of(const std::filesystem::path& program);
+
+    /// <summary>
+    /// The AppImage an update replaces: the one <paramref name="program"/> started from (<see cref="Of"/>). None, and why,
+    /// when there's none, or its folder can't be written to.
+    /// </summary>
+    std::expected<MCFile, std::string> Running(const std::filesystem::path& program);
+
+    /// <summary>
+    /// The copy an AppImage's starter unpacked to start this program, where it mounts none (MCFile::Unpacked). The
+    /// starter would clear it away as the game ends, and doesn't (type2-runtime's issue 166), so the game does: each
+    /// version left a hundred megabytes in the temporary folder, which is memory on many systems. Every program in it
+    /// holds it for as long as it runs (the map editor and the games it starts share one), and the last clears it, where
+    /// it's sure to be that starter's doing: in any doubt it stays.
+    /// </summary>
+    class MCUnpackedCopy
+    {
+    public:
+        /// <summary>
+        /// Holds the copy <paramref name="program"/> lies in, so no other program deletes it: none in a mounted AppImage or
+        /// a folder unpacked by hand (--appimage-extract). It's this one's to delete only where its own starter unpacked
+        /// it, in the temporary folder, and isn't told to keep it (NO_CLEANUP).
+        /// </summary>
+        explicit MCUnpackedCopy(const std::filesystem::path& program);
+        ~MCUnpackedCopy() { Clear(); }
+
+        MCUnpackedCopy(const MCUnpackedCopy&) = delete;
+        MCUnpackedCopy& operator=(const MCUnpackedCopy&) = delete;
+
+        /// <summary>
+        /// Lets go of it, and deletes it when it's this one's, nobody else holds it and no other has taken its place: as
+        /// the program ends, or right before it becomes another (<see cref="StartAgain"/>, whose AppImage unpacks anew).
+        /// This program runs on from what it has open.
+        /// </summary>
+        void Clear();
+
+    private:
+        /// <summary>The folder, where it's this program's to delete; empty.</summary>
+        std::filesystem::path _Folder;
+        /// <summary>The folder, open and locked with whoever else runs from it; none.</summary>
+        int _Held = -1;
+    };
 
     /// <summary>The program that's to go in, as release.json names it.</summary>
     struct MCNew
@@ -161,8 +203,8 @@ namespace MCAppImage
 
     /// <summary>
     /// Checks <paramref name="wanted"/>'s download as it is on the disk, whatever was hashed as it arrived, then runs
-    /// it once with <see cref="StartsSwitch"/>, given the AppImage's own permissions, and waits for it. It has ended,
-    /// and all it started, whatever this returns.
+    /// it once with <see cref="StartsSwitch"/>, given the AppImage's own permissions and what <see cref="StartAgain"/>
+    /// gives it, and waits for it. It has ended, and all it started, whatever this returns.
     /// </summary>
     /// <returns>The file that said its build and ended well, as <see cref="PutInPlace"/> is to find it.</returns>
     std::expected<MCMark, MCFailedTry> Try(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted,
@@ -180,7 +222,8 @@ namespace MCAppImage
     /// <summary>
     /// The game starts again as <paramref name="program"/>, with this start's <paramref name="arguments"/> (the first
     /// is the program's) and <paramref name="added"/>: this process becomes it, so Steam sees the same game running, no
-    /// second one ever does, and every file open now closes, locks with them. The last thing a game does.
+    /// second one ever does, and every file open now closes, locks with them. It has the variables Steam started this one
+    /// with (<see cref="MCSteamVariables::TakenOut"/>), which stay out of this one's. The last thing a game does.
     /// </summary>
     /// <returns>Only when it couldn't: why.</returns>
     std::string StartAgain(const std::filesystem::path& program, bool unpacked, std::span<const std::string> arguments,

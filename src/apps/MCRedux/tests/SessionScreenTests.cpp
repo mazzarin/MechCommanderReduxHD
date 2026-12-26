@@ -5520,7 +5520,8 @@ TEST_CASE("fan maps: the table names, credits, lists and fixes the fan maps by t
                     {"quote": "capture one", "shown": "Capture one"},
                     {"quote": "Caf\u00e9", "shown": "Bar"}]},
             "winterna.mpk": {"listed": false}},
-        "briefings": {"cArgePla.txt": [{"quote": "mechs", "shown": "'Mechs"}]}})json");
+        "briefings": {"cArgePla.txt": [{"quote": "mechs", "shown": "'Mechs"}]},
+        "objectives": {"isArgePla.txt": [{"quote": "CAPTURE DA HQ!!", "shown": "Capture Enemy HQ"}]}})json");
     REQUIRE(table.Read.has_value());
 
     for (const std::string_view file :
@@ -5565,12 +5566,17 @@ TEST_CASE("fan maps: the table names, credits, lists and fixes the fan maps by t
     CHECK(arena == std::vector<std::string>{"!!!! JUMP CAPABLE MECHS ARE A MUST !!!!"});
     CHECK_EQ(MCFanMaps::FixBriefing("CARGEPLA.TXT", "%fc1Bring mechs.%n"), std::string("%fc1Bring 'Mechs.%n"));
     CHECK_EQ(MCFanMaps::FixBriefing("isArgePla.txt", "Bring mechs."), std::string("Bring mechs."));
+    // An objective's fix is its whole name's, by the mission's Inner Sphere briefing.
+    CHECK_EQ(MCFanMaps::FixObjective("ISARGEPLA.TXT", "CAPTURE DA HQ!!"), std::string("Capture Enemy HQ"));
+    CHECK_EQ(MCFanMaps::FixObjective("isArgePla.txt", "CAPTURE DA HQ!! NOW"), std::string("CAPTURE DA HQ!! NOW"));
+    CHECK_EQ(MCFanMaps::FixObjective("cArgePla.txt", "CAPTURE DA HQ!!"), std::string("CAPTURE DA HQ!!"));
 
     // Points that aren't two counts, and a fix beyond Latin-1: not read, so no fan maps (every map 1998's, as written).
     for (const std::string_view bad :
          {R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1, -2]}}})json",
           R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1]}}})json",
-          R"json({"maps": {"a.mpk": {"description": [{"quote": "\u2019", "shown": "'"}]}}})json", "[1, 2]"})
+          R"json({"maps": {"a.mpk": {"description": [{"quote": "\u2019", "shown": "'"}]}}})json",
+          R"json({"objectives": {"isa.txt": [{"quote": "CAPTURE DA HQ!!"}]}})json", "[1, 2]"})
     {
         const MCTest::Scope scope{std::string(bad)};
         const MCScratchFanMaps wrong(folder.Path() / "wrong.json", bad);

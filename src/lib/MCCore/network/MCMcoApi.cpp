@@ -98,6 +98,16 @@ namespace
     /// <summary>The lobby requests that carry no identity_ids (the launcher's PostCoreAsync).</summary>
     constexpr std::array<std::string_view, 4> NoIdentityActions = {RegisterAction, RecoverAction, UnregisterAction,
                                                                    ResetAction};
+    constexpr std::string_view RoomPollAction = "room_poll";
+    constexpr std::string_view LobbyPollAction = "lobby_poll";
+    constexpr std::string_view RoomsAction = "get_rooms";
+    constexpr std::string_view StockStatusAction = "redux_stock_status";
+    /// <summary>
+    /// Port-only (Redux HD): the lobby requests that only ask, so MCO may get one twice: a room's and the lobby's, once a
+    /// second or so, and the two asked with them.
+    /// </summary>
+    constexpr std::array<std::string_view, 4> PollActions = {RoomPollAction, LobbyPollAction, RoomsAction,
+                                                             StockStatusAction};
     /// <summary>The lobby requests that say the system (client_os).</summary>
     constexpr std::array<std::string_view, 2> SystemActions = {RegisterAction, RecoverAction};
 
@@ -1242,7 +1252,7 @@ namespace MCMcoApi
             }
         }
 
-        const auto answer = AskChat("room_poll", extra, peer);
+        const auto answer = AskChat(RoomPollAction, extra, peer);
 
         if (!answer)
         {
@@ -1521,7 +1531,7 @@ namespace MCMcoApi
                                 {"is_ready", std::string(Zero)},
                                 {"desktop_after", std::string(Zero)},
                                 {"friend_notification_after", std::string(Zero)}};
-        const auto answer = AskChat("lobby_poll", extra, peer);
+        const auto answer = AskChat(LobbyPollAction, extra, peer);
 
         if (!answer)
         {
@@ -1542,7 +1552,7 @@ namespace MCMcoApi
             return lobby;
         }
 
-        const auto listed = AskChat("get_rooms", {}, peer);
+        const auto listed = AskChat(RoomsAction, {}, peer);
 
         if (!listed)
         {
@@ -1555,7 +1565,7 @@ namespace MCMcoApi
 
     MCResult<std::optional<std::string>> MCService::StockBuild(MCPeer& peer)
     {
-        const auto answer = AskChat("redux_stock_status", {}, peer);
+        const auto answer = AskChat(StockStatusAction, {}, peer);
 
         if (!answer)
         {
@@ -1639,7 +1649,7 @@ namespace MCMcoApi
         }
 
         std::string body = FormBody(fields);
-        auto answer = Post(_Client.Chat, FormType, body);
+        auto answer = Post(_Client.Chat, FormType, body, Among(action, PollActions));
         Wipe(body);
         return answer;
     }
@@ -1677,10 +1687,12 @@ namespace MCMcoApi
     }
 
     MCResult<MCService::MCAnswer> MCService::Post(const std::string& address, std::string_view contentType,
-                                                  std::string& body)
+                                                  std::string& body, bool repeatable)
     {
-        MCHttpSource::MCPost post{
-            .ContentType = std::string(contentType), .Body = body, .UserAgent = _Client.UserAgent};
+        MCHttpSource::MCPost post{.ContentType = std::string(contentType),
+                                  .Body = body,
+                                  .UserAgent = _Client.UserAgent,
+                                  .Repeatable = repeatable};
         MCGather reply;
         const auto sent = _Transfer.Post(address, post, reply);
         Wipe(post.Body);

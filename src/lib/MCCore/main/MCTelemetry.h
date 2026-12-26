@@ -25,7 +25,7 @@ namespace MCInstalled
 // Port-only (the personal build): reports of the player's computer, how smoothly the game runs on it (frame times, what
 // fell back to keep up), its settings and its crashes, under the copy's random ID, sent to the project's own server (a Cloudflare Worker) for the performance targets; PLAN.md's "Telemetry"
 // has the design. A backend the app sets before the game starts (the Mac app's, apps/MCRedux/MCTelemetryMac.mm;
-// Windows', MCTelemetryWin.cpp) reads the machine and sends; this keeps the player's consent, measures the play, keeps
+// Windows', MCTelemetryWin.cpp; Linux's, MCTelemetryLinux.cpp) reads the machine and sends; this keeps the player's consent, measures the play, keeps
 // the black box and makes the reports. Nothing is sent before the player has seen the notice or answered the question
 // (the main menu shows it: logistics/MCReportsNotice.h), nor while REPORTS (HD OPTIONS) is off, what waited to go as it
 // was turned off included; a build without a backend (upstream, the tests) sends nothing.
@@ -148,7 +148,7 @@ namespace MCTelemetry
         /// <summary>
         /// The time the computer has been awake, from any start: play's frames are timed by it, so a frame across the
         /// machine asleep counts only its waking part. The Mac's and Windows' backends read their systems' clocks that
-        /// stop in sleep; this one doesn't.
+        /// stop in sleep; this one doesn't there, but does on Linux, whose backend uses it.
         /// </summary>
         virtual std::chrono::nanoseconds Awake() { return std::chrono::steady_clock::now().time_since_epoch(); }
 
@@ -360,6 +360,11 @@ namespace MCTelemetry
     {
         uint64_t Release = 0;
         std::optional<uint64_t> Due;
+        /// <summary>
+        /// The world's HD art installed, by its pixels to one of the original's side: 3 (FULL) or 2 (2X), as HD OPTIONS'
+        /// HD ART SIZE has it (MCContentList::Hd2xSet); none without HD art.
+        /// </summary>
+        std::optional<int32_t> ArtScale;
         /// <summary>
         /// The fan campaigns the release lists, by id, got or not: a crash in one says which (not sent by itself).
         /// </summary>

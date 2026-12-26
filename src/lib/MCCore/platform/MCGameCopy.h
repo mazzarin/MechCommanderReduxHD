@@ -37,14 +37,14 @@ public:
     void Wait();
 
     /// <summary>
-    /// Asks it to quit (the Mac's SIGTERM, which the game takes as its window closed) and, if it hasn't within a few
-    /// seconds, ends it; on Windows ends it, as the launcher's job object does.
+    /// Asks it to quit (the Mac's and Linux's SIGTERM, which the game takes as its window closed) and, if it hasn't
+    /// within a few seconds, ends it; on Windows ends it, as the launcher's job object does.
     /// </summary>
     void Stop();
 
 private:
     MCGameCopy() = default;
 
-    /// <summary>The process (its id on the Mac, its handle on Windows); 0 once it has quit and been waited for.</summary>
+    /// <summary>The process (its handle on Windows, elsewhere its id); 0 once it has quit and been waited for.</summary>
     intptr_t _Process = 0;
 };

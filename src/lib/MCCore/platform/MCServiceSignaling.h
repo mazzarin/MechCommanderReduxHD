@@ -14,6 +14,7 @@
 #include "platform/MCWebSocket.h"
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -122,8 +123,41 @@ enum class MCServiceRefusal
 /// <summary>Whether <paramref name="text"/> is a game's code as the service makes them (four characters, no lookalikes).</summary>
 bool MCIsGameCode(std::string_view text);
 
-/// <summary>The refusal the service's message type <paramref name="type"/> names ("nogame", "update"...), if it names one.</summary>
-std::optional<MCServiceRefusal> MCServiceRefusalNamed(std::string_view type);
+/// <summary>
+/// Port-only (Redux HD): the service's having turned this game away for good, on whichever of its sockets the service said
+/// so (a game's, the games list's, a lookup's): it must update, or its copy is blocked. INTERNET lists and joins nothing
+/// from then on, however often it's left and come back to. Kept while the game runs, as an update starts it afresh; a
+/// games list that comes after all ends the asking for an update.
+/// </summary>
+namespace MCServiceTurnedAway
+{
+    /// <summary>Why, while the service turns this game away.</summary>
+    std::optional<MCServiceRefusal> Now();
+
+    /// <summary>
+    /// How often the service has said so. The games list keeps it as it opens a socket: only one opened since the last
+    /// time tells that this game is no longer too old.
+    /// </summary>
+    uint64_t Times();
+
+    /// <summary>The service refused a socket for <paramref name="refusal"/>; any but those two passes.</summary>
+    void Heard(MCServiceRefusal refusal);
+
+    /// <summary>
+    /// The games list came on a socket opened when <see cref="Times"/> was <paramref name="times"/>: this game needs no
+    /// update. The service holds its list to that alone, so the list says nothing of a block.
+    /// </summary>
+    void Listed(uint64_t times);
+
+    /// <summary>Nothing heard yet: the internet games are set up (MCInternetGame::Setup).</summary>
+    void Forget();
+}
+
+/// <summary>
+/// The refusal the service's message type <paramref name="type"/>, just come on one of this game's sockets, names
+/// ("nogame", "update"...), if it names one; one for good is kept (<see cref="MCServiceTurnedAway"/>).
+/// </summary>
+std::optional<MCServiceRefusal> MCServiceRefusalHeard(std::string_view type);
 
 /// <summary>The service's lengths for a game's name, a player's and a mission's (its protocol.js).</summary>
 inline constexpr size_t MCServiceGameNameMost = 24;

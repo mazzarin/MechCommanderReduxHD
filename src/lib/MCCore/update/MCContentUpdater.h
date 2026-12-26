@@ -100,6 +100,11 @@ namespace MCContentUpdater
         /// it that it takes out here too, and GET of it takes them off (main/MCUpdater.h's RemoveCampaign, GetCampaign).
         /// </summary>
         MCPackageIds Removed;
+        /// <summary>
+        /// Linux, which has no setup: the player began the game's download here (<see cref="BeginInstall"/>), so a first
+        /// install may go in. An HD choice alone, kept in a copy of the player's own, never says so.
+        /// </summary>
+        bool Begun = false;
 
         bool operator==(const MCChoice&) const = default;
     };
@@ -173,6 +178,11 @@ namespace MCContentUpdater
         /// downloads it by hand (MCReleaseHosts::DownloadPage). No program and no content.
         /// </summary>
         bool ByHand = false;
+        /// <summary>
+        /// By hand, and the program running is below release.json's lowest release a copy may stay on: it can't be
+        /// skipped.
+        /// </summary>
+        bool RequiredByHand = false;
         /// <summary>
         /// An update armed at an earlier start whose setup still waits for one of the player's own
         /// (MCSetupBackend::Waiting): nothing to fetch or ask, no content, only said, as nothing else would. By the version
@@ -341,7 +351,8 @@ namespace MCContentUpdater
 
     /// <summary>
     /// Keeps <paramref name="sets"/> (the game's data added) as the sets the player chose, the HD art's size chosen by
-    /// <paramref name="picked"/>, and the packages taken out (<paramref name="removed"/>; none: those kept already).
+    /// <paramref name="picked"/>, and the packages taken out (<paramref name="removed"/>; none: those kept already). A
+    /// download begun stays begun.
     /// </summary>
     std::expected<void, std::string> Choose(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                             const MCSets& sets, MCPicked picked = MCPicked::Machine,
@@ -378,6 +389,15 @@ namespace MCContentUpdater
     /// content is recorded installed yet. The game then gets the content before anything opens.
     /// </summary>
     bool AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
+
+    /// <summary>
+    /// Linux: marks the game's download as begun in <paramref name="gameFolder"/>, which the player chose for it, with the
+    /// game's data alone chosen; the start then gets it as a first install.
+    /// </summary>
+    std::expected<void, std::string> BeginInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
+
+    /// <summary>Whether the game's download was begun there (<see cref="MCChoice::Begun"/>).</summary>
+    bool InstallBegun(MCUpdateDisk& disk, const std::filesystem::path& gameFolder);
 
     /// <summary>
     /// Port-only (Redux HD): what a folder holds of a setup's install, by the files the Windows setup and the game both

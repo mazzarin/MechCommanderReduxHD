@@ -1,4 +1,9 @@
 #include "stdafx.h"
+#ifdef __linux__
+#include "MCAppImage.h"
+#include "MCAppImageBackend.h"
+#include "MCSteamVariables.h"
+#endif
 #include "MCConsole.h"
 #include "MCContentAtStart.h"
 #include "MCCrashTrace.h"
@@ -62,11 +67,13 @@
 
 #if defined(__APPLE__)
 #include "MCSparkleUpdater.h"
-
-#include <unistd.h>
 #elif defined(_WIN32)
 #include "MCSetupRun.h"
 #include "update/MCSetupBackend.h"
+#endif
+
+#ifndef _WIN32
+#include <unistd.h>
 #endif
 
 namespace
@@ -131,7 +138,7 @@ namespace
 #elif defined(__APPLE__)
     constexpr std::string_view ReleasePlatform = MCReleaseFile::MacPlatform;
 #else
-    constexpr std::string_view ReleasePlatform = "linux";
+    constexpr std::string_view ReleasePlatform = MCReleaseFile::LinuxPlatform;
 #endif
 
     /// <summary>The command line's help text.</summary>
@@ -154,7 +161,7 @@ namespace
         "                 - The internet games' trial: a link through the trial service\n"
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
         "                 - Signs in to MechCommander Online and lists its rooms\n"
-#if defined(__APPLE__)
+#ifndef _WIN32
         "  --map check | build | show | picture | play | new | edit | pack <map> [--json]\n"
         "                 - Checks, builds, shows, pictures, plays, makes or changes a map of\n"
         "                   the --data folder's, with no window, or packs it as one file to\n"
@@ -206,26 +213,67 @@ namespace
                                  std::string(MessageTitle).c_str(), text.c_str(), nullptr);
     }
 
+#ifdef __linux__
     /// <summary>
-    /// Shows <paramref name="text"/>, why the game doesn't start, as <see cref="Report"/> does; on the Mac in a message
-    /// box too unless MCRedux was started from a terminal: an app opened from the Finder has none, so Report's text would
-    /// reach no one.
+    /// The start's messages and its question in the game's own window (MCFirstStart::Ask), where the desktop shows no
+    /// message box (Wayland without zenity): their headings, and the most lines the question takes, for the long paths of
+    /// the copies it lists.
+    /// </summary>
+    constexpr std::string_view StoppedHeading = "THE GAME DIDN'T START.";
+    constexpr std::string_view WhichGameHeading = "MECHCOMMANDER GOLD";
+    constexpr size_t MostQuestionLines = 24;
+#endif
+
+#ifndef _WIN32
+    /// <summary>
+    /// Shows <paramref name="text"/>, an error <see cref="Report"/> has written, in a message box unless MCRedux was
+    /// started from a terminal: opened from the Finder or a Linux desktop it has none, so the text would reach no one. On
+    /// Linux it's in the game's own window where no message box can be shown.
+    /// </summary>
+    void ShowWithoutTerminal(const std::string& text)
+    {
+        if (isatty(STDERR_FILENO) != 0 ||
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(MessageTitle).c_str(), text.c_str(), nullptr))
+        {
+            return;
+        }
+
+        SDL_Log("The start's message can't be shown in a message box: %s", SDL_GetError());
+#ifdef __linux__
+        constexpr std::array<std::string_view, 1> Buttons = {MCFirstStart::QuitButton};
+        static_cast<void>(MCFirstStart::Ask(StoppedHeading, text, Buttons, {.MostLines = MostQuestionLines}));
+#endif
+    }
+#endif
+
+    /// <summary>
+    /// Shows <paramref name="text"/>, why the game doesn't start, as <see cref="Report"/> does, and on the Mac and Linux in
+    /// a message box where there's no terminal.
     /// </summary>
     void ReportStop(const std::string& text)
     {
         Report(text, true);
-#if defined(__APPLE__)
-        if (isatty(STDERR_FILENO) == 0 &&
-            !SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(MessageTitle).c_str(), text.c_str(), nullptr))
-        {
-            SDL_Log("The start's message can't be shown: %s", SDL_GetError());
-        }
+#ifndef _WIN32
+        ShowWithoutTerminal(text);
+#endif
+    }
+
+    /// <summary>
+    /// Shows <paramref name="text"/>, an error before the game's folder is found, followed on a terminal by <paramref
+    /// name="help"/> (the usage: a message box only needs the error). On Linux it's in a message box where there's no
+    /// terminal; the Mac's goes to the terminal alone, so a script that names no game there has no box to wait on.
+    /// </summary>
+    void ReportEarlyStop(const std::string& text, std::string_view help = {})
+    {
+        Report(MCConsole::HasOutput() && !help.empty() ? std::format("{}\n\n{}", text, help) : text, true);
+#ifdef __linux__
+        ShowWithoutTerminal(text);
 #endif
     }
 
     /// <summary>
     /// Port-only (SPEC-menus.md): whether the remade menus' files, which come with the program (the Mac app's resources,
-    /// beside the programs on Windows), load; when they don't, the player is told how to repair the copy, and the game
+    /// beside the programs on Windows and Linux), load; when they don't, the player is told how to repair the copy, and the game
     /// doesn't start. Should the menus fail once the game is going, it stops with the same words (MCRmlFlow::Broken).
     /// </summary>
     bool MenusLoad()
@@ -240,19 +288,70 @@ namespace
     /// </summary>
     bool AwaitsInstall(const std::filesystem::path& folder, bool contentUpdates)
     {
-        return contentUpdates && !folder.empty() && MCContentUpdater::AwaitsInstall(*MakeDisk(), folder);
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        return contentUpdates && !folder.empty() &&
+#ifdef __linux__
+               // (An HD choice alone, in a copy of the player's own, awaits nothing.)
+               MCContentUpdater::InstallBegun(*disk, folder) &&
+#endif
+               MCContentUpdater::AwaitsInstall(*disk, folder);
     }
 
+#ifdef __linux__
     /// <summary>
-    /// The game's folder: the first of the --data folder (when given), the current folder and the executable's folder
-    /// that holds the game's data. Without --data, then the folder an installer prepared for its first start (in a
-    /// build that updates its content, <paramref name="contentUpdates"/>), the folder chosen last time, the one copy in
-    /// the usual places (MCGameFolder), or the player's choice, remembered for next time. Empty when the player quits;
-    /// an error naming every folder tried when --data names no game (a script gets no questions).
+    /// Linux's question of which copy to play (MCGameFolder::Ask), with the game's download offered into <paramref
+    /// name="install"/>, where <paramref name="offersDownload"/>: in the game's own window where the desktop shows no
+    /// message box. An install there that has lost its game is told of: there's no setup to run again, and the download
+    /// gets what's missing. A folder picked where a download isn't finished goes on with it, in a build that updates its
+    /// content (<paramref name="contentUpdates"/>).
     /// </summary>
-    std::expected<std::filesystem::path, std::string> FindGameData(const std::filesystem::path& dataArgument,
-                                                                   const std::filesystem::path& userFolder,
-                                                                   bool contentUpdates)
+    MCGameFolder::MCAskOptions LinuxQuestion(const std::filesystem::path& install, bool offersDownload,
+                                             bool contentUpdates)
+    {
+        using MCContentUpdater::MCSetupInstall;
+        MCGameFolder::MCAskOptions options{
+            .OwnWindow = [](std::string_view text, std::span<const std::string_view> buttons)
+            { return MCFirstStart::TryAsk(WhichGameHeading, text, buttons, {.MostLines = MostQuestionLines}); },
+            .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
+            .Unfinished = [contentUpdates](const std::filesystem::path& folder)
+            { return AwaitsInstall(folder, contentUpdates); }};
+
+        if (offersDownload && MCContentUpdater::SetupInstallOf(*MakeDisk(), install) == MCSetupInstall::Kept &&
+            !MCContentUpdater::AwaitsInstall(*MakeDisk(), install))
+        {
+            options.Notice =
+                std::format("The game downloaded to {} has lost some of its files. Download gets them again.",
+                            MCFileSystem::ToUtf8(install));
+        }
+
+        return options;
+    }
+#endif
+
+    /// <summary>The game's folder found at the start (<see cref="FindGameData"/>).</summary>
+    struct MCGameFound
+    {
+        /// <summary>The folder; empty when the player quits.</summary>
+        std::filesystem::path Folder;
+        /// <summary>
+        /// Linux: the search found it, and it's to be remembered once the game has read its SYSTEM.CFG: a copy the game
+        /// can't play isn't kept to. A choice made before, or in another start since, stays (MCGameFolder::RememberFound).
+        /// </summary>
+        bool RememberOnceRead = false;
+    };
+
+    /// <summary>
+    /// The game's folder: the first of the --data folder (when given), the current folder and the program's folder (on
+    /// Linux the AppImage's, MCGameFolder::ProgramFolder) that holds the game's data. Without --data, then the folder an
+    /// installer prepared for its first start (in a build that updates its content, <paramref name="contentUpdates"/>),
+    /// the folder chosen last time, the one copy in the usual places (MCGameFolder), or the player's choice, remembered
+    /// for next time. On Linux, where the question chose the download, the folder chosen last time comes before one a
+    /// download waits in, the current and the program's folder too, and MCREDUX_CHOOSE_FOLDER before both. The folder is
+    /// empty when the player quits; an error naming every folder tried when --data names no game (a script gets no
+    /// questions), or why the question can't be asked.
+    /// </summary>
+    std::expected<MCGameFound, std::string> FindGameData(const std::filesystem::path& dataArgument,
+                                                         const std::filesystem::path& userFolder, bool contentUpdates)
     {
         std::vector<std::filesystem::path> candidates;
 
@@ -264,19 +363,38 @@ namespace
         std::error_code error;
         candidates.push_back(std::filesystem::current_path(error));
 
-        // SDL keeps the base path (null when it can't tell).
-        if (SDL_GetBasePath() != nullptr)
+        if (std::filesystem::path folder = MCGameFolder::ProgramFolder(); !folder.empty())
         {
-            candidates.push_back(MCFileSystem::FromUtf8(SDL_GetBasePath()));
+            candidates.push_back(std::move(folder));
         }
 
+        const bool choose = MCGameFolder::ChoiceRequested();
+        const std::filesystem::path remembered = MCGameFolder::Remembered(userFolder);
+#ifdef __linux__
+        // (An unfinished download picked where the question was asked is remembered too, and goes on.)
+        const auto playsRemembered = [&]
+        {
+            return !choose && !remembered.empty() &&
+                   (MCGameFolder::HasGameData(remembered) || AwaitsInstall(remembered, contentUpdates));
+        };
+
+        // The download was chosen where the question is asked: asked again, or another copy chosen since, it waits.
+        const auto installFirst = [&] { return !choose && !playsRemembered(); };
+#else
+        const auto playsRemembered = [&]
+        { return !choose && !remembered.empty() && MCGameFolder::HasGameData(remembered); };
+        // The copy the player just installed is the one they mean to play, whatever was chosen before.
+        constexpr auto installFirst = [] { return true; };
+#endif
         std::string tried;
 
         for (const std::filesystem::path& folder : candidates)
         {
-            if (!folder.empty() && (MCGameFolder::HasGameData(folder) || AwaitsInstall(folder, contentUpdates)))
+            // A first install takes its turn even once it's downloaded and only has to go in.
+            if (!folder.empty() && (AwaitsInstall(folder, contentUpdates) ? !dataArgument.empty() || installFirst()
+                                                                          : MCGameFolder::HasGameData(folder)))
             {
-                return folder;
+                return MCGameFound{.Folder = folder};
             }
 
             tried += std::format("\n  {}", MCFileSystem::ToUtf8(folder));
@@ -289,57 +407,87 @@ namespace
                                                tried));
         }
 
-        // The copy the player just installed is the one they mean to play, whatever was chosen before.
         if (const std::filesystem::path installed = MCGameFolder::InstallFolder();
-            AwaitsInstall(installed, contentUpdates))
+            installFirst() && AwaitsInstall(installed, contentUpdates))
         {
-            if (const std::string error = MCGameFolder::Remember(userFolder, installed); !error.empty())
+#ifdef __linux__
+            // Gone on with by itself, it's no new choice: a copy chosen before stays remembered, its disk perhaps away.
+            const std::string error = MCGameFolder::RememberFound(userFolder, installed);
+#else
+            const std::string error = MCGameFolder::Remember(userFolder, installed);
+#endif
+
+            if (!error.empty())
             {
                 SDL_Log("Game folder not remembered: %s", error.c_str());
             }
 
-            return installed;
+            return MCGameFound{.Folder = installed};
         }
 
-        const bool choose = MCGameFolder::ChoiceRequested();
-
-        if (const std::filesystem::path remembered = MCGameFolder::Remembered(userFolder);
-            !choose && !remembered.empty() && MCGameFolder::HasGameData(remembered))
+        if (playsRemembered())
         {
-            return remembered;
+            return MCGameFound{.Folder = remembered};
         }
 
-        const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
-        std::filesystem::path chosen;
+        const MCGameFolder::MCFound found = MCGameFolder::FindInUsualPlaces();
+        std::filesystem::path chosen = choose ? std::filesystem::path() : found.Only();
 
-        if (found.size() == 1 && !choose)
+#ifdef __linux__
+        if (!chosen.empty())
         {
-            chosen = found.front();
+            return MCGameFound{.Folder = std::move(chosen), .RememberOnceRead = true};
         }
-        else
+#endif
+
+        if (chosen.empty())
         {
             // Port-only (Redux HD): the setup's install with no game (0.9.0's setup over a deleted folder skipped its
             // questions) is offered the game's download too.
             const std::filesystem::path install = MCGameFolder::InstallFolder();
+            MCGameFolder::MCAskOptions question;
 #ifdef _WIN32
             const bool offersDownload =
                 contentUpdates && MCGameFolder::OffersDownload(*MakeDisk(), install, MCSetupNames);
+#elif defined(__linux__)
+            // There's no setup to own the folder, nor to run again: it's the game's own, kept for the download, which goes
+            // on where one stopped and gets what an install there has lost.
+            const bool offersDownload = contentUpdates && !install.empty() &&
+                                        (!MCGameFolder::HasGameData(install) || AwaitsInstall(install, contentUpdates));
+            question = LinuxQuestion(install, offersDownload, contentUpdates);
 #else
             const bool offersDownload = false;
 #endif
-            auto asked = MCGameFolder::Ask(found, offersDownload ? MCOptionalRef<const std::filesystem::path>(install)
-                                                                 : std::nullopt);
+            auto asked = MCGameFolder::Ask(
+                found.Installs, offersDownload ? MCOptionalRef<const std::filesystem::path>(install) : std::nullopt,
+                question);
 
-            if (!asked || asked->empty())
+            if (!asked)
             {
-                return asked;
+                return std::unexpected(std::move(asked.error()));
+            }
+
+            if (asked->empty())
+            {
+                return MCGameFound();
             }
 
             // The download chosen: the game's data, the setup's answer without HD (HD OPTIONS gets it), which the
-            // start then downloads as a first start does.
+            // start then downloads as a first start does. (Linux: one begun or installed before keeps its answers, and a
+            // game put in the folder since, and picked, is played as it is.)
             if (offersDownload && *asked == install)
             {
-                if (const auto answered = MCContentUpdater::Choose(*MakeDisk(), install, {}); !answered)
+                const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+#ifdef __linux__
+                const auto answered = MCGameFolder::BeginDownload(*disk, install);
+#else
+                const auto answered =
+                    MCContentUpdater::SetupInstallOf(*disk, install) != MCContentUpdater::MCSetupInstall::Kept
+                        ? MCContentUpdater::Choose(*disk, install, {})
+                        : std::expected<void, std::string>();
+#endif
+
+                if (!answered)
                 {
                     return std::unexpected(std::format("The game's download can't start: {}", answered.error()));
                 }
@@ -354,15 +502,14 @@ namespace
             SDL_Log("Game folder not remembered: %s", error.c_str());
         }
 
-        return chosen;
+        return MCGameFound{.Folder = std::move(chosen)};
     }
 
-#if defined(__APPLE__) || defined(_WIN32)
     /// <summary>The map editor's program, beside the game's.</summary>
-#if defined(__APPLE__)
-    constexpr std::string_view EditorProgram = "MCEditor";
-#else
+#ifdef _WIN32
     constexpr std::string_view EditorProgram = MCProgramSwap::EditorName;
+#else
+    constexpr std::string_view EditorProgram = "MCEditor";
 #endif
 
     /// <summary>
@@ -384,7 +531,6 @@ namespace
 
         return *ended;
     }
-#endif
 
     /// <summary>The launch options in <paramref name="arguments"/> (the program's name first, as main gets them).</summary>
     std::expected<MCLaunchOptions, std::string> ParseArguments(std::span<const std::string_view> arguments)
@@ -614,11 +760,36 @@ namespace
 
         return recovered.StartAgain;
     }
+#endif
 
+#ifndef __APPLE__
     /// <summary>The folder a program is hosted in (the fork's releases), over https.</summary>
     std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string> MakeProgramSource(std::string_view folder)
     {
         return MCHttpSource::Make(folder, MCMakeHttpGet);
+    }
+#endif
+
+#ifdef __linux__
+    /// <summary>
+    /// RESTART, the last thing the game does: this process becomes <paramref name="appImage"/>, the file it started from
+    /// (the new version, where an update put it there), or its own program where it runs from none (a developer's build),
+    /// with this start's <paramref name="arguments"/> and <paramref name="added"/>. The copy this one was
+    /// <paramref name="unpacked"/> into goes first. It returns only when that couldn't be started, why in the log and the
+    /// player told.
+    /// </summary>
+    void StartAgain(const std::expected<MCAppImage::MCFile, std::string>& appImage,
+                    MCAppImage::MCUnpackedCopy& unpacked, std::span<const std::string> arguments,
+                    std::span<const std::string> added)
+    {
+        // Asked first: starting again closes everything open.
+        const std::string notStarted = MCAppImageBackend::NotStartedText(MCUpdater::Status());
+        // What's written to a file standing in for the terminal would be lost with this program.
+        std::fflush(nullptr);
+        unpacked.Clear();
+        static_cast<void>(MCAppImage::StartAgain(appImage ? appImage->Path : MCProgramPath(),
+                                                 appImage && appImage->Unpacked, arguments, added));
+        ReportStop(notStarted);
     }
 #endif
 
@@ -635,6 +806,10 @@ namespace
                 .Content = rootKeys.empty() ? std::nullopt : std::optional(ContentSetup(options, rootKeys)),
                 .Source = MakeContentSource,
                 .LowestContentRelease = LowestContentRelease,
+#ifdef __linux__
+                // Linux's question offers it: there's no setup to run again.
+                .NoSetup = true,
+#endif
                 .Window = {.Log = log}};
     }
 
@@ -659,6 +834,29 @@ namespace
 
         const MCFirstStart::MCStartLog log;
         const std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
+
+#ifdef __linux__
+        // No setup made the folder: a new download goes only where the question's would, looked at before the lock is made
+        // in it.
+        if (!rootKeys.empty())
+        {
+            const auto begun = MCGameFolder::BeginDownload(*MakeDisk(), options.DataFolder);
+
+            if (!begun)
+            {
+                SDL_Log("Getting the content: %s", begun.error().c_str());
+                return 1;
+            }
+
+            if (!*begun)
+            {
+                SDL_Log("Getting the content: %s is a copy of the player's own, which gets none",
+                        MCFileSystem::ToUtf8(options.DataFolder).c_str());
+                return 0;
+            }
+        }
+#endif
+
         const std::unique_ptr<MCUpdateLock> gameLock =
             rootKeys.empty() ? nullptr : MCUpdateLock::Open(options.DataFolder, MCUpdateLock::GameLock);
         SDL_Log("Getting the content for %s", MCFileSystem::ToUtf8(options.DataFolder).c_str());
@@ -796,12 +994,40 @@ int main(int argc, char** argv)
 #endif
 {
     MCConsole::AttachParent();
+    const auto allocator = MCInitializeAllocator();
 
-    if (const auto allocator = MCInitializeAllocator(); !allocator)
+#ifdef __linux__
+    // Before a thread, or SDL, reads the variables.
+    MCSteamVariables::TakeOut();
+    // An AppImage that was unpacked to start leaves nothing in the temporary folder, however main ends.
+    MCAppImage::MCUnpackedCopy unpacked(MCProgramPath());
+
+    // An update's try of the AppImage it downloaded (MCAppImage::Try): it runs here, and says which build it is. Whatever
+    // fails, nothing is shown: the game that tries it waits, and no one is there to answer.
+    if (argc > 1 && argv[1] == MCAppImage::StartsSwitch)
     {
-        Report(allocator.error(), true);
+        if (!allocator)
+        {
+            std::cerr << allocator.error() << "\n";
+            return EXIT_FAILURE;
+        }
+
+        std::cout << MCAppImage::StartsText(MC_VERSION_BUILD) << std::flush;
+        return std::cout ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+#endif
+
+    if (!allocator)
+    {
+        ReportEarlyStop(allocator.error());
         return 1;
     }
+
+#ifdef __linux__
+    // The file this copy started from, looked at before it can be moved or replaced: for RESTART, and for updates.
+    const auto appImage = MCAppImage::Of(MCProgramPath());
+    const auto updatable = MCAppImage::Running(MCProgramPath());
+#endif
 
     MCCrashTrace::Install();
     MCCrashTrace::SetReporter(ReportAblState);
@@ -816,13 +1042,11 @@ int main(int argc, char** argv)
 
     const std::vector<std::string_view> arguments(utf8Arguments.begin(), utf8Arguments.end());
 
-#if defined(__APPLE__) || defined(_WIN32)
     // Wherever it stands: --data may come before it.
     if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
     {
         return RunMapCommand();
     }
-#endif
 
     // Port-only: as many files open as the system lets the game have, before any opens (MCFastFileSet).
     MCFileSystem::RaiseOpenFileLimit();
@@ -854,8 +1078,7 @@ int main(int argc, char** argv)
             return 0;
         }
 
-        // On a terminal the usage follows the error; a message box only needs the error.
-        Report(MCConsole::HasOutput() ? std::format("{}\n\n{}", options.error(), UsageText) : options.error(), true);
+        ReportEarlyStop(options.error(), UsageText);
         return 1;
     }
 
@@ -866,7 +1089,7 @@ int main(int argc, char** argv)
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS))
     {
-        Report(std::format("SDL_Init failed: {}", SDL_GetError()), true);
+        ReportEarlyStop(std::format("SDL_Init failed: {}", SDL_GetError()));
         return 1;
     }
 
@@ -908,26 +1131,27 @@ int main(int argc, char** argv)
     // A build that updates its content carries the root keys.
     std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
     const bool contentUpdates = !rootKeys.empty();
-    const auto dataFolder = FindGameData(options->DataFolder, options->UserFolder, contentUpdates);
+    const auto gameFound = FindGameData(options->DataFolder, options->UserFolder, contentUpdates);
 
-    if (!dataFolder || dataFolder->empty())
+    if (!gameFound || gameFound->Folder.empty())
     {
-        if (!dataFolder)
+        if (!gameFound)
         {
-            Report(MCConsole::HasOutput() ? std::format("{}\n\n{}", dataFolder.error(), UsageText) : dataFolder.error(),
-                   true);
+            ReportEarlyStop(gameFound.error(), UsageText);
         }
 
         SDL_Quit();
-        return dataFolder ? 0 : 1;
+        return gameFound ? 0 : 1;
     }
+
+    const std::filesystem::path& dataFolder = gameFound->Folder;
 
     // A launcher's match (--data its own copy, hosting or joining) plays the program's install: its game, HD and
     // updates; the launcher's folder gives only its maps and mods, and nothing is written into it. The folder found is
     // --data's only when it's the one --data named (not the current folder found in its place).
-    const bool named = !options->DataFolder.empty() && *dataFolder == options->DataFolder;
+    const bool named = !options->DataFolder.empty() && dataFolder == options->DataFolder;
     const MCGameFolder::MCPlayed played =
-        MCGameFolder::Played(*MakeDisk(), *dataFolder, named, options->GameCommandLine, MCGameFolder::InstallFolder());
+        MCGameFolder::Played(*MakeDisk(), dataFolder, named, options->GameCommandLine, MCGameFolder::InstallFolder());
     options->DataFolder = played.Game;
     // The game folder takes updates: in a build that updates its content, unless it's a launcher's copy played as it is.
     const bool updates = contentUpdates && played.Updates;
@@ -1173,6 +1397,17 @@ int main(int argc, char** argv)
         SDL_Log(
             "Updates: the program runs from another folder than the game's: a newer one is the player's to download");
     }
+#else
+    // The AppImage replaces itself, wherever the game is. With no backend, a newer version is the player's to download.
+    if (updates && updatable)
+    {
+        MCUpdater::SetBackend(
+            MCAppImageBackend::Make(*updatable, options->DataFolder, MC_VERSION_SHOWN, MakeProgramSource));
+    }
+    else if (updates)
+    {
+        SDL_Log("Updates: %s: a newer version is the player's to download", updatable.error().c_str());
+    }
 #endif
 
     if (updates)
@@ -1201,6 +1436,18 @@ int main(int argc, char** argv)
 #endif
     MCInternetGame::Setup({.Open = MCOpenWebSocket, .Get = MCMakeHttpGet, .Version = MC_VERSION_SHOWN});
     SetupMco(*options);
+
+    if (gameFound->RememberOnceRead)
+    {
+        MCSystemConfigRead = [&]
+        {
+            if (const std::string error = MCGameFolder::RememberFound(options->UserFolder, dataFolder); !error.empty())
+            {
+                SDL_Log("Game folder not remembered: %s", error.c_str());
+            }
+        };
+    }
+
     // An internet game's leaving reaches the service before the GUI stops (RunGame ends it, waiting up to this).
     const int result = RunGame(options->GameCommandLine, InternetLeaveWait);
 
@@ -1230,6 +1477,18 @@ int main(int argc, char** argv)
     MCTelemetry::SetBackend(nullptr);
     MCMemoryRoom::SetSystem(nullptr);
 
+#ifdef __linux__
+    // RESTART, for an update or another change: SDL's window and sound go first, as this process becomes the new copy.
+    // Its files close with that, the game's lock among them.
+    const bool again = MCUpdater::RestartWanted();
+    const std::vector<std::string> runsWords = again ? MCLobbyUpdate::RestartWords() : std::vector<std::string>();
+    SDL_Quit();
+
+    if (again)
+    {
+        StartAgain(appImage, unpacked, utf8Arguments, runsWords);
+    }
+#else
     // RESTART into an update with no program: the new copy waits for this one's lock, which the system lets go once
     // this process has ended and closed every file it held, then swaps the content in.
     if (MCUpdater::RestartWanted() && MCStartAgain(utf8Arguments, MCLobbyUpdate::RestartWords()))
@@ -1238,5 +1497,6 @@ int main(int argc, char** argv)
     }
 
     SDL_Quit();
+#endif
     return result;
 }
