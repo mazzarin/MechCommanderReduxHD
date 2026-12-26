@@ -9,6 +9,7 @@
 #include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/NewMapModel.h"
 #include "../../MCEditor/window/EditorSettings.h"
+#include "../../MCEditor/window/MainWindow.h"
 #include "../../MCEditor/window/MessageButtons.h"
 #include "logistics/MCMapPackage.h"
 
@@ -325,6 +326,45 @@ TEST_CASE_ISOLATED("Editor window: the copy of a mission stays while the questio
     CHECK(said.str().contains("line 1: the editor asks, and the script has no answer"));
     CHECK(std::filesystem::exists(Folder(game) / FirstCopy));
     SaidBy(game, std::format("answer yes\nstart\nexpect title {}\nanswer no\nmenu File > Exit\n", OwnMap));
+}
+
+/// <summary>
+/// A window closed while it still starts asks nothing: a mission recovered then would go with it, and its copy.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: closed as it starts, it leaves the copy of a mission for the next start")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-recovery-closed");
+    MakeOwnMap(game);
+    LeaveCopy(game);
+    std::string asked;
+
+    {
+        // Its video shows nothing on the screen.
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+        REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+        auto window = MainWindow::make({.size = EditorSettings::Size{1200, 900},
+                                        .scale = 1.0f,
+                                        .showMessage = [&asked](const EditorMessage& message)
+                                        {
+                                            asked += message.text;
+                                            return IDYES;
+                                        }});
+        REQUIRE(window.has_value());
+        REQUIRE((*window)->mapDocument().openMissions() != nullptr);
+        SDL_Event event{};
+        event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+        SDL_PushEvent(&event);
+        CHECK((*window)->run().has_value());
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    CHECK_EQ(asked, "");
+    CHECK(std::filesystem::exists(Folder(game) / FirstCopy));
 }
 
 /// <summary>
