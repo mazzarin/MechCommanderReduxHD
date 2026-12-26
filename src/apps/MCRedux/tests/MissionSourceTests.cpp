@@ -1067,6 +1067,10 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
     };
 
     CHECK_EQ(warnings(with("\"at least\": \"all\"", "\"at least\": 1")), "");
+    // Of a force, the units named before it was picked (the Events box keeps them) don't matter.
+    MCMissionSource ofForce = MCReadMission(Waits).Mission;
+    ofForce.Events[0].When[0].Force = MCEventForce::Second;
+    CHECK_EQ(MCEventWarnings(ofForce).size(), 0);
     CHECK_EQ(
         warnings(with(
             "\"events\": {",

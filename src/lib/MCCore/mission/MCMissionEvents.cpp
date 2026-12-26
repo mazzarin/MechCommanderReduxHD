@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <set>
 #include <utility>
 
 using namespace MCMissionFields;
@@ -367,6 +368,14 @@ namespace
     public:
         explicit MCEventReach(const MCMissionSource& mission) : _mission(mission), _canHappen(mission.Events.size())
         {
+            for (const MCMissionUnitSource& unit : mission.Units)
+            {
+                if (unit.Entry == MCUnitEntry::OutOfPlay)
+                {
+                    _absent.insert(unit.Name);
+                }
+            }
+
             // None can till its conditions can be so, so events that wait for each other never do.
             for (bool isNew = true; isNew;)
             {
@@ -378,6 +387,7 @@ namespace
                     {
                         _canHappen[i] = true;
                         isNew = true;
+                        BringIn(mission.Events[i]);
                     }
                 }
             }
@@ -397,18 +407,12 @@ namespace
         /// </summary>
         bool IsDecided(int32_t team, int32_t number) const
         {
-            return IsDone(
-                [team, number](const MCEventAction& act)
-                { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; });
-        }
+            const auto decides = [team, number](const MCEventAction& act)
+            { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; };
 
-    private:
-        /// <summary>Whether an event that can happen does what <paramref name="wanted"/> says yes to.</summary>
-        template <typename Wanted> bool IsDone(Wanted&& wanted) const
-        {
             for (size_t i = 0; i < _canHappen.size(); i++)
             {
-                if (_canHappen[i] && std::ranges::any_of(_mission.Events[i].Do, wanted))
+                if (_canHappen[i] && std::ranges::any_of(_mission.Events[i].Do, decides))
                 {
                     return true;
                 }
@@ -417,18 +421,31 @@ namespace
             return false;
         }
 
-        /// <summary>Whether the unit <paramref name="name"/> is in play at some time.</summary>
-        bool ComesIn(const std::string& name) const
+    private:
+        /// <summary>The units <paramref name="event"/>, which can happen, brings in are in play at some time.</summary>
+        void BringIn(const MCMissionEvent& event)
         {
-            const auto unit = std::ranges::find(_mission.Units, name, &MCMissionUnitSource::Name);
-            return unit == _mission.Units.end() || unit->Entry != MCUnitEntry::OutOfPlay ||
-                   IsDone([&name](const MCEventAction& act)
-                          { return act.Act == MCEventAct::BringIn && std::ranges::contains(act.Units, name); });
+            for (const MCEventAction& act : event.Do)
+            {
+                for (size_t i = 0; act.Act == MCEventAct::BringIn && i < act.Units.size(); i++)
+                {
+                    _absent.erase(act.Units[i]);
+                }
+            }
         }
+
+        /// <summary>Whether the unit <paramref name="name"/> is in play at some time.</summary>
+        bool ComesIn(const std::string& name) const { return !_absent.contains(name); }
 
         /// <summary>Why too few of the units <paramref name="ask"/> names are ever in play to be near; none if they may be.</summary>
         std::optional<std::string> WhyNotNear(const MCEventCondition& ask) const
         {
+            // Units named before a force was picked instead (the Events box keeps them) aren't asked about.
+            if (ask.Force.has_value())
+            {
+                return std::nullopt;
+            }
+
             const auto missing =
                 std::ranges::find_if(ask.Units, [this](const std::string& name) { return !ComesIn(name); });
             const auto there =
@@ -497,6 +514,8 @@ namespace
 
         const MCMissionSource& _mission;
         std::vector<bool> _canHappen;
+        /// <summary>The units that only an event brings in, and that none which can happen does.</summary>
+        std::set<std::string> _absent;
     };
 }
 
