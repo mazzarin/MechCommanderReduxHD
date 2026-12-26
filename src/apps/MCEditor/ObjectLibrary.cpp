@@ -2,7 +2,7 @@
 #include "ObjectLibrary.h"
 #include "EditorUtil.h"
 #include "TileLibrary.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "vfx/vfx.h"
 
 #include <sstream>
@@ -1226,9 +1226,10 @@ uint8_t* ObjectLibrary::getShape(uint32_t id)
         }
 
         const uint32_t offset = frame.shapeOffset[slotIndex];
-        auto* shape = new uint8_t[static_cast<uint32_t>(read32(view + offset))];
+        const auto size = static_cast<uint32_t>(read32(view + offset));
+        auto* shape = new uint8_t[size];
 
-        if (LZDecomp(shape, view + offset + 4, frame.shapeSize[slotIndex]) == 0)
+        if (LZDecomp({shape, size}, {view + offset + 4, frame.shapeSize[slotIndex]}) == 0)
         {
             // EB-025: the original leaks the buffer and the view.
             delete[] shape;
@@ -1306,9 +1307,10 @@ uint8_t* ObjectLibrary::getHalfShape(uint32_t id)
         }
 
         const uint32_t offset = frame.halfShapeOffset[slotIndex];
-        auto* shape = new uint8_t[static_cast<uint32_t>(read32(view + offset))];
+        const auto size = static_cast<uint32_t>(read32(view + offset));
+        auto* shape = new uint8_t[size];
 
-        if (LZDecomp(shape, view + offset + 4, frame.halfShapeSize[slotIndex]) == 0)
+        if (LZDecomp({shape, size}, {view + offset + 4, frame.halfShapeSize[slotIndex]}) == 0)
         {
             delete[] shape;
             UnmapViewOfFile(view);

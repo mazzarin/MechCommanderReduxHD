@@ -199,6 +199,13 @@ bool UnitSettingsEdit::askToLose(const Ask& ask) const
 
 UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
+    // Port-only (Redux HD): the side it has already, whose button Windows tells of too: the original asked, and a Yes took
+    // the orders away.
+    if (choice == _alignment)
+    {
+        return SideChange::Changed;
+    }
+
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
 
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.
@@ -207,19 +214,19 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
         return SideChange::Refused;
     }
 
-    // Original behaviour: the orders' next fields pick for the new side even when it's refused.
+    const bool resetsOrders = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
+                                                  { return dependsOnSide(order->type); });
+
+    if (resetsOrders && !ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
+    {
+        return SideChange::Refused;
+    }
+
+    // Port: the original's orders pick for the new side even when it's refused.
     _targetsSide = ALIGNMENT_SIDES[choice];
 
-    const bool isReset = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
-                                             { return dependsOnSide(order->type); });
-
-    if (isReset)
+    if (resetsOrders)
     {
-        if (!ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
-        {
-            return SideChange::Refused;
-        }
-
         // Back to attack orders.
         _order.reset();
         _orders.clear();
@@ -228,7 +235,7 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
     }
 
     _alignment = choice;
-    return isReset ? SideChange::OrdersReset : SideChange::Changed;
+    return resetsOrders ? SideChange::OrdersReset : SideChange::Changed;
 }
 
 CString UnitSettingsEdit::unitNumber() const

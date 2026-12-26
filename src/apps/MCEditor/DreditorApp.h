@@ -51,6 +51,9 @@ protected:
     /// </summary>
     afx_msg void OnFileMruFirstRange(UINT nID);
 
+    /// <summary>Port-only (Redux HD): puts the recent maps in File > Open Recent as it opens.</summary>
+    afx_msg void OnUpdateRecentMaps(CCmdUI* pCmdUI);
+
     DECLARE_MESSAGE_MAP()
 
 private:

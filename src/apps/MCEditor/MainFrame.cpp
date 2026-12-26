@@ -73,6 +73,8 @@ namespace
     /// </summary>
     constexpr UINT_PTR PROBLEMS_TIMER = 2;
     constexpr UINT PROBLEMS_INTERVAL = 600;
+    /// <summary>Port-only (Redux HD): what the Problems pane says without a map: nothing.</summary>
+    constexpr UINT NO_TEXT = 0;
     /// <summary>Port-only (Redux HD): the setting that the Problems pane has been in the layout, 1 once it has.</summary>
     constexpr char LAYOUT_SECTION[] = "Panes";
     constexpr char PROBLEMS_ENTRY[] = "Problems";
@@ -363,9 +365,23 @@ void MainFrame::checkProblems()
     }
 
     auto* document = static_cast<DreditorDoc*>(view->GetDocument());
+
+    // One that couldn't be opened has taken the place of the map before (DreditorView::OnCmdMsg), whose problems go too.
+    if (document->map == nullptr)
+    {
+        if (_problemsState.has_value())
+        {
+            _problemsState.reset();
+            _statusBar.setProblemCount("");
+            _problems.setProblems({}, NO_TEXT);
+        }
+
+        return;
+    }
+
     const ProblemsState state = document->problemsState();
 
-    if (_problemsState == state || document->map == nullptr)
+    if (_problemsState == state)
     {
         return;
     }

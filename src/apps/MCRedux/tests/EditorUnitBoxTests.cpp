@@ -423,10 +423,21 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     UnitSettingsEdit hunting(open.Map(), hunter);
     hunting.changeKind(BRAIN_KILL);
     hunting.addOrder();
+    hunting.showOrder(0);
+    const int32_t picksFrom = hunting.order().fields().front()->pickMode();
     Asked no{.answer = false};
     CHECK(hunting.changeAlignment(Team1, std::ref(no)) == SideChange::Refused);
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
+    // The side it's on already asks about nothing, and takes nothing away.
+    REQUIRE_EQ(hunting.alignment(), Team2);
+    CHECK(hunting.changeAlignment(Team2, std::ref(no)) == SideChange::Changed);
+    CHECK_EQ(no.questions.size(), size_t{1});
+    CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
+    // Red before: its orders picked their targets for the side refused.
+    hunting.showOrder(1);
+    hunting.showOrder(0);
+    CHECK_EQ(hunting.order().fields().front()->pickMode(), picksFrom);
     CHECK(hunting.changeAlignment(Team1, std::ref(yes)) == SideChange::OrdersReset);
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }

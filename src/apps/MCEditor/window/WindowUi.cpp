@@ -261,6 +261,8 @@ std::expected<std::unique_ptr<WindowUi>, std::string> WindowUi::make(SDL_Window&
 
 std::expected<void, std::string> WindowUi::start()
 {
+    // An update of the game's app, which this one is in, puts another version's documents there while the editor is open.
+    MCRmlFiles::KeepTexts(folder());
     Rml::SetSystemInterface(&_system);
     Rml::SetFileInterface(&_files);
     Rml::SetRenderInterface(&_recorder);

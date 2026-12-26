@@ -1265,13 +1265,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.
-- A damaged tile, shape, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
+- A damaged tile, shape, packet, archive, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
 - Objects near the map's edges no longer write outside the map, the tactical map picture or the mission marks
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
 - The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
   looked for it under a path with the game folder written twice, and then opened no map.
 - When a map can't be opened because one of the game's files is missing, the editor waits for you to open another. The
-  original had closed the one before by then, and crashed when the mouse next moved over it.
+  original had closed the one before by then, and crashed when the mouse next moved over it. The **Problems** pane no longer
+  lists that one's.
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.
@@ -1300,6 +1301,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
   to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
   several.
+- Clicking the side a unit is on already, in its settings, does nothing. The original asked to reset the orders that name a
+  unit, and on Yes did.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
@@ -1325,8 +1328,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A right click does nothing while you pick something on the map, and a unit can't be rotated from its menu while its
   settings are open: they could be left with a unit that was gone.
 - Taking another tool while you pick a path takes the path's lines off the map.
-- **Mission > Objectives** waits while you pick something on the map. It closed the box that waited for the pick, and what
-  you had changed in it was lost.
+- What opens another box, and what opens, saves or closes the map (**File**, **Mission**, **Find** and **Set Height**), waits
+  while you pick something on the map. A map opened, or **Mission > Objectives**, closed the box that waited for the pick,
+  what you had changed in it was lost, and a save went without it.
 - What was selected before a pick on the map is selected again after it. The pick left nothing selected.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
@@ -1406,6 +1410,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
+- **File > Open Recent** opens one of the last four maps. The original kept the list, and no menu showed it.
+- **Redux HD.** In **Open Recent** on Windows, the maps of another copy of the game are grey. The map of the same name in
+  this copy would open in its place.
+- Closing the window while you pick a place, a unit or a building for a unit's settings or the objectives brings that box
+  back, with what you changed in it. The editor closed, and the changes were lost.
+- When you say No to a unit's change of side, its orders go on taking the targets of the side it stays on.
+- The Delete key in the Save box deletes the map picked in the list. The original deleted the one whose name was typed below
+  the list, whichever was picked.
 - A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
   orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.

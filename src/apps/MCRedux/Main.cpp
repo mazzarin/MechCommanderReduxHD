@@ -3,6 +3,7 @@
 #include "MCContentAtStart.h"
 #include "MCCrashTrace.h"
 #include "MCDisplayDriver.h"
+#include "MCEditorApp.h"
 #include "MCGameFolder.h"
 #include "MCHttpGet.h"
 #include "MCIceTrial.h"
@@ -358,20 +359,17 @@ namespace
     }
 
 #if defined(__APPLE__) || defined(_WIN32)
-    /// <summary>The map editor's program, beside the game's.</summary>
-#if defined(__APPLE__)
-    constexpr std::string_view EditorProgram = "MCEditor";
-#else
-    constexpr std::string_view EditorProgram = MCProgramSwap::EditorName;
-#endif
-
     /// <summary>
-    /// Port-only (Redux HD): runs the map command by the map editor beside the game, whose code it is, with this command
-    /// line's words after the program and this program's input and output.
+    /// Port-only (Redux HD): runs the map command by the map editor beside the game (on a Mac, in its app), whose code it
+    /// is, with this command line's words after the program and this program's input and output.
     /// </summary>
     int RunMapCommand()
     {
-        const std::filesystem::path editor = MCProgramPath().parent_path() / EditorProgram;
+#if defined(__APPLE__)
+        const std::filesystem::path editor = MCEditorApp::EditorFor(MCProgramPath());
+#else
+        const std::filesystem::path editor = MCProgramPath().parent_path() / MCProgramSwap::EditorName;
+#endif
         const std::expected<int, uint32_t> ended = MCConsole::RunInPlace(editor);
 
         if (!ended.has_value())
@@ -1035,6 +1033,21 @@ int main(int argc, char** argv)
     MCFileSystem::SetLauncherRoot(played.Launcher);
     SDL_Log("Game data: %s", MCFileSystem::ToUtf8(options->DataFolder).c_str());
     SDL_Log("User data: %s", MCFileSystem::ToUtf8(options->UserFolder).c_str());
+
+#if defined(__APPLE__)
+    // Port-only (Redux HD): the map editor, which comes in the game's app, to open beside it.
+    if (const std::filesystem::path app = MCGameFolder::AppBundle(); !app.empty())
+    {
+        if (const auto linked = MCEditorApp::LinkBeside(app, options->UserFolder); !linked)
+        {
+            SDL_Log("Map editor: no link to it beside the game: %s", linked.error().c_str());
+        }
+        else if (*linked)
+        {
+            SDL_Log("Map editor: linked beside the game");
+        }
+    }
+#endif
 
     if (!played.Launcher.empty())
     {

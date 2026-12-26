@@ -310,6 +310,13 @@ CString EditorDataPath()
     return CString(programFolder().string().c_str());
 }
 
+bool IsMapOfThisGame(const std::filesystem::path& map)
+{
+    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
+    std::error_code error;
+    return fs::equivalent(map.parent_path(), filePath(EditorDataPath() + MAPS_FOLDER), error);
+}
+
 #ifndef MC_EDITOR_PORTABLE
 CString GameProgram()
 {
@@ -427,7 +434,7 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     }
 
     std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
-    return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
+    return file.readPacket(packet, bytes) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
 bool IsGameFolder(const CString& folder)

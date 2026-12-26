@@ -73,7 +73,7 @@ BOOL DreditorDoc::SaveModified()
     {
         DreditorView& view = *static_cast<DreditorView*>(GetNextView(place));
 
-        if (view.returnToEvents())
+        if (view.returnToBox())
         {
             return FALSE;
         }

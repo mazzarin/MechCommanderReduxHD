@@ -64,14 +64,16 @@ endif()
 # reports Worker (tools/cloudflare/reports in the workspace); empty, the app sends no reports.
 set(MC_REPORTS_URL "https://mechcommander-redux-reports.mazzarin.workers.dev" CACHE STRING "The reports' server (https), or empty for none")
 
-# MCVersion.h and the app's Info.plist, from version.json and the commit count on every build as on Windows
-# (version.cmake).
+# MCVersion.h and the apps' Info.plists (the game's and the map editor's), from version.json and the commit count on every
+# build as on Windows (version.cmake).
 add_custom_target(mc_version
   COMMAND ${CMAKE_COMMAND} -DREPO_DIR=${MC_SRC}/.. -DOUTPUT=${MC_GENERATED_DIR}/MCVersion.h
           -DPLIST_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in -DPLIST=${MC_GENERATED_DIR}/Info.plist
+          -DEDITOR_PLIST_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/EditorInfo.plist.in
+          -DEDITOR_PLIST=${MC_GENERATED_DIR}/EditorInfo.plist
           -DMIN_MACOS=${CMAKE_OSX_DEPLOYMENT_TARGET} -DMC_REPORTS_URL=${MC_REPORTS_URL}
           -P ${MC_SRC}/cmake/version.cmake
-  BYPRODUCTS ${MC_GENERATED_DIR}/MCVersion.h ${MC_GENERATED_DIR}/Info.plist
+  BYPRODUCTS ${MC_GENERATED_DIR}/MCVersion.h ${MC_GENERATED_DIR}/Info.plist ${MC_GENERATED_DIR}/EditorInfo.plist
   COMMENT "Getting the version from version.json and git"
   VERBATIM)
 
@@ -143,6 +145,7 @@ include(${MC_SRC}/cmake/editor.cmake)
 # The files Visual Studio builds without the precompiled header, because Windows.h (or here CoreGraphics) and MCCore's
 # Win32 stand-ins can't meet.
 set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MCCrashTrace.cpp
+                  ${MC_SRC}/apps/MCRedux/MCEditorApp.cpp
                   ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryWin.cpp
                   ${MC_SRC}/apps/MCRedux/MCHttpGetWin.cpp ${MC_SRC}/apps/MCRedux/MCRestart.cpp
                   ${MC_SRC}/apps/MCRedux/MCSetupRunWin.cpp ${MC_SRC}/apps/MCRedux/MCWebSocketWin.cpp
@@ -184,8 +187,10 @@ set(MC_TELEMETRY_BACKEND ${MC_SRC}/apps/MCRedux/MCTelemetryMac.mm ${MC_SRC}/apps
 set_source_files_properties(${MC_TELEMETRY_BACKEND} PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS -fobjc-arc)
 # Built as MCReduxApp; MCRedux finishes it on every build, once all of it is in (a link's POST_BUILD runs before the
 # resources' copies, or not at all when only they change): the Info.plist version.cmake wrote (configuring puts CMake's
-# own in, without the version, the identifier or Sparkle's key, and changes nothing that would relink), Sparkle, then
-# the signature.
+# own in, without the version, the identifier or Sparkle's key, and changes nothing that would relink), Sparkle, the map
+# editor's app (editor.cmake), signed already, in Contents/Helpers, where the game's MCEditorApp.h looks for it (an older
+# build had its program beside the game's), then the signature.
+set(MC_EDITOR_APP "MechCommander Mission Editor")
 add_executable(MCReduxApp MACOSX_BUNDLE ${MCREDUX_SOURCES} ${MC_SPARKLE_UPDATER} ${MC_TELEMETRY_BACKEND} ${MC_ICON}
                           ${MC_UI_FILES})
 set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
@@ -199,12 +204,13 @@ add_custom_target(MCRedux ALL
           $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Info.plist
   COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
   COMMAND ditto ${MC_SPARKLE}/Sparkle.framework $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:MCEditor> $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
-  COMMAND codesign --force --sign - $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
+  COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Helpers
+          $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
+  COMMAND ditto $<TARGET_BUNDLE_DIR:MCEditorApp> $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Helpers/${MC_EDITOR_APP}.app
   COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCReduxApp>
-  COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle inside"
+  COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle and the map editor inside"
   VERBATIM)
-add_dependencies(MCRedux MCReduxApp MCEditor mc_version)
+add_dependencies(MCRedux MCReduxApp MCEditor MCEditorMac mc_version)
 
 # Port-only: the Mac's shared installer, "Install MechCommander Redux HD.app" (SPEC-install-and-updates.md's The shared
 # installer): the files of MCCore's that MCInstaller.vcxproj lists (the signed files and the key list, nothing of the
@@ -253,6 +259,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorPacketTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp

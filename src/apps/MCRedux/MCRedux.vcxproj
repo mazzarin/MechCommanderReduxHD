@@ -947,6 +947,9 @@
     <ClCompile Include="MCDisplayDriverWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCEditorApp.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCFirstStart.cpp" />
     <ClCompile Include="MCGameFolder.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -986,6 +989,7 @@
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCDisplayDriver.h" />
+    <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />

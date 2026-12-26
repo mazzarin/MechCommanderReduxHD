@@ -245,7 +245,12 @@ std::expected<void, std::string> MainWindow::run()
     {
         // The window shows behind the first question.
         round();
-        attempt([this] { startUp(); });
+
+        // One closed meanwhile asks nothing: a mission recovered now would go with it, and its copy.
+        if (!_isClosed && !_failure.has_value())
+        {
+            attempt([this] { startUp(); });
+        }
     }
 
     while (!_isClosed && !_failure.has_value())

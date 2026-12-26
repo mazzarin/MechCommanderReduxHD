@@ -31,7 +31,7 @@ foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset Distribut
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
              TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord UnitSettingsEdit VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
-             lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
+             lib/fastfile lib/ffile lib/file lib/lzcomp lib/packet portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
 endforeach()

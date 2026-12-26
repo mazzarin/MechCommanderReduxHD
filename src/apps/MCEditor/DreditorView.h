@@ -51,6 +51,12 @@ public:
     /// </summary>
     /// <returns>Whether it was open; what asked waits for it to be closed.</returns>
     bool returnToEvents();
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="returnToEvents"/>, and the pick on the map left whose box (a unit's settings, the
+    /// objectives) is away for it: the box comes back with the changes made in it, which the document hasn't yet.
+    /// </summary>
+    /// <returns>Whether one was open or away; what would close the map waits.</returns>
+    bool returnToBox();
     /// <summary>Makes the view without the border MFC gives it.</summary>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
@@ -172,8 +178,6 @@ protected:
     /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
     afx_msg void OnMissionEvents();
     afx_msg void OnUpdateMissionEvents(CCmdUI* pCmdUI);
-    /// <summary>Port-only (Redux HD): Mission > Objectives waits while a box does for a pick on the map.</summary>
-    afx_msg void OnUpdateMissionObjectives(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_WM_LBUTTONDOWN().</summary>
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);

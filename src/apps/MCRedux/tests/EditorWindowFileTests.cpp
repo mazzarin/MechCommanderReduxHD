@@ -9,6 +9,8 @@
 #include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/NewMapModel.h"
 #include "../../MCEditor/window/EditorSettings.h"
+#include "../../MCEditor/window/MainWindow.h"
+#include "../../MCEditor/window/MessageButtons.h"
 #include "logistics/MCMapPackage.h"
 
 #include <fcntl.h>
@@ -45,6 +47,14 @@ namespace
     std::filesystem::path Folder(const MCEditorTestGame& game)
     {
         return game.DataFolder().parent_path();
+    }
+
+    /// <summary>Leaves <see cref="OwnMap"/>'s recovery copy, with a change that isn't saved, as a crash does.</summary>
+    void LeaveCopy(const MCEditorTestGame& game)
+    {
+        SaidBy(game, OpenOwnMap + std::string(PlaceHangar) + std::string(PassTwoMinutes) +
+                         std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
+        std::filesystem::copy_file(Folder(game) / "copy.txt", Folder(game) / FirstCopy);
     }
 
     /// <summary>The names of the files that differ between <paramref name="a"/> and <paramref name="b"/>, a line each.</summary>
@@ -255,9 +265,7 @@ TEST_CASE_ISOLATED("Editor window: a copy refused is forgotten, and one that can
         std::filesystem::remove(recovery);
     }
 
-    SaidBy(game, OpenOwnMap + std::string(PlaceHangar) + std::string(PassTwoMinutes) +
-                     std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
-    std::filesystem::copy_file(Folder(game) / "copy.txt", copy);
+    LeaveCopy(game);
     SaidBy(game, "answer no\n"
                  "start\n"
                  "click #first\n"
@@ -276,6 +284,87 @@ TEST_CASE_ISOLATED("Editor window: a copy refused is forgotten, and one that can
                  "menu File > Exit\n"
                  "expect title nor after it quit\n");
     CHECK(!std::filesystem::exists(copy));
+}
+
+/// <summary>
+/// Escape is Cancel's, and OK's alone: a question of yes or no waits for one of its buttons, as on Windows. The one about
+/// the recovery copies loses them with No.
+/// </summary>
+TEST_CASE("Editor window: Escape doesn't answer a question of yes or no")
+{
+    const auto escapeOf = [](UINT style)
+    {
+        const std::vector<MessageButton> buttons = messageButtonsOf(style);
+        const auto button = std::ranges::find_if(buttons, &MessageButton::isEscape);
+        return button != buttons.end() ? button->answer : 0;
+    };
+
+    CHECK_EQ(escapeOf(MB_YESNO | MB_ICONQUESTION), 0);
+    CHECK_EQ(escapeOf(MB_YESNOCANCEL), IDCANCEL);
+    CHECK_EQ(escapeOf(MB_OKCANCEL), IDCANCEL);
+    CHECK_EQ(escapeOf(MB_OK), IDOK);
+    CHECK_EQ(messageButtonsOf(MB_YESNO).front().answer, IDYES);
+}
+
+/// <summary>
+/// Only No forgets the copies: a question that got no answer, as from a script without one, leaves them for the next start.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: the copy of a mission stays while the question about it has no answer")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-recovery-unanswered");
+    MakeOwnMap(game);
+    LeaveCopy(game);
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "start\n");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.script = script}, said), 1);
+    CHECK(said.str().contains("line 1: the editor asks, and the script has no answer"));
+    CHECK(std::filesystem::exists(Folder(game) / FirstCopy));
+    SaidBy(game, std::format("answer yes\nstart\nexpect title {}\nanswer no\nmenu File > Exit\n", OwnMap));
+}
+
+/// <summary>
+/// A window closed while it still starts asks nothing: a mission recovered then would go with it, and its copy.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: closed as it starts, it leaves the copy of a mission for the next start")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-recovery-closed");
+    MakeOwnMap(game);
+    LeaveCopy(game);
+    std::string asked;
+
+    {
+        // Its video shows nothing on the screen.
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+        REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+        auto window = MainWindow::make({.size = EditorSettings::Size{1200, 900},
+                                        .scale = 1.0f,
+                                        .showMessage = [&asked](const EditorMessage& message)
+                                        {
+                                            asked += message.text;
+                                            return IDYES;
+                                        }});
+        REQUIRE(window.has_value());
+        REQUIRE((*window)->mapDocument().openMissions() != nullptr);
+        SDL_Event event{};
+        event.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+        SDL_PushEvent(&event);
+        CHECK((*window)->run().has_value());
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    CHECK_EQ(asked, "");
+    CHECK(std::filesystem::exists(Folder(game) / FirstCopy));
 }
 
 /// <summary>
@@ -427,6 +516,26 @@ TEST_CASE_ISOLATED("Editor window: only one editor is open on a game's folder")
     CHECK(MCEditorTestFiles::FilesIn(game.DataFolder()) == before);
     close(folder);
     CHECK_EQ(runEditorWindow({.script = script}, said), 0);
+}
+
+/// <summary>
+/// An editor opened by a double click that found no game tells the map maker what to do, and names no folder: it was
+/// told none.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a start that finds no game says to start the game first")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-no-game");
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "menu File > Exit\n");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.isGameKnown = false, .script = script}, said), 1);
+    CHECK_EQ(said.str(), "The map editor didn't find MechCommander Gold.\n\nStart the game first, then open the editor "
+                         "again.\n");
 }
 
 /// <summary>

@@ -1,5 +1,6 @@
 // Built without the precompiled header: macOS's CoreGraphics and MCCore's Win32 stand-ins (MCWin32Defs.h) cannot meet.
 #include "MCGameFolder.h"
+#include "MCEditorApp.h"
 #include "gui/MCGuiStartup.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCContentList.h"
@@ -316,39 +317,6 @@ namespace
     }
 #endif
 
-#if defined(__APPLE__)
-    /// <summary>
-    /// The app bundle MCRedux runs from, or empty when it isn't in one or runs from a translocated copy (a downloaded
-    /// app not yet moved runs from a private read-only folder, so nothing is beside it).
-    /// </summary>
-    std::filesystem::path AppBundle()
-    {
-        const char* basePath = SDL_GetBasePath();
-
-        if (basePath == nullptr)
-        {
-            return {};
-        }
-
-        const std::filesystem::path base = FromUtf8(basePath).lexically_normal();
-
-        if (ToUtf8(base).find("/AppTranslocation/") != std::string::npos)
-        {
-            return {};
-        }
-
-        for (std::filesystem::path folder = base; folder.has_relative_path(); folder = folder.parent_path())
-        {
-            if (EqualsIgnoringCase(ToUtf8(folder.extension()), AppExtension))
-            {
-                return folder;
-            }
-        }
-
-        return {};
-    }
-#endif
-
     /// <summary>
     /// What the question says, naming the <paramref name="listed"/> copies, and the download when it's offered
     /// (<paramref name="offersDownload"/>) with none.
@@ -552,6 +520,35 @@ std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesys
 
     std::ranges::sort(found);
     return found;
+}
+
+std::filesystem::path MCGameFolder::AppBundle()
+{
+#if defined(__APPLE__)
+    const char* basePath = SDL_GetBasePath();
+
+    if (basePath == nullptr)
+    {
+        return {};
+    }
+
+    const std::filesystem::path base = FromUtf8(basePath).lexically_normal();
+
+    if (ToUtf8(base).find("/AppTranslocation/") != std::string::npos)
+    {
+        return {};
+    }
+
+    for (std::filesystem::path folder = base; folder.has_relative_path(); folder = folder.parent_path())
+    {
+        if (EqualsIgnoringCase(ToUtf8(folder.extension()), AppExtension))
+        {
+            const std::filesystem::path holder = MCEditorApp::HolderOf(folder);
+            return holder.empty() ? folder : holder;
+        }
+    }
+#endif
+    return {};
 }
 
 std::filesystem::path MCGameFolder::InstallFolder()

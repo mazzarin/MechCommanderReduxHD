@@ -18,6 +18,11 @@ class MainWindow;
 /// <summary>What the program's command line says of the window.</summary>
 struct WindowOptions
 {
+    /// <summary>
+    /// Whether the start found the game or was told its folder: one opened by a double click has no folder to name in the
+    /// message.
+    /// </summary>
+    bool isGameKnown = true;
     /// <summary>A script the window runs in place of a map maker, unseen (WindowScript.h); none for the window itself.</summary>
     std::filesystem::path script;
     std::optional<std::pair<int32_t, int32_t>> size;

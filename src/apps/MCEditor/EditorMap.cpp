@@ -2009,10 +2009,8 @@ bool SingleMap::loadMission(DaoDatabase& database, const CString& name)
         // The two packets are FIT text: the purchase state, then the inventory.
         const auto packetText = [&](int32_t packet)
         {
-            save.seekPacket(packet);
-            std::string text(static_cast<size_t>(save.getPacketSize()), '\0');
-            save.readPacket(packet, reinterpret_cast<uint8_t*>(text.data()));
-            return std::istringstream(text);
+            const std::vector<uint8_t> text = PacketBytes(save, packet);
+            return std::istringstream(std::string(text.begin(), text.end()));
         };
 
         std::istringstream points = packetText(0);

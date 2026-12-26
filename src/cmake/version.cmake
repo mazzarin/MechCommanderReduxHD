@@ -4,9 +4,10 @@
 # nbgv's build (upstream's) counts only the commits since version.json's version changed, so it starts over at each
 # version and differs between branches. Without git (a source zip) the build is 0; a shallow clone counts short, so it
 # warns. With PLIST, it also writes the app's Info.plist from PLIST_TEMPLATE. Files are only rewritten when they change,
-# so unchanged builds stay incremental.
+# so unchanged builds stay incremental. The map editor's app has the same version: EDITOR_PLIST, from its own template.
 # cmake -DREPO_DIR=<repository> -DOUTPUT=<MCVersion.h> [-DPLIST_TEMPLATE=<Info.plist.in> -DPLIST=<Info.plist>
-#       -DMIN_MACOS=<14.0>] -P version.cmake
+#       -DMIN_MACOS=<14.0> [-DEDITOR_PLIST_TEMPLATE=<EditorInfo.plist.in> -DEDITOR_PLIST=<EditorInfo.plist>]]
+#       -P version.cmake
 
 set(release "0.0.0")
 set(build 0)
@@ -77,6 +78,11 @@ if(PLIST)
   set(MC_BUNDLE_BUILD ${build})
   set(MC_MIN_MACOS ${MIN_MACOS})
   configure_file(${PLIST_TEMPLATE} ${PLIST} @ONLY)
+
+  if(EDITOR_PLIST)
+    configure_file(${EDITOR_PLIST_TEMPLATE} ${EDITOR_PLIST} @ONLY)
+  endif()
+
   message(STATUS "MechCommander Redux.app ${MC_BUNDLE_VERSION} (build ${MC_BUNDLE_BUILD})")
 endif()
 

@@ -521,6 +521,15 @@ BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINF
         return TRUE;
     }
 
+    // Port: the original leaves these on during a pick on the map. A map opened, or the objectives, then took the place of
+    // the box that waits for the pick, whose changes were lost, and a save went without them. The view is asked before the
+    // document, the window and the program, and a command that's off isn't done (CWnd::OnCommand).
+    if (static_cast<UINT>(nCode) == CN_UPDATE_COMMAND_UI && isPicking() && waitsForPick(nID))
+    {
+        static_cast<CCmdUI*>(pExtra)->Enable(FALSE);
+        return TRUE;
+    }
+
     return CView::OnCmdMsg(nID, nCode, pExtra, pHandlerInfo);
 }
 
@@ -628,8 +637,6 @@ ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE, &DreditorView::OnUpdateSide)
 ON_COMMAND(ID_UNIT_SETTINGS, &DreditorView::OnUnitSettings)
 ON_COMMAND(ID_MISSION_EVENTS, &DreditorView::OnMissionEvents)
 ON_UPDATE_COMMAND_UI(ID_MISSION_EVENTS, &DreditorView::OnUpdateMissionEvents)
-ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_OBJECTIVES_TEAM_1, ID_MISSION_OBJECTIVES_TEAM_2,
-                           &DreditorView::OnUpdateMissionObjectives)
 ON_COMMAND(ID_CONTEXT_HELP, &DreditorView::OnContextHelp)
 ON_COMMAND(ID_HELP, &DreditorView::OnHelp)
 ON_WM_SETCURSOR()
@@ -1303,6 +1310,23 @@ bool DreditorView::returnToEvents()
     return true;
 }
 
+bool DreditorView::returnToBox()
+{
+    if (returnToEvents())
+    {
+        return true;
+    }
+
+    if (!isPicking())
+    {
+        return false;
+    }
+
+    // The box hears that its pick was left (WindowAsker::left).
+    doneCommand();
+    return true;
+}
+
 void DreditorView::openPausing(std::unique_ptr<CDialog> dialog, UINT id)
 {
     if (returnToEvents())
@@ -1332,13 +1356,6 @@ void DreditorView::OnMissionEvents()
 void DreditorView::OnUpdateMissionEvents(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(canEditObjects() ? TRUE : FALSE);
-}
-
-void DreditorView::OnUpdateMissionObjectives(CCmdUI* pCmdUI)
-{
-    // Port: the original opens them during a pick on the map too, in place of the objectives that wait for it, whose
-    // changes are lost.
-    pCmdUI->Enable(isPicking() ? FALSE : TRUE);
 }
 
 void DreditorView::OnKeyEnter()

@@ -1,8 +1,8 @@
 # MechCommander Redux HD: the Map Editor
 
 With the map editor, you make maps and missions for MechCommander Redux HD ("Redux HD"). The editor is the program
-`MCEditor.exe` on Windows. Its title bar shows "MechCommander Mission Editor". On a Mac, the editor has some
-differences. Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
+`MCEditor.exe` on Windows and the app "MechCommander Mission Editor" on a Mac. On a Mac, the editor has some differences.
+Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
 
 **Start here**
 
@@ -132,15 +132,20 @@ Only one editor can be open. If you start the editor again, Windows shows the ed
 
 ### The Editor on a Mac
 
-The editor is the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must contain the folder
-`Teditor` from an [installed editor](#do-the-setup). To start the editor, write this in a Terminal:
+The editor is the app **MechCommander Mission Editor**. The game puts it in the folder of the app of the game when you start
+the game for the first time. The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup).
+
+1. If you did not start the game before, start it one time. The editor uses the game folder that the game uses.
+2. Double-click **MechCommander Mission Editor**.
+
+To use a different game folder, write this in a Terminal, with the path of that folder:
 
 ```
-"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MCEditor"
+open "/Applications/MechCommander Redux HD/MechCommander Mission Editor.app" --args --data "/Games/MechCommander Gold"
 ```
 
-If the editor does not find the game folder, give the folder with [`--data`](#command-line-options). The menus are in the
-menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel of the mouse.
+The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel
+of the mouse.
 
 On a Mac, you can do these tasks in the window of the editor:
 
@@ -165,7 +170,6 @@ On a Mac, you can do these tasks in the window of the editor:
 
 The window on a Mac has these differences:
 
-- **File > Open Recent** shows the last 4 maps.
 - The editor keeps the size of the window, the theme and the positions of the panes for the next start.
 - You can [move and close the panes](#move-and-close-the-panes). But a pane is always attached to an edge of the map or to
   another pane, and its title does not have a pin.
@@ -1221,6 +1225,8 @@ The maps of the campaigns have the names of their missions, such as "Campaign 1-
 only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
 of a new map. When you save it, the editor asks you for a new name.
 
+**File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
+
 You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 
 **Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
@@ -1292,8 +1298,8 @@ The preview shows a match map in the game. It is not available for a solo missio
 3. Click RESUME to start the battle. The computer units then obey their orders.
 4. Click ABORT MISSION to close the game.
 
-On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the
-app that it is in.
+On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the game
+that it came with.
 
 ## Give a Map to Other Players
 
@@ -2043,8 +2049,14 @@ start /wait MCRedux.exe --map build NAME
 
 `MCEditor.exe` has the same command. If you are not in the game folder, give the folder with `--data`.
 
-On a Mac, the command is in the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must
-contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
+On a Mac, give the command to the program in the app of the game. For example, write this in a Terminal:
+
+```
+"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MechCommander Redux" --map check NAME
+```
+
+The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the
+command.
 
 | Command | Function |
 |---|---|
@@ -2320,6 +2332,7 @@ To use `--data` each time, make a shortcut:
 | Problem | Solution |
 |---|---|
 | "...isn't a MechCommander Gold folder: it has no SYSTEM.CFG." | Move `MCEditor.exe` into the game folder. As an alternative, use the option `--data`. |
+| "The map editor didn't find MechCommander Gold." (on a Mac) | Start the game. Then open the editor again. As an alternative, use the option `--data`. |
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |

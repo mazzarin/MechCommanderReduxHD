@@ -7,6 +7,7 @@
 #include "MultiMap.h"
 #include "ThemeColors.h"
 #include "resource.h"
+#include "window/MessageButtons.h"
 #include "window/MissionBoxes.h"
 
 #include "network/MCMapProblems.h"
@@ -61,9 +62,6 @@ namespace
     constexpr char HIDDEN[] = "hidden";
     constexpr char TIP[] = "tip";
 
-    /// <summary>The map makers' maps, in the game's folder.</summary>
-    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
-
     /// <summary>How long the map's problems wait for the edits to stop, in milliseconds.</summary>
     constexpr uint64_t PROBLEMS_DELAY = 600;
     /// <summary>How long the pointer rests on a button before its tip shows, in milliseconds.</summary>
@@ -98,17 +96,6 @@ namespace
     {
         const auto* pane = std::ranges::find(PANES, command, &Pane::command);
         return pane != std::end(PANES) ? std::optional(*pane) : std::nullopt;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="command"/> can be used while a value is picked on the map for a box: the map's own, of which
-    /// another tool ends the pick, and what only shows something.
-    /// </summary>
-    bool isForPicking(uint32_t command)
-    {
-        constexpr uint32_t SHOWING_COMMANDS[] = {ID_EDIT_SEARCH_FEATURES, ID_HELP, ID_VIEW_DARK_THEME};
-        return MapPanel::hasCommand(command) || paneOf(command).has_value() ||
-               std::ranges::contains(SHOWING_COMMANDS, command);
     }
 
     /// <summary>The first element under <paramref name="element"/> that <paramref name="isIt"/>; null for none.</summary>
@@ -244,14 +231,13 @@ std::expected<void, std::string> MainWindow::writePicture(const std::filesystem:
 void MainWindow::showMenus()
 {
     _menus = menuBarOf(_isMatch, hasCommand);
-    const std::filesystem::path here = filePath(EditorDataPath() + MAPS_FOLDER);
     std::vector<std::string> names;
     _recentHere.clear();
 
     for (const std::filesystem::path& map : _settings.recentMaps)
     {
         // The maps of a copy of the game are only that copy's.
-        if (std::error_code error; std::filesystem::equivalent(map.parent_path(), here, error))
+        if (IsMapOfThisGame(map))
         {
             _recentHere.push_back(map);
             names.push_back(map.stem().string());
@@ -288,7 +274,7 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     }
 
     // The box that waits for a pick comes back to the map it knows, and no other box opens over it.
-    if (_isPicking && !isForPicking(command))
+    if (_isPicking && MapView::waitsForPick(command))
     {
         return {.isEnabled = false};
     }
@@ -713,24 +699,13 @@ int MainWindow::showSystemMessage(const EditorMessage& message)
 {
     const UINT buttons = message.style & MB_TYPEMASK;
     std::vector<SDL_MessageBoxButtonData> shown;
-    const auto add = [&shown](int id, const char* text, SDL_MessageBoxButtonFlags flags)
-    { shown.push_back({.flags = flags, .buttonID = id, .text = text}); };
-    constexpr SDL_MessageBoxButtonFlags ENTER = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT;
-    constexpr SDL_MessageBoxButtonFlags ESCAPE = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT;
 
-    if (buttons == MB_YESNO || buttons == MB_YESNOCANCEL)
+    for (const MessageButton& button : messageButtonsOf(message.style))
     {
-        add(IDYES, "Yes", ENTER);
-        add(IDNO, "No", buttons == MB_YESNO ? ESCAPE : 0);
-    }
-    else
-    {
-        add(IDOK, "OK", buttons == MB_OK ? ENTER | ESCAPE : ENTER);
-    }
-
-    if (buttons == MB_YESNOCANCEL || buttons == MB_OKCANCEL)
-    {
-        add(IDCANCEL, "Cancel", ESCAPE);
+        shown.push_back({.flags = (button.isEnter ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0) |
+                                  (button.isEscape ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT : 0),
+                         .buttonID = button.answer,
+                         .text = button.text});
     }
 
     const UINT icon = message.style & MB_ICONMASK;

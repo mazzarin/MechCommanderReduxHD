@@ -53,7 +53,8 @@ public:
     int32_t alignment() const { return _alignment; }
     /// <summary>
     /// Chooses the side <paramref name="choice"/>, asking first about what refers to the unit, which goes with its side as it's
-    /// accepted, and about orders whose targets depend on the side, which are all reset.
+    /// accepted, and about orders whose targets depend on the side, which are all reset. The side it's on already changes
+    /// nothing.
     /// </summary>
     /// <remarks>0x004379a0 and 0x00419670.</remarks>
     SideChange changeAlignment(int32_t choice, const Ask& ask);
@@ -185,7 +186,7 @@ private:
     MoverObject& _mover;
     CString _title;
     int32_t _alignment;
-    /// <summary>The side whose targets the orders pick, the last one asked about.</summary>
+    /// <summary>The side whose targets the orders pick: the unit's, as chosen.</summary>
     int32_t _targetsSide;
     std::vector<std::unique_ptr<UnitBrain>> _orders;
     size_t _shown = 0;

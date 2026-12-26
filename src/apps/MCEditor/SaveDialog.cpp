@@ -115,47 +115,30 @@ void SaveDialog::OnItemchangedSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
 void SaveDialog::OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
 {
     const auto* key = reinterpret_cast<NMLVKEYDOWN*>(pNMHDR);
+    *pResult = 0;
+    const int item = _list.GetNextItem(-1, LVNI_SELECTED);
 
-    if (key->wVKey == VK_DELETE)
+    if (key->wVKey != VK_DELETE || item == -1)
     {
-        UpdateData(TRUE);
-
-        if (!_name.IsEmpty())
-        {
-            CString question;
-            question.Format(IDS_DELETE_MISSION_S, static_cast<const char*>(_name));
-            CString title;
-            title.LoadString(IDS_MCEDITOR);
-
-            if (MessageBox(question, title, MB_YESNO) == IDYES)
-            {
-                const int item = _list.GetNextItem(-1, LVNI_SELECTED);
-                // The original asks for the next selected item too and ignores the answer.
-                _list.GetNextItem(item, LVNI_SELECTED);
-
-                if (item == -1)
-                {
-                    return;
-                }
-
-                if (const int dot = _name.ReverseFind('.'); dot != -1)
-                {
-                    _name = _name.Left(dot);
-                }
-
-                if (!deleteMap(*_database, _name))
-                {
-                    return;
-                }
-
-                _list.DeleteItem(item);
-                _name = "";
-                UpdateData(FALSE);
-            }
-        }
+        return;
     }
 
-    *pResult = 0;
+    // Port fix: the map picked in the list. The original asks about the name in the field and deletes that one, whichever
+    // map is picked, and with none picked it asks and does nothing.
+    const CString map = _list.GetItemText(item, 0);
+    CString question;
+    question.Format(IDS_DELETE_MISSION_S, static_cast<const char*>(map));
+    CString title;
+    title.LoadString(IDS_MCEDITOR);
+
+    if (MessageBox(question, title, MB_YESNO) != IDYES || !deleteMap(*_database, map))
+    {
+        return;
+    }
+
+    _list.DeleteItem(item);
+    _name = "";
+    UpdateData(FALSE);
 }
 
 void SaveDialog::OnDblclkSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)

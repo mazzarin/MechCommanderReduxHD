@@ -6,7 +6,7 @@
 #include "ObjectLibrary.h"
 #include "QuietSave.h"
 #include "ai/MCAreaSteps.h"
-#include "lib/pqueue.h"
+#include "lib/MCPriorityQueue.h"
 
 #include <unordered_map>
 
@@ -548,8 +548,7 @@ namespace
     {
         if (openList == nullptr)
         {
-            openList = new PriorityQueue;
-            openList->init(OPEN_LIST_SIZE, OPEN_LIST_KEY_MIN);
+            openList = std::make_unique<MCPriorityQueue>(OPEN_LIST_SIZE, OPEN_LIST_KEY_MIN);
         }
     }
 
@@ -661,7 +660,7 @@ float tileRowToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float tileColToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float worldUnitsMapSide = 0.0f;
 int ClearBridgeTiles = 0;
-PriorityQueue* openList = nullptr;
+std::unique_ptr<MCPriorityQueue> openList;
 int JumpOnBlocked = 0;
 int FindingEscapePath = 0;
 ScenarioMap* GameMap = nullptr;
@@ -1929,14 +1928,7 @@ void GlobalMap::destroy()
             pathFindMap->map = nullptr;
         }
 
-        if (openList != nullptr)
-        {
-            PriorityQueue* queue = openList;
-            queue->destroy();
-            delete queue;
-            openList = nullptr;
-        }
-
+        openList.reset();
         delete pathFindMap;
         PathFindMap = nullptr;
     }
@@ -2997,7 +2989,7 @@ void MoveMap::propogateCost(int32_t r, int32_t c, int32_t cost, int32_t g)
     {
         // Original behaviour (EB-010): when the cell isn't found, the editor formats "MoveMap.propogateCost: Cannot
         // find movemap node ..." and still changes slot 0, the sentinel.
-        openList->change(openList->find(CellId(r, c)), current.fPrime);
+        openList->Change(openList->Find(CellId(r, c)), current.fPrime);
         return;
     }
 
@@ -3057,24 +3049,18 @@ int32_t MoveMap::calcPath(MovePath* path, vector_3d* goalWorldPos, int32_t* goal
     const int32_t startH = std::abs(goalR - startR) + std::abs(goalC - startC);
     start.hPrime = startH;
     start.fPrime = startH;
-    PQNode startNode;
-    startNode.key = startH;
-    startNode.id = CellId(startR, startC);
-    startNode.row = startR;
-    startNode.col = startC;
-    openList->clear();
-    openList->insert(startNode);
+    openList->Clear();
+    openList->Insert({.Key = startH, .Id = CellId(startR, startC), .Row = startR, .Col = startC});
     start.flags |= ON_OPEN_LIST;
     int32_t bestR = -1;
     int32_t bestC = -1;
     bool goalFound = false;
 
-    while (openList->size() != 0)
+    while (!openList->IsEmpty())
     {
-        PQNode best;
-        openList->remove(best);
-        bestR = best.row;
-        bestC = best.col;
+        const MCPQNode best = openList->Pop();
+        bestR = best.Row;
+        bestC = best.Col;
         MoveMapNode& current = map[maxCellWidth * bestR + bestC];
         const int32_t g = current.g;
         const uint32_t flags = current.flags;
@@ -3130,12 +3116,7 @@ int32_t MoveMap::calcPath(MovePath* path, vector_3d* goalWorldPos, int32_t* goal
                     next.parent = dir;
                     next.g = newG;
                     next.fPrime = newG + next.hPrime;
-                    PQNode node;
-                    node.key = next.fPrime;
-                    node.id = CellId(nextR, nextC);
-                    node.row = nextR;
-                    node.col = nextC;
-                    openList->insert(node);
+                    openList->Insert({.Key = next.fPrime, .Id = CellId(nextR, nextC), .Row = nextR, .Col = nextC});
                     next.flags |= ON_OPEN_LIST;
                 }
                 else if (newG < next.g)
@@ -3151,7 +3132,7 @@ int32_t MoveMap::calcPath(MovePath* path, vector_3d* goalWorldPos, int32_t* goal
                 next.fPrime = next.hPrime + newG;
                 // Original behaviour (EB-010): when the cell isn't found, the editor formats "MoveMap.calcPath: Cannot
                 // find movemap node ..." and still changes slot 0, the sentinel.
-                openList->change(openList->find(CellId(nextR, nextC)), next.fPrime);
+                openList->Change(openList->Find(CellId(nextR, nextC)), next.fPrime);
             }
         }
     }
@@ -3298,11 +3279,5 @@ void MoveMap::destroy()
         map = nullptr;
     }
 
-    if (openList != nullptr)
-    {
-        PriorityQueue* queue = openList;
-        queue->destroy();
-        delete queue;
-        openList = nullptr;
-    }
+    openList.reset();
 }
