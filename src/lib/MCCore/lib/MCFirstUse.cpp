@@ -17,6 +17,8 @@ namespace
         std::mutex Lock;
         std::vector<MCFirstUse> Uses;
         size_t Dropped = 0;
+        /// <summary>The wait on files (ms) since last taken (MCFirstUses::TakeFileWait); none outside play. The counted thread's.</summary>
+        std::optional<double> FileWait;
     };
 
     MCGuard& Guard()
@@ -27,8 +29,30 @@ namespace
 
     /// <summary>How many uses the calling thread is noting around its current code (only the outermost counts).</summary>
     thread_local int32_t NotingDepth = 0;
+    /// <summary>Whether one of them waits on files, its time already the wait's (MCFirstUses::TakeFileWait).</summary>
+    thread_local bool WaitingOnFiles = false;
     /// <summary>The innermost context the calling thread is in (MCFirstUseContext), or none.</summary>
     thread_local MCFirstUseContext* InnerContext = nullptr;
+
+    /// <summary>Whether a use of <paramref name="kind"/> waits on files, more than it works (MCFirstUses::TakeFileWait).</summary>
+    bool WaitsOnFiles(MCFirstUseKind kind)
+    {
+        switch (kind)
+        {
+            case MCFirstUseKind::Open:
+            case MCFirstUseKind::Read:
+            case MCFirstUseKind::Wait:
+            case MCFirstUseKind::Movie:
+            case MCFirstUseKind::Write:
+                return true;
+            case MCFirstUseKind::Unpack:
+            case MCFirstUseKind::Sound:
+            case MCFirstUseKind::Build:
+                return false;
+        }
+
+        return false;
+    }
 }
 
 void MCFirstUseContext::Enter()
@@ -59,6 +83,7 @@ void MCFirstUses::PlayStarted()
     MCGuard& guard = Guard();
     guard.Thread.store(std::this_thread::get_id());
     guard.Frame.store(0);
+    guard.FileWait = 0.0;
     guard.On.store(true);
 }
 
@@ -109,6 +134,11 @@ size_t MCFirstUses::Dropped()
     return guard.Dropped;
 }
 
+std::optional<double> MCFirstUses::TakeFileWait()
+{
+    return std::exchange(Guard().FileWait, Counting() ? std::optional(0.0) : std::nullopt);
+}
+
 std::string_view MCFirstUses::KindName(MCFirstUseKind kind)
 {
     switch (kind)
@@ -142,9 +172,14 @@ std::string MCFirstUses::FileName(const std::filesystem::path& path)
 
 MCFirstUseScope::MCFirstUseScope(MCFirstUseKind kind) : Kind(kind)
 {
-    if (NotingDepth++ == 0 && MCFirstUses::Counting())
+    const bool outermost = NotingDepth++ == 0;
+    const bool waits = !WaitingOnFiles && WaitsOnFiles(kind);
+
+    if ((outermost || waits) && MCFirstUses::Counting())
     {
-        _Counting = true;
+        _Counting = outermost;
+        _Waiting = waits;
+        WaitingOnFiles = WaitingOnFiles || waits;
         _Started = std::chrono::steady_clock::now();
     }
 }
@@ -153,10 +188,26 @@ MCFirstUseScope::~MCFirstUseScope()
 {
     --NotingDepth;
 
+    if (!_Counting && !_Waiting)
+    {
+        return;
+    }
+
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - _Started).count();
+
+    if (_Waiting)
+    {
+        WaitingOnFiles = false;
+
+        // One that turned out to be in memory (an HD frame held packed) waited on none.
+        if (MCGuard& guard = Guard(); WaitsOnFiles(Kind) && guard.FileWait.has_value())
+        {
+            *guard.FileWait += ms;
+        }
+    }
+
     if (_Counting)
     {
-        const double ms =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - _Started).count();
         MCFirstUses::Note({.Kind = Kind, .What = MCFirstUseContext::Names() + What, .Ms = ms, .Bytes = Bytes});
     }
 }
