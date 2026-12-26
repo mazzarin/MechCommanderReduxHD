@@ -95,6 +95,21 @@ namespace
     constexpr std::string_view MapOption = "match-map";
     constexpr std::string_view PortOption = "match-port";
     constexpr std::string_view MechsOption = "match-mechs";
+    /// <summary>
+    /// How a fan map's own script decides its match (the workspace's tools/fan-maps/win_test.py): --match-raze the
+    /// buildings destroyed first, by part and commas; --match-capture those the guest's side captures; --match-place a
+    /// first unit put on the map (0 the host's or 1 the guest's, X, Y); --match-loser the side whose units are then
+    /// destroyed (guest, host, both, the host's first, or none; without it the test ends the match its own way);
+    /// --match-timeout the seconds then left of a map with a time limit; --match-wait how many the script has;
+    /// --match-result the result it must give.
+    /// </summary>
+    constexpr std::string_view LoserOption = "match-loser";
+    constexpr std::string_view RazeOption = "match-raze";
+    constexpr std::string_view CaptureOption = "match-capture";
+    constexpr std::string_view PlaceOption = "match-place";
+    constexpr std::string_view TimeoutOption = "match-timeout";
+    constexpr std::string_view WaitOption = "match-wait";
+    constexpr std::string_view ResultOption = "match-result";
     constexpr std::string_view DefaultMap = "ARENA";
     constexpr std::string_view DefaultPort = "29031";
 
@@ -2298,12 +2313,158 @@ namespace
         }
     }
 
+    /// <summary>The numbers option <paramref name="name"/> lists, by commas; none when not given.</summary>
+    std::vector<int32_t> ListOption(std::string_view name)
+    {
+        std::vector<int32_t> numbers;
+
+        if (!MCTest::Option(name).has_value())
+        {
+            return numbers;
+        }
+
+        for (const auto part : std::views::split(*MCTest::Option(name), ','))
+        {
+            const std::string_view word(part.begin(), part.end());
+            int32_t number = 0;
+            const auto [end, error] = std::from_chars(word.data(), word.data() + word.size(), number);
+
+            if (error != std::errc() || end != word.data() + word.size())
+            {
+                FAIL(std::format("--{} takes numbers and commas, not \"{}\"", name, *MCTest::Option(name)));
+            }
+
+            numbers.push_back(number);
+        }
+
+        return numbers;
+    }
+
+    /// <summary>--match-raze's buildings destroyed as weapon fire does, on the server.</summary>
+    void Raze()
+    {
+        constexpr int32_t MostShotsABuilding = 200;
+        const std::map<int32_t, std::shared_ptr<MCGameObject>> buildings = Buildings();
+
+        for (const int32_t part : ListOption(RazeOption))
+        {
+            const MCTest::Scope scope{std::format("building {}", part)};
+            REQUIRE(buildings.contains(part));
+            const std::shared_ptr<MCGameObject> building = buildings.at(part);
+            int32_t shots = 0;
+
+            for (; shots < MostShotsABuilding && building->IsDestroyed() == 0; ++shots)
+            {
+                MCWeaponShotInfo shot;
+                shot.Init(Side(true).front(), 0, ShotDamage, 0, 0.0f);
+                building->HandleWeaponHit(shot, 1);
+            }
+
+            std::cout << std::format("  building {}: {} by {} shots\n", part,
+                                     building->IsDestroyed() != 0 ? "destroyed" : "stands", shots);
+        }
+    }
+
+    /// <summary>--match-capture's buildings captured by the guest's side, and --match-place's first unit moved there.</summary>
+    void CaptureAndPlace()
+    {
+        const std::map<int32_t, std::shared_ptr<MCGameObject>> buildings = Buildings();
+        const std::shared_ptr<MCMover> guest = Side(false).front();
+
+        for (const int32_t part : ListOption(CaptureOption))
+        {
+            const MCTest::Scope scope{std::format("building {}", part)};
+            REQUIRE(buildings.contains(part));
+            buildings.at(part)->SetCaptured();
+            buildings.at(part)->SetAlignment(guest->GetAlignment());
+            buildings.at(part)->SetCommanderId(guest->GetCommanderId());
+        }
+
+        if (const std::vector<int32_t> place = ListOption(PlaceOption); !place.empty())
+        {
+            constexpr size_t PlaceNumbers = 3;
+            REQUIRE_EQ(place.size(), PlaceNumbers);
+            MCVector3D at(static_cast<float>(place[1]), static_cast<float>(place[2]), 0.0f);
+            Side(place[0] == 0).front()->SetPosition(at);
+        }
+    }
+
+    /// <summary>The map's script given --match-wait's time to end the match by itself; ended by the test if it doesn't.</summary>
+    void ScriptDecides()
+    {
+        constexpr int32_t MostWait = 3600;
+
+        if (const std::optional<int32_t> left = NumberOption(TimeoutOption, 1, MostWait); left.has_value())
+        {
+            REQUIRE(Scenario()->TimeLimit > 0);
+            Scenario()->TimeLimit = static_cast<int32_t>(Scenario()->RunningTime) + *left;
+        }
+
+        const float until =
+            Scenario()->RunningTime +
+            static_cast<float>(NumberOption(WaitOption, 1, MostWait).value_or(static_cast<int32_t>(ScriptEndSeconds)));
+        PlayTo("the script's end", [until] { return Over() || Scenario()->RunningTime >= until; });
+        std::cout << (Over() ? std::format("  the script ended the match, result {}\n", ScenarioResult)
+                             : std::string("  the script went on: the test ends the match\n"));
+
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); ++i)
+        {
+            const MCScenarioObjective& objective = Scenario()->Objectives[i];
+            std::cout << std::format("  objective {} \"{}\": status {}\n", i + 1, objective.Name, objective.Status);
+        }
+
+        if (const std::optional<int32_t> wanted = NumberOption(ResultOption, 1, 4); wanted.has_value())
+        {
+            CHECK(Over());
+            CHECK_EQ(static_cast<int32_t>(ScenarioResult), *wanted);
+        }
+
+        if (!Over())
+        {
+            ScenarioResult = BothSidesLost;
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+    }
+
     /// <summary>
     /// The match ended as its server ends it: the guest's units destroyed, its mission's script saying so; a map whose
     /// script goes on (its objectives are others) ended with neither side the winner, as a script's end is sent.
     /// </summary>
     void EndTheMatch()
     {
+        const std::optional<std::string_view> loser = MCTest::Option(LoserOption);
+
+        if (loser.has_value())
+        {
+            Raze();
+            CaptureAndPlace();
+            REQUIRE((loser == "guest" || loser == "host" || loser == "both" || loser == "none"));
+
+            if (loser == "host" || loser == "both")
+            {
+                // (Its first unit fires the shots, so it goes last.)
+                std::vector<std::shared_ptr<MCMover>> mine = Side(true);
+                std::ranges::reverse(mine);
+                Destroy(mine);
+            }
+
+            if (loser == "both")
+            {
+                // The script sees the host's side gone, its objectives failed, before the guest's goes.
+                constexpr float BetweenSides = 5.0f;
+                const float next = Scenario()->RunningTime + BetweenSides;
+                PlayTo("the other side's turn", [next] { return Over() || Scenario()->RunningTime >= next; });
+            }
+
+            if (!Over() && (loser == "guest" || loser == "both"))
+            {
+                Destroy(Side(false));
+            }
+
+            ScriptDecides();
+            return;
+        }
+
         const std::vector<std::shared_ptr<MCMover>> guests = Side(false);
         Destroy(guests);
         std::vector<std::shared_ptr<MCMover>> guards;
@@ -2822,7 +2983,9 @@ namespace
         CHECK(network.contains(R"("roundTrips":[{"count":)"));
         CHECK_EQ(network.contains(R"("route":"launcher")"), !server);
         CHECK_EQ(network.contains(R"("orderAnswers":{"count":)"), !server);
-        CHECK_EQ(network.contains(R"("orderMoves":{"count":)"), !server);
+        const bool moves = network.contains(R"("orderMoves":{"count":)");
+        // Another map's units may stand where they drop (Arty Land's, among its crates): no move order to time.
+        CHECK(server ? !moves : moves || MCTest::Option(MapOption).has_value());
         CHECK(!report.contains(HostName));
         CHECK(!report.contains(GuestName));
         CHECK(!report.contains("127.0.0.1"));

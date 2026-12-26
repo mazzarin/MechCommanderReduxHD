@@ -358,6 +358,11 @@ namespace MCTelemetry
         uint64_t Release = 0;
         std::optional<uint64_t> Due;
         /// <summary>
+        /// The world's HD art installed, by its pixels to one of the original's side: 3 (FULL) or 2 (2X), as HD OPTIONS'
+        /// HD ART SIZE has it (MCContentList::Hd2xSet); none without HD art.
+        /// </summary>
+        std::optional<int32_t> ArtScale;
+        /// <summary>
         /// The fan campaigns the release lists, by id, got or not: a crash in one says which (not sent by itself).
         /// </summary>
         std::vector<std::string> Campaigns;

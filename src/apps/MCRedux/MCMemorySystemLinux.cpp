@@ -19,6 +19,7 @@
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -26,13 +27,10 @@ namespace
 {
     constexpr uint64_t BytesPerKb = 1024;
     /// <summary>
-    /// The system is short of memory from less than a twentieth of it available (/proc/meminfo's MemAvailable, the
-    /// kernel's own estimate of what programs can take without swapping) until more than a tenth is, so a frame's trim
-    /// doesn't end it only for the next to start it again. Asked four times a second.
+    /// How often the memory available is read: well within the art's step while it's low (MCMemoryRoom::LowStepInterval),
+    /// so a step never goes by a figure from before the last one's memory was let go of.
     /// </summary>
-    constexpr uint64_t ShortBelow = 20;
-    constexpr uint64_t ShortUntil = 10;
-    constexpr std::chrono::milliseconds MemoryReadInterval{250};
+    constexpr std::chrono::milliseconds MemoryReadInterval{50};
     /// <summary>The name mimalloc gives the heap's regions (its unix_mmap_prim), where the kernel keeps names.</summary>
     constexpr std::string_view HeapRegion = "[anon:mimalloc]";
 
@@ -311,35 +309,30 @@ namespace
     }
 
     /// <summary>
-    /// Linux's answers: short by the kernel's estimate of the memory available, and on the card its Vulkan driver's
-    /// budget for the game and the game's use there.
+    /// Linux's answers: how memory stands and what there is to spare by the memory available (/proc/meminfo's
+    /// MemAvailable, the kernel's own estimate of what programs can take without swapping) against Windows' marks, and on
+    /// the card its Vulkan driver's budget for the game and the game's use there.
     /// </summary>
     class MCLinuxMemory final : public MCMemoryRoom::MCSystem
     {
     public:
-        bool Short() override
+        // A system that can't say has plenty.
+        MCMemoryRoom::MCStanding Standing() override
         {
-            const auto now = std::chrono::steady_clock::now();
+            const std::optional<MCMemory> memory = Memory();
+            return memory.has_value() ? MCMemoryMarks::Of(memory->Total).Standing(memory->Available)
+                                      : MCMemoryRoom::MCStanding::Plenty;
+        }
 
-            if (_NextRead.has_value() && now < *_NextRead)
-            {
-                return _Short;
-            }
+        std::optional<int64_t> SpareBytes() override
+        {
+            return Memory().transform([](const MCMemory& memory)
+                                      { return MCMemoryMarks::Of(memory.Total).Spare(memory.Available); });
+        }
 
-            _NextRead = now + MemoryReadInterval;
-            std::ifstream meminfo("/proc/meminfo");
-            uint64_t total = 0;
-            std::optional<uint64_t> available;
-
-            for (std::string line; !available.has_value() && std::getline(meminfo, line);)
-            {
-                total = FieldBytes(line, "MemTotal:").value_or(total);
-                available = FieldBytes(line, "MemAvailable:");
-            }
-
-            // A system that can't say isn't short.
-            _Short = available.has_value() && *available < total / (_Short ? ShortUntil : ShortBelow);
-            return _Short;
+        std::optional<uint64_t> AvailableBytes() override
+        {
+            return Memory().transform([](const MCMemory& memory) { return memory.Available; });
         }
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override
@@ -360,8 +353,45 @@ namespace
         }
 
     private:
+        /// <summary>The machine's memory, in all and available.</summary>
+        struct MCMemory
+        {
+            uint64_t Total = 0;
+            uint64_t Available = 0;
+        };
+
+        /// <summary>The machine's memory as last read (MemoryReadInterval); none when the system can't say.</summary>
+        std::optional<MCMemory> Memory()
+        {
+            std::scoped_lock lock(_MemoryLock);
+            const auto now = std::chrono::steady_clock::now();
+
+            if (_NextRead.has_value() && now < *_NextRead)
+            {
+                return _Memory;
+            }
+
+            _NextRead = now + MemoryReadInterval;
+            std::ifstream meminfo("/proc/meminfo");
+            std::optional<uint64_t> total;
+            std::optional<uint64_t> available;
+
+            for (std::string line; (!total.has_value() || !available.has_value()) && std::getline(meminfo, line);)
+            {
+                total = total.has_value() ? total : FieldBytes(line, "MemTotal:");
+                available = available.has_value() ? available : FieldBytes(line, "MemAvailable:");
+            }
+
+            _Memory = total.has_value() && available.has_value()
+                          ? std::optional(MCMemory{.Total = *total, .Available = *available})
+                          : std::nullopt;
+            return _Memory;
+        }
+
+        /// <summary>Keeps the reading: the renderer's reader asks each frame, the reports' on a thread that needn't be its.</summary>
+        std::mutex _MemoryLock;
         std::optional<std::chrono::steady_clock::time_point> _NextRead;
-        bool _Short = false;
+        std::optional<MCMemory> _Memory;
         /// <summary>The heap's pages (HeapBytes), walked on a thread of their own.</summary>
         MCMemoryWalk _HeapPages{HeapBytes};
     };

@@ -407,9 +407,9 @@ namespace MCHdArt
     /// <summary>
     /// Port-only: a frame begins (the renderer's, as it starts recording one). The HD art's room is shared out
     /// (SPEC-memory.md's plan: MCMemoryRoom::ArtRoom): past their shares the least recently used frames go, then the
-    /// hold's runs asked for least recently (it reads no more this mission), MCMemoryRoom::TrimmedBytesPerFrame a frame
-    /// in all; while <paramref name="memoryShort"/> (MCMemoryRoom::MCFrameRoom) the frames go whatever their share,
-    /// then the hold. Never a frame asked for in the frame before or since: those are being drawn.
+    /// hold's runs asked for least recently (read again once there's room), MCMemoryRoom::TrimmedBytesPerFrame a frame
+    /// in all; while <paramref name="memoryShort"/> (MCMemoryRoom::MCFrameRoom) the hold and the GPU's fill read
+    /// nothing. Never a frame asked for in the frame before or since: those are being drawn.
     /// </summary>
     /// <returns>
     /// On shared memory, the room the GPU's HD pictures have this frame (the renderer keeps them to the smaller of it
