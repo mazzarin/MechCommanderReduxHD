@@ -341,5 +341,13 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         }
     }
 
-    return MapDocument::openMap(path, multiplayer);
+    const bool opened = MapDocument::openMap(path, multiplayer);
+
+    // Port: the one before is gone, and its picture with it.
+    if (map == nullptr)
+    {
+        UpdateAllViews(nullptr);
+    }
+
+    return opened;
 }

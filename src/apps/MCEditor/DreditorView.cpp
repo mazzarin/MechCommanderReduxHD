@@ -107,6 +107,10 @@ namespace
     inline constexpr UINT COMMANDS_IN_USE[] = {ID_PAINT,        ID_ZOOM_IN,        ID_ZOOM_OUT,
                                                ID_VIEW_ZOOM_IN, ID_VIEW_ZOOM_OUT,  ID_VIEW_GRIDLINES,
                                                ID_TOGGLE_CELLS, ID_PREVIOUS_FRAME, ID_NEXT_FRAME};
+    /// <summary>The messages whose handlers work on the map, and the cursor's, which the map's drawing puts there.</summary>
+    inline constexpr UINT MAP_MESSAGES[] = {
+        WM_LBUTTONDOWN, WM_LBUTTONDBLCLK,        WM_RBUTTONUP,           WM_MOUSEMOVE,
+        WM_SETCURSOR,   WM_EDITOR_SELECT_OBJECT, WM_EDITOR_SELECT_MOVER, WM_EDITOR_CENTRE_ON_TACTICAL};
     /// <summary>The message when a palette button couldn't paint all of the selection.</summary>
     inline constexpr UINT PAINT_FAILED = 0xe005;
     /// <summary>The caption of the views' message boxes ("MCEditor").</summary>
@@ -1031,6 +1035,14 @@ void DreditorView::selectTool(bool area, int32_t command)
 
 BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)
 {
+    // Port: a map whose tiles or objects can't be loaded has already taken the place of the one before, and the original's
+    // commands go on without one. The view's and the document's are off until another map opens; New and Open are the
+    // program's and the window's.
+    if (map() == nullptr)
+    {
+        return FALSE;
+    }
+
     // EB-085: the original changes the tool in the middle of its use too, and the button's release then ends one that never
     // began.
     if (dragging && nCode == CN_COMMAND && !std::ranges::contains(COMMANDS_IN_USE, nID))
@@ -1053,6 +1065,12 @@ LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
             endDrag();
             Default();
         }
+    }
+
+    // Port: as the commands (OnCmdMsg).
+    if (std::ranges::contains(MAP_MESSAGES, message) && map() == nullptr)
+    {
+        return DefWindowProc(message, wParam, lParam);
     }
 
     return CView::WindowProc(message, wParam, lParam);

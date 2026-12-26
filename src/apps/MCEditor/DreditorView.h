@@ -44,7 +44,8 @@ public:
     /// </summary>
     void OnDraw(CDC* pDC) override;
     /// <summary>
-    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken.
+    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken; none
+    /// of the view's or the document's while no map is open.
     /// </summary>
     BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>

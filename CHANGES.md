@@ -1261,6 +1261,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
 - The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
   looked for it under a path with the game folder written twice, and then opened no map.
+- When a map can't be opened because one of the game's files is missing, the editor waits for you to open another. The
+  original had closed the one before by then, and crashed when the mouse next moved over it.
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.
