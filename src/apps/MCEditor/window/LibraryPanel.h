@@ -15,7 +15,7 @@ public:
     /// <summary>Takes an event of the pane.</summary>
     /// <returns>Whether it was one.</returns>
     bool act(const UiAct& act);
-    /// <summary>To call before each drawing: shows what changed.</summary>
+    /// <summary>To call before each drawing: asks the map what can be picked, and shows what changed.</summary>
     void update();
     /// <summary>The pane's picture <paramref name="name"/> ("piece:" and its number); none for another's.</summary>
     std::optional<WindowUi::Picture> picture(std::string_view name) const;
@@ -41,6 +41,8 @@ private:
     void showKinds();
     void showChoices();
     void layOut();
+    /// <summary>Asks the map again which pieces can be picked and which one is: the page's, and the matches in view.</summary>
+    void askStates();
     void addRow(std::vector<ScrollPlace>& places, size_t first, size_t last, float& top);
     ScrollThing thingOf(size_t cell);
     /// <summary>The number a picture has in the documents: the same for as long as it's shown.</summary>

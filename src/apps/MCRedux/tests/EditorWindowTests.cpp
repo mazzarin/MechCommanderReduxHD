@@ -22,6 +22,7 @@
 #include <format>
 #include <map>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -255,12 +256,130 @@ TEST_CASE("Editor window: Map Features lists, finds and picks what can be placed
     CHECK_EQ(grouped, model.found().size());
     model.pickFound(0);
     CHECK(model.page() == model.found().front().piece.page);
+    model.update([](size_t match) { return match == 0; });
     CHECK(model.found().front().isPicked);
     CHECK(model.showsChoices());
     model.search("nothing is called this");
     CHECK(model.found().empty());
     model.search("");
     CHECK(!model.isSearching());
+}
+
+namespace
+{
+#include "MapFeaturesTable.inc"
+
+    /// <summary>How many <paramref name="tiles"/> there are, and the first and last one's name where they have some.</summary>
+    std::string EndsOf(std::span<const MapFeaturesModel::Tile> tiles)
+    {
+        const auto nameOf = [](const MapFeaturesModel::Tile& tile)
+        {
+            CString name = tile.piece.name;
+            name.Trim();
+            return std::string(name.GetString());
+        };
+
+        if (tiles.empty() || nameOf(tiles.front()).empty())
+        {
+            return std::to_string(tiles.size());
+        }
+
+        return tiles.size() == 1
+                   ? std::format("1, {}", nameOf(tiles.front()))
+                   : std::format("{}, {} to {}", tiles.size(), nameOf(tiles.front()), nameOf(tiles.back()));
+    }
+
+    /// <summary>What every page of <paramref name="model"/> lists, as MapFeaturesTable.inc has it.</summary>
+    std::string PagesOf(MapFeaturesModel& model)
+    {
+        std::string pages;
+
+        for (int32_t page = 0; page < static_cast<int32_t>(PiecePage::Count); page++)
+        {
+            const auto shown = static_cast<PiecePage>(page);
+            model.showPage(shown);
+            pages += std::format("{}\n", pageName(shown).GetString());
+            std::string choices;
+
+            for (const auto* offered : {&model.sides(), &model.variants()})
+            {
+                for (const MapFeaturesModel::Choice& choice : *offered)
+                {
+                    choices += std::format("{}{}", choices.empty() ? "" : ", ", choice.label.GetString());
+                }
+            }
+
+            pages += choices.empty() ? "" : std::format("  ({})\n", choices);
+
+            // A page without kinds is one.
+            for (size_t kind = 0; kind < (std::max)(model.kinds().size(), size_t{1}); kind++)
+            {
+                model.showPage(shown, static_cast<int32_t>(kind));
+                const std::string name =
+                    model.kinds().empty() ? "" : std::format("{}: ", model.kinds()[kind].name.GetString());
+                pages += std::format("  {}{}\n", name, EndsOf(model.tiles()));
+            }
+        }
+
+        return pages;
+    }
+
+    /// <summary>What <paramref name="model"/> finds for each of the table's searches.</summary>
+    std::string MatchesOf(MapFeaturesModel& model)
+    {
+        std::string matches;
+
+        for (const char* typed : {"turret", "mad cat", "wall", "elemental", "nothing is called this"})
+        {
+            model.search(typed);
+            matches += std::format("\"{}\"\n", typed);
+
+            for (const MapFeaturesModel::Group& group : model.groups())
+            {
+                matches += std::format("  {}: {}\n", group.heading,
+                                       EndsOf(std::span(model.found()).subspan(group.first, group.count)));
+            }
+        }
+
+        return matches;
+    }
+}
+
+/// <summary>
+/// Map Features' lists are Windows' pane's too: each page and search has the kinds, pictures, order and choices the pane's
+/// own had, and a 'Mech's variant is J at first.
+/// </summary>
+TEST_CASE("Editor window: Map Features has the pages and matches of the editor before")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-features-table");
+
+    for (const bool isCermak : {false, true})
+    {
+        useTileSet(isCermak);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.makeMap(!isCermak, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0})
+                    .value_or(false));
+        PickedPieces taker;
+        MapFeaturesModel model(taker);
+        taker.Model = &model;
+        model.start(!isCermak);
+        constexpr int32_t J = 2;
+        CHECK_EQ(model.variant(), J);
+        CHECK_EQ(PagesOf(model), std::string(isCermak ? CermakPages : PortArthurPages));
+
+        if (!isCermak)
+        {
+            CHECK_EQ(MatchesOf(model), std::string(PortArthurMatches));
+        }
+    }
+
+    useTileSet(false);
 }
 
 /// <summary>

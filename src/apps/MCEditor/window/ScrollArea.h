@@ -45,6 +45,8 @@ public:
     /// <summary>Scrolls so that thing <paramref name="index"/> is in view.</summary>
     void show(size_t index);
     size_t count() const { return _places.size(); }
+    /// <summary>The first thing in view, and the one after the last.</summary>
+    std::pair<size_t, size_t> inView() const;
     /// <summary>The width there is for things, in points.</summary>
     float width() const;
     /// <summary>The element of thing <paramref name="index"/>; none when it isn't in view.</summary>
@@ -58,7 +60,6 @@ private:
     };
 
     float scale() const;
-    std::pair<size_t, size_t> inView() const;
     void make(size_t first, size_t last);
 
     Rml::Element* _element = nullptr;
