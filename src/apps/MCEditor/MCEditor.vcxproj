@@ -403,6 +403,14 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\PaneFrame.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\PaneLayout.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\PickList.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -672,6 +680,8 @@
     <ClInclude Include="window\MenuModel.h" />
     <ClInclude Include="window\MissionBoxes.h" />
     <ClInclude Include="window\NumberField.h" />
+    <ClInclude Include="window\PaneFrame.h" />
+    <ClInclude Include="window\PaneLayout.h" />
     <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ProblemsPanel.h" />
     <ClInclude Include="window\ScrollArea.h" />

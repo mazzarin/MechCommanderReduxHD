@@ -6,6 +6,7 @@
 #include "window/LibraryPanel.h"
 #include "window/MapPanel.h"
 #include "window/MenuBar.h"
+#include "window/PaneFrame.h"
 #include "window/ProblemsPanel.h"
 #include "window/TacticalPanel.h"
 #include "window/WindowBox.h"
@@ -185,8 +186,6 @@ private:
 
     /// <summary>Shows the panes as they were the last time.</summary>
     void restorePanes();
-    /// <summary>The column of the panes goes with the last of them.</summary>
-    void updatePanes();
     /// <summary>Writes the settings when they aren't as they were.</summary>
     void keepSettings();
 
@@ -207,6 +206,8 @@ private:
     void closePopup();
     void updateTip();
     void togglePane(uint32_t command);
+    /// <summary>Closes the pane <paramref name="id"/>, by the button in its corner.</summary>
+    void closePane(std::string_view id);
     bool isOverMap() const;
     void dragScrollBar();
     int showSystemMessage(const EditorMessage& message);
@@ -252,6 +253,7 @@ private:
     std::unique_ptr<LibraryPanel> _library;
     std::unique_ptr<FindPanel> _find;
     std::unique_ptr<ProblemsPanel> _problems;
+    std::unique_ptr<PaneFrame> _panes;
     std::unique_ptr<MenuBar> _menuBar;
     std::vector<MenuEntry> _menus;
     /// <summary>The boxes open, the last over the others, and their documents.</summary>

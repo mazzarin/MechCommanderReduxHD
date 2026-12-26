@@ -6,7 +6,7 @@ set(MC_EDITOR_WINDOW_DIR ${MC_EDITOR_DIR}/window)
 set(MC_EDITOR_WINDOW_SOURCES)
 
 foreach(name EditorSettings FileBoxes FindPanel ForceBoxes FormBox HeightBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
-             MissionBoxes NumberField PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
+             MissionBoxes NumberField PaneFrame PaneLayout PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
              WindowBox WindowDocument WindowProgram WindowScript WindowUi)
   list(APPEND MC_EDITOR_WINDOW_SOURCES ${MC_EDITOR_WINDOW_DIR}/${name}.cpp)
 endforeach()
@@ -54,6 +54,7 @@ add_dependencies(MCEditor mc_editor_ui)
 
 # The window's tests run it unseen, by a script.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowPaneTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor_window)

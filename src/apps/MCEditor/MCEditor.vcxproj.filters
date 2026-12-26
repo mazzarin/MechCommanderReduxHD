@@ -342,6 +342,12 @@
     <ClCompile Include="window\NumberField.cpp">
       <Filter>window</Filter>
     </ClCompile>
+    <ClCompile Include="window\PaneFrame.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\PaneLayout.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\PickList.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -691,6 +697,12 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\NumberField.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\PaneFrame.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\PaneLayout.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\PickList.h">

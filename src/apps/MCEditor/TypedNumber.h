@@ -8,8 +8,8 @@
 // for the boxes of every system.
 
 /// <summary>The whole number <paramref name="typed"/> is, blanks round it aside; none for anything else.</summary>
-std::optional<int32_t> typedNumber(CString typed);
+std::optional<int32_t> checkedNumber(CString typed);
 /// <summary>
 /// The same from <paramref name="least"/> to <paramref name="most"/>; what to say when it isn't one or is out of them.
 /// </summary>
-std::expected<int32_t, CString> typedNumber(const CString& typed, int32_t least, int32_t most);
+std::expected<int32_t, CString> checkedNumber(const CString& typed, int32_t least, int32_t most);

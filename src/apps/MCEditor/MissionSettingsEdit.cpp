@@ -120,7 +120,7 @@ std::optional<CString> SettingsEdit::take(SettingNumber number, const CString& t
     }
 
     const Range range = rangeOf(number, _isMatch);
-    const std::expected<int32_t, CString> now = typedNumber(typed, range.least, range.most);
+    const std::expected<int32_t, CString> now = checkedNumber(typed, range.least, range.most);
 
     if (!now.has_value())
     {
@@ -197,7 +197,7 @@ CString timeLimitText(long seconds)
 
 std::expected<long, CString> timeLimitTyped(const CString& typed, long before)
 {
-    const std::optional<int32_t> minutes = typedNumber(typed);
+    const std::optional<int32_t> minutes = checkedNumber(typed);
 
     if (!minutes.has_value() || *minutes < 0)
     {

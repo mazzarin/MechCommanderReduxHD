@@ -43,6 +43,7 @@ namespace
     // The documents' acts that are the window's (the boxes' and the library's are theirs).
     constexpr std::string_view COMMAND_ACT = "command";
     constexpr std::string_view POPUP_ACT = "popup";
+    constexpr std::string_view CLOSE_PANE_ACT = "close-pane";
     constexpr std::string_view PROBLEMS_ACT = "map-problems";
     constexpr std::string_view ACCEPT_ACT = "ok";
     constexpr std::string_view CANCEL_ACT = "cancel";
@@ -330,7 +331,8 @@ void MainWindow::round()
 
             if (part(TACTICAL_PANE).IsVisible())
             {
-                _tactical->tick(_document, now(), _map->isDragging() || _isTacticalHeld || _heldBar.has_value());
+                _tactical->tick(_document, now(),
+                                _map->isDragging() || _isTacticalHeld || _heldBar.has_value() || _panes->isHeld());
             }
         });
     update();
@@ -465,7 +467,13 @@ void MainWindow::takeMotion()
     _ui->context().ProcessMouseMove(static_cast<int>(_pointer.x), static_cast<int>(_pointer.y),
                                     MCRmlInput::ModifiersOf(SDL_GetModState()));
 
-    if (_heldBar.has_value())
+    _panes->showPointer(_ui->context().GetHoverElement());
+
+    if (_panes->isHeld())
+    {
+        _panes->drag(_pointer);
+    }
+    else if (_heldBar.has_value())
     {
         dragScrollBar();
     }
@@ -513,6 +521,12 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
         return;
     }
 
+    if (_panes->press(hovered, _pointer))
+    {
+        SDL_CaptureMouse(true);
+        return;
+    }
+
     if (hovered == &part("tactical-view") && _document.map != nullptr)
     {
         if (const std::optional<POINT> target = _tactical->targetAt(_pointer, false); target.has_value())
@@ -551,6 +565,13 @@ void MainWindow::takeRelease(const SDL_MouseButtonEvent& button)
 
     if (button.button == SDL_BUTTON_LEFT)
     {
+        if (_panes->isHeld())
+        {
+            SDL_CaptureMouse(false);
+            _panes->release();
+            keepSettings();
+        }
+
         if (_heldBar.has_value() || _isTacticalHeld)
         {
             SDL_CaptureMouse(false);
@@ -688,6 +709,13 @@ void MainWindow::takeKey(const SDL_KeyboardEvent& key)
 {
     _tip.clear();
 
+    if (_panes->isHeld() && key.key == SDLK_ESCAPE)
+    {
+        SDL_CaptureMouse(false);
+        _panes->giveUp();
+        return;
+    }
+
     if (_isPopupOpen)
     {
         closePopup();
@@ -800,6 +828,10 @@ void MainWindow::takeAct(const UiAct& act)
     else if (act.name == COMMAND_ACT)
     {
         doCommand(wholeNumberOf<uint32_t>(act.value).value_or(0));
+    }
+    else if (act.name == CLOSE_PANE_ACT)
+    {
+        closePane(act.value);
     }
 }
 
@@ -928,7 +960,8 @@ void MainWindow::openRecent(size_t index)
 
 bool MainWindow::isBusy() const
 {
-    return !_boxes.empty() || _map->isDragging() || _map->isPicking() || _heldBar.has_value() || _isTacticalHeld;
+    return !_boxes.empty() || _map->isDragging() || _map->isPicking() || _heldBar.has_value() || _isTacticalHeld ||
+           _panes->isHeld();
 }
 
 void MainWindow::keepRecoveryCopy()
@@ -1176,7 +1209,6 @@ void MainWindow::doCommand(uint32_t command)
         case ID_EDIT_SEARCH_FEATURES:
         {
             part("features").SetClass("hidden", false);
-            updatePanes();
             _library->startSearch();
             break;
         }

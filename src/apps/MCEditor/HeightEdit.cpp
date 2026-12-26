@@ -31,7 +31,7 @@ HeightEdit::HeightEdit(EditorMap& map) : _map(map), _tool(RAISE_STEP, TEXTURE_NO
 
 std::optional<CString> HeightEdit::take(const CString& typed)
 {
-    const std::expected<int32_t, CString> height = typedNumber(typed, 0, MAX_HEIGHT);
+    const std::expected<int32_t, CString> height = checkedNumber(typed, 0, MAX_HEIGHT);
     _height = height.value_or(_height);
     return height.has_value() ? std::nullopt : std::optional(height.error());
 }

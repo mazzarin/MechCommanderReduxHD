@@ -11,7 +11,7 @@ namespace
     constexpr char NOT_IN_RANGE[] = "Enter an integer between %d and %d.";
 }
 
-std::optional<int32_t> typedNumber(CString typed)
+std::optional<int32_t> checkedNumber(CString typed)
 {
     constexpr int DECIMAL = 10;
     typed.Trim();
@@ -22,9 +22,9 @@ std::optional<int32_t> typedNumber(CString typed)
     return isNumber && std::in_range<int32_t>(number) ? std::optional(static_cast<int32_t>(number)) : std::nullopt;
 }
 
-std::expected<int32_t, CString> typedNumber(const CString& typed, int32_t least, int32_t most)
+std::expected<int32_t, CString> checkedNumber(const CString& typed, int32_t least, int32_t most)
 {
-    const std::optional<int32_t> number = typedNumber(typed);
+    const std::optional<int32_t> number = checkedNumber(typed);
 
     if (!number.has_value())
     {

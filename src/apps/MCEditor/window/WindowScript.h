@@ -14,6 +14,8 @@
 //     click PLACE [right|double]     clicks there
 //     move PLACE                     moves the pointer there
 //     drag PLACE to PLACE            presses at the first, lets go at the second
+//     press PLACE                    presses there, and holds for the moves after it
+//     release PLACE                  lets go there
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
 //     file FILE                      the file chosen in the system's box that comes next, "none" to cancel it

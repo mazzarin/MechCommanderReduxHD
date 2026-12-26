@@ -387,6 +387,20 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (const bool isPress = step.verb == "press"; isPress || step.verb == "release")
+    {
+        const auto point = pointOf(window, step.rest);
+
+        if (!point)
+        {
+            return std::unexpected(point.error());
+        }
+
+        moveTo(*point);
+        pressAt(*point, SDL_BUTTON_LEFT, isPress);
+        return {};
+    }
+
     if (step.verb == "drag")
     {
         return drag(window, step.rest);
