@@ -207,3 +207,86 @@ TEST_CASE_ISOLATED("presenter: a frame without menus lets go of the last menus' 
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
+
+/// <summary>
+/// Port-only (Redux HD): on SDL's Direct3D 9 renderer the game keeps the frames to the screen's refreshes itself
+/// (MCRefreshPacing), where Windows' compositor gives their times: never more frames than the screen's rate. VSync off
+/// ends it, on begins it again; every other renderer, and system, has its own vsync.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "presenter: on Direct3D 9 the game keeps the frames to the screen's refreshes, elsewhere the renderer")
+{
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        MCTest::ReportSkip(std::format("no video: {}", SDL_GetError()));
+        return;
+    }
+
+    // This machine's own renderer first: only a Direct3D 9 one is paced.
+    {
+        MCResetBench bench;
+        bench.Presenter().SetVSync(true);
+        CHECK(!bench.Presenter().KeepsRefreshes() || bench.Presenter().Name() == "software (direct3d)");
+        std::cout << std::format("  {}: the refreshes kept by the {}\n", bench.Presenter().Name(),
+                                 bench.Presenter().KeepsRefreshes() ? "game" : "renderer");
+    }
+
+#ifdef _WIN32
+    REQUIRE(SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d"));
+    bool made = false;
+
+    {
+        const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+            SDL_CreateWindow("direct3d", Width, Height, SDL_WINDOW_HIDDEN), SDL_DestroyWindow);
+        SDL_Renderer* const renderer = window != nullptr ? SDL_CreateRenderer(window.get(), nullptr) : nullptr;
+        made = renderer != nullptr;
+        SDL_DestroyRenderer(renderer);
+    }
+
+    if (!made)
+    {
+        std::cout << std::format("  no Direct3D 9 here: {}\n", SDL_GetError());
+    }
+    else
+    {
+        MCResetBench bench;
+        MCSdlPresenter& presenter = bench.Presenter();
+        CHECK_EQ(presenter.Name(), "software (direct3d)");
+        CHECK(!presenter.KeepsRefreshes());
+        presenter.SetVSync(true);
+        const bool keeps = presenter.KeepsRefreshes();
+        std::cout << std::format("  {}: the refreshes kept by the {}\n", presenter.Name(), keeps ? "game" : "renderer");
+
+        if (keeps)
+        {
+            constexpr int32_t Frames = 90;
+            constexpr double NsPerSecond = 1e9;
+            const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+            REQUIRE(mode != nullptr);
+            const uint64_t startNs = SDL_GetTicksNS();
+
+            for (int32_t i = 0; i < Frames; ++i)
+            {
+                presenter.ShowBeforeInput();
+                CHECK_EQ(bench.Present(nullptr), "");
+            }
+
+            const double seconds = static_cast<double>(SDL_GetTicksNS() - startNs) / NsPerSecond;
+            std::cout << std::format("  {} frames in {:.2f} s at {:.2f} Hz, the refreshes kept by the {}\n", Frames,
+                                     seconds, mode->refresh_rate, presenter.KeepsRefreshes() ? "game" : "renderer");
+            // The first is shown at once, the second up to a refresh sooner than one after it.
+            CHECK(Frames - 2 <= seconds * mode->refresh_rate * (1.0 + MCRefreshPacing::PeriodApartShare));
+        }
+
+        presenter.SetVSync(false);
+        CHECK(!presenter.KeepsRefreshes());
+        presenter.SetVSync(true);
+        CHECK_EQ(presenter.KeepsRefreshes(), keeps);
+        CHECK_EQ(bench.Present(nullptr), "");
+    }
+
+    SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
+#endif
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}

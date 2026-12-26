@@ -231,7 +231,7 @@ void MCSdlPresenter::ShowBeforeInput()
     }
 
     const uint64_t startNs = SDL_GetTicksNS();
-    WaitForScreen();
+    WaitForScreen(false);
 
     // The screen's hold, as a wait for an image is (MCScreenPacing), and not the frame's work (MCFrameQueuePacing).
     const uint64_t waitNs = SDL_GetTicksNS() - startNs;
@@ -473,7 +473,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // started.
     if (_Refreshes.has_value() ? _Refreshes->ShowWaits() : _Direct3D->ScreenDue())
     {
-        WaitForScreen();
+        WaitForScreen(true);
     }
 
     const uint64_t showNs = SDL_GetTicksNS();
@@ -700,14 +700,21 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
     return {};
 }
 
-void MCSdlPresenter::WaitForScreen()
+void MCSdlPresenter::WaitForScreen(bool toShow)
 {
     MCFrameLog::ShowScope part("screen.wait");
 
-    // Redux HD: this one is asked for only when the frame is to wait, before the input or to be shown.
     if (_Refreshes.has_value())
     {
-        _Refreshes->WaitUntilTaken();
+        if (toShow)
+        {
+            _Refreshes->WaitToShow();
+        }
+        else
+        {
+            _Refreshes->WaitToStart();
+        }
+
         return;
     }
 

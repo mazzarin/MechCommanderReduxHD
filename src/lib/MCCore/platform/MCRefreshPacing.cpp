@@ -128,26 +128,41 @@ int64_t MCRefreshPacing::EdgeAfter(int64_t atNs) const
 
 bool MCRefreshPacing::ShowWaits() const
 {
-    return _TakenNs.has_value() && Now() < *_TakenNs;
+    return Now() < ShowFromNs();
+}
+
+int64_t MCRefreshPacing::ShowFromNs() const
+{
+    return _TakenNs.has_value() ? *_TakenNs + std::min(SettleNs, ShareOf(_Refresh.PeriodNs, SettleShare)) : 0;
 }
 
 bool MCRefreshPacing::StartWaits() const
 {
-    return !_Ahead && !_Late && ShowWaits();
+    return !_Ahead && !_Late && _TakenNs.has_value() && Now() < *_TakenNs;
 }
 
-void MCRefreshPacing::WaitUntilTaken()
+void MCRefreshPacing::WaitToStart()
+{
+    SleepUntil(_TakenNs.value_or(0));
+}
+
+void MCRefreshPacing::WaitToShow()
+{
+    SleepUntil(ShowFromNs());
+}
+
+void MCRefreshPacing::SleepUntil(int64_t untilNs)
 {
     for (int sleeps = 0; sleeps < MostSleeps; ++sleeps)
     {
         const int64_t nowNs = Now();
 
-        if (!_TakenNs.has_value() || nowNs >= *_TakenNs)
+        if (nowNs >= untilNs)
         {
             return;
         }
 
-        _World.Sleep(std::max(static_cast<uint64_t>(*_TakenNs - nowNs), ShortestSleepNs));
+        _World.Sleep(std::max(static_cast<uint64_t>(untilNs - nowNs), ShortestSleepNs));
     }
 }
 

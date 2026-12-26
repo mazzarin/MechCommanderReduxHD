@@ -122,9 +122,10 @@ private:
     void PaceQueue();
     /// <summary>
     /// Port-only: waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen), as the frame's
-    /// "screen.wait", the waits that time out counted for the reports (Redux HD: MCFrameLog::NoteScreenWaits).
+    /// "screen.wait", the waits that time out counted for the reports (Redux HD: MCFrameLog::NoteScreenWaits). Redux HD: with
+    /// <see cref="_Refreshes"/>, until the frame may start, or be shown (<paramref name="toShow"/>).
     /// </summary>
-    void WaitForScreen();
+    void WaitForScreen(bool toShow);
     /// <summary>Port-only: a wait for the screen ended, the screen having taken a frame (<paramref name="took"/>) or not.</summary>
     void NoteTaken(bool took);
 

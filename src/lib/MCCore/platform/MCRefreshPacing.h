@@ -72,8 +72,10 @@ public:
     bool StartWaits() const;
     /// <summary>Whether a frame shown now would replace one the screen hasn't taken: it's to wait.</summary>
     bool ShowWaits() const;
-    /// <summary>Sleeps until the screen has taken the last frame shown.</summary>
-    void WaitUntilTaken();
+    /// <summary>Sleeps until the screen has taken the last frame shown, for the next to start.</summary>
+    void WaitToStart();
+    /// <summary>Sleeps until the next frame may be shown (<see cref="ShowWaits"/>).</summary>
+    void WaitToShow();
 
     /// <summary>
     /// A frame was shown now, on a screen of <paramref name="refreshHz"/> (0: not one whose refreshes Windows gives): how
@@ -96,6 +98,13 @@ public:
     /// </summary>
     static constexpr int64_t PickUpNs = 1'000'000;
     static constexpr double PickUpShare = 0.1;
+    /// <summary>
+    /// A frame that waits to be shown waits this much longer after that, at most <see cref="SettleShare"/> of a refresh: on a
+    /// busy PC the compositor can be late to pick the last one up, and would pick up this one in its place. The frame after
+    /// it starts as much later and has as much longer, so it costs nothing.
+    /// </summary>
+    static constexpr int64_t SettleNs = 1'000'000;
+    static constexpr double SettleShare = 0.075;
     /// <summary>The most of a refresh Windows' period and the screen's rate may differ by (59 Hz is said for 59.94).</summary>
     static constexpr double PeriodApartShare = 0.025;
     /// <summary>A reading this far (ns) from now is an old one: the compositor has slept.</summary>
@@ -125,6 +134,9 @@ private:
     void LeaveOut();
     /// <summary>The first time after <paramref name="atNs"/> that the compositor has picked up the frame shown.</summary>
     int64_t EdgeAfter(int64_t atNs) const;
+    /// <summary>When the next frame may be shown (none shown yet: at once).</summary>
+    int64_t ShowFromNs() const;
+    void SleepUntil(int64_t untilNs);
 
     MCWorld _World;
     /// <summary>The refreshes, followed from Windows' readings.</summary>

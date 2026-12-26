@@ -19,7 +19,7 @@ namespace
     struct MCStagedScreen
     {
         /// <summary>When the compositor picks a frame up after a refresh, how late a sleep ends, a show's own time.</summary>
-        static constexpr int64_t PickUpNs = 400'000;
+        int64_t PickUpNs = 400'000;
         int64_t OversleptNs = 300'000;
         int64_t ShowNs = 500'000;
 
@@ -92,8 +92,9 @@ namespace
         {
             if (Pacing->StartWaits())
             {
-                Pacing->WaitUntilTaken();
-                LastShowNs = LastShowNs != 0 ? NowNs : 0;
+                const int64_t fromNs = NowNs;
+                Pacing->WaitToStart();
+                LastShowNs += LastShowNs != 0 ? NowNs - fromNs : 0;
             }
 
             const int64_t inputNs = NowNs;
@@ -107,7 +108,7 @@ namespace
 
             if (Pacing->ShowWaits())
             {
-                Pacing->WaitUntilTaken();
+                Pacing->WaitToShow();
             }
 
             LastShowNs = NowNs;
@@ -239,6 +240,19 @@ TEST_CASE("refresh pacing: light and heavy frames in turn still give the screen 
     CHECK_EQ(screen.Repeated(), 0);
 }
 
+TEST_CASE("refresh pacing: a compositor late to pick a frame up still gets each frame that waits to be shown")
+{
+    MCStagedScreen screen;
+    // Work near a refresh, so each frame is started ahead and waits to be shown.
+    screen.Frames(200, 12.0);
+    REQUIRE(!screen.Pacing->StartWaits());
+    screen.PickUpNs = 1'700'000;
+    screen.Count();
+    screen.Frames(TenMinutes, 12.0);
+    CHECK_EQ(screen.Unseen, 0);
+    CHECK_EQ(screen.Repeated(), 0);
+}
+
 TEST_CASE("refresh pacing: one late frame costs one refresh, a long stall is not caught up")
 {
     MCStagedScreen screen;
@@ -286,7 +300,7 @@ TEST_CASE("refresh pacing: a frame shown the moment the last is taken has that r
     // Shown on time to the ns, as a reading puts the refreshes a little later than thought: not in the last one's.
     screen.Given = [](MCRefreshTimes times)
     { return std::optional(MCRefreshTimes{.VBlankNs = times.VBlankNs + MsNs, .PeriodNs = times.PeriodNs}); };
-    screen.Pacing->WaitUntilTaken();
+    screen.Pacing->WaitToStart();
     CHECK(static_cast<int64_t>(screen.Pacing->Shown(Hz75)) > screen.PeriodNs / 2);
 }
 
@@ -403,6 +417,6 @@ TEST_CASE("refresh pacing: a timer that doesn't sleep never keeps the processor 
     REQUIRE(screen.Pacing->ShowWaits());
     screen.Sleeps = false;
     screen.SleepsAsked = 0;
-    screen.Pacing->WaitUntilTaken();
+    screen.Pacing->WaitToShow();
     CHECK_EQ(screen.SleepsAsked, MCRefreshPacing::MostSleeps);
 }
