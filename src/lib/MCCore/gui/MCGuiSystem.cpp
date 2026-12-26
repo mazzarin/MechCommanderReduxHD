@@ -128,8 +128,9 @@ namespace
 
     /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
-    /// is played in front, its frames held by vsync or, without it, by the game (MCScreenPacing::Limit), whose waits
-    /// leave the cores to the rest: once the graphics device is lost for good nothing waits.
+    /// is played in front, its frames held by vsync or, without it, by the game (MCScreenPacing::Limit), so that one
+    /// done early leaves the cores to the rest. Frames that all outlast the game's hold took about 5% of the rate of a
+    /// program encoding video beside them, on a 2013 laptop. Once the graphics device is lost for good nothing waits.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
