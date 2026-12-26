@@ -291,6 +291,24 @@ TEST_CASE_ISOLATED("Editor window: Undo leaves the map alone while a field has t
                                         "expect menu on Edit > Redo\n");
 }
 
+/// <summary>The number keys paint what is selected with a terrain, and with Shift an overlay, as Windows' do.</summary>
+TEST_CASE_ISOLATED("Editor window: the number keys choose the terrains and overlays")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-numbers");
+    MakeOwnMap(game, Mission);
+    RunWindow(game, std::string(Open) + "key 2\n"
+                                        "expect tile on Grass\n"
+                                        "key 3\n"
+                                        "expect tile on Rough Grass\n"
+                                        "click cell 180,189\n"
+                                        "expect menu on Edit > Undo\n");
+}
+
 /// <summary>
 /// The arrows go through an open list and change nothing: a kind passed over would take the settings of the one before with
 /// it. Enter, a click and leaving the list choose; Escape doesn't.
