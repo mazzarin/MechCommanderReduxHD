@@ -160,10 +160,23 @@ namespace
         return offered;
     }
 
+    /// <summary>"VULKAN" as a line writes it: "Vulkan".</summary>
+    std::string SentenceCaseWord(std::string_view word)
+    {
+        std::string written(word);
+
+        for (size_t i = 1; i < written.size(); ++i)
+        {
+            written[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(written[i])));
+        }
+
+        return written;
+    }
+
     /// <summary>Why a row the GPU alone draws is held while the CPU draws, as its line.</summary>
     std::string GpuNeeded()
     {
-        return "Needs the graphics card.";
+        return std::format("Needs {}.", SentenceCaseWord(MCGpuRendererChoice));
     }
 
     /// <summary>A row of an HD setting (main/MCHdSettings): its choices by index from the setting's least.</summary>

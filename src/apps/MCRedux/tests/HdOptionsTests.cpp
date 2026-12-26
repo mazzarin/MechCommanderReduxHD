@@ -714,9 +714,7 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     for (const std::string_view id : gpuOnly)
     {
         const std::string row(id);
-        wrong += Held(*prefs, row) && Line(*prefs, row) == "Needs the graphics card."
-                     ? ""
-                     : std::format("{} not held; ", id);
+        wrong += Held(*prefs, row) && Line(*prefs, row) == "Needs Vulkan." ? "" : std::format("{} not held; ", id);
     }
 
     for (const std::string_view id : cpuKeeps)
@@ -744,7 +742,7 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     REQUIRE(MCRemadeTest::ClickChoice(*prefs, "renderer", 1));
     CHECK_EQ(GRendererPreference, static_cast<int>(MCRendererKind::Software));
     CHECK(Held(*prefs, "cloud-shadows"));
-    CHECK_EQ(Line(*prefs, "cloud-shadows"), "Needs the graphics card.");
+    CHECK_EQ(Line(*prefs, "cloud-shadows"), "Needs Vulkan.");
 
     // On the software renderer by choice, VULKAN chosen for the next start: nothing held for the GPU.
     GRenderer = static_cast<int>(MCRendererKind::Software);
