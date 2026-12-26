@@ -7,11 +7,15 @@
 # The older version is the same AppImage with the tests' program in the game's place, as the game doesn't get to its
 # menus without its files (mc_tests' tool "--update-to", tests/AppImageTests.cpp: the game's updater, a release hosted
 # on this machine and signed with a test's keys). The newer is the AppImage as given: tried, put in place and started,
-# where it finds no copy of the game and asks for one.
+# where it finds two copies beside its file, which only look like the game's, and asks which to play. A stand-in for
+# zenity, which shows the question, notes what it was asked and given, and answers Quit.
+#
+# As Steam starts it, too: from a process that waits for it, with an overlay and older libraries for the game alone; and
+# with no FUSE, as in Steam's container, where a player starts it with --appimage-extract-and-run.
 #
 # Each case has a folder of its own, with a home and a temporary folder in it, so that every mount, unpacked copy and
-# process it leaves can be told. Needs FUSE's helper (fusermount3), and sudo without a password, to have the system
-# forget what it read of the older file.
+# process it leaves can be told. Needs FUSE's helper (fusermount3), a C compiler for the overlay's stand-in, and sudo
+# without a password: to have the system forget what it read of the older file, and to take /dev/fuse from a program.
 set -eu
 
 if [ $# -ne 3 ]; then
@@ -29,6 +33,10 @@ is_in="update: Version 0.2.2 is in. Restart to play it."
 case=setup
 log=/dev/null
 game=
+# How the next case is started: by AppImageLauncher, by Steam, and with /dev/fuse there.
+target=
+steam=
+fuse=yes
 # Seconds: for an update to end, for a program to start, and for what one left to go.
 update_time=150
 start_time=60
@@ -105,17 +113,35 @@ no_processes() {
   ! pgrep -f "$folder/" > /dev/null
 }
 
-# The starters took away what they unpacked and the folders they mounted at.
+# Neither what a starter unpacked nor the folder it mounted at is there, nor a try's.
 no_leftovers() {
-  [ -z "$(find "$folder/tmp" -maxdepth 1 \( -name 'appimage_extracted_*' -o -name '.mount_*' \))" ]
+  [ -z "$(find "$folder/tmp" -maxdepth 1 \( -name 'appimage_extracted_*' -o -name '.mount_*' -o \
+    -name 'mcredux-try-*' \))" ]
 }
 
 gone() {
   ! kill -0 "$1" 2>/dev/null
 }
 
-# begin <case> mounted|unpacked <AppImage to update to> [the tool's switches]: the older version started, until its
-# update has ended.
+# without_fuse <command>...: runs it as this user where /dev/fuse isn't FUSE's.
+without_fuse() {
+  # shellcheck disable=SC2016 # The inner shell's own.
+  sudo unshare --mount sh -c 'mount --bind /dev/null /dev/fuse; user=$1; shift
+    exec setpriv --reuid "$user" --regid "$user" --init-groups "$@"' sh "$(id -u)" "$@"
+}
+
+# What's beside the AppImage, a name a line.
+beside() {
+  (cd "$folder/apps" && LC_ALL=C find . -mindepth 1 -maxdepth 1 | sed 's/..//' | LC_ALL=C sort)
+}
+
+# given <name> <value> <file>: the variable is that in a list of them, a line each.
+given() {
+  grep -qxF "$1=$2" "$3"
+}
+
+# begin <case> mounted|unpacked|by-variable <AppImage to update to> [the tool's switches]: the older version started,
+# until its update has ended. By variable: unpacked too, by APPIMAGE_EXTRACT_AND_RUN in place of the switch.
 begin() {
   case=$1
   opened=$2
@@ -124,36 +150,58 @@ begin() {
   echo "== $case"
   folder=$work/$case
   log=$folder/log
-  mkdir -p "$folder/home" "$folder/tmp" "$folder/apps"
   app=$folder/apps/$name
+  mkdir -p "$folder/home" "$folder/tmp"
+
+  for copy in "Game A" "Game B"; do
+    mkdir -p "$folder/apps/$copy"
+    : > "$folder/apps/$copy/SYSTEM.CFG"
+    : > "$folder/apps/$copy/MCX.EXE"
+  done
+
   cp "$work/old.AppImage" "$app"
   set -- --only "$tool" --update-to "$next" --update-build "$build" --update-go "$folder/go" "$@"
+  unpack=
 
-  if [ "$opened" = unpacked ]; then
-    set -- --appimage-extract-and-run "$@"
+  case $opened in
+    unpacked) set -- --appimage-extract-and-run "$@" ;;
+    by-variable)
+      opened=unpacked
+      unpack=yes
+      ;;
+  esac
+
+  set -- "$app" "$@"
+  [ -z "$steam" ] || set -- "$work/steam/reaper" "$folder/session" "$@"
+  set -- env HOME="$folder/home" XDG_DATA_HOME="$folder/home/.local/share" XDG_CONFIG_HOME="$folder/home/.config" \
+    TMPDIR="$folder/tmp" PATH="$work/bin:$PATH" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY-}" \
+    SDL_AUDIO_DRIVER=dummy MC_TEST_HUNG="$folder/hung" MC_TEST_BOX="$folder/box" \
+    ${target:+"TARGET_APPIMAGE=$app"} ${unpack:+APPIMAGE_EXTRACT_AND_RUN=1} \
+    ${steam:+"STEAM_RUNTIME=$runtime" "LD_LIBRARY_PATH=$libraries" "LD_PRELOAD=$overlay"} "$@"
+
+  if [ "$fuse" = yes ]; then
+    (cd "$folder" && exec "$@") > "$log" 2>&1 &
+  else
+    (cd "$folder" && without_fuse "$@") > "$log" 2>&1 &
   fi
 
-  (
-    cd "$folder"
-    exec env HOME="$folder/home" XDG_DATA_HOME="$folder/home/.local/share" XDG_CONFIG_HOME="$folder/home/.config" \
-      TMPDIR="$folder/tmp" MC_TEST_HUNG="$folder/hung" ${target:+"TARGET_APPIMAGE=$app"} "$app" "$@"
-  ) > "$log" 2>&1 &
   started=$!
   within "$update_time" grep -q '^update: ' "$log" || fail "the update didn't end"
   grep -q "^from: $opened " "$log" || fail "it isn't known to be $opened"
   find_game "$started" || fail "the older version doesn't run"
   old_game=$game
   old_mount=$(mounts)
+  old_copies=0
+  [ "$opened" = mounted ] || old_copies=1
 }
 
 # After an update that worked: the file is the new one, the older version plays on without it, and RESTART starts the
-# new one in the same process, with nothing of the older left.
+# new one in the same process, with nothing of the older left. The new one has all it needs, and leaves nothing either.
 restarts() {
   grep -qF "$is_in" "$log" || fail "the new version isn't in"
   cmp "$app" "$new" || fail "the file isn't the new version's"
   [ -x "$app" ] || fail "the new version may not be run"
-  [ "$(cd "$folder/apps" && ls -A | LC_ALL=C sort)" = ".$name.lock
-$name" ] || fail "something was left beside the AppImage: $(ls -A "$folder/apps")"
+  [ "$(beside)" = "$kept" ] || fail "something was left beside the AppImage: $(beside)"
   # Read from the disk again, not from what the system kept of it.
   sync
   echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
@@ -168,47 +216,69 @@ $name" ] || fail "something was left beside the AppImage: $(ls -A "$folder/apps"
     kill -0 "$old_game" || fail "the older version's process ended, and the game with it to who started it"
   fi
 
-  # It has a window by now, or has stopped for want of something.
-  sleep 3
-  kill -0 "$game" || fail "the new version ended by itself"
-  kill -KILL "$game"
+  within "$start_time" test -e "$folder/box" || fail "the new version doesn't ask which copy to play"
+
+  for copy in "Game A" "Game B"; do
+    grep -qF "$folder/apps/$copy" "$folder/box" || fail "the new version doesn't find $copy beside its file"
+  done
+
+  [ -z "$steam" ] || as_steam_has_it
+  : > "$folder/box.quit"
+  within "$end_time" gone "$game" || fail "the new version didn't end"
+  code=0
+  wait "$started" || code=$?
+  [ "$code" -eq 0 ] || fail "it ended with $code"
+  [ -z "$steam" ] || [ "$(cat "$folder/session")" = 0 ] || fail "Steam's process heard $(cat "$folder/session")"
   ends
+}
+
+# The new version still has Steam's hold, overlay and libraries; what it opens has neither of the last two.
+as_steam_has_it() {
+  [ ! -e "$folder/session" ] || fail "Steam's process thinks the game has ended"
+  grep -qF "$work/steam/ubuntu12_64/gameoverlayrenderer.so" "/proc/$game/maps" || fail "the overlay isn't in the game"
+  tr '\0' '\n' < "/proc/$game/environ" > "$folder/variables"
+  given LD_PRELOAD "$overlay" "$folder/variables" || fail "RESTART lost the overlay"
+  given LD_LIBRARY_PATH "$libraries" "$folder/variables" || fail "RESTART lost Steam's libraries"
+  ! grep "^LD_PRELOAD=" "$folder/box.variables" || fail "zenity has the overlay"
+  given LD_LIBRARY_PATH /opt/mine "$folder/box.variables" || fail "zenity has Steam's libraries, or lost the player's"
+}
+
+# Nothing of the case still runs, is mounted or is unpacked.
+ends() {
+  within "$end_time" no_mounts || fail "a mount is left"
+  within "$end_time" no_processes || fail "a process is left"
   within "$end_time" no_leftovers || fail "something was left in the temporary folder: $(ls -A "$folder/tmp")"
 }
 
-# Nothing of the case still runs or is mounted.
-ends() {
-  wait "$started" || true
-  within "$end_time" no_mounts || fail "a mount is left"
-  within "$end_time" no_processes || fail "a process is left"
-}
-
-# After a new version that never answered: it's gone with what it started, and the older version is as it was.
+# After a new version that never answered: it's gone with what it started and unpacked, and the older version is as it
+# was.
 refused() {
   grep -qF "update: The update failed: Version 0.2.2 doesn't run on this Linux. You can still play 0.2.1." "$log" ||
     fail "the update didn't say so"
   cmp "$app" "$work/old.AppImage" || fail "the older version's file changed"
-  [ "$(cd "$folder/apps" && ls -A | LC_ALL=C sort)" = ".$name.lock
-$name" ] || fail "something was left beside the AppImage: $(ls -A "$folder/apps")"
+  [ "$(beside)" = "$kept" ] || fail "something was left beside the AppImage: $(beside)"
   [ "$(wc -w < "$folder/hung")" -eq 2 ] || fail "the new version wasn't started"
 
-  for hung in $(cat "$folder/hung"); do
-    within "$end_time" gone "$hung" || fail "process $hung of the new version still runs"
-  done
+  while read -r hung helper; do
+    within "$end_time" gone "$hung" || fail "process $hung, the new version's, still runs"
+    within "$end_time" gone "$helper" || fail "process $helper, which the new version started, still runs"
+  done < "$folder/hung"
 
-  # The older version's own mount is all there is, while it plays on.
+  # While it plays on, the older version's own mount or unpacked copy is all there is.
   within "$end_time" same_mounts || fail "the new version's mount is still there"
+  [ "$(unpacked_copies)" -eq "$old_copies" ] || fail "what the new version unpacked is left"
   : > "$folder/go"
   within "$start_time" gone "$started" || fail "the older version didn't end"
   wait "$started" || fail "the older version didn't play on"
   ends
-
-  # What a hung version unpacked stays there: its starter, which takes it away, was ended with it.
-  no_leftovers || echo "   left in the temporary folder: $(cd "$folder/tmp" && du -sh appimage_extracted_* .mount_*)"
 }
 
 same_mounts() {
   [ "$(mounts)" = "$old_mount" ]
+}
+
+unpacked_copies() {
+  find "$folder/tmp" -name 'appimage_extracted_*' | wc -l
 }
 
 # pack <program> <output>: the AppImage given, with another program in the game's place.
@@ -222,6 +292,53 @@ pack() {
   mv "$work/MCRedux" "$work/new/usr/bin/MCRedux"
   chmod 755 "$2"
 }
+
+kept=".$name.lock
+Game A
+Game B
+$name"
+
+mkdir -p "$work/bin" "$work/steam/ubuntu12_64"
+cat > "$work/bin/zenity" <<'EOF'
+#!/bin/sh
+# The question's words and variables noted, then the last button's words, Quit, once it's to be answered.
+if [ "$1" = --version ]; then
+  echo 4.0.1
+  exit
+fi
+
+env > "$MC_TEST_BOX.variables"
+printf '%s\n' "$@" > "$MC_TEST_BOX.words"
+mv "$MC_TEST_BOX.words" "$MC_TEST_BOX"
+
+while [ ! -e "$MC_TEST_BOX.quit" ]; do
+  sleep 0.1
+done
+
+for word; do
+  last=$word
+done
+
+echo "$last"
+exit 1
+EOF
+cat > "$work/steam/reaper" <<'EOF'
+#!/bin/sh
+# reaper <file> <command>...: starts a game as Steam does, and notes in the file how it ended, once it has.
+session=$1
+shift
+code=0
+"$@" || code=$?
+echo "$code" > "$session"
+exit "$code"
+EOF
+chmod 755 "$work/bin/zenity" "$work/steam/reaper"
+echo 'int mc_test_overlay;' | cc -shared -fPIC -x c -o "$work/steam/ubuntu12_64/gameoverlayrenderer.so" -
+# As Steam writes them: its overlay for both kinds of program, one of which any program is told isn't its own; its
+# libraries, here with a folder of the player's among them.
+overlay=:$work/steam/ubuntu12_32/gameoverlayrenderer.so:$work/steam/ubuntu12_64/gameoverlayrenderer.so
+runtime=$work/steam/ubuntu12_32/steam-runtime
+libraries=$runtime/pinned_libs_64:/opt/mine:$runtime/lib/x86_64-linux-gnu:$runtime/usr/lib
 
 echo "== the AppImage: $new"
 # With limits: a start that fails where no terminal is shows a box, which waits to be answered.
@@ -240,6 +357,17 @@ fi
 [ -n "$said" ] || fail "it doesn't say that it can't be mounted"
 echo "without fusermount3 it says: $said"
 
+if said=$(without_fuse timeout "$start_time" "$new" --starts 2>&1); then
+  fail "it started with no FUSE: $said"
+fi
+
+echo "without /dev/fuse it says: $said"
+mkdir "$work/tmp"
+unpacked=$(without_fuse env TMPDIR="$work/tmp" timeout "$start_time" "$new" --appimage-extract-and-run --starts |
+  tail -1)
+[ "$build" = "$unpacked" ] || fail "it doesn't start unpacked, without /dev/fuse"
+[ -z "$(ls -A "$work/tmp")" ] || fail "an unpacked start left $(ls -A "$work/tmp")"
+
 (cd "$work" && "$new" --appimage-extract > /dev/null && mv squashfs-root new)
 strip --strip-all -o "$work/tests" "$tests"
 pack "$work/tests" "$work/old.AppImage"
@@ -256,7 +384,6 @@ done
 EOF
 pack "$work/hangs" "$work/hangs.AppImage"
 
-target=
 begin mounted mounted "$new"
 restarts
 
@@ -278,6 +405,19 @@ target=yes
 begin through-a-launcher mounted "$new"
 restarts
 target=
+
+# From Steam's library; then as in its container, which has no FUSE, with the switch in the launch options.
+steam=yes
+begin steam mounted "$new"
+restarts
+fuse=
+begin steam-unpacked unpacked "$new"
+restarts
+steam=
+
+begin no-fuse by-variable "$new"
+restarts
+fuse=yes
 
 begin hangs mounted "$work/hangs.AppImage" --update-answer "$hung_answer"
 refused
