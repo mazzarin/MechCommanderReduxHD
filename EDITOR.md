@@ -1182,6 +1182,7 @@ A name must obey these rules:
 - It contains only letters, numbers and underscores.
 - It starts with a letter.
 - It is not the name of a map of the game.
+- It is not the name of one of your [campaigns](#make-a-campaign).
 
 | Command | Function |
 |---|---|
@@ -1190,6 +1191,9 @@ A name must obey these rules:
 | **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
+
+If **Save As...** replaces a map of the other type, the files of the old type go. For example, a match map in the place of
+a solo mission is only in the list of match maps.
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -1201,6 +1205,9 @@ start shows a question about the copy.
 
 - To open the copy, click **Yes**. Then save it.
 - To remove the copy, click **No**.
+
+If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
+opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
 
 ## Preview in Redux HD
 
@@ -1428,6 +1435,9 @@ status bar tells you.
 
 If the map also has changes that you did not save, the editor asks you a question. **Yes** reads the file, and you lose
 your changes on the map. **No** keeps your changes on the map. Your next save then replaces the text.
+
+A save also asks you a question if another program changed the text or the map, and the editor did not read the change.
+**Yes** replaces the change with your map. **No** stops the save.
 
 A save in the editor keeps your comments and the layout of your text.
 
@@ -2211,6 +2221,9 @@ To use `--data` each time, make a shortcut:
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
 | "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
+| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Put the missing buildings and trees on the map again. If you have a copy of the file, use the copy. |
+| "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
@@ -2264,6 +2277,10 @@ NAME is the name of the map.
 2. Write one or two of these functions in it. You can also write other functions there, before these two.
 3. Save the map. The script of the mission then includes your file.
 4. [Play the map](#play-without-a-player).
+
+**Save As...** gives the new map a copy of your file. If the new name has a different file `_OWN.abi`, the editor asks you
+before it replaces that file. If only the map that you replace has such a file, the editor tells you that the new mission
+will use it. To stop the save, click **Cancel**.
 
 | Function | When the game does it |
 |---|---|
