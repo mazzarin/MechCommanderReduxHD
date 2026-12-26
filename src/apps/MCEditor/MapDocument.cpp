@@ -18,8 +18,6 @@
 #include "TileLibrary.h"
 #include "VertexTool.h"
 #include "ai/move.h"
-#include "lib/ffile.h"
-#include "lib/MCLz.h"
 #include "resource.h"
 #include "vfx/alphapalette.h"
 
@@ -52,6 +50,8 @@ namespace
     inline constexpr size_t PALETTE_HEADER_SIZE = 4;
     /// <summary>The colours of a .pal file: 256 RGB triples, 6 bits per component.</summary>
     inline constexpr UINT PALETTE_DATA_SIZE = 0x300;
+    /// <summary>The game's archive with the palettes and their fade tables.</summary>
+    inline constexpr const char* MISC_ARCHIVE = "misc.fst";
 
     /// <summary>The first word of a packet file (.elv, .obj).</summary>
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
@@ -899,14 +899,14 @@ bool MapDocument::loadPalette(CFile& config)
     // misc.fst names its entries relative to the game folder.
     fadePath.Replace(dataPath, "");
     // Of a loose palette cut short, the archive's is taken.
-    bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
+    const bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
     const uint8_t* rgb = paletteLoaded ? paletteData.data() + PALETTE_HEADER_SIZE : nullptr;
 
     // The archive has what isn't loose: with a loose palette alone the fade table is still its own, which the units' paint
     // schemes and tonnages are read with.
     if (!paletteLoaded || !fadeFound)
     {
-        if (!file.Open(dataPath + "misc.fst", CFile::modeRead | CFile::shareDenyNone))
+        if (!file.Open(dataPath + MISC_ARCHIVE, CFile::modeRead | CFile::shareDenyNone))
         {
             CString message;
             message.LoadString(IDS_YOU_CANNOT_OPEN_MECHCOMMANDER);
@@ -916,79 +916,32 @@ bool MapDocument::loadPalette(CFile& config)
             return false;
         }
 
+        file.Close();
         palettePath.Replace(dataPath, "");
-        int32_t count = 0;
-        file.Read(&count, sizeof(count));
-        bool fadeLoaded = fadeFound;
+        const std::filesystem::path archive = filePath(dataPath + MISC_ARCHIVE);
 
-        for (int32_t i = 0; i < count; i++)
+        if (!fadeFound)
         {
-            FILEENTRY entry;
-            file.Read(&entry, sizeof(entry));
-
-            if (!paletteLoaded && _stricmp(entry.name, palettePath) == 0)
+            if (const std::optional<std::vector<uint8_t>> fade = archivedFile(archive, static_cast<LPCTSTR>(fadePath));
+                fade.has_value())
             {
-                const ULONGLONG position = file.GetPosition();
-                file.Seek(entry.offset, CFile::begin);
-
-                if (entry.size != entry.realSize)
-                {
-                    // The original unpacks into a stack buffer of 0x30c bytes.
-                    std::vector<uint8_t> packed(entry.size);
-                    file.Read(packed.data(), entry.size);
-                    paletteData.resize(std::max<size_t>(entry.realSize, PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE));
-                    LZDecomp(paletteData, packed);
-                    rgb = paletteData.data() + PALETTE_HEADER_SIZE;
-                }
-                else
-                {
-                    uint16_t header[2];
-                    file.Read(&header[0], sizeof(header[0]));
-                    file.Read(&header[1], sizeof(header[1]));
-                    paletteData.resize(PALETTE_DATA_SIZE);
-                    file.Read(paletteData.data(), PALETTE_DATA_SIZE);
-                    rgb = paletteData.data();
-                }
-
-                file.Seek(static_cast<LONGLONG>(position), CFile::begin);
-                paletteLoaded = true;
-            }
-            else if (!fadeLoaded && _stricmp(entry.name, fadePath) == 0)
-            {
-                const ULONGLONG position = file.GetPosition();
-                file.Seek(entry.offset, CFile::begin);
-                // The original reads the unpacked size into this buffer of the stored size (EB-040).
-                auto stored = new uint8_t[entry.size];
-                file.Read(stored, entry.size);
-
-                if (entry.size != entry.realSize)
-                {
-                    auto table = new uint8_t[entry.realSize];
-                    LZDecomp({table, static_cast<size_t>(entry.realSize)}, {stored, static_cast<size_t>(entry.size)});
-                    editorPaletteInstance.setFadeTable(database, table, entry.realSize);
-                    delete[] stored;
-                }
-                else
-                {
-                    editorPaletteInstance.setFadeTable(database, stored, entry.realSize);
-                }
-
-                file.Seek(static_cast<LONGLONG>(position), CFile::begin);
-                fadeLoaded = true;
-            }
-
-            if (paletteLoaded && fadeLoaded)
-            {
-                break;
+                auto* const table = new uint8_t[fade->size()];
+                std::ranges::copy(*fade, table);
+                editorPaletteInstance.setFadeTable(database, table, static_cast<int32_t>(fade->size()));
             }
         }
 
         if (!paletteLoaded)
         {
-            return false;
-        }
+            paletteData = archivedFile(archive, static_cast<LPCTSTR>(palettePath)).value_or(std::vector<uint8_t>());
 
-        file.Close();
+            if (paletteData.size() < PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE)
+            {
+                return false;
+            }
+
+            rgb = paletteData.data() + PALETTE_HEADER_SIZE;
+        }
     }
 
     if (!InitAlphaLookup(rgb, dataPath))

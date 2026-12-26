@@ -13,6 +13,7 @@
 #include "../../MCEditor/EditorTile.h"
 #include "../../MCEditor/EditorUtil.h"
 #include "../../MCEditor/EditorWindow.h"
+#include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/GroundTools.h"
 #include "../../MCEditor/GroupAction.h"
 #include "../../MCEditor/HillTool.h"
@@ -34,6 +35,7 @@
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
 #include "../../MCEditor/VertexTool.h"
+#include "../../MCEditor/lib/ffile.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -42,6 +44,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <memory>
 #include <optional>
@@ -1749,6 +1752,56 @@ TEST_CASE("Editor core: of a loose palette cut short, the archive's is the one u
     }
 
     CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+/// <summary>An archive cut short, or whose directory can't be, gives the files it does have. (The original took it at its word.)</summary>
+TEST_CASE("Editor core: a damaged archive gives only the files it has")
+{
+    constexpr std::string_view Text = "whole";
+    constexpr const char* Whole = "data\\whole.txt";
+    constexpr const char* Cut = "data\\cut.txt";
+    constexpr const char* Wrong = "data\\wrong.txt";
+    constexpr int32_t Files = 3;
+    constexpr auto At = static_cast<int32_t>(sizeof(int32_t) + Files * sizeof(FILEENTRY));
+    constexpr auto Size = static_cast<int32_t>(Text.size());
+    const MCScratchFolder folder("mc_editor", "damaged-archive");
+    const std::filesystem::path path = folder.Path() / "damaged.fst";
+    const auto write = [&](int32_t count)
+    {
+        std::string bytes(reinterpret_cast<const char*>(&count), sizeof(count));
+
+        for (FILEENTRY entry : {FILEENTRY{.offset = At, .size = Size, .realSize = Size},
+                                FILEENTRY{.offset = At, .size = Size + 1, .realSize = Size + 1},
+                                FILEENTRY{.offset = At, .size = Size, .realSize = -1}})
+        {
+            const char* const name = entry.realSize < 0 ? Wrong : entry.size == Size ? Whole : Cut;
+            std::ranges::copy(std::string_view(name), entry.name);
+            bytes.append(reinterpret_cast<const char*>(&entry), sizeof(entry));
+        }
+
+        MCEditorTestFiles::WriteBytes(path, bytes.append(Text));
+    };
+
+    write(Files);
+    CHECK(archivedFile(path, "DATA\\Whole.txt") == std::vector<uint8_t>(Text.begin(), Text.end()));
+    CHECK(!archivedFile(path, Cut).has_value());
+    CHECK(!archivedFile(path, Wrong).has_value());
+    FastFile archive;
+    REQUIRE_EQ(archive.open(path.c_str()), NO_ERR);
+    CHECK(archive.openFast(Whole) != -1);
+    CHECK_EQ(archive.openFast(Cut), -1);
+    CHECK_EQ(archive.openFast(Wrong), -1);
+    archive.close();
+
+    // More files than it has room for, and fewer than none.
+    for (const int32_t count : {std::numeric_limits<int32_t>::max(), -1})
+    {
+        write(count);
+        CHECK(!archivedFile(path, Whole).has_value());
+        REQUIRE_EQ(archive.open(path.c_str()), NO_ERR);
+        CHECK_EQ(archive.openFast(Whole), -1);
+        archive.close();
+    }
 }
 
 TEST_CASE("Editor core: a file that's closed or can't be read throws, as MFC's does")

@@ -1265,7 +1265,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Drawing or saving after the libraries failed to load no longer uses the freed map.
 - The Select Mission dialog no longer crashes on a preview picture that isn't 256 colours.
 - Mission names with accented characters no longer read outside the character tables.
-- A damaged tile, shape, packet, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
+- A damaged tile, shape, packet, archive, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
 - Objects near the map's edges no longer write outside the map, the tactical map picture or the mission marks
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
 - The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
