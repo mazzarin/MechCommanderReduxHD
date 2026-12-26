@@ -1705,6 +1705,7 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
 
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
+The computer units start their list of orders again from its first order.
 
 #### Conditions
 

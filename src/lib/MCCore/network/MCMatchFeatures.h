@@ -177,11 +177,18 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t Disasters = 8388608;
     /// <summary>
+    /// The map's computer units have orders of the map editor's own that an earlier game doesn't play to their end
+    /// (mission/MCOrdersScript.h): one withdraws off the map, which an earlier game's guests aren't told and keep seeing
+    /// it; or a vehicle goes to a repair bay, where an earlier host mends none.
+    /// </summary>
+    inline constexpr uint32_t EditorOrders = 16777216;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
-                                         MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders | Disasters;
+                                         MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders | Disasters |
+                                         EditorOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
     /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
@@ -232,6 +239,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::AllTech, .Word = "AllTech", .Shown = "TECH BASE", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopStates, .Word = "CoopStates", .Shown = "CO-OP", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::Disasters, .Word = "Disasters", .Shown = "DISASTERS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::EditorOrders, .Word = "EditorOrders", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>
