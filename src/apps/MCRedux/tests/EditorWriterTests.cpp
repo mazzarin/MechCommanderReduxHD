@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorTestFiles.h"
+#include "EditorTestGame.h"
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/DaoDatabase.h"
@@ -16,12 +17,14 @@
 
 #include <sqlite3.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -329,6 +332,69 @@ TEST_CASE("Editor core: the writer makes the Windows editor's files byte for byt
             MCTest::ReportFailure(__FILE__, __LINE__, std::format("{}: {}", set, message));
         }
     }
+}
+
+/// <summary>
+/// The window and the map command have the missions' database open at once, and so have two commands: the second to write
+/// failed at once, "database is locked".
+/// </summary>
+TEST_CASE("Editor database: one that writes waits until another has written")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("database-turns");
+    DaoDatabase first;
+    first.Open(game.DatabasePath().c_str());
+    first.Execute("CREATE TABLE Turns (Number INTEGER)");
+    // What the other one found, and why it stopped.
+    std::string found;
+    std::string error;
+
+    // It has read before it writes, as a save looks its mission's row up: SQLite gives that no turn at all once another
+    // has begun to write.
+    const auto writeToo = [&]
+    {
+        try
+        {
+            DaoDatabase second;
+            second.Open(game.DatabasePath().c_str());
+            DaoTransaction transaction(second);
+            const Statement count = Prepare(second, "SELECT COUNT(*) FROM Turns");
+            found = std::format("{} row, {}", sqlite3_step(count.get()) == SQLITE_ROW ? "a" : "no",
+                                sqlite3_column_int(count.get(), 0));
+            second.Execute("INSERT INTO Turns VALUES (2)");
+            transaction.Commit();
+        }
+        catch (DaoException* exception)
+        {
+            error = exception->m_strDescription.GetString();
+            exception->Delete();
+        }
+    };
+
+    {
+        DaoTransaction transaction(first);
+        first.Execute("INSERT INTO Turns VALUES (1)");
+        std::jthread other(writeToo);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        transaction.Commit();
+    }
+
+    CHECK_EQ(error, "");
+    CHECK_EQ(found, "a row, 1");
+
+    // One that has begun to write has its turn, whether it has written yet or not; one that only reads needs none.
+    DaoTransaction transaction(first);
+    DaoDatabase reader;
+    reader.Open(game.DatabasePath().c_str());
+    const DaoTransaction reading(reader, DaoAccess::Read);
+    const Statement rows = Prepare(reader, "SELECT COUNT(*) FROM Turns");
+    CHECK_EQ(sqlite3_step(rows.get()), SQLITE_ROW);
+    CHECK_EQ(sqlite3_column_int(rows.get(), 0), 2);
+    CHECK(sqlite3_txn_state(first.GetHandle(), nullptr) == SQLITE_TXN_WRITE);
 }
 
 /// <summary>

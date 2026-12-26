@@ -14,6 +14,7 @@ namespace
     /// <summary>The messages not taken yet.</summary>
     std::vector<EditorMessage> messages;
     std::optional<int> nextAnswer;
+    std::function<void()> nextLook;
 }
 
 void collectEditorMessages()
@@ -30,6 +31,11 @@ int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style)
 {
     messages.push_back({text, caption, style});
 
+    if (const std::function<void()> look = std::exchange(nextLook, nullptr); look)
+    {
+        look();
+    }
+
     if (nextAnswer.has_value())
     {
         return *std::exchange(nextAnswer, std::nullopt);
@@ -42,6 +48,11 @@ int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style)
 void answerNextEditorMessage(int answer)
 {
     nextAnswer = answer;
+}
+
+void atNextEditorMessage(std::function<void()> look)
+{
+    nextLook = std::move(look);
 }
 
 std::vector<EditorMessage> takeEditorMessages()

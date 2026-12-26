@@ -222,6 +222,9 @@ private:
     /// <returns>False, after a message, when the objectives' data is wrong.</returns>
     /// <remarks>0x11053610.</remarks>
     bool writeScript(short missionId);
+    /// <summary>Port: writes all of <see cref="WriteMissionScript"/>'s files, the database held while it reads the rows.</summary>
+    /// <returns>False, after a message, when the mission's rows are wrong.</returns>
+    bool writeScriptFiles(short missionId);
     /// <summary>The game's id of the object on a map cell: block, vertex and the index of the object there.</summary>
     /// <remarks>0x110593d0.</remarks>
     static long objectId(short block, short vertex, short index);

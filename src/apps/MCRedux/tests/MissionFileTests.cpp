@@ -8,6 +8,7 @@
 
 #include "../../MCEditor/ControlLink.h"
 #include "../../MCEditor/EditorFiles.h"
+#include "../../MCEditor/EditorMessage.h"
 #include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MissionFile.h"
@@ -20,6 +21,8 @@
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
+
+#include <sqlite3.h>
 
 #include <algorithm>
 #include <cctype>
@@ -385,6 +388,34 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
         document.tellOfHiddenObjects();
         CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
     }
+}
+
+/// <summary>
+/// A save's warnings wait for an OK, and the map command and a second editor's folder write the same database: a box shown
+/// before the rows were all written kept them from it.
+/// </summary>
+TEST_CASE("Mission file: a save's warnings are shown once it has let go of the missions' database")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-says-after");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    // A guard objective, and no time limit.
+    const std::string guards = Replaced(Replaced(std::string(Yard), "\"time limit\": 20,", ""),
+                                        "\"do\": \"destroy buildings\"", "\"do\": \"guard buildings\"");
+    putMission(*document.map, MCReadMission(guards).Mission);
+    std::optional<bool> isFree;
+    atNextEditorMessage([&] { isFree = sqlite3_get_autocommit(document.database.GetHandle()) != 0; });
+    CHECK_EQ(
+        SavedAndSaid(document, game.MapPath("mine")),
+        "saved\nWarning: This mission contains a guard objective yet no time limit. This mission may never end.\n");
+    CHECK(isFree == std::optional(true));
 }
 
 TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a lost text's orders are told of")

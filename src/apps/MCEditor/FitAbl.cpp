@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "QuietSave.h"
 
 // The class's public procedures, its database and output folder (0x11011880-0x11011fb0, 0x11026bd0), and the
 // recordset FitAbl's code reads through.
@@ -51,8 +52,12 @@ bool FitAbl::WriteMissionFITFile(const CString& outputPath, const CString& datab
             return false;
         }
 
-        const DaoTransaction reading(database);
-        return writeFitFile(missionId);
+        return SayAfter(
+            [this, missionId]
+            {
+                const DaoTransaction reading(database, DaoAccess::Read);
+                return writeFitFile(missionId);
+            });
     }
     catch (const VbError& error)
     {
