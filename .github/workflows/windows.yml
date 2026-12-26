@@ -2,11 +2,11 @@
 name: Windows (editor only)
 on:
   push:
-    branches: [windows-editor-quick]
+    branches: [windows-editor-mac]
 permissions:
   contents: read
 concurrency:
-  group: windows-editor-quick
+  group: windows-editor-mac
   cancel-in-progress: true
 jobs:
   build:
