@@ -447,8 +447,14 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
         deleteRows(scripting, filter);
         UnitRecord units(&database);
         deleteRows(units, filter);
-        const bool unitsWritten = writeUnits(database, missionId, save);
-        bool written = writeStructures(database, missionId) && unitsWritten;
+
+        // Port: it stops at the first row it can't write. The database may have rolled the save back by itself (a full
+        // disk), and what's written after that stays, whatever becomes of the save.
+        if (!writeUnits(database, missionId, save) || !writeStructures(database, missionId))
+        {
+            return false;
+        }
+
         guardWarningShown = false;
         long number = 0;
         std::set<int32_t> begunSides;
@@ -477,15 +483,19 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
             // Port: a side's first has none before it to wait for, as when those are gone: it keeps its setting for an undo.
             // The original's script waits all the same, for one there isn't or the other side's last.
             const bool isFirst = begunSides.insert(objective->side).second;
-            written = objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
-                                                !isFirst && objective->afterLastAction != 0) &&
-                      written;
+
+            if (!objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
+                                           !isFirst && objective->afterLastAction != 0))
+            {
+                return false;
+            }
+
             number++;
         }
 
         writeSalvage(database, missionId);
         mainRows.Close();
-        return written;
+        return true;
     }
     catch (DaoException* e)
     {
@@ -1268,8 +1278,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
-    const bool unitsWritten = saveUnits(database, missionId, save);
-    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
+    const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
 
     if (!rowsWritten)

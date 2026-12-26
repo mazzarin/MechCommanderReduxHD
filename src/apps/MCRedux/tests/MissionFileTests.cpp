@@ -324,12 +324,13 @@ namespace
         return game.DatabasePath().parent_path() / "Saving" / name;
     }
 
-    /// <summary>The rows of the editor's missions, their units and their objectives, a line each.</summary>
+    /// <summary>The rows of the editor's missions and what is in them, a line each.</summary>
     std::string RowsOf(MapDocument& document)
     {
         std::string rows;
 
-        for (const char* table : {"NewMissions", "MissionAssignments", "Objectives"})
+        for (const char* table : {"NewMissions", "MissionAssignments", "MissionStructures", "Objectives",
+                                  "ObjectiveScripting", "PlayerEntryPoints"})
         {
             sqlite3_stmt* query = nullptr;
             REQUIRE_EQ(sqlite3_prepare_v2(document.database.GetHandle(), std::format("SELECT * FROM {}", table).c_str(),
@@ -1362,6 +1363,47 @@ TEST_CASE("Mission file: a save or a delete isn't undone once its rows are kept"
     CHECK_EQ(MCEditorTestGame::Said(), "");
     CHECK_EQ(Bytes(text), "after");
     CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
+}
+
+/// <summary>
+/// The database can roll a save back by itself, as on a full disk: the rows written after that were kept, though the save
+/// failed and its files were put back.
+/// </summary>
+TEST_CASE("Mission file: a save whose rows the database takes back writes no more of them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-rolled-back");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::string rows = RowsOf(document);
+    document.map->dropZones.front()->cellCol += MAP_CELLS_PER_TILE;
+
+    for (const char* table : {"MissionAssignments", "MissionStructures", "ObjectiveScripting"})
+    {
+        document.database.Execute(
+            std::format("CREATE TRIGGER full BEFORE INSERT ON {} BEGIN SELECT RAISE(ROLLBACK, 'Full'); END", table)
+                .c_str());
+        const std::string said = SavedAndSaid(document, game.MapPath("mine"));
+        CHECK_EQ(std::format("{}: {}", table, said.substr(0, said.find('\n'))), std::format("{}: not saved", table));
+        CHECK(said.contains("Full"));
+        CHECK_EQ(std::ranges::count(said, '\n'), 2);
+        CHECK(RowsOf(document) == rows);
+        CHECK(FilesIn(game.DataFolder()) == before);
+        document.database.Execute("DROP TRIGGER full");
+    }
+
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(RowsOf(document) != rows);
 }
 
 /// <summary>
