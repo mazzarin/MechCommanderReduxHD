@@ -19,6 +19,14 @@ std::string uiText(const CString& text);
 /// <summary>The same for text in UTF-8 already.</summary>
 std::string uiText(std::string_view text);
 
+/// <summary>Picks the whole text of <paramref name="field"/>, when it's a field of one line.</summary>
+void pickTextOf(Rml::Element& field);
+/// <summary>
+/// Gives <paramref name="field"/> the keys, the text of a field of one line picked, as Windows' boxes do. A field that was
+/// off until now can have them too.
+/// </summary>
+void giveKeysTo(Rml::Element& field);
+
 /// <summary>
 /// An event of an element with an <c>act</c> attribute, or in one: taken once RmlUi is done with it, so what it leads to
 /// may change the documents, or wait in a box.
@@ -31,6 +39,11 @@ struct UiAct
     Rml::EventId kind = Rml::EventId::Invalid;
     /// <summary>What a field has in it now, for a change of one.</summary>
     std::string typed;
+    /// <summary>The mouse's button, for a press.</summary>
+    int32_t button = LEFT_BUTTON;
+
+    static constexpr int32_t LEFT_BUTTON = 0;
+    static constexpr int32_t RIGHT_BUTTON = 1;
 };
 
 /// <summary>Collects the events of documents.</summary>

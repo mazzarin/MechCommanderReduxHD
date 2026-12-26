@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <optional>
 #include <span>
@@ -10,6 +11,8 @@
 
 // Port-only (Redux HD): the start of the editor's window (MainWindow.h) by a program: no Windows or MFC type here, as the
 // program's own start can't have the stand-ins for them (portable/PortableMain.cpp).
+
+class MainWindow;
 
 /// <summary>What the program's command line says of the window.</summary>
 struct WindowOptions
@@ -21,6 +24,10 @@ struct WindowOptions
     std::optional<bool> isDark;
     /// <summary>The player's Redux folder, whose HD art the library shows; none for none.</summary>
     std::filesystem::path player;
+    /// <summary>
+    /// Called before the script's first step, for a test that opens a map or shows a box of its own; none for none.
+    /// </summary>
+    std::function<void(MainWindow&)> whenOpen;
 };
 
 /// <summary>

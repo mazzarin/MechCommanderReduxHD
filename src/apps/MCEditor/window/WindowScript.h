@@ -13,11 +13,14 @@
 //     click PLACE [right|double]     clicks there
 //     move PLACE                     moves the pointer there
 //     drag PLACE to PLACE            presses at the first, lets go at the second
+//     choose #ID TEXT                chooses the line TEXT of a drop-down list
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
 //     expect title|status|message TEXT          what the window's title, its status bar and the last message have in them
 //     expect menu on|off|checked PATH           what an item of the menus shows
 //     expect text #ID TEXT                      what an element has in it
+//     expect value #ID TEXT                     what a field has in it
+//     expect class #ID NAME                     a style class of an element, as "on"
 //     menus                          writes the system's menu bar out
 //     picture FILE.png               writes the window as it shows
 //
@@ -52,6 +55,7 @@ private:
 
     Done run(MainWindow& window, const Step& step);
     Done click(MainWindow& window, std::string rest);
+    Done choose(MainWindow& window, std::string rest);
     Done drag(MainWindow& window, const std::string& rest);
     Done wheel(MainWindow& window, const std::string& rest);
     Done expect(MainWindow& window, const std::string& rest);

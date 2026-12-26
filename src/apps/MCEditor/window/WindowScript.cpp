@@ -3,6 +3,8 @@
 #include "platform/MCWindows1252.h"
 #include "window/WindowNumbers.h"
 
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+
 #include <format>
 #include <fstream>
 #include <ostream>
@@ -337,6 +339,11 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (step.verb == "choose")
+    {
+        return choose(window, step.rest);
+    }
+
     if (step.verb == "drag")
     {
         return drag(window, step.rest);
@@ -400,6 +407,30 @@ WindowScript::Done WindowScript::click(MainWindow& window, std::string rest)
     }
 
     return {};
+}
+
+WindowScript::Done WindowScript::choose(MainWindow& window, std::string rest)
+{
+    const std::string id = takeWord(rest);
+    auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(elementAt(window, id));
+
+    if (list == nullptr)
+    {
+        return std::unexpected(std::format("the window has no list {}", id));
+    }
+
+    const std::string text = uiText(std::string_view(rest));
+
+    for (int i = 0; i < list->GetNumOptions(); i++)
+    {
+        if (list->GetOption(i)->GetInnerRML() == text)
+        {
+            list->SetSelection(i);
+            return {};
+        }
+    }
+
+    return std::unexpected(std::format("{} has no {}", id, rest));
 }
 
 WindowScript::Done WindowScript::drag(MainWindow& window, const std::string& rest)
@@ -483,7 +514,7 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
     {
         shown = _lastMessage;
     }
-    else if (what == "text")
+    else if (what == "text" || what == "value" || what == "class")
     {
         const std::string id = takeWord(text);
         const Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
@@ -493,7 +524,11 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
             return std::unexpected(std::format("the window has no {}", id));
         }
 
-        shown = element->GetInnerRML();
+        shown = what == "text"    ? element->GetInnerRML()
+                : what == "value" ? element->GetAttribute<Rml::String>("value", "")
+                                  : " " + element->GetClassNames() + " ";
+        // A class is a word of its own.
+        text = what == "class" ? " " + text + " " : text;
     }
     else
     {

@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorTool.h"
 #include "MapFind.h"
+#include "lib/MCOptionalRef.h"
 
 #include <array>
 #include <memory>
@@ -11,6 +12,8 @@
 class BrushTool;
 class EditorObject;
 class MapDocument;
+class MapPickAsker;
+class MapPickTool;
 class ObjectCopy;
 struct MCMapPiece;
 
@@ -169,8 +172,6 @@ protected:
     /// <summary>Whether an open box about a unit or the mission's events holds the tools off; or the objectives' box.</summary>
     virtual bool toolsPaused() const { return false; }
     virtual bool isSettingObjectives() const { return false; }
-    /// <summary>Takes the last point off the path being picked for a box.</summary>
-    virtual void takeBackPoint() {}
     /// <summary>Draws more marks over the map's: Find's.</summary>
     virtual void drawMoreMarks([[maybe_unused]] const POINT& viewOrigin, [[maybe_unused]] HDC dc,
                                [[maybe_unused]] const SIZE& size, [[maybe_unused]] int32_t zoom)
@@ -252,6 +253,17 @@ protected:
     void selectCommand(bool area);
     /// <summary>Back to the select tool, from any other.</summary>
     void stopTool();
+    /// <summary>
+    /// ID_PAINT, which the end of a pick on the map leads to: back to the select tool, with what was selected before the
+    /// pick.
+    /// </summary>
+    void doneCommand();
+    /// <summary>
+    /// Has the map maker pick a value on the map by <paramref name="mode"/> (<see cref="MapPickTool"/>) for
+    /// <paramref name="asker"/>.
+    /// </summary>
+    /// <returns>Whether the pick is on: not in the middle of a drag.</returns>
+    bool startPick(int32_t mode, std::unique_ptr<MapPickAsker> asker);
     void noToolCommand();
     /// <summary>Raise and Lower Vertex: the tool, or the vertices selected at once.</summary>
     void vertexCommand(int32_t command, int32_t step);
@@ -271,8 +283,10 @@ protected:
     /// <summary>View > Cells: the ground units can't enter or see through.</summary>
     void cellsCommand();
     void countBuildingsCommand();
-    /// <summary>Esc: back to the select tool.</summary>
+    /// <summary>Esc: gives up a pick on the map and, out of a drag, goes back to the select tool.</summary>
     void escapeCommand();
+    /// <summary>Enter: ends the path being picked on the map.</summary>
+    void enterCommand();
     /// <summary>The Left and Right keys: the place tool's object turned.</summary>
     void frameCommand(int32_t delta, int32_t lastObjectCommand);
     /// <summary>A terrain or overlay of Map Features: painted on the tiles selected, else the tool.</summary>
@@ -362,7 +376,11 @@ private:
     CommandState damageState(UINT id);
     CommandState rotateState();
     int32_t dropZonesOf(int32_t side) const;
+    /// <summary>The tool of the pick on the map that is on.</summary>
+    MCOptionalRef<MapPickTool> pickTool() const;
 
+    /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
+    MapSelection _selectedBeforePick;
     /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>
     bool _usingTool = false;
     bool _endAfterUse = false;

@@ -276,10 +276,10 @@ void MainWindow::round()
         fail(std::format("The window can't be shown: {}", SDL_GetError()));
     }
 
-    // A box that's done goes first.
-    const bool isBoxDone = !_boxes.empty() && _boxes.back().box.get().isDone();
+    // A box or a pick that's done goes first.
+    const bool isWaitOver = _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
 
-    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isBoxDone)
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver)
     {
         _options.whenIdle();
     }
@@ -387,7 +387,7 @@ void MainWindow::take(const SDL_Event& event)
 bool MainWindow::isOverMap() const
 {
     const Rml::Element* hovered = _ui->context().GetHoverElement();
-    return _boxes.empty() && hovered != nullptr && hovered == &part("map-view");
+    return !isBoxShown() && hovered != nullptr && hovered == &part("map-view");
 }
 
 void MainWindow::takeMotion()
@@ -437,7 +437,7 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
         _ui->context().ProcessMouseButtonDown(number, MCRmlInput::ModifiersOf(SDL_GetModState()));
     }
 
-    if (button.button != SDL_BUTTON_LEFT || !_boxes.empty())
+    if (button.button != SDL_BUTTON_LEFT || isBoxShown())
     {
         return;
     }
@@ -601,6 +601,12 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     else if (!box.key(key.key))
     {
         giveKey(key);
+
+        // What's typed in the field that Tab went to replaces its text.
+        if (Rml::Element* const next = _ui->context().GetFocusElement(); key.key == SDLK_TAB && next != nullptr)
+        {
+            pickTextOf(*next);
+        }
     }
 }
 
@@ -618,9 +624,15 @@ void MainWindow::takeKey(const SDL_KeyboardEvent& key)
         }
     }
 
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         takeBoxKey(key);
+        return;
+    }
+
+    if (_isPicking && (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER))
+    {
+        _map->doCommand(ID_KEY_ENTER);
         return;
     }
 
@@ -677,7 +689,7 @@ void MainWindow::takeActs()
 
 void MainWindow::takeAct(const UiAct& act)
 {
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         WindowBox& box = _boxes.back().box;
 
@@ -749,6 +761,78 @@ bool MainWindow::runBox(WindowBox& box)
     return box.isAccepted() && !_failure.has_value();
 }
 
+std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
+{
+    /// <summary>What the pick came to, and whether its tool is still the tool.</summary>
+    struct Answer
+    {
+        MapPick pick;
+        bool isLeft = false;
+    };
+
+    class Asker final : public MapPickAsker
+    {
+    public:
+        Asker(MainWindow& window, Answer& answer) : _window(window), _answer(answer) {}
+        void showPrompt(const char* prompt) override { _window.showStatus(prompt); }
+
+        void picked(const MapPick& pick) override
+        {
+            _answer.pick = pick;
+            _window._isPickDone = true;
+        }
+
+        void left() override
+        {
+            _window._isPickDone = true;
+            _answer.isLeft = true;
+        }
+
+    private:
+        MainWindow& _window;
+        Answer& _answer;
+    };
+
+    Answer answer;
+    _isPickDone = false;
+
+    if (!_map->startPicking(mode, std::make_unique<Asker>(*this, answer)))
+    {
+        return std::nullopt;
+    }
+
+    const auto showBoxes = [this](bool isShown)
+    {
+        _isPicking = !isShown;
+
+        for (const OpenedBox& opened : _boxes)
+        {
+            isShown ? opened.document.get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::Keep)
+                    : opened.document.get().Hide();
+        }
+    };
+
+    showBoxes(false);
+
+    while (!_isPickDone && !_failure.has_value() && !_isClosed)
+    {
+        round();
+    }
+
+    // The tool goes before this does, as it tells the answer's place of its end.
+    if (!answer.isLeft)
+    {
+        _map->endPicking();
+    }
+
+    closePopup();
+    _tip.clear();
+    _map->pointerLeft();
+    _isPickDone = false;
+    showBoxes(true);
+    return answer.pick.isNothing() ? std::nullopt : std::optional(std::move(answer.pick));
+}
+
 void MainWindow::close()
 {
     _isClosing = true;
@@ -807,7 +891,7 @@ void MainWindow::doCommand(uint32_t command)
         return;
     }
 
-    if (!_boxes.empty() || !stateOf(command).isEnabled)
+    if (!stateOf(command).isEnabled)
     {
         return;
     }

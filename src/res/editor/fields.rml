@@ -1,0 +1,27 @@
+<rml>
+<head>
+    <title>Fields</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 440dp; }
+        .field { display: flex; flex-direction: row; align-items: center; margin-bottom: 9dp; min-height: 26dp; }
+        .field > .label { flex: 0 0 180dp; margin: 0; }
+        .field > input, .field > select, .field > .pick { flex: 1 1 0; }
+        .field > .check { margin-left: 180dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div id="caption" class="caption"></div>
+            <div id="fields" class="inside"></div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

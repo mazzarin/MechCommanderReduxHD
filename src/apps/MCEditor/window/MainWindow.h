@@ -18,6 +18,7 @@ class MainWindow final
     : private MapPanelOwner
     , private WindowDocumentOwner
     , private PieceTaker
+    , private WindowBoxHost
 {
 public:
     struct Options
@@ -63,6 +64,7 @@ public:
     /// <summary>Writes the window as it shows now to the PNG file <paramref name="file"/>.</summary>
     std::expected<void, std::string> writePicture(const std::filesystem::path& file);
     WindowDocument& mapDocument() { return _document; }
+    WindowBoxHost& boxHost() { return *this; }
     MapPanel& mapPanel() { return *_map; }
     LibraryPanel& library() { return *_library; }
     /// <summary>The element with the id <paramref name="id"/> in the box shown, else in the window; null for none.</summary>
@@ -120,9 +122,8 @@ private:
     void update();
     void draw();
     void fail(const std::string& what);
-    /// <summary>Shows <paramref name="box"/> and waits until it's done.</summary>
-    /// <returns>Whether it was accepted.</returns>
-    bool runBox(WindowBox& box);
+    /// <summary>Whether a box is shown, which then takes everything: none is while a value of its is picked on the map.</summary>
+    bool isBoxShown() const { return !_boxes.empty() && !_isPicking; }
 
     // The window's parts.
 
@@ -162,6 +163,10 @@ private:
     void mapGoes() override;
     void mapOpened(bool isMatch) override;
     std::optional<CString> askPath() override;
+
+    // WindowBoxHost.
+    bool runBox(WindowBox& box) override;
+    std::optional<MapPick> pickOnMap(int32_t mode) override;
 
     // PieceTaker.
     void takePiece(UINT command) override { _map->doCommand(command); }
@@ -209,6 +214,9 @@ private:
     uint64_t _problemsAt = 0;
     bool _isMatch = false;
     bool _isPopupOpen = false;
+    bool _isPicking = false;
+    /// <summary>The pick has come to its end, and the box that waits for it goes on.</summary>
+    bool _isPickDone = false;
     bool _isClosing = false;
     bool _isClosed = false;
     /// <summary>The element the pointer rests on, by what's said of it, and since when.</summary>

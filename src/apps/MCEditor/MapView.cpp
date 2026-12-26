@@ -10,6 +10,7 @@
 #include "LinkTool.h"
 #include "MapDocument.h"
 #include "MapOverlay.h"
+#include "MapPickTool.h"
 #include "MapProblems.h"
 #include "MoverObject.h"
 #include "ObjectCopy.h"
@@ -939,9 +940,9 @@ void MapView::eraseCommand()
         applyToSelection(eraser);
         redraw();
     }
-    else if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
+    else if (const MCOptionalRef<MapPickTool> pick = pickTool(); pick.has_value())
     {
-        takeBackPoint();
+        pick->get().removeLastPoint(*map());
     }
     else if (!dragging)
     {
@@ -1782,6 +1783,42 @@ void MapView::stopTool()
     selectTool(false, ID_TOOLS_SELECT);
 }
 
+MCOptionalRef<MapPickTool> MapView::pickTool() const
+{
+    return isPicking() && tool != nullptr ? MCOptionalRef<MapPickTool>(static_cast<MapPickTool&>(*tool)) : std::nullopt;
+}
+
+bool MapView::startPick(int32_t mode, std::unique_ptr<MapPickAsker> asker)
+{
+    // EB-085: the original deletes the tool during a drag too, and makes none.
+    if (dragging)
+    {
+        return false;
+    }
+
+    _selectedBeforePick = map()->selection();
+    delete tool;
+    tool = new MapPickTool(mode, std::move(asker));
+    toolCommand = ORDERS_PATH_COMMAND;
+    // Port: the original stays in select mode, and a command (Backspace for a path's last point) then works on the
+    // selection: it erased the unit whose settings wait for the pick.
+    selectMode = false;
+    return true;
+}
+
+void MapView::doneCommand()
+{
+    const bool wasPicking = isPicking();
+    stopTool();
+
+    if (wasPicking)
+    {
+        // Port: the original leaves nothing selected. The tool gets the map, as it lets go of the selection when it goes.
+        map()->select(_selectedBeforePick);
+        tool->begin(*map());
+    }
+}
+
 void MapView::pasteCommand(bool withGround)
 {
     startPaste(mapDocument().copiedObjects, withGround ? ID_EDIT_PASTE : ID_EDIT_PASTE_NO_GROUND);
@@ -2024,12 +2061,27 @@ void MapView::escapeCommand()
 {
     playClickSound();
 
-    if (!dragging)
+    if (const MCOptionalRef<MapPickTool> pick = pickTool(); pick.has_value())
     {
-        stopTool();
+        // Its end leads to doneCommand, as a pick's does.
+        pick->get().giveUp(*map());
+    }
+    else if (!dragging)
+    {
+        doneCommand();
     }
 
     redraw();
+}
+
+void MapView::enterCommand()
+{
+    playClickSound();
+
+    if (const MCOptionalRef<MapPickTool> pick = pickTool(); pick.has_value())
+    {
+        pick->get().finish(*map());
+    }
 }
 
 bool MapView::command(UINT id)
@@ -2144,6 +2196,12 @@ bool MapView::command(UINT id)
             break;
         case ID_KEY_ESCAPE:
             escapeCommand();
+            break;
+        case ID_KEY_ENTER:
+            enterCommand();
+            break;
+        case ID_PAINT:
+            doneCommand();
             break;
         case ID_NO_TOOL:
             noToolCommand();

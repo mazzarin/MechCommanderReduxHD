@@ -226,6 +226,7 @@
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
+    <ClCompile Include="ParameterEdit.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
     <ClCompile Include="PasteTool.cpp" />
@@ -334,6 +335,10 @@
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\BoxFields.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\IconPicture.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -528,6 +533,7 @@
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
+    <ClInclude Include="ParameterEdit.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />
     <ClInclude Include="PictureCanvas.h" />
@@ -597,6 +603,7 @@
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\BoxFields.h" />
     <ClInclude Include="window\IconPicture.h" />
     <ClInclude Include="window\LibraryPanel.h" />
     <ClInclude Include="window\MainWindow.h" />

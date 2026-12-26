@@ -95,6 +95,17 @@ namespace
         return pane != std::end(PANES) ? std::optional(*pane) : std::nullopt;
     }
 
+    /// <summary>
+    /// Whether <paramref name="command"/> can be used while a value is picked on the map for a box: the map's own, of which
+    /// another tool ends the pick, and what only shows something.
+    /// </summary>
+    bool isForPicking(uint32_t command)
+    {
+        constexpr uint32_t SHOWING_COMMANDS[] = {ID_EDIT_SEARCH_FEATURES, ID_HELP, ID_VIEW_DARK_THEME};
+        return MapPanel::hasCommand(command) || paneOf(command).has_value() ||
+               std::ranges::contains(SHOWING_COMMANDS, command);
+    }
+
     /// <summary>The first element under <paramref name="element"/> that <paramref name="isIt"/>; null for none.</summary>
     Rml::Element* findUnder(Rml::Element& element, const std::function<bool(const Rml::Element&)>& isIt)
     {
@@ -156,7 +167,7 @@ void MainWindow::update()
     _pieces.update();
     _library->update();
 
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         _boxes.back().box.get().update();
     }
@@ -231,7 +242,7 @@ MenuItemState MainWindow::stateOf(uint32_t command)
 {
     const bool hasMap = _document.map != nullptr;
 
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         return {.isEnabled = false};
     }
@@ -239,6 +250,12 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     if (isFieldCommand(command))
     {
         return {};
+    }
+
+    // The box that waits for a pick comes back to the map it knows, and no other box opens over it.
+    if (_isPicking && !isForPicking(command))
+    {
+        return {.isEnabled = false};
     }
 
     if (const auto pane = paneOf(command); pane.has_value())
@@ -308,7 +325,7 @@ void MainWindow::showToolbars()
 
 void MainWindow::updateToolbars()
 {
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         return;
     }
@@ -539,7 +556,7 @@ void MainWindow::updateTip()
         _tipAt = now + TIP_DELAY;
         shown.SetClass(HIDDEN, true);
     }
-    else if (!tip.empty() && now >= _tipAt && shown.IsClassSet(HIDDEN) && _boxes.empty())
+    else if (!tip.empty() && now >= _tipAt && shown.IsClassSet(HIDDEN) && !isBoxShown())
     {
         shown.SetInnerRML(tip);
         shown.SetClass(HIDDEN, false);
@@ -618,13 +635,13 @@ std::optional<WindowUi::Picture> MainWindow::picture(std::string_view name) cons
 
 Rml::Element* MainWindow::find(const std::string& id)
 {
-    Rml::ElementDocument& document = _boxes.empty() ? *_main : _boxes.back().document.get();
+    Rml::ElementDocument& document = isBoxShown() ? _boxes.back().document.get() : *_main;
     return document.GetElementById(id);
 }
 
 Rml::Element* MainWindow::findButton(const std::string& text)
 {
-    Rml::ElementDocument& document = _boxes.empty() ? *_main : _boxes.back().document.get();
+    Rml::ElementDocument& document = isBoxShown() ? _boxes.back().document.get() : *_main;
     const std::string shown = uiText(std::string_view(text));
     return findUnder(document, [&](const Rml::Element& element)
                      { return element.GetTagName() == "button" && element.GetInnerRML().contains(shown); });
