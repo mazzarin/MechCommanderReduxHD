@@ -5,6 +5,7 @@
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCUpdateDisplay.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -229,8 +230,9 @@ namespace MCTwoGames
     inline bool StepFrame()
     {
         // Over the results the mission's time stands, and a game stepping on it would run its clock minutes ahead of
-        // one still catching up with the end, giving up on its answers: paced by the wall's clock there.
-        if (StepFolder.empty() || StepTime() == OutOfMission || ScenarioResult != 0)
+        // one still catching up with the end, giving up on its answers: paced by the wall's clock there. Paused, the
+        // same (from Lukas-tek-no-logic's Linux build, pull request 7).
+        if (StepFolder.empty() || StepTime() == OutOfMission || ScenarioResult != 0 || GamePaused)
         {
             return false;
         }

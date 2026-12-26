@@ -25,6 +25,8 @@ namespace
     constexpr std::string_view CrashFolderOption = "reports-crash-folder";
 #ifdef _WIN32
     constexpr std::string_view ThisPlatform = "windows";
+#elif defined(__linux__)
+    constexpr std::string_view ThisPlatform = "linux";
 #else
     constexpr std::string_view ThisPlatform = "mac";
 #endif

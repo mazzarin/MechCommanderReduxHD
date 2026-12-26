@@ -1,0 +1,150 @@
+# Port-only (the personal build): builds the game, the map editor's program and the tests on Linux (src/linux) and runs
+# the tests, on a push of one of the fork's linux-* branches (or by hand from the Actions tab, once this file is on HD).
+# The build's log is kept as the run's artifact.
+#
+# It reads the repository and nothing more: no secret, no right to write to it. GitHub's own actions are named by commit,
+# not by a tag that may move.
+#
+# The compiled files are kept from run to run by ccache, so a push compiles what it changed. As with Windows' builds, a
+# run can read only its own branch's and HD's: a new linux-* branch's first run compiles everything.
+#
+# From Lukas-tek-no-logic's Linux build, pull request 7: the packages and the check of what SDL found.
+name: Linux (personal)
+
+on:
+  push:
+    branches: ['linux-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run on the same branch cancels the older.
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so a build whose output goes through tee still fails the step.
+    shell: bash
+
+jobs:
+  build:
+    # The oldest system the build runs on (glibc 2.39), whose packages have GCC 14, the oldest compiler it takes.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CCACHE_DIR: /home/runner/ccache
+      # The compiler told by its content, and what precompiled headers need (ccache's manual).
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      CACHE_NAME: linux-gcc14
+      # GitHub keeps 10 GB for the repository and drops the least recently used past it, which Windows' builds need: a
+      # run's compiled files are kept only when it had this many to compile.
+      CACHE_KEPT_FROM: 50
+    steps:
+      - name: Check out
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The build's number is the count of commits (version.cmake).
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The last three are the tests': a screen without a monitor, and Mesa's Vulkan, which draws in software.
+      - name: Install the compilers, the shader tools and SDL's dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-14 ninja-build nasm ccache glslang-tools pkg-config \
+            libwayland-dev libdecor-0-dev libegl-dev libxkbcommon-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libpipewire-0.3-dev libpulse-dev \
+            libasound2-dev libdbus-1-dev libibus-1.0-dev libudev-dev \
+            xvfb mesa-vulkan-drivers libvulkan1
+          g++-14 --version | head -1
+          cmake --version | head -1
+          nasm --version
+          ccache --version | head -1
+          glslangValidator --version | head -2
+
+      - name: Get the compiled files kept
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /home/runner/ccache
+          key: ${{ env.CACHE_NAME }}-${{ github.sha }}
+          restore-keys: ${{ env.CACHE_NAME }}-
+
+      - name: Configure
+        run: |
+          ccache --zero-stats
+          cmake -S src/linux -B src/linux/build -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # SDL leaves out, with no error, what it has no development package for.
+      - name: Check SDL's window and sound systems
+        run: |
+          for driver in VIDEO_DRIVER_WAYLAND VIDEO_DRIVER_X11 AUDIO_DRIVER_PIPEWIRE AUDIO_DRIVER_PULSEAUDIO \
+            AUDIO_DRIVER_ALSA; do
+            grep "^#define SDL_$driver 1" src/linux/build/sdl/include-config-release/build_config/SDL_build_config.h ||
+              { echo "SDL was built without $driver"; exit 1; }
+          done
+
+      # Every file is compiled whatever fails (-k 0), so that one run shows all there is to put right. The libraries, the
+      # map editor's core and its program first, which need nothing of the game's own.
+      - name: Build the libraries and the map editor
+        run: cmake --build src/linux/build --target MCCore mc_editor MCEditor -- -k 0 2>&1 | tee build.log
+
+      # Without a game it says what it can do, and that it did nothing (its exit code).
+      - name: Start the map editor's program
+        run: |
+          said=$(src/linux/build/MCEditor --map) || true
+          echo "$said"
+          grep -q "Say what to do with the map." <<< "$said"
+
+      - name: Build the game and the tests
+        if: ${{ !cancelled() }}
+        run: cmake --build src/linux/build -- -k 0 2>&1 | tee -a build.log
+
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
+      # run's summary says how many were for want of the game and how many the runner can't run, and names them.
+      - name: Test
+        timeout-minutes: 45
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: xvfb-run -a src/linux/build/mc_tests --jobs "$(nproc)" --skips-to "$GITHUB_STEP_SUMMARY"
+
+      - name: What failed to build
+        if: failure()
+        run: |
+          echo "== Errors"
+          grep -E "error:|Error " build.log | sort -u || true
+          echo "== Missing to link"
+          grep -oP "undefined reference to \`\K[^']+" build.log | sort | uniq -c || true
+
+      # Only what this run used stays in it: files older than its start go.
+      - name: Tidy the compiled files
+        id: compiled
+        if: ${{ !cancelled() }}
+        run: |
+          ccache --show-stats
+          ccache --evict-older-than "$(($(date +%s) - $(stat -c %Y src/linux/build/CMakeCache.txt) + 60))s"
+          missed=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')
+          echo "$missed compiled afresh; $(du -sh "$CCACHE_DIR" | cut -f1) to keep"
+          echo "kept=$([ "$missed" -ge "$CACHE_KEPT_FROM" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the compiled files
+        if: ${{ !cancelled() && steps.compiled.outputs.kept == 'yes' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /home/runner/ccache
+          key: ${{ env.CACHE_NAME }}-${{ github.sha }}
+
+      - name: Keep the log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-log
+          path: |
+            build.log
+            src/linux/build/.ninja_log
+          include-hidden-files: true
+          retention-days: 30

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCMock.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "TestGame.h"
 #include "fakes/MCLoopbackTransport.h"
@@ -304,6 +305,31 @@ TEST_CASE("services: the memory file source looks files up as the game spells th
     REQUIRE(installed.has_value());
     CHECK_EQ(std::string(installed->begin(), installed->end()), std::string("install"));
     CHECK(!MCFileSystem::RemoveFile("data\\missions\\mis0101.fit"));
+}
+
+TEST_CASE("services: a file one of the game's lists names in another case is found on the disk")
+{
+    const MCScratchFolder scratch("mc-services", "as-on-disk");
+    const std::filesystem::path file = scratch.Path() / "Mixed" / "Name.HDA";
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << "archive";
+
+    // As spelled, it's the path itself.
+    CHECK(MCFileSystem::AsOnDisk(file) == file);
+    CHECK(MCFileSystem::AsOnDisk(scratch.Path() / "none.hda") == scratch.Path() / "none.hda");
+
+    // In another case, it's the file as spelled where the disk tells the two apart; elsewhere either opens it.
+    const std::filesystem::path listed = scratch.Path() / "mixed" / "name.hda";
+#ifdef __linux__
+    CHECK(MCFileSystem::AsOnDisk(listed) == file);
+
+    // One given from the current folder isn't looked for in the game's.
+    const std::filesystem::path relative =
+        std::filesystem::relative(listed.parent_path().parent_path()) / "mixed" / "name.hda";
+    CHECK(std::filesystem::is_regular_file(MCFileSystem::AsOnDisk(relative)));
+#else
+    CHECK(MCFileSystem::AsOnDisk(listed) == listed);
+#endif
 }
 
 /// <summary>A FIT file the game opens by name reads from memory: blocks, numbers and strings.</summary>

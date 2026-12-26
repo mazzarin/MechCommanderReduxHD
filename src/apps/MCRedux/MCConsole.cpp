@@ -127,14 +127,73 @@ std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& 
 
 #else
 
-#include <cerrno>
 #include <cstring>
-#include <readpassphrase.h>
-#include <vector>
 
 #ifdef __APPLE__
+#include <cerrno>
 #include <crt_externs.h>
+#include <readpassphrase.h>
 #include <unistd.h>
+#include <vector>
+#else
+#include <memory>
+#include <termios.h>
+#endif
+
+#ifndef __APPLE__
+namespace
+{
+    struct MCFileCloser
+    {
+        void operator()(FILE* file) const { std::fclose(file); }
+    };
+
+    /// <summary>
+    /// glibc has no readpassphrase: the terminal itself asked (never what's piped in), its echo off while a line of up
+    /// to <paramref name="line"/>'s size is typed. A signal meanwhile (Ctrl+C) leaves the echo to the shell, which
+    /// puts it back. (From Lukas-tek-no-logic's Linux build, pull request 7.)
+    /// </summary>
+    /// <returns>Whether a line was read, its end cut off.</returns>
+    bool ReadHidden(const std::string& prompt, std::string& line)
+    {
+        const std::unique_ptr<FILE, MCFileCloser> terminal(std::fopen("/dev/tty", "r+e"));
+
+        if (terminal == nullptr)
+        {
+            return false;
+        }
+
+        // Unbuffered, so nothing typed is left in memory here, and reads and writes may follow each other.
+        std::setvbuf(terminal.get(), nullptr, _IONBF, 0);
+        const int file = fileno(terminal.get());
+        termios before{};
+
+        if (tcgetattr(file, &before) != 0)
+        {
+            return false;
+        }
+
+        termios hidden = before;
+        hidden.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+
+        if (tcsetattr(file, TCSAFLUSH, &hidden) != 0)
+        {
+            return false;
+        }
+
+        std::fputs(prompt.c_str(), terminal.get());
+        const bool got = std::fgets(line.data(), static_cast<int>(line.size()), terminal.get()) != nullptr;
+        tcsetattr(file, TCSAFLUSH, &before);
+        std::fputs("\n", terminal.get());
+
+        if (got)
+        {
+            line[std::strcspn(line.c_str(), "\r\n")] = '\0';
+        }
+
+        return got;
+    }
+}
 #endif
 
 void MCConsole::AttachParent()
@@ -155,7 +214,13 @@ std::optional<std::string> MCConsole::ReadLine(std::string_view prompt, bool hid
         std::string line(MostBytes, '\0');
         const std::string shown(prompt);
 
-        if (readpassphrase(shown.c_str(), line.data(), line.size(), RPP_REQUIRE_TTY) == nullptr)
+#ifdef __APPLE__
+        const bool got = readpassphrase(shown.c_str(), line.data(), line.size(), RPP_REQUIRE_TTY) != nullptr;
+#else
+        const bool got = ReadHidden(shown, line);
+#endif
+
+        if (!got)
         {
             return std::nullopt;
         }
