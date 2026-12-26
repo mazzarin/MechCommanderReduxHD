@@ -831,6 +831,18 @@ TEST_CASE("Mission file: a save keeps another mission's briefing, and takes the 
     CHECK(!std::filesystem::exists(missions / "isplain.txt"));
     CHECK(!std::filesystem::exists(missions / "cplain.txt"));
 
+    // Its text says the new kind before it's built, as one changed by hand does.
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("flip")), "saved\n");
+    MakeSolo(document);
+    WriteBytes(game.TextPath("flip"), Bytes(game.TextPath("plain")));
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("flip")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "flip.sol"));
+    CHECK(!std::filesystem::exists(saves / "flip.mpk"));
+    CHECK(!std::filesystem::exists(missions / "isflip.txt"));
+    CHECK(!std::filesystem::exists(missions / "cflip.txt"));
+
     // Two single-player missions called so are two: deleting one takes nothing of the other's.
     const std::string briefing = Bytes(missions / "cross.txt");
     CHECK(!briefing.empty());
