@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "VbRuntime.h"
-#include "DialogTheme.h"
+#include "QuietSave.h"
 
 namespace
 {
@@ -450,7 +450,7 @@ void Vb::MsgBox(const CString& prompt, UINT style, const CString& title)
         return;
     }
 
-    showMessageBox(prompt, title.IsEmpty() ? APP_TITLE : static_cast<LPCTSTR>(title), style);
+    ShowOfSave(prompt, title.IsEmpty() ? CString(APP_TITLE) : title, style);
 }
 
 void Vb::SetMessageLog(std::vector<CString>* log)

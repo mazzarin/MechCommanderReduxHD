@@ -318,15 +318,26 @@ bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave sav
     // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
     const ScenarioMap* movement = movementNow();
     map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
-    // Port: the mission's rows in one transaction (DaoTransaction).
-    DaoTransaction transaction(rows);
 
-    if (!map->saveMission(rows, name, save))
+    // Port: the mission's rows in one transaction (DaoTransaction).
+    const auto writeRows = [&]
+    {
+        DaoTransaction transaction(rows);
+
+        if (!map->saveMission(rows, name, save))
+        {
+            return false;
+        }
+
+        transaction.Commit();
+        return true;
+    };
+
+    if (!SayAfter(writeRows))
     {
         return false;
     }
 
-    transaction.Commit();
     map->keepOrders(save);
     return true;
 }
