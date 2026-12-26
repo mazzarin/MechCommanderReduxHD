@@ -14,8 +14,10 @@
 #include "DaoDatabase.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
 #include "MissionScriptMeaning.h"
 #include "MissionScriptText.h"
+#include "MissionStock.h"
 #include "MissionWriteBack.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
@@ -44,6 +46,8 @@ namespace
 
     /// <summary>Where the units' orders are.</summary>
     constexpr std::string_view WARRIORS_FOLDER = "data\\missions\\warriors\\";
+    /// <summary>Where the units' files are, those of a mission's own among them.</summary>
+    constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles\\";
     constexpr std::string_view FIT_EXTENSION = ".fit";
     constexpr std::string_view OBJECTIVES_BLOCK = "Objectives";
     constexpr std::string_view CAMPAIGN_BLOCK = "Campaign";
@@ -1428,6 +1432,7 @@ namespace
         {
             const std::string block = std::format("Part{}", part);
             const std::string profile = _fit.find(block, "ObjectProfile").value_or(std::string());
+            const std::optional<UnitOfProfile> equipped = equippedUnitOf(profile);
             const std::optional<MCMapCell> cell = placeIn(block);
 
             if (!cell.has_value())
@@ -1436,7 +1441,7 @@ namespace
                 return nullptr;
             }
 
-            std::unique_ptr<MoverObject> unit = unitOf(profile, *cell, block);
+            std::unique_ptr<MoverObject> unit = unitOf(equipped.has_value() ? equipped->stock : profile, *cell, block);
 
             if (unit == nullptr)
             {
@@ -1450,9 +1455,18 @@ namespace
             unit->role = slot.Role;
             readPilot(*unit, _fit.whole(block, "Pilot", part));
 
+            if (equipped.has_value())
+            {
+                unit->equipment = equipped->equipment;
+            }
+
             if (_fit.whole(block, "Exists", 1) == 0)
             {
                 unit->entryTime = entryOf(part);
+            }
+            else if (_fit.whole(block, "Active", 1) == 0)
+            {
+                unit->entryTime = MCUnitEntry::Asleep;
             }
 
             if (!addNear(*unit))
@@ -1501,22 +1515,54 @@ namespace
         }
 
         /// <summary>
+        /// The unit of a profile of the mission's own, "x3k09ab1", by its file: which it is, and its equipment. None for one
+        /// of the game's, and for a file no save writes.
+        /// </summary>
+        std::optional<UnitOfProfile> equippedUnitOf(const std::string& profile)
+        {
+            if (isGameProfile(profile))
+            {
+                return std::nullopt;
+            }
+
+            const std::optional<std::string> file = gameTextOf(_read, PROFILES_FOLDER, profile, FIT_EXTENSION);
+
+            if (!file.has_value())
+            {
+                return std::nullopt;
+            }
+
+            if (!_stock.has_value())
+            {
+                _stock.emplace();
+            }
+
+            return unitOfProfile(*_stock, *file);
+        }
+
+        /// <summary>Whether <paramref name="profile"/> is a 'Mech's or a vehicle's of the game's, by its first letters.</summary>
+        static bool isGameProfile(std::string_view profile)
+        {
+            const std::string kind = lowerOf(profile.substr(0, PROFILE_PREFIX_SIZE));
+            return kind == MECH_PREFIX || kind == VEHICLE_PREFIX;
+        }
+
+        /// <summary>
         /// A unit of <paramref name="profile"/>: "PM207100" is a mech, its type and variant (1 A, 4 W, 3 J), "PV21300" a
         /// vehicle.
         /// </summary>
         std::unique_ptr<MoverObject> unitOf(const std::string& profile, const MCMapCell& cell, const std::string& block)
         {
-            constexpr size_t PrefixSize = 2;
+            constexpr size_t PrefixSize = PROFILE_PREFIX_SIZE;
             constexpr size_t VariantDigit = 3;
             constexpr std::string_view VariantDigits = "143";
             constexpr int32_t WholeTurn = 360;
             constexpr int32_t QuarterTurn = 90;
-            const std::string kind = lowerOf(profile.substr(0, PrefixSize));
             const std::optional<int32_t> type = profile.size() > PrefixSize
                                                     ? wholeNumberOf(std::string_view(profile).substr(PrefixSize))
                                                     : std::nullopt;
 
-            if (!type.has_value() || *type <= 0 || (kind != "pm" && kind != "pv"))
+            if (!type.has_value() || *type <= 0 || !isGameProfile(profile))
             {
                 return nullptr;
             }
@@ -1526,7 +1572,7 @@ namespace
             // The frames face 45, 135, 225 and 315 degrees.
             const int32_t facing = rotation / QuarterTurn;
             const uint32_t frame = objectLibrary->findMoverFrame(*type, facing * QuarterTurn + QuarterTurn / 2);
-            const bool isMech = kind == "pm";
+            const bool isMech = lowerOf(profile).starts_with(MECH_PREFIX);
 
             // Every kind of unit is looked for: a mech's number is none for a vehicle.
             if (frame == ObjectLibrary::NoFrame || (objectIdClass(frame) == OBJECT_CLASS_MECH) != isMech ||
@@ -2739,6 +2785,10 @@ namespace
         static constexpr std::string_view TIME_OUT = "if(gettimeleft==0.0)then";
         /// <summary>How it asks whether the building it named last is destroyed.</summary>
         static constexpr std::string_view IS_DEAD = "if(isdead(x))then";
+        /// <summary>How the names of the game's profiles start.</summary>
+        static constexpr size_t PROFILE_PREFIX_SIZE = 2;
+        static constexpr std::string_view MECH_PREFIX = "pm";
+        static constexpr std::string_view VEHICLE_PREFIX = "pv";
         /// <summary>The room file's packet with the map's description.</summary>
         static constexpr size_t DESCRIPTION_PACKET = 1;
 
@@ -2749,6 +2799,8 @@ namespace
         FitText _fit;
         /// <summary>The file of the units' orders.</summary>
         FitText _orders{{}};
+        /// <summary>The game's units and parts, once a unit has equipment of its own.</summary>
+        std::optional<MissionStock> _stock;
         MissionScript _script;
         MissionReadBack _result;
         /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>

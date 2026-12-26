@@ -461,6 +461,38 @@ TEST_CASE("Mission read back: an objective keeps its own time limit, and its wai
     }
 }
 
+/// <summary>
+/// A unit asleep until an event wakes it, and those whose profile is the mission's own: another gun and sensor, no weapon,
+/// and no sensor.
+/// </summary>
+TEST_CASE("Mission read back: a unit stays asleep, and keeps its own equipment")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_equipment");
+    game.TakeUnitArchive();
+    const std::vector<std::pair<std::string, std::string>> given = {
+        {R"("at": [160, 118], )",
+         R"("at": [160, 118], "equipment": { "C ER PPC": 1, "C Gauss Rifle": 1, "C Sensor - Adv": 1 }, )"},
+        {R"("at": [164, 118], )", R"("at": [164, 118], "equipment": {}, "comes in at": "asleep", )"},
+        {R"("at": [164, 122], )", R"("at": [164, 122], "comes in at": "asleep", )"},
+        {R"("at": [165, 124], )",
+         R"("at": [165, 124], "comes in at": "3:00", "equipment": { "Laser": 2, "C Sensor - Basic": 0 }, )"}};
+    std::string text(Posts);
+
+    for (const auto& [from, to] : given)
+    {
+        text.replace(text.find(from), from.size(), to);
+    }
+
+    const PostsRead read = ReadPosts(game, {}, text);
+    CHECK_EQ(LinesOf(read.Back.Notes), "");
+    CHECK_EQ(MCMissionText(read.Back.Mission), read.Saved);
+}
+
 /// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>
 TEST_CASE("Mission read back: an objective that isn't read is noted")
 {
@@ -737,6 +769,8 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "Unit 2 is of a type the map editor doesn't have, \"PV207400\""},
          {"a vehicle's number for a mech", fit, "ObjectProfile = \"PV31500\"", "ObjectProfile = \"PM31500\"",
           "Unit 5 is of a type the map editor doesn't have, \"PM31500\""},
+         {"a unit's own file that isn't there", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"x0000000\"",
+          "Unit 2 is of a type the map editor doesn't have, \"x0000000\""},
          {"a guard of a building that isn't there", orders, "l Value = 32000", "l Value = 4100",
           "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
          {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",

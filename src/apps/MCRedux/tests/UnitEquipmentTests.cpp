@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -178,6 +180,99 @@ TEST_CASE("equipment: a profile of its own is its variant's with the items it sa
     // The rest of the file is as it was, its line ends too.
     CHECK_EQ(unit.Profile->substr(0, stock.find("[InventoryInfo]")), stock.substr(0, stock.find("[InventoryInfo]")));
     CHECK(unit.Profile->ends_with("\r\n\r\nFITEnd\r\n"));
+}
+
+/// <summary>
+/// A profile of its own says which unit it was made of and with what: every unit the shops sell with its weapons gone, with
+/// other ones, and with its sensor out.
+/// </summary>
+TEST_CASE("equipment: a profile of its own reads back as its variant and its list")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::vector<std::string> profiles = SoldProfiles();
+    std::map<std::string, std::string> stocks;
+
+    for (const std::string& profile : profiles)
+    {
+        stocks[profile] = ProfileText(profile);
+    }
+
+    size_t made = 0;
+
+    for (const auto& [profile, stock] : stocks)
+    {
+        std::vector<std::vector<MCNamedCount>> lists = {{}, {{"Laser", 1}}, {{"Flamer", 2}, {"Machine Gun", 1}}};
+
+        for (const MCNamedCount& has : MCEquipmentOf(stock, Parts()))
+        {
+            lists.push_back({{has.Name, 0}});
+        }
+
+        for (const std::vector<MCNamedCount>& list : lists)
+        {
+            const MCEquippedUnit unit = MCEquipUnit(stock, list, Parts());
+
+            if (!unit.Profile.has_value())
+            {
+                continue;
+            }
+
+            made++;
+            const auto read = MCEquipmentFrom(stock, *unit.Profile, Parts());
+            REQUIRE(read.has_value());
+            const MCEquippedUnit again = MCEquipUnit(stock, *read, Parts());
+            CHECK_EQ(std::format("{}: {}", profile, EquipmentText(again.Profile.value_or(stock))),
+                     std::format("{}: {}", profile, EquipmentText(*unit.Profile)));
+        }
+
+        // One without a weapon is no other unit's.
+        if (const std::optional<std::string> bare = MCEquipUnit(stock, {}, Parts()).Profile; bare.has_value())
+        {
+            for (const auto& [other, otherStock] : stocks)
+            {
+                CHECK_EQ(std::format("{} as {}: {}", profile, other,
+                                     MCEquipmentFrom(otherStock, *bare, Parts()).has_value()),
+                         std::format("{} as {}: {}", profile, other, other == profile));
+            }
+        }
+    }
+
+    CHECK(made > stocks.size());
+
+    // The list says what isn't the variant's: a sensor in another's place, or none.
+    const std::string stock = ProfileText("pm207100");
+    const auto listed = [&stock](const std::vector<MCNamedCount>& list)
+    {
+        std::string text;
+
+        for (const MCNamedCount& part :
+             MCEquipmentFrom(stock, MCEquipUnit(stock, list, Parts()).Profile.value_or(stock), Parts())
+                 .value_or(std::vector<MCNamedCount>{{"unread", 1}}))
+        {
+            text += std::format("{}{} {}", text.empty() ? "" : ", ", part.Name, part.Count);
+        }
+
+        return text;
+    };
+
+    CHECK_EQ(listed({{"C ER PPC", 1}}), "C ER PPC 1");
+    CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Adv", 1}}), "C ER PPC 1, C Sensor - Adv 1");
+    CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Basic", 0}}), "C ER PPC 1, C Sensor - Basic 0");
+
+    // One changed by hand: another armor, or a gun without its ammunition.
+    const std::string own =
+        MCEquipUnit(stock, std::vector<MCNamedCount>{{"C Gauss Rifle", 1}}, Parts()).Profile.value();
+    MCFitText armor(own);
+    armor.Set("Armor", "f", "Tonnage", "1.0");
+    CHECK(!MCEquipmentFrom(stock, armor.Text(), Parts()).has_value());
+    MCFitText ammo(own);
+    ammo.Set("InventoryInfo", "uc", "NumAmmo", "0");
+    CHECK(!MCEquipmentFrom(stock, ammo.Text(), Parts()).has_value());
 }
 
 TEST_CASE("force and shop: 1998's shops read and write again as themselves, and a starting force goes in its file")
