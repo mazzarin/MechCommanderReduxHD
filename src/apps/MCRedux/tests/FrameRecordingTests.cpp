@@ -491,3 +491,66 @@ TEST_CASE_ISOLATED("game: a frame log ends at its five minutes during a full-scr
     MCInput::SetEventLayer({});
     CHECK(endedInMovie);
 }
+
+/// <summary>
+/// FRAME LOG's key while a text box is typed in: one the box types, edits or submits with stays the box's; any other
+/// (ALT+L, a function key) starts and stops a log there too. Red before: Backspace started a log and took no letter.
+/// </summary>
+TEST_CASE_ISOLATED("game: a text box keeps its keys from FRAME LOG's binding, which works in it by any other key")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t BackspaceKey = 0x0e;
+    constexpr uint32_t LetterKey = 0x10;
+    constexpr uint32_t FunctionKey = 0x57;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    MCMenuScreens::LeaveCampaign();
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    const MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    const std::string name = screen.Name();
+    REQUIRE(!name.empty());
+    MCLogsStage stage;
+    const auto bind = [](uint32_t key)
+    {
+        MCKeyBindings::MCKeyTable keys = MCKeyBindings::Defaults();
+        MCKeyBindings::Bind(keys, MCKeyCommand::FrameLog, key);
+        MCKeyBindings::SetPlayer(keys);
+    };
+
+    bind(BackspaceKey);
+    MCScreenInput::RealKey(SDL_SCANCODE_END);
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK(!MCFrameRecording::Running());
+    CHECK_EQ(screen.Name(), name.substr(0, name.size() - 1));
+
+    bind(LetterKey);
+    MCScreenInput::RealKey(SDL_SCANCODE_Q);
+    CHECK(!MCFrameRecording::Running());
+
+    bind(FunctionKey);
+    MCScreenInput::RealKey(SDL_SCANCODE_F11);
+    CHECK(MCFrameRecording::Running());
+    MCScreenInput::RealKey(SDL_SCANCODE_F11);
+    CHECK(!MCFrameRecording::Running());
+
+    MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
+    PressFrameLog();
+    CHECK(MCFrameRecording::Running());
+    PressFrameLog();
+    CHECK(!MCFrameRecording::Running());
+
+    // Out of the box the key is FRAME LOG's again.
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    bind(BackspaceKey);
+    MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+    CHECK(MCFrameRecording::Running());
+    MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
+}

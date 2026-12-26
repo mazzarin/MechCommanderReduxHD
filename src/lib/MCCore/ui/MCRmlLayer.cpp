@@ -111,6 +111,9 @@ namespace
         false;
 #endif
 
+    /// <summary>The modifiers that make a letter a shortcut (Ctrl, Alt, Command), not a menu's key.</summary>
+    constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
+
     /// <summary>A text box's editing keys, RmlUi's with Control: select all, copy, cut and paste.</summary>
     constexpr std::array<Rml::Input::KeyIdentifier, 4> EditingKeys = {Rml::Input::KI_A, Rml::Input::KI_C,
                                                                       Rml::Input::KI_X, Rml::Input::KI_V};
@@ -142,6 +145,25 @@ namespace
         return (modifiers & ~Rml::Input::KM_META) | Rml::Input::KM_CTRL;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a text box typed in uses <paramref name="key"/>: a letter or sign it types, an
+    /// editing key's with Ctrl or Command, or one it edits, moves or submits with (Backspace, the arrows, Enter).
+    /// </summary>
+    bool TextBoxUses(const SDL_KeyboardEvent& key)
+    {
+        const Rml::Input::KeyIdentifier known = KeyOf(key.key);
+        const bool types = key.key >= SDLK_SPACE && key.key != SDLK_DELETE && (key.key & SDLK_SCANCODE_MASK) == 0;
+
+        if (!types)
+        {
+            return known != Rml::Input::KI_UNKNOWN;
+        }
+
+        const int held = ModifiersOf(key.mod);
+        return (held & ShortcutModifiers) == 0 ||
+               ((held & (Rml::Input::KM_CTRL | Rml::Input::KM_META)) != 0 && std::ranges::contains(EditingKeys, known));
+    }
+
     /// <summary>RmlUi's number for SDL's mouse button <paramref name="button"/> (left, right, middle); -1 for another.</summary>
     int ButtonOf(uint8_t button)
     {
@@ -162,8 +184,6 @@ namespace
     constexpr const char* FocusVisible = "focus-visible";
     /// <summary>No modifier key held (RmlUi's modifiers are flags).</summary>
     constexpr int NoModifiers = 0;
-    /// <summary>The modifiers that make a letter a shortcut (Ctrl, Alt, Command), not a menu's key.</summary>
-    constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
     /// <summary>A text box's button that Enter in it presses (its id), and the look's class of a button that's off.</summary>
     constexpr const char* EnterAttribute = "data-enter";
     /// <summary>
@@ -577,8 +597,8 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
                 return true;
             }
 
-            // Port-only (Redux HD): FRAME LOG's key, while typing too.
-            if (MCFrameRecording::TakeKey(event.key))
+            // Port-only (Redux HD): FRAME LOG's key, while typing too, but one the text box uses.
+            if (!(Typing() && TextBoxUses(event.key)) && MCFrameRecording::TakeKey(event.key))
             {
                 return true;
             }
