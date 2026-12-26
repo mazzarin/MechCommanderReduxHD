@@ -71,7 +71,7 @@ BOOL DreditorDoc::SaveModified()
 {
     for (POSITION place = GetFirstViewPosition(); place != nullptr;)
     {
-        if (static_cast<DreditorView*>(GetNextView(place))->returnToEvents())
+        if (static_cast<DreditorView*>(GetNextView(place))->returnToBox())
         {
             return FALSE;
         }

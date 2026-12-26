@@ -1310,6 +1310,23 @@ bool DreditorView::returnToEvents()
     return true;
 }
 
+bool DreditorView::returnToBox()
+{
+    if (returnToEvents())
+    {
+        return true;
+    }
+
+    if (!isPicking())
+    {
+        return false;
+    }
+
+    // The box hears that its pick was left (WindowAsker::left).
+    doneCommand();
+    return true;
+}
+
 void DreditorView::openPausing(std::unique_ptr<CDialog> dialog, UINT id)
 {
     if (returnToEvents())

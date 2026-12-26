@@ -51,6 +51,12 @@ public:
     /// </summary>
     /// <returns>Whether it was open; what asked waits for it to be closed.</returns>
     bool returnToEvents();
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="returnToEvents"/>, and the pick on the map left whose box (a unit's settings, the
+    /// objectives) is away for it: the box comes back with the changes made in it, which the document hasn't yet.
+    /// </summary>
+    /// <returns>Whether one was open or away; what would close the map waits.</returns>
+    bool returnToBox();
     /// <summary>Makes the view without the border MFC gives it.</summary>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
