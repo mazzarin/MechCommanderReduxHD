@@ -7,7 +7,8 @@ or downloads the game for you.
 
 You need:
 - a 64-bit PC with an Intel or AMD processor,
-- a Linux from 2024 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40,
+- a Linux from 2024 or later (glibc 2.38 or later). The game is made on Ubuntu 24.04, and
+  is expected to run on Debian 13, Fedora 40 and others as new,
 - a graphics driver with Vulkan, which most desktops already have,
 - 10 GB of free disk space with the HD art, or 2 GB without it.
 
@@ -50,8 +51,8 @@ If it doesn't start
 
        ./MechCommander-Redux-HD.AppImage --appimage-extract-and-run
 
-- If it finds no game and no question appears, install the package zenity, which shows the
-  game's questions on some desktops. Or name the game's folder yourself:
+- If it doesn't find your copy of the game and Choose Folder can't open, name the game's
+  folder yourself:
 
        ./MechCommander-Redux-HD.AppImage --data "$HOME/Games/MechCommander Gold"
 
