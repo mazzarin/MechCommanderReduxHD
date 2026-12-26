@@ -45,9 +45,10 @@ namespace MCFrameLog
     /// the screen shows it: without vsync as it's handed over; with vsync at the later of that and a refresh after the
     /// one before, as a queue of frames for the screen shows them. The game's loop, and its hand-overs, can run
     /// unevenly, a frame quick and the next waiting, while the queue gives the screen one each refresh (Vulkan's third
-    /// image; NVIDIA's Vulkan driver on Windows takes the frames handed to it into its own).
+    /// image; NVIDIA's Vulkan driver on Windows takes the frames handed to it into its own). Redux HD: a presenter that
+    /// knows when the screen takes the frame (MCRefreshPacing) says how long from now, <paramref name="takenInNs"/>.
     /// </summary>
-    void Presented();
+    void Presented(uint64_t takenInNs = 0);
 
     /// <summary>Adds <paramref name="text"/> to this frame's notes (a frame with notes is always written).</summary>
     void Note(std::string text);

@@ -3,6 +3,7 @@
 #include "lib/MCWorkers.h"
 #include "platform/MCFrameComposer.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCRefreshPacing.h"
 #include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUiSdl.h"
@@ -43,9 +44,10 @@ public:
     std::expected<void, std::string> Discard(const MCFrame& frame) override;
     /// <summary>
     /// Port-only: with vsync on, waits until the screen can take another frame (MCSdlDirect3D::WaitForScreen), so the
-    /// input read next is no older when its frame is shown.
+    /// input read next is no older when its frame is shown; on Direct3D 9, as <see cref="_Refreshes"/> has it.
     /// </summary>
     void ShowBeforeInput() override;
+    bool KeepsRefreshes() const override { return _Refreshes.has_value(); }
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
     uint64_t OverlayRedraws() const override { return _OverlayUploads; }
@@ -91,6 +93,29 @@ private:
     /// <summary>With the frame log open, runs the renderer's queued draws now, so they count in the part made.</summary>
     void RunQueueForLog();
     /// <summary>
+    /// Port-only (Redux HD): a screen, for <see cref="_Refreshes"/>: which one, and its rate where the refreshes Windows
+    /// gives are its (0: they aren't, or it isn't known).
+    /// </summary>
+    struct MCScreen
+    {
+        SDL_DisplayID Id = 0;
+        double Hz = 0.0;
+        bool operator==(const MCScreen&) const = default;
+    };
+
+    /// <summary>The screen the window is on.</summary>
+    MCScreen ScreenNow() const;
+    /// <summary>
+    /// Sets the renderer's vsync for <see cref="_VSync"/>; Redux HD: off where the game keeps the refreshes itself
+    /// (<see cref="_Refreshes"/>, begun anew, if <paramref name="mayPace"/>).
+    /// </summary>
+    void ApplyVSync(bool mayPace);
+    /// <summary>
+    /// Port-only (Redux HD): before a frame is drawn, the renderer's vsync back once Windows' refreshes aren't to be relied
+    /// on, and the game's pacing tried again once the window is on another screen, or the screen at another rate.
+    /// </summary>
+    void CheckRefreshes();
+    /// <summary>
     /// Port-only: as a frame is about to be shown, how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>),
     /// from its work since the last was shown; with vsync on, while the screen holds the frames.
     /// </summary>
@@ -108,12 +133,22 @@ private:
     MCSdlHandle<SDL_Renderer> _Renderer;
     /// <summary>Port-only: what's asked of SDL's Direct3D 11 renderer (Windows); destroyed before the renderer.</summary>
     std::unique_ptr<MCSdlDirect3D> _Direct3D;
+    /// <summary>
+    /// Port-only (Redux HD): the frames kept to the screen's refreshes by the game, the renderer's own vsync off: on SDL's
+    /// Direct3D 9 renderer with vsync on (<see cref="_MayPace"/>). None: the renderer's vsync, or none asked for.
+    /// </summary>
+    std::optional<MCRefreshPacing> _Refreshes;
+    bool _MayPace = false;
+    /// <summary>The screen the pacing was last begun on, or tried.</summary>
+    MCScreen _PacedOn;
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
     MCFrameQueuePacing _QueuePacing;
     uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
     /// <summary>
     /// Port-only: when the last frame shown was handed over, later by the waits for the screen since (SDL_GetTicksNS;
-    /// 0: not since one was held back): the next frame's work is measured from then.
+    /// 0: not since one was held back): the next frame's work is measured from then. Redux HD: with
+    /// <see cref="_Refreshes"/>, from the show's start, as the show doesn't wait for the screen: its time is work (a
+    /// recorder that hooks it copies the frame there).
     /// </summary>
     uint64_t _ShownEndNs = 0;
     /// <summary>Port-only: how long the waits for the screen since the last frame shown took (ms), the screen's hold.</summary>

@@ -1146,6 +1146,7 @@
     <ClCompile Include="tests\ProgramSwapTests.cpp" />
     <ClCompile Include="tests\PurchaseTests.cpp" />
     <ClCompile Include="tests\RangeRingsTests.cpp" />
+    <ClCompile Include="tests\RefreshPacingTests.cpp" />
     <ClCompile Include="tests\ReleaseCopyTests.cpp" />
     <ClCompile Include="tests\RemadeDialogTests.cpp" />
     <ClCompile Include="tests\RemoveTests.cpp" />

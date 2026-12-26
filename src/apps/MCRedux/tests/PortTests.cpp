@@ -263,6 +263,45 @@ TEST_CASE("frame log: opened again, it starts a new log; closed, it times nothin
     CHECK(!log.Text().contains("closed"));
 }
 
+/// <summary>
+/// Port-only (Redux HD): on Direct3D 9 the frames are handed over unevenly, a light one early in its refresh and a heavy
+/// one late (MCRefreshPacing): the log times them by when the screen takes them, and one a refresh late still shows.
+/// </summary>
+TEST_CASE("frame log: frames whose refresh is known are timed by it, not by when they were handed over")
+{
+    constexpr double RefreshHz = 75.0;
+    constexpr double RefreshMs = 1000.0 / RefreshHz;
+    constexpr double NsPerMs = 1e6;
+    constexpr int32_t Pairs = 50;
+    FrameLogFixture log("frame-log-taken");
+    REQUIRE(log.Opened);
+    log.Frame(0.0, RefreshHz);
+
+    // Handed over <paramref name="workMs"/> into its refresh, or into the one after it.
+    const auto frame = [&log](double workMs, double refreshes)
+    {
+        log.Advance(workMs);
+        MCFrameLog::Presented(static_cast<uint64_t>((RefreshMs * refreshes - workMs) * NsPerMs));
+        log.Advance(RefreshMs * refreshes - workMs);
+        MCFrameLog::NextFrame(RefreshHz, true);
+    };
+
+    frame(1.0, 1.0);
+    MCFrameLog::StartTally();
+
+    for (int32_t i = 0; i < Pairs; i++)
+    {
+        frame(12.0, 1.0);
+        frame(1.0, 1.0);
+    }
+
+    frame(14.0, 2.0);
+    const MCFrameLog::MCTally tally = MCFrameLog::TakeTally();
+    REQUIRE_EQ(tally.Shown.Times.size(), static_cast<size_t>(Pairs * 2 + 1));
+    CHECK_EQ(tally.Shown.Long, size_t{1});
+    CHECK_EQ(std::format("{:.2f} {:.2f}", tally.Shown.MedianMs(), tally.Shown.WorstMs()), "13.33 26.67");
+}
+
 TEST_CASE("frame log: the screen's frames are timed between presents, steady where the game's loop runs unevenly")
 {
     // As on the A10 with Vulkan's third image (13 Nov): the loop's frames 4 ms then 12.67 (long at 120 Hz), the screen

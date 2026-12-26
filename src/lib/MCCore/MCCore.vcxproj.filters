@@ -1528,6 +1528,9 @@
     <ClCompile Include="platform\MCPresenter.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCRefreshPacing.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCRegisteredBlock.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3493,6 +3496,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCPresenter.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCRefreshPacing.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCRegisteredBlock.h">

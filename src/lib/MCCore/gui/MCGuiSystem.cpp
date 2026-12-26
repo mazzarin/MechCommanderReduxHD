@@ -78,7 +78,7 @@ namespace
         const bool fullScreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         return std::format("{}x{} pixels at {:.2f} Hz, {}, vsync {}, {}", width, height, RefreshOf(display),
                            fullScreen ? "full screen" : "in a window",
-                           GVSync             ? "on"
+                           GVSync             ? (display.Presenter().KeepsRefreshes() ? "on (kept by the game)" : "on")
                            : GUnlimitedFrames ? "off"
                                               : "off, limited",
                            display.RendererName());

@@ -54,8 +54,10 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
         return std::unexpected(SdlError("SDL_CreateRenderer"));
     }
 
-    SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
+    const char* const name = SDL_GetRendererName(presenter->_Renderer.get());
+    presenter->_MayPace = MCRefreshPacing::Suits(name != nullptr ? name : "", WindowsComposes());
+    presenter->ApplyVSync(presenter->_MayPace);
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);
@@ -154,9 +156,64 @@ void MCSdlPresenter::SetPresentation(const MCPresentation& presentation)
 
 void MCSdlPresenter::SetVSync(bool on)
 {
-    SDL_SetRenderVSync(_Renderer.get(), on ? 1 : 0);
     _VSync = on;
+    ApplyVSync(_MayPace);
     _Direct3D->SetVSync(on);
+}
+
+MCSdlPresenter::MCScreen MCSdlPresenter::ScreenNow() const
+{
+    const SDL_DisplayID id = SDL_GetDisplayForWindow(_Window.get());
+    const bool exclusive = (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_FULLSCREEN) != 0 &&
+                           SDL_GetWindowFullscreenMode(_Window.get()) != nullptr;
+    const SDL_DisplayMode* const mode =
+        !exclusive && id == SDL_GetPrimaryDisplay() ? SDL_GetCurrentDisplayMode(id) : nullptr;
+    return {.Id = id, .Hz = mode != nullptr ? static_cast<double>(mode->refresh_rate) : 0.0};
+}
+
+void MCSdlPresenter::ApplyVSync(bool mayPace)
+{
+    _Refreshes.reset();
+
+    if (_MayPace && _VSync)
+    {
+        _PacedOn = ScreenNow();
+        _Refreshes = mayPace ? MCRefreshPacing::Begin(WindowsRefreshes(), _PacedOn.Hz) : std::nullopt;
+
+        if (_Refreshes.has_value())
+        {
+            _Refreshes->Ahead(_QueuedFrames > MCFrameQueuePacing::Fewest);
+        }
+
+        SDL_Log("MCSdlPresenter: the frames are kept to the screen's refreshes by %s",
+                _Refreshes.has_value() ? "the game" : "the renderer's vsync");
+    }
+
+    const int wanted = _VSync && !_Refreshes.has_value() ? 1 : 0;
+    int set = 0;
+
+    // Direct3D 9 resets its device to change it, so not for nothing.
+    if (!_MayPace || !SDL_GetRenderVSync(_Renderer.get(), &set) || set != wanted)
+    {
+        SDL_SetRenderVSync(_Renderer.get(), wanted);
+    }
+}
+
+void MCSdlPresenter::CheckRefreshes()
+{
+    if (!_MayPace || !_VSync)
+    {
+        return;
+    }
+
+    if (_Refreshes.has_value() && _Refreshes->Failed())
+    {
+        ApplyVSync(false);
+    }
+    else if (!_Refreshes.has_value() && ScreenNow() != _PacedOn)
+    {
+        ApplyVSync(true);
+    }
 }
 
 std::expected<void, std::string> MCSdlPresenter::Discard(const MCFrame&)
@@ -168,7 +225,7 @@ std::expected<void, std::string> MCSdlPresenter::Discard(const MCFrame&)
 
 void MCSdlPresenter::ShowBeforeInput()
 {
-    if (!_Direct3D->ScreenDue())
+    if (_Refreshes.has_value() ? !_Refreshes->StartWaits() : !_Direct3D->ScreenDue())
     {
         return;
     }
@@ -330,6 +387,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
 
+    CheckRefreshes();
     auto uploaded = Upload(frame);
 
     // Port fix: a device gone since the last frame (its driver restarted) fails the upload first, and SDL makes another
@@ -411,18 +469,33 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
     // would have before the input (ShowBeforeInput); counted in the screen's hold below.
-    if (_Direct3D->ScreenDue())
+    // Redux HD: on Direct3D 9 (MCRefreshPacing), the frame waits for the screen to take the last one, whichever way it
+    // started.
+    if (_Refreshes.has_value() ? _Refreshes->ShowWaits() : _Direct3D->ScreenDue())
     {
         WaitForScreen();
     }
+
+    const uint64_t showNs = SDL_GetTicksNS();
 
     if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
 
-    _ShownEndNs = SDL_GetTicksNS();
+    _ShownEndNs = _Refreshes.has_value() ? showNs : SDL_GetTicksNS();
     _Direct3D->Presented();
+    const uint64_t takenInNs = _Refreshes.has_value() ? _Refreshes->Shown(ScreenNow().Hz) : 0;
+
+    if (_Refreshes.has_value())
+    {
+        _TakenGapMs = _Refreshes->TakenGapMs();
+
+        if (_Refreshes->LeftOut())
+        {
+            MCFrameLog::Count("refresh times left out");
+        }
+    }
 
     if (const uint32_t wakes = _Direct3D->TakeWakes(); wakes > 1 && MCFrameLog::Enabled())
     {
@@ -438,7 +511,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     _ScreenWaitMs = 0.0;
 
     // The frame handed to the screen: the frame log's time between these is the screen's (a benchmark's hitches).
-    MCFrameLog::Presented();
+    MCFrameLog::Presented(takenInNs);
 
     if (menusFailed.has_value())
     {
@@ -630,6 +703,14 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
 void MCSdlPresenter::WaitForScreen()
 {
     MCFrameLog::ShowScope part("screen.wait");
+
+    // Redux HD: this one is asked for only when the frame is to wait, before the input or to be shown.
+    if (_Refreshes.has_value())
+    {
+        _Refreshes->WaitUntilTaken();
+        return;
+    }
+
     NoteTaken(_Direct3D->WaitForScreen());
 
     if (const std::optional<uint32_t> timeouts = _Direct3D->TakeTimeouts(); timeouts.has_value())
@@ -651,7 +732,7 @@ void MCSdlPresenter::PaceQueue()
     const double takenGapMs = std::exchange(_TakenGapMs, 0.0);
 
     // The loop's own holds would count as the frames' work.
-    if (!_Direct3D->Has() || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
+    if (!(_Direct3D->Has() || _Refreshes.has_value()) || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
     {
         return;
     }
@@ -667,6 +748,16 @@ void MCSdlPresenter::PaceQueue()
 
     // Asked once a change: a device that refuses keeps the queue it has.
     _QueuedFrames = frames;
+
+    if (_Refreshes.has_value())
+    {
+        const bool ahead = frames > MCFrameQueuePacing::Fewest;
+        _Refreshes->Ahead(ahead);
+        MCFrameLog::Note(std::format("screen: each frame started {} (the frames' work {} a refresh)",
+                                     ahead ? "as the last is shown" : "once the screen has taken the last",
+                                     ahead ? "near" : "well within"));
+        return;
+    }
 
     if (!_Direct3D->SetFrameLatency(frames))
     {

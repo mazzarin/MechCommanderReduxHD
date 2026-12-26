@@ -517,6 +517,12 @@ public:
     virtual void ShowBeforeInput() {}
 
     /// <summary>
+    /// Port-only (Redux HD): whether, with vsync on, the game keeps the frames to the screen's refreshes itself, the
+    /// renderer's own vsync off (MCRefreshPacing); for the frame log.
+    /// </summary>
+    virtual bool KeepsRefreshes() const { return false; }
+
+    /// <summary>
     /// Port-only: the worlds drawn on a grid of their own (MCDrawnGrid) under the screen of the frame presented last,
     /// in the order they're drawn (a later one over an earlier); none without a GPU renderer's.
     /// </summary>

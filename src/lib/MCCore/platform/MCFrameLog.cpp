@@ -30,6 +30,7 @@ namespace
     /// </summary>
     constexpr double MostQueuedRefreshes = 3.0;
     constexpr double MsPerSecond = 1000.0;
+    constexpr double NsPerMs = 1e6;
     constexpr size_t Percentile99 = 99;
     constexpr size_t Percent = 100;
 
@@ -568,7 +569,7 @@ namespace MCFrameLog
         ++log.Frame;
     }
 
-    void Presented()
+    void Presented(uint64_t takenInNs)
     {
         MCFrameLogState& log = state();
 
@@ -577,7 +578,7 @@ namespace MCFrameLog
             return;
         }
 
-        log.PendingPresents.push_back(now());
+        log.PendingPresents.push_back(now() + toTicks(static_cast<double>(takenInNs) / NsPerMs));
     }
 
     void Note(std::string text)
