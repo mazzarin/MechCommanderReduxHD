@@ -86,8 +86,9 @@ namespace
     /// <summary>
     /// Windows' answers: its low-memory notification, its high-memory one and neither, as they stand (either missing: the
     /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past a quarter
-    /// of the way from its mark for low to its mark for plenty. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
-    /// against what the process uses there (Vulkan's allocations among it).
+    /// of the way from its mark for low to its mark for plenty. On the card, DXGI's video memory budget for this
+    /// process on the adapter SDL's Vulkan device runs on, against what the process uses there (Vulkan's allocations among
+    /// it).
     /// </summary>
     class MCWinMemory final : public MCMemoryRoom::MCSystem
     {
