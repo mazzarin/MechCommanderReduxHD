@@ -681,6 +681,9 @@ bool MCInternetList::Update()
     }
 
     bool changed = false;
+    // Its state before its messages, as MCServiceSignaling::Take reads them: what the service says as it closes the
+    // socket ("update", "slow") is taken before the close counts, never lost to it.
+    const MCWebSocket::State state = _Ws->GetState();
 
     for (const MCWebSocket::Message& message : _Ws->Take())
     {
@@ -695,7 +698,7 @@ bool MCInternetList::Update()
         }
     }
 
-    switch (_Ws->GetState())
+    switch (state)
     {
         case MCWebSocket::State::Open:
         {
