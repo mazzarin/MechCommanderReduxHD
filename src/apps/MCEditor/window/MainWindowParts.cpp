@@ -7,6 +7,7 @@
 #include "MultiMap.h"
 #include "ThemeColors.h"
 #include "resource.h"
+#include "window/MissionBoxes.h"
 
 #include "network/MCMapProblems.h"
 
@@ -270,6 +271,11 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     if (command - ID_FILE_MRU_FIRST < _recentHere.size())
     {
         return {};
+    }
+
+    if (isMissionBox(command))
+    {
+        return {.isEnabled = hasMap};
     }
 
     switch (command)

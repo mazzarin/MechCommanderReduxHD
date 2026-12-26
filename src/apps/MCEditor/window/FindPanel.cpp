@@ -33,12 +33,9 @@ void FindPanel::open(MapPanel& map, MapDocument& document)
         _map = map;
         _model.open(map, document);
         find(BAR).SetClass(HIDDEN, false);
-        // An element that isn't laid out takes no keys.
-        _document.UpdateDocument();
     }
 
-    text->Focus();
-    text->Select();
+    giveKeysTo(*text);
 
     if (!isOpen)
     {

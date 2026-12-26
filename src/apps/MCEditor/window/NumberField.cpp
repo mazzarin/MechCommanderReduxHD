@@ -2,8 +2,6 @@
 #include "window/NumberField.h"
 #include "window/WindowNumbers.h"
 
-#include <RmlUi/Core/Elements/ElementFormControlInput.h>
-
 #include <string>
 
 namespace
@@ -56,12 +54,7 @@ std::optional<int32_t> NumberField::typed(const std::string& text)
     if (number > _most)
     {
         put(std::to_string(_most));
-
-        if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(_field); input != nullptr)
-        {
-            input->Select();
-        }
-
+        takeKeys();
         return _most;
     }
 

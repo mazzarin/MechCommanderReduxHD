@@ -73,10 +73,10 @@ namespace MCEditorWindowRun
         return said.str();
     }
 
-    /// <summary>Does the same with a script the editor has nothing to say to.</summary>
-    inline void RunWindow(const MCEditorTestGame& game, const std::string& script)
+    /// <summary>Does the same, and checks that the editor said <paramref name="messages"/> alone.</summary>
+    inline void RunWindow(const MCEditorTestGame& game, const std::string& script, std::string_view messages = {})
     {
-        CHECK_EQ(SaidBy(game, script, {.isDark = true}), std::string());
+        CHECK_EQ(SaidBy(game, script, {.isDark = true}), std::string(messages));
     }
 
     /// <summary>

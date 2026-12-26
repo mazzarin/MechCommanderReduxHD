@@ -8,6 +8,7 @@
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/StringUtilities.h>
 
@@ -121,6 +122,22 @@ std::string uiText(const CString& text)
 std::string uiText(std::string_view text)
 {
     return Rml::StringUtilities::EncodeRml(std::string(text));
+}
+
+void pickTextOf(Rml::Element& field)
+{
+    if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(&field); input != nullptr)
+    {
+        input->Select();
+    }
+}
+
+void giveKeysTo(Rml::Element& field)
+{
+    // RmlUi asks the style of the last frame whether it can.
+    field.GetOwnerDocument()->UpdateDocument();
+    field.Focus();
+    pickTextOf(field);
 }
 
 void UiListener::listenTo(Rml::ElementDocument& document)

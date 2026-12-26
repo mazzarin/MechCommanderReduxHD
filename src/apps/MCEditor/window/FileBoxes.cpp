@@ -112,7 +112,7 @@ void DistributionBox::opened(Rml::ElementDocument& document)
 {
     document.GetElementById(AUTHOR)->SetAttribute("value", _asked.author);
     document.GetElementById(VERSION)->SetAttribute("value", _asked.version);
-    document.GetElementById(AUTHOR)->Focus();
+    giveKeysTo(*document.GetElementById(AUTHOR));
 }
 
 void DistributionBox::act(const UiAct& act)

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "network/MCMapPacket.h"
-#include "network/MCMatchFeatures.h"
+#include "MissionSettingsEdit.h"
 
 #include <array>
 #include <vector>
@@ -54,16 +53,16 @@ public:
     TimeLimitDialog(long seconds, CWnd* pParent);
 
     /// <summary>The time limit in seconds, as the map maker left it at OK.</summary>
-    long seconds() const;
+    long seconds() const { return _seconds; }
 
 protected:
-    /// <summary>The minutes' box, refusing a limit under three minutes but 0 (CheckTimeLimit).</summary>
-    void DoDataExchange(CDataExchange* pDX) override;
-    /// <summary>Limits the box's digits.</summary>
+    /// <summary>Shows the minutes, and limits the box's digits.</summary>
     BOOL OnInitDialog() override;
+    /// <summary>Takes the minutes, refusing a limit under three minutes but 0.</summary>
+    void OnOK() override;
 
 private:
-    UINT _minutes;
+    long _seconds;
 };
 
 /// <summary>

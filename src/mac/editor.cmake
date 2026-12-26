@@ -5,8 +5,8 @@
 set(MC_EDITOR_WINDOW_DIR ${MC_EDITOR_DIR}/window)
 set(MC_EDITOR_WINDOW_SOURCES)
 
-foreach(name EditorSettings FileBoxes FindPanel FormBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
-             NumberField PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
+foreach(name EditorSettings FileBoxes FindPanel ForceBoxes FormBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
+             MissionBoxes NumberField PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
              WindowBox WindowDocument WindowProgram WindowScript WindowUi)
   list(APPEND MC_EDITOR_WINDOW_SOURCES ${MC_EDITOR_WINDOW_DIR}/${name}.cpp)
 endforeach()

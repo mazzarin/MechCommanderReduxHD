@@ -31,6 +31,13 @@ private:
 };
 
 /// <summary>
+/// Gives <paramref name="map"/> the starting force <paramref name="force"/> and the shop <paramref name="shop"/>: one step
+/// to undo, named <paramref name="name"/>, or none when neither is new.
+/// </summary>
+std::unique_ptr<SoloStartAction> startSolo(const std::string& name, SingleMap& map, const MCMissionForce& force,
+                                           const MCMissionShop& shop);
+
+/// <summary>
 /// The new equipment of some of a map's units: what each had, swapped in and out with the variant it was for, which may
 /// have changed with it.
 /// </summary>

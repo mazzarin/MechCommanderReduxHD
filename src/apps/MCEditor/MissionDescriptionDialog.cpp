@@ -1,12 +1,11 @@
 #include "stdafx.h"
 #include "MissionDescriptionDialog.h"
 #include "EditorTheme.h"
+#include "MissionSettingsEdit.h"
 #include "resource.h"
 
 namespace
 {
-    /// <summary>The longest description the box takes.</summary>
-    inline constexpr WPARAM MAX_TYPED = 360;
     /// <summary>The buffer the box's text is read into.</summary>
     inline constexpr int TEXT_BUFFER = 4000;
 }
@@ -28,7 +27,7 @@ BOOL MissionDescriptionDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
     UpdateData(FALSE);
-    edit.SendMessage(EM_LIMITTEXT, MAX_TYPED, 0);
+    edit.SendMessage(EM_LIMITTEXT, MAX_DESCRIPTION_TYPED, 0);
 
     // The box's font is 1998's for its text's sake alone (MCEditor.rc).
     for (const int button : {IDOK, IDCANCEL})

@@ -57,7 +57,7 @@ scrollbarcorner { width: 0; height: 0; }
          border: 1dp var(--edge); border-radius: 4dp; }
 .table > .heads { flex: 0 0 auto; box-sizing: border-box; display: flex; flex-direction: row; height: 26dp; line-height: 26dp;
                   padding: 0 10dp; color: var(--dim); white-space: nowrap; }
-.table > .heads > div { padding-right: 8dp; overflow: hidden; height: 26dp; }
+.table > .heads > div { box-sizing: border-box; padding-right: 8dp; overflow: hidden; height: 26dp; }
 .table > .list { flex: 1 1 0; border-width: 0; border-radius: 0; background-color: transparent; tab-index: auto; focus: auto; }
 .table > .heads.hidden { display: none; }
 .table > .heads + .list { border-top: 1dp var(--line); }

@@ -4,7 +4,7 @@
 #include "resource.h"
 #include "window/WindowNumbers.h"
 
-#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <RmlUi/Core/StringUtilities.h>
 
 #include <format>
@@ -31,13 +31,7 @@ CString windowsText(const std::string& text)
 
 void FormBox::takeKeys(const char* id) const
 {
-    Rml::Element& field = find(id);
-    field.Focus();
-
-    if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(&field); input != nullptr)
-    {
-        input->Select();
-    }
+    giveKeysTo(find(id));
 }
 
 void FormBox::put(const char* id, const CString& text, size_t most) const

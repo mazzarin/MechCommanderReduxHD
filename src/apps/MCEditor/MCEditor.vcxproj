@@ -199,6 +199,7 @@
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
     <ClCompile Include="MissionForceEdit.cpp" />
+    <ClCompile Include="MissionForceText.cpp" />
     <ClCompile Include="MissionKind.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionReadBack.cpp" />
@@ -207,6 +208,7 @@
     <ClCompile Include="MissionSave.cpp" />
     <ClCompile Include="MissionScriptMeaning.cpp" />
     <ClCompile Include="MissionScriptText.cpp" />
+    <ClCompile Include="MissionSettingsEdit.cpp" />
     <ClCompile Include="MissionStock.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
@@ -350,6 +352,10 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\ForceBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\FormBox.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -379,6 +385,10 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\MenuModel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MissionBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -481,7 +491,6 @@
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
-    <ClInclude Include="ForceKindText.h" />
     <ClInclude Include="GameFiles.h" />
     <ClInclude Include="GameUpdate.h" />
     <ClInclude Include="GroundTools.h" />
@@ -536,6 +545,7 @@
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />
     <ClInclude Include="MissionForceEdit.h" />
+    <ClInclude Include="MissionForceText.h" />
     <ClInclude Include="MissionKind.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionReadBack.h" />
@@ -543,6 +553,7 @@
     <ClInclude Include="MissionRecovery.h" />
     <ClInclude Include="MissionScriptMeaning.h" />
     <ClInclude Include="MissionScriptText.h" />
+    <ClInclude Include="MissionSettingsEdit.h" />
     <ClInclude Include="MissionStock.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTextFile.h" />
@@ -639,6 +650,7 @@
     <ClInclude Include="window\EditorSettings.h" />
     <ClInclude Include="window\FileBoxes.h" />
     <ClInclude Include="window\FindPanel.h" />
+    <ClInclude Include="window\ForceBoxes.h" />
     <ClInclude Include="window\FormBox.h" />
     <ClInclude Include="window\IconPicture.h" />
     <ClInclude Include="window\LibraryPanel.h" />
@@ -647,6 +659,7 @@
     <ClInclude Include="window\MapPanel.h" />
     <ClInclude Include="window\MenuBar.h" />
     <ClInclude Include="window\MenuModel.h" />
+    <ClInclude Include="window\MissionBoxes.h" />
     <ClInclude Include="window\NumberField.h" />
     <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ProblemsPanel.h" />

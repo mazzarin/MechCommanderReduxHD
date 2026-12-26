@@ -29,6 +29,7 @@
 #include "RotateTool.h"
 #include "SelectTool.h"
 #include "SetHeightDialog.h"
+#include "SettingsPlayerDialog.h"
 #include "SprayTreesTool.h"
 #include "TacticalMapPane.h"
 #include "TileLibrary.h"
@@ -965,6 +966,16 @@ CMenu* DreditorView::loadPopupMenu(EditorObject* object, CMenu& menu, UINT missi
     }
 
     return popup;
+}
+
+void DreditorView::openSettings(bool isTeam2)
+{
+    SettingsPlayerDialog dialog(*map(), isTeam2, this);
+
+    if (dialog.DoModal() == IDOK || dialog.isBriefingChanged())
+    {
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
 }
 
 void DreditorView::OnToolsMakeHilly()

@@ -1,0 +1,34 @@
+<rml>
+<head>
+    <title>Match Options</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 700dp; }
+        #columns { display: flex; flex-direction: row; justify-content: space-between; }
+        .column { flex: 0 0 322dp; }
+        .head { height: 18dp; margin-bottom: 6dp; color: var(--dim); }
+        .row { display: flex; flex-direction: row; align-items: center; height: 26dp; margin-bottom: 6dp; }
+        .row .name { flex: 1 1 0; white-space: nowrap; }
+        .row select { flex: 0 0 156dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Match Options</div>
+            <div class="inside">
+                <div id="columns">
+                    <div class="column"><div class="head">Match</div><div id="match-options"></div></div>
+                    <div class="column"><div class="head">Weapons</div><div id="weapon-options"></div></div>
+                </div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

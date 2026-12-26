@@ -14,8 +14,6 @@ namespace
 {
     /// <summary>A line, in points.</summary>
     constexpr float LINE_HEIGHT = 24.0f;
-    /// <summary>What there is on each side of the lines, in points (look.rcss's .list).</summary>
-    constexpr float LIST_PADDING = 4.0f;
     /// <summary>After the list's own act, a press on a line's check box.</summary>
     constexpr std::string_view TICK_ACT = "-tick";
 
@@ -333,6 +331,6 @@ void PickList::update()
     if (const float width = _area.width(); width != _headsWidth)
     {
         _headsWidth = width;
-        _heads->SetProperty("width", std::format("{}dp", width + 2.0f * LIST_PADDING));
+        _heads->SetProperty("width", std::format("{}dp", width));
     }
 }
