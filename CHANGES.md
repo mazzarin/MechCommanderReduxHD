@@ -426,6 +426,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   about the tool in use. Windows 10 and 11 can't show the original's help file.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
+- **Redux HD.** The pointer moves smoothly over large maps. The original draws the whole map again for each movement.
+- **Redux HD.** The editor has a new icon at every size Windows shows: the original's map, grid and mark, from the HD art.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---

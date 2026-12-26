@@ -1186,7 +1186,7 @@ void MainWindow::writeDistributionFile()
     {
         _settings.distributionFolder = box.written().parent_path();
         keepSettings();
-        showStatus("Wrote " + shownText(box.written().filename().string()) + ".");
+        showStatusUtf8(std::format("Wrote {}.", box.written().filename().string()));
     }
 }
 
@@ -1453,7 +1453,7 @@ void MainWindow::mapOpened(bool isMatch)
     _tactical->refresh();
     // Find starts again with another map.
     _find->close();
-    _problemsState = {};
+    _problemsWatch = {};
     showMenus();
 }
 
@@ -1483,6 +1483,11 @@ void MainWindow::takeUnit(int32_t id, int32_t sideAndVariant)
 void MainWindow::drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom)
 {
     _find->drawMarks(viewOrigin, dc, size, zoom);
+}
+
+void MainWindow::addFindMarks(DrawnState& state)
+{
+    _find->addMarks(state);
 }
 
 void MainWindow::tellOfMap(const CString& message)

@@ -54,6 +54,14 @@ void FindModel::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t
     }
 }
 
+void FindModel::addMarks(DrawnState& state) const
+{
+    if (_place.has_value() && _place->document.get().map != nullptr)
+    {
+        _find.addMarks(*_place->document.get().map, state);
+    }
+}
+
 void FindModel::showFound() const
 {
     const FoundPiece* found = _find.shown();

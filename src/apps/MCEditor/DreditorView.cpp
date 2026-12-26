@@ -275,13 +275,12 @@ void DreditorView::OnDraw(CDC* pDC)
         dib = CreateDIBSection(pDC->m_hDC, info, DIB_RGB_COLORS, reinterpret_cast<void**>(&bits), nullptr, 0);
     }
 
-    drawGround();
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
 
     // EB-205 (fixed): the bitmap keeps the colours it was made with. The match and solo editors have a view each, so one
     // shown again after a map with the other set of tiles drew its map in that one's colours.
     SetDIBColorTable(memoryDC->m_hDC, 0, PALETTE_ENTRIES, info->bmiColors);
-    drawOverGround(memoryDC->m_hDC);
+    drawMap(memoryDC->m_hDC);
     const int scale = EditorTheme::get().mapScale();
     pDC->SetStretchBltMode(COLORONCOLOR);
     StretchBlt(pDC->m_hDC, 0, 0, bitsWidth * scale, bitsHeight * scale, memoryDC->m_hDC, 0, 0, bitsWidth, bitsHeight,
@@ -299,6 +298,14 @@ void DreditorView::drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& si
     if (findBar != nullptr)
     {
         findBar->drawMarks(viewOrigin, dc, size, zoom);
+    }
+}
+
+void DreditorView::addMoreMarks(DrawnState& state)
+{
+    if (findBar != nullptr)
+    {
+        findBar->addMarks(state);
     }
 }
 

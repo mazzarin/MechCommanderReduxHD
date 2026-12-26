@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MapFind.h"
+#include "DrawnState.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "MapProblems.h"
@@ -30,6 +31,26 @@ namespace
         if (IntersectRect(&visible, &box, &area) != FALSE)
         {
             drawBoxCorners(dc, box, arm, color, MARK_WIDTH);
+        }
+    }
+}
+
+void MapFind::addMarks(EditorMap& map, DrawnState& state) const
+{
+    state.add(_found.size(), _shown);
+
+    for (const FoundPiece& found : _found)
+    {
+        state.add(found.tiles.size());
+
+        for (const POINT& tile : found.tiles)
+        {
+            state.add(tile.x, tile.y);
+        }
+
+        if (const EditorObject* object = found.tiles.empty() ? pieceAt(map, found.piece) : nullptr; object != nullptr)
+        {
+            state.add(object->id, object->cellCol, object->cellRow);
         }
     }
 }

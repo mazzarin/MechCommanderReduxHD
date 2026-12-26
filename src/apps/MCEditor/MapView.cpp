@@ -1422,27 +1422,45 @@ void MapView::scrollToMiddle()
     scrollTo({(right - left + SCROLL_MARGIN - client.cx) / 2, (bottom - top + SCROLL_MARGIN - client.cy) / 2});
 }
 
-void MapView::drawGround()
+void MapView::drawMap(HDC dc)
 {
-    std::memset(bits, BACKGROUND_COLOR, static_cast<size_t>(bitsHeight) * bitsWidth);
-    map()->drawTerrain(origin, bits, bitsWidth, bitsHeight, gridlines, zoomLevel());
+    const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
+    const size_t size = static_cast<size_t>(bitsHeight) * bitsWidth;
+    _now.clear();
+    _now.add(origin.x, origin.y, bitsWidth, bitsHeight, zoomLevel(), gridlines, showCells, links);
+    _now.addMap(*map(), links, gridlines && showCells);
+    addMoreMarks(_now);
+
+    if (_now == _drawn)
+    {
+        std::copy(_picture.begin(), _picture.end(), bits);
+    }
+    else
+    {
+        drawPicture(dc, links);
+        // Windows may draw the lines later than this.
+        GdiFlush();
+        _picture.assign(bits, bits + size);
+        std::swap(_drawn, _now);
+    }
+
+    if (cursorInView)
+    {
+        drawToolCursor();
+    }
 }
 
-void MapView::drawOverGround(HDC dc)
+void MapView::drawPicture(HDC dc, bool links)
 {
     const int32_t zoom = zoomLevel();
-    const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
+    std::memset(bits, BACKGROUND_COLOR, static_cast<size_t>(bitsHeight) * bitsWidth);
+    map()->drawTerrain(origin, bits, bitsWidth, bitsHeight, gridlines, zoom);
     map()->drawMarks(origin, dc, bitsWidth, bitsHeight, zoom, links);
     drawMoreMarks(origin, dc, {bitsWidth, bitsHeight}, zoom);
 
     if (gridlines)
     {
         map()->drawFootprints(origin, dc, bitsWidth, bitsHeight, showCells, zoom);
-    }
-
-    if (cursorInView)
-    {
-        drawToolCursor();
     }
 }
 

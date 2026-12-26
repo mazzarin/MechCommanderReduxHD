@@ -176,7 +176,15 @@ void FindBar::themeChanged()
     }
 }
 
-void FindBar::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom)
+void FindBar::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const
+{
+    if (isOpen())
+    {
+        _find.drawMarks(origin, dc, size, zoom);
+    }
+}
+
+void FindBar::addMarks(DrawnState& state)
 {
     if (isOpen())
     {
@@ -186,7 +194,7 @@ void FindBar::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t z
             Invalidate(FALSE);
         }
 
-        _find.drawMarks(origin, dc, size, zoom);
+        _find.addMarks(state);
     }
 }
 
