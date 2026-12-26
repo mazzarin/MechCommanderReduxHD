@@ -379,4 +379,27 @@ TEST_CASE_ISOLATED("Editor window: a list without a choice has none after Escape
               "message: Close without keeping the changes to the events?\n");
 }
 
+/// <summary>A finished map whose files have what the editor can't keep says so as it opens, and nothing for one of its own.</summary>
+TEST_CASE_ISOLATED("Editor window: a finished map says that a save changes some of it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-finished");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    game.TakeRoomFiles();
+    RunWindow(game,
+              "menu File > Open...\n"
+              "type arena\n"
+              "answer ok\n"
+              "key Enter\n"
+              "menu File > Exit\n",
+              "message: This mission comes from the finished map's own files. Not everything in them can be edited "
+              "here, so a "
+              "save changes some of it.\n\nThe Problems pane says what.\n");
+}
+
 #endif

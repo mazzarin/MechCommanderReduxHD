@@ -16,6 +16,7 @@ struct EditorMessage
 
 /// <summary>From here on no message is shown. The build without windows (mc_editor) never shows one.</summary>
 void collectEditorMessages();
+/// <summary>Whether no one sees them as they come: neither in a box of Windows' nor by <see cref="showEditorMessagesBy"/>.</summary>
 bool areEditorMessagesCollected();
 /// <summary>
 /// From here on <paramref name="show"/> shows each message and gives its answer (IDOK, IDYES, IDNO, IDCANCEL), for the
