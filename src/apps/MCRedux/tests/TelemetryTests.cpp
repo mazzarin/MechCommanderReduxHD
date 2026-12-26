@@ -2162,8 +2162,8 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menu
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("over100":3,"freezes":{"ms":433.00,"showMs":193.00,)"));
-    // The waits on files aren't known, with no mission playing here.
-    CHECK(Holds(reports.Log->Requests[0].second, R"("bursts":3,"graphicsMs":45.00},)"));
+    // Two freezes to the player, the last two frames one. The waits on files aren't known, with no mission playing here.
+    CHECK(Holds(reports.Log->Requests[0].second, R"("bursts":2,"graphicsMs":45.00},)"));
 
     // The results and the menus after it: 32.25 ms a frame, 10.25 of them work, one frame in ten 14.25; the rest the wait
     // to show it, and every other frame 5 ms of the game's own hold.
