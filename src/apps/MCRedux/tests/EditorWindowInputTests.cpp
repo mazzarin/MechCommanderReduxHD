@@ -556,12 +556,13 @@ TEST_CASE_ISOLATED("Editor window: the Open box shows its own map's picture afte
     };
 
     const std::string first = picturedAs(Open.data(), "first.png");
-    const std::string second = picturedAs(std::string(Open) + "menu File > Open...\n"
-                                                              // As many letters, each of which picks a map.
-                                                              "type achi\n"
-                                                              "expect text #open-size x\n"
-                                                              "picture other.png\n"
-                                                              "key Esc\n",
+    const std::string second = picturedAs(std::string(Open) + std::format("menu File > Open...\n"
+                                                                          // As many letters, each of which picks a map.
+                                                                          "type achi\n"
+                                                                          "expect text #open-size x\n"
+                                                                          "picture {}\n"
+                                                                          "key Esc\n",
+                                                                          (game.DataFolder() / "other.png").string()),
                                           "second.png");
     CHECK(first == second);
 }
