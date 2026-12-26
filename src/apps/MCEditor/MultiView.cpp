@@ -9,6 +9,7 @@
 #include "MissionForce.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
+#include "OwnScript.h"
 #include "PlaceObjectTool.h"
 #include "SettingsPlayerDialog.h"
 #include "ValueDialog.h"

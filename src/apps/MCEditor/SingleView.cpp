@@ -10,6 +10,7 @@
 #include "MissionForce.h"
 #include "MissionForceAction.h"
 #include "MissionRecordSet.h"
+#include "OwnScript.h"
 #include "SettingsPlayerDialog.h"
 #include "ShopDialog.h"
 #include "StartingForceDialog.h"
