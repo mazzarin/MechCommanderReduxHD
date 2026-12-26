@@ -261,6 +261,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     BeginWaitCursor();
     // The save before's pictures may still be drawing: nothing says "Saved" once a later one is refused.
     _savedText.Empty();
+    _picturesDone = false;
 
     if (!MapDocument::saveAll(path, withMission))
     {
@@ -288,20 +289,7 @@ void DreditorDoc::writeHdPictures()
     }
 
     _ownPictures.writeDrawn();
-
-    if (_ownPictures.isBusy())
-    {
-        return;
-    }
-
-    if (_savedText.IsEmpty())
-    {
-        showIdleStatus();
-    }
-    else
-    {
-        showStatus(_savedText);
-    }
+    _picturesDone = !_ownPictures.isBusy();
 }
 
 void DreditorDoc::finishHdPictures()
@@ -326,6 +314,22 @@ void DreditorDoc::OnCloseDocument()
 
 void DreditorDoc::tellHdPictures()
 {
+    // The status bar says they're being drawn. Its text may be a tool's while they are: a pick's on the map tells what to
+    // click.
+    if (_picturesDone)
+    {
+        _picturesDone = false;
+
+        if (_savedText.IsEmpty())
+        {
+            showIdleStatus();
+        }
+        else
+        {
+            showStatus(_savedText);
+        }
+    }
+
     for (const OwnPictures::News& news : _ownPictures.takeNews())
     {
         const CString name = mapNameOf(news.base.c_str());
