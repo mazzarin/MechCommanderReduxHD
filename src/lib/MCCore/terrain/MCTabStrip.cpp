@@ -14,25 +14,19 @@ namespace
     constexpr int32_t BlinkRows = 0x3a;
 
     /// <summary>
-    /// The strips' pictures the parts of five tabs come from, by the tab open in each; the last three have CHAT last. A
-    /// campaign's own can have the wrong word last (LosTech's four are SALVAGE in a match too, and its expansion's MAP
-    /// strip CHAT in single player), so SALVAGE shut is never taken from MAP's, and CHAT shut is the expansion's DATA
-    /// strip's, the one such picture no campaign has its own of (1998's have the same tab in both).
+    /// 1998's strips of four, by the tab open: four with SALVAGE last, then the same four with CHAT last. A campaign's own
+    /// have the same words, each strip's shut tabs in one shade, a pair's in the same one (LosTech's and Prometheus's that
+    /// weren't so are put right in their packages: the workspace's tools/campaigns/tab_strips.py).
     /// </summary>
-    enum MCStripPicture : size_t
-    {
-        MapOpen,
-        DataOpen,
-        BriefingOpen,
-        SalvageOpen,
-        ChatShut,
-        BriefingOpenChat,
-        ChatOpen
-    };
-
-    constexpr std::array<std::string_view, 7> StripPictures = {"mfdmts01.tga", "mfddts01.tga",   "mfdbts01.tga",
-                                                               "mfdsts01.tga", "x_mfddts03.tga", "mfdbts03.tga",
-                                                               "mfdsts03.tga"};
+    constexpr std::array<std::string_view, 8> StripPictures = {"mfdmts01.tga", "mfddts01.tga", "mfdbts01.tga",
+                                                               "mfdsts01.tga", "mfdmts03.tga", "mfddts03.tga",
+                                                               "mfdbts03.tga", "mfdsts03.tga"};
+    constexpr size_t MapOpen = 0;
+    constexpr size_t DataOpen = 1;
+    constexpr size_t BriefingOpen = 2;
+    constexpr size_t LastOpen = 3;
+    /// <summary>From a strip with SALVAGE last to its pair with CHAT.</summary>
+    constexpr size_t WithChat = 4;
 
     /// <summary>A tab as 1998's strips draw it: its page, its first row, its word's rows.</summary>
     struct MCDrawnTab
@@ -48,6 +42,7 @@ namespace
                                                   {MCTacmapPage::Mission, 115, 124, 164},
                                                   {MCTacmapPage::Salvage, 173, 182, 221},
                                                   {MCTacmapPage::Chat, 173, 193, 215}}};
+    constexpr size_t DataTab = 1;
     constexpr size_t SalvageTab = 3;
     constexpr size_t ChatTab = 4;
 
@@ -90,11 +85,8 @@ namespace
         return row - (Tops[tab] + Pad) + Drawn[tab].Word;
     }
 
-    /// <summary>
-    /// The picture of five tabs with <paramref name="page"/>'s open but for their last two: CHAT open, those above it are
-    /// as with SALVAGE open.
-    /// </summary>
-    MCStripPicture OwnPicture(MCTacmapPage page)
+    /// <summary>1998's strip with <paramref name="page"/>'s tab open, SALVAGE last.</summary>
+    size_t OpenPicture(MCTacmapPage page)
     {
         switch (page)
         {
@@ -104,26 +96,9 @@ namespace
                 return BriefingOpen;
             case MCTacmapPage::Salvage:
             case MCTacmapPage::Chat:
-                return SalvageOpen;
+                return LastOpen;
             default:
                 return MapOpen;
-        }
-    }
-
-    /// <summary>1998's strip of four, <paramref name="page"/>'s tab open (<paramref name="chat"/>: the last one CHAT).</summary>
-    std::string_view FourTabs(MCTacmapPage page, bool chat)
-    {
-        switch (page)
-        {
-            case MCTacmapPage::Info:
-                return chat ? "mfddts03.tga" : "mfddts01.tga";
-            case MCTacmapPage::Mission:
-                return chat ? "mfdbts03.tga" : "mfdbts01.tga";
-            case MCTacmapPage::Salvage:
-            case MCTacmapPage::Chat:
-                return chat ? "mfdsts03.tga" : "mfdsts01.tga";
-            default:
-                return chat ? "mfdmts03.tga" : "mfdmts01.tga";
         }
     }
 }
@@ -155,24 +130,29 @@ auto MCTabStrip::Open(MCTacmapPage page) -> void
 {
     if (!_Both)
     {
-        SetBackground(FourTabs(page, MCBattleModel::HasChatPage()));
+        SetBackground(StripPictures[OpenPicture(page) + (MCBattleModel::HasChatPage() ? WithChat : 0)]);
         return;
     }
 
-    // Each tab with its edge from a strip where it, and the tab above, are open or shut as here.
-    const size_t own = OwnPicture(page);
-    std::array<size_t, Drawn.size()> word;
-    word.fill(own);
-    std::array<size_t, Drawn.size()> edge = word;
+    // The page's own strip, and CHAT's tab from its pair. Each tab, with its edge, comes from a strip where it and the tab
+    // above are open or shut as here: CHAT shut under an open tab is BRIEFING's pair's, SALVAGE shut under a shut one MAP's.
+    // On BRIEFING's page CHAT is under a shut tab, not BRIEFING as in its pair: the edge of DATA's there, also shut under a
+    // shut tab, is the same in 1998's.
+    const bool chat = page == MCTacmapPage::Chat;
+    const size_t own = OpenPicture(page) + (chat ? WithChat : 0);
+    std::array<size_t, Drawn.size()> from;
+    from.fill(own);
 
-    if (page == MCTacmapPage::Map || page == MCTacmapPage::Chat)
+    if (chat)
     {
-        word[SalvageTab] = DataOpen;
-        edge[SalvageTab] = DataOpen;
+        from[SalvageTab] = MapOpen;
+    }
+    else
+    {
+        from[ChatTab] = (page == MCTacmapPage::Salvage ? BriefingOpen : own) + WithChat;
     }
 
-    word[ChatTab] = page == MCTacmapPage::Chat ? ChatOpen : ChatShut;
-    edge[ChatTab] = page == MCTacmapPage::Salvage ? BriefingOpenChat : word[ChatTab];
+    const size_t chatEdge = page == MCTacmapPage::Mission ? DataTab : ChatTab;
 
     _Parts.clear();
     _Parts.push_back({.Picture = own, .From = 0, .Top = 0, .Bottom = WordTop(0)});
@@ -181,20 +161,20 @@ auto MCTabStrip::Open(MCTacmapPage page) -> void
     {
         if (tab > 0)
         {
-            _Parts.push_back({.Picture = edge[tab],
-                              .From = Drawn[tab].Top - EdgeAbove,
+            _Parts.push_back({.Picture = from[tab],
+                              .From = Drawn[tab == ChatTab ? chatEdge : tab].Top - EdgeAbove,
                               .Top = Tops[tab] - EdgeAbove,
                               .Bottom = WordTop(tab)});
         }
 
-        _Parts.push_back({.Picture = word[tab],
+        _Parts.push_back({.Picture = from[tab],
                           .From = DrawnRow(tab, WordTop(tab)),
                           .Top = WordTop(tab),
                           .Bottom = WordBottom(tab)});
     }
 
     _Parts.push_back(
-        {.Picture = word[ChatTab], .From = WordBottom(ChatTab), .Top = WordBottom(ChatTab), .Bottom = StripRows});
+        {.Picture = from[ChatTab], .From = WordBottom(ChatTab), .Top = WordBottom(ChatTab), .Bottom = StripRows});
 }
 
 auto MCTabStrip::OnRidges(int32_t row) -> bool
