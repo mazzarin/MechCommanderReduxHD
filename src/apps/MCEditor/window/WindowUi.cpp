@@ -8,6 +8,7 @@
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/StringUtilities.h>
 
@@ -25,6 +26,8 @@ namespace
     constexpr char VALUE[] = "value";
     /// <summary>The class of one that can't be used now.</summary>
     constexpr char OFF_CLASS[] = "off";
+    /// <summary>A field of several lines, whose Enter starts another.</summary>
+    constexpr std::string_view MANY_LINES_TAG = "textarea";
     /// <summary>A command's icon ("icon:" and its number), and one that stands for none ("sign:" and EditorIcon's).</summary>
     constexpr std::string_view ICON_PICTURE = "icon:";
     constexpr std::string_view SIGN_PICTURE = "sign:";
@@ -50,6 +53,12 @@ namespace
         {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"},
     };
 
+    /// <summary>
+    /// The narrow face of the match map's description, whose lines are kept as they show (Windows' box has it too), and its
+    /// family. The windows' own stands in for it.
+    /// </summary>
+    constexpr char NARROW_FAMILY[] = "Narrow";
+    constexpr char NARROW_FACE[] = "/System/Library/Fonts/Supplemental/Arial Narrow.ttf";
     /// <summary>In the menus' fonts folder.</summary>
     constexpr FaceFile OWN_FACE = {"fonts/SairaSemiCondensed-Medium.ttf", "fonts/SairaSemiCondensed-SemiBold.ttf"};
     constexpr auto REGULAR = static_cast<Rml::Style::FontWeight>(400);
@@ -120,10 +129,26 @@ std::string uiText(std::string_view text)
     return Rml::StringUtilities::EncodeRml(std::string(text));
 }
 
+void pickTextOf(Rml::Element& field)
+{
+    if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(&field); input != nullptr)
+    {
+        input->Select();
+    }
+}
+
+void giveKeysTo(Rml::Element& field)
+{
+    // RmlUi asks the style of the last frame whether it can.
+    field.GetOwnerDocument()->UpdateDocument();
+    field.Focus();
+    pickTextOf(field);
+}
+
 void UiListener::listenTo(Rml::ElementDocument& document)
 {
-    for (const Rml::EventId id :
-         {Rml::EventId::Click, Rml::EventId::Dblclick, Rml::EventId::Change, Rml::EventId::Mousedown})
+    for (const Rml::EventId id : {Rml::EventId::Click, Rml::EventId::Dblclick, Rml::EventId::Change,
+                                  Rml::EventId::Mousedown, Rml::EventId::Blur})
     {
         document.AddEventListener(id, this, true);
     }
@@ -235,8 +260,9 @@ std::expected<void, std::string> WindowUi::start()
     // A system's own has its whole path, which this keeps.
     const std::filesystem::path folder = MCRmlFiles::AppFolder();
 
-    if (!loadFace(folder / used.regular, used.bold == nullptr ? Rml::Style::FontWeight::Auto : REGULAR) ||
-        (used.bold != nullptr && !loadFace(folder / used.bold, BOLD)))
+    if (!loadFace(folder / used.regular, used.bold == nullptr ? Rml::Style::FontWeight::Auto : REGULAR, FAMILY) ||
+        (used.bold != nullptr && !loadFace(folder / used.bold, BOLD, FAMILY)) ||
+        (!loadFace(NARROW_FACE, REGULAR, NARROW_FAMILY) && !loadFace(folder / used.regular, REGULAR, NARROW_FAMILY)))
     {
         return std::unexpected(std::format("the windows' face {} can't be read (the log says why)", used.regular));
     }
@@ -245,7 +271,7 @@ std::expected<void, std::string> WindowUi::start()
     return {};
 }
 
-bool WindowUi::loadFace(const std::filesystem::path& file, Rml::Style::FontWeight weight)
+bool WindowUi::loadFace(const std::filesystem::path& file, Rml::Style::FontWeight weight, const char* family)
 {
     // By the file's bytes: RmlUi's files are the documents' folder's alone (MCRmlFiles).
     std::ifstream stream(file, std::ios::binary);
@@ -257,7 +283,7 @@ bool WindowUi::loadFace(const std::filesystem::path& file, Rml::Style::FontWeigh
     }
 
     _faces.push_back(std::move(bytes));
-    return Rml::LoadFontFace(_faces.back(), FAMILY, Rml::Style::FontStyle::Normal, weight);
+    return Rml::LoadFontFace(_faces.back(), family, Rml::Style::FontStyle::Normal, weight);
 }
 
 void WindowUi::setSize(int32_t width, int32_t height, float scale)
@@ -306,8 +332,15 @@ void WindowUi::forgetPicture(const std::string& name)
 bool WindowUi::isTyping() const
 {
     const Rml::Element* focus = _context->GetFocusElement();
-    return focus != nullptr && focus->GetTagName() == "input" &&
-           focus->GetAttribute<Rml::String>("type", "text") == "text";
+    return focus != nullptr &&
+           (focus->GetTagName() == MANY_LINES_TAG ||
+            (focus->GetTagName() == "input" && focus->GetAttribute<Rml::String>("type", "text") == "text"));
+}
+
+bool WindowUi::isTypingLines() const
+{
+    const Rml::Element* focus = _context->GetFocusElement();
+    return focus != nullptr && focus->GetTagName() == MANY_LINES_TAG;
 }
 
 void WindowUi::update()

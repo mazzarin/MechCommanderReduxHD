@@ -10,14 +10,20 @@ input.text { display: block; box-sizing: border-box; height: 26dp; padding: 3dp 
              border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
              cursor: text; tab-index: auto; focus: auto; }
 input.text:focus { border-color: var(--edge); border-bottom-color: var(--accent); }
-input.text selection { background-color: var(--accent); color: var(--on-accent); }
+input.text selection, textarea selection { background-color: var(--accent); color: var(--on-accent); }
+input.text:disabled { background-color: var(--bar); border-color: var(--line); color: var(--disabled); cursor: arrow; }
+textarea { display: block; box-sizing: border-box; width: 100%; padding: 5dp 8dp; background-color: var(--field);
+           border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
+           cursor: text; tab-index: auto; focus: auto; }
+textarea:focus { border-bottom-color: var(--accent); }
 
 select { display: block; box-sizing: border-box; height: 26dp; background-color: var(--field); border: 1dp var(--edge);
          border-bottom-color: var(--under-edge); border-radius: 4dp; cursor: pointer; tab-index: auto; focus: auto; }
 select:hover { background-color: var(--hover); }
 select:focus-visible { border-color: var(--accent); }
 select selectvalue { width: auto; margin-right: 24dp; padding: 3dp 8dp; height: 18dp; }
-select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; decorator: image("sign:3" contain center center); }
+select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; image-color: var(--dim);
+                     decorator: image("sign:3" contain center center); }
 select selectbox { box-sizing: border-box; padding: 3dp; margin-top: 2dp; background-color: var(--bar); border: 1dp var(--edge);
                    border-radius: 6dp; max-height: 420dp; overflow: auto; }
 select option { display: block; padding: 4dp 7dp; border-radius: 4dp; }
@@ -45,6 +51,22 @@ scrollbarcorner { width: 0; height: 0; }
 .line:hover { background-color: var(--hover); }
 .line.on { background-color: var(--accent); color: var(--on-accent); }
 .line.on .icon { image-color: var(--on-accent); }
+
+/* A list in columns with their names over it (PickList.h), which can have the keys. */
+.table { position: relative; box-sizing: border-box; display: flex; flex-direction: column; background-color: var(--field);
+         border: 1dp var(--edge); border-radius: 4dp; }
+.table > .heads { flex: 0 0 auto; box-sizing: border-box; display: flex; flex-direction: row; height: 26dp; line-height: 26dp;
+                  padding: 0 10dp; color: var(--dim); white-space: nowrap; }
+.table > .heads > div { box-sizing: border-box; padding-right: 8dp; overflow: hidden; height: 26dp; }
+.table > .list { flex: 1 1 0; border-width: 0; border-radius: 0; background-color: transparent; tab-index: auto; focus: auto; }
+.table > .heads.hidden { display: none; }
+.table > .heads + .list { border-top: 1dp var(--line); }
+.table > .heads.hidden + .list { border-top-width: 0; }
+.table .content { focus: none; }
+.table .line > div { flex: 0 0 auto; box-sizing: border-box; padding-right: 8dp; }
+.table .line > .tick { flex: 0 0 26dp; padding-right: 0; }
+.table > .empty { position: absolute; left: 11dp; top: 5dp; color: var(--dim); pointer-events: none; }
+.table > .empty.hidden { display: none; }
 
 /* A dialog box: a caption, what it asks, its buttons. */
 .shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: #00000060; display: flex;
@@ -77,3 +99,13 @@ scrollbarcorner { width: 0; height: 0; }
 .check.off { color: var(--disabled); }
 .check.off .square { background-color: var(--bar); border-color: var(--disabled); }
 .check.off .square img { image-color: var(--disabled); }
+
+/* A radio button: a circle with a dot, its words beside it. */
+.radio { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; height: 20dp; margin-right: 16dp; }
+.radio .mark { display: block; box-sizing: border-box; width: 15dp; height: 15dp; margin-right: 6dp; border: 1dp var(--under-edge);
+               border-radius: 8dp; background-color: var(--field); }
+.radio .dot { display: none; width: 5dp; height: 5dp; margin: 4dp; border-radius: 3dp; background-color: var(--on-accent); }
+.radio.on .mark { background-color: var(--accent); border-color: var(--accent); }
+.radio.on .dot { display: block; }
+.radio.off { color: var(--disabled); }
+.radio.off .mark { border-color: var(--disabled); }

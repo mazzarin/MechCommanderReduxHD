@@ -19,8 +19,10 @@ public:
     /// <summary>Takes a key no field or button takes, as a list's arrows.</summary>
     /// <returns>Whether it's one of the box's.</returns>
     virtual bool key([[maybe_unused]] SDL_Keycode key) { return false; }
-    /// <summary>Its first button, and Enter: checks what's in the box, and ends it when that's all right.</summary>
+    /// <summary>Its first button: checks what's in the box, and ends it when that's all right.</summary>
     virtual void accept() { end(true); }
+    /// <summary>Enter, but on a button or in a field of several lines.</summary>
+    virtual void enter() { accept(); }
     /// <summary>Shows what changed, before each drawing.</summary>
     virtual void update() {}
     /// <summary>A picture its document shows by <paramref name="name"/>.</summary>

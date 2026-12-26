@@ -51,14 +51,6 @@ body { width: 100%; height: 100%; }
 #library-kinds { flex: 0 0 auto; margin: 9dp 12dp 0 12dp; }
 #library-choices { flex: 0 0 auto; margin: 0 12dp; }
 .choices { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 9dp; }
-.radio { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; height: 20dp; margin-right: 16dp; }
-.radio .mark { display: block; box-sizing: border-box; width: 15dp; height: 15dp; margin-right: 6dp; border: 1dp var(--under-edge);
-               border-radius: 8dp; background-color: var(--field); }
-.radio .dot { display: none; width: 5dp; height: 5dp; margin: 4dp; border-radius: 3dp; background-color: var(--on-accent); }
-.radio.on .mark { background-color: var(--accent); border-color: var(--accent); }
-.radio.on .dot { display: block; }
-.radio.off { color: var(--disabled); }
-.radio.off .mark { border-color: var(--disabled); }
 #library-tiles { flex: 1 1 0; margin: 9dp 0 0 12dp; overflow: auto; }
 #library-tiles .content { position: relative; display: block; width: 100%; }
 .heading { color: var(--dim); line-height: 16dp; white-space: nowrap; }

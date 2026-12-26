@@ -1,0 +1,44 @@
+<rml>
+<head>
+    <title>Equipment</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="two-lists.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 760dp; }
+        #left, #right { flex: 0 0 352dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption" id="title"></div>
+            <div class="inside">
+                <div class="columns">
+                    <div id="left">
+                        <div id="tons-free" class="top"></div>
+                        <div class="label">Unit carries</div>
+                        <div id="unit-parts" class="table"></div>
+                        <div class="under">
+                            <button id="take-off" class="push start" act="take-off">Take One Off</button>
+                            <button id="stock" class="push" act="stock">Stock</button>
+                        </div>
+                    </div>
+                    <div id="right">
+                        <div class="label">Search</div>
+                        <input type="text" id="part-search" class="search" act="part-search"/>
+                        <div id="parts" class="table"></div>
+                        <div class="under"><button id="part-add" class="push start" act="part-add">Add</button></div>
+                    </div>
+                </div>
+                <div id="mistake"></div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

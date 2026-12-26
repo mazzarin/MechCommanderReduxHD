@@ -5,6 +5,7 @@
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/MapBoxes.h"
+#include "window/MissionBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Element.h>
@@ -592,7 +593,16 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     }
     else if (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER)
     {
-        isOnButton ? focus->Click() : box.accept();
+        if (_ui->isTypingLines())
+        {
+            // RmlUi leaves a line's end to the letters typed.
+            _ui->context().ProcessTextInput('\n');
+        }
+        else
+        {
+            // On a check box or a radio button, Enter is the box's own, as in Windows' boxes.
+            isOnButton && focus->IsClassSet("push") ? focus->Click() : box.enter();
+        }
     }
     else if (key.key == SDLK_SPACE && isOnButton)
     {
@@ -601,6 +611,12 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     else if (!box.key(key.key))
     {
         giveKey(key);
+
+        // What's typed in the field that Tab went to replaces its text.
+        if (Rml::Element* const next = _ui->context().GetFocusElement(); key.key == SDLK_TAB && next != nullptr)
+        {
+            pickTextOf(*next);
+        }
     }
 }
 
@@ -781,7 +797,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_VIEW_DARK_THEME,   ID_HELP,
     };
 
-    return std::ranges::contains(OWN_COMMANDS, command) || MapPanel::hasCommand(command);
+    return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
 }
 
 void MainWindow::showGuide()
@@ -809,6 +825,12 @@ void MainWindow::doCommand(uint32_t command)
 
     if (!_boxes.empty() || !stateOf(command).isEnabled)
     {
+        return;
+    }
+
+    if (isMissionBox(command))
+    {
+        openMissionBox(command, _document, [this](WindowBox& box) { return runBox(box); });
         return;
     }
 

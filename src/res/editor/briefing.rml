@@ -1,0 +1,37 @@
+<rml>
+<head>
+    <title>Player Briefing</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 860dp; }
+        #mission-title { width: 100%; }
+        #texts { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+        .part { flex: 0 0 404dp; margin-top: 14dp; }
+        #objectives, #description { height: 150dp; }
+        #tactical-warnings, #tactical-notices { height: 92dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Player Briefing</div>
+            <div class="inside">
+                <div class="label">Mission Title</div>
+                <input type="text" id="mission-title" act="mission-title"/>
+                <div id="texts">
+                    <div class="part"><div class="label">Objectives</div><textarea id="objectives" act="objectives"></textarea></div>
+                    <div class="part"><div class="label">Description</div><textarea id="description" act="description"></textarea></div>
+                    <div class="part"><div class="label">Tactical Warnings</div><textarea id="tactical-warnings" act="tactical-warnings"></textarea></div>
+                    <div class="part"><div class="label">Tactical Notices</div><textarea id="tactical-notices" act="tactical-notices"></textarea></div>
+                </div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

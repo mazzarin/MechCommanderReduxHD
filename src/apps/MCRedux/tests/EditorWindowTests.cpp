@@ -7,9 +7,11 @@
 #include "EditorTestFiles.h"
 
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorText.h"
 #include "../../MCEditor/MapFeaturesModel.h"
 #include "../../MCEditor/MapListText.h"
 #include "../../MCEditor/MapView.h"
+#include "../../MCEditor/MissionSettingsEdit.h"
 #include "../../MCEditor/PlaceObjectTool.h"
 #include "../../MCEditor/RotateTool.h"
 #include "../../MCEditor/SaveName.h"
@@ -312,10 +314,12 @@ namespace
 }
 )";
 
-    /// <summary>Makes <see cref="OwnMap"/> in <paramref name="game"/>, flat and empty but for its mission's plant.</summary>
-    void MakeOwnMap(const MCEditorTestGame& game)
+    /// <summary>
+    /// Makes <see cref="OwnMap"/> in <paramref name="game"/>, flat and empty but for what <paramref name="mission"/> has.
+    /// </summary>
+    void MakeOwnMap(const MCEditorTestGame& game, std::string_view mission = OwnMission)
     {
-        const MCMissionReading reading = MCReadMission(OwnMission);
+        const MCMissionReading reading = MCReadMission(mission);
         MapDocument document;
         MCEditorPlay::MakeMap(document, reading.Mission);
         REQUIRE_EQ(
@@ -327,9 +331,9 @@ namespace
 
     /// <summary>
     /// Runs the window by <paramref name="script"/> on the game in <paramref name="game"/>, unseen, and checks that every
-    /// step went well.
+    /// step went well, and that it said <paramref name="messages"/> alone.
     /// </summary>
-    std::string RunWindow(const MCEditorTestGame& game, const std::string& script)
+    void RunWindow(const MCEditorTestGame& game, const std::string& script, std::string_view messages = {})
     {
         const std::filesystem::path file = game.DataFolder() / "window.txt";
         MCEditorTestFiles::WriteBytes(file, script);
@@ -338,9 +342,8 @@ namespace
         constexpr int32_t Height = 900;
         const int end =
             runEditorWindow({.script = file, .size = std::pair(Width, Height), .scale = 1.0f, .isDark = true}, said);
-        CHECK_EQ(said.str(), std::string());
+        CHECK_EQ(said.str(), std::string(messages));
         CHECK_EQ(end, 0);
-        return said.str();
     }
 
     /// <summary>
@@ -512,6 +515,448 @@ TEST_CASE_ISOLATED("Editor window: changes that aren't saved are asked about bef
                                      "message: Save changes to {0}?\n",
                                      OwnMap));
     CHECK(FilesOf(game) == before);
+}
+
+/// <summary>What a mission's boxes take and refuse, on every system (MissionSettingsEdit.h).</summary>
+TEST_CASE("Editor window: a mission's settings take what their boxes can have, and say what they can't")
+{
+    MissionSettings before;
+    before.playerForceLimit = 200;
+    before.timeLimit = 750;
+    SettingsEdit solo(before, false);
+    SettingsEdit match(before, true);
+    const auto said = [](std::optional<CString> why) { return std::string(why.value_or(CString()).GetString()); };
+
+    CHECK(solo.has(SettingNumber::TimeLimit));
+    CHECK(solo.hasTechnologyBase());
+    CHECK(!match.has(SettingNumber::TimeLimit));
+    CHECK(!match.has(SettingNumber::CameraDrones));
+    CHECK(!match.hasTechnologyBase());
+    CHECK_EQ(said(solo.take(SettingNumber::DropWeight, "1200")), "");
+    CHECK_EQ(said(solo.take(SettingNumber::DropWeight, "1201")), "Enter an integer between 5 and 1200.");
+    CHECK_EQ(said(match.take(SettingNumber::DropWeight, "991")), "Enter an integer between 5 and 990.");
+    CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "6")), "Enter an integer between 0 and 5.");
+    CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "")), "Enter an integer.");
+    CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "a")), "Enter an integer.");
+    CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, " 4 ")), "");
+    CHECK_EQ(solo.settings().playerForceLimit, 1200L);
+    CHECK_EQ(solo.settings().artillerySensor, 4L);
+
+    // A limit's seconds, which the box doesn't show, stay with its minutes.
+    CHECK_EQ(std::string(solo.text(SettingNumber::TimeLimit).GetString()), "12");
+    CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "12")), "");
+    CHECK_EQ(solo.settings().timeLimit, 750L);
+    CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "2")),
+             std::string(resourceText(IDS_THE_TIME_LIMIT_MUST).GetString()));
+    CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "")), "Enter a positive integer.");
+    CHECK_EQ(solo.settings().timeLimit, 750L);
+    CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "0")), "");
+    CHECK_EQ(solo.settings().timeLimit, 0L);
+
+    const std::vector<MCMapOptionValue> set = {{.Key = "Pilot", .Value = "regular"}, {.Key = "Srms", .Value = "off"}};
+    std::vector<size_t> picked;
+
+    for (const MatchOptionRow& row : matchOptionRows(set))
+    {
+        CHECK_EQ(std::string(row.choices.front().GetString()), "HOST'S CHOICE");
+        picked.push_back(row.picked);
+    }
+
+    CHECK(matchOptionsPicked(picked) == set);
+}
+
+namespace
+{
+    /// <summary>
+    /// <see cref="OwnMission"/> after the window's test has changed each of a match's boxes: the title and description are
+    /// its boxes' texts.
+    /// </summary>
+    constexpr std::string_view ChangedMatch = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Hold It",
+  "description": "Hold the plant.\nThen the hill.",
+  "time limit": 25,
+  "teams": {
+    "team 1": {
+      "small artillery": 3, "large artillery": 2, "sensor probes": 1, "resource points": 5000, "drop weight": 400,
+      "briefing": { "objectives": "Hold the plant.\nUntil dark.", "description": "It's \"ours\"." }
+    },
+    "team 2": { "small artillery": 5, "briefing": { "title": "Take It" } }
+  },
+  "third side": { "name": "Locals", "fights": "alongside team 2" },
+  "match options": { "artillery": "on", "lrms": "off" },
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "plant": { "type": "Processing Plant", "at": [160, 250] } },
+  "objectives": {
+    "team 1": [{ "do": "destroy buildings", "targets": ["plant"] }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>A solo mission of the map maker's, and what its boxes make of it.</summary>
+    constexpr std::string_view OwnRaid = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Raid",
+  "drop zones": [[100, 100], [103, 100], [106, 100]],
+  "units": { "first": { "type": "Mad Cat A", "at": [120, 120], "side": "enemy" } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr std::string_view ChangedRaid = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Night Raid",
+  "briefing": { "objectives": "Go in." },
+  "time limit": 30,
+  "technology base": "clan",
+  "settings": { "camera drones": 2 },
+  "force": {
+    "units": [{ "type": "Commando A", "equipment": { "Laser": 1, "Machine Gun": 2, "Sensor - Basic": 0 } }, { "type": "Harasser", "number": 3 }],
+    "pilots": ["HAWK"]
+  },
+  "shop": {
+    "starts with": "inner sphere",
+    "units": { "Bulldog": "none", "Harasser": 7 },
+    "pilots": { "HAWK": "none" }
+  },
+  "drop zones": [[100, 100], [103, 100], [106, 100]],
+  "units": { "first": { "type": "Mad Cat A", "at": [120, 120], "side": "enemy" } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+
+    /// <summary>What the window does with <see cref="OwnMap"/> between opening and saving it.</summary>
+    std::string OpenedAndSaved(std::string_view steps)
+    {
+        return std::format("menu File > Open...\n"
+                           "type {0}\n"
+                           "key Enter\n"
+                           "expect title {0}\n"
+                           "{1}"
+                           "key Cmd+S\n",
+                           OwnMap, steps);
+    }
+
+    /// <summary>The part of <paramref name="bytes"/> round <paramref name="at"/> on one line, to be read in a failed check.</summary>
+    std::string PartAt(const std::string& bytes, size_t at)
+    {
+        constexpr size_t Before = 40;
+        constexpr size_t Length = 100;
+        const size_t begin = at - (std::min)(at, Before);
+        std::string part = bytes.substr(begin, Length);
+        std::ranges::replace(part, '\n', '|');
+        return part;
+    }
+
+    /// <summary>The files that aren't in both, or not the same, a line each, with where a file's bytes part.</summary>
+    std::string DifferentFiles(const std::map<std::string, std::string>& ones,
+                               const std::map<std::string, std::string>& others)
+    {
+        std::string different;
+
+        for (const auto& [name, bytes] : ones)
+        {
+            const auto other = others.find(name);
+
+            if (other == others.end())
+            {
+                different += name + "\n";
+            }
+            else if (other->second != bytes)
+            {
+                const auto at = static_cast<size_t>(std::ranges::mismatch(bytes, other->second).in1 - bytes.begin());
+                different += std::format("{}: {} / {}\n", name, PartAt(bytes, at), PartAt(other->second, at));
+            }
+        }
+
+        for (const auto& [name, bytes] : others)
+        {
+            different += ones.contains(name) ? "" : name + "\n";
+        }
+
+        return different;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="steps"/> on the map of <paramref name="mission"/> in the window, and checks that it's saved as
+    /// the map of <paramref name="changed"/> is by the editor's own tools, with <paramref name="messages"/> alone said.
+    /// </summary>
+    void CheckSavedAs(std::string_view mission, std::string_view steps, std::string_view changed,
+                      std::string_view messages = {})
+    {
+        MCTestGame::OpenFastFiles();
+        std::map<std::string, std::string> byWindow;
+
+        {
+            const MCEditorTestGame game("window-boxes");
+            game.TakeUnitArchive();
+            MakeOwnMap(game, mission);
+            RunWindow(game, OpenedAndSaved(steps), messages);
+            byWindow = FilesOf(game);
+        }
+
+        const MCEditorTestGame game("window-boxes-tools");
+        game.TakeUnitArchive();
+        MakeOwnMap(game, changed);
+        CHECK_EQ(DifferentFiles(byWindow, FilesOf(game)), "");
+    }
+}
+
+/// <summary>
+/// Each box of a match map's Mission menu, by the keys and the pointer: the files are those of a mission's text that says
+/// the same. A number its box can't have is refused, and the box stays.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a match map's settings, briefing, third side, limit and options are saved")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    CheckSavedAs(
+        OwnMission,
+        "menu Mission > Description\n"
+        "expect value #description The plant.\n"
+        "key Cmd+A\n"
+        "type Hold the plant.\n"
+        "key Enter\n"
+        "type Then the hill.\n"
+        "click #ok\n"
+        "menu Mission > Settings - Team 1\n"
+        "expect text #title Settings - Team 1\n"
+        "type 6\n"
+        "answer ok\n"
+        "key Enter\n"
+        "expect message Enter an integer between 0 and 5.\n"
+        "type 3\n"
+        "key Tab\n"
+        "type 2\n"
+        "key Tab\n"
+        "type 1\n"
+        "key Tab\n"
+        "type 5000\n"
+        "key Tab\n"
+        "type 400\n"
+        "click #briefing\n"
+        "type Hold It\n"
+        "key Tab\n"
+        "type Hold the plant.\n"
+        "key Enter\n"
+        "type Until dark.\n"
+        "key Tab\n"
+        "type It's \"ours\".\n"
+        "click #ok\n"
+        "click #ok\n"
+        // A briefing's own OK keeps it, whatever becomes of the settings.
+        "menu Mission > Settings - Team 2\n"
+        "type 5\n"
+        "key Enter\n"
+        "menu Mission > Settings - Team 2\n"
+        "expect value #small-artillery 5\n"
+        "type 1\n"
+        "click #briefing\n"
+        "type Take It\n"
+        "key Enter\n"
+        "key Esc\n"
+        "menu Mission > Third Side...\n"
+        "expect value #side-name Renegades\n"
+        "type Locals\n"
+        "click \"Alongside Team 2\"\n"
+        "key Enter\n"
+        "menu Mission > Time Limit...\n"
+        "type 2\n"
+        "answer ok\n"
+        "key Enter\n"
+        "expect message more than 2 minutes\n"
+        "type 2x5\n"
+        "expect value #time-limit 25\n"
+        "key Enter\n"
+        "menu Mission > Match Options...\n"
+        "key Down Arrow\n"
+        "click #option-5\n"
+        "key Down Arrow\n"
+        "key Down Arrow\n"
+        "key Enter\n"
+        "click #ok\n",
+        ChangedMatch,
+        "message: Enter an integer between 0 and 5.\n"
+        "message: The time limit must be more than 2 minutes. If you do not want a time limit, set it to 0.\n");
+}
+
+/// <summary>
+/// Each box of a solo mission's Mission menu: its settings and briefing, its starting force with a unit's equipment, and
+/// its shop. The force and the shop are undone and done again.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a solo mission's settings, starting force and shop are saved")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    CheckSavedAs(OwnRaid,
+                 "menu Mission > Settings\n"
+                 "expect text #title Settings\n"
+                 "click #time-limit\n"
+                 "key Cmd+A\n"
+                 "type 30\n"
+                 "click #camera-drones\n"
+                 "key Cmd+A\n"
+                 "type 2\n"
+                 "click \"Clan\"\n"
+                 "click #briefing\n"
+                 "type Night Raid\n"
+                 "click #objectives\n"
+                 "type Go in.\n"
+                 "click #ok\n"
+                 "click #ok\n"
+                 "expect menu off Edit > Undo\n"
+                 "menu Mission > Starting Force...\n"
+                 "expect text #units 0 of 50 units\n"
+                 "type commando a\n"
+                 "key Enter\n"
+                 "expect class #equipment push\n"
+                 "click #equipment\n"
+                 "expect text #title Equipment - Commando A\n"
+                 // All it comes with is taken off, its sensor too.
+                 "click line #unit-parts\n"
+                 "key Del\n"
+                 "key Del\n"
+                 "key Del\n"
+                 "key Del\n"
+                 "key Del\n"
+                 "key Del\n"
+                 "click #part-search\n"
+                 "type laser\n"
+                 "key Enter\n"
+                 "key Cmd+A\n"
+                 "type machine gun\n"
+                 "key Enter\n"
+                 "key Enter\n"
+                 "click #ok\n"
+                 "expect text #force Custom\n"
+                 "click #thing-search\n"
+                 "key Cmd+A\n"
+                 "type harasser\n"
+                 "click #thing-add\n"
+                 "click #number\n"
+                 "key Cmd+A\n"
+                 "type 3\n"
+                 "expect text #units 4 of 50 units\n"
+                 "click #thing-search\n"
+                 "key Cmd+A\n"
+                 "type hawk\n"
+                 "key Enter\n"
+                 "click #ok\n"
+                 "expect menu on Edit > Undo\n"
+                 "key Cmd+Z\n"
+                 "expect menu off Edit > Undo\n"
+                 "key Cmd+Y\n"
+                 "menu Mission > Shop...\n"
+                 "expect value #shop-start 1\n"
+                 "click #shop-start\n"
+                 "key Up Arrow\n"
+                 "key Enter\n"
+                 "expect value #shop-start 0\n"
+                 "click #thing-search\n"
+                 "type bulldog\n"
+                 "click #for-sale-0\n"
+                 "click #thing-search\n"
+                 "key Cmd+A\n"
+                 "type harasser\n"
+                 "click #for-sale-2\n"
+                 "type 7\n"
+                 "click #thing-search\n"
+                 "key Cmd+A\n"
+                 "type hawk\n"
+                 "expect class #for-sale-1 off\n"
+                 "click #for-sale-0\n"
+                 "click #ok\n",
+                 ChangedRaid);
+}
+
+#ifdef __APPLE__
+/// <summary>
+/// A match map's description is saved with a line's end where its box breaks a line, as Windows' does: the room of 1998
+/// shows its lines as they're written. The line is one of 1998's own, which its box has room for. The Mac alone: the lines
+/// are as long as Arial Narrow makes them.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a match map's description is saved with its box's lines")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Before = R"("description": "The plant.")";
+    std::string wrapped(OwnMission);
+    wrapped.replace(
+        wrapped.find(Before), Before.size(),
+        R"("description": "There are 6 bases. To win the mission, you must capture \nthem all.\n\nOr not.")");
+    CheckSavedAs(OwnMission,
+                 "menu Mission > Description\n"
+                 "key Cmd+A\n"
+                 "type There are 6 bases. To win the mission, you must capture them all.\n"
+                 "key Enter\n"
+                 "key Enter\n"
+                 "type Or not.\n"
+                 "click #ok\n"
+                 // What was broken is one line again for the box to break.
+                 "menu Mission > Description\n"
+                 "expect value #description you must capture them all.\n"
+                 "click #ok\n",
+                 wrapped);
+}
+#endif
+
+/// <summary>A box left with Cancel or Escape changes nothing, whatever was done in it.</summary>
+TEST_CASE_ISOLATED("Editor window: a mission's boxes change nothing when they're cancelled")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    CheckSavedAs(OwnMission,
+                 "menu Mission > Description\n"
+                 "type More.\n"
+                 "click #cancel\n"
+                 "menu Mission > Settings - Team 1\n"
+                 "type 3\n"
+                 "click #briefing\n"
+                 "type Other\n"
+                 "key Esc\n"
+                 "key Esc\n"
+                 "menu Mission > Third Side...\n"
+                 "type Locals\n"
+                 "click \"Alongside Team 1\"\n"
+                 "key Esc\n"
+                 "menu Mission > Time Limit...\n"
+                 "type 25\n"
+                 "key Esc\n"
+                 "menu Mission > Match Options...\n"
+                 "key Down Arrow\n"
+                 "click #cancel\n"
+                 "expect menu off Edit > Undo\n",
+                 OwnMission);
+    CheckSavedAs(OwnRaid,
+                 "menu Mission > Settings\n"
+                 "type 3\n"
+                 "click \"Clan\"\n"
+                 "key Esc\n"
+                 "menu Mission > Starting Force...\n"
+                 "type commando a\n"
+                 "key Enter\n"
+                 "click #cancel\n"
+                 "menu Mission > Shop...\n"
+                 "type bulldog\n"
+                 "click #for-sale-0\n"
+                 "click #cancel\n"
+                 "expect menu off Edit > Undo\n",
+                 OwnRaid);
 }
 
 #endif

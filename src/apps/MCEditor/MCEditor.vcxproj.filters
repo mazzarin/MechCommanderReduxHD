@@ -157,6 +157,7 @@
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
     <ClCompile Include="MissionForceEdit.cpp" />
+    <ClCompile Include="MissionForceText.cpp" />
     <ClCompile Include="MissionKind.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionReadBack.cpp" />
@@ -165,6 +166,7 @@
     <ClCompile Include="MissionSave.cpp" />
     <ClCompile Include="MissionScriptMeaning.cpp" />
     <ClCompile Include="MissionScriptText.cpp" />
+    <ClCompile Include="MissionSettingsEdit.cpp" />
     <ClCompile Include="MissionStock.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
@@ -288,6 +290,12 @@
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\ForceBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\FormBox.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\IconPicture.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -307,6 +315,15 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\MenuModel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MissionBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\NumberField.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\PickList.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\ScrollArea.cpp">
@@ -387,7 +404,6 @@
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
-    <ClInclude Include="ForceKindText.h" />
     <ClInclude Include="GameFiles.h" />
     <ClInclude Include="GameUpdate.h" />
     <ClInclude Include="GroundTools.h" />
@@ -460,6 +476,7 @@
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />
     <ClInclude Include="MissionForceEdit.h" />
+    <ClInclude Include="MissionForceText.h" />
     <ClInclude Include="MissionKind.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionReadBack.h" />
@@ -467,6 +484,7 @@
     <ClInclude Include="MissionRecovery.h" />
     <ClInclude Include="MissionScriptMeaning.h" />
     <ClInclude Include="MissionScriptText.h" />
+    <ClInclude Include="MissionSettingsEdit.h" />
     <ClInclude Include="MissionStock.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTextFile.h" />
@@ -599,6 +617,12 @@
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\ForceBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\FormBox.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\IconPicture.h">
       <Filter>window</Filter>
     </ClInclude>
@@ -618,6 +642,15 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\MenuModel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MissionBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\NumberField.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\PickList.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\ScrollArea.h">

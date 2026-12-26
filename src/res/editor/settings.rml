@@ -1,0 +1,45 @@
+<rml>
+<head>
+    <title>Settings</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 500dp; }
+        #numbers { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+        .pair { box-sizing: border-box; flex: 0 0 220dp; display: flex; flex-direction: row; align-items: center; height: 26dp; margin: 5dp 0; }
+        .pair .name { flex: 1 1 0; white-space: nowrap; }
+        .pair input { flex: 0 0 96dp; }
+        .pair .radio { flex: 0 0 48dp; margin-right: 0; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption" id="title"></div>
+            <div class="inside">
+                <div id="numbers">
+                    <div class="pair"><div class="name">Small Artillery</div><input type="text" id="small-artillery" act="small-artillery"/></div>
+                    <div class="pair"><div class="name">Large Artillery</div><input type="text" id="large-artillery" act="large-artillery"/></div>
+                    <div class="pair"><div class="name">Sensor Probes</div><input type="text" id="sensor-probes" act="sensor-probes"/></div>
+                    <div class="pair"><div class="name">Resource Points</div><input type="text" id="resource-points" act="resource-points"/></div>
+                    <div class="pair"><div class="name">Time Limit (min)</div><input type="text" id="time-limit" act="time-limit"/></div>
+                    <div class="pair"><div class="name">Drop Weight</div><input type="text" id="drop-weight" act="drop-weight"/></div>
+                    <div class="pair"><div class="name">Camera Drones</div><input type="text" id="camera-drones" act="camera-drones"/></div>
+                    <div id="technology-base" class="pair">
+                        <div class="name">Technology Base</div>
+                        <button class="radio" act="technology-base" value="0"><span class="mark"><span class="dot"/></span><div>IS</div></button>
+                        <button class="radio" act="technology-base" value="1"><span class="mark"><span class="dot"/></span><div>Clan</div></button>
+                    </div>
+                </div>
+            </div>
+            <div class="foot">
+                <button id="briefing" class="push start" act="briefing">Player Briefing...</button>
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

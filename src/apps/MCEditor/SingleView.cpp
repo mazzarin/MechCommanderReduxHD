@@ -11,7 +11,6 @@
 #include "MissionForceAction.h"
 #include "MissionRecordSet.h"
 #include "OwnScript.h"
-#include "SettingsPlayerDialog.h"
 #include "ShopDialog.h"
 #include "StartingForceDialog.h"
 #include "UndoList.h"
@@ -87,37 +86,18 @@ void SingleView::OnMissionObjectivesTeam1()
 
 void SingleView::OnMissionSettingsTeam1()
 {
-    auto& singleMap = static_cast<SingleMap&>(*map());
-    MissionSettings settings = singleMap.settings();
-    SettingsPlayerDialog dialog(singleMap.missionText, settings, false, IDS_SETTINGS, this, true);
-
-    const bool accepted = dialog.DoModal() == IDOK;
-
-    if (accepted)
-    {
-        singleMap.setSettings(settings);
-    }
-
     // EB-155 fixed: the original marks the mission changed whatever is pressed.
-    if (accepted || dialog.isBriefingChanged())
-    {
-        m_pDocument->SetModifiedFlag(TRUE);
-    }
+    openSettings(false);
 }
 
 void SingleView::changeStart(const MCMissionForce& force, const MCMissionShop& shop, UINT name)
 {
-    auto& singleMap = static_cast<SingleMap&>(*map());
-
-    if (force == singleMap.force && shop == singleMap.shop)
+    if (std::unique_ptr<SoloStartAction> action =
+            startSolo(static_cast<LPCTSTR>(resourceText(name)), static_cast<SingleMap&>(*map()), force, shop);
+        action != nullptr)
     {
-        return;
+        undoList->push(action.release());
     }
-
-    auto action = std::make_unique<SoloStartAction>(static_cast<LPCTSTR>(resourceText(name)), singleMap);
-    singleMap.force = force;
-    singleMap.shop = shop;
-    undoList->push(action.release());
 }
 
 void SingleView::OnMissionStartingForce()

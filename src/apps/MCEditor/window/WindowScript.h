@@ -10,6 +10,7 @@
 //     menu Edit > Undo               chooses an item of the menus
 //     key Cmd+Shift+S                presses a key: Cmd (Control but on the Mac), Shift and Alt with it, or none
 //     type some text                 types into the field that has the keys
+//     hold Shift|Cmd|none            holds a key for the clicks and keys after it, or lets it go
 //     click PLACE [right|double]     clicks there
 //     move PLACE                     moves the pointer there
 //     drag PLACE to PLACE            presses at the first, lets go at the second
@@ -18,11 +19,13 @@
 //     expect title|status|message TEXT          what the window's title, its status bar and the last message have in them
 //     expect menu on|off|checked PATH           what an item of the menus shows
 //     expect text #ID TEXT                      what an element has in it
+//     expect value #ID TEXT                     what a field has in it
+//     expect class #ID NAME                     a style class of an element, as "on"
 //     menus                          writes the system's menu bar out
 //     picture FILE.png               writes the window as it shows
 //
-// A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "X,Y" in points, "#ID" of the window's documents or a
-// button's words in quotes.
+// A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "line #ID TEXT" of a list, "X,Y" in points, "#ID" of
+// the window's documents or a button's words in quotes.
 // What starts with # and a space, and an empty line, is skipped.
 
 class WindowScript

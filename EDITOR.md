@@ -150,6 +150,9 @@ On a Mac, you can do these tasks in the window of the editor:
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
 - Set the time of day and the weather.
+- Write the description of a match map and the briefings.
+- Change the settings of each team or of a solo mission, the third side, the time limit and the match options.
+- Set the starting force and the shop of a solo mission, with the equipment of each unit.
 - Undo and redo.
 - Save the map and its mission.
 
@@ -1321,7 +1324,9 @@ the editor. As an alternative, do `--map build NAME`.
 The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
-Redux HD also opens `.dpk` files. Put them in `Maps`.
+Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**. A `.dpk`
+file of a match map opens with its mission. A `.dpk` file of a single-player mission opens without its mission: the
+editor opens only its ground.
 
 ## Make a Campaign
 
