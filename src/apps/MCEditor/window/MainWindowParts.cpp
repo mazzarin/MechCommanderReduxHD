@@ -577,7 +577,9 @@ int MainWindow::showSystemMessage(const EditorMessage& message)
 
     const UINT icon = message.style & MB_ICONMASK;
     const std::string title = MCWindows1252::Utf8Of(message.caption.GetString());
-    const std::string text = MCWindows1252::Utf8Of(message.text.GetString());
+    std::string text = MCWindows1252::Utf8Of(message.text.GetString());
+    // The editor's code writes a file's path as Windows does: here it's as the system shows it.
+    std::ranges::replace(text, '\\', static_cast<char>(std::filesystem::path::preferred_separator));
     const SDL_MessageBoxData data = {
         .flags = icon == MB_ICONERROR     ? SDL_MESSAGEBOX_ERROR
                  : icon == MB_ICONWARNING ? SDL_MESSAGEBOX_WARNING
