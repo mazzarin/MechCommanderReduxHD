@@ -87,6 +87,8 @@ namespace
 {
     constexpr std::string_view Service = MCFakeGames::ServiceUrl;
     constexpr std::string_view CountUrl = "https://games.test/count";
+    /// <summary>What the Mac's socket says when the Mac isn't connected (NSURLErrorNotConnectedToInternet).</summary>
+    constexpr const char* MacOffline = "NSURLErrorDomain error -1009";
 
     /// <summary>The rows of <see cref="MCInternetSpots::EveryKindOfGame"/> as INTERNET shows them.</summary>
     const Rows EveryKindOfRow = {
@@ -764,7 +766,7 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     screen.SetPlayerName("Commander");
 
     // No internet (before the list answers), then RETRY: the games, one picked.
-    list.Drop("The Internet connection appears to be offline.");
+    list.Drop(MacOffline);
     REQUIRE(SettleUntil([&] { return screen.Seen().Empty == "No internet connection."; }));
     CheckMenusFrames("internet offline", {0x4eb52af5, 0x8694b039, 0x2e48181b});
     screen.PressRetry();
@@ -1026,8 +1028,8 @@ TEST_CASE_ISOLATED("game: INTERNET says why it can't list games, and RETRY tries
     REQUIRE(SettleUntil([] { return OnInternet(); }));
     MCGamesScreen& screen = Internet();
 
-    // No internet: the Mac's socket's words for it.
-    list.Drop("The Internet connection appears to be offline.");
+    // No internet, as the Mac's socket says it.
+    list.Drop(MacOffline);
     REQUIRE(SettleUntil([&] { return screen.Seen().Empty == "No internet connection."; }));
     CHECK_EQ(screen.Seen().Counts, "Offline");
     CHECK(screen.Seen().Retry);

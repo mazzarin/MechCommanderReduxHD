@@ -1073,6 +1073,7 @@ TEST_CASE("websocket over curl: the service's close, cut up or not, is told with
             CHECK(service.Send(Framed(TextKind, "refused") + Framed(CloseKind, close.Said), piece));
             CHECK(WaitUntil(Step, [&] { return Closed(*socket); }));
             CHECK_EQ(socket->WhyClosed(), close.Why);
+            CHECK(socket->WhyClosed().starts_with(MCWebSocketServiceClosed));
             CHECK(Taken(*socket, 1) == std::vector{Whole(TextKind, "refused")});
             CheckLeaves(service, *socket, {Whole(CloseKind, close.Said.substr(0, sizeof(ServiceCode)))});
         }
@@ -1257,7 +1258,7 @@ TEST_CASE("websocket over curl: more than 8 MB waiting to go closes it, and ends
 }
 
 TEST_CASE("websocket over curl: a connection cut partway through a message closes it, the message left out; one cut, "
-          "or answered otherwise, before it opens says so, and a name not found is told as offline")
+          "or answered otherwise, before it opens says so")
 {
     {
         MCLocalService service;
@@ -1295,13 +1296,20 @@ TEST_CASE("websocket over curl: a connection cut partway through a message close
     CHECK(WaitUntil(Step, [&] { return nowhere->Finished(); }));
     CHECK_EQ(nowhere->WhyClosed(), std::string("\"ws://\" isn't an address"));
     CHECK(!MCSocketOffline(nowhere->WhyClosed()));
+}
 
-    // A name not found is this computer's own trouble, as INTERNET says it (whatever proxy the environment names).
+TEST_CASE("websocket: a name not found is told as offline, as INTERNET says it")
+{
+    // Looked up here, whatever proxy the environment names.
     const MCVariable direct("no_proxy", "*");
-    const auto unnamed = MCOpenCurlWebSocket("ws://redux-test.invalid/", Patient);
-    CHECK(WaitUntil(Step, [&] { return unnamed->Finished(); }));
-    const MCTest::Scope scope(unnamed->WhyClosed());
-    CHECK(MCSocketOffline(unnamed->WhyClosed()));
+
+    for (const MCKind& kind : Kinds())
+    {
+        const auto socket = kind.Open("wss://redux-test.invalid/");
+        CHECK(WaitUntil(Step, [&] { return Closed(*socket); }));
+        const MCTest::Scope scope(std::format("{}: {}", kind.Name, socket->WhyClosed()));
+        CHECK(MCSocketOffline(socket->WhyClosed()));
+    }
 }
 
 TEST_CASE("websocket over curl: why the service refused is told though it ended the connection while the game was "

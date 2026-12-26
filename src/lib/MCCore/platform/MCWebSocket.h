@@ -22,6 +22,12 @@
 inline constexpr std::string_view MCWebSocketUntrusted = "the service's certificate wasn't trusted";
 
 /// <summary>
+/// How <see cref="MCWebSocket::WhyClosed"/> starts when the service closed the socket, on every platform: its code
+/// follows, then the service's own words, if any.
+/// </summary>
+inline constexpr std::string_view MCWebSocketServiceClosed = "closed (";
+
+/// <summary>
 /// The close code <see cref="MCWebSocket::CloseAway"/> sends: the application's own (4000 to 4999), which the service
 /// takes as a drop, as any but 1000 and 1001.
 /// </summary>

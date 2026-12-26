@@ -42,9 +42,14 @@ namespace
     /// <summary>How soon a transfer cancelled or given up on ends, on a busy machine.</summary>
     constexpr auto EndsWithin = 5s;
     constexpr const char* HttpProxyVariable = "http_proxy";
+    constexpr const char* HttpsProxyVariable = "https_proxy";
     /// <summary>The hosts reached without it: this machine, but where a test has its proxy used (MCTest.cpp's main).</summary>
     constexpr const char* NoProxyVariable = "no_proxy";
     constexpr const char* NoHost = "no-host.invalid";
+    /// <summary>An address whose host no lookup finds.</summary>
+    constexpr const char* UnknownHost = "https://redux-test.invalid/";
+    /// <summary>A step's wait with room for the proxy's answer on a busy machine, within the server's own (5 s).</summary>
+    constexpr auto TunnelStep = 2s;
 
     /// <summary>What a transfer passed on, and how it ended.</summary>
     struct MCFetched
@@ -335,7 +340,12 @@ TEST_CASE("curl: a connection refused, one dropped, a name not found and an answ
     MCTestHost host({{std::string(FileName), Bytes(FileBytes)}});
     host.DropNext(1);
     CHECK(Fetch(*transfer, FileAt(host)).Unreached(MCUnreached::Network));
-    CHECK(Fetch(*transfer, "https://redux-test.invalid/").Unreached(MCUnreached::Network));
+
+    {
+        // Looked up here, whatever proxy the environment names.
+        const MCVariable direct(NoProxyVariable, "*");
+        CHECK(Fetch(*transfer, UnknownHost).Unreached(MCUnreached::Network));
+    }
 
     MCPostServer garbled({"what is this? it isn't an answer to anything\r\n\r\n"});
     CHECK(Fetch(*transfer, garbled.Address("/")).Unreached(MCUnreached::Network));
@@ -357,6 +367,16 @@ TEST_CASE("curl: a connection refused, one dropped, a name not found and an answ
         const MCFetched stalled = Fetch(*brief, FileAt(host));
         CHECK_EQ(stalled.Reply.Code, HttpOk);
         CHECK(stalled.Unreached(MCUnreached::Network));
+    }
+
+    // One that made the way through to a host that then says nothing.
+    {
+        MCPostServer tunnel({"HTTP/1.1 200 Connection established\r\n\r\n"});
+        const MCVariable proxy(HttpsProxyVariable, tunnel.Address(""));
+        const MCVariable forAll(NoProxyVariable, NoHost);
+        CHECK(Fetch(*MCMakeCurlGet(TunnelStep), UnknownHost).Unreached(MCUnreached::Network));
+        REQUIRE(tunnel.Requests().size() == 1);
+        CHECK(tunnel.Requests().front().starts_with("CONNECT "));
     }
 
     for (const char* const wrong : {"http://", "ftp://127.0.0.1/file", "file:///etc/hosts"})
