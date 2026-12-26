@@ -668,8 +668,8 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCEditorTestGame game("finished-dpk");
     game.TakeUnitArchive();
     const std::filesystem::path maps = game.DataFolder().parent_path() / "Maps";
-    // With the heights of another map, which its mission doesn't name.
-    packed.push_back({.Name = "data\\terrain\\extra.elv", .Data = {'x'}});
+    // With other heights by the map's name, which its mission doesn't name.
+    packed.push_back({.Name = std::format("data\\terrain\\{}.elv", OwnMap), .Data = {'x'}});
     WriteBytes(maps / "sent.dpk", dpk(room));
     packed.pop_back();
 

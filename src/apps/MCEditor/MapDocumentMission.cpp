@@ -122,31 +122,6 @@ namespace
     }
 
     /// <summary>
-    /// The ground of the added map <paramref name="added"/>: the one its mission names, as a .dpk may have another's heights
-    /// too; its package's where that can't be told.
-    /// </summary>
-    std::string groundOf(const GameFiles& files, const AddedMap& added)
-    {
-        const std::string& file = added.facts.File;
-
-        if (added.facts.Kind != MCMapPackage::MCKind::Match || added.ground == file)
-        {
-            return added.ground;
-        }
-
-        const std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
-
-        if (!finished.has_value())
-        {
-            return added.ground;
-        }
-
-        CString ground = finished->Terrain.c_str();
-        ground.MakeLower();
-        return ground.GetString();
-    }
-
-    /// <summary>
     /// Whether the ground <paramref name="name"/>, which has no mission, is what an earlier editor wrote of a map without a
     /// name as it showed its cells: a full save of a map alone writes the buildings' file too.
     /// </summary>
@@ -217,13 +192,15 @@ std::vector<MapListing> MapDocument::listMaps()
 {
     const GameFiles files(dataPath);
     const std::map<CString, MissionRow> rows = missionRows(database);
-    // The finished missions of each ground.
+    // The finished missions of each ground, and the ground of each by its room file.
     std::multimap<std::string, FinishedListing> finished;
+    std::map<std::string, std::string> grounds;
 
     for (FinishedListing& map : finishedMaps(files))
     {
         CString ground = map.Files.Terrain.c_str();
         ground.MakeLower();
+        grounds.emplace(map.Room, ground.GetString());
         finished.emplace(ground.GetString(), std::move(map));
     }
 
@@ -292,7 +269,9 @@ std::vector<MapListing> MapDocument::listMaps()
     for (const AddedMap& added : files.addedMaps())
     {
         const std::string& file = added.facts.File;
-        const std::string ground = groundOf(files, added);
+        // The one its mission names, as a .dpk may have another's heights too.
+        const auto named = grounds.find(file);
+        const std::string& ground = named != grounds.end() ? named->second : added.ground;
 
         if (isListed(file) || isListed(ground))
         {
