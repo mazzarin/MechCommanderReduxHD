@@ -31,11 +31,11 @@ namespace
     constexpr std::string_view SeatFormat = "Seat {}";
     constexpr std::string_view ReplaceFormat = "Replace {}";
     /// <summary>
-    /// What replacing an absent player asks: them and the newcomer, what they lose, its answers; and what the host's
+    /// What replacing an absent player asks: them and the newcomer, what the newcomer gets, its answers; and what the host's
     /// chat says when the absent player came back before the host agreed.
     /// </summary>
     constexpr std::string_view ReplaceQuestionFormat = "Replace {} with {}?";
-    constexpr std::string_view LosesFormat = "{} loses their company for good.";
+    constexpr std::string_view TakesFormat = "{} takes over {}'s seat, with its 'Mechs, pilots and RP.";
     constexpr std::string_view ReplaceWord = "Replace";
     constexpr std::string_view CancelWord = "Cancel";
     constexpr std::string_view BackFormat = "{} is back and keeps their seat.";
@@ -333,7 +333,7 @@ std::optional<MCRmlDialog::MCSay> MCCoopRoomModel::ReplaceQuestion(uint32_t play
     const std::string key = session->get().Campaign.Seats[seat].Key;
     return MCRmlDialog::MCSay{.Eyebrow = GlobalLog()->Room.Name(),
                               .Heading = std::format(ReplaceQuestionFormat, absent, waiting->Name),
-                              .Text = std::format(LosesFormat, absent),
+                              .Text = std::format(TakesFormat, waiting->Name, absent),
                               .Main = std::string(ReplaceWord),
                               .Other = std::string(CancelWord),
                               .OnMain = [player, seat, absent, key] { ReplaceAgreed(player, seat, absent, key); },
