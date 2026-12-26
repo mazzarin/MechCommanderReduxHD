@@ -20,6 +20,8 @@
 #include "platform/MCRegisteredBlock.h"
 #include "platform/MCSharpLines.h"
 
+#include <set>
+
 class MCCoopSession;
 class MCFidpMessage;
 class MCFitIniFile;
@@ -27,6 +29,7 @@ class MCMenuDialog;
 class MCPacketFile;
 struct MCPane;
 class MCPurMechList;
+class MCPurPilotData;
 class MCPurPilotList;
 class MCPurVehicleList;
 struct MCDeployForce;
@@ -356,6 +359,14 @@ public:
 
     /// <summary>Changes what can be bought by an old-style purchase file (counts added to the shop's).</summary>
     void SetUpOldPurchasing(std::string_view purchaseFile) const;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Nobody is left out"): the MechWarriors not in the shop whom the
+    /// stores of the campaign's missions after the current one put up for hire, the soonest first, in their store's
+    /// order: <paramref name="most"/> at most, none whose callsign is in <paramref name="held"/>.
+    /// </summary>
+    std::vector<std::shared_ptr<MCPurPilotData>> NextPilotsForHire(size_t most,
+                                                                   const std::set<std::string>& held) const;
 
     /// <summary>Reads the inventory's sort orders (ART's <c>logart\\comp.rsp</c>, <c>objsort.rsp</c>).</summary>
     void ReadSortTables();

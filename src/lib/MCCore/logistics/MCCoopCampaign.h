@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -689,3 +690,15 @@ struct MCCoopCampaign
     /// </summary>
     std::vector<MCCoopCompany> Openings;
 };
+
+/// <summary>Port-only (Redux HD): the callsigns of the MechWarriors the seats of <paramref name="campaign"/> have.</summary>
+std::set<std::string> MCCoopCallsignsHeld(const MCCoopCampaign& campaign);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Nobody is left out"): with fewer MechWarriors for hire in the store
+/// of <paramref name="logistics"/> than seats of <paramref name="campaign"/> without one, puts up as many more as are
+/// short: the campaign's next, whom its later missions' stores put up (MCLogistics::NextPilotsForHire), at their own
+/// price. Returns them; none when there are enough, or when the campaign has no more.
+/// </summary>
+std::vector<std::shared_ptr<MCPurPilotData>> MCCoopHireEarly(const MCCoopCampaign& campaign,
+                                                             const MCLogistics& logistics);

@@ -2659,6 +2659,64 @@ namespace
 
         return PriceFor(std::move(prices), buyers);
     }
+
+    /// <summary>Whether <paramref name="company"/> has a MechWarrior, aboard a 'Mech or spare.</summary>
+    bool HasPilot(const MCCoopCompany& company)
+    {
+        return !company.WarriorList->Warriors.empty() || !company.AssignedWarriorList->Warriors.empty();
+    }
+}
+
+std::set<std::string> MCCoopCallsignsHeld(const MCCoopCampaign& campaign)
+{
+    std::set<std::string> held;
+
+    for (const MCCoopSeat& seat : campaign.Seats)
+    {
+        for (const MCLogWarriorList* list : {seat.Company.WarriorList.get(), seat.Company.AssignedWarriorList.get()})
+        {
+            if (list == nullptr)
+            {
+                continue;
+            }
+
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
+            {
+                held.insert(warrior->Callsign);
+            }
+        }
+    }
+
+    return held;
+}
+
+std::vector<std::shared_ptr<MCPurPilotData>> MCCoopHireEarly(const MCCoopCampaign& campaign,
+                                                             const MCLogistics& logistics)
+{
+    if (logistics.PurPilotList == nullptr)
+    {
+        SDL_Log("Co-op: no store to hire the campaign's next MechWarriors from");
+        return {};
+    }
+
+    const auto without = static_cast<size_t>(
+        std::ranges::count_if(campaign.Seats, [](const MCCoopSeat& seat) { return !HasPilot(seat.Company); }));
+    const auto forHire = static_cast<size_t>(logistics.PurPilotList->GetVisiblePilotCount());
+
+    if (without <= forHire)
+    {
+        return {};
+    }
+
+    std::vector<std::shared_ptr<MCPurPilotData>> early =
+        logistics.NextPilotsForHire(without - forHire, MCCoopCallsignsHeld(campaign));
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : early)
+    {
+        pilot->Status = MCPurPilotData::ForHire;
+    }
+
+    return early;
 }
 
 int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics, size_t buyers)
@@ -2680,7 +2738,7 @@ int32_t MCCoopTopUp(const MCCoopCompany& company, const MCLogistics& logistics, 
         }
     }
 
-    const bool hasPilot = !company.WarriorList->Warriors.empty() || !company.AssignedWarriorList->Warriors.empty();
+    const bool hasPilot = HasPilot(company);
     const std::optional<int32_t> hire = HirePrice(logistics, buyers);
     const std::optional<int32_t> mech = Lower(own, forSale);
 

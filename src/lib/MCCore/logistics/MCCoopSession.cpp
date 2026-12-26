@@ -3119,31 +3119,6 @@ namespace
         return last.has_value() ? static_cast<int32_t>(last->AttackerId) : MCMover::NoDisabler;
     }
 
-    /// <summary>The callsigns of every seat's MechWarriors, spare and in its force.</summary>
-    std::set<std::string> CallsignsHeld(const MCCoopCampaign& campaign)
-    {
-        std::set<std::string> held;
-
-        for (const MCCoopSeat& seat : campaign.Seats)
-        {
-            for (const MCLogWarriorList* list :
-                 {seat.Company.WarriorList.get(), seat.Company.AssignedWarriorList.get()})
-            {
-                if (list == nullptr)
-                {
-                    continue;
-                }
-
-                for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
-                {
-                    held.insert(warrior->Callsign);
-                }
-            }
-        }
-
-        return held;
-    }
-
     /// <summary>A part's name as its log line and the dealt list say it: its component's.</summary>
     std::string PartName(uint8_t masterId)
     {
@@ -3718,7 +3693,7 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         }
     }
 
-    std::set<std::string> held = CallsignsHeld(Campaign);
+    std::set<std::string> held = MCCoopCallsignsHeld(Campaign);
 
     for (const auto& [mech, pilot] : handed)
     {
@@ -4035,6 +4010,16 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     for (const int32_t pilot : gone.Killed)
     {
         logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
+    }
+
+    // Fewer MechWarriors for hire than seats without one: the campaign's next, early (none follows the last mission).
+    if (!after.Last)
+    {
+        for (const std::shared_ptr<MCPurPilotData>& pilot : MCCoopHireEarly(Campaign, *logistics))
+        {
+            SDL_Log("Co-op: %s is for hire early, after mission %d of campaign %s: fewer were than seats without one",
+                    pilot->Callsign.c_str(), after.Mission, Campaign.Id.c_str());
+        }
     }
 
     // A seat left with nothing to field in the next mission given the points to (none follows the last).

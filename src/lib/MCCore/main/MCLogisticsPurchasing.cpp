@@ -42,6 +42,10 @@ namespace
         int32_t CountW = 0;
     };
 
+    /// <summary>The longest names read of a mission's store and of a MechWarrior's profile.</summary>
+    constexpr size_t MaxStoreName = 0xf9;
+    constexpr size_t MaxPilotProfile = 0x7f;
+
     /// <summary>What a match's list without a component's block says.</summary>
     constexpr std::string_view MatchComponentError = " Could not find Purchasing Component block";
 
@@ -223,7 +227,8 @@ namespace
     {
         const int32_t result = file.SeekBlock(std::format("Warrior{}", warrior));
         Assert(result == 0, static_cast<uint32_t>(result), " Could not find Purchasing Warrior block");
-        std::string profile = ReadRequiredText(file, "Profile", 0x7f, " Could not find Purchasing Warrior profile");
+        std::string profile =
+            ReadRequiredText(file, "Profile", MaxPilotProfile, " Could not find Purchasing Warrior profile");
 
         if (status.has_value())
         {
@@ -331,7 +336,7 @@ auto MCLogistics::BeginCampaignShop(std::string_view purchaseFile, MCPacketFile&
     purchasing.SeekBlock(std::format("Mission{}", CurrentMission));
     auto shop = std::make_shared<MCShopReading>();
     shop->MissionPurchaseFile =
-        ReadRequiredText(purchasing, "PurchaseFile", 0xf9, " could not read PurchaseFile in purchasing file");
+        ReadRequiredText(purchasing, "PurchaseFile", MaxStoreName, " could not read PurchaseFile in purchasing file");
 
     if (!ReadText(purchasing, "OperationCinema", 0x29, OperationCinema))
     {
@@ -631,4 +636,67 @@ auto MCLogistics::SetUpOldPurchasing(std::string_view purchaseFile) const -> voi
     }
 
     purchasing.Close();
+}
+
+auto MCLogistics::NextPilotsForHire(size_t most, const std::set<std::string>& held) const
+    -> std::vector<std::shared_ptr<MCPurPilotData>>
+{
+    std::vector<std::shared_ptr<MCPurPilotData>> next;
+    MCFitIniFile campaign;
+
+    if (most == 0 || Mission() == nullptr || PurPilotList == nullptr)
+    {
+        return next;
+    }
+
+    if (campaign.Open(GamePath(MissionPath, PurchaseFile, ".fit")) != 0)
+    {
+        SDL_Log("Shop: the campaign's %s doesn't open: nobody is for hire early", PurchaseFile.c_str());
+        return next;
+    }
+
+    const auto missions = static_cast<int32_t>(Mission()->Scenarios.size());
+
+    for (int32_t mission = CurrentMission + 1; mission < missions && next.size() < most; ++mission)
+    {
+        std::string store;
+        MCFitIniFile purchasing;
+
+        // (A mission without a store of its own: some fan campaigns' last.)
+        if (campaign.SeekBlock(std::format("Mission{}", mission)) != 0 ||
+            !ReadText(campaign, "PurchaseFile", MaxStoreName, store) ||
+            purchasing.Open(GamePath(MissionPath, store, ".fit")) != 0 || purchasing.SeekBlock("Header") != 0)
+        {
+            continue;
+        }
+
+        const int32_t warriors = purchasing.Read<int32_t>("NumWarriors").value_or(0);
+
+        for (int32_t warrior = 0; warrior < warriors && next.size() < most; ++warrior)
+        {
+            std::string profile;
+
+            if (purchasing.SeekBlock(std::format("Warrior{}", warrior)) != 0 ||
+                !ReadText(purchasing, "Profile", MaxPilotProfile, profile) ||
+                purchasing.Read<int32_t>("Status").value_or(MCPurPilotData::OffShop) != MCPurPilotData::ForHire)
+            {
+                continue;
+            }
+
+            const auto pilot = std::ranges::find_if(PurPilotList->Pilots,
+                                                    [&profile](const std::shared_ptr<MCPurPilotData>& listed)
+                                                    {
+                                                        return listed->Status == MCPurPilotData::OffShop &&
+                                                               MCPort::StrICmp(listed->FileName, profile) == 0;
+                                                    });
+
+            if (pilot != PurPilotList->Pilots.end() && !held.contains((*pilot)->Callsign) &&
+                !std::ranges::contains(next, *pilot))
+            {
+                next.push_back(*pilot);
+            }
+        }
+    }
+
+    return next;
 }

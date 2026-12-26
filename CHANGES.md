@@ -1157,6 +1157,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   purchases under the next host. Before, a player who joined then had everything dealt out again.
 - **Redux HD.** A co-op player's copy of the campaign that is further on than the next host's is backed up before the
   host's takes its place, and one that is there but can't be opened is never written over.
+- **Redux HD.** After a won co-op mission with fewer MechWarriors for hire than players without one, the campaign's next
+  are for hire early, at their usual price: in Prometheus the third player can hire one for the second mission. Before, they
+  had vehicles alone until the fifth.
 - **Redux HD.** A co-op script that takes strikes away does so on every player's game after the strikes called before it.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.

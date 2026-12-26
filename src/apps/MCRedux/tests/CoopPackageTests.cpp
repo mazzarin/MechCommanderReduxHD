@@ -39,6 +39,7 @@
 #include "platform/MCFileSystem.h"
 #include "ui/MCRmlDialog.h"
 
+#include <array>
 #include <filesystem>
 #include <numeric>
 #include <set>
@@ -1505,6 +1506,45 @@ namespace
 
         return text;
     }
+
+    /// <summary>
+    /// The room's campaign (<paramref name="slot"/> of <paramref name="package"/>) as three players have it at its first
+    /// mission, that won with nothing handed over: who is for hire then (" nobody"), and how many seats have no
+    /// MechWarrior. There's one for each of those, unless the campaign has none.
+    /// </summary>
+    std::string HiredAfterWin(MCSaves::MCCampaign slot, const std::string& package)
+    {
+        constexpr std::array<std::string_view, MCCoopCampaign::MostSeats> Names{HostName, "Second", "Third"};
+        const int32_t mission = Session().Campaign.Mission;
+        const std::string kept = MCTestGuest::KeepCoopCopy(slot, Names, mission);
+        REQUIRE(MCChooseCampaignModel::Host({.Campaign = slot, .Kept = kept, .Package = package}));
+        Settle();
+        MCCoopSession& session = Session();
+        REQUIRE_EQ(session.Campaign.Seats.size(), Names.size());
+        REQUIRE_EQ(session.Campaign.Mission, mission);
+        session.AfterMission = MCCoopHostSide::WinFor(session.Campaign, 0);
+        MCCoopSession::ApplyResults();
+        // Taken: a win refused leaves the shop as it was.
+        CHECK(session.Campaign.Mission > mission);
+        std::string hire;
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : GlobalLog()->PurPilotList->Pilots)
+        {
+            if (pilot->Status == MCPurPilotData::ForHire)
+            {
+                hire += std::format(" {}", pilot->Callsign);
+            }
+        }
+
+        const auto without = std::ranges::count_if(session.Campaign.Seats,
+                                                   [](const MCCoopSeat& seat)
+                                                   {
+                                                       return seat.Company.WarriorList->Warriors.empty() &&
+                                                              seat.Company.AssignedWarriorList->Warriors.empty();
+                                                   });
+        CHECK((hire.empty() || GlobalLog()->PurPilotList->GetVisiblePilotCount() >= without));
+        return std::format("{}; {} without one", hire.empty() ? " nobody" : hire, without);
+    }
 }
 
 /// <summary>
@@ -1652,6 +1692,8 @@ TEST_CASE_ISOLATED(
 
             std::cout << std::format("  {} ({}): starts at {}, \"{}\", {} missions' packets\n", campaign.Name,
                                      package.Id, named->Mission, where, made);
+            std::cout << std::format("  {} ({}) has for hire, its first mission won by three:{}\n", campaign.Name,
+                                     package.Id, HiredAfterWin(slot, package.Id));
         }
     }
 }

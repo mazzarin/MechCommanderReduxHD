@@ -30,6 +30,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
+#include "mission/MCMission.h"
 #include "network/MCCoopSeatMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
@@ -3441,6 +3442,97 @@ TEST_CASE_ISOLATED("game: co-op seats: a company with nothing left to field is t
     }
 
     CHECK_EQ(topUpAt(0), 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Nobody is left out"): with fewer MechWarriors for hire than seats
+/// without one, as many of the campaign's next are for hire early: those its later stores put up, the soonest first, none
+/// whom a seat has. Red before: a third player of Prometheus had nobody to hire for three missions.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op seats: with too few MechWarriors for hire, the campaign's next are for hire early")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogistics& logistics = *GlobalLog();
+    MCCoopCampaign campaign = DealtCampaign(3);
+    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = logistics.PurPilotList->Pilots;
+    // At 1998's second mission. Its store has SIREN and FIEND for hire, SIREN gone; ROOSTER comes with the third's, ISIS
+    // and GUNMAN with the fourth's.
+    logistics.CurrentMission = 1;
+    logistics.SetUpOldPurchasing("purchase01");
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        if (pilot->Status == MCPurPilotData::ForHire && pilot->Callsign != "FIEND")
+        {
+            pilot->Status = MCPurPilotData::Hired;
+        }
+    }
+
+    REQUIRE_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 1);
+    const auto early = [&campaign, &logistics]
+    {
+        std::vector<std::string> names;
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : MCCoopHireEarly(campaign, logistics))
+        {
+            CHECK_EQ(pilot->Status, MCPurPilotData::ForHire);
+            names.push_back(pilot->Callsign);
+        }
+
+        return names;
+    };
+
+    const auto leaveWithout = [&campaign](size_t seat)
+    {
+        campaign.Seats[seat].Company.WarriorList->Warriors.clear();
+        campaign.Seats[seat].Company.AssignedWarriorList->Warriors.clear();
+    };
+
+    using Names = std::vector<std::string>;
+    // Each with one of their own, then one without and one for hire: the store is as the campaign has it.
+    CHECK(early() == Names{});
+    leaveWithout(1);
+    CHECK(early() == Names{});
+    CHECK_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 1);
+
+    // Two without: one more, whom no seat has already.
+    leaveWithout(2);
+    MCLogWarriorList& own = campaign.Seats[0].Company.WarriorList->Warriors.empty()
+                                ? *campaign.Seats[0].Company.AssignedWarriorList
+                                : *campaign.Seats[0].Company.WarriorList;
+    REQUIRE(!own.Warriors.empty());
+    const std::string callsign = std::exchange(own.Warriors.front()->Callsign, "ROOSTER");
+    CHECK(early() == Names{"ISIS"});
+    std::ranges::find(pilots, "ISIS", &MCPurPilotData::Callsign)->get()->Status = MCPurPilotData::OffShop;
+    own.Warriors.front()->Callsign = callsign;
+    CHECK(early() == Names{"ROOSTER"});
+    CHECK(early() == Names{});
+
+    // All three without, and both of those hired by now: the next three.
+    leaveWithout(0);
+
+    for (const std::string_view hired : {"FIEND", "ROOSTER"})
+    {
+        std::ranges::find(pilots, hired, &MCPurPilotData::Callsign)->get()->Status = MCPurPilotData::Hired;
+    }
+
+    CHECK_EQ(early().size(), size_t{3});
+    CHECK_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 3);
+
+    // No store after the last mission's: nobody more to put up.
+    logistics.CurrentMission = static_cast<int32_t>(Mission()->Scenarios.size()) - 1;
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        pilot->Status = MCPurPilotData::OffShop;
+    }
+
+    CHECK(early() == Names{});
 }
 
 /// <summary>

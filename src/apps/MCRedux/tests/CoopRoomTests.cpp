@@ -216,8 +216,6 @@ namespace
     constexpr std::string_view UnusedStartFile = "mc_unused";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
-    /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
-    constexpr uint32_t WinResult = 5;
     /// <summary>The rooms of the ready players who pick again.</summary>
     constexpr std::string_view PickAgainPort = "29427";
     constexpr std::string_view PickAgainClassicPort = "29428";
@@ -440,35 +438,6 @@ namespace
     }
 
     // ---- A win's results and the orders by row ----
-
-    /// <summary>
-    /// The results of a win at the room's campaign's mission as the host's game gathers them, each seat's file written:
-    /// <paramref name="points"/> for each seat and nothing else, the host's player its one finisher.
-    /// </summary>
-    MCCoopAfterMission WinFor(uint32_t points)
-    {
-        const MCCoopCampaign& campaign = Session().Campaign;
-        const size_t seats = campaign.Seats.size();
-        MCCoopAfterMission after{.Result = WinResult,
-                                 .Won = true,
-                                 .Mission = campaign.Mission,
-                                 .DealTurn = campaign.DealTurn,
-                                 .Finishers = {0},
-                                 .ResultsFiles = std::vector<std::string>(seats),
-                                 .FirstSpare = std::vector<int32_t>(seats),
-                                 .Spares = std::vector<size_t>(seats),
-                                 .GoneVehicles = std::vector<std::vector<uint32_t>>(seats)};
-
-        for (size_t seat = 0; seat < seats; seat++)
-        {
-            after.ResultsFiles[seat] = MCCoopTempName(std::format("coopwin{}", seat));
-            REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Points = points},
-                                                                       after.FirstSpare[seat]),
-                       0);
-        }
-
-        return after;
-    }
 
     /// <summary>Where results file <paramref name="name"/> is.</summary>
     std::string ResultsPath(std::string_view name)
@@ -3148,7 +3117,7 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
     for (size_t way = 0; way < spoilt.size(); way++)
     {
         const MCTest::Scope scope(spoilt[way]);
-        MCCoopAfterMission after = WinFor(Share);
+        MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, Share);
         const std::vector<std::string> files = after.ResultsFiles;
         const std::filesystem::path kestrels = MCFileSystem::ResolveWrite(ResultsPath(files[KestrelSeat]));
 
@@ -3177,7 +3146,7 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
     }
 
     // Whole: each seat's, once, though the way back asks again.
-    Session().AfterMission = WinFor(Share);
+    Session().AfterMission = MCCoopHostSide::WinFor(Session().Campaign, Share);
     MCCoopSession::ApplyResults();
     MCCoopSession::ApplyResults();
     std::vector<int32_t> won = points;
@@ -3231,7 +3200,7 @@ TEST_CASE_ISOLATED("game: a MechWarrior a co-op win hands over to a seat is for 
         Session().SeatChanged(0);
         Session().SeatChanged(IronsideSeat);
 
-        MCCoopAfterMission after = WinFor(0);
+        MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
         REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Spares = {pilot}},
                                                                    after.FirstSpare[seat]),
                    0);
@@ -3260,7 +3229,8 @@ TEST_CASE_ISOLATED("game: a MechWarrior a co-op win hands over to a seat is for 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"): after a won mission each seat with nothing
 /// left to field, its player there or away, has its points brought up to the store's cheapest 'Mech and MechWarrior;
-/// a seat that can field is as it was. The next planning's chat says so of the players there, once.
+/// a seat that can field is as it was. The next planning's chat says so of the players there, once. With one MechWarrior
+/// left for hire between the two, the campaign's next is for hire early.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and the chat says who was helped")
 {
@@ -3286,12 +3256,27 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
         Session().SeatChanged(seat);
     }
 
+    // Of those the next mission's store has for hire FIEND alone is left; the store after it puts up SPICE.
+    for (const std::string_view killed :
+         {"SIREN", "ROOSTER", "ISIS", "GUNMAN", "SKATER", "HITMAN", "COUNTESS", "SCARAB"})
+    {
+        const auto pilot = std::ranges::find(GlobalLog()->PurPilotList->Pilots, killed, &MCPurPilotData::Callsign);
+        REQUIRE(pilot != GlobalLog()->PurPilotList->Pilots.end());
+        (*pilot)->Status = MCPurPilotData::Killed;
+    }
+
+    for (const size_t seat : {size_t{0}, IronsideSeat, KestrelSeat})
+    {
+        Session().SeatChanged(seat);
+    }
+
     const std::vector<int32_t> before = PointsOfSeats();
-    Session().AfterMission = WinFor(0);
+    Session().AfterMission = MCCoopHostSide::WinFor(Session().Campaign, 0);
     MCCoopSession::ApplyResults();
     // Two are short: the second cheapest of each, so that whoever shops last can still pay.
     std::vector<int32_t> mechs;
     std::vector<int32_t> hires;
+    std::set<std::string> forHire;
 
     for (const std::shared_ptr<MCPurMech>& sold : GlobalLog()->PurMechList->Mechs)
     {
@@ -3309,9 +3294,11 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
         if (pilot->Status == MCPurPilotData::ForHire)
         {
             hires.push_back(pilot->Cost);
+            forHire.insert(pilot->Callsign);
         }
     }
 
+    CHECK((forHire == std::set<std::string>{"FIEND", "SPICE"}));
     REQUIRE(mechs.size() > 1);
     REQUIRE(hires.size() > 1);
     std::ranges::sort(mechs);
@@ -3366,7 +3353,7 @@ TEST_CASE_ISOLATED("game: a co-op win spends the vehicle that was dropped, whoev
     // Kestrel's order the last.
     Session().Campaign.Seats[KestrelSeat].Company.ResourcePoints++;
     Session().SeatChanged(KestrelSeat);
-    MCCoopAfterMission after = WinFor(0);
+    MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
     after.GoneVehicles[IronsideSeat] = {
         Session().Campaign.Seats[IronsideSeat].Company.ForceVehicleList->Vehicles.front()->SeatNumber};
     Session().AfterMission = std::move(after);

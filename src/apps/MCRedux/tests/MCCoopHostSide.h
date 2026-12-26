@@ -9,6 +9,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCCoopStates.h"
 #include "logistics/MCCoopUnsaved.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -21,10 +22,12 @@
 
 #include <cstdint>
 #include <deque>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -70,6 +73,37 @@ namespace MCCoopHostSide
         session.SaveIfDue(true);
         MCCoopCampaign::FinishKeeping();
         session.SaveIfDue(false);
+    }
+
+    /// <summary>A won mission's result, as the results are written with it.</summary>
+    constexpr uint32_t WonResult = 5;
+
+    /// <summary>
+    /// The results of a win at the mission <paramref name="campaign"/> is at, as the host's game gathers them, each seat's file written:
+    /// <paramref name="points"/> for each seat and nothing else, the host's player its one finisher.
+    /// </summary>
+    inline MCCoopAfterMission WinFor(const MCCoopCampaign& campaign, uint32_t points)
+    {
+        const size_t seats = campaign.Seats.size();
+        MCCoopAfterMission after{.Result = WonResult,
+                                 .Won = true,
+                                 .Mission = campaign.Mission,
+                                 .DealTurn = campaign.DealTurn,
+                                 .Finishers = {0},
+                                 .ResultsFiles = std::vector<std::string>(seats),
+                                 .FirstSpare = std::vector<int32_t>(seats),
+                                 .Spares = std::vector<size_t>(seats),
+                                 .GoneVehicles = std::vector<std::vector<uint32_t>>(seats)};
+
+        for (size_t seat = 0; seat < seats; seat++)
+        {
+            after.ResultsFiles[seat] = MCCoopTempName(std::format("coopwin{}", seat));
+            REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Points = points},
+                                                                       after.FirstSpare[seat]),
+                       0);
+        }
+
+        return after;
     }
 
     /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
