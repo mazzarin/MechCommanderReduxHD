@@ -3,6 +3,7 @@
 // (src/mac/CMakeLists.txt's mc_editor). Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/EditorMap.h"
@@ -299,6 +300,18 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     files = MissionFiles(game);
     CHECK((ProfilesIn(files) == std::vector<std::string>{std::min(parts[0], commando), std::max(parts[0], commando)}));
     CHECK(!files.contains(shopFile));
+
+    // With a profile that can't be deleted, all of it stays.
+    {
+        const std::filesystem::path profile =
+            game.DataFolder() / "Missions" / "Profiles" / std::format("{}.fit", commando);
+        REQUIRE(std::filesystem::exists(profile));
+        const MCEditorTestFiles::WithoutRights sealed(profile, std::filesystem::perms::owner_write);
+        CHECK(!deleteMap(document.database, RaidMap));
+    }
+
+    CHECK(MCEditorTestGame::Said().ends_with(".fit. The map is still in the list.\n"));
+    CHECK(MissionFiles(game) == files);
 
     // Deleted, the mission leaves nothing.
     deleteMap(document.database, RaidMap);
