@@ -1249,6 +1249,18 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
         WriteBytes(ownPart, OwnPart);
 
+        // Save Map Only: the mission's files are of the ground before.
+        {
+            MapDocument document;
+            document.openMissions();
+            REQUIRE(document.openMission(CString(name.c_str()), true));
+            REQUIRE(document.saveAll(maker.MapPath(name), false));
+        }
+
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
+                 "yard.elv has changed since the map was built: --map build yard first.\n");
+        REQUIRE_EQ(Run({"build", name}).Code, Done);
+
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
         CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Wren"}).Text,
