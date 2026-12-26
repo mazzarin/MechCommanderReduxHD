@@ -176,7 +176,7 @@ private:
     MoverObject& _mover;
     CString _title;
     int32_t _alignment;
-    /// <summary>The side whose targets the orders pick, the last one asked about.</summary>
+    /// <summary>The side whose targets the orders pick: the unit's, as chosen.</summary>
     int32_t _targetsSide;
     std::vector<std::unique_ptr<UnitBrain>> _orders;
     size_t _shown = 0;

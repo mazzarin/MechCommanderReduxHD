@@ -390,6 +390,8 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     UnitSettingsEdit hunting(open.Map(), hunter);
     hunting.changeKind(BRAIN_KILL);
     hunting.addOrder();
+    hunting.showOrder(0);
+    const int32_t picksFrom = hunting.order().fields().front()->pickMode();
     Asked no{.answer = false};
     CHECK(!hunting.changeAlignment(Team1, std::ref(no)));
     CHECK_EQ(no.questions.size(), size_t{1});
@@ -399,6 +401,10 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     CHECK(hunting.changeAlignment(Team2, std::ref(no)));
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
+    // Red before: its orders picked their targets for the side refused.
+    hunting.showOrder(1);
+    hunting.showOrder(0);
+    CHECK_EQ(hunting.order().fields().front()->pickMode(), picksFrom);
     CHECK(hunting.changeAlignment(Team1, std::ref(yes)));
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }

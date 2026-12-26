@@ -214,17 +214,19 @@ bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
         return false;
     }
 
-    // Original behaviour: the orders' next fields pick for the new side even when it's refused.
+    const bool resetsOrders = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
+                                                  { return dependsOnSide(order->type); });
+
+    if (resetsOrders && !ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
+    {
+        return false;
+    }
+
+    // Port: the original's orders pick for the new side even when it's refused.
     _targetsSide = ALIGNMENT_SIDES[choice];
 
-    if (std::ranges::any_of(_orders,
-                            [](const std::unique_ptr<UnitBrain>& order) { return dependsOnSide(order->type); }))
+    if (resetsOrders)
     {
-        if (!ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
-        {
-            return false;
-        }
-
         // Back to attack orders.
         _order.reset();
         _orders.clear();
