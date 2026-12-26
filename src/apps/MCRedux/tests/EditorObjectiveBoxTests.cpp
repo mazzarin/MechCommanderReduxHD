@@ -7,6 +7,7 @@
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorText.h"
 #include "../../MCEditor/ObjectiveEdit.h"
+#include "../../MCEditor/ObjectiveRowsLayout.h"
 #include "mission/MCMissionSource.h"
 
 #include <format>
@@ -394,6 +395,63 @@ TEST_CASE_ISOLATED("Objectives box: objectives made in the window are saved as t
     REQUIRE(side.put());
     REQUIRE(open.Document.saveAll(open.Game.MapPath(OwnMap), true));
     CHECK_EQ(DifferentFiles(byWindow, FilesOf(open.Game)), "");
+}
+
+/// <summary>
+/// Windows' box, whose arithmetic is apart from its windows: a row is as high as its targets' lines, and the box as its
+/// rows, which scroll once the screen has no room for more.
+/// </summary>
+TEST_CASE("Editor window: the objectives' rows on Windows are as high as their targets need")
+{
+    using namespace ObjectiveRowsLayout;
+
+    // The template's row, with one target or none.
+    CHECK_EQ(rowHeight(1, false), LEAST_HEIGHT);
+    CHECK_EQ(rowHeight(1, true), LEAST_HEIGHT);
+    CHECK_EQ(settingsTop(1), 30);
+    CHECK_EQ(rowHeight(2, false), 44);
+    CHECK_EQ(rowHeight(2, true), 56);
+    CHECK_EQ(rowHeight(3, false), 62);
+    CHECK_EQ(rowHeight(3, true), 74);
+
+    constexpr int32_t Gap = 8;
+    constexpr int32_t Room = 400;
+    const std::vector<int32_t> least(SideObjectivesEdit::ROWS_SHOWN, LEAST_HEIGHT);
+    const Rows few = placeRows(least, Gap, Room);
+    // The room the template's box has for its rows.
+    CHECK_EQ(few.height, 176);
+    CHECK_EQ(few.shown, few.height);
+    CHECK(!few.scrolls());
+    CHECK_EQ(few.scrolledBy(Room), 0);
+    CHECK(placeRows({}, Gap, Room).tops.empty());
+
+    const std::vector<int32_t> uneven = {74, 38, 56, 38};
+    CHECK(placeRows(uneven, Gap, Room).tops == std::vector<int32_t>({0, 82, 128, 192}));
+
+    const std::vector<int32_t> all(SideObjectivesEdit::ROWS_SHOWN, 74);
+    CHECK(!placeRows(all, Gap, 320).scrolls());
+    const Rows many = placeRows(all, Gap, 200);
+    CHECK(many.scrolls());
+    CHECK_EQ(many.height, 320);
+    CHECK_EQ(many.shown, 200);
+    CHECK_EQ(many.scrolledBy(-1), 0);
+    CHECK_EQ(many.scrolledBy(1000), 120);
+
+    // No further than it takes, and what is in view stays.
+    CHECK_EQ(scrollToShow(many, 0, 10, 24), 0);
+    CHECK_EQ(scrollToShow(many, 0, 246, 320), 120);
+    CHECK_EQ(scrollToShow(many, 120, 164, 178), 120);
+    CHECK_EQ(scrollToShow(many, 120, 82, 100), 82);
+    // Of what is higher than the box, the top.
+    CHECK_EQ(scrollToShow(many, 0, 20, 320), 20);
+
+    constexpr int32_t ScreenTop = 0;
+    constexpr int32_t ScreenBottom = 1040;
+    CHECK_EQ(boxTop(300, 700, ScreenTop, ScreenBottom), 300);
+    CHECK_EQ(boxTop(300, 800, ScreenTop, ScreenBottom), 240);
+    CHECK_EQ(boxTop(300, 1040, ScreenTop, ScreenBottom), 0);
+    CHECK_EQ(boxTop(300, 1100, ScreenTop, ScreenBottom), 0);
+    CHECK_EQ(boxTop(-20, 1100, ScreenTop, ScreenBottom), -20);
 }
 
 #endif

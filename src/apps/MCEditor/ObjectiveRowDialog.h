@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -38,6 +39,13 @@ public:
     /// <summary>Takes the fields' values and the boxes into the row (<see cref="ObjectiveRowEdit::take"/>).</summary>
     /// <returns>false when refused (after a message box).</returns>
     bool take(EditorMap& map);
+    /// <summary>
+    /// Port-only (Redux HD): how high the row is to be for its targets, a line each, in pixels; the dialog it's in gives it
+    /// that.
+    /// </summary>
+    int32_t neededHeight() const;
+    /// <summary>Port-only (Redux HD): <paramref name="changed"/> is told when that may have changed.</summary>
+    void tellHeight(std::function<void()> changed) { _heightChanged = std::move(changed); }
 
     /// <summary>
     /// Port-only (Redux HD): leaves the keys to the dialog this is a row of, so that Tab goes through every row. The
@@ -59,11 +67,19 @@ protected:
     void OnCancel() override;
 
     /// <summary>
-    /// Sets the boxes for the kind (a marker for one about a place, nothing for "None") and makes a field per value across
-    /// the fields' area, hiding a target's field until the one before it is set.
+    /// Sets the boxes for the kind (a marker for one about a place, nothing for "None") and makes a field per value, hiding a
+    /// target's field until the one before it is set.
     /// </summary>
     /// <remarks>0x0042c980.</remarks>
     void showFields();
+    /// <summary>
+    /// Port-only (Redux HD): gives each field that shows (<see cref="ObjectiveRowEdit::shownFields"/>) a line of its own,
+    /// over the whole width of their area, with the other settings under the last. The original has the three beside each
+    /// other.
+    /// </summary>
+    void placeFields();
+    /// <summary>Port-only (Redux HD): how many lines they take, no less than one.</summary>
+    size_t fieldLines() const;
     /// <summary>What the row's boxes have, for <see cref="DoDataExchange"/>.</summary>
     void readRow();
     /// <summary>Port-only (Redux HD): shows the objective's other settings (<see cref="objectiveSettingsText"/>).</summary>
@@ -111,6 +127,7 @@ protected:
     ObjectiveRowEdit& row;
     /// <summary>Whether it is a match map's (+0x1a4: whether the unit kinds are left out).</summary>
     bool isMatch;
+    std::function<void()> _heightChanged;
 
     DECLARE_MESSAGE_MAP()
 };
