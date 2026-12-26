@@ -11,6 +11,13 @@
 // so a crash while one is written leaves the other. The 1998 editor's autosave, which nothing started, wrote the map's
 // terrain alone.
 
+/// <summary>
+/// How often the editor keeps a copy while the mission changes, and how soon it tries again when the map maker is in the
+/// middle of something, in milliseconds.
+/// </summary>
+inline constexpr uint32_t RECOVERY_INTERVAL = 2 * 60 * 1000;
+inline constexpr uint32_t RECOVERY_RETRY = 5 * 1000;
+
 /// <summary>A mission kept in a recovery folder.</summary>
 struct RecoveryCopy
 {

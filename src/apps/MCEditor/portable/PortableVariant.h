@@ -4,6 +4,7 @@
 // COleDateTime. Of Automation's rules, those for the types a FitAbl database's values have: Empty, Null, Byte, Integer,
 // Long, Single, Double, Boolean, Date and String. Numbers and dates are written as an American Windows writes them.
 
+#include "PortableHandle.h"
 #include "PortableObject.h"
 
 using VARTYPE = unsigned short;
@@ -88,12 +89,16 @@ public:
     COleDateTime() = default;
     COleDateTime(DATE date) : m_dt(date) {}
     COleDateTime(int year, int month, int day, int hour, int minute, int second);
+    /// <summary>A file's time, in the local time.</summary>
+    COleDateTime(const FILETIME& time);
 
     /// <summary>Now, in the local time.</summary>
     static COleDateTime GetCurrentTime();
     int GetYear() const;
     int GetMonth() const;
     int GetDay() const;
+    /// <summary>The date and the time as the computer's settings have them.</summary>
+    CString Format(DWORD flags = 0, LCID locale = 0) const;
     DateTimeStatus GetStatus() const { return m_status; }
     void SetStatus(DateTimeStatus status) { m_status = status; }
 

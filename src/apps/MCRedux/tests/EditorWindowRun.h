@@ -50,26 +50,38 @@ namespace MCEditorWindowRun
     }
 
     /// <summary>
-    /// Runs the window by <paramref name="script"/> on the game in <paramref name="game"/>, unseen, and checks that every
-    /// step went well, with <paramref name="messages"/> alone shown. <paramref name="whenOpen"/> is called before the
-    /// first step.
+    /// Runs the window by <paramref name="script"/> on the game in <paramref name="game"/>, unseen, with what else
+    /// <paramref name="options"/> say, and checks that every step went well.
     /// </summary>
-    inline void RunWindow(const MCEditorTestGame& game, const std::string& script, const std::string& messages = {},
-                          std::function<void(MainWindow&)> whenOpen = {})
+    /// <returns>What the script wrote: the editor's messages, a line each.</returns>
+    inline std::string SaidBy(const MCEditorTestGame& game, const std::string& script, WindowOptions options = {})
     {
-        const std::filesystem::path file = game.DataFolder() / "window.txt";
-        MCEditorTestFiles::WriteBytes(file, script);
-        std::ostringstream said;
         constexpr int32_t Width = 1200;
         constexpr int32_t Height = 900;
-        const int end = runEditorWindow({.script = file,
-                                         .size = std::pair(Width, Height),
-                                         .scale = 1.0f,
-                                         .isDark = true,
-                                         .whenOpen = std::move(whenOpen)},
-                                        said);
-        CHECK_EQ(said.str(), messages);
+        options.script = game.DataFolder() / "window.txt";
+        options.size = std::pair(Width, Height);
+        options.scale = 1.0f;
+        MCEditorTestFiles::WriteBytes(options.script, script);
+        std::ostringstream said;
+        const int end = runEditorWindow(options, said);
+
+        if (end != 0)
+        {
+            CHECK_EQ(said.str(), std::string());
+        }
+
         CHECK_EQ(end, 0);
+        return said.str();
+    }
+
+    /// <summary>
+    /// Does the same, and checks that the editor said <paramref name="messages"/> alone. <paramref name="whenOpen"/> is
+    /// called before the first step.
+    /// </summary>
+    inline void RunWindow(const MCEditorTestGame& game, const std::string& script, std::string_view messages = {},
+                          std::function<void(MainWindow&)> whenOpen = {})
+    {
+        CHECK_EQ(SaidBy(game, script, {.isDark = true, .whenOpen = std::move(whenOpen)}), std::string(messages));
     }
 
     /// <summary>

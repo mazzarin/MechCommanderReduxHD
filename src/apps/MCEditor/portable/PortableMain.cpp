@@ -52,7 +52,8 @@ int main(int argc, char* argv[])
     const std::vector<std::string_view> words(argv + 1, argv + argc);
     const MapCommandLine line = mapCommandLineOf(words);
     setMapCommandFolder(gameFolder(line.folder));
-    setMapCommandGame(MCProgramPath().parent_path() / GAME_PROGRAM);
+    const std::filesystem::path game = MCProgramPath().parent_path() / GAME_PROGRAM;
+    setMapCommandGame(game);
 
     const auto player = MCGameFolder::PlayerFolder();
 
@@ -75,5 +76,17 @@ int main(int argc, char* argv[])
     }
 
     options->player = player.value_or(std::filesystem::path());
+
+    // A script leaves the map maker's settings be, and starts no game.
+    if (options->script.empty())
+    {
+        options->startGame = [&game](const std::vector<std::string>& words) { return MCStartProgram(game, words); };
+
+        if (options->settings.empty() && player.has_value())
+        {
+            options->settings = windowSettingsIn(*player);
+        }
+    }
+
     return runEditorWindow(*options, std::cout);
 }

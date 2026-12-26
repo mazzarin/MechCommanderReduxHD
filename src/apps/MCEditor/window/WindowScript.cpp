@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "window/WindowScript.h"
+#include "EditorFiles.h"
+#include "EditorPath.h"
 #include "platform/MCWindows1252.h"
 #include "window/WindowNumbers.h"
 
@@ -15,7 +17,12 @@ namespace
     constexpr std::string_view PLACES = " to ";
     constexpr std::string_view CELL_PLACE = "cell ";
     constexpr std::string_view PIECE_PLACE = "piece ";
+    constexpr std::string_view LINE_PLACE = "line ";
+    /// <summary>The class of a list's lines.</summary>
+    constexpr char LINE_CLASS[] = "line";
     constexpr std::string_view PATH_SEPARATOR = " > ";
+    /// <summary>The system's box for a file, cancelled.</summary>
+    constexpr std::string_view NO_FILE = "none";
     constexpr std::string_view COMMAND_KEY = "Cmd+";
     constexpr std::string_view SHIFT_KEY = "Shift+";
     constexpr std::string_view ALT_KEY = "Alt+";
@@ -76,6 +83,31 @@ namespace
         return first.has_value() && second.has_value() ? std::optional(SDL_FPoint{*first, *second}) : std::nullopt;
     }
 
+    /// <summary>The line of a list "#ID TEXT" names: the first in view with the text in it; null for none.</summary>
+    Rml::Element* lineAt(MainWindow& window, std::string place)
+    {
+        const std::string id = takeWord(place);
+        Rml::Element* list = window.find(id.substr((std::min)(id.size(), size_t{1})));
+        Rml::ElementList lines;
+
+        if (list != nullptr)
+        {
+            list->GetElementsByClassName(lines, LINE_CLASS);
+        }
+
+        const auto line =
+            std::ranges::find_if(lines, [&place](const Rml::Element* shown)
+                                 { return shown->GetInnerRML().contains(uiText(std::string_view(place))); });
+        return line != lines.end() ? *line : nullptr;
+    }
+
+    /// <summary>The file <paramref name="name"/>, of the game's folder unless it says another.</summary>
+    std::filesystem::path gameFile(const std::string& name)
+    {
+        const std::filesystem::path file = name;
+        return file.is_absolute() ? file : filePath(EditorDataPath() + "\\" + name.c_str());
+    }
+
     /// <summary>The element a script's place names; null for none.</summary>
     Rml::Element* elementAt(MainWindow& window, const std::string& place)
     {
@@ -89,6 +121,11 @@ namespace
         if (place.starts_with('#'))
         {
             return window.find(place.substr(1));
+        }
+
+        if (place.starts_with(LINE_PLACE))
+        {
+            return lineAt(window, place.substr(LINE_PLACE.size()));
         }
 
         const bool isQuoted = place.size() > 2 && place.starts_with('"') && place.ends_with('"');
@@ -321,6 +358,19 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (step.verb == "hold")
+    {
+        const bool isShift = step.rest == "Shift";
+
+        if (!isShift && step.rest != "Cmd" && step.rest != "none")
+        {
+            return std::unexpected(std::format("there is no key {} to hold", step.rest));
+        }
+
+        SDL_SetModState(isShift ? SDL_KMOD_LSHIFT : step.rest == "Cmd" ? COMMAND_HELD : SDL_KMOD_NONE);
+        return {};
+    }
+
     if (step.verb == "click")
     {
         return click(window, step.rest);
@@ -365,6 +415,37 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
 
         _answers.push_back(answer->answer);
         return {};
+    }
+
+    if (step.verb == "file")
+    {
+        _files.push_back(step.rest);
+        return {};
+    }
+
+    if (step.verb == "start")
+    {
+        window.startUp();
+        return {};
+    }
+
+    if (step.verb == "later")
+    {
+        constexpr float MILLISECONDS = 1000.0f;
+        const std::optional<float> seconds = numberOf(step.rest);
+
+        if (!seconds.has_value() || *seconds < 0.0f)
+        {
+            return std::unexpected("the time to pass is a number of seconds");
+        }
+
+        window.passTime(static_cast<uint64_t>(*seconds * MILLISECONDS));
+        return {};
+    }
+
+    if (step.verb == "copy")
+    {
+        return copy(step.rest);
     }
 
     if (step.verb == "expect")
@@ -481,6 +562,22 @@ WindowScript::Done WindowScript::wheel(MainWindow& window, const std::string& re
     return {};
 }
 
+WindowScript::Done WindowScript::copy(const std::string& rest)
+{
+    const size_t middle = rest.find(PLACES);
+
+    if (middle == std::string::npos)
+    {
+        return std::unexpected("a file is copied to another");
+    }
+
+    std::error_code error;
+    std::filesystem::copy_file(gameFile(trimmed(std::string_view(rest).substr(0, middle))),
+                               gameFile(trimmed(std::string_view(rest).substr(middle + PLACES.size()))),
+                               std::filesystem::copy_options::overwrite_existing, error);
+    return error ? std::unexpected(std::format("{} can't be copied: {}", rest, error.message())) : Done();
+}
+
 WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& rest)
 {
     std::string text = rest;
@@ -500,6 +597,14 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
         const MenuItemState is = window.stateOf(command);
         const bool isSo = state == "checked" ? is.isChecked : is.isEnabled == (state == "on");
         return isSo ? Done() : std::unexpected(std::format("{} isn't {}", text, state));
+    }
+
+    if (what == "file" || what == "no-file")
+    {
+        const bool isThere = std::filesystem::exists(gameFile(text));
+        return isThere == (what == "file")
+                   ? Done()
+                   : std::unexpected(std::format("the game's folder has {} {}", isThere ? "a" : "no", text));
     }
 
     if (what == "title")
@@ -537,6 +642,22 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
 
     return shown.contains(text) ? Done()
                                 : std::unexpected(std::format("the {} is \"{}\", without \"{}\"", what, shown, text));
+}
+
+std::optional<std::filesystem::path> WindowScript::chooseFile(const SaveAsked& asked)
+{
+    const std::string proposed = asked.file.string();
+    _out << "file: " << proposed << " (" << asked.kind << ")\n";
+
+    if (_files.empty())
+    {
+        fail(_steps[_next - 1].line, std::format("the editor asks for a file, and the script has none: {}", proposed));
+        return std::nullopt;
+    }
+
+    const std::string file = _files.front();
+    _files.pop_front();
+    return file != NO_FILE ? std::optional(gameFile(file)) : std::nullopt;
 }
 
 int WindowScript::answer(const EditorMessage& message)

@@ -156,8 +156,9 @@ namespace
     class MacMenuBar final : public MenuBar
     {
     public:
-        MacMenuBar(State state, Chosen chosen, uint32_t exitCommand)
+        MacMenuBar(State state, Chosen chosen, uint32_t aboutCommand, uint32_t exitCommand)
             : _target([[MCEditorMenuTarget alloc] initWithState:std::move(state) chosen:std::move(chosen)])
+            , _aboutCommand(aboutCommand)
             , _exitCommand(exitCommand)
         {
         }
@@ -196,6 +197,12 @@ namespace
             // As the Mac's own menu bar and Dock call it.
             NSString* name = NSRunningApplication.currentApplication.localizedName ?: NSProcessInfo.processInfo.processName;
             NSMenu* menu = [[NSMenu alloc] init];
+            NSMenuItem* about = [menu addItemWithTitle:[@"About " stringByAppendingString:name]
+                                                action:@selector(choose:)
+                                         keyEquivalent:@""];
+            about.target = _target;
+            about.tag = _aboutCommand;
+            [menu addItem:NSMenuItem.separatorItem];
             NSMenuItem* hide = [menu addItemWithTitle:[@"Hide " stringByAppendingString:name]
                                                action:@selector(hide:)
                                         keyEquivalent:@"h"];
@@ -223,8 +230,10 @@ namespace
 
             for (const MenuEntry& inner : entry.entries)
             {
-                // The Mac has it in the program's menu.
-                if (inner.command != _exitCommand || inner.kind != MenuEntry::Kind::Item)
+                // The Mac has them in the program's menu.
+                const bool isPrograms = inner.command == _aboutCommand || inner.command == _exitCommand;
+
+                if (!isPrograms || inner.kind != MenuEntry::Kind::Item)
                 {
                     [menu addItem:itemOf(inner)];
                 }
@@ -265,11 +274,13 @@ namespace
         }
 
         MCEditorMenuTarget* _target;
+        uint32_t _aboutCommand;
         uint32_t _exitCommand;
     };
 }
 
-std::unique_ptr<MenuBar> makeMacMenuBar(MenuBar::State state, MenuBar::Chosen chosen, uint32_t exitCommand)
+std::unique_ptr<MenuBar> makeMacMenuBar(MenuBar::State state, MenuBar::Chosen chosen, uint32_t aboutCommand,
+                                        uint32_t exitCommand)
 {
-    return std::make_unique<MacMenuBar>(std::move(state), std::move(chosen), exitCommand);
+    return std::make_unique<MacMenuBar>(std::move(state), std::move(chosen), aboutCommand, exitCommand);
 }

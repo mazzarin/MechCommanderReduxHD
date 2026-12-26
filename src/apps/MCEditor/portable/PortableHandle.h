@@ -39,6 +39,7 @@ inline constexpr DWORD ERROR_GEN_FAILURE = 31;
 inline constexpr DWORD ERROR_FILE_EXISTS = 80;
 inline constexpr DWORD ERROR_INVALID_PARAMETER = 87;
 inline constexpr DWORD ERROR_DISK_FULL = 112;
+inline constexpr DWORD ERROR_ALREADY_EXISTS = 183;
 inline constexpr DWORD ERROR_FILE_INVALID = 1006;
 
 inline constexpr DWORD FORMAT_MESSAGE_FROM_SYSTEM = 0x1000;
@@ -90,5 +91,28 @@ inline HANDLE FindFirstFile(const char* path, WIN32_FIND_DATA* found)
 {
     return FindFirstFileA(path, found);
 }
+
+/// <summary>A time: the tenths of a microsecond since 1601, in two halves.</summary>
+struct FILETIME
+{
+    DWORD dwLowDateTime;
+    DWORD dwHighDateTime;
+};
+
+/// <summary>What GetFileAttributesExA fills, of which the core asks these.</summary>
+struct WIN32_FILE_ATTRIBUTE_DATA
+{
+    DWORD dwFileAttributes;
+    FILETIME ftLastWriteTime;
+};
+
+enum GET_FILEEX_INFO_LEVELS
+{
+    GetFileExInfoStandard
+};
+
+BOOL GetFileAttributesExA(const char* path, GET_FILEEX_INFO_LEVELS level, WIN32_FILE_ATTRIBUTE_DATA* data);
+/// <returns>Below 0, 0 or above it as <paramref name="first"/> is before, at or after <paramref name="second"/>.</returns>
+LONG CompareFileTime(const FILETIME* first, const FILETIME* second);
 
 #endif

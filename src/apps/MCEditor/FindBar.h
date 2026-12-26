@@ -1,6 +1,6 @@
 #pragma once
 
-#include "MapFind.h"
+#include "FindModel.h"
 #include "SearchBox.h"
 
 #include <array>
@@ -73,10 +73,8 @@ private:
     void press(Button button);
     /// <summary>Shows the piece <paramref name="delta"/> places on.</summary>
     void step(int32_t delta);
-    /// <summary>Looks through the map again if it or the text changed.</summary>
-    void update();
-    /// <summary>Centres the view on the piece shown, and draws both again.</summary>
-    void showFound();
+    /// <summary>Draws the view and the bar again.</summary>
+    void redraw();
     /// <summary>Works out the bar's size and where everything is in it.</summary>
     CSize layOut();
     /// <summary>The button under <paramref name="point"/>, if any.</summary>
@@ -84,7 +82,7 @@ private:
 
     /// <summary>The view the bar is open over; null while it's closed.</summary>
     DreditorView* _view = nullptr;
-    MapFind _find;
+    FindModel _find;
     SearchBox _box;
     CRect _count = CRect(0, 0, 0, 0);
     std::array<CRect, BUTTON_COUNT> _buttons;

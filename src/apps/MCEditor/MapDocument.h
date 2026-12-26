@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+struct RecoveryCopy;
 class EditorMap;
 class MissionRecordSet;
 class ObjectCopy;
@@ -385,8 +386,29 @@ public:
     /// Names the document <paramref name="path"/> (MFC's SetPathName): the map just opened, or saved there (EB-140).
     /// </summary>
     virtual void nameDocument(const CString& path);
-    /// <summary>Counts the change, for <see cref="mapState"/>.</summary>
+    /// <summary>Counts the change, for <see cref="mapState"/> and <see cref="changedSinceRecoveryCopy"/>.</summary>
     void SetModifiedFlag(BOOL bModified = TRUE) override;
+    /// <summary>
+    /// Port-only (Redux HD): whether the mission has changes neither saved nor in the last recovery copy.
+    /// </summary>
+    bool changedSinceRecoveryCopy() const;
+    /// <summary>
+    /// Port-only (Redux HD): keeps a copy of the mission to open after a crash (MissionRecovery.h), in place of the
+    /// original's autosave (0x0044aa60), which nothing started and which wrote the terrain alone.
+    /// </summary>
+    /// <returns>Whether it was kept; nothing is said of one that wasn't.</returns>
+    bool keepRecoveryCopy();
+    /// <summary>
+    /// Port-only (Redux HD): leaves the copies for the next start as the document goes: the window failed, and nothing
+    /// asked about the changes.
+    /// </summary>
+    void leaveRecoveryCopies() { _copyKept = false; }
+    /// <summary>
+    /// Port-only (Redux HD): at the start, asks whether to open the copy of a mission the editor closed on before it was
+    /// saved, and opens it; where it doesn't open, the one before it.
+    /// </summary>
+    /// <returns>Whether one was opened.</returns>
+    bool offerRecoveryCopy();
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
@@ -499,6 +521,18 @@ protected:
     MapState _movementState;
 
 private:
+    /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
+    /// <returns>Whether it opened; the caller says so when it didn't.</returns>
+    bool openRecoveryCopy(const RecoveryCopy& copy);
+
+    /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
+    int32_t _changes = 0;
+    int32_t _changesInCopy = 0;
+    /// <summary>The undo list's current action when that copy was kept: an undo or redo is a change too.</summary>
+    int32_t _actionInCopy = -1;
+    /// <summary>This mission has a recovery copy, which goes when the mission closes, saved or not as was chosen.</summary>
+    bool _copyKept = false;
+
     /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;
 
