@@ -27,12 +27,12 @@ namespace MCConsole
     /// <returns>The line, without its end; none without a terminal, or once its input has ended.</returns>
     std::optional<std::string> ReadLine(std::string_view prompt, bool hidden);
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     /// <summary>
     /// Runs <paramref name="program"/> with this command line's words after the program's and this program's console,
-    /// input and output, and waits for it.
+    /// input and output, and waits for it; on macOS it takes this program's place.
     /// </summary>
-    /// <returns>Its exit code, or Windows' error if it couldn't be started.</returns>
+    /// <returns>Its exit code, or the system's error if it couldn't be started.</returns>
     std::expected<int, uint32_t> RunInPlace(const std::filesystem::path& program);
 #endif
 }

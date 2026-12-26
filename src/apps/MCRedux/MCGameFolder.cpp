@@ -14,6 +14,7 @@
 #include <expected>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <string_view>
 #include <system_error>
@@ -784,6 +785,19 @@ std::string MCGameFolder::CarryOver(const std::filesystem::path& store, const st
     }
 
     return failed.empty() ? failed : std::format("Not copied from {}:{}", ToUtf8(store), failed);
+}
+
+std::expected<std::filesystem::path, std::string> MCGameFolder::PlayerFolder()
+{
+    const std::unique_ptr<char, decltype(&SDL_free)> prefPath(SDL_GetPrefPath(nullptr, "MechCommander Redux"),
+                                                              &SDL_free);
+
+    if (prefPath == nullptr)
+    {
+        return std::unexpected(std::format("No save folder: {}", SDL_GetError()));
+    }
+
+    return MCFileSystem::FromUtf8(prefPath.get());
 }
 
 std::filesystem::path MCGameFolder::Remembered(const std::filesystem::path& userFolder)

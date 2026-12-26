@@ -124,6 +124,10 @@ namespace MCGameFolder
     std::optional<MCHdInstall> HdInstall(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                          const MCInstalled::MCRecord& gameRecord, const std::filesystem::path& install);
 
+    /// <summary>The player's own folder of settings and saves, which SDL keeps for the game (made if missing).</summary>
+    /// <returns>The folder, or why there's none.</returns>
+    std::expected<std::filesystem::path, std::string> PlayerFolder();
+
     /// <summary>The folder chosen last time, or empty when none is remembered in <paramref name="userFolder"/>.</summary>
     std::filesystem::path Remembered(const std::filesystem::path& userFolder);
 
