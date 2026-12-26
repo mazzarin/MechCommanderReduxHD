@@ -10,9 +10,6 @@ namespace
 {
     constexpr std::string_view BuildKey = "build";
 
-    /// <summary>How long a copy waits for another's download before it looks whether it's to stop.</summary>
-    constexpr std::chrono::milliseconds WaitEvery{100};
-
     std::filesystem::path RefusedPath(const std::filesystem::path& gameFolder)
     {
         return gameFolder / MCFileSystem::FromUtf8(MCAppImageBackend::RefusedFile);
@@ -62,6 +59,8 @@ namespace
     struct MCHeld
     {
         std::unique_ptr<MCUpdateLock> Lock;
+        /// <summary>The download as it was tried; none when the new file was in already.</summary>
+        std::optional<MCAppImage::MCMark> Tried;
     };
 
     /// <summary>What an update of the AppImage needs, for the threads that work on it.</summary>
@@ -99,20 +98,25 @@ namespace
             return std::unexpected(std::format("{} can't be written to", MCFileSystem::ToUtf8(folder)));
         }
 
-        if (lock->TryExclusive())
+        for (bool waits = false; !lock->TryExclusive(); waits = true)
         {
-            return lock;
-        }
+            if (lock->CantLock())
+            {
+                return std::unexpected(std::format("{} can't be locked", MCAppImage::LockName(file)));
+            }
 
-        SDL_Log("Updater: another copy of the game downloads the AppImage: this one waits for it");
-        download.WaitForAnother(true);
-
-        while (!lock->ExclusiveBy(std::chrono::steady_clock::now() + WaitEvery))
-        {
             if (stop.stop_requested())
             {
                 return std::unexpected("stopped");
             }
+
+            if (!waits)
+            {
+                SDL_Log("Updater: another copy of the game downloads the AppImage: this one waits for it");
+                download.WaitForAnother(true);
+            }
+
+            std::this_thread::sleep_for(MCUpdateLock::RetryEvery);
         }
 
         download.WaitForAnother(false);
@@ -127,7 +131,7 @@ namespace
                                            const std::stop_token& stop)
     {
         using MCAppImage::MCThere;
-        using MCAppImage::MCTried;
+        using MCKind = MCAppImage::MCFailedTry::MCKind;
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
         const MCAppImage::MCNew wanted = work.Wanted();
 
@@ -158,7 +162,11 @@ namespace
                 return std::unexpected(std::string(MCAppImage::MovedText));
         }
 
-        MCAppImage::ClearParts(*disk, work.File, wanted.Build);
+        if (auto cleared = MCAppImage::ClearParts(work.File, wanted.Build); !cleared)
+        {
+            return cleared;
+        }
+
         const std::filesystem::path part = MCAppImage::PartPath(work.File, wanted.Build);
 
         if (auto fetched = MCProgramDownload::FetchFile(*disk, work.Program, part, work.Sources, download, stop);
@@ -167,26 +175,31 @@ namespace
             return fetched;
         }
 
-        switch (MCAppImage::Try(part, work.File, wanted.Build, work.Waits, stop))
-        {
-            case MCTried::Starts:
-                break;
-            case MCTried::Stopped:
-                return std::unexpected("stopped");
-            case MCTried::Refused:
-            {
-                if (!disk->Remove(part))
-                {
-                    SDL_Log("Updater: %s can't be deleted", MCFileSystem::ToUtf8(part).c_str());
-                }
+        const auto tried = MCAppImage::Try(*disk, work.File, wanted, work.Waits, stop);
 
-                NoteRefused(*disk, work.GameFolder, wanted.Build);
-                return std::unexpected(std::format(MCAppImage::RefusedFormat, work.Version, work.Running));
-            }
+        if (tried)
+        {
+            work.Held->Tried = *tried;
+            work.Held->Lock = std::move(*lock);
+            return {};
         }
 
-        work.Held->Lock = std::move(*lock);
-        return {};
+        if (tried.error().Kind == MCKind::Stopped)
+        {
+            return std::unexpected("stopped");
+        }
+
+        // This moment's fault, not the new version's: RETRY goes on from what's downloaded.
+        if (tried.error().Kind == MCKind::Failed)
+        {
+            return std::unexpected(MCAppImage::There(*disk, work.File, wanted) == MCThere::Started
+                                       ? tried.error().Why
+                                       : std::string(MCAppImage::MovedText));
+        }
+
+        MCAppImage::DropPart(work.File, wanted.Build);
+        NoteRefused(*disk, work.GameFolder, wanted.Build);
+        return std::unexpected(std::format(MCAppImage::RefusedFormat, work.Version, work.Running));
     }
 
     /// <summary>The backend: the AppImage, as the shared download brings it (update/MCProgramDownload.h), put in place.</summary>
@@ -216,7 +229,7 @@ namespace
             return [work = Work()]
             {
                 const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-                const auto placed = MCAppImage::PutInPlace(*disk, work.File, work.Wanted());
+                const auto placed = MCAppImage::PutInPlace(*disk, work.File, work.Wanted(), work.Held->Tried);
                 work.Held->Lock.reset();
 
                 if (!placed)

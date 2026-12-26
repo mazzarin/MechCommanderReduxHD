@@ -55,6 +55,12 @@ public:
     /// <summary>Takes it exclusive without waiting: false while another holds it, shared or exclusive.</summary>
     bool TryExclusive();
 
+    /// <summary>
+    /// Whether the last <see cref="TryExclusive"/> failed because the system can't lock the file (a network folder with
+    /// no locks), not because another holds it: a wait for it would have no end. Not told on Windows.
+    /// </summary>
+    bool CantLock() const { return _CantLock; }
+
     /// <summary>Holds it shared without waiting: false while another holds it exclusive (another copy swapping).</summary>
     bool TryShared();
 
@@ -84,4 +90,5 @@ private:
     /// <summary>The open file: a descriptor on the Mac, a HANDLE on Windows.</summary>
     intptr_t _Handle;
     MCHeld _Held = MCHeld::None;
+    bool _CantLock = false;
 };

@@ -189,6 +189,7 @@ bool MCUpdateLock::TryExclusive()
     // couldn't take asks for the shared hold again, so what's known held is what is.
     if (!Flock(_Handle, LOCK_EX | LOCK_NB))
     {
+        _CantLock = errno != EWOULDBLOCK;
         _Held = _Held == MCHeld::Shared && Flock(_Handle, LOCK_SH | LOCK_NB) ? MCHeld::Shared : MCHeld::None;
         return false;
     }
