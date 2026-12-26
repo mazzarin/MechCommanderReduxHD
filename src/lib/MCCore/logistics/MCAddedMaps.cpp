@@ -162,12 +162,14 @@ namespace
     }
 
     /// <summary>
-    /// Says of each of <paramref name="maps"/> why it's left out: of two versions of a map the earlier is, and of two maps
-    /// in each other's way the one that comes second here.
+    /// Says of each of <paramref name="maps"/> why it's left out: of a map's packages all but the newest that can be in
+    /// the game, and of two maps in each other's way the one that comes second here.
     /// </summary>
     void Judge(std::vector<MCMap>& maps, const MCMapsThere& there)
     {
-        std::map<std::string, size_t, std::less<>> newest;
+        // Each map's packages, in the place of the first of them: a map in the game keeps its place with a new version.
+        std::vector<std::vector<size_t>> packages;
+        std::map<std::string_view, size_t> places;
 
         for (size_t i = 0; i < maps.size(); i++)
         {
@@ -176,36 +178,46 @@ namespace
                 continue;
             }
 
-            const auto [other, isNew] = newest.try_emplace(maps[i].List.Facts.Id, i);
+            const auto [place, isNew] = places.try_emplace(maps[i].List.Facts.Id, packages.size());
 
-            if (!isNew)
+            if (isNew)
             {
-                const bool takesOver = IsOlder(maps[other->second], maps[i]);
-                const size_t left = takesOver ? std::exchange(other->second, i) : i;
-                maps[left].Why =
-                    std::format("Another package of the same map takes its place: {}.", maps[other->second].FileName());
+                packages.emplace_back();
             }
+
+            packages[place->second].push_back(i);
         }
 
         std::vector<size_t> in;
 
-        for (size_t i = 0; i < maps.size(); i++)
+        for (std::vector<size_t>& versions : packages)
         {
-            MCMap& map = maps[i];
+            std::ranges::stable_sort(versions, [&maps](size_t a, size_t b) { return IsOlder(maps[b], maps[a]); });
+            std::optional<size_t> taken;
 
-            if (map.Why.empty())
+            for (const size_t version : versions)
             {
+                MCMap& map = maps[version];
+
+                if (taken.has_value())
+                {
+                    map.Why =
+                        std::format("Another package of the same map takes its place: {}.", maps[*taken].FileName());
+                    continue;
+                }
+
                 map.Why = there.WhyNot(map.List).value_or("");
-            }
 
-            for (size_t j = 0; j < in.size() && map.Why.empty(); j++)
-            {
-                map.Why = WhyNotBeside(map.List, maps[in[j]].List).value_or("");
-            }
+                for (size_t j = 0; j < in.size() && map.Why.empty(); j++)
+                {
+                    map.Why = WhyNotBeside(map.List, maps[in[j]].List).value_or("");
+                }
 
-            if (map.Why.empty())
-            {
-                in.push_back(i);
+                if (map.Why.empty())
+                {
+                    taken = version;
+                    in.push_back(version);
+                }
             }
         }
     }
@@ -520,16 +532,26 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
     return std::nullopt;
 }
 
-std::vector<MCMapFile> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
-                                            std::set<std::string, std::less<>> named) const
+bool MCMapsThere::HasLoose(const MCListedFile& file) const
+{
+    return _Loose.contains(file.Path);
+}
+
+MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
+                                                      std::set<std::string, std::less<>> named) const
 {
     const std::string lowered = MCMapPackage::Lowered(file);
     std::vector<MCMapFile> files;
-    const auto take = [&files](const auto& loose)
+    std::optional<std::string> unread;
+    const auto take = [&files, &unread](const auto& loose)
     {
         if (std::optional<std::vector<uint8_t>> bytes = MCMapPackage::BytesOf(loose.second); bytes.has_value())
         {
             files.push_back({.Path = loose.first, .Bytes = std::move(*bytes)});
+        }
+        else if (!unread.has_value())
+        {
+            unread = std::format("{} can't be read.", MCFileSystem::ToUtf8(loose.second));
         }
     };
 
@@ -542,6 +564,11 @@ std::vector<MCMapFile> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
     }
 
     const auto mission = std::ranges::find(files, std::format("data/missions/{}.fit", lowered), &MCMapFile::Path);
+
+    if (unread.has_value())
+    {
+        return std::unexpected(std::move(*unread));
+    }
 
     if (mission == files.end())
     {
@@ -576,7 +603,8 @@ std::vector<MCMapFile> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
         }
     }
 
-    return files;
+    return unread.has_value() ? MCResult<std::vector<MCMapFile>>(std::unexpected(std::move(*unread)))
+                              : std::move(files);
 }
 
 std::vector<MCMap> MCAddedMaps::In(const MCPlaces& places)
@@ -702,9 +730,9 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
 
     for (const MCMap& map : replaced)
     {
-        if (!std::filesystem::equivalent(map.From, added.At, error))
+        if (!std::filesystem::equivalent(map.From, added.At, error) && !TakeOut(map))
         {
-            TakeOut(map);
+            added.Stayed.push_back(map.From);
         }
     }
 
@@ -803,12 +831,14 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
     const auto wasUnpacked = [&before](const MCMap& map)
     { return std::ranges::contains(before, map.List, &MCUnpacked::List); };
 
+    std::optional<MCMapsThere> there;
+
     if (!started.Maps.empty())
     {
         // A map that was in the game stays: it's the new one that gives way.
         SortByAge(started.Maps);
         std::ranges::stable_partition(started.Maps, wasUnpacked);
-        Judge(started.Maps, MCMapsThere(places));
+        Judge(started.Maps, there.emplace(places));
     }
 
     std::set<std::string> kept;
@@ -849,6 +879,12 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
 
         for (const MCListedFile& file : map.List.Files)
         {
+            // The same file copied in by hand is the game folder's own still, as a match's other player may have it.
+            if (there->HasLoose(file))
+            {
+                continue;
+            }
+
             std::string path = file.Path;
             std::ranges::replace(path, '/', '\\');
             started.Files.emplace(std::move(path), to / file.Path);

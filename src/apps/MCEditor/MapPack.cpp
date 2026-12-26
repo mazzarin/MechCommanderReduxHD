@@ -214,11 +214,17 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
                         .Authors = authors,
                         .Needs = needsOf(map)};
     const std::set<std::string, std::less<>> own = ownNamesOf(map, name);
-    std::vector<MCMapFile> files = MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, facts.Kind, own);
+    MCMapPackage::MCResult<std::vector<MCMapFile>> files =
+        MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, facts.Kind, own);
+
+    if (!files.has_value())
+    {
+        return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
+    }
 
     for (const std::string& needed : own)
     {
-        if (std::ranges::none_of(files, [&needed](const MCMapFile& packed) { return stemOf(packed.Path) == needed; }))
+        if (std::ranges::none_of(*files, [&needed](const MCMapFile& packed) { return stemOf(packed.Path) == needed; }))
         {
             return std::unexpected(
                 std::format("{} can't be packed: its save's {} is missing. Save it again.", file, needed));
@@ -226,14 +232,14 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
     }
 
     // Written again they don't; changed here, they wouldn't be the map maker's own any more, which a match compares.
-    if (std::ranges::any_of(files, namesFolder))
+    if (std::ranges::any_of(*files, namesFolder))
     {
         return std::unexpected(std::format("{} can't be packed: an older editor wrote a folder of this computer in its "
                                            "files. Save it again, or --map build {}.",
                                            file, file));
     }
 
-    const MCMapPackage::MCResult<std::vector<uint8_t>> zip = MCMapPackage::Zip(facts, std::move(files));
+    const MCMapPackage::MCResult<std::vector<uint8_t>> zip = MCMapPackage::Zip(facts, std::move(*files));
 
     if (!zip.has_value())
     {

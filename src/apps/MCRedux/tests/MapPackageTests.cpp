@@ -9,6 +9,7 @@
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
 #include "main/MCGameContext.h"
+#include "main/MCGamePaths.h"
 #include "network/MCGameDataHash.h"
 #include "platform/MCFileSystem.h"
 
@@ -478,6 +479,17 @@ TEST_CASE("Map package: 1998's distribution file is read, whole or not at all")
               "no .mpk or .sol"));
     CHECK(
         Has(FromBytes(BuildFastFile({{.Name = "data\\savegame\\a.sol", .Data = BytesOf("x")}})).error(), "no mission"));
+    // Two archives in it of the same bytes, which could go on for as many as it lists; and more files than a map's in all.
+    const FastEntry room = {.Name = "data\\savegame\\OLDMAP.MPK", .Data = BytesOf("the room's")};
+    const FastEntry archive = {.Name = "OLDMAP.FST", .Data = BuildFastFile({{.Name = "data\\missions\\a.fit"}})};
+    std::vector<uint8_t> shared = BuildFastFile({archive, {.Name = "B.FST"}});
+    std::ranges::copy_n(shared.begin() + sizeof(int32_t), 3 * sizeof(int32_t),
+                        shared.begin() + sizeof(int32_t) + RecordBytes);
+    CHECK_EQ(FromBytes(shared).error(), "It's damaged.");
+    const FastEntry half = {
+        .Name = "HALF.FST",
+        .Data = BuildFastFile(std::vector<FastEntry>(MCMapPackage::MostFiles / 2, {.Name = "data\\missions\\a.fit"}))};
+    CHECK_EQ(FromBytes(BuildFastFile({room, half, half})).error(), "It holds more than a map can.");
     CHECK(!FromBytes({}).has_value());
     CHECK(!FromBytes(BytesOf("anything else at all")).has_value());
     const std::vector<uint8_t> right = dpk("", true);
@@ -538,6 +550,17 @@ TEST_CASE("Added maps: one is added, listed, replaced by its next version, and t
     const auto out = std::ranges::find(maps, "1", [](const auto& map) { return map.List.Facts.Version; });
     CHECK_EQ(out->Why, "Another package of the same map takes its place: starfall (1).mcgmap.");
     CHECK(Has(MCAddedMaps::Remove(game.Places, "starfall").error(), "more than one package"));
+    // A new version that can't be in the game leaves the one before it there.
+    std::vector<MCMapFile> clashing = FilesFor(MapFile, "3");
+    clashing.push_back({.Path = "data/missions/profiles/pm100100.fit", .Bytes = BytesOf("a stronger unit")});
+    Write(game.Maps() / "3.mcgmap", Text(Packed(FactsFor(MapFile, "3"), clashing)));
+    maps = MCAddedMaps::In(game.Places);
+    const auto whyOf = [&maps](std::string_view version)
+    { return std::ranges::find(maps, version, [](const auto& map) { return map.List.Facts.Version; })->Why; };
+    CHECK_EQ(whyOf("3"), "The game has its own data/missions/profiles/pm100100.fit already.");
+    CHECK_EQ(whyOf("2"), "");
+    CHECK(!whyOf("1").empty());
+    std::filesystem::remove(game.Maps() / "3.mcgmap");
     REQUIRE(MCAddedMaps::Remove(game.Places, "starfall (1).mcgmap").has_value());
 
     const auto newer = MCAddedMaps::Add(game.Places, second);
@@ -698,8 +721,45 @@ TEST_CASE("Added maps: the game starts with what's in the Maps folder, and witho
              (std::map<std::string, std::string>{{"mine/", ""}, {"mine/notes.txt", "a player's"}}));
 }
 
+namespace
+{
+    /// <summary>The game's folders that a match's data is looked for in, as system.cfg gives them.</summary>
+    class MCMatchPaths
+    {
+    public:
+        MCMatchPaths()
+        {
+            for (auto& [path, was] : _Paths)
+            {
+                std::swap(path.get(), was);
+            }
+        }
+
+        ~MCMatchPaths()
+        {
+            for (auto& [path, was] : _Paths)
+            {
+                std::swap(path.get(), was);
+            }
+        }
+
+        MCMatchPaths(const MCMatchPaths&) = delete;
+        MCMatchPaths& operator=(const MCMatchPaths&) = delete;
+
+    private:
+        std::array<std::pair<std::reference_wrapper<std::string>, std::string>, 5> _Paths = {{
+            {MissionPath, "data\\missions\\"},
+            {WarriorPath, "data\\missions\\warriors\\"},
+            {ProfilePath, "data\\missions\\profiles\\"},
+            {TerrainPath, "data\\terrain\\"},
+            {SavePath, "data\\savegame\\"},
+        }};
+    };
+}
+
 TEST_CASE("Added maps: a match on one compares the same as with its files copied in by hand, and others don't change")
 {
+    const MCMatchPaths paths;
     const MCGameToAddTo game("match");
     // A scenario with units and pilots of its own, and the room's file that names it.
     std::vector<MCMapFile> files = FilesFor(MapFile);
@@ -784,6 +844,28 @@ TEST_CASE("Added maps: a match on one compares the same as with its files copied
     };
 
     CHECK_EQ(look(pilots, makers), added);
+
+    // Copied in by hand and added too: every match compares as with the copies alone.
+    for (const auto& [path, file] : pilots)
+    {
+        std::string copy = path;
+        std::ranges::replace(copy, '\\', '/');
+        Write(maker.Places.Game / copy, Read(file));
+    }
+
+    const auto makersStock = [&]
+    {
+        MCFileSystem::SetGameRoot(maker.Places.Game);
+        return ofStock();
+    };
+
+    const uint32_t byHand = look({}, makersStock);
+    CHECK(byHand != stockAlone);
+    Write(maker.Maps() / "starfall.mcgmap", Text(Packed(FactsFor(MapFile), files)));
+    const MCAddedMaps::MCStarted both = MCAddedMaps::Start(maker.Places);
+    REQUIRE_EQ(both.Maps.size(), 1u);
+    CHECK_EQ(both.Maps[0].Why, "");
+    CHECK_EQ(look(both.Files, makersStock), byHand);
 }
 
 TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")

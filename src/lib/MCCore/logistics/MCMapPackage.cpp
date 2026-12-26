@@ -573,8 +573,15 @@ namespace
         return path;
     }
 
-    /// <summary>The files of a .dpk, or of the archive in it, unpacked.</summary>
-    MCResult<std::vector<MCMapFile>> OldFilesOf(std::span<const uint8_t> archive)
+    /// <summary>What a .dpk may still hold, unpacked: its own files, its archives and the files in them are counted together.</summary>
+    struct MCOldRoom
+    {
+        size_t Files = MostFiles;
+        uint64_t Bytes = MostBytes;
+    };
+
+    /// <summary>The files of a .dpk, or of an archive in it, unpacked, and taken from <paramref name="room"/>.</summary>
+    MCResult<std::vector<MCMapFile>> OldFilesOf(std::span<const uint8_t> archive, MCOldRoom& room)
     {
         const std::optional<std::vector<MCOldEntry>> entries = DirectoryIn(archive, archive.size());
 
@@ -583,18 +590,21 @@ namespace
             return std::unexpected(std::string(NotAPackage));
         }
 
-        if (entries->size() > MostFiles)
+        if (entries->size() > room.Files)
         {
             return std::unexpected(std::string(TooLarge));
         }
 
+        room.Files -= entries->size();
         std::vector<MCMapFile> files;
-        uint64_t bytes = 0;
+        // Files that share their bytes would unpack a small archive again and again: together they're no more than it has.
+        uint64_t stillStored = archive.size() - sizeof(int32_t) - entries->size() * sizeof(MCOldEntry);
 
         for (const MCOldEntry& entry : *entries)
         {
             const bool isInside =
                 entry.Offset >= 0 && entry.Stored >= 0 && entry.Unpacked >= 0 &&
+                static_cast<uint64_t>(entry.Stored) <= stillStored &&
                 static_cast<uint64_t>(entry.Offset) + static_cast<uint64_t>(entry.Stored) <= archive.size();
 
             if (!isInside)
@@ -602,12 +612,14 @@ namespace
                 return std::unexpected(std::string(Damaged));
             }
 
-            bytes += static_cast<uint64_t>(entry.Unpacked);
+            stillStored -= static_cast<uint64_t>(entry.Stored);
 
-            if (bytes > MostBytes)
+            if (static_cast<uint64_t>(entry.Unpacked) > room.Bytes)
             {
                 return std::unexpected(std::string(TooLarge));
             }
+
+            room.Bytes -= static_cast<uint64_t>(entry.Unpacked);
 
             const std::span<const uint8_t> stored =
                 archive.subspan(static_cast<size_t>(entry.Offset), static_cast<size_t>(entry.Stored));
@@ -681,7 +693,8 @@ namespace
 
     MCResult<MCPackage> FromOld(std::span<const uint8_t> dpk)
     {
-        MCResult<std::vector<MCMapFile>> outer = OldFilesOf(dpk);
+        MCOldRoom room;
+        MCResult<std::vector<MCMapFile>> outer = OldFilesOf(dpk, room);
 
         if (!outer.has_value())
         {
@@ -699,7 +712,7 @@ namespace
                 continue;
             }
 
-            MCResult<std::vector<MCMapFile>> inner = OldFilesOf(file.Bytes);
+            MCResult<std::vector<MCMapFile>> inner = OldFilesOf(file.Bytes, room);
 
             if (!inner.has_value())
             {

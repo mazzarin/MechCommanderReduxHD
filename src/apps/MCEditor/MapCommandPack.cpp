@@ -152,6 +152,12 @@ CommandReport addCommand(const CommandOptions& options)
 
     report.text += std::format("\n  {}\n", pathText(added->At));
 
+    for (const std::filesystem::path& stayed : added->Stayed)
+    {
+        report.json["not removed"].push_back(pathText(stayed));
+        report.text += std::format("  The other package can't be removed: {}\n", pathText(stayed));
+    }
+
     if (!added->WasThere)
     {
         report.text += std::format("  It's in {} from the game's next start.\n",
