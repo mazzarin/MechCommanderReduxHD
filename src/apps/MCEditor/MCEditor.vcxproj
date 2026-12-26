@@ -250,7 +250,10 @@
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="portable\PortableMain.cpp" />
+    <ClCompile Include="portable\PortableMain.cpp">
+      <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>

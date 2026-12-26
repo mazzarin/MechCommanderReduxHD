@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL_log.h>
 #include <filesystem>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -59,7 +60,11 @@ std::filesystem::path MCProgramPath()
     }
 
     path.resize(std::strlen(path.c_str()));
-    return std::filesystem::path(path);
+
+    // Started by a link to it (one in ~/bin), the system gives the link's path: the programs beside it are the real one's.
+    std::error_code unresolved;
+    const std::filesystem::path real = std::filesystem::canonical(path, unresolved);
+    return unresolved ? std::filesystem::path(path) : real;
 #endif
 }
 
