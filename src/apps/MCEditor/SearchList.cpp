@@ -241,7 +241,7 @@ void SearchList::OnPaint()
 {
     Default();
 
-    if (_emptyText.IsEmpty() || GetItemCount() > 0)
+    if (!showsEmptyText())
     {
         return;
     }
@@ -267,6 +267,11 @@ void SearchList::OnPaint()
     dc.SelectObject(before);
 }
 
+bool SearchList::showsEmptyText() const
+{
+    return !_emptyText.IsEmpty() && GetItemCount() == 0;
+}
+
 bool SearchList::needsScrollBar() const
 {
     return GetItemCount() > GetCountPerPage();
@@ -289,7 +294,8 @@ void SearchList::sizeColumns(bool besideScrollBar)
 
     for (size_t column = 0; column < _shares.size(); column++)
     {
-        const bool isLast = column + 1 == _shares.size();
+        // The text of an empty list has the whole width: the lines between the columns would go through it.
+        const bool isLast = column + 1 == _shares.size() || showsEmptyText();
         const int share = isLast ? rest : (width - bar) * _shares[column] / shares;
         SetColumnWidth(static_cast<int>(column), share);
         rest -= share;
