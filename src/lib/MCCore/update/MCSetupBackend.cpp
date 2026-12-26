@@ -108,7 +108,7 @@ namespace
 
         if (!program.Sha256 || program.Size == 0)
         {
-            return "release.json gives the program no size or SHA-256";
+            return std::string(MCProgramDownload::NoSizeText);
         }
 
         if (program.Silent.empty())

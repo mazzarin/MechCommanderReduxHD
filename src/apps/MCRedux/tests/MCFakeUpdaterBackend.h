@@ -2,8 +2,12 @@
 
 #include "main/MCUpdater.h"
 
+#include <chrono>
+#include <thread>
+
 // The tests' stand-in for the program's updater backend (the Mac app's Sparkle, main/MCUpdater.h's MCBackend): it keeps
 // what it's asked, and the test reports its steps (MCUpdater::Found, Ready, Failed and the like) as the backend would.
+// And the game's frames, run until what a test waits for.
 
 namespace MCTestUpdater
 {
@@ -57,4 +61,30 @@ namespace MCTestUpdater
 
         std::shared_ptr<MCBackendLog> Log = std::make_shared<MCBackendLog>();
     };
+
+    /// <summary>How long a test waits for the updater's work, and how often it looks.</summary>
+    constexpr std::chrono::seconds WorkWait{30};
+    constexpr std::chrono::milliseconds LookAgain{5};
+
+    /// <summary>
+    /// Runs the updater's frames until <paramref name="done"/>, as the game does; false if it isn't within
+    /// <paramref name="wait"/>.
+    /// </summary>
+    inline bool FramesUntil(const std::function<bool()>& done, std::chrono::seconds wait = WorkWait)
+    {
+        const auto until = std::chrono::steady_clock::now() + wait;
+
+        while (!done())
+        {
+            if (std::chrono::steady_clock::now() > until)
+            {
+                return false;
+            }
+
+            MCUpdater::Frame();
+            std::this_thread::sleep_for(LookAgain);
+        }
+
+        return true;
+    }
 }

@@ -112,14 +112,18 @@ void MCProgramDownload::Frame()
 
     uint64_t received = 0;
     bool finished = false;
+    bool afterAnother = false;
     std::string error;
 
     {
         const std::scoped_lock lock(_Download->Mutex);
         received = _Download->Received;
         finished = _Download->Finished;
+        afterAnother = _Download->AfterAnother;
         error = _Download->Error;
     }
+
+    MCUpdater::AfterAnother(afterAnother && !finished);
 
     if (!finished)
     {

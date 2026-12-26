@@ -345,6 +345,7 @@ std::string MCUpdateScreen::StatusText(const MCStatus& status, std::string_view 
             return FoundLine(status, running);
         case MCStage::Downloading:
             return MCUpdater::DownloadStopped() ? std::format(StoppedFormat, InHand(status))
+                   : status.AfterAnother        ? std::string(AfterDownloadText)
                                                 : std::format(DownloadingFormat, InHand(status));
         case MCStage::Ready:
             return ReadyText(status);

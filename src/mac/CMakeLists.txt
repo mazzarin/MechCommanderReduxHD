@@ -251,7 +251,7 @@ add_dependencies(MCInstallerMac MCInstallerMacApp)
 # The Mac's shared installer's download too (InstallerTests.cpp), POSIX alone, without the precompiled header.
 set_source_files_properties(${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_TELEMETRY_BACKEND} ${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm
-                        ${MC_CURL_SOURCES})
+                        ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)

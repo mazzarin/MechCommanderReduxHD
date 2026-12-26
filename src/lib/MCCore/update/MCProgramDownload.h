@@ -12,7 +12,7 @@
 /// Port-only: the updater's program half where the game fetches the program itself (main/MCUpdater.h's backend): the
 /// program release.json gives this copy is found, downloaded on a thread of its own, reported each frame, and ready,
 /// failed or stopped. What it downloads, and how that goes in, is the system's own: Windows' setup or its files
-/// (update/MCSetupBackend.h).
+/// (update/MCSetupBackend.h), Linux's AppImage (apps/MCRedux/MCAppImageBackend.h).
 /// </summary>
 class MCProgramDownload : public MCUpdater::MCBackend
 {
@@ -29,7 +29,18 @@ public:
         bool Finished = false;
         /// <summary>What failed; empty, it's in and checked, ready to go in.</summary>
         std::string Error;
+        /// <summary>Another copy of the game downloads the program: this one goes on after it (Linux).</summary>
+        bool AfterAnother = false;
+
+        void WaitForAnother(bool waits)
+        {
+            const std::scoped_lock lock(Mutex);
+            AfterAnother = waits;
+        }
     };
+
+    /// <summary>What's wrong with a program that can't be checked.</summary>
+    static constexpr std::string_view NoSizeText = "release.json gives the program no size or SHA-256";
 
     /// <summary>A program's hosted file: a transfer to its folder, and its name there.</summary>
     struct MCHosted

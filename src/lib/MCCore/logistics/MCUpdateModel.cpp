@@ -95,7 +95,8 @@ namespace
                 return std::format("A NEWER VERSION IS OUT: {} TO DOWNLOAD.", MCUpdateWork::SizeText(status.Expected));
             }
             case MCStage::Downloading:
-                return std::format("DOWNLOADING: {}.", InHandText(status));
+                return status.AfterAnother ? std::string("WAITING FOR ANOTHER DOWNLOAD TO FINISH.")
+                                           : std::format("DOWNLOADING: {}.", InHandText(status));
             case MCStage::Ready:
             {
                 // In a lobby's room, what RESTART does there (network/MCLobbyUpdate.h).
