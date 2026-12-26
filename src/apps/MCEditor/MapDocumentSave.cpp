@@ -569,17 +569,21 @@ CString MapDocument::tileTablePath() const
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
-void MapDocument::updatePathMaps(const CString& elvName)
+bool MapDocument::updatePathMaps(const CString& elvName)
 {
     ScenarioMap*& scenarioMap = map->scenarioMap;
     GlobalMap*& globalMap = map->globalMap;
-    auto built = std::make_unique<ScenarioMap>();
-    built->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+    std::unique_ptr<ScenarioMap, MovementMapDeleter> built(new ScenarioMap());
+
+    // Port: the original writes one that wasn't made, without Teditor\template.fit, all the same.
+    if (built->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET) == 0)
+    {
+        return false;
+    }
 
     if (scenarioMap != nullptr && globalMap != nullptr && globalMap->areas != nullptr && built->isSameAs(*scenarioMap))
     {
-        built->destroy();
-        return;
+        return true;
     }
 
     if (scenarioMap != nullptr)
@@ -598,6 +602,7 @@ void MapDocument::updatePathMaps(const CString& elvName)
 
     globalMap = new GlobalMap();
     globalMap->init(scenarioMap);
+    return true;
 }
 
 void MapDocument::buildPathMaps()
@@ -609,7 +614,11 @@ void MapDocument::buildPathMaps()
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
 
-    updatePathMaps(elvName);
+    if (!updatePathMaps(elvName))
+    {
+        return;
+    }
+
     CFile datFile;
 
     if (datFile.Open(datName, PATH_MAP_OPEN_FLAGS))
@@ -801,7 +810,11 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         archive.Close();
     }
 
-    updatePathMaps(elvName);
+    if (!updatePathMaps(elvName))
+    {
+        return false;
+    }
+
     CFile datFile;
 
     if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))

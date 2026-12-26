@@ -283,7 +283,8 @@ public:
     /// and the global map from it, or keeps those it has when nothing the units move by has changed: the global map is
     /// slow to build.
     /// </summary>
-    void updatePathMaps(const CString& elvName);
+    /// <returns>Whether they were made; without them, which is said, the map keeps those it has.</returns>
+    bool updatePathMaps(const CString& elvName);
     /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
     /// them (.dat and .gmm) beside.

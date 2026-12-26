@@ -1366,6 +1366,39 @@ TEST_CASE("Mission file: a map's delete leaves a script written by hand, whateve
     CHECK(!std::filesystem::exists(script));
 }
 
+/// <summary>
+/// The movement map needs Teditor\template.fit: without it a save wrote the .dat and the .gmm of a map where nothing is in
+/// the way, over the good ones, and said it had saved.
+/// </summary>
+TEST_CASE("Mission file: a save without the movement map's table fails and leaves the files as they were")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-template");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::filesystem::path table = game.DatabasePath().parent_path() / "template.fit";
+    const std::string rows = Bytes(table);
+    REQUIRE(!rows.empty());
+    std::filesystem::remove(table);
+    const std::string refused = SavedAndSaid(document, game.MapPath("mine"));
+    CHECK(refused.starts_with("not saved\n"));
+    CHECK(refused.contains("template.fit"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+    WriteBytes(table, rows);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK_EQ(Bytes(game.TerrainFolder() / "mine.gmm"), before.at("Terrain/mine.gmm"));
+}
+
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
 {
     if (!MCEditorTestGame::HasEditor())

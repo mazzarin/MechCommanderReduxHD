@@ -1393,6 +1393,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A save that fails partway leaves the map and its mission as they were. It left some of it new and some old. One that is
   cut short, as by a crash or a power cut, is put back when the editor or the map command next starts. A full disk is said
   too: a mission script or a `.dpk` cut short passed for a whole one.
+- A save that can't work out where units can move, as `Teditor\template.fit` is missing, fails. It wrote a map with nothing
+  in the way.
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
