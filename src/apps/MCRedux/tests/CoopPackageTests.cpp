@@ -935,7 +935,11 @@ TEST_CASE_ISOLATED("game: a co-op copy in the game folder isn't a fan campaign's
     }
 
     REQUIRE(MCTestGame::StartLogistics());
-    const MCTestGame::SaveGameCleanup cleanup;
+    // A user folder of its own: another test's copy left in the shared one would be read with no game's data to check
+    // its 'Mechs by.
+    const MCScratchFolder user(Group, "copies-user");
+    const std::filesystem::path shared = MCFileSystem::UserRoot();
+    MCFileSystem::SetUserRoot(user.Path());
     constexpr std::array<std::string_view, 2> Players = {HostName, GuestName};
     const std::string own = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Players, 1);
     const std::filesystem::path kept = MCTestGuest::CoopCopyFile(own);
@@ -949,6 +953,7 @@ TEST_CASE_ISOLATED("game: a co-op copy in the game folder isn't a fan campaign's
     CHECK(reader.FindFileSources(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)).empty());
     CHECK(MCCoopCampaign::Copies(std::string(PackId)).empty());
     CHECK(Among(MCCoopCampaign::Copies(std::nullopt), own));
+    MCFileSystem::SetUserRoot(shared);
 }
 
 /// <summary>
