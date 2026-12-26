@@ -6,6 +6,7 @@
 #include "EditorWindowRun.h"
 
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorText.h"
 #include "../../MCEditor/MapPickTool.h"
 #include "../../MCEditor/ParameterEdit.h"
 #include "../../MCEditor/PlaceObjectTool.h"
@@ -94,6 +95,22 @@ namespace
         int32_t y = 0;
         map.cellToWorld(cell.x, cell.y, &x, &y);
         return {x, y};
+    }
+}
+
+/// <summary>A number copied with a space before it is read too.</summary>
+TEST_CASE("Editor fields: a typed number is read as Windows reads one")
+{
+    constexpr int32_t Most = 1000;
+    CHECK_EQ(typedNumber("50", Most), 50);
+    CHECK_EQ(typedNumber(" \t50 ", Most), 50);
+    CHECK_EQ(typedNumber("4x", Most), 4);
+    CHECK_EQ(typedNumber("1001", Most), Most);
+    CHECK_EQ(typedNumber("3000000000", Most), Most);
+
+    for (const char* const none : {"", "  ", "x4", "-5", "99999999999"})
+    {
+        CHECK_EQ(typedNumber(none, Most), 0);
     }
 }
 
