@@ -910,12 +910,17 @@ SDL_GPUCommandBuffer* MCUploadBatch::Begin()
         own.Memory = nullptr;
     }
 
+    const MCFrameLog::GraphicsScope waited;
     return SDL_AcquireGPUCommandBuffer(_Device.get());
 }
 
 std::expected<void, std::string> MCUploadBatch::End(SDL_GPUCommandBuffer& commands)
 {
-    SDL_GPUFence* const fence = SDL_SubmitGPUCommandBufferAndAcquireFence(&commands);
+    SDL_GPUFence* fence = nullptr;
+    {
+        const MCFrameLog::GraphicsScope waited;
+        fence = SDL_SubmitGPUCommandBufferAndAcquireFence(&commands);
+    }
 
     if (_Slots != nullptr)
     {

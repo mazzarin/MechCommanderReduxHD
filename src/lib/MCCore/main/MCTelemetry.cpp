@@ -4,6 +4,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
 #include "logistics/MCMenuScreens.h"
@@ -252,15 +253,14 @@ namespace
         bool Missed = false;
 
         /// <summary>A frame's, <paramref name="freeze"/> or not: only a freeze's is summed.</summary>
-        void Count(std::optional<std::chrono::nanoseconds> time, bool freeze)
+        void Count(const std::optional<std::chrono::duration<double, std::milli>>& time, bool freeze)
         {
             Said = Said || time.has_value();
 
             if (freeze)
             {
                 Missed = Missed || !time.has_value();
-                Milliseconds +=
-                    std::chrono::duration<double, std::milli>(time.value_or(std::chrono::nanoseconds{})).count();
+                Milliseconds += time.value_or(std::chrono::nanoseconds{}).count();
             }
         }
 
@@ -299,6 +299,13 @@ namespace
         /// <summary>The whole computer's processor time over these frames: at work on any program, and in all.</summary>
         MCFreezeSum Busy;
         MCFreezeSum Capacity;
+        /// <summary>
+        /// The game's thread's waits in these frames, apart from the wait to show them: on the graphics chip's driver, and
+        /// on files. What they, the wait to show and the thread's processor time leave is a wait not timed (a sound's
+        /// decoder) or the system's (memory read back from the disk, no processor given).
+        /// </summary>
+        MCFreezeSum Graphics;
+        MCFreezeSum Files;
         /// <summary>The time since the last freeze ended (ms); Never too after time that wasn't measured. Not kept.</summary>
         double SinceLast = Never;
 
@@ -310,6 +317,11 @@ namespace
             Thread.Count(parts.Used.Thread, freeze);
             Busy.Count(computer.has_value() ? std::optional(computer->Busy) : std::nullopt, freeze);
             Capacity.Count(computer.has_value() ? std::optional(computer->Capacity) : std::nullopt, freeze);
+            // Never more than the frame, whose clock is another.
+            const auto within = [milliseconds](double wait)
+            { return std::chrono::duration<double, std::milli>(std::min(wait, milliseconds)); };
+            Graphics.Count(parts.GraphicsMilliseconds.transform(within), freeze);
+            Files.Count(parts.FilesMilliseconds.transform(within), freeze);
             AddTimeouts(parts.WaitTimeouts);
 
             if (!freeze)
@@ -335,6 +347,8 @@ namespace
             Thread.Add(other.Thread);
             Busy.Add(other.Busy);
             Capacity.Add(other.Capacity);
+            Graphics.Add(other.Graphics);
+            Files.Add(other.Files);
         }
 
     private:
@@ -969,6 +983,8 @@ namespace
         KeepSum(file, "FreezesCpuMs", freezes.Thread);
         KeepSum(file, "FreezesBusyMs", freezes.Busy);
         KeepSum(file, "FreezesCapacityMs", freezes.Capacity);
+        KeepSum(file, "FreezesGraphicsMs", freezes.Graphics);
+        KeepSum(file, "FreezesFilesMs", freezes.Files);
         file.WriteIdLongArray("LateSlices", KeptCounts(tally.Late.Slices));
     }
 
@@ -996,6 +1012,8 @@ namespace
         tally.Freezes.Thread = ReadSum(file, "FreezesCpuMs", froze);
         tally.Freezes.Busy = ReadSum(file, "FreezesBusyMs", froze);
         tally.Freezes.Capacity = ReadSum(file, "FreezesCapacityMs", froze);
+        tally.Freezes.Graphics = ReadSum(file, "FreezesGraphicsMs", froze);
+        tally.Freezes.Files = ReadSum(file, "FreezesFilesMs", froze);
         tally.MoviesBehind = file.Read<int32_t>("MoviesBehind").value_or(0);
         tally.WeatherThinnedSeconds = file.Read<float>("WeatherThinned").value_or(0.0f);
         tally.LoggedSeconds = file.Read<float>("Logged").value_or(0.0f);
@@ -1350,8 +1368,10 @@ namespace
             json.Integer("waitTimeouts", *freezes.WaitTimeouts);
         }
 
-        for (const auto& [name, sum] : {std::pair("cpuMs", &freezes.Thread), std::pair("busyMs", &freezes.Busy),
-                                        std::pair("capacityMs", &freezes.Capacity)})
+        for (const auto& [name, sum] :
+             {std::pair("cpuMs", &freezes.Thread), std::pair("busyMs", &freezes.Busy),
+              std::pair("capacityMs", &freezes.Capacity), std::pair("graphicsMs", &freezes.Graphics),
+              std::pair("filesMs", &freezes.Files)})
         {
             if (const std::optional<double> known = sum->Known(); known.has_value())
             {
@@ -2368,6 +2388,7 @@ auto MCTelemetry::Frame() -> void
     }
 
     const MCFrameLog::MCWaits waits = MCFrameLog::TakeWaits();
+    const std::optional<double> files = MCFirstUses::TakeFileWait();
     MCFrameLog::TimeWaits(true);
     // By the time awake, so a frame across the machine asleep counts only its waking part.
     const MCFrameStart now{.Awake = Backend->Awake(), .Used = Backend->ProcessorTimes()};
@@ -2379,6 +2400,8 @@ auto MCTelemetry::Frame() -> void
               {.ShowMilliseconds = waits.ShowMilliseconds,
                .WaitTimeouts = waits.Timeouts,
                .HeldMilliseconds = waits.HeldMilliseconds,
+               .GraphicsMilliseconds = waits.GraphicsMilliseconds,
+               .FilesMilliseconds = files,
                .Logged = MCFrameLog::Enabled(),
                .Used = now.Used.Since(last->Used)});
     }
@@ -2395,6 +2418,7 @@ auto MCTelemetry::Unseen() -> void
 {
     // Its waits are taken, so never counted in the next frame's, and none is timed until a frame is measured again.
     MCFrameLog::TakeWaits();
+    MCFirstUses::TakeFileWait();
     MCFrameLog::TimeWaits(false);
     FrameWeather = 1.0f;
     DropFrame();
