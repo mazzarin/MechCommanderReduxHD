@@ -55,6 +55,10 @@
     <ClCompile Include="abl\MCAblExecExpressions.cpp" />
     <ClCompile Include="abl\MCAblExecStatements.cpp" />
     <ClCompile Include="abl\MCAblExpressions.cpp" />
+    <ClCompile Include="abl\MCAblIncludes.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp" />
     <ClCompile Include="abl\MCAblModule.cpp" />
     <ClCompile Include="abl\MCAblObjectActionRoutines.cpp" />
@@ -848,6 +852,7 @@
     <ClInclude Include="abl\MCAblDebuggerWindow.h" />
     <ClInclude Include="abl\MCAblEffects.h" />
     <ClInclude Include="abl\MCAblErrors.h" />
+    <ClInclude Include="abl\MCAblIncludes.h" />
     <ClInclude Include="abl\MCAblModule.h" />
     <ClInclude Include="abl\MCAblRoutineList.h" />
     <ClInclude Include="abl\MCAblRoutines.h" />

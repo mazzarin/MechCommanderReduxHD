@@ -919,9 +919,13 @@
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,
-       which the editor doesn't link: plain C++, without the precompiled header. Their SHA-256 (lib/MCSha256.h) includes
+       which the editor doesn't link: plain C++, without the precompiled header, with what a script includes
+       (abl/MCAblIncludes.h). Their SHA-256 (lib/MCSha256.h) includes
        MCCore's own stdafx.h, and is libsodium's, below. -->
   <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblIncludes.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -938,6 +942,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblIncludes.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />

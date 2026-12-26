@@ -258,6 +258,9 @@ TEST_CASE("Map package: a map packed is read back as it was, from its file and f
     files.push_back({.Path = "data/terrain/starfall.log.hd", .Bytes = std::vector<uint8_t>(200'000, 7)});
     files.push_back({.Path = "data/missions/isstarfall.txt", .Bytes = {}});
     files.push_back({.Path = "data/missions/warriors/anyname.fit", .Bytes = BytesOf("values")});
+    // A script's name may have a dot in it, and what it includes goes with it.
+    files.push_back({.Path = "data/missions/warriors/scout.v2.abl", .Bytes = BytesOf("a script")});
+    files.push_back({.Path = "data/missions/warriors/scout.abi", .Bytes = BytesOf("its constants")});
     const std::vector<uint8_t> zip = Packed(facts, files);
     CHECK(zip.size() < 20'000);
     CHECK_EQ(Packed(facts, files), zip);
@@ -319,6 +322,8 @@ TEST_CASE("Map package: a path that isn't a map's file is refused")
         {"data/savegame/save.sav", "isn't a kind of file a map has there"},
         {"data/missions/starfall.exe", "isn't a kind of file a map has there"},
         {"data/missions/starfall.exe.fit", "isn't a kind of file a map has there"},
+        {"data/missions/warriors/scout.v2.exe", "isn't a kind of file a map has there"},
+        {"data/missions/warriors/.abl", "isn't a kind of file a map has there"},
         {"data/missions/starfall", "isn't a kind of file a map has there"},
         {"data/missions/.fit", "isn't a kind of file a map has there"},
         {"data/missions/gamesys.fit", "isn't a file of the map starfall"},
@@ -931,6 +936,57 @@ TEST_CASE("Added maps: a match on one compares the same as with its files copied
     REQUIRE_EQ(both.Maps.size(), 1u);
     CHECK_EQ(both.Maps[0].Why, "");
     CHECK_EQ(look(both.Files, makersStock), byHand);
+}
+
+TEST_CASE("Map package: what a map's own scripts include goes with it, but for the game's own")
+{
+    const MCGameToAddTo maker("includes");
+    Write(maker.Places.Game / "SCRIPTS.FST",
+          Text(BuildFastFile({{.Name = "data\\missions\\warriors\\OConst.abi", .Data = BytesOf("the game's own")}})));
+
+    for (const MCMapFile& file : FilesFor(MapFile))
+    {
+        Write(maker.Places.Game / file.Path, Text(file.Bytes));
+    }
+
+    const std::filesystem::path missions = maker.Places.Game / "data" / "missions";
+    Write(missions / "starfall.fit", "FITini\n[Warrior1]\nst Brain = \"lookout\"\nFITend\n");
+    Write(
+        missions / "warriors" / "Lookout.abl",
+        "module Lookout : integer;\n#include_ \"OConst.abi\"\n// #include_ \"gone.abi\"\n#include_ \"WatchCfg.abl\"\n");
+    Write(missions / "warriors" / "WatchCfg.abl", "#include \"data\\missions\\warriors\\deeper.abi\"\n");
+    Write(missions / "warriors" / "deeper.abi", "#include_ \"watchcfg.abl\"\n");
+    Write(missions / "warriors" / "another.abi", "no script of this map's has it");
+    const auto packed = [&maker] { return MCAddedMaps::MCMapsThere(maker.Places).FilesOf(MapFile, MCKind::Match, {}); };
+    const MCResult<std::vector<MCMapFile>> files = packed();
+    REQUIRE(files.has_value());
+    std::vector<std::string> ofUnits;
+
+    for (const MCMapFile& file : *files)
+    {
+        if (file.Path.contains("/warriors/"))
+        {
+            ofUnits.push_back(file.Path);
+        }
+    }
+
+    std::ranges::sort(ofUnits);
+    CHECK_EQ(ofUnits,
+             (std::vector<std::string>{"data/missions/warriors/deeper.abi", "data/missions/warriors/lookout.abl",
+                                       "data/missions/warriors/watchcfg.abl"}));
+    CHECK(Zip(FactsFor(MapFile), *files).has_value());
+
+    // One that is nowhere stops the game there too, and one where a map can't have it can't go along.
+    Write(missions / "warriors" / "deeper.abi", "#include_ \"gone.abi\"\n");
+    CHECK_EQ(packed().error(),
+             "data/missions/warriors/deeper.abi includes data/missions/warriors/gone.abi, which isn't "
+             "there.");
+    Write(missions / "warriors" / "deeper.abi", "");
+    Write(missions / "starfall.abl", "module Starfall : integer;\n#include_ \"Starfall_OWN.abi\"\n");
+    Write(missions / "shared.abi", "");
+    Write(missions / "starfall_own.abi", "#include_ \"shared.abi\"\n");
+    CHECK_EQ(packed().error(), "data/missions/starfall_own.abi includes data/missions/shared.abi, which can't go in a "
+                               "package: a map's scripts may include files in data/missions/warriors/.");
 }
 
 TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")

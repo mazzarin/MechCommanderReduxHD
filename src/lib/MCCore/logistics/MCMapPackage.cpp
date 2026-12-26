@@ -84,7 +84,7 @@ namespace
     /// <summary>The room file and the single-player start, by <see cref="MCKind"/>; a campaign's is a mission's.</summary>
     constexpr std::array<std::string_view, 3> SaveTypes = {".mpk", ".sol", ".sol"};
     constexpr std::array<std::string_view, 6> MissionTypes = {".fit", ".abl", ".abi", ".txt", ".pur", ".mission.json"};
-    constexpr std::array<std::string_view, 2> WarriorTypes = {".fit", ".abl"};
+    constexpr std::array<std::string_view, 3> WarriorTypes = {".fit", ".abl", ".abi"};
     constexpr std::array<std::string_view, 1> ProfileTypes = {".fit"};
     constexpr std::array<std::string_view, 12> TerrainTypes = {
         ".fit", ".elv", ".dat", ".gmm", ".bdg", ".obj", ".pre", ".tga", ".log.tga", ".log24.tga", ".tga.hd", ".log.hd"};
@@ -203,7 +203,9 @@ namespace
         }
 
         const std::string_view name = path.substr(MapFolders[*folder].size());
-        const std::string_view type = name.substr((std::min)(name.find('.'), name.size()));
+        // A script's own name may have a dot in it.
+        const size_t dot = MapFolders[*folder] == WarriorFolder ? name.rfind('.') : name.find('.');
+        const std::string_view type = name.substr((std::min)(dot, name.size()));
 
         if (type.size() == name.size() || !std::ranges::contains(FolderTypes[*folder], type))
         {

@@ -2301,6 +2301,9 @@ endfunction;
    `"script": "lookout"`.
 5. Save the map.
 
+If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package then contains
+them.
+
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.
 

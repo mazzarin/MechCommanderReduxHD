@@ -3,6 +3,7 @@
 
 #include "logistics/MCAddedMaps.h"
 
+#include "abl/MCAblIncludes.h"
 #include "lib/MCJsonText.h"
 #include "logistics/MCCampaignFiles.h"
 #include "platform/MCUtf8Path.h"
@@ -33,6 +34,8 @@ namespace
     constexpr std::string_view CampaignsFolder = "Campaigns";
     constexpr std::string_view ArchiveExtension = ".fst";
     constexpr std::string_view SaveFolder = "data/savegame/";
+    constexpr std::string_view WarriorFolder = "data/missions/warriors/";
+    constexpr std::string_view ScriptExtension = ".abl";
     /// <summary>What an unpacked map's folder says of the package it was unpacked from.</summary>
     constexpr std::string_view RecordName = "unpacked.json";
     constexpr std::string_view FromMember = "from";
@@ -621,6 +624,72 @@ bool MCMapsThere::HasLoose(const MCListedFile& file) const
     return _Loose.contains(file.Path);
 }
 
+std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files) const
+{
+    // Each script with its module's folder, which its includes go by: the mission's and the units' own first.
+    std::vector<std::pair<std::string, std::string>> scripts;
+    std::set<std::string> read;
+
+    for (const MCMapFile& file : files)
+    {
+        if (file.Path.ends_with(ScriptExtension))
+        {
+            scripts.emplace_back(file.Path, file.Path.substr(0, file.Path.rfind('/') + 1));
+        }
+    }
+
+    for (size_t i = 0; i < scripts.size(); i++)
+    {
+        // Copied: more are added on the way.
+        const auto [script, folder] = scripts[i];
+        const auto file = std::ranges::find(files, script, &MCMapFile::Path);
+
+        if (file == files.end() || !read.insert(script).second)
+        {
+            continue;
+        }
+
+        const std::string text(file->Bytes.begin(), file->Bytes.end());
+
+        for (const std::string& included : MCAblIncludes(text, folder))
+        {
+            std::string path = MCMapPackage::Lowered(included);
+            std::ranges::replace(path, '\\', '/');
+
+            if (_Archived.contains(path))
+            {
+                continue;
+            }
+
+            if (!std::ranges::contains(files, path, &MCMapFile::Path))
+            {
+                const auto loose = _Loose.find(path);
+                std::optional<std::vector<uint8_t>> bytes =
+                    loose != _Loose.end() ? MCMapPackage::BytesOf(loose->second) : std::nullopt;
+
+                if (!bytes.has_value())
+                {
+                    return std::format("{} includes {}, which isn't there.", script, path);
+                }
+
+                if (!path.starts_with(WarriorFolder))
+                {
+                    return std::format(
+                        "{} includes {}, which can't go in a package: a map's scripts may include files in "
+                        "{}.",
+                        script, path, WarriorFolder);
+                }
+
+                files.push_back({.Path = path, .Bytes = std::move(*bytes)});
+            }
+
+            scripts.emplace_back(std::move(path), folder);
+        }
+    }
+
+    return std::nullopt;
+}
+
 MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
                                                       std::set<std::string, std::less<>> named) const
 {
@@ -688,6 +757,7 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         }
     }
 
+    unread = unread.has_value() ? unread : AddIncluded(files);
     return unread.has_value() ? MCResult<std::vector<MCMapFile>>(std::unexpected(std::move(*unread)))
                               : std::move(files);
 }

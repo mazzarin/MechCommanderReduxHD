@@ -66,15 +66,19 @@ namespace MCAddedMaps
         bool HasLoose(const MCMapPackage::MCListedFile& file) const;
 
         /// <summary>
-        /// The loose files of map <paramref name="file"/> to pack: its own, and what its mission names of units, pilots,
-        /// values and scripts that isn't the game's. A solo mission's save game names units too, which
-        /// <paramref name="named"/> gives: their files' names without extensions, in small letters.
+        /// The loose files of map <paramref name="file"/> to pack: its own, what its mission names of units, pilots,
+        /// values and scripts that isn't the game's, and what its scripts include. A solo mission's save game names units
+        /// too, which <paramref name="named"/> gives: their files' names without extensions, in small letters.
         /// </summary>
         MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> FilesOf(
             std::string_view file, MCMapPackage::MCKind kind, std::set<std::string, std::less<>> named) const;
 
     private:
         void AddArchives(const std::filesystem::path& folder);
+        /// <summary>
+        /// Adds to <paramref name="files"/> what its scripts include that isn't the game's own; or why that can't go along.
+        /// </summary>
+        std::optional<std::string> AddIncluded(std::vector<MCMapPackage::MCMapFile>& files) const;
 
         /// <summary>The loose files, by their paths as a list has them.</summary>
         std::map<std::string, std::filesystem::path, std::less<>> _Loose;
