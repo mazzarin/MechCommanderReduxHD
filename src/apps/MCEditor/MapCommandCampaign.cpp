@@ -191,7 +191,7 @@ namespace
                                                name, units.front().Script));
         }
 
-        const std::optional<std::string> why = whyMapNotBuilt(name.c_str());
+        const std::optional<std::string> why = whyMapNotBuilt((*open)->document.database, name.c_str());
 
         if (!why.has_value())
         {

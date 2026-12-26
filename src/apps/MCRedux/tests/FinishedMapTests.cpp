@@ -439,6 +439,9 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(refused.Text,
              "mybase's mission is only in its finished files. --map read mybase writes its text, which can "
              "then be changed.\n");
+    // It's packed as it came, in whatever order its files were put there: here its ground after its mission.
+    const Ran packed = Run({"pack", OwnMap, "--author", "Wren", "--out", (game.DataFolder() / "sent.mcgmap").string()});
+    CHECK_EQ(std::format("{}: {}", packed.Code, packed.Code == Done ? "" : packed.Text), "0: ");
     const Ran read = Run({"read", OwnMap});
     CHECK_EQ(std::format("{}: {}", read.Code, read.Code == Done ? "" : read.Text), "0: ");
     const MCMissionReading was = MCReadMission(text);

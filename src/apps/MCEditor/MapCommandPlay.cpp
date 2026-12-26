@@ -754,7 +754,9 @@ namespace
 
         if ((*open)->own)
         {
-            if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
+            if (const std::optional<std::string> why =
+                    whyMapNotBuilt((*open)->document.database, (*open)->name.c_str());
+                why.has_value())
             {
                 return CommandReport::notRun(*why);
             }

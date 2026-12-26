@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "MapPack.h"
+#include "DaoDatabase.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "MissionForce.h"
 #include "MissionKind.h"
+#include "MissionRecordSet.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
 #include "OwnScript.h"
@@ -238,6 +240,17 @@ namespace
         return std::move(*files);
     }
 
+    /// <summary>
+    /// Whether <paramref name="database"/> has mission <paramref name="name"/>, as an editor's save leaves it there: a
+    /// finished map from elsewhere hasn't.
+    /// </summary>
+    bool hasRow(DaoDatabase& database, const CString& name)
+    {
+        MissionRecordSet missions(&database);
+        missions.Open(dbOpenDynaset, nullptr, 0);
+        return missions.FindFirst("[MissionName] = '" + name + "'") != FALSE;
+    }
+
     /// <summary>Whether the file at <paramref name="path"/> is of a mission's start alone: its save game and its shop.</summary>
     bool isStartsOwn(std::string_view path)
     {
@@ -318,7 +331,7 @@ std::optional<bool> keptExpansion(const CString& name)
     return keptPackOf(name).expansion;
 }
 
-std::optional<std::string> whyMapNotBuilt(const CString& name)
+std::optional<std::string> whyMapNotBuilt(DaoDatabase& database, const CString& name)
 {
     const CString base = EditorDataPath() + MISSIONS_FOLDER + name;
     const FileStamp text = FileStamp::of(missionTextPath(name));
@@ -342,11 +355,13 @@ std::optional<std::string> whyMapNotBuilt(const CString& name)
     }
 
     // Save Map Only writes the ground and the buildings alone: the mission's files name buildings by their places in them.
+    const bool isEditors = text != FileStamp() || hasRow(database, name);
+
     for (const char* ground : {".elv", ".obj"})
     {
         const FileStamp file = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + name + ground);
 
-        if (text != FileStamp() && file.written > built.written)
+        if (isEditors && file.written > built.written)
         {
             return changed(ground);
         }
