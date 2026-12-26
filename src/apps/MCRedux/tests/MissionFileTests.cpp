@@ -956,4 +956,42 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
     CHECK_EQ(mistakesWith("[[90, 90]]", "[[90, 90], [90, 700]]"),
              "37: a marker: [90, 700] is off the map, which has 357 columns and 357 rows\n");
 }
+
+/// <summary>
+/// A name with an accent is UTF-8 in the mission's text and Windows' letters in the map, its .FIT and its boxes.
+/// </summary>
+TEST_CASE("Mission file: the third side's name keeps its accents, and so does a unit's script")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-accents");
+    game.TakeStockMap(YardMap);
+    std::string text =
+        Replaced(Replaced(std::string(Yard), "\"Wardens\"", "\"L\u00e9gion\""), "\"comes in at\": \"2:00\"",
+                 "\"comes in at\": \"2:00\", \"script\": \"\u00e9t\u00e9\"");
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, reading.Mission);
+    CHECK_EQ(static_cast<const MultiMap&>(*document.map).thirdSide.Name, "L\xe9gion");
+    CHECK_EQ(static_cast<const MoverObject&>(*document.map->movers.back()).script, "\xe9t\xe9");
+    text = MCMissionText(missionOf(*document.map));
+    CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), text), "the same");
+
+    // There is no script of that name, which stops a save.
+    static_cast<MoverObject&>(*document.map->movers.back()).script.clear();
+    text = MCMissionText(missionOf(*document.map));
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    CHECK(Bytes(game.DataFolder() / "Missions" / std::format("{}.fit", YardMap)).contains("\"L\xe9gion\""));
+
+    MapDocument again;
+    REQUIRE(again.openMissions() != nullptr);
+    REQUIRE(again.openMission(CString(YardMap), true));
+    CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*again.map))), "the same");
+}
 #endif

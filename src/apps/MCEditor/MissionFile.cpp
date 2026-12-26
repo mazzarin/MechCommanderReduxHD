@@ -560,7 +560,7 @@ namespace
                     _mission.Teams[1].Briefing.Title = std::move(title);
                 }
 
-                _mission.ThirdSide = map.thirdSide.Name;
+                _mission.ThirdSide = MCWindows1252::Utf8Of(map.thirdSide.Name);
                 _mission.ThirdSideFights = map.thirdSide.Ally.has_value() ? *map.thirdSide.Ally + 1 : 0;
                 _mission.MatchOptions = map.matchOptions;
                 timeLimit = map.teams[0].timeLimit;
@@ -670,7 +670,7 @@ namespace
 
             source.Equipment = unit.equipment;
             source.RepairsAt = unit.repairsAt;
-            source.Script = unit.script;
+            source.Script = MCWindows1252::Utf8Of(unit.script);
 
             return source;
         }
@@ -1474,7 +1474,7 @@ namespace
                 putTeam(map.teams[0], _mission.Teams[0], _mission.TimeLimit);
                 putTeam(map.teams[1], _mission.Teams[1], _mission.TimeLimit);
                 putBriefing(map.clanText, _mission.Teams[1].Briefing, _mission.Title);
-                map.thirdSide = {.Name = _mission.ThirdSide,
+                map.thirdSide = {.Name = MCWindows1252::BytesOf(_mission.ThirdSide).value_or(_mission.ThirdSide),
                                  .Ally = _mission.ThirdSideFights > 0 ? std::optional(_mission.ThirdSideFights - 1)
                                                                       : std::nullopt};
                 map.matchOptions = _mission.MatchOptions;
@@ -1565,7 +1565,7 @@ namespace
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
                 unit->repairsAt = source.RepairsAt;
-                unit->script = source.Script;
+                unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
 
                 if (_map.addMover(unit.get()))
                 {
