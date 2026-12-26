@@ -89,8 +89,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Maximizing the window goes full screen, and leaving full screen gives back the window as it was. The
   Preferences screen's FULL SCREEN switches it too, as Alt+Enter does. However it's switched (the Mac's green button
   too), the game starts that way next time.
-- UI RESOLUTION's NATIVE setting follows the screen's scale: on a Retina screen or a scaled Windows desktop, the
-  in-mission UI is the size it is on a standard screen instead of half that.
+- The in-mission UI follows the screen's scale: on a Retina screen or a scaled Windows desktop, it is the size it is
+  on a standard screen instead of half that.
+- **Redux HD.** INTERFACE SIZE alone sets how big the interface is. UI RESOLUTION, which did nearly the same, is gone
+  from Preferences, and a size set with it is kept as the nearest INTERFACE SIZE.
 - Alt+= and Alt+- during a mission make the interface (tactical map, command palette, mech bar, unit overlays) bigger
   or smaller, from 100% to 200% in steps of 25%, without changing how much of the battlefield shows. It starts at AUTO,
   the size that keeps the original's proportions (the screen's lines over the original's 480: 200% at 1080P), which
@@ -135,7 +137,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Screen, Mission Control...).
 - Scrolling the battlefield, at the screen's edges or with the scroll keys, keeps its speed at any frame rate. The
   original moved whole pixels each frame and dropped the rest, so the faster the game ran, the slower it scrolled. It
-  crosses the screen at the original's pace at any UI resolution (SCROLL SPEED's AUTO), or up to three times faster.
+  crosses the screen at the original's pace at any interface size (SCROLL SPEED's AUTO), or up to three times faster.
 - An item dragged in the logistics inventory moves with the cursor.
 - The mouse wheel works; the original didn't use it. Over the battlefield, wheel up zooms in and wheel down zooms out,
   a little per notch. Over the tactical map it zooms the map, as its zoom buttons do. Over any list or text with a

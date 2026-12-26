@@ -1580,7 +1580,7 @@ TEST_CASE("presenter: a world's drawn grid moves its picture by the camera's fra
 
 /// <summary>
 /// Port-only (PREFS "BattleResolution"): what the enlarging undoes. The drawn place MCDrawnGrid::Whole puts a point on,
-/// moved back by MCDrawnGrid::Moved (at most half a drawn pixel), is the camera's own, unrounded; and with
+/// moved back by MCDrawnGrid::Moved, is the camera's own, unrounded; and with
 /// MCDrawnGrid::UnmovedOffset a shown place reads the window place the camera has there, its own plus the fraction.
 /// </summary>
 TEST_CASE("presenter: an enlarged world is put back where the camera has it")
@@ -1601,8 +1601,7 @@ TEST_CASE("presenter: an enlarged world is put back where the camera has it")
 
         for (int32_t origin = -window; origin <= window; origin += OriginStep)
         {
-            for (int32_t fraction = sizes.Window == sizes.Drawn ? 0 : 1 - Steps; fraction < Steps;
-                 fraction += sizes.Window == sizes.Drawn ? Steps : FractionStep)
+            for (int32_t fraction = 1 - Steps; fraction < Steps; fraction += FractionStep)
             {
                 const int32_t offset = MCDrawnGrid::Offset(origin, sizes.Window, sizes.Drawn, fraction);
                 const auto whole = static_cast<double>(MCDrawnGrid::Whole(origin, sizes.Window, sizes.Drawn, fraction));
@@ -1616,7 +1615,8 @@ TEST_CASE("presenter: an enlarged world is put back where the camera has it")
             }
         }
 
-        CHECK(mostMoved <= 0.5 + Near);
+        // Drawn at the window's own size the grid leaves the camera's whole fraction out, up to a pixel.
+        CHECK(mostMoved <= (sizes.Window == sizes.Drawn ? 1.0 : 0.5) + Near);
         CHECK(mostApart < Near);
         // A whole number of the grid's steps: under one drawn pixel's.
         CHECK(mostMisread < 1.0 / static_cast<double>(sizes.Drawn) + Near);
@@ -2520,7 +2520,7 @@ TEST_CASE_ISOLATED("game: alt+= and alt+- step the interface size in a mission a
 }
 
 /// <summary>
-/// Preferences' INTERFACE SIZE offers AUTO, labelled with the size it picks at the UI RESOLUTION chosen, and 100% to
+/// Preferences' INTERFACE SIZE offers AUTO, labelled with the size it picks, and 100% to
 /// 200%: a choice sets the interface size, CANCEL puts it back, and ACCEPT saves it in PREFS. The next mission draws its
 /// interface at it: 150% of 1080P is 720 lines.
 /// </summary>
@@ -2536,14 +2536,12 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     const MCKeptPrefs keptPrefs;
     constexpr int ChosenSize = 150;
     const std::string sizeId = "interface-size";
-    const std::string resolutionId = "ui-resolution";
     const auto sizeSteps = static_cast<int32_t>(InterfaceSizes.size());
 
-    // AUTO says the size it shows at the UI RESOLUTION chosen: at 1080P 200%, or in the screen's own pixels (no HD
-    // art) 180% (600 lines, two of this 1200-line window's each); at 720P 150%.
+    // AUTO says the size it shows: at 1080 lines 200%, or in the screen's own pixels (no HD art) 180% (600 lines, two of
+    // this 1200-line window's each).
     constexpr int SharpAutoSize = 200;
     constexpr int WholeAutoSize = 180;
-    constexpr int OtherAutoSize = 150;
     const int largeAutoSize = GuiSystem().Display()->SharpScreen() ? SharpAutoSize : WholeAutoSize;
     const auto autoLabel = [](int size) { return std::format("Auto ({}%)", size); };
 
@@ -2562,16 +2560,9 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
         CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), std::format("{}%", size));
     }
 
-    // UI RESOLUTION 720P: AUTO is 150% there.
-    constexpr int OtherLines = 720;
-    const auto resolutionSteps = static_cast<int32_t>(std::ranges::distance(
-        std::ranges::find(UiResolutions, OtherLines), std::ranges::find(UiResolutions, LargeWindowLines)));
-    REQUIRE(MCRemadeTest::KeyOn(*prefs, resolutionId, SDL_SCANCODE_LEFT, resolutionSteps));
-    CHECK_EQ(GUiResolution, OtherLines);
+    // The size chosen, then CANCEL: as it was.
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_LEFT, sizeSteps));
-    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(OtherAutoSize));
-
-    // The size chosen, then CANCEL: both as they were.
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(largeAutoSize));
     const auto chosenSteps = static_cast<int32_t>(
         std::ranges::distance(InterfaceSizes.begin(), std::ranges::find(InterfaceSizes, ChosenSize)) + 1);
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_RIGHT, chosenSteps));
@@ -2579,7 +2570,6 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), std::format("{}%", ChosenSize));
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "cancel"));
     CHECK_EQ(GInterfaceSize, OriginalInterfaceSize);
-    CHECK_EQ(GUiResolution, LargeWindowLines);
 
     // Opened again: as it is; chosen and ACCEPTed, saved.
     prefs = MCRemadeTest::OpenPreferences(MCSettingsModel::MCSection::Display);
@@ -2591,7 +2581,7 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(SavedInterfaceSize(), MCFitResult<int32_t>(ChosenSize));
 
-    // The next mission: the screen has that many times fewer lines than UI RESOLUTION's, at the window's aspect.
+    // The next mission: the screen has that many times fewer lines, at the window's aspect.
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartCampaignMission());
     const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
@@ -2659,6 +2649,24 @@ TEST_CASE_ISOLATED("game: BATTLE RESOLUTION offers the sizes below the window's 
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, id), "Native (1280x960)");
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(GBattleResolution, Offered[0].first);
+}
+
+/// <summary>
+/// An earlier version's UI RESOLUTION as an interface size: the choice that draws the interface nearest as big; AUTO, and a
+/// PREFS without one, as they are.
+/// </summary>
+TEST_CASE("prefs: an earlier version's UI RESOLUTION becomes the INTERFACE SIZE it made")
+{
+    CHECK_EQ(InterfaceSizeOfUiLines(100, 1080), 100);
+    CHECK_EQ(InterfaceSizeOfUiLines(100, 900), 125);
+    CHECK_EQ(InterfaceSizeOfUiLines(100, 720), 150);
+    CHECK_EQ(InterfaceSizeOfUiLines(100, 600), 175);
+    CHECK_EQ(InterfaceSizeOfUiLines(100, 480), 200);
+    CHECK_EQ(InterfaceSizeOfUiLines(125, 720), 175);
+    CHECK_EQ(InterfaceSizeOfUiLines(200, 480), 200);
+    CHECK_EQ(InterfaceSizeOfUiLines(AutoInterfaceSize, 480), AutoInterfaceSize);
+    CHECK_EQ(InterfaceSizeOfUiLines(150, 0), 150);
+    CHECK_EQ(InterfaceSizeOfUiLines(150, 777), 150);
 }
 
 /// <summary>The renderer's name in PREFS "Renderer" and on the command line (-renderer), any case.</summary>

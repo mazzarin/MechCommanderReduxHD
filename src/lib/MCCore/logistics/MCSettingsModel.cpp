@@ -595,32 +595,6 @@ namespace
                                  .Needs = HdArtKey,
                                  .NeedsName = "HD art",
                                  .Look = false}));
-        all.push_back(MCSetting{.Id = "ui-resolution",
-                                .Section = MCSection::Display,
-                                .Group = PictureGroup,
-                                .Name = "UI resolution",
-                                .Control = MCControl::Stepper,
-                                .Choices =
-                                    []
-                                {
-                                    std::vector<std::string> choices = {"Native"};
-
-                                    for (const int lines : UiResolutions)
-                                    {
-                                        choices.push_back(std::format("{}p", lines));
-                                    }
-
-                                    return choices;
-                                },
-                                .Get = [] { return GUiResolution == 0 ? 0 : IndexOf(UiResolutions, GUiResolution, 1); },
-                                .Set =
-                                    [](int choice)
-                                {
-                                    GUiResolution = choice <= 0 || std::cmp_greater(choice, UiResolutions.size())
-                                                        ? 0
-                                                        : UiResolutions[static_cast<size_t>(choice - 1)];
-                                },
-                                .UseDefault = [] { GUiResolution = MCPrefsDefaults::UiResolution; }});
         // Port-only (Redux HD): a slow graphics card's battles, faster and softer. Most of its work is the battlefield's
         // pixels; the processor's drawing hardly follows them (it draws at the map's scale), so it's held there.
         all.push_back(MCSetting{.Id = "battle-resolution",
@@ -1109,7 +1083,6 @@ auto MCSettingsModel::Save() -> MCSaved
                   .Difficulty = GameDifficulty,
                   .Renderer = GRendererPreference,
                   .VSync = GVSyncPreference,
-                  .UiResolution = GUiResolution,
                   .BattleResolution = GBattleResolution,
                   .InterfaceSize = GInterfaceSize,
                   .ScrollSpeed = GScrollSpeed,
@@ -1147,7 +1120,6 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GameDifficulty = saved.Difficulty;
     GRendererPreference = saved.Renderer;
     GuiSystem().SetVSync(saved.VSync);
-    GUiResolution = saved.UiResolution;
     GBattleResolution = saved.BattleResolution;
     GInterfaceSize = saved.InterfaceSize;
     GScrollSpeed = saved.ScrollSpeed;

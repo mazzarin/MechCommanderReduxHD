@@ -75,6 +75,7 @@ namespace
             std::tie(DisplayWidth, DisplayHeight, LanguageOffset, GameDifficulty, MusicVolume, RadioVolume, SfxVolume,
                      InterfaceVolume) = _Numbers;
             GScrollSpeed = _ScrollSpeed;
+            std::tie(GInterfaceSize, GBattleResolution) = _Sizes;
         }
 
         SavedSettings(const SavedSettings&) = delete;
@@ -87,6 +88,7 @@ namespace
         std::tuple<int, bool, bool, bool, int, int, int, int, int, int, int> _Display{
             Use90PixelSprite, Only45Pixel, Force16MB,          Force32MB, GFullScreen,        GStretchToFit,
             GSoftwareCursor,  GShowFps,    GShowFpsPreference, GRenderer, GRendererPreference};
+        std::tuple<int, int> _Sizes{GInterfaceSize, GBattleResolution};
         std::tuple<bool, bool, bool> _VSync{GVSync, GVSyncPreference, GUnlimitedFrames};
         std::tuple<int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t> _Numbers{
             DisplayWidth, DisplayHeight, LanguageOffset, GameDifficulty,
@@ -277,6 +279,18 @@ TEST_CASE("system config: PREFS.CFG gives the display, difficulty and volumes, w
     CHECK_EQ(SfxVolume, 100);
     CHECK_EQ(InterfaceVolume, 12);
     CHECK_EQ(GScrollSpeed, AutoScrollSpeed);
+    CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
+    CHECK_EQ(GBattleResolution, 0);
+
+    // The interface's size, with an earlier version's UI RESOLUTION as the size it made; the battlefield's lines, one of
+    // the choices.
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nl UIResolution=720\r\nl BattleResolution=900\r\n"
+                  "l InterfaceSize=100\r\nFITend\r\n");
+    CHECK_EQ(GInterfaceSize, 150);
+    CHECK_EQ(GBattleResolution, 900);
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nl BattleResolution=540\r\nl InterfaceSize=125\r\nFITend\r\n");
+    CHECK_EQ(GInterfaceSize, 125);
+    CHECK_EQ(GBattleResolution, 0);
 
     // SCROLL SPEED: one of its choices, else AUTO (100 percent of the original's pace is AUTO's).
     ReadPrefsText("FITini\r\n[MechCommander]\r\nl ScrollSpeed=250\r\nFITend\r\n");

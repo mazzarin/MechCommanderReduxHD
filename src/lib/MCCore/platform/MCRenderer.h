@@ -650,8 +650,9 @@ struct MCDrawnGrid
     /// </summary>
     static double WindowPlace(double drawnPlace, uint32_t window, uint32_t drawn, int32_t offset);
     /// <summary>
-    /// How far past the camera's own place <see cref="Offset"/> put the picture, in drawn pixels (at most half of one):
-    /// (r + f D) / W. A world enlarged after it's drawn (PREFS "BattleResolution") is put back by it.
+    /// How far past the camera's own place <see cref="Offset"/> put the picture, in drawn pixels: (r + f D) / W, at most
+    /// half of one (the whole fraction where W is D, whose offset leaves it out). A world enlarged after it's drawn
+    /// (PREFS "BattleResolution") is put back by it.
     /// </summary>
     static float Moved(int32_t offset, uint32_t window, uint32_t drawn, int32_t fraction);
     /// <summary>The offset of a picture shown at the camera's own place (<see cref="Moved"/> undone): -f D.</summary>

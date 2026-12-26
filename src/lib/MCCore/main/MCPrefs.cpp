@@ -83,7 +83,6 @@ namespace
             prefs.WriteIdString("Renderer", MCRendererKindName(static_cast<MCRendererKind>(GRendererPreference)));
         }
 
-        WriteChanged(prefs, "UIResolution", GUiResolution, MCPrefsDefaults::UiResolution);
         WriteChanged(prefs, "BattleResolution", GBattleResolution, MCPrefsDefaults::BattleResolution);
         WriteChanged(prefs, "ScrollSpeed", GScrollSpeed, AutoScrollSpeed);
         WriteChanged(prefs, "InterfaceSize", GInterfaceSize, AutoInterfaceSize);
@@ -251,6 +250,17 @@ namespace
         const ptrdiff_t last = std::ssize(stops) - 1;
         return stops[static_cast<size_t>(std::clamp<ptrdiff_t>(index + steps, 0, last))];
     }
+}
+
+int InterfaceSizeOfUiLines(int size, int lines)
+{
+    if (size == AutoInterfaceSize || !std::ranges::contains(UiResolutions, lines))
+    {
+        return size;
+    }
+
+    const int same = size * MaxUiResolution / lines;
+    return *std::ranges::min_element(InterfaceSizes, {}, [same](int each) { return std::abs(each - same); });
 }
 
 int SteppedInterfaceSize(int size, int steps)

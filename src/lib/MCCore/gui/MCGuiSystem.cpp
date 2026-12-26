@@ -77,7 +77,12 @@ namespace
         int height = 0;
         SDL_GetWindowSizeInPixels(window, &width, &height);
         const bool fullScreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
-        return std::format("{}x{} pixels at {:.2f} Hz, {}, vsync {}, {}", width, height, RefreshOf(display),
+        // Port-only (PREFS "BattleResolution"): the lines the battles are drawn at, where they're fewer.
+        const float world = display.WorldScale();
+        const std::string battles =
+            world < 1.0f ? std::format(", battles at {} lines", std::lround(static_cast<float>(height) * world))
+                         : std::string();
+        return std::format("{}x{} pixels at {:.2f} Hz{}, {}, vsync {}, {}", width, height, RefreshOf(display), battles,
                            fullScreen ? "full screen" : "in a window",
                            GVSync             ? "on"
                            : GUnlimitedFrames ? "off"
