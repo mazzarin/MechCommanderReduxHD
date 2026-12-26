@@ -3068,8 +3068,10 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
         }
         else if (arm)
         {
-            (part == MCMechPart::RightArm ? DrawnRightArm : DrawnLeftArm) = {drawnShape[part], drawnFrame[part],
-                                                                             drawnReverse[part]};
+            // Named first: GCC takes no braces assigned to a conditional. (From Lukas-tek-no-logic's Linux build, pull
+            // request 7.)
+            MCDrawnArm& drawn = part == MCMechPart::RightArm ? DrawnRightArm : DrawnLeftArm;
+            drawn = {drawnShape[part], drawnFrame[part], drawnReverse[part]};
         }
 
         ElementList().Add(element);

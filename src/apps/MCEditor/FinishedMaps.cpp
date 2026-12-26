@@ -122,8 +122,8 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
     const GameFileReader read = readerOf(files);
     const std::vector<std::string> loose = files.looseNames(ROOM_FOLDER, ROOM_EXTENSION);
     std::set<std::string> rooms(loose.begin(), loose.end());
-    rooms.insert_range(files.archivedNames(ROOM_FOLDER, ROOM_EXTENSION));
-    rooms.insert_range(files.addedNames(ROOM_FOLDER, ROOM_EXTENSION));
+    std::ranges::copy(files.archivedNames(ROOM_FOLDER, ROOM_EXTENSION), std::inserter(rooms, rooms.end()));
+    std::ranges::copy(files.addedNames(ROOM_FOLDER, ROOM_EXTENSION), std::inserter(rooms, rooms.end()));
     std::vector<FinishedListing> maps;
 
     for (const std::string& room : rooms)
