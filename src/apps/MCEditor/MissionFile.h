@@ -44,6 +44,18 @@ std::vector<MCTextMistake> givenOrdersMistakesOnMap(EditorMap& map, const MCMiss
 /// <remarks>Once the units have their force groups, as UnitBrain::scriptOrders.</remarks>
 std::vector<MCScriptOrder> scriptOrdersOf(EditorMap& map, const std::vector<MCMissionOrders>& orders);
 
+/// <summary>
+/// The building, turret, gate or other structure on <paramref name="cell"/> that an order, a link, an objective or an event
+/// may be about; null for none.
+/// </summary>
+EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell);
+
+/// <summary>
+/// The name of <paramref name="building"/> in the mission's text; one without a name is given its type and a number, as
+/// <see cref="missionOf"/> gives those with a part in the mission.
+/// </summary>
+std::string nameBuilding(EditorMap& map, EditorObject& building);
+
 /// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
 struct UnitProfiles
 {
@@ -78,6 +90,14 @@ std::string unitProfileOf(const MoverObject& unit);
 /// buildings stay.
 /// </summary>
 void putMission(EditorMap& map, const MCMissionSource& mission);
+
+/// <summary>
+/// Puts the mission of <paramref name="text"/>, one the editor kept for itself (a recovery copy's), onto
+/// <paramref name="map"/>, unless something other than its events is mistaken: an event may be half made when the editor
+/// closes, and is put as it was.
+/// </summary>
+/// <returns>Whether it was put.</returns>
+bool putKeptMission(EditorMap& map, const std::string& text);
 
 /// <summary>
 /// Gives <paramref name="control"/> of <paramref name="map"/> the buildings <paramref name="controlled"/>, which take its

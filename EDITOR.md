@@ -25,6 +25,7 @@ without it.
 **The mission**
 
 - [Objectives](#objectives)
+- [Events](#events): [Make an Event](#make-an-event), [Conditions](#conditions-of-an-event), [Actions](#actions-of-an-event)
 - [Mission Settings](#mission-settings): [Time of Day](#time-of-day), [Weather](#weather), [Time Limit](#time-limit),
   [Match Options](#match-options)
 - [The Force and the Shop](#the-force-and-the-shop)
@@ -521,7 +522,7 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Color** | The paint colors |
 | **Pilot** | The skill of the pilot: **Green**, **Regular**, **Veteran** or **Elite**. A vehicle has a **Vehicle Crew**. |
 | **Equipment** | The weapons and the sensors of the unit. Refer to [Equipment](#equipment). |
-| **In play from the start**, **Comes in at**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
+| **In play from the start**, **Comes in at**, **Asleep until woken**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
 | **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
@@ -668,7 +669,8 @@ double-click one of them.
 |---|---|
 | **In play from the start** | The unit is on the map when the mission starts. |
 | **Comes in at** | The unit comes in after this time. Type minutes and seconds, such as "3:00". The maximum is "99:59". |
-| **Out of play** | The unit stays out of the battle. Only a script that you write can bring it in. |
+| **Asleep until woken** | The unit is on the map without power. An [event](#events) can give it power. |
+| **Out of play** | The unit stays out of the battle. Only an [event](#events) or a script that you write can bring it in. |
 
 ### The Third Side
 
@@ -751,6 +753,92 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 To remove an objective, select **None**. The first objective cannot be **None**.
 
 A guard or hold objective continues until a time limit. Set a time limit for the objective or for the mission.
+
+For an objective that only an [event](#events) can complete, select **Decided by Events**.
+
+## Events
+
+An event makes something occur during the battle. For example, a unit gets power when an enemy comes near. Or a gate
+closes when a building falls.
+
+![The Events box. The event "first light" starts 5 seconds after the start of the mission. It has four actions.](docs/editor/events.png)
+
+An event has three lists. Each line of a list is a sentence.
+
+| List | Function |
+|---|---|
+| **When** | The event occurs at the moment when all of these conditions are true. |
+| **Only if** | The game examines these conditions only at the moment of **When**. If one of them is not true, the event does not occur. An empty list shows **Always**. |
+| **Do** | The actions. They occur in the sequence of the list. |
+
+### Make an Event
+
+1. Click **Mission > Events...**.
+2. Below the list of events, click **Add**. Then type a name.
+3. Below **When**, click **Add...**.
+4. Select the type of the condition.
+5. Set its values. The line at the bottom of the box shows the condition as a sentence.
+6. Click **OK**.
+7. Below **Do**, click **Add...**. Then do steps 4 to 6 again for the action.
+8. If it is necessary, add conditions to **Only if**.
+9. To let the event occur more than one time, select **It can happen again**.
+10. Click **OK**.
+
+To change a line, double-click it. To change the sequence of the events or the lines, click **Up** and **Down**. **Copy**
+makes an equal event.
+
+To select a building, a unit or a position, click **Pick on Map...**. Then click it on the map. The box
+closes until the click. To open the box again without a selection, push Esc. If a building has no name, the editor gives
+it one, such as "Radar Tower 2".
+
+A red sign shows a mistake. You cannot save the map before you correct it. A yellow sign shows a line that can have no
+effect. You can save the map with it. The text at the bottom of the box and the [Problems pane](#the-problems-pane) tell
+you what is not correct.
+
+### Conditions of an Event
+
+| Condition | It is true when |
+|---|---|
+| **Units are near a place** | Units of a force are near a building or a position. You set the distance and the number of units. |
+| **A building is damaged** | The damage of the building is this percentage or more. |
+| **Buildings are destroyed** | The battle destroyed all the buildings, or a number of them. You can also select walls and bridges. |
+| **Few units are left** | A force has this number of units, or fewer. |
+| **A building is captured** | A force captures the building. |
+| **The mission has run for a time** | This time after the start of the mission |
+| **Little time is left** | This time before the end of the mission |
+| **Another event has happened** | That event started, or started some seconds before. |
+| **An objective is done or failed** | The objective is a success or a failure. |
+| **Any of these** | One or more of a list of conditions are true. |
+| **By chance** | The event occurs in this percentage of the battles. Only the list **Only if** has this condition. |
+
+To make a condition true when it is false, and false when it is true, select **Not**.
+
+### Actions of an Event
+
+| Action | Result |
+|---|---|
+| **Play the computer's voice** | The computer speaks one of its lines. |
+| **Wake units** | The units get power. They must have the setting **Asleep until woken**. |
+| **Show a place on the map** | The players see the area around a building or a position. |
+| **Move an objective's marker** | The marker of the objective moves. |
+| **Open or close gates** | The gates stay open or closed, or they move again. |
+| **Bring in units** | The units come into the battle. They must have the setting **Out of play**. |
+| **Damage buildings** | The buildings get damage, to this percentage. |
+| **Destroy buildings** | This destroys the buildings, walls or bridges. |
+| **Call an artillery strike** | An artillery strike hits the position after the usual warning. It is not from a team. |
+| **Show a message** | A line of text shows in the chat. In a solo mission, it shows above the battle. |
+| **Wait** | The actions after this one start later. |
+| **Decide an objective** | The objective is a success or a failure. |
+| **Change a building's side** | The buildings go to a different side. This is not a capture. |
+| **Allow or refuse a capture** | Units can or cannot capture the buildings. |
+| **Sound or stop the alarm** | The alarm of the base starts or stops. |
+| **Make an earthquake** | An earthquake occurs around the position. It causes damage to buildings, and 'Mechs can fall. |
+
+An event can also give units new orders. The box shows this action, but you make it only in the [text
+file](#events-in-the-file). The same is true for **Any of these** in a different **Any of these**.
+
+To make sure that the events are correct, use the [preview](#preview-in-redux-hd). The command [`--map
+play`](#play-without-a-player) shows when each event occurred.
 
 ## Mission Settings
 

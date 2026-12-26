@@ -297,7 +297,7 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
-# mission/MCMissionSource.h, MCMissionEvents.h), its units' script and its events' (mission/MCOrdersScript.h, MCEventsScript.h,
+# mission/MCMissionSource.h, MCMissionEvents.h, MCEventSentence.h), its units' script and its events' (mission/MCOrdersScript.h, MCEventsScript.h,
 # MCScriptPlace.h), 1998's letters (platform/MCWindows1252.h), a
 # FIT file's text (lib/MCFitText.h), the
 # refit's rules with the parts they're about (logistics/MCRefitRules.h, object/MCMasterComponent.h) and what a mission's
@@ -308,7 +308,7 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
-                   ${MC_SRC}/lib/MCCore/mission/MCMissionEvents.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCMissionEvents.cpp ${MC_SRC}/lib/MCCore/mission/MCEventSentence.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCEventsScript.cpp ${MC_SRC}/lib/MCCore/mission/MCScriptPlace.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/object/MCMasterComponentRow.cpp
                    ${MC_SRC}/lib/MCCore/main/MCTrialReport.cpp ${MC_SRC}/lib/MCCore/platform/MCGameCopy.cpp
@@ -345,11 +345,12 @@ set(MC_EDITOR_SOURCES)
 
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorMessage
              EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
-             EditorTile EditorTool EditorUtil FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
+             EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionFile MissionForce MissionForceAction
+             MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
+             MissionForceAction
              MissionForceEdit MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
@@ -490,11 +491,13 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp

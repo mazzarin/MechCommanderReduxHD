@@ -98,6 +98,11 @@ public:
     void nameDocument(const CString& path) override;
     /// <summary>Port-only (Redux HD): counts the changes too, for <see cref="changedSinceRecoveryCopy"/>.</summary>
     void SetModifiedFlag(BOOL bModified = TRUE) override;
+    /// <summary>
+    /// Port-only (Redux HD): asks about the map's changes before it goes; an Events box away for a pick on the map comes
+    /// back first, and the map stays.
+    /// </summary>
+    BOOL SaveModified() override;
     /// <summary>Port-only (Redux HD): writes the saved maps' pictures drawn by now.</summary>
     void writeHdPictures();
     /// <summary>

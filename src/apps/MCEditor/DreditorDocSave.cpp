@@ -210,10 +210,11 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
                 return false;
             }
 
-            // The text says all of the mission; a copy an earlier version kept has the rows alone.
+            // The text says all of the mission; a copy an earlier version kept has the rows alone. EB-180 fixed: one
+            // mistaken event had the rows taken, which have no events, so all of them were lost.
             const std::optional<std::string> text = readMissionText(copy.name);
 
-            if ((!text.has_value() || !putText(MCReadMission(*text))) && !map->loadMission(rows, copy.name))
+            if ((!text.has_value() || !putKeptMission(*map, *text)) && !map->loadMission(rows, copy.name))
             {
                 return false;
             }

@@ -10,6 +10,7 @@
 #include "BrushTool.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "EventsDialog.h"
 #include "GroupAction.h"
 #include "FindBar.h"
 #include "HillTool.h"
@@ -1122,6 +1123,8 @@ ON_UPDATE_COMMAND_UI(ID_NEUTRAL, &DreditorView::OnUpdateNeutral)
 ON_COMMAND(ID_THIRD_SIDE, &DreditorView::OnThirdSide)
 ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE, &DreditorView::OnUpdateThirdSide)
 ON_COMMAND(ID_UNIT_SETTINGS, &DreditorView::OnUnitSettings)
+ON_COMMAND(ID_MISSION_EVENTS, &DreditorView::OnMissionEvents)
+ON_UPDATE_COMMAND_UI(ID_MISSION_EVENTS, &DreditorView::OnUpdateMissionEvents)
 ON_COMMAND(ID_CONTEXT_HELP, &DreditorView::OnContextHelp)
 ON_COMMAND(ID_HELP, &DreditorView::OnHelp)
 ON_WM_SETCURSOR()
@@ -2438,18 +2441,56 @@ void DreditorView::closeMapDialogs()
 
 void DreditorView::openUnitSettings(MoverObject& mover)
 {
+    openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
+}
+
+bool DreditorView::returnToEvents()
+{
+    auto* const events = dynamic_cast<EventsDialog*>(pausingDialog);
+
+    if (events == nullptr || events->isClosed())
+    {
+        return false;
+    }
+
+    if (!events->IsWindowVisible())
+    {
+        selectTool(false, ID_TOOLS_SELECT);
+        events->comeBack();
+    }
+
+    return true;
+}
+
+void DreditorView::openPausing(std::unique_ptr<CDialog> dialog, UINT id)
+{
+    if (returnToEvents())
+    {
+        return;
+    }
+
     if (pausingDialog != nullptr)
     {
         pausingDialog->DestroyWindow();
         delete pausingDialog;
     }
 
-    auto* dialog = new UnitSettingsDialog(*map(), mover, *m_pDocument, this);
-    pausingDialog = dialog;
-    dialog->Create(UnitSettingsDialog::IDD, this);
-    dialog->CenterWindow();
-    dialog->ShowWindow(SW_SHOW);
+    CDialog* const shown = dialog.release();
+    pausingDialog = shown;
+    shown->Create(id, this);
+    shown->CenterWindow();
+    shown->ShowWindow(SW_SHOW);
     pickingForUnit = true;
+}
+
+void DreditorView::OnMissionEvents()
+{
+    openPausing(std::make_unique<EventsDialog>(*map(), this), EventsDialog::IDD);
+}
+
+void DreditorView::OnUpdateMissionEvents(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(canEditObjects() ? TRUE : FALSE);
 }
 
 void DreditorView::OnKeyEnter()
@@ -2576,6 +2617,11 @@ void DreditorView::OnUpdateThirdSide(CCmdUI* pCmdUI)
 void DreditorView::OnUnitSettings()
 {
     if (clickedObject == nullptr)
+    {
+        return;
+    }
+
+    if (returnToEvents())
     {
         return;
     }

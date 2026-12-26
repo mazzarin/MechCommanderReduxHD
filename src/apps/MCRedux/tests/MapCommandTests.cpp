@@ -730,11 +730,11 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK_EQ(stood.Text, "yard: played for 1:01 of the mission's time.\n"
                          "   0:00  The mission began, with 2 units.\n"
                          "   0:10  event \"soon\" happened\n"
-                         "   0:20  event \"unarmed\" was stopped by its \"only if\": "
-                         "{ \"units left\": \"player\" } wasn't so\n\n"
+                         "   0:20  event \"unarmed\" was stopped by its \"only if\", as this wasn't so: "
+                         "Units of the player left: none.\n\n"
                          "Events that never happened:\n"
                          "  \"unarmed\": its \"only if\" stopped it each time\n"
-                         "  \"later\": still waiting for { \"after\": \"unarmed\" }\n\n"
+                         "  \"later\": still waiting for this: \"unarmed\" has happened.\n\n"
                          "2 units never moved: the player's Mad Cat W (HAWK), \"guard\" (Armored Car, enemy).\n");
 
     // Sent at the enemy, it goes until it sees the guard, destroys it, and so wins before the time is up.

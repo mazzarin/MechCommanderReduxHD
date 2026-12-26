@@ -35,6 +35,8 @@ public:
 
     /// <summary>Makes its columns; <paramref name="search"/> is the field that searches it.</summary>
     void start(std::span<const Column> columns, MCOptionalRef<CWnd> search = std::nullopt);
+    /// <summary>Has the list say <paramref name="text"/>, quietly, while it has no lines.</summary>
+    void setEmptyText(const CString& text) { _emptyText = text; }
     /// <summary>Lists <paramref name="lines"/>, or those the search finds; what was picked stays so where it's there.</summary>
     void setLines(std::vector<Line> lines);
     /// <summary>Lists what the search finds, all when it's empty, and picks the first it found.</summary>
@@ -64,6 +66,8 @@ public:
 
 protected:
     afx_msg void OnSize(UINT nType, int cx, int cy);
+    /// <summary>Paints the list, and in an empty one its text.</summary>
+    afx_msg void OnPaint();
 
     DECLARE_MESSAGE_MAP()
 
@@ -73,6 +77,8 @@ private:
     /// <summary>The lines the search finds, by their places; all when nothing is typed.</summary>
     std::vector<size_t> found() const;
     bool isSearching() const;
+    /// <summary>Whether it has no lines, and says so.</summary>
+    bool showsEmptyText() const;
     /// <summary>Whether it has more lines than it shows at once.</summary>
     bool needsScrollBar() const;
     /// <summary>
@@ -84,4 +90,5 @@ private:
     std::vector<Line> _lines;
     std::vector<int> _shares;
     MCOptionalRef<CWnd> _search;
+    CString _emptyText;
 };
