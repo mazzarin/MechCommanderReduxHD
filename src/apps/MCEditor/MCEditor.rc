@@ -1750,10 +1750,10 @@ BEGIN
     ID_APP_ABOUT                             "Display program information, version number, and copyright.\nAbout"
     ID_APP_EXIT                              "Quit the application, after being prompted to save any active missions.\nExit"
     ID_HELP_INDEX                            "Open Help.\nHelp Topics"
-    ID_HELP_FINDER                           "Display the Help topics.\nHelp Topics"
+    ID_HELP_FINDER                           "Show the guide.\nHelp Topics"
     ID_HELP_USING                            "Display instructions about how to use Help.\nHelp"
-    ID_CONTEXT_HELP                          "Display Help for highlighted menus, commands, and buttons.\nHelp"
-    ID_HELP                                  "Display Help for the current task or command.\nHelp"
+    ID_CONTEXT_HELP                          "Show what the guide says about the tool.\nHelp"
+    ID_HELP                                  "Show the guide.\nHelp"
 END
 
 STRINGTABLE

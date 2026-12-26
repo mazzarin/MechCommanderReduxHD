@@ -382,6 +382,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
   done in the status bar instead of a box to click away.
 - **Redux HD.** Right-clicking a building or unit selects it.
+- **Redux HD.** F1 and **Help > Help Topics** open the [map editor's guide](EDITOR.md) in the browser, and Shift+F1 its part
+  about the tool in use. Windows 10 and 11 can't show the original's help file.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
@@ -1399,7 +1401,6 @@ These are in the original Mission Editor.
 - Colours 233 to 245 ignore the gamma setting, and the brightest colours brighten to dark ones.
 - The hourglass cursor stays after a failed save.
 - The error message for a mission file missing while writing a distribution file is empty.
-- **Help > Help Topics** doesn't open: the help file is Windows Help (`.hlp`), which Windows 10 and 11 can't show.
 
 ### HD Lighting
 

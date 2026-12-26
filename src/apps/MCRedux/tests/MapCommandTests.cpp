@@ -6,6 +6,7 @@
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/EditorGuide.h"
 #include "../../MCEditor/MapCommand.h"
 #include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
@@ -23,6 +24,7 @@
 
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -144,6 +146,31 @@ namespace
   }
 }
 )";
+}
+
+TEST_CASE("Map editor: the pages Help opens are parts of the guide")
+{
+    std::ifstream guide(std::filesystem::path(__FILE__).parent_path() / "../../../../EDITOR.md");
+    REQUIRE(guide.is_open());
+    std::map<std::string, int> headings;
+
+    for (std::string line; std::getline(guide, line);)
+    {
+        if (const size_t start = line.find_first_not_of('#'); line.starts_with("##") && start != std::string::npos)
+        {
+            headings[line.substr(start + 1)]++;
+        }
+    }
+
+    for (const GuideTopic topic : {GuideTopic::Terrain, GuideTopic::Roads, GuideTopic::Buildings, GuideTopic::Units,
+                                   GuideTopic::Select, GuideTopic::Ground})
+    {
+        // Once: the page numbers a second heading of the same words.
+        CHECK_EQ(headings[std::string(guideHeading(topic))], 1);
+    }
+
+    CHECK(guideAddress(GuideTopic::All).ends_with("/EDITOR.md"));
+    CHECK(guideAddress(GuideTopic::Roads).ends_with("/EDITOR.md#roads-and-walls"));
 }
 
 TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
