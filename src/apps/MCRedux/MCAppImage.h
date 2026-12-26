@@ -101,14 +101,16 @@ namespace MCAppImage
     /// The copy an AppImage's starter unpacked to start this program, where it mounts none (MCFile::Unpacked). The
     /// starter would clear it away as the game ends, and doesn't (type2-runtime's issue 166), so the game does: each
     /// version left a hundred megabytes in the temporary folder, which is memory on many systems. Every program in it
-    /// holds it for as long as it runs (the map editor and the games it starts share one), and the last clears it.
+    /// holds it for as long as it runs (the map editor and the games it starts share one), and the last clears it, where
+    /// it's sure to be that starter's doing: in any doubt it stays.
     /// </summary>
     class MCUnpackedCopy
     {
     public:
         /// <summary>
-        /// Holds the copy <paramref name="program"/> lies in: none in a mounted AppImage, a folder unpacked by hand
-        /// (--appimage-extract) or another's, or where the starter is told to keep it (NO_CLEANUP).
+        /// Holds the copy <paramref name="program"/> lies in, so no other program deletes it: none in a mounted AppImage or
+        /// a folder unpacked by hand (--appimage-extract). It's this one's to delete only where its own starter unpacked
+        /// it, in the temporary folder, and isn't told to keep it (NO_CLEANUP).
         /// </summary>
         explicit MCUnpackedCopy(const std::filesystem::path& program);
         ~MCUnpackedCopy() { Clear(); }
@@ -117,12 +119,14 @@ namespace MCAppImage
         MCUnpackedCopy& operator=(const MCUnpackedCopy&) = delete;
 
         /// <summary>
-        /// Lets go of it, and deletes it when nobody else holds it: as the program ends, or right before it becomes
-        /// another (<see cref="StartAgain"/>, whose AppImage unpacks anew). This program runs on from what it has open.
+        /// Lets go of it, and deletes it when it's this one's, nobody else holds it and no other has taken its place: as
+        /// the program ends, or right before it becomes another (<see cref="StartAgain"/>, whose AppImage unpacks anew).
+        /// This program runs on from what it has open.
         /// </summary>
         void Clear();
 
     private:
+        /// <summary>The folder, where it's this program's to delete; empty.</summary>
         std::filesystem::path _Folder;
         /// <summary>The folder, open and locked with whoever else runs from it; none.</summary>
         int _Held = -1;

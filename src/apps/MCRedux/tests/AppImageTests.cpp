@@ -187,6 +187,42 @@ namespace
         return {child, WEXITSTATUS(status)};
     }
 
+    /// <summary>The folder a starter unpacks an AppImage into, by its name, and the program in it.</summary>
+    constexpr std::string_view UnpackedName = "appimage_extracted_0123456789abcdef0123456789abcdef";
+    constexpr std::string_view UnpackedProgram = "usr/bin/MCRedux";
+
+    /// <summary>An AppImage started where nothing mounts it, and the temporary folder its starter unpacks it into.</summary>
+    struct MCStarter
+    {
+        explicit MCStarter(std::string_view name)
+            : Install(name)
+            , Temporary(Group, std::string(name) + "-temporary")
+            , _Told("TMPDIR", Temporary.Path().string())
+            , _File("APPIMAGE", Install.Path().string())
+            , _Keep("NO_CLEANUP", std::nullopt)
+        {
+        }
+
+        /// <summary>The folder it unpacks into: APPDIR, while the program in it runs.</summary>
+        std::filesystem::path Copy() const { return Temporary.Path() / UnpackedName; }
+
+        /// <summary>Unpacks into <paramref name="folder"/>: the program, and a menu.</summary>
+        static std::filesystem::path Unpack(const std::filesystem::path& folder)
+        {
+            Write(folder / UnpackedProgram, "the game");
+            Write(folder / "usr/bin/ui/menu.rml", "a menu");
+            return folder;
+        }
+
+        MCInstall Install;
+        MCScratchFolder Temporary;
+
+    private:
+        MCVariable _Told;
+        MCVariable _File;
+        MCVariable _Keep;
+    };
+
     /// <summary>This process held to fewer of <paramref name="what"/> (setrlimit's) while this lasts.</summary>
     class MCFewer
     {
@@ -453,25 +489,12 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
 
 TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that ran from it, and no other folder does")
 {
-    const MCInstall install("unpacked");
-    const MCScratchFolder temporary(Group, "unpacked-temporary");
-    const std::string name = "appimage_extracted_0123456789abcdef0123456789abcdef";
-    const std::string program = "usr/bin/MCRedux";
-    const MCVariable file("APPIMAGE", install.Path().string());
-    const MCVariable keep("NO_CLEANUP", std::nullopt);
-    // Makes the folder, with the program in it, and says it's where the AppImage is open.
-    const auto unpack = [&](std::string_view folder)
-    {
-        std::filesystem::path made = temporary.Path() / folder;
-        Write(made / program, "the game");
-        Write(made / "usr/bin/ui/menu.rml", "a menu");
-        return made;
-    };
-
-    const std::filesystem::path copy = unpack(name);
+    const MCStarter starter("unpacked");
+    constexpr std::string_view program = UnpackedProgram;
+    const std::filesystem::path copy = MCStarter::Unpack(starter.Copy());
     const auto left = [&]
     {
-        return std::distance(std::filesystem::directory_iterator(temporary.Path()),
+        return std::distance(std::filesystem::directory_iterator(starter.Temporary.Path()),
                              std::filesystem::directory_iterator());
     };
 
@@ -489,7 +512,7 @@ TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that
             editor.Clear();
             CHECK_EQ(left(), 0);
             // Unpacked again meanwhile, by the program this one becomes: it's no longer this one's.
-            unpack(name);
+            MCStarter::Unpack(copy);
         }
 
         CHECK(std::filesystem::exists(copy / program));
@@ -501,7 +524,7 @@ TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that
 
         CHECK(std::filesystem::exists(copy / program));
         // A program of another folder's, started by one from the AppImage.
-        const std::filesystem::path elsewhere = install.Folder.Path() / "MCRedux";
+        const std::filesystem::path elsewhere = starter.Install.Folder.Path() / "MCRedux";
         Write(elsewhere, "the game");
 
         {
@@ -521,7 +544,7 @@ TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that
     for (const std::string_view own :
          {"squashfs-root", "appimage_extracted_mine", "appimage_extracted_0123456789abcdef0123456789abcdef.old"})
     {
-        const std::filesystem::path folder = unpack(own);
+        const std::filesystem::path folder = MCStarter::Unpack(starter.Temporary.Path() / own);
         const MCVariable opened("APPDIR", folder.string());
 
         {
@@ -530,6 +553,94 @@ TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that
 
         CHECK(std::filesystem::exists(folder / program));
     }
+}
+
+TEST_CASE("AppImage: a copy unpacked anew in the place of the one a program runs from isn't that program's to delete")
+{
+    const MCStarter starter("unpacked-anew");
+    const std::filesystem::path copy = MCStarter::Unpack(starter.Copy());
+    const std::filesystem::path aside = starter.Temporary.Path() / "aside";
+    const MCVariable opened("APPDIR", copy.string());
+    MCAppImage::MCUnpackedCopy first(copy / UnpackedProgram);
+    std::filesystem::rename(copy, aside);
+    MCStarter::Unpack(copy);
+
+    {
+        const MCAppImage::MCUnpackedCopy second(copy / UnpackedProgram);
+        first.Clear();
+        CHECK(std::filesystem::exists(copy / UnpackedProgram));
+    }
+
+    CHECK(!std::filesystem::exists(copy));
+    CHECK(std::filesystem::exists(aside / UnpackedProgram));
+}
+
+TEST_CASE("AppImage: a copy kept outside the starter's temporary folder, reached by a link there or not, or whose "
+          "AppImage is gone is never deleted")
+{
+    const MCStarter starter("unpacked-kept");
+    const auto stays = [](const std::filesystem::path& folder)
+    {
+        const MCVariable opened("APPDIR", folder.string());
+
+        {
+            const MCAppImage::MCUnpackedCopy game(folder / UnpackedProgram);
+        }
+
+        return std::filesystem::exists(folder / UnpackedProgram);
+    };
+
+    // The player's own copy of what was unpacked, under the same name.
+    const std::filesystem::path own = MCStarter::Unpack(starter.Install.Folder.Path() / UnpackedName);
+    CHECK(stays(own));
+    std::filesystem::create_directory_symlink(own, starter.Copy());
+    CHECK(stays(starter.Copy()));
+    std::filesystem::remove(starter.Copy());
+    CHECK(stays(MCStarter::Unpack(starter.Temporary.Path() / "deeper" / UnpackedName)));
+
+    MCStarter::Unpack(starter.Copy());
+
+    {
+        const MCVariable file("APPIMAGE", (starter.Install.Folder.Path() / "gone.AppImage").string());
+        CHECK(stays(starter.Copy()));
+    }
+
+    CHECK(!stays(starter.Copy()));
+}
+
+TEST_CASE("AppImage: an unpacked copy stays while any program runs from it, one told to keep it or started without its "
+          "AppImage too")
+{
+    const MCStarter starter("unpacked-shared");
+    const std::filesystem::path copy = MCStarter::Unpack(starter.Copy());
+    const std::filesystem::path program = copy / UnpackedProgram;
+    const MCVariable opened("APPDIR", copy.string());
+
+    for (const auto& [name, value] : {std::pair("NO_CLEANUP", std::optional<std::string>("1")),
+                                      std::pair("APPIMAGE", std::optional<std::string>())})
+    {
+        std::optional<MCAppImage::MCUnpackedCopy> other;
+
+        {
+            const MCVariable started(name, value);
+            other.emplace(program);
+        }
+
+        {
+            const MCAppImage::MCUnpackedCopy game(program);
+        }
+
+        CHECK(std::filesystem::exists(program));
+        // Nor does that one delete it.
+        other.reset();
+        CHECK(std::filesystem::exists(program));
+    }
+
+    {
+        const MCAppImage::MCUnpackedCopy game(program);
+    }
+
+    CHECK(!std::filesystem::exists(copy));
 }
 
 TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, no helper's variables, unpacked when "

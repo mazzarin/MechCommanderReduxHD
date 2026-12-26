@@ -54,8 +54,9 @@ namespace
     /// <summary>The folder a starter unpacks into, in the temporary one: this and the AppImage's MD5 in hex.</summary>
     constexpr std::string_view UnpackedPrefix = "appimage_extracted_";
     constexpr size_t UnpackedDigits = 32;
-    /// <summary>The temporary folder a program is told to use.</summary>
-    constexpr std::string_view TemporaryVariable = "TMPDIR";
+    /// <summary>The temporary folder a program is told to use, and a starter's where it's told of none.</summary>
+    constexpr const char* TemporaryVariable = "TMPDIR";
+    constexpr const char* UsualTemporary = "/tmp";
 
     /// <summary>A download's name beside the AppImage: hidden, its build between the AppImage's name and this.</summary>
     constexpr std::string_view PartSuffix = ".part";
@@ -127,6 +128,45 @@ namespace
         return name.starts_with(UnpackedPrefix) && name.size() == UnpackedPrefix.size() + UnpackedDigits &&
                std::ranges::all_of(std::string_view(name).substr(UnpackedPrefix.size()),
                                    [](unsigned char digit) { return std::isxdigit(digit) != 0; });
+    }
+
+    /// <summary>The folder <paramref name="program"/> lies in that a starter named, links resolved; empty for none.</summary>
+    std::filesystem::path UnpackedFolder(const std::filesystem::path& program)
+    {
+        std::error_code error;
+        std::filesystem::path folder = std::filesystem::canonical(program, error);
+
+        while (folder.has_relative_path() && !NamedByStarter(folder))
+        {
+            folder = folder.parent_path();
+        }
+
+        return folder.has_relative_path() ? folder : std::filesystem::path();
+    }
+
+    /// <summary>Whether <paramref name="folder"/> itself, no link to it, is the one open as <paramref name="held"/>.</summary>
+    bool IsHeld(const std::filesystem::path& folder, int held)
+    {
+        struct stat named{};
+        struct stat opened{};
+        return lstat(folder.c_str(), &named) == 0 && fstat(held, &opened) == 0 && named.st_dev == opened.st_dev &&
+               named.st_ino == opened.st_ino;
+    }
+
+    /// <summary>
+    /// Whether the folder open as <paramref name="held"/>, named <paramref name="name"/>, is what the starter unpacked to
+    /// start <paramref name="program"/>: this user's, right where that starter unpacks, of an AppImage that's still there.
+    /// </summary>
+    bool UnpackedForThis(const std::filesystem::path& program, const std::filesystem::path& name, int held)
+    {
+        const auto file = MCAppImage::Of(program);
+        const char* const temporary = std::getenv(TemporaryVariable);
+        // As the starter puts the path together, and tells it in APPDIR: a folder of that name elsewhere isn't its doing.
+        const std::string unpacked =
+            std::format("{}/{}", temporary != nullptr ? temporary : UsualTemporary, name.string());
+        struct stat at{};
+        return file && file->Unpacked && std::getenv(AppDirVariable) == unpacked && IsHeld(unpacked, held) &&
+               fstat(held, &at) == 0 && at.st_uid == getuid();
     }
 
     /// <summary><paramref name="name"/> is <paramref name="value"/> among <paramref name="variables"/>.</summary>
@@ -593,19 +633,19 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(const std::fi
 
 MCAppImage::MCUnpackedCopy::MCUnpackedCopy(const std::filesystem::path& program)
 {
-    const auto folder = OpenFolder(program);
+    const std::filesystem::path folder = UnpackedFolder(program);
 
-    if (!folder || Mounted(*folder) || !NamedByStarter(*folder) || std::getenv(KeepVariable) != nullptr)
+    if (folder.empty())
     {
         return;
     }
 
-    const int held = open(folder->c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    struct stat at{};
+    const int held = open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 
-    if (held < 0 || fstat(held, &at) != 0 || at.st_uid != getuid() || flock(held, LOCK_SH | LOCK_NB) != 0)
+    if (held < 0 || flock(held, LOCK_SH | LOCK_NB) != 0)
     {
-        SDL_Log("The game's unpacked copy, %s, isn't this game's to delete", MCFileSystem::ToUtf8(*folder).c_str());
+        SDL_Log("The game's unpacked copy, %s, can't be held (%s)", MCFileSystem::ToUtf8(folder).c_str(),
+                std::strerror(errno));
 
         if (held >= 0)
         {
@@ -615,8 +655,12 @@ MCAppImage::MCUnpackedCopy::MCUnpackedCopy(const std::filesystem::path& program)
         return;
     }
 
-    _Folder = *folder;
     _Held = held;
+
+    if (std::getenv(KeepVariable) == nullptr && UnpackedForThis(program, folder.filename(), held))
+    {
+        _Folder = folder;
+    }
 }
 
 void MCAppImage::MCUnpackedCopy::Clear()
@@ -626,7 +670,7 @@ void MCAppImage::MCUnpackedCopy::Clear()
         return;
     }
 
-    if (flock(_Held, LOCK_EX | LOCK_NB) == 0)
+    if (!_Folder.empty() && flock(_Held, LOCK_EX | LOCK_NB) == 0 && IsHeld(_Folder, _Held))
     {
         // Under another name first: the same version started now unpacks anew, not into what's being deleted.
         std::filesystem::path going = _Folder;
@@ -634,9 +678,14 @@ void MCAppImage::MCUnpackedCopy::Clear()
         std::error_code error;
         std::filesystem::rename(_Folder, going, error);
 
-        if (!error)
+        if (!error && IsHeld(going, _Held))
         {
             std::filesystem::remove_all(going, error);
+        }
+        else if (!error)
+        {
+            // Another took its place at that very moment: back it goes, as a game may run from it.
+            std::filesystem::rename(going, _Folder, error);
         }
 
         if (error)
