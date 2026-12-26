@@ -207,7 +207,8 @@ jobs:
             place=$(nm "dist/symbols/$name" | awk '$3 == "main" { print "0x" $1 }')
             line=$(addr2line -e "dist/symbols/$name" "$place")
             echo "$name: main at $place is $line"
-            grep -qE '^src/apps/.*\.cpp:[0-9]+' <<< "$line"
+            # The build folder is before it, where the compiler ran (its paths are made short: src/linux/CMakeLists.txt).
+            grep -qE '(^|/)src/apps/.*\.cpp:[0-9]+' <<< "$line"
           done
 
       - name: Update an older AppImage to it
