@@ -1229,6 +1229,13 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
     text.Line(0, "");
     text.Line(1, "if (Over) then");
     text.Line(2, "NextOrder;");
+
+    if (told.has_value())
+    {
+        // What ended it may not be so any more once the unit begins the next, mended first.
+        text.Line(2, TellsOrder(*told));
+    }
+
     text.Line(1, "endif;");
     text.Line(0, "");
     text.Line(1, "return(1);");

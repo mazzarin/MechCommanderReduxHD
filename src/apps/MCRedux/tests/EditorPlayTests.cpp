@@ -903,6 +903,13 @@ namespace
       "type": "Bulldog", "at": [100, 150], "side": "team 1", "repairs at": 10, "orders": { "do": "sentry" }
     },
     "missed": { "type": "Bulldog", "at": [145, 270], "side": "team 1", "orders": { "do": "sentry" } },
+    "mended": {
+      "type": "Mad Cat W", "at": [150, 180], "side": "team 1", "repairs at": 90,
+      "orders": [
+        { "do": "sentry", "until": { "damaged to": 90 } },
+        { "do": "go to", "path": [[150, 195]], "speed": "run" }
+      ]
+    },
     "starter": {
       "type": "Bulldog", "at": [100, 230], "side": "team 1",
       "orders": [{ "do": "none", "until": { "seconds": 40 } }, { "do": "go to", "path": [[115, 230]], "speed": "run" }]
@@ -977,7 +984,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     constexpr uint32_t OwnControlData = 0xffffffff;
     std::map<std::string_view, int32_t> numbers;
 
-    for (const std::string_view name : {"holder", "sent", "missed", "starter", "late"})
+    for (const std::string_view name : {"holder", "sent", "missed", "mended", "starter", "late"})
     {
         const std::shared_ptr<MCMover> unit = played.Unit(name);
         game->AddToMoverRoster(unit);
@@ -1005,8 +1012,12 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     };
 
     GamePaused = false;
-    HearFromHost(*game, MCOrdersTold::Code, valueOf("starter", 1));
-    HearFromHost(*game, MCOrdersTold::Code, valueOf("missed", 1));
+
+    for (const std::string_view name : {"starter", "missed", "mended"})
+    {
+        HearFromHost(*game, MCOrdersTold::Code, valueOf(name, 1));
+    }
+
     Play(8);
     HearFromHost(*game, MCOrdersTold::Code, valueOf("holder", 2));
     // The event's own message is the next; its orders come after the unit's one and the end of that list.
@@ -1021,7 +1032,28 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     game->WorldStateChunks.clear();
     constexpr float Never = 1.0e6f;
     game->NextWorldStateUpdateTime = Never;
+    game->NextEarlyShotsTime = Never;
+    const auto timesTold = [&](std::string_view name, int32_t order)
+    {
+        return std::ranges::count_if(game->WorldStateChunks,
+                                     [&](uint32_t data)
+                                     {
+                                         MCWorldStateChunk chunk;
+                                         chunk.Data = data;
+                                         REQUIRE(chunk.Unpack());
+                                         return chunk.Type == MCWorldStateChunk::MissionScriptMessage &&
+                                                chunk.Param1 == MCOrdersTold::Code &&
+                                                chunk.Param2 == valueOf(name, order);
+                                     });
+    };
+
+    Hurt(*played.Unit("mended"));
     Play(10);
+    // It goes to be mended first, which undoes what ended its order: a host after this one has to know.
+    const auto& mended = *played.Unit("mended")->GetPilot()->Brain;
+    CHECK_EQ(mended.StaticInteger(MCOrdersScriptOrder).value_or(0), 2);
+    CHECK_EQ(mended.StaticInteger("Stage").value_or(-1), 0);
+    CHECK(timesTold("mended", 2) > 0);
     CHECK(played.IsAt("holder", 100.0f, 110.0f));
     CHECK(played.IsAt("sent", 100.0f, 150.0f));
     CHECK(played.IsAt("starter", 100.0f, 230.0f));
@@ -1036,29 +1068,15 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     Play(24);
     CHECK(played.IsAt("late", 115.0f, 190.0f));
 
-    // What each began since, told in its turn to the games left; nothing of those that went on.
-    std::vector<int32_t> told;
-
-    for (const uint32_t data : game->WorldStateChunks)
-    {
-        MCWorldStateChunk chunk;
-        chunk.Data = data;
-        REQUIRE(chunk.Unpack());
-
-        if (chunk.Type == MCWorldStateChunk::MissionScriptMessage && chunk.Param1 == MCOrdersTold::Code)
-        {
-            told.push_back(chunk.Param2);
-        }
-    }
-
+    // What each began since, told to the games left; nothing of those that went on.
     for (const auto& [name, order] : {std::pair("holder", 3), std::pair("sent", 5), std::pair("starter", 2),
                                       std::pair("late", 1), std::pair("late", 2)})
     {
-        CHECK_EQ(std::ranges::count(told, valueOf(name, order)), 1);
+        CHECK(timesTold(name, order) > 0);
     }
 
-    CHECK_EQ(std::ranges::count(told, valueOf("holder", 2)), 0);
-    CHECK_EQ(std::ranges::count(told, valueOf("sent", 4)), 0);
+    CHECK_EQ(timesTold("holder", 2), 0);
+    CHECK_EQ(timesTold("sent", 4), 0);
     NumLanPlayers = 1;
 }
 
