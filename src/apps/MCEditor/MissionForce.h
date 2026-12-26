@@ -111,7 +111,7 @@ void writeOwnFiles(const std::vector<OwnFile>& files);
 
 /// <summary>
 /// The files in the game's folder that a save wrote for the mission <paramref name="name"/> alone: its units' profiles and
-/// its purchase file, by the line that tells them from a map maker's.
+/// its purchase file, by the line that tells them from a map maker's. One that can't be read may be, and is among them.
 /// </summary>
 std::vector<CString> ownFilesThere(const CString& name);
 

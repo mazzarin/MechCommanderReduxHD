@@ -321,17 +321,32 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK((ProfilesIn(files) == std::vector<std::string>{std::min(parts[0], commando), std::max(parts[0], commando)}));
     CHECK(!files.contains(shopFile));
 
-    // With a profile that can't be deleted, all of it stays.
+    const std::filesystem::path profiles = game.DataFolder() / "Missions" / "Profiles";
+    const std::filesystem::path itsOwn = profiles / std::format("{}.fit", commando);
+    REQUIRE(std::filesystem::exists(itsOwn));
+
+    // With a profile that can't be deleted, or read to tell whose it is, all of it stays.
+    for (const std::filesystem::perms right : {std::filesystem::perms::owner_write, std::filesystem::perms::owner_read})
     {
-        const std::filesystem::path profile =
-            game.DataFolder() / "Missions" / "Profiles" / std::format("{}.fit", commando);
-        REQUIRE(std::filesystem::exists(profile));
-        const MCEditorTestFiles::WithoutRights sealed(profile, std::filesystem::perms::owner_write);
-        CHECK(!deleteMap(document.database, RaidMap));
+        {
+            const MCEditorTestFiles::WithoutRights sealed(itsOwn, right);
+            CHECK(!deleteMap(document.database, RaidMap));
+        }
+
+        CHECK(MCEditorTestGame::Said().ends_with(".fit. The map is still in the list.\n"));
+        CHECK(MissionFiles(game) == files);
     }
 
-    CHECK(MCEditorTestGame::Said().ends_with(".fit. The map is still in the list.\n"));
-    CHECK(MissionFiles(game) == files);
+    // A save, which takes away those it no longer names, leaves one that it can't tell.
+    const std::filesystem::path another = profiles / std::format("{}0000000.fit", OwnLetter);
+    std::ofstream(another, std::ios::binary) << "another's";
+    {
+        const MCEditorTestFiles::WithoutRights sealed(another, std::filesystem::perms::owner_read);
+        CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+        CHECK(std::filesystem::exists(another));
+    }
+
+    std::filesystem::remove(another);
 
     // Deleted, the mission leaves nothing.
     deleteMap(document.database, RaidMap);
