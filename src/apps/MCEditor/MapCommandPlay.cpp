@@ -446,9 +446,11 @@ namespace
             const OrderList& list = unit.lists[to->list];
             const auto cause = static_cast<MCOrderCause>(line.Condition.value_or(0));
             const bool isGiven = cause == MCOrderCause::NewOrders;
-            const std::string why = from->order < unit.lists[from->list].orders.size() && !isGiven
-                                        ? causeText(cause, unit.lists[from->list].orders[from->order])
-                                        : std::string();
+            const std::vector<MCMissionOrders>& before = unit.lists[from->list].orders;
+            // Starting over ends no order: the cause is still the one before's.
+            const bool hasCause =
+                !isGiven && from->order < before.size() && before[from->order].Do != MCUnitOrder::StartOver;
+            const std::string why = hasCause ? causeText(cause, before[from->order]) : std::string();
             const std::string because = why.empty() ? "" : ", as " + why;
             std::string what;
 
@@ -798,6 +800,13 @@ CommandReport playCommand(const CommandOptions& options)
         first.solo = true;
         campaign->source.Operations = {{.Name = {}, .Missions = {first.name}}};
         openCampaignMissions(*campaign, false, {});
+
+        // As the mission is refused when it's played by its own name.
+        if (campaign->notBuilt.has_value())
+        {
+            return CommandReport::notRun(*campaign->notBuilt);
+        }
+
         return campaign->mistakes.empty() ? playMap(first) : campaignReport(*campaign);
     }
 

@@ -87,5 +87,6 @@ struct ListedElsewhere
 /// 0x0047e1f0. EB-128 fixed: when the list or a listed file doesn't open, or the FastFile can't be made, the original
 /// prints a fatal error to the (missing) console and exits the editor; the port stops, leaving what it has written.
 /// </remarks>
-void buildFastFile(const char* responseName, const char* fastFileName,
+/// <returns>Whether all of it was written.</returns>
+bool buildFastFile(const char* responseName, const char* fastFileName,
                    const std::optional<ListedElsewhere>& elsewhere = std::nullopt);

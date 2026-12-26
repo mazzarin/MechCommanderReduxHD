@@ -115,6 +115,26 @@ bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
 /// </summary>
 /// <returns>Whether it holds them.</returns>
 bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes);
+/// <summary>Port-only (Redux HD): whether the file at <paramref name="path"/> is there and can't be read.</summary>
+bool isFileUnread(const CString& path);
+
+/// <summary>Port-only (Redux HD): files as they were before a save, to be put back when it stops part way.</summary>
+class FilesBefore
+{
+public:
+    explicit FilesBefore(const std::vector<CString>& files);
+
+    /// <summary>A file that is there and couldn't be read, which nothing could put back.</summary>
+    const std::optional<CString>& unread() const { return _unread; }
+
+    /// <summary>Puts back those that aren't as they were; one that wasn't there goes.</summary>
+    /// <returns>Those that couldn't be.</returns>
+    std::vector<CString> putBack() const;
+
+private:
+    std::vector<std::pair<CString, std::optional<std::vector<uint8_t>>>> _files;
+    std::optional<CString> _unread;
+};
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);

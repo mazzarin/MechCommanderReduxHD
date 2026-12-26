@@ -451,6 +451,7 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
         bool written = writeStructures(database, missionId) && unitsWritten;
         guardWarningShown = false;
         long number = 0;
+        std::set<int32_t> begunSides;
 
         for (Objective* objective : objectives)
         {
@@ -473,8 +474,11 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
             mainRows.m_Description = objective->name;
             mainRows.Update();
             mainRows.MoveLast();
+            // Port: a side's first has none before it to wait for, as when those are gone: it keeps its setting for an undo.
+            // The original's script waits all the same, for one there isn't or the other side's last.
+            const bool isFirst = begunSides.insert(objective->side).second;
             written = objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
-                                                objective->afterLastAction != 0) &&
+                                                !isFirst && objective->afterLastAction != 0) &&
                       written;
             number++;
         }
@@ -1145,13 +1149,12 @@ namespace
     }
 }
 
-bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name)
+bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name,
+                             std::vector<MoverObject*>& toClear)
 {
     // Only what stops a save is asked for here: the units that can't move are said once it's written.
     const MCMapFacts map = mapFactsOf(*this, nullptr);
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(map);
-    // Cleared once nothing stops the save any more: a No to a later question leaves every unit its orders.
-    std::vector<MoverObject*> toClear;
 
     for (const MCMapProblem& problem : problems)
     {
@@ -1186,11 +1189,6 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
     if (const CString refusal = shopRefusal(*this, name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
-    }
-
-    for (MoverObject* const mover : toClear)
-    {
-        mover->resetBrain();
     }
 
     return true;

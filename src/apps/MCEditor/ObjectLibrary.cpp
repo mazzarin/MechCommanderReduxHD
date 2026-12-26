@@ -1524,15 +1524,16 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
         digits[3] = '0';
     }
 
-    const int32_t profile = std::atoi(digits);
+    const int32_t mechProfile = std::atoi(digits);
     const int32_t frameIndex = (facing - 45) / 90;
 
     for (ObjectGroup& group : moverGroups)
     {
         for (ObjectType& type : group.types)
         {
-            // Port-only (Redux HD): the fourth digit is a mech's variant, but a vehicle's own, as the Elemental's 215102.
-            if (type.profile == profile || (type.objectClass != OBJECT_CLASS_MECH && type.profile == profileSource))
+            // Port-only (Redux HD): the fourth digit is a mech's variant, but a vehicle's own, as the Elemental's 215102. The
+            // original takes a number it doesn't list for the one with a 0 there.
+            if (type.profile == (type.objectClass == OBJECT_CLASS_MECH ? mechProfile : profileSource))
             {
                 // EB-027: the frame isn't checked against the type's frames.
                 if (frameIndex < 0 || static_cast<size_t>(frameIndex) >= type.frames.size())

@@ -72,7 +72,7 @@ bool HillTool::makeHillyAt(EditorMap& map, int32_t x, int32_t y)
     selectTileVertices(map, col, row);
     const bool result = makeHilly(map);
     map.selectedVertices.clear();
-    return result;
+    return !endIfRefused() && result;
 }
 
 void HillTool::selectTileVertices(EditorMap& map, int32_t col, int32_t row)

@@ -348,13 +348,68 @@ TEST_CASE("Distribution file: the archive in it is kept under another name while
     const CString archiveName = distributionArchiveName("Terrain");
     WriteBytes(folder.Path() / "list.rsp",
                std::format("{}\r\n{}\r\n\r\n", path("Terrain.sol").GetString(), archiveName.GetString()));
-    buildFastFile(path("list.rsp"), path("sent.dpk"), ListedElsewhere{.name = archiveName, .path = path("copies.FST")});
+    const auto build = [&]
+    {
+        return buildFastFile(path("list.rsp"), path("sent.dpk"),
+                             ListedElsewhere{.name = archiveName, .path = path("copies.FST")});
+    };
+
+    CHECK(build());
 
     // The directory's entry has the name listed, and its bytes are the other file's.
     const std::string sent = Bytes(folder.Path() / "sent.dpk");
     CHECK(sent.contains(std::string("Terrain_MAP.FST") + '\0'));
     CHECK(!sent.contains("copies.FST"));
     CHECK(sent.ends_with("a savethe map's files"));
+
+    // One that isn't all written, or lacks a file, isn't taken for made.
+    {
+        const FullDisk full(sent.size() - 1);
+        CHECK(!build());
+    }
+
+    std::filesystem::remove(folder.Path() / "copies.FST");
+    CHECK(!build());
+}
+
+/// <summary>
+/// A script or an include the disk had no room for was taken for written, and the save for done: the mission had half of it.
+/// </summary>
+TEST_CASE("Editor core: the writer says which file it couldn't write")
+{
+    const MCScratchFolder folder("mc_editor", "writer-full");
+    const CString path((folder.Path() / "yard.ABL").string().c_str());
+    // Past what is buffered, so written before it's closed, and within it.
+    constexpr int32_t Written[] = {0x10000, 0x10};
+
+    for (const int32_t size : Written)
+    {
+        VbFile file;
+        file.Open(path);
+        CString said;
+
+        {
+            const FullDisk full(size / 2);
+            file.Text(CString('x', size));
+
+            try
+            {
+                file.Close();
+            }
+            catch (const VbError& error)
+            {
+                said = error.description;
+            }
+        }
+
+        CHECK_EQ(std::string(said), std::format("Couldn't write {}.", static_cast<const char*>(path)));
+        CHECK(!file.IsOpen());
+        // With room again it's written.
+        file.Open(path);
+        file.Text(CString('x', size));
+        file.Close();
+        CHECK_EQ(Bytes(folder.Path() / "yard.ABL").size(), static_cast<size_t>(size));
+    }
 }
 
 #endif

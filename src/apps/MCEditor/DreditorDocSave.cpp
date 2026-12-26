@@ -202,10 +202,9 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             // mistaken event had the rows taken, which have no events, so all of them were lost.
             const std::optional<std::string> text = readMissionText(copy.name);
             copied = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + ".elv");
-            const bool isPut = text.has_value() && putKeptMission(*map, *text);
-            isPutWhole = isPut || !text.has_value();
+            isPutWhole = text.has_value() && putKeptMission(*map, *text);
 
-            if (!isPut && !map->loadMission(rows, copy.name))
+            if (!isPutWhole && !map->loadMission(rows, copy.name))
             {
                 return false;
             }
@@ -482,7 +481,7 @@ void DreditorDoc::OnQuickSave()
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     // Checked first as a full save is, which also makes a new map's folders.
-    if (canWriteSave(path, true, MissionSave::Quick) && saveMap(path, true, MissionSave::Quick))
+    if (saveWhole(path, true, MissionSave::Quick))
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
@@ -513,6 +512,7 @@ bool DreditorDoc::saveChecked()
 
     if (dialog.DoModal() != IDOK)
     {
+        forgetOrdersToClear();
         return false;
     }
 
@@ -536,6 +536,10 @@ void DreditorDoc::OnFileSaveAs()
     if (dialog.DoModal() == IDOK)
     {
         OnSaveDocument(dialog.mapPath);
+    }
+    else
+    {
+        forgetOrdersToClear();
     }
 }
 

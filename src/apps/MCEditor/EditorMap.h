@@ -76,7 +76,9 @@ enum class MissionSave
     Quick,
 };
 
-/// <summary>Port-only (Redux HD): what goes with objects that are taken off a map, by the user's leave.</summary>
+/// <summary>
+/// Port-only (Redux HD): what goes with objects that are taken off a map, or with a unit's side, by the user's leave.
+/// </summary>
 struct LostReferences
 {
     /// <summary>The objectives that refer to them.</summary>
@@ -132,12 +134,16 @@ public:
     /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
     /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
     /// </summary>
+    /// <param name="toClear">
+    /// Port-only (Redux HD): gets the units whose orders the map maker lets the save clear, for the caller to clear once it
+    /// is to be made; those in it aren't asked about again.
+    /// </param>
     /// <remarks>
     /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
     /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
     /// were its game's memory, and it plays in Redux HD, which has no such limit.
     /// </remarks>
-    bool checkMission(DaoDatabase& database, const CString& name);
+    bool checkMission(DaoDatabase& database, const CString& name, std::vector<MoverObject*>& toClear);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
@@ -642,6 +648,10 @@ public:
     /// </summary>
     /// <returns>What refers to them; nothing after a No. The map is as it was.</returns>
     std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
+    /// <summary>Port-only (Redux HD): every objective that refers to <paramref name="object"/>, and every other unit's orders.</summary>
+    LostReferences referencesTo(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): deletes the objectives of <paramref name="lost"/> and gives its units new orders.</summary>
+    void loseReferences(const LostReferences& lost);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new

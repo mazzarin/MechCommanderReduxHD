@@ -84,10 +84,10 @@ namespace
         {
             const int32_t cells = _map.maxRow * MAP_CELLS_PER_TILE;
             const std::string_view set = tileSetStringOffset != 0 ? "Cermak" : "Port Arthur";
-            // Only a mission says which a map is: without one, it's opened as a match's.
+            // Only a mission says which a map is: without one it's opened as a match's, or as what was last saved.
             const MCOrderedJson kind =
-                _hasMission ? MCOrderedJson(_map.isMatchMap() ? "match" : "solo") : MCOrderedJson(nullptr);
-            const std::string_view kindText = !_hasMission        ? "a map"
+                _isShown ? MCOrderedJson(_map.isMatchMap() ? "match" : "solo") : MCOrderedJson(nullptr);
+            const std::string_view kindText = !_isShown           ? "a map"
                                               : _map.isMatchMap() ? "a match map"
                                                                   : "a single-player map";
             _report.json = {{"map", _open.name},       {"own", _open.own},       {"kind", kind},

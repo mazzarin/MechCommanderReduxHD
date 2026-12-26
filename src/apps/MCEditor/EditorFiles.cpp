@@ -419,6 +419,45 @@ bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes)
     return false;
 }
 
+bool isFileUnread(const CString& path)
+{
+    return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES && !FileBytes(path).has_value();
+}
+
+FilesBefore::FilesBefore(const std::vector<CString>& files)
+{
+    for (const CString& file : files)
+    {
+        // One that's there and can't be read isn't one the save made.
+        if (isFileUnread(file))
+        {
+            _unread = file;
+            continue;
+        }
+
+        _files.emplace_back(file, FileBytes(file));
+    }
+}
+
+std::vector<CString> FilesBefore::putBack() const
+{
+    std::vector<CString> left;
+
+    for (const auto& [file, bytes] : _files)
+    {
+        std::error_code error;
+        const bool isBack = bytes.has_value() ? FileBytes(file) == bytes || WriteFileBytes(file, *bytes)
+                                              : fs::remove(filePath(file), error) || !error;
+
+        if (!isBack)
+        {
+            left.push_back(file);
+        }
+    }
+
+    return left;
+}
+
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
 {
     if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)

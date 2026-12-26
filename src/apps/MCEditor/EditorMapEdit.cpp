@@ -485,6 +485,30 @@ std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorOb
     return lost;
 }
 
+LostReferences EditorMap::referencesTo(const EditorObject& object)
+{
+    LostReferences found;
+    std::ranges::copy_if(objectives, std::back_inserter(found.objectives),
+                         [this, &object](Objective* objective) { return objective->referencesObject(object, *this); });
+
+    for (EditorObject* mover : movers)
+    {
+        if (auto* const unit = static_cast<MoverObject*>(mover);
+            unit != &object && unit->brain->referencesObject(object, *this))
+        {
+            found.units.push_back(unit);
+        }
+    }
+
+    return found;
+}
+
+void EditorMap::loseReferences(const LostReferences& lost)
+{
+    std::ranges::for_each(lost.objectives, [this](Objective* objective) { loseObjective(*objective); });
+    std::ranges::for_each(lost.units, &MoverObject::resetBrain);
+}
+
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 {
     const int32_t col = object.cellCol;

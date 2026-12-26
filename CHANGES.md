@@ -1289,8 +1289,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** (Ctrl+A) selects the whole map with its buildings, units and Drop Zones. The original's command
   had no menu line or key, and left the units out.
-- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
-  The mission now counts as changed, so closing it asks to save.
+- Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
+  to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
+  several.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
@@ -1301,6 +1302,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
   changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
 - **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
+  order names it, as every other change of height does. The original left units and buildings under water.
+- A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
+  off the water there, and Undo didn't bring it back.
+- Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
 - Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
   changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
@@ -1321,6 +1327,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- A turret control linked to another power station leaves the first. In the original both could keep it.
 - Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
   numbers could end too soon or never. The game's own maps play as they did.
 - A 240-tile map gets a movement map of its own size. The original gave it a 180-tile map's.
@@ -1331,6 +1338,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Objectives: "After Last Action" works for every kind, those about units can be used in a match, holding a building works,
   a time limit and resource points of an objective's own are saved, and a second action about the allies looks at the
   allies. The original's did nothing, or stopped the mission's script.
+- A side's first objective waits for none, though "After Last Action" is on, as once the objectives before it are removed.
+  The original's waited for one that wasn't there, or team 2's for team 1's last.
 - "Allow enemies" on an area to reach says what it does. It said the opposite.
 - A mission with a building to salvage can be saved.
 - A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
@@ -1375,6 +1384,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
+- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
+  a mission script or a `.dpk` cut short passed for a whole one.
+- Cancelling a save no longer clears the orders of a unit whose wall is gone.
+- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
+  could still show it.
 - Fixed several memory, file and handle leaks.
 
 ---

@@ -246,14 +246,17 @@ void SaveDialog::OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
                     return;
                 }
 
-                _list.DeleteItem(item);
-
                 if (const int dot = _name.ReverseFind('.'); dot != -1)
                 {
                     _name = _name.Left(dot);
                 }
 
-                deleteMap(*_database, _name);
+                if (!deleteMap(*_database, _name))
+                {
+                    return;
+                }
+
+                _list.DeleteItem(item);
                 _name = "";
                 UpdateData(FALSE);
             }

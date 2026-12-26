@@ -347,6 +347,17 @@ std::optional<std::string> whyMapNotBuilt(const CString& name)
         return changed(MISSION_TEXT_SUFFIX);
     }
 
+    // Save Map Only writes the ground and the buildings alone: the mission's files name buildings by their places in them.
+    for (const char* ground : {".elv", ".obj"})
+    {
+        const FileStamp file = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + name + ground);
+
+        if (text != FileStamp() && file.written > built.written)
+        {
+            return changed(ground);
+        }
+    }
+
     // The script made then includes the map maker's own part, and calls what that had: whatever else in it changes, the
     // game reads it as it is.
     return ownScriptOf(name) == ownScriptIn(name) ? std::nullopt : std::optional(changed(OWN_SCRIPT_SUFFIX));

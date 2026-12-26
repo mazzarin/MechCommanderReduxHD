@@ -74,6 +74,9 @@ inline constexpr std::string_view MCOrdersScriptSuffix = "Orders";
 /// <summary>The script's variable with the unit's number (a static of the unit's values).</summary>
 inline constexpr std::string_view MCOrdersScriptUnit = "UnitNumber";
 
+/// <summary>The script's variable that counts the times an event has given the unit orders.</summary>
+inline constexpr std::string_view MCOrdersScriptTold = "Told";
+
 /// <summary>Why an order of a unit's was over.</summary>
 enum class MCOrderCause : int32_t
 {

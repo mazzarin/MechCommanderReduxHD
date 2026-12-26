@@ -379,6 +379,11 @@ TEST_CASE(
         // One whose script has gone isn't built, whatever else is there.
         std::filesystem::remove(maker.DataFolder() / "Missions" / "patrol.abl");
         CHECK(Has(Run({"campaign", "frontier"}).Text, "line 5: patrol hasn't been built yet"));
+        // To play it is refused as its first mission is.
+        const Ran unplayed = Run({"play", "frontier", "--json"});
+        CHECK_EQ(unplayed.Code, NotRun);
+        CHECK_EQ(unplayed.Text, Run({"play", "patrol", "--json"}).Text);
+        CHECK(Has(unplayed.Text, "\"error\": \"patrol hasn't been built yet"));
         CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("Built patrol.\nfrontier: nothing wrong.\n"));
 
         // A file that can't be written is no mistake of the mission's: the command couldn't run, and says which.
