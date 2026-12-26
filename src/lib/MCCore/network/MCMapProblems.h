@@ -128,6 +128,8 @@ struct MCMapFacts
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
     std::vector<MCUnmendedUnit> UnmendedUnits;
+    /// <summary>A match map's units that only a solo mission can have.</summary>
+    std::vector<MCMapPiece> SoloUnits;
     std::vector<MCUnscriptedUnit> UnscriptedUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
     std::vector<MCBlockedPoint> BlockedPoints;
@@ -152,6 +154,8 @@ enum class MCMapProblemKind
     TeamObjectives,
     TeamDropZones,
     PastLimit,
+    // A unit of a match map's that only a solo mission can have.
+    SoloUnit,
     // An order's target is gone, or it never had one.
     WallGone,
     TargetGone,

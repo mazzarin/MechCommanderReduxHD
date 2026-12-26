@@ -175,6 +175,12 @@ namespace
     /// <summary>What the game calls a unit: its type, and a player's unit's MechWarrior.</summary>
     std::string NameOf(MCMover& unit, bool isPlayers)
     {
+        // The game has no name for one: it shows "No Name".
+        if (unit.ObjectClass == MCObjectClass::Elemental)
+        {
+            return "Elemental";
+        }
+
         const std::shared_ptr<MCMechWarrior> pilot = isPlayers ? unit.GetPilot() : nullptr;
         return pilot != nullptr && !pilot->Callsign.empty()
                    ? std::format("{} ({})", unit.GetIfaceName(), pilot->Callsign)

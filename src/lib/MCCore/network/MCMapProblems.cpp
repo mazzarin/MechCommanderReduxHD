@@ -163,6 +163,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::TeamObjectives:
         case MCMapProblemKind::TeamDropZones:
         case MCMapProblemKind::PastLimit:
+        case MCMapProblemKind::SoloUnit:
         case MCMapProblemKind::TooManyObjects:
         case MCMapProblemKind::TooManyPlayObjects:
         case MCMapProblemKind::EventMistake:
@@ -253,6 +254,12 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     for (const MCMapPiece& unit : map.StuckUnits)
     {
         problems.push_back({MCMapProblemKind::StuckUnit, WithArticle(unit.Name) + " is where it can't move.", unit});
+    }
+
+    for (const MCMapPiece& unit : map.SoloUnits)
+    {
+        problems.push_back({MCMapProblemKind::SoloUnit,
+                            std::format("{} can be only in a solo mission.", WithArticle(unit.Name)), unit});
     }
 
     for (const MCUnscriptedUnit& unit : map.UnscriptedUnits)

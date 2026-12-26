@@ -1064,10 +1064,14 @@ namespace
         {
             const std::string path = std::format("units/{}", unit.Name);
 
-            if (!_names.findType(unit.Type).has_value())
+            if (const std::optional<UnitType> type = _names.findType(unit.Type); !type.has_value())
             {
                 note(path + "/type",
                      std::format("{}: there is no \"{}\"{}", unit.Name, unit.Type, _names.meantType(unit.Type)));
+            }
+            else if (type->type->isInfantry)
+            {
+                checkInfantry(unit, path);
             }
 
             takeCell(path + "/at", unit.Name, unit.At);
@@ -1077,6 +1081,25 @@ namespace
             for (size_t i = 0; i < unit.Then.size(); i++)
             {
                 checkOrders(unit.Name, unit.Then[i], std::format("{}/orders/{}", path, i + 2));
+            }
+        }
+
+        /// <summary>What an Elemental can't have (ObjectLibrary::isInfantry).</summary>
+        void checkInfantry(const MCMissionUnitSource& unit, const std::string& path)
+        {
+            if (_map.isMatchMap())
+            {
+                note(path + "/type", std::format("{}: only a solo mission can have an {}", unit.Name, unit.Type));
+            }
+
+            if (unit.Equipment.has_value())
+            {
+                note(path + "/equipment", std::format("{}: an {} always has the same weapons", unit.Name, unit.Type));
+            }
+
+            if (unit.RepairsAt > 0)
+            {
+                note(path + "/repairs at", std::format("{}: no repair bay takes an {}", unit.Name, unit.Type));
             }
         }
 
@@ -1618,14 +1641,26 @@ std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type
         return std::unexpected(std::format("there is no \"{}\"{}", type, meantTypeOf(types, type)));
     }
 
+    if (found->type->isInfantry)
+    {
+        return std::unexpected(std::format("the player can't have an {}", type));
+    }
+
     return found->profiles();
 }
 
 std::vector<NamedUnitType> namedUnitTypes()
 {
     std::vector<NamedUnitType> named;
-    std::ranges::transform(unitTypes(), std::back_inserter(named), [](const UnitType& type)
-                           { return NamedUnitType{.name = type.name(), .profiles = type.profiles()}; });
+
+    for (const UnitType& type : unitTypes())
+    {
+        if (!type.type->isInfantry)
+        {
+            named.push_back({.name = type.name(), .profiles = type.profiles()});
+        }
+    }
+
     return named;
 }
 

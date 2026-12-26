@@ -588,7 +588,7 @@ namespace
     };
 
     /// <summary>What can be painted, laid and placed on the open map, by the palette's pages.</summary>
-    CommandReport showTypes(const std::string& name)
+    CommandReport showTypes(const std::string& name, bool isMatch)
     {
         CommandReport report;
         report.json["map"] = name;
@@ -618,7 +618,7 @@ namespace
             const bool isBuildings = page == PiecePage::Buildings;
             report.text += isBuildings ? "\nTo place:\n" : "\nUnits, for the mission's text:\n";
 
-            for (const PieceKind& kind : kindsOf(page))
+            for (const PieceKind& kind : kindsOf(page, isMatch))
             {
                 addPage(isBuildings ? "place" : "units", utf8(kind.name), page, kind.value);
             }
@@ -639,7 +639,7 @@ CommandReport showCommand(const CommandOptions& options)
 
     if (options.types)
     {
-        return showTypes((*open)->name);
+        return showTypes((*open)->name, (*open)->map().isMatchMap());
     }
 
     const CommandResult<CellArea> area = areaOf((*open)->map(), options);

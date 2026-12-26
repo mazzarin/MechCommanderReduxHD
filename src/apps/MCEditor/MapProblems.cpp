@@ -215,6 +215,22 @@ namespace
         return unmended;
     }
 
+    /// <summary>The Elementals on the map.</summary>
+    std::vector<MCMapPiece> infantry(const EditorMap& map)
+    {
+        std::vector<MCMapPiece> units;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            if (objectLibrary->isInfantry(unit->id))
+            {
+                units.push_back(pieceOf(*unit, objectLibrary->moverName(unit->id)));
+            }
+        }
+
+        return units;
+    }
+
     /// <summary>The units whose own script isn't there.</summary>
     std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
     {
@@ -404,6 +420,12 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     facts.UnlinkedControls = unlinkedControls(map);
     facts.UnmendedUnits = unmendedUnits(map);
     facts.UnscriptedUnits = unscriptedUnits(map);
+
+    if (facts.IsMatch)
+    {
+        facts.SoloUnits = infantry(map);
+    }
+
     facts.HasLinks = !map.controlLinks.empty();
     facts.EventMistakes = eventMistakes(map);
     facts.EventWarnings = eventWarnings(map);

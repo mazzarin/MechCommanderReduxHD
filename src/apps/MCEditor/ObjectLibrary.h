@@ -177,6 +177,8 @@ struct ObjectType
     bool showOnTacMap;
     /// <summary>Port-only (Redux HD): the "Type" column says "Vehicle Bay" (<see cref="ObjectLibrary::isVehicleBay"/>).</summary>
     bool isVehicleBay = false;
+    /// <summary>Port-only (Redux HD): the "Type" column says "Infantry" (<see cref="ObjectLibrary::isInfantry"/>).</summary>
+    bool isInfantry = false;
 };
 
 /// <summary>A TedIds.csv "Category" and its types.</summary>
@@ -322,6 +324,12 @@ public:
     /// is theirs: a script of the mission's puts one on its side (sidesOfTaken).
     /// </summary>
     bool isVehicleBay(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the unit of type <paramref name="id"/> is on foot, an Elemental, which 1998's list lacks. The
+    /// editor treats it as a vehicle, but it fights only in solo missions (a match doesn't send its moves), always has the
+    /// same weapons, and no repair bay takes it.
+    /// </summary>
+    bool isInfantry(uint32_t id);
     /// <summary>
     /// Port-only (Redux HD): whether the building of type <paramref name="id"/> mends units of
     /// <paramref name="moverClass"/>: 'Mechs (OBJECT_CLASS_MECH) or vehicles.

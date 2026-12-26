@@ -368,6 +368,8 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
              "14: force: there is no weapon or sensor \"Lasers\"; did you mean \"Laser\"?\n");
     CHECK_EQ(mistakesWith("\"Harasser\": \"no limit\"", "\"Harrasser\": \"no limit\""),
              "17: shop: there is no \"Harrasser\"; did you mean \"Harasser\"?\n");
+    CHECK_EQ(mistakesWith("\"Harasser\": \"no limit\"", "\"Elemental\": \"no limit\""),
+             "17: shop: the player can't have an Elemental\n");
     CHECK_EQ(mistakesWith("\"C ER PPC\": 1 }", "\"C ER PPC\": 9 }"),
              "24: second: 64.5 tons too heavy: it can carry 57 tons of weapons and sensors, and has 121.5 tons\n");
 

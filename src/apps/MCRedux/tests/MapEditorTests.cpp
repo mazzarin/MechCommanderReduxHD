@@ -1640,6 +1640,13 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(MCMapProblemsOf(mission)[0].Sentence ==
           "An Atlas runs the script \"lookout\", which isn't in Data\\Missions\\Warriors.");
 
+    // A match doesn't send the moves of some units.
+    mission = SoundMission();
+    mission.SoloUnits = {{"Elemental", 17, 18, 19}};
+    REQUIRE(MCMapProblemsOf(mission).size() == 1);
+    CHECK(MCStopsSave(MCMapProblemsOf(mission)[0].Kind));
+    CHECK(MCMapProblemsOf(mission)[0].Sentence == "An Elemental can be only in a solo mission.");
+
     // Without a movement map the list says so rather than nothing.
     mission = SoundMission();
     mission.MovementMissing = true;

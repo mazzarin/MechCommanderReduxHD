@@ -101,7 +101,7 @@ public:
     /// </summary>
     bool WithdrawalEnds(int visibleNow);
     /// <summary>Port-only (Redux HD): whether the unit has withdrawn: it is gone from the mission, and not lost.</summary>
-    bool HasWithdrawn() const;
+    virtual bool HasWithdrawn() const;
     /// <summary>
     /// Port-only (Redux HD): whether this is one of a match map's computer units, which its host runs (not a co-op
     /// mission's).

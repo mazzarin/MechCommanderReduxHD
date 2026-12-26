@@ -209,6 +209,14 @@ BOOL UnitSettingsDialog::OnInitDialog()
     // Port-only (Redux HD): how much of it is left when it goes for repairs; two digits, so 99 at most.
     SendDlgItemMessage(IDC_REPAIRS_AT, EM_LIMITTEXT, std::to_string(MCMissionLimit::Percent).size(), 0);
     DialogLayout::showNumber(*this, IDC_REPAIRS_AT, mover.repairsAt);
+
+    // Port-only (Redux HD): an Elemental always has the same weapons, and no bay takes it.
+    if (objectLibrary->isInfantry(mover.id))
+    {
+        GetDlgItem(IDC_EQUIPMENT)->EnableWindow(FALSE);
+        GetDlgItem(IDC_REPAIRS_AT)->EnableWindow(FALSE);
+    }
+
     // Port-only (Redux HD): the script it runs in place of its orders.
     SendDlgItemMessage(IDC_UNIT_SCRIPT, EM_LIMITTEXT, MCMissionLimit::Name, 0);
     SetDlgItemText(IDC_UNIT_SCRIPT, mover.script.c_str());

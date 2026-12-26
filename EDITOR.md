@@ -520,6 +520,9 @@ A unit is a 'Mech or a vehicle that the computer controls. The players bring the
 
 A new unit has the order **Attack**. A heavy 'Mech starts with a better pilot than a light 'Mech.
 
+A solo mission can also have Elementals. They are in the group **Infantry**. An Elemental always has the same weapons,
+and it cannot use a repair bay.
+
 ### Unit Settings
 
 ![The settings of a Mad Cat. Its order is to destroy a wall.](docs/editor/unit-settings.png)
@@ -1101,6 +1104,7 @@ Click a problem to select its cause on the map.
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
+| "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
@@ -1777,6 +1781,7 @@ Other vehicles:       Aerospace Spotter, Ambulance, Ammo Truck, Armed Farm Truck
                       Mine Layer, Mine Sweeper, Mobile Artillery, Mobile HQ, Old Car, Ordnance Truck, Pickup,
                       Racing Car, Refit Truck, Salvage Rig, Salvage Rig (Clan), Sedan, Semi Tractor, Sports Car,
                       Sports Coupe, Swiftwind, Twin-Nose Car, Van
+Infantry:             Elemental (solo missions only)
 ```
 
 These are the parts for `"equipment"`, `"force"`, `"shop"` and `"salvage"`. The Clan parts start with `C`.
@@ -2141,7 +2146,7 @@ These functions are not in the 1998 editor:
 - Time of day and weather
 - Match options, and a menu command for the time limit
 - A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
-- 20 more buildings and objects, and 24 more vehicles
+- 20 more buildings and objects, 24 more vehicles, and Elementals for solo missions
 - [Map packages](#give-a-map-to-other-players), with an author and a version, that a player puts in one folder
 - A preview in the game
 - Briefing pictures for Redux HD

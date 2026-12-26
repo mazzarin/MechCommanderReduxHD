@@ -761,6 +761,51 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK_EQ(json["units"].size(), 2U);
 }
 
+/// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one that fights.</summary>
+TEST_CASE("Map command: a single-player mission's Elementals follow their orders, fight and withdraw")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-infantry");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "On foot",
+  "drop zones": [[60, 180]],
+  "settings": { "resource points": 100000, "drop weight": 200 },
+  "force": { "units": [{ "type": "Mad Cat W" }], "pilots": ["Hawk"] },
+  "units": {
+    "walker": { "type": "Elemental", "at": [180, 150], "side": "enemy",
+                "orders": [{ "do": "go to", "path": [[186, 150]] }, { "do": "sentry" }] },
+    "leaver": { "type": "Elemental", "at": [280, 135], "side": "enemy", "orders": { "do": "withdraw" } },
+    "hunter": { "type": "Elemental", "at": [180, 220], "side": "enemy", "orders": { "do": "attack" } },
+    "prey": { "type": "Harasser", "at": [186, 220], "side": "allied", "orders": { "do": "sentry" } }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)");
+    const Ran built = Run({"build", std::string(OwnMap)});
+    CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
+    REQUIRE_EQ(built.Code, Done);
+    const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "1", "--json"});
+    CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
+    REQUIRE_EQ(ran.Code, Done);
+    const nlohmann::json json = ran.Json();
+    CHECK(EventOf(json, "next order")["name"] == "walker");
+    CHECK(EventOf(json, "withdrew")["name"] == "leaver");
+    // One of the two that meet is lost.
+    CHECK((EventOf(json, "was destroyed")["name"] == "hunter" || EventOf(json, "was destroyed")["name"] == "prey"));
+    // What a unit can be is told by the kind of map.
+    CHECK(Has(Run({"show", std::string(OwnMap), "--types"}).Text, "  Infantry: Elemental\n"));
+    CHECK(!Has(Run({"show", std::string(StockMap), "--types"}).Text, "Infantry"));
+}
+
 /// <summary>A strike an event calls falls where it says, whether or not one of the enemy's units sees the place.</summary>
 TEST_CASE("Map command: play tells what a single-player mission's artillery strike destroys")
 {

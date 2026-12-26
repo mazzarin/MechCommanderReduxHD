@@ -61,8 +61,11 @@ struct Piece
     PieceArt art;
 };
 
-/// <summary>The kinds of <paramref name="page"/>, in its list's order; none on a page without a list.</summary>
-std::vector<PieceKind> kindsOf(PiecePage page);
+/// <summary>
+/// The kinds of <paramref name="page"/>, in its list's order; none on a page without a list. The infantry, the last kind of
+/// unit, isn't among a match map's (<paramref name="forMatch"/>).
+/// </summary>
+std::vector<PieceKind> kindsOf(PiecePage page, bool forMatch = false);
 
 /// <summary>
 /// The pieces of kind <paramref name="kind"/> of <paramref name="page"/>, in the palette's order, but those with nothing
