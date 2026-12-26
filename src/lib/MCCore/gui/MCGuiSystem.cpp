@@ -133,7 +133,8 @@ namespace
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        const bool held = GVSync || !GUnlimitedFrames;
+        static const bool ProbeRaise = SDL_getenv("MC_PROBE_RAISE") == nullptr;
+        const bool held = GVSync || (ProbeRaise && !GUnlimitedFrames);
         return held && display.Presenter().Kind() == MCRendererKind::Software && !display.Presenter().DeviceLost() &&
                PlaysInFront(display);
     }
@@ -151,6 +152,14 @@ namespace
             return static_cast<double>(MCPort::PerformanceCounter() - PerfStartTime) * 1000.0 /
                    static_cast<double>(CountsPerSecond);
         };
+
+        static const double ProbeRest = SDL_getenv("MC_PROBE_REST_MS") != nullptr ? SDL_atof(SDL_getenv("MC_PROBE_REST_MS")) : 0.0;
+
+        if (ProbeRest > 0.0 && InBattle() && holdMs > 0.0 && spentMs() > holdMs - ProbeRest)
+        {
+            display.ShowPresented();
+            SDL_DelayPrecise(static_cast<uint64_t>(ProbeRest * 1e6));
+        }
 
         if (holdMs <= 0.0 || CountsPerSecond <= 0 || spentMs() >= holdMs)
         {
@@ -800,6 +809,15 @@ auto MCGuiSystem::Run() -> void
             CloseMovie();
             CloseGuiObject(FeatureScreen);
             FeatureScreen.reset();
+        }
+
+        static const double ProbeWork = SDL_getenv("MC_PROBE_WORK_MS") != nullptr ? SDL_atof(SDL_getenv("MC_PROBE_WORK_MS")) : 0.0;
+
+        if (ProbeWork > 0.0 && InBattle())
+        {
+            for (const uint64_t from = SDL_GetTicksNS(); static_cast<double>(SDL_GetTicksNS() - from) < ProbeWork * 1e6;)
+            {
+            }
         }
 
         // Port-only: a frame the screen isn't holding (MCScreenPacing: the window covered or its Space sliding away
