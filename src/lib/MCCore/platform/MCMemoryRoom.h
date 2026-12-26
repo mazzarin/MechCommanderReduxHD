@@ -14,12 +14,12 @@
 // Port-only (HD art): the room the HD art frames may take, in memory (MCHdArt's frames kept) and on the GPU (the
 // renderer's HD pictures), by what the machine says it can spare. On the card: the room the system gives the game there
 // (90% of it on a card of its own), less what the game holds there, plus what the HD pictures hold, asked again every
-// CardReadInterval; on shared memory the plan's share keeps them too (MCHdArt::NextFrame). In memory:
-// the frames grow while the system isn't short of memory, and while it is they're let go of, TrimmedBytesPerFrame a
-// frame, until it stops saying so. A card that shares the machine's memory (Apple silicon, integrated graphics) follows
-// both: the memory short trims the pictures too, and the card's room falling below what they hold trims the frames.
-// Both are what may be kept, never memory set aside. The platform's answers come from an MCSystem the app sets
-// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp); with none, nothing is short and the pictures keep up to MostHdBytes.
+// CardReadInterval; on shared memory the plan's share keeps them too (MCHdArt::NextFrame). In memory: the plan's room
+// (ArtRoom), or what the system's memory leaves where that's less: growing while there's plenty, held while there isn't,
+// and falling a step at a time while it's low. A card that shares the machine's memory (Apple silicon, integrated
+// graphics) follows both: the art's room holds the pictures too, and the card's room falling below what they hold counts
+// as low. Both are what may be kept, never memory set aside. The platform's answers come from an MCSystem the app sets
+// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp); with none, there's plenty and the pictures keep up to MostHdBytes.
 
 namespace MCMemoryRoom
 {
@@ -50,14 +50,32 @@ namespace MCMemoryRoom
         std::optional<uint64_t> OwnBytes;
     };
 
+    /// <summary>
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): how the system's memory stands, as Windows
+    /// says it: plenty, where a program may take more; low, where it should give some back; and between them, where it
+    /// should keep to what it has (CreateMemoryResourceNotification's page).
+    /// </summary>
+    enum class MCStanding : uint8_t
+    {
+        Plenty,
+        Between,
+        Low
+    };
+
     /// <summary>The platform's answers (the tests' stand-ins too). Asked on the game's thread.</summary>
     class MCSystem
     {
     public:
         virtual ~MCSystem() = default;
 
-        /// <summary>Whether the system says it's short of memory now (asked every frame).</summary>
-        virtual bool Short() = 0;
+        /// <summary>How the system's memory stands now (asked every frame).</summary>
+        virtual MCStanding Standing() = 0;
+
+        /// <summary>
+        /// Port-only: how much more memory programs may take before the system stops saying there's plenty (Windows');
+        /// none when it can't say.
+        /// </summary>
+        virtual std::optional<uint64_t> SpareBytes() { return std::nullopt; }
 
         /// <summary>
         /// The card SDL's GPU device named <paramref name="deviceName"/> (SDL_PROP_GPU_DEVICE_NAME_STRING) runs on; none
@@ -147,7 +165,8 @@ namespace MCMemoryRoom
         /// <summary>
         /// The ceiling (half the machine's memory) less the fixed parts: the game itself (GameItselfBytes) and every
         /// holder of the ledger that isn't the HD art's (the screen's targets, the ground, the GPU's other holders, the
-        /// transfers, the tables, the sounds), as allocated now; 0 when they take it all.
+        /// transfers, the tables, the sounds), as allocated now; 0 when they take it all. Less where the system's
+        /// memory leaves less (MCReader::Frame), down to an eighth of the machine's memory (LeastArtShare).
         /// </summary>
         uint64_t Bytes = 0;
         /// <summary>
@@ -155,7 +174,29 @@ namespace MCMemoryRoom
         /// room is the machine's memory alone and the pictures keep to the card's (CardRoom).
         /// </summary>
         bool Shared = true;
+        /// <summary>Whether the system's memory leaves the art less than the plan would.</summary>
+        bool Limited = false;
     };
+
+    /// <summary>
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): while memory is low the art's room falls by
+    /// LowStepBytes, then waits this long for the system to answer before the next step: Windows says low or not from what
+    /// it has at hand, which rises only once the pages let go of have reached it.
+    /// </summary>
+    inline constexpr uint64_t LowStepBytes = TrimmedBytesPerFrame;
+    inline constexpr std::chrono::milliseconds LowStepInterval{250};
+
+    /// <summary>
+    /// Port-only: with plenty again, the room grows back by LowStepBytes each time this passes where the system can't say
+    /// how much it has to spare (a Mac): slower than it fell, so the art doesn't chase its own mark.
+    /// </summary>
+    inline constexpr std::chrono::milliseconds PlentyStepInterval{1000};
+
+    /// <summary>
+    /// Port-only: the share of the machine's memory the art's room never falls below, whatever the system says: the game
+    /// in front keeps the frames it draws and part of its mission, and the system takes the rest from programs behind it.
+    /// </summary>
+    inline constexpr uint64_t LeastArtShare = 8;
 
     /// <summary>Port-only (SPEC-memory.md's plan): the HD art's room now (any thread).</summary>
     MCArtRoom ArtRoom();
@@ -174,15 +215,19 @@ namespace MCMemoryRoom
     /// <summary>What a frame's trims follow (<see cref="MCReader::Frame"/>).</summary>
     struct MCFrameRoom
     {
-        /// <summary>Whether the frames kept in memory are let go of this frame (MCHdArt::NextFrame).</summary>
+        /// <summary>
+        /// Whether memory is low now: the art's room is falling (ArtRoom), and nothing is read ahead of need meanwhile
+        /// (MCHdArt::NextFrame).
+        /// </summary>
         bool MemoryShort = false;
-        /// <summary>The bytes the HD pictures on the GPU may take this frame (0 while trimmed for memory).</summary>
+        /// <summary>The bytes the HD pictures on the GPU may take this frame, by its card.</summary>
         uint64_t PictureBytes = MostHdBytes;
     };
 
     /// <summary>
-    /// The renderer's reader of the system: asks whether memory is short every frame, and the card SDL's device runs
-    /// on every CardReadInterval (as the pictures hold then), and says what the frame's trims follow.
+    /// The renderer's reader of the system: asks how memory stands every frame, by which the art's room follows it
+    /// (ArtRoom), and the card SDL's device runs on every CardReadInterval (as the pictures hold then), and says what the
+    /// frame's trims follow.
     /// </summary>
     class MCReader
     {

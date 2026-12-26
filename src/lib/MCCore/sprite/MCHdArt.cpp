@@ -1466,7 +1466,8 @@ namespace
         std::optional<uint64_t> PictureBytes;
         /// <summary>
         /// What the hold holds past its share (HoldShareOf, the pictures drawn counted), given back the least recently
-        /// used first; 0 when -hdhold on forces it.
+        /// used first; 0 when -hdhold on forces it, and while the system's memory leaves the art less than the plan
+        /// (MCArtRoom::Limited), which it keeps to without giving any back; unless memory is low.
         /// </summary>
         uint64_t HoldOver = 0;
         /// <summary>
@@ -1484,7 +1485,7 @@ namespace
     /// the hold (HoldOver). The unpacked streams kept take what's left past all but the colours, within their bounds
     /// (KeptStreams).
     /// </summary>
-    ArtPlan PlanArt(const MCHdArt::ReaderSettings& settings)
+    ArtPlan PlanArt(const MCHdArt::ReaderSettings& settings, bool memoryShort = false)
     {
         const ArtParts parts = ArtPartsNow();
         const uint64_t room = parts.Room.Bytes;
@@ -1498,7 +1499,7 @@ namespace
                                          std::min(Less(room, parts.Rest + parts.Floor), MCMemoryRoom::WorkingSetBytes));
         }
 
-        if (!settings.Hold.value_or(false))
+        if (memoryShort || !(settings.Hold.value_or(false) || parts.Room.Limited))
         {
             plan.HoldOver = Less(parts.Held, HoldShareOf(parts, parts.Pictures));
         }
@@ -1710,22 +1711,26 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
     // MCMemoryRoom::TrimmedBytesPerFrame at most: the frames' colours read ahead first, then (the renderer) the pictures
     // past the working set, then the hold.
     //
-    // While the system says memory is short (SPEC-memory.md's "When the system says memory is short"), the hold's fill
-    // stops first, the GPU's with it, then the frames kept go whatever the budget, then, when they've no more to give this
-    // frame, the hold, whatever -hdhold says.
+    // While the system says memory is low (SPEC-memory.md's "When the system says memory is short"), the hold's fill stops
+    // first, the GPU's with it; then the room itself falls a step at a time (MCMemoryRoom::ArtRoom), so the frames kept
+    // go first and then, when they've no more to give, the hold, whatever -hdhold says. With room again, the hold reads on.
     if (memoryShort)
     {
         StopFilling();
         StopGpuFill(state);
     }
+    else
+    {
+        ReadOnWithRoom();
+    }
 
-    const ArtPlan plan = PlanArt(GetReaderSettings());
+    const ArtPlan plan = PlanArt(GetReaderSettings(), memoryShort);
     MCFastFile::KeepStreamsUpTo(memoryShort ? MCFastFile::KeptStreamsLeast : plan.KeptStreams);
-    const size_t budget = memoryShort ? 0 : (state.Budget != 0 ? state.Budget : plan.FrameBytes);
+    const size_t budget = state.Budget != 0 ? state.Budget : plan.FrameBytes;
     const size_t freed = state.Bytes > budget ? TrimFrames(state, budget) : 0;
     const size_t left = MCMemoryRoom::TrimmedBytesPerFrame - std::min(freed, MCMemoryRoom::TrimmedBytesPerFrame);
     CountLostFolders(state, budget / SetsAheadBudgetShare > state.Bytes);
-    const size_t holdOver = memoryShort ? left : std::min(static_cast<size_t>(plan.HoldOver), left);
+    const size_t holdOver = std::min(static_cast<size_t>(plan.HoldOver), left);
 
     if (holdOver > 0)
     {

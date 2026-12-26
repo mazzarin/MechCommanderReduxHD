@@ -1094,8 +1094,7 @@ namespace MCHdArtParts
 {
     /// <summary>
     /// Port-only (SPEC-memory.md's "When the system says memory is short", its first step): the hold's fill stops before
-    /// anything is given back: it reads and queues no more this mission, and a run being read keeps nothing (its
-    /// generation moved on).
+    /// anything is given back: what's left to read waits until there's room again (ReadOnWithRoom).
     /// </summary>
     void StopFilling()
     {
@@ -1109,9 +1108,6 @@ namespace MCHdArtParts
         }
 
         holding.Full = true;
-        holding.Archives.clear();
-        holding.NextStream = 0;
-        ++holding.Generation;
         ahead.Changed.notify_all();
 
         if (MCFrameLog::Enabled())

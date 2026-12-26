@@ -550,10 +550,12 @@ namespace MCHdArtParts
         /// <summary>Port-only: the bytes of the hold's runs being read now (HoldRun), which the room counts as held.</summary>
         uint64_t InFlightBytes = 0;
         /// <summary>
-        /// Port-only (SPEC-memory.md's fill, as much as fits): the hold has met its room (MCHdArt::HoldRoom): it reads and
-        /// queues no more this mission.
+        /// Port-only (SPEC-memory.md's fill, as much as fits): the hold has met its room (MCHdArt::HoldRoom), gave some
+        /// back, or memory is low: it reads no more until there's room (ReadOnWithRoom), what's left to read waiting.
         /// </summary>
         bool Full = false;
+        /// <summary>Port-only: it has read on since (ReadOnWithRoom): in play, in runs of MCHdArt::BriefingRunBytes.</summary>
+        bool InPlay = false;
         /// <summary>
         /// Port-only: a mission's load fills (MCHdArt::StartLoadFill to MCHdArt::FinishLoadFill): the hold's reads go
         /// several at once, as the readers are free, rather than HoldReadsAtOnce.
@@ -1244,7 +1246,10 @@ namespace MCHdArtParts
         uint64_t Rest = 0;
         /// <summary>The kept unpacked streams, of Rest (MCFastFile::KeepStreamsUpTo).</summary>
         uint64_t Kept = 0;
-        /// <summary>The frames' records (never let go of while the GPU holds their pictures) and ColourFloorBytes.</summary>
+        /// <summary>
+        /// The frames' records (never let go of while the GPU holds their pictures) and the colours always kept past them
+        /// (ColourFloorBytes, or LimitedColourFloorBytes where the system's memory leaves the art less than the plan).
+        /// </summary>
         uint64_t Floor = 0;
         /// <summary>The GPU's HD pictures when they're in the same room (shared memory), else 0.</summary>
         uint64_t Pictures = 0;
@@ -1416,6 +1421,7 @@ namespace MCHdArtParts
     void LetGoTakenOff(State& state);
     void StopHolding(ReadAhead& ahead);
     void GiveBackHold(size_t bytes);
+    void ReadOnWithRoom();
 
     // MCHdArtFill.cpp: the mission's pictures on the GPU
     size_t FillRoomBytes(const MCUploadSlots& slots);

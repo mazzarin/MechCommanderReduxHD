@@ -1805,8 +1805,7 @@ void MCVulkanRenderer::BeginRecording()
     // screen redrew its text and line art).
     TrimPictures(_SharpGlyphs, _SharpGlyphBytes, SharpGlyphBudget, HdRgbaBytes, true);
 
-    // Port-only (HD art): the HD art frames go only past the room the machine gives them (and the frames kept in
-    // memory only while it's short of memory), or, once the pack changes, those of the old one (made and last drawn
+    // Port-only (HD art): the HD art frames go only past the room the machine gives them, or, once the pack changes, those of the old one (made and last drawn
     // before the change: no frame of the new pack has their numbers).
     if (const uint64_t pack = MCHdArt::PackVersion(); pack != _HdPicturesPack)
     {

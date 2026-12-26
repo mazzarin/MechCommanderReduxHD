@@ -276,11 +276,26 @@ public:
     size_t LetGoOwnHeld() const;
 
     /// <summary>
+    /// Port-only (SPEC-memory.md's give-back): a run let go of by <see cref="GiveBackHeld"/>: its archive's own number
+    /// (<see cref="Serial"/>), its pieces, from the first to one past the last, and its bytes.
+    /// </summary>
+    struct GivenBack
+    {
+        uint64_t Archive = 0;
+        uint32_t First = 0;
+        uint32_t End = 0;
+        size_t Bytes = 0;
+    };
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's give-back): lets go of the runs held whose entries were asked for least recently,
     /// every archive's, until <paramref name="bytes"/> have gone or none is left (a run whole, so a little more).
     /// </summary>
-    /// <returns>The bytes let go of.</returns>
-    static size_t GiveBackHeld(size_t bytes);
+    /// <returns>The runs let go of, in the order they went.</returns>
+    static std::vector<GivenBack> GiveBackHeld(size_t bytes);
+
+    /// <summary>Port-only: the archive's own number (<see cref="GivenBack::Archive"/>).</summary>
+    uint64_t Serial() const { return _Serial; }
 
     /// <summary>Port-only: the stored bytes held now, every archive's.</summary>
     static size_t HeldBytes();

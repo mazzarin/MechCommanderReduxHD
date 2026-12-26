@@ -20,17 +20,6 @@ namespace
     /// <summary>The name the readers ask the stand-in's card by.</summary>
     constexpr std::string_view DeviceName = "Test GPU";
 
-    /// <summary>A clock the test moves.</summary>
-    struct MCTestClock
-    {
-        std::chrono::steady_clock::time_point Now{};
-
-        MCMemoryRoom::MCReader::MCClock Reads()
-        {
-            return [this] { return Now; };
-        }
-    };
-
     /// <summary>
     /// A machine as its system reports it: the card's budget for the game (on Apple silicon Metal's recommended working
     /// set, about two thirds of the memory to 16 GB and three quarters past; on a PC DXGI's, most of the card's own),
@@ -213,11 +202,10 @@ TEST_CASE("hd caches: the card's room now counts what the game made on the GPU s
 
 /// <summary>
 /// The card is asked again every two seconds (MCMemoryRoom::CardReadInterval), its room holding between; a card over
-/// its budget (other programs took some) trims the HD pictures to what's left and, sharing the machine's memory, the
-/// frames kept in memory too. The system short of memory trims the frames kept in memory, and the HD pictures on a
-/// card sharing the machine's memory (or one the system can't speak for), down to what the last frame drew.
+/// its budget (other programs took some) trims the HD pictures to what's left and, sharing the machine's memory, counts
+/// as memory low. The system low on memory says so every frame, the card's own room as it was.
 /// </summary>
-TEST_CASE("hd caches: the card is asked every two seconds, and memory or a shared card short trims both sides")
+TEST_CASE("hd caches: the card is asked every two seconds, a shared one short is memory low, as the system's is")
 {
     const auto system = std::make_shared<MCFakeMemorySystem>();
     uint64_t held = GB;
@@ -266,43 +254,140 @@ TEST_CASE("hd caches: the card is asked every two seconds, and memory or a share
     CHECK(!room.MemoryShort);
     CHECK_EQ(room.PictureBytes, GB / 2);
 
-    // The system short of memory: the frames in memory go, and the pictures on a card sharing it, every frame it says so.
+    // The system low on memory: short every frame it says so, the card's own room as it was (the art's room falls, the
+    // pictures on a card sharing the memory in it).
     system->Budget = 8 * GB;
-    system->IsShort = true;
+    system->Stands = MCMemoryRoom::MCStanding::Low;
     MCMemoryRoom::AskAgain();
     room = reader.Frame(held);
     CHECK(room.MemoryShort);
-    CHECK_EQ(room.PictureBytes, uint64_t{0});
-    system->IsShort = false;
+    CHECK_EQ(room.PictureBytes, 8 * GB - system->Rest);
+
+    // Between low and plenty isn't short.
+    system->Stands = MCMemoryRoom::MCStanding::Between;
+    CHECK(!reader.Frame(held).MemoryShort);
+    system->Stands = MCMemoryRoom::MCStanding::Plenty;
     room = reader.Frame(held);
     CHECK(!room.MemoryShort);
     CHECK_EQ(room.PictureBytes, 8 * GB - system->Rest);
 
     // A card with memory of its own keeps its pictures while the system is short.
     system->SharesMemory = false;
-    system->IsShort = true;
+    system->Stands = MCMemoryRoom::MCStanding::Low;
     MCMemoryRoom::AskAgain();
     room = reader.Frame(held);
     CHECK(room.MemoryShort);
     CHECK_EQ(room.PictureBytes, 8 * GB * 9 / 10 - system->Rest);
 
-    // A card the system can't speak for follows the memory, as one sharing it does.
+    // A card the system can't speak for keeps its pictures too, up to MostHdBytes.
     system->Reports = false;
     MCMemoryRoom::AskAgain();
     room = reader.Frame(held);
     CHECK(room.MemoryShort);
-    CHECK_EQ(room.PictureBytes, uint64_t{0});
+    CHECK_EQ(room.PictureBytes, MCMemoryRoom::MostHdBytes);
 
     // A card that says it gives nothing (DXGI's budget can read 0) is one the system can't speak for, not one over its
     // budget: never short for it, and the pictures keep up to MostHdBytes.
     system->Reports = true;
-    system->IsShort = false;
+    system->Stands = MCMemoryRoom::MCStanding::Plenty;
     system->SharesMemory = true;
     system->Budget = 0;
     MCMemoryRoom::AskAgain();
     room = reader.Frame(held);
     CHECK(!room.MemoryShort);
     CHECK_EQ(room.PictureBytes, MCMemoryRoom::MostHdBytes);
+}
+
+/// <summary>
+/// Port-only (SPEC-memory.md's "When the system says memory is short"): the art's room follows how the system's memory
+/// stands. With plenty it's the plan's, or what the art takes and the system has to spare where that's less; between
+/// plenty and low it stays at what the art takes; low, it falls a step each LowStepInterval, never below an eighth of the
+/// machine's memory; and with plenty again it's back at once where the system says what it has to spare, a step a second
+/// where it can't.
+/// </summary>
+TEST_CASE("hd caches: the art's room follows how the system's memory stands, a step at a time while it's low")
+{
+    using Standing = MCMemoryRoom::MCStanding;
+    constexpr uint64_t Machine = 16 * GB;
+    constexpr uint64_t Step = MCMemoryRoom::LowStepBytes;
+    constexpr uint64_t Least = Machine / MCMemoryRoom::LeastArtShare;
+    constexpr int64_t Held = int64_t{3} << 30;
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    system->Total = Machine;
+    system->Budget = 8 * GB;
+    const MCFakeMemoryScope scope(system);
+    MCTestClock clock;
+    MCMemoryRoom::MCReader reader(std::string(DeviceName), clock.Reads());
+    // What the hold keeps in memory, on top of what earlier tests left there.
+    MCMemoryLedger::MCShare hold{MCMemoryLedger::MCHolder::HdHold};
+    const auto holds = [&hold](int64_t bytes) { hold.Set({.Payload = bytes, .Allocated = bytes}); };
+    const auto room = [&reader]
+    {
+        reader.Frame(0);
+        return MCMemoryRoom::ArtRoom();
+    };
+
+    // Plenty, by a system that can't say how much: the plan's.
+    holds(Held);
+    const uint64_t plan = room().Bytes;
+    REQUIRE(plan > static_cast<uint64_t>(Held) + GB);
+    CHECK(!MCMemoryRoom::ArtRoom().Limited);
+
+    // More to spare than the plan would take, then less.
+    system->Spare = Machine;
+    CHECK_EQ(room().Bytes, plan);
+    CHECK(!MCMemoryRoom::ArtRoom().Limited);
+    system->Spare = GB;
+    const uint64_t art = room().Bytes - GB;
+    CHECK(MCMemoryRoom::ArtRoom().Limited);
+    CHECK(art >= static_cast<uint64_t>(Held));
+
+    // Between: what it takes, however much it would take after.
+    system->Stands = Standing::Between;
+    CHECK_EQ(room().Bytes, art);
+    holds(2 * Held);
+    CHECK_EQ(room().Bytes, art);
+    holds(Held);
+
+    // Low: a step less at once, the next once the system has had time to answer.
+    system->Stands = Standing::Low;
+    CHECK_EQ(room().Bytes, art - Step);
+    clock.Now += MCMemoryRoom::LowStepInterval / 2;
+    CHECK_EQ(room().Bytes, art - Step);
+    clock.Now += MCMemoryRoom::LowStepInterval / 2;
+    CHECK_EQ(room().Bytes, art - 2 * Step);
+
+    // Between again: where it stopped.
+    system->Stands = Standing::Between;
+    clock.Now += MCMemoryRoom::LowStepInterval;
+    CHECK_EQ(room().Bytes, art - 2 * Step);
+
+    // Low for good: never below the least.
+    system->Stands = Standing::Low;
+
+    for (uint64_t steps = 0; steps < art / Step; ++steps)
+    {
+        clock.Now += MCMemoryRoom::LowStepInterval;
+        room();
+    }
+
+    CHECK_EQ(room().Bytes, Least);
+
+    // Plenty, by a system that can't say how much: a step a second, up to the plan's.
+    system->Stands = Standing::Plenty;
+    system->Spare.reset();
+    CHECK_EQ(room().Bytes, Least);
+    clock.Now += MCMemoryRoom::PlentyStepInterval;
+    CHECK_EQ(room().Bytes, Least + Step);
+
+    for (uint64_t steps = 0; steps < Machine / Step; ++steps)
+    {
+        clock.Now += MCMemoryRoom::PlentyStepInterval;
+        room();
+    }
+
+    CHECK_EQ(room().Bytes, plan);
+    CHECK(!MCMemoryRoom::ArtRoom().Limited);
 }
 
 /// <summary>
@@ -351,7 +436,7 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
     CHECK(before->Budget > 0);
     std::cout << std::format("  {}: budget {} MB, used {} MB, {}; memory short: {}\n", name, before->Budget / MB,
                              before->Used / MB, before->SharesMemory ? "the machine's memory" : "memory of its own",
-                             system->Short());
+                             system->Standing() == MCMemoryRoom::MCStanding::Low);
 
 #if defined(__APPLE__) && defined(__aarch64__)
     CHECK(before->SharesMemory);

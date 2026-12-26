@@ -68,12 +68,18 @@ namespace
     }
 
     /// <summary>
-    /// Windows' answers: short from the system's low-memory notification (by default set while less than about 32 MB a
-    /// 4 GB of memory is available, 64 MB at most) until its high-memory one (three times as much), so a frame's trim
-    /// doesn't end it only for the next frame read to start it again. The available memory itself isn't counted: it
-    /// takes in the system's standby list (its file cache), and any mark on it would be ours, not the system's. On the
-    /// card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on, against what the
-    /// process uses there (Vulkan's allocations among it).
+    /// What Windows wants available before it says there's plenty: an eighth of the machine's memory, 2 GB at most, and
+    /// half of that before it says it's low (measured on 26 Dec, as its documents say less: on 8 GB, Windows 10, plenty
+    /// from 946 MB and low under 471; on 55 GB, Windows Server 2022, low at about 1.3 GB).
+    /// </summary>
+    constexpr uint64_t PlentyShare = 8;
+    constexpr uint64_t MostPlentyMark = uint64_t{2} << 30;
+
+    /// <summary>
+    /// Windows' answers: its low-memory notification, its high-memory one and neither, as they stand (either missing: the
+    /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past its mark
+    /// for plenty. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
+    /// against what the process uses there (Vulkan's allocations among it).
     /// </summary>
     class MCWinMemory final : public MCMemoryRoom::MCSystem
     {
@@ -89,21 +95,31 @@ namespace
             }
         }
 
-        bool Short() override
+        MCMemoryRoom::MCStanding Standing() override
         {
-            const std::optional<bool> low = Signalled(_Low.get(), "low");
-            const std::optional<bool> high = Signalled(_High.get(), "high");
-
-            if (low.value_or(false))
+            if (Signalled(_Low.get(), "low").value_or(false))
             {
-                _Short = true;
-            }
-            else if (high.value_or(true))
-            {
-                _Short = false;
+                return MCMemoryRoom::MCStanding::Low;
             }
 
-            return _Short;
+            return Signalled(_High.get(), "high").value_or(true) ? MCMemoryRoom::MCStanding::Plenty
+                                                                 : MCMemoryRoom::MCStanding::Between;
+        }
+
+        std::optional<uint64_t> SpareBytes() override
+        {
+            MEMORYSTATUSEX memory{};
+            memory.dwLength = sizeof(memory);
+
+            if (!GlobalMemoryStatusEx(&memory))
+            {
+                LogOnce(_StatusLogged,
+                        std::format("HD caches: the memory available can't be read (error {})", GetLastError()));
+                return std::nullopt;
+            }
+
+            const uint64_t mark = std::min<uint64_t>(memory.ullTotalPhys / PlentyShare, MostPlentyMark);
+            return memory.ullAvailPhys > mark ? memory.ullAvailPhys - mark : 0;
         }
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override
@@ -366,7 +382,6 @@ namespace
 
         MCKernelHandle _Low;
         MCKernelHandle _High;
-        bool _Short = false;
         /// <summary>The device looked for (once a name), its adapter's own memory, and its adapter (null: none).</summary>
         bool _Looked = false;
         std::string _DeviceName;
@@ -380,6 +395,7 @@ namespace
         bool _QueryLogged = false;
         bool _DescriptionLogged = false;
         bool _NotificationLogged = false;
+        bool _StatusLogged = false;
         bool _ProcessLogged = false;
         /// <summary>
         /// The GPU's mapped pages (MappedGpuBytes), walked on a thread of their own. Last: its walks stopped before the

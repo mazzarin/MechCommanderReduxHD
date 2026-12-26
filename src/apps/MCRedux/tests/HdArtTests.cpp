@@ -3966,9 +3966,10 @@ TEST_CASE_ISOLATED("game: the GPU keeps HD frames while the card has room, never
     drawn(Frames);
     CHECK_EQ(drawn(Frames), Frames * one);
 
-    // The system short of memory, which the card shares: both sides let go down to what the last frame drew.
+    // No room for the art in memory, which the card shares: both sides let go down to what the last frame drew.
+    const uint64_t total = std::exchange(system->Total, MCMemoryRoom::GameItselfBytes);
     system->SharesMemory = true;
-    system->IsShort = true;
+    system->Stands = MCMemoryRoom::MCStanding::Low;
     MCMemoryRoom::AskAgain();
     CHECK_EQ(settled(Drawn, Drawn * one), Drawn * one);
 
@@ -3980,9 +3981,10 @@ TEST_CASE_ISOLATED("game: the GPU keeps HD frames while the card has room, never
     // The frames drawn keep their records, which have let go of their indices; the rest are gone.
     CHECK_EQ(MCHdArt::CachedBytes(), 0);
 
-    // No longer short: both keep every frame drawn again, the records read again letting go of their indices once
+    // Room again: both keep every frame drawn again, the records read again letting go of their indices once
     // their pictures are up, none read again for them.
-    system->IsShort = false;
+    system->Total = total;
+    system->Stands = MCMemoryRoom::MCStanding::Plenty;
     const size_t indicesReadAgain = MCHdArt::IndicesReadAgain();
     drawn(Frames);
     CHECK_EQ(drawn(Frames), Frames * one);

@@ -1840,23 +1840,23 @@ TEST_CASE("hd art: a frame's indices go once the GPU has its picture, unless cod
 }
 
 /// <summary>
-/// Port-only: while the system says memory is short, the frames kept in memory go least recently used first,
-/// MCMemoryRoom::TrimmedBytesPerFrame a frame, but never one asked for in the frame before (being drawn, it would only be
-/// read again), until it stops saying so; meanwhile and after, those asked for are read and kept. A frame something else
-/// still holds (a texture's picture) leaves the cache too, but frees nothing, so it isn't counted in a frame's share.
+/// Port-only: while the system says memory is low, the frames kept in memory go least recently used first, as the art's
+/// room falls (a step each MCMemoryRoom::LowStepInterval, down to an eighth of the machine's memory), but never one asked
+/// for in the frame before (being drawn, it would only be read again); between low and plenty they stay; with plenty
+/// again, those asked for are read and kept.
 /// </summary>
-TEST_CASE(
-    "hd art: while memory is short the frames kept go 64 MB a frame, never one the last frame drew, until it isn't")
+TEST_CASE("hd art: while memory is low the frames kept go a step at a time, never one the last frame drew")
 {
-    // Frames of 4 MB of BC7 colours and 128 KB of indices: 16 go in a frame (the 16th takes it past 64 MB).
+    // Frames of 4 MB of BC7 colours and 128 KB of indices, on a machine of 2 GB: the plan has room for them all, and a
+    // quarter of a GB is the least the art has.
     constexpr int32_t Scale = 8;
     constexpr int32_t Width = 256;
     constexpr int32_t Height = 256;
-    constexpr size_t Frames = 44;
+    constexpr size_t Frames = 100;
     constexpr size_t Drawn = 4;
-    constexpr size_t GoneAFrame = 16;
-    // The least recently used, held outside the cache too until the first frame short is over.
-    constexpr size_t Held = 4;
+    constexpr uint64_t Total = uint64_t{2} << 30;
+    constexpr size_t Least = Total / MCMemoryRoom::LeastArtShare;
+    constexpr size_t Step = MCMemoryRoom::LowStepBytes;
     MCHdArt::Frame frame;
     frame.Width = Width * Scale;
     frame.Height = Height * Scale;
@@ -1865,7 +1865,6 @@ TEST_CASE(
     frame.Colors.assign(static_cast<size_t>(frame.Width) * frame.Height, 0);
     frame.Indices.assign(static_cast<size_t>(Width) * Height * MCHdArt::IndexBytes, MCHdArt::HasIndex);
     const size_t frameBytes = frame.Bytes();
-    REQUIRE_EQ(MCMemoryRoom::TrimmedBytesPerFrame / frameBytes + 1, GoneAFrame);
     const std::vector<uint8_t> file = MCHdArt::EncodeHdf(frame);
 
     // Every tile's entry shares the first's bytes.
@@ -1885,15 +1884,17 @@ TEST_CASE(
     GHdArt = 1;
     MCHdArt::SetPackFolder(pack.Path());
     const auto system = std::make_shared<MCFakeMemorySystem>();
+    system->Total = Total;
     MCFakeMemoryScope memory(system);
-    MCMemoryRoom::MCReader reader{"Test GPU"};
+    MCTestClock clock;
+    MCMemoryRoom::MCReader reader{"Test GPU", clock.Reads()};
 
-    // A frame begins (MCHdArt::NextFrame as the renderer calls it) and draws the last `Drawn` tiles.
-    const auto frameDrawn = [&]
+    // A frame begins (MCHdArt::NextFrame as the renderer calls it) and draws the last `drawn` tiles.
+    const auto frameDrawn = [&](size_t drawn = Drawn)
     {
         MCHdArt::NextFrame(reader.Frame(0).MemoryShort);
 
-        for (size_t i = Frames - Drawn; i < Frames; ++i)
+        for (size_t i = Frames - drawn; i < Frames; ++i)
         {
             REQUIRE(MCHdArt::FindTerrainTile(tiles[i], Width, Height) != nullptr);
         }
@@ -1901,50 +1902,53 @@ TEST_CASE(
         return MCHdArt::CachedBytes();
     };
 
-    // As a texture holds its picture's frame, asked for once.
-    std::vector<std::shared_ptr<const MCHdArt::Frame>> held;
-
-    for (size_t i = 0; i < Frames; ++i)
-    {
-        std::shared_ptr<const MCHdArt::Frame> found = MCHdArt::FindTerrainTile(tiles[i], Width, Height);
-        REQUIRE(found != nullptr);
-
-        if (i < Held)
-        {
-            held.push_back(std::move(found));
-        }
-    }
-
-    CHECK_EQ(MCHdArt::CachedBytes(), Frames * frameBytes);
-    CHECK_EQ(frameDrawn(), Frames * frameBytes);
-
-    // Short: the held frames leave the cache, freeing their colours (the cache's own: their records live on with their
-    // holders), and as many only it held go besides them as make 64 MB with those; then 16 a frame, then only those
-    // drawn, however long it lasts.
-    const size_t heldFreed = Held * frame.Colors.size();
-    REQUIRE(heldFreed < MCMemoryRoom::TrimmedBytesPerFrame);
-    const size_t goneBesides = (MCMemoryRoom::TrimmedBytesPerFrame - heldFreed + frameBytes - 1) / frameBytes;
-    system->IsShort = true;
-    CHECK_EQ(frameDrawn(), (Frames - Held - goneBesides) * frameBytes);
-    held.clear();
-    CHECK_EQ(frameDrawn(), (Frames - Held - goneBesides - GoneAFrame) * frameBytes);
-    CHECK_EQ(frameDrawn(), Drawn * frameBytes);
-    CHECK_EQ(frameDrawn(), Drawn * frameBytes);
+    CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
+    CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
     const size_t read = MCHdArt::FramesRead();
-    CHECK_EQ(frameDrawn(), Drawn * frameBytes);
+
+    // Low, every frame kept drawn each frame: none goes, and none is read again.
+    system->Stands = MCMemoryRoom::MCStanding::Low;
+    CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
+    CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
     CHECK_EQ(MCHdArt::FramesRead(), read);
 
-    // No longer short: the frames asked for are read again and kept.
-    system->IsShort = false;
+    // A few of them drawn: the rest go as the room falls, a step at a time (to a frame more), none between the steps.
     frameDrawn();
+    size_t kept = frameDrawn();
+    CHECK(kept < Frames * frameBytes);
 
-    for (const std::vector<uint8_t>& tile : tiles)
+    for (size_t steps = 0; steps < Frames * frameBytes / Step; ++steps)
     {
-        REQUIRE(MCHdArt::FindTerrainTile(tile, Width, Height) != nullptr);
+        clock.Now += MCMemoryRoom::LowStepInterval;
+        const size_t now = frameDrawn();
+        CHECK(now + Step + frameBytes >= kept);
+        CHECK_EQ(frameDrawn(), now);
+        kept = now;
     }
 
-    CHECK_EQ(MCHdArt::FramesRead(), read + Frames - Drawn);
-    CHECK_EQ(frameDrawn(), Frames * frameBytes);
+    // Down to the least it has, and no further however long it lasts.
+    CHECK(kept <= Least);
+    CHECK(kept + Step > Least);
+    clock.Now += MCMemoryRoom::LowStepInterval;
+    CHECK_EQ(frameDrawn(), kept);
+    CHECK_EQ(MCHdArt::FramesRead(), read);
+
+    // Between low and plenty: those kept stay, and no more are kept however many are drawn.
+    system->Stands = MCMemoryRoom::MCStanding::Between;
+    CHECK_EQ(frameDrawn(), kept);
+    frameDrawn(Frames);
+
+    for (size_t steps = 0; steps < Frames * frameBytes / Step; ++steps)
+    {
+        frameDrawn();
+    }
+
+    CHECK(frameDrawn() <= Least);
+
+    // Plenty: the frames asked for are read again and kept.
+    system->Stands = MCMemoryRoom::MCStanding::Plenty;
+    system->Spare = Total;
+    CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
     CHECK_EQ(frameDrawn(), Frames * frameBytes);
 
     GHdArt = previous;
@@ -4753,15 +4757,20 @@ TEST_CASE("hd art: the hold keeps what fits the plan's room, nothing with -hdhol
 }
 
 /// <summary>
-/// Port-only (SPEC-pack-v2.md's Memory): the hold is let go of whole when memory goes short (MCHdArt::NextFrame), and
-/// holds nothing more that mission (an archive opened after isn't held) until the next mission's starts it again, its
-/// fill stopped first (a run being read keeps nothing); at a mission's end (MCHdArt::LetGoHold, MCMission::EndScenario's);
-/// and when the pack is set.
+/// Port-only (SPEC-pack-v2.md's Memory): the hold gives back what memory low leaves no room for (MCHdArt::NextFrame), and
+/// reads nothing more meanwhile (an archive opened then waits); with room again it reads what waited and what it gave
+/// back. It's let go of at a mission's end (MCHdArt::LetGoHold, MCMission::EndScenario's) and when the pack is set.
 /// </summary>
-TEST_CASE("hd art: the hold is let go of when memory goes short, at a mission's end and when the pack is set")
+TEST_CASE("hd art: the hold stops while memory is low and reads on after, let go of at a mission's end and a pack set")
 {
     constexpr size_t Archives = 2;
+    constexpr uint64_t EightGb = uint64_t{8} << 30;
+    // Half of it is the game itself, so the art's room is none.
+    constexpr uint64_t NoRoom = 2 * MCMemoryRoom::GameItselfBytes;
     const ReaderScope readers({.Readers = 1, .Hold = true});
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    const MCFakeMemoryScope memory(system);
+    system->Total = EightGb;
     const int previous = GHdArt;
     GHdArt = 1;
     const std::vector<HoldPiece> pieces{{StreamKind::Heads}, {StreamKind::Packet}};
@@ -4771,15 +4780,21 @@ TEST_CASE("hd art: the hold is let go of when memory goes short, at a mission's 
     REQUIRE_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
 
     {
-        MCTest::Scope scope("memory short");
+        MCTest::Scope scope("memory low");
         MCHdArt::NextFrame(false);
         CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+        // Low, with room for it still: it stays.
+        MCHdArt::NextFrame(true);
+        CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+        system->Total = NoRoom;
         MCHdArt::NextFrame(true);
         CHECK_EQ(MCHdArt::HeldBytes(), 0u);
         pack.Open(true);
         MCHdArt::WaitForHold();
         CHECK_EQ(MCHdArt::HeldBytes(), 0u);
-        HoldAndWait();
+        system->Total = EightGb;
+        MCHdArt::NextFrame(false);
+        MCHdArt::WaitForHold();
         CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
     }
 
@@ -4792,9 +4807,9 @@ TEST_CASE("hd art: the hold is let go of when memory goes short, at a mission's 
     }
 
     {
-        // SPEC-memory.md's first step when memory is short: the fill stops, even with nothing held yet to give back,
-        // and the run a reader is reading keeps nothing.
-        MCTest::Scope scope("memory short while the fill reads");
+        // SPEC-memory.md's first step when memory is short: the fill stops after the run a reader is reading, and reads
+        // the rest once memory isn't low.
+        MCTest::Scope scope("memory low while the fill reads");
         MCHdArt::LetGoHold();
         MCHdArt::HoldTakenRuns(true);
         MCHdArt::StartHold();
@@ -4802,7 +4817,10 @@ TEST_CASE("hd art: the hold is let go of when memory goes short, at a mission's 
         MCHdArt::NextFrame(true);
         MCHdArt::HoldTakenRuns(false);
         MCHdArt::WaitForHold();
-        CHECK_EQ(MCHdArt::HeldBytes(), 0u);
+        CHECK_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+        MCHdArt::NextFrame(false);
+        MCHdArt::WaitForHold();
+        CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
     }
 
     {
@@ -7035,10 +7053,10 @@ TEST_CASE("hd art: the hold keeps a version 1 archive's numbered frames as store
 
 /// <summary>
 /// Port-only (SPEC-memory.md's plan): the hold gives back what's past its share of the art's room as the room shrinks (a
-/// frame's MCHdArt::NextFrame, MCMemoryRoom::TrimmedBytesPerFrame at most), and holds nothing more that mission (an
-/// archive opened after isn't held) until the next mission's starts it again.
+/// frame's MCHdArt::NextFrame, MCMemoryRoom::TrimmedBytesPerFrame at most), and reads nothing more (an archive opened
+/// after waits) until there's room again: then what waited and what it gave back, its frames drawn from it as before.
 /// </summary>
-TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks, then holds no more that mission")
+TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks, and reads it again with room")
 {
     constexpr uint64_t EightGb = uint64_t{8} << 30;
     // Half of it is the game itself, so the art's room is none.
@@ -7061,13 +7079,21 @@ TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks
     system->Total = NoRoom;
     MCHdArt::NextFrame(false);
     CHECK_EQ(MCHdArt::HeldBytes(), 0u);
-    system->Total = EightGb;
     pack.Open(true);
+    MCHdArt::NextFrame(false);
     MCHdArt::WaitForHold();
     CHECK_EQ(MCHdArt::HeldBytes(), 0u);
 
-    HoldAndWait();
+    system->Total = EightGb;
+    MCHdArt::NextFrame(false);
+    MCHdArt::WaitForHold();
     CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
+    // Nothing left to read: a frame after reads none.
+    MCHdArt::NextFrame(false);
+    MCHdArt::WaitForHold();
+    CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
+    pack.CutShapes();
+    pack.CheckDrawnFromTheHold();
     MCHdArt::LetGoHold();
     GHdArt = previous;
 }

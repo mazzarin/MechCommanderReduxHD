@@ -746,10 +746,10 @@ namespace MCHdArtParts
         }
     }
 
-    /// <summary>Port-only: whether the hold (MCHdArt::StartHold) holds and has archives still to read.</summary>
+    /// <summary>Port-only: whether the hold (MCHdArt::StartHold) holds and has archives still to read, and room for them.</summary>
     bool HoldPending(const ReadAhead& ahead)
     {
-        return ahead.Holding.On && !ahead.Holding.Archives.empty();
+        return ahead.Holding.On && !ahead.Holding.Full && !ahead.Holding.Archives.empty();
     }
 
     /// <summary>
