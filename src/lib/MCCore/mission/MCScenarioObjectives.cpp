@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "mission/MCScenarioObjectives.h"
+#include "logistics/MCFanMaps.h"
 #include "logistics/MCMissionNames.h"
 #include "mission/MCScenarioReading.h"
 
@@ -45,7 +46,8 @@ void MCObjectiveList::NameAsMenus(std::string_view briefingFile)
     for (int32_t i = 0; i < _Count; i++)
     {
         MCScenarioObjective& objective = _Slots[static_cast<size_t>(i)];
-        objective.Name = MCMissionNames::Objective(briefingFile, i + 1, objective.Name);
+        objective.Name =
+            MCFanMaps::FixObjective(briefingFile, MCMissionNames::Objective(briefingFile, i + 1, objective.Name));
     }
 }
 

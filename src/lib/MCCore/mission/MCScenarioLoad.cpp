@@ -1529,11 +1529,17 @@ auto MCScenario::LoadCarriers(MCFitIniFile& file) -> void
 
 auto MCScenario::LoadObjectives(MCFitIniFile& file) -> void
 {
-    // Port-only: the briefing the mission's Campaign block names (none for a match's), whose objectives the menus may
-    // word otherwise (NameAsMenus, below).
-    const std::string briefingFile = file.SeekBlock("Campaign") == 0
-                                         ? file.Read<std::string>("BriefingFile").value_or(std::string())
-                                         : std::string();
+    // Port-only: the briefing the mission's Campaign block names (a match's names one for each side in its place: the
+    // Inner Sphere's), whose objectives the menus may word otherwise (NameAsMenus, below).
+    std::string briefingFile;
+
+    if (file.SeekBlock("Campaign") == 0)
+    {
+        briefingFile = file.Read<std::string>("BriefingFile")
+                           .or_else([&file](const auto&) { return file.Read<std::string>("ISBriefingFile"); })
+                           .value_or(std::string());
+    }
+
     RequireFitBlock(file, "Objectives", " Could not find Objective Block ");
     TimeLimit = OptionalFit<int32_t>(file, "TimeLeft", -1);
     TwoMinuteWarningPlayed = false;
