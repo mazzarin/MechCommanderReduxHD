@@ -72,6 +72,8 @@ namespace
                                           {Key::SetBuildingName, {.Integers = 2}},           // building, string
                                           {Key::SetTrainSpeed, {.Integers = 1, .Reals = 1}}, // train car; speed
                                           {Key::PlaySpeech, {.Integers = 2}},                // speaker's unit, line
+                                          {Key::SetStrikes, {.Integers = 3}},                // commander, kind, count
+                                          {Key::AddStrikes, {.Integers = 3}},                // commander, kind, more
                                           {Key::CallStrikeEx, {.Integers = 1, .Reals = 4}}}; // the map's: Disaster
 
     /// <summary>An objective timer's seconds as the GUI's timers count them.</summary>
@@ -360,6 +362,54 @@ namespace
         return status == 1 ? TacticalInterface()->AddSalvage(object) : TacticalInterface()->RemoveSalvage(*object, 1);
     }
 
+    /// <summary>
+    /// The strikes of <paramref name="kind"/> (0 small, 1 large, 2 sensor, 3 camera drones) commander
+    /// <paramref name="scriptCommander"/> has left set to <paramref name="count"/>, or raised by it
+    /// (<paramref name="add"/>). In co-op a player's are every player's: their one pool (CallArtillery spends it so).
+    /// </summary>
+    int32_t ChangeStrikes(int32_t scriptCommander, int32_t kind, int32_t count, bool add)
+    {
+        const int32_t commanderId = MCCoopIds::CommanderFromScript(scriptCommander);
+        const auto change = [kind, count, add](MCCommander& commander)
+        {
+            switch (kind)
+            {
+                case 0:
+                    commander.SetNumSmallStrikes(add ? commander.NumSmallStrikes + count : count);
+                    break;
+                case 1:
+                    commander.SetNumLargeStrikes(add ? commander.NumLargeStrikes + count : count);
+                    break;
+                case 2:
+                    commander.SetNumSensorStrikes(add ? commander.NumSensorStrikes + count : count);
+                    break;
+                case 3:
+                    commander.SetNumCameraDrones(add ? commander.NumCameraDrones + count : count);
+                    break;
+                default:
+                    break;
+            }
+        };
+
+        if (commanderId < 0 || commanderId >= NumCommanders())
+        {
+            return 0;
+        }
+
+        const bool pooled = MCCoopIds::InForce() && MCForces::IsPlayerCommander(commanderId);
+
+        for (int32_t id = 0; id < NumCommanders(); id++)
+        {
+            if (const std::shared_ptr<MCCommander> commander = CommanderById(id);
+                commander != nullptr && (id == commanderId || (pooled && MCForces::IsPlayerCommander(id))))
+            {
+                change(*commander);
+            }
+        }
+
+        return 0;
+    }
+
     int32_t SetGateLocks(int32_t partId, int32_t blownOpen, int32_t lockedClosed)
     {
         if (const std::shared_ptr<MCGameObject> object = GameObject(partId);
@@ -594,6 +644,10 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
             return SetTrainSpeed(n[0], r[0]);
         case Key::PlaySpeech:
             return Speak(n[0], n[1]);
+        case Key::SetStrikes:
+            return ChangeStrikes(n[0], n[1], n[2], false);
+        case Key::AddStrikes:
+            return ChangeStrikes(n[0], n[1], n[2], true);
         case Key::CallStrikeEx:
             return Disaster(n[0], r[0], r[1], r[2], r[3]);
         default:

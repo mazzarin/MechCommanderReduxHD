@@ -302,8 +302,29 @@ TEST_CASE_ISOLATED("game: a co-op player's strike spends its kind from every pla
     CallArtillery(guest->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
     CHECK_EQ(strikesInWorld(), before);
 
+    // The script's gift to one player (a captured artillery crate's, in some fan missions) is every player's too, by the
+    // mission's number of whichever took it (a guest's own is 3), its other kinds as they were. Red before: the one's
+    // alone, on the host's game alone.
+    constexpr int32_t LargeStrike = 1;
+    constexpr int32_t Given = 2;
+
+    for (const int32_t taker : {0, MCCoopIds::MissionCommander(guest->GetId())})
+    {
+        MCAblEffects::Apply({.Routine = MCAblRoutineKey::AddStrikes, .Integers = {taker, LargeStrike, Given}});
+    }
+
+    CHECK_EQ(host->NumLargeStrikes, 1 + 2 * Given);
+    CHECK_EQ(guest->NumLargeStrikes, 1 + 2 * Given);
+    CHECK_EQ(host->NumSmallStrikes, 0);
+    MCAblEffects::Apply({.Routine = MCAblRoutineKey::SetStrikes, .Integers = {0, LargeStrike, 1}});
+    CHECK_EQ(host->NumLargeStrikes, 1);
+    CHECK_EQ(guest->NumLargeStrikes, 1);
+
     // Outside co-op a commander's strikes are its own.
     MCSetMatchFeaturesInForce(0);
+    MCAblEffects::Apply({.Routine = MCAblRoutineKey::AddStrikes, .Integers = {0, LargeStrike, Given}});
+    CHECK_EQ(host->NumLargeStrikes, 1 + Given);
+    CHECK_EQ(guest->NumLargeStrikes, 1);
     host->SetNumSmallStrikes(1);
     guest->SetNumSmallStrikes(1);
     CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
