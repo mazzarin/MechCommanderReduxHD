@@ -1549,6 +1549,49 @@ TEST_CASE("co-op drop: lances past a mission's zones drop beside them, a step fu
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's places past those
+/// the mission's drop zone gives stand beside them, none on another (Prometheus's third mission gives two; red before:
+/// the rest all at the zone's own spot, on the first).
+/// </summary>
+TEST_CASE("co-op: a drop zone that gives fewer places than a lance has the rest beside them")
+{
+    using MCPlaces = std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>;
+    constexpr float Spacing = 71.0f;
+    const MCLogistics::DropZonePosition left{.X = -1000.0f, .Y = 500.0f};
+    const MCLogistics::DropZonePosition right{.X = 1500.0f, .Y = -300.0f};
+    const MCPlaces whole{{{.OffsetX = 0.0f, .OffsetY = 0.0f, .Rotation = 90.0f},
+                          {.OffsetX = 0.0f, .OffsetY = -100.0f, .Rotation = 45.0f},
+                          {.OffsetX = 100.0f, .OffsetY = 0.0f},
+                          {.OffsetX = 100.0f, .OffsetY = -100.0f}}};
+    const auto filled = [&whole](const MCLogistics::DropZonePosition& zone, size_t given)
+    {
+        MCPlaces places{};
+        std::ranges::copy(std::span(whole).first(given), places.begin());
+        MCCoopFillPlaces(zone, places, given);
+        return places;
+    };
+
+    const MCPlaces two = filled(left, 2);
+    CHECK_EQ(two[1].OffsetY, whole[1].OffsetY);
+    CHECK_EQ(two[2].OffsetX, Spacing);
+    CHECK_EQ(two[2].OffsetY, 0.0f);
+    CHECK_EQ(two[3].OffsetX, Spacing);
+    CHECK_EQ(two[3].OffsetY, whole[1].OffsetY);
+    CHECK_EQ(two[3].Rotation, whole[1].Rotation);
+    // Toward the map's middle.
+    CHECK_EQ(filled(right, 2)[2].OffsetX, -Spacing);
+
+    const MCPlaces three = filled(left, 3);
+    CHECK_EQ(three[2].OffsetX, whole[2].OffsetX);
+    CHECK_EQ(three[3].OffsetX, whole[2].OffsetX + Spacing);
+    CHECK_EQ(three[3].OffsetY, 0.0f);
+
+    // A whole lance's as they are, and none made of nothing.
+    CHECK_EQ(filled(left, 4)[3].OffsetX, whole[3].OffsetX);
+    CHECK_EQ(filled(left, 0)[3].OffsetX, 0.0f);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): the spot a co-op unit placed off open
 /// ground starts at (MCNearestSpot): the place itself when it fits, else the first that does on rings 5 m apart, none
 /// past the reach.
@@ -10625,6 +10668,102 @@ TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-s
     out.Close();
     CHECK_EQ(none.Warriors, Warriors);
     CHECK_EQ(none.Parts, Parts);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a held part's object is its profile's,
+/// as single player's force has it, whatever the mission says: fan missions (X-Ray's) give a held truck a Commando's
+/// (red before: the start file gave it that, and each game stopped loading the mission: "Bad Profile File").
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file gives the mission's inactive parts their profiles' objects")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr uint32_t WrongObject = 44;
+    const std::string wrong = GamePath(SaveTempPath, "coopwrong", ".fit");
+    const std::string written = GamePath(SaveTempPath, "coopheldwrong", ".fit");
+    std::string text =
+        "FITini\r\n[Parts]\r\nul NumParts = 1\r\n[Part1]\r\nul ObjectNumber = 44\r\nst ObjectProfile = \"PV20600\"\r\n"
+        "ul Pilot = 1\r\nc TeamId = 0\r\nl Active = 0\r\nf PositionX = 10.0\r\nf PositionY = 20.0\r\n"
+        "f Rotation = 0.0\r\nFITend\r\n";
+    MCFile made;
+    REQUIRE_EQ(made.Create(wrong), NO_ERR);
+    REQUIRE_EQ(made.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+               static_cast<int32_t>(text.size()));
+    made.Close();
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open(wrong), NO_ERR);
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    MCLogistics::WriteCoopHeldParts(mission, out, 0, 0, 2);
+    out.Close();
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+    REQUIRE_EQ(file.SeekBlock("Part1"), 0);
+    MCFitIniFile vehicle;
+    REQUIRE_EQ(vehicle.Open(GamePath(ProfilePath, "PV20600", ".fit")), NO_ERR);
+    REQUIRE_EQ(vehicle.SeekBlock("General"), 0);
+    const uint32_t chassis = vehicle.Read<uint32_t>("Chassis").value_or(WrongObject);
+    REQUIRE(chassis != WrongObject);
+    CHECK_EQ(file.Read<uint32_t>("ObjectNumber").value_or(0), chassis);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a held vehicle's crew has up to eight
+/// letters, as single player's reads it (red before: seven; LosTech's trucks, whose crews are PCREW206 and the like, went
+/// into co-op's battles without one).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op start file keeps a held vehicle's crew of eight letters")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr std::string_view Crew = "PCREWEIG";
+    // The test's own files, in its user folder, taken away after.
+    const std::string vehicle = GamePath(ProfilePath, "PVCREWED", ".fit");
+    const std::string crew = GamePath(WarriorPath, Crew, ".fit");
+    const std::string mission = GamePath(SaveTempPath, "coopcrewed", ".fit");
+    const std::string written = GamePath(SaveTempPath, "coopheldcrewed", ".fit");
+    const auto make = [](const std::string& path, std::string_view lines)
+    {
+        const std::string text = std::format("FITini\r\n{}FITend\r\n", lines);
+        MCFile file;
+        REQUIRE_EQ(file.Create(path), NO_ERR);
+        REQUIRE_EQ(file.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+                   static_cast<int32_t>(text.size()));
+        file.Close();
+    };
+
+    make(vehicle, std::format("[General]\r\nul Chassis = 206\r\nst Crew = \"{}\"\r\n", Crew));
+    make(crew, "[General]\r\nst Brain = \"pbrain\"\r\n");
+    make(mission,
+         "[Parts]\r\nul NumParts = 1\r\n[Part1]\r\nul ObjectNumber = 206\r\nst ObjectProfile = \"PVCREWED\"\r\n"
+         "ul Pilot = 1\r\nc TeamId = 0\r\nl Active = 0\r\nf PositionX = 10.0\r\nf PositionY = 20.0\r\n"
+         "f Rotation = 0.0\r\n");
+    MCFitIniFile in;
+    REQUIRE_EQ(in.Open(mission), NO_ERR);
+    MCFitIniFile out;
+    REQUIRE_EQ(out.Create(written), NO_ERR);
+    MCLogistics::WriteCoopHeldParts(in, out, 0, 0, 2);
+    out.Close();
+    in.Close();
+
+    MCFileSystem::RemoveFile(vehicle);
+    MCFileSystem::RemoveFile(crew);
+
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(written), NO_ERR);
+    REQUIRE_EQ(file.SeekBlock("Warrior1"), 0);
+    CHECK_EQ(file.Read<std::string>("Profile").value_or(""), std::string(Crew));
+    CHECK_EQ(file.Read<std::string>("Brain").value_or(""), std::string("pbrain"));
 }
 
 /// <summary>

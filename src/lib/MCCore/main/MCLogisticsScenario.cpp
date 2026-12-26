@@ -114,6 +114,21 @@ namespace
         return brain;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): the object number in unit profile <paramref name="profile"/> (its chassis), as the force's
+    /// unit made from it has.
+    /// </summary>
+    uint32_t ProfileChassis(std::string_view profile)
+    {
+        MCFitIniFile file;
+        const int32_t result = file.Open(GamePath(ProfilePath, profile, ".fit"));
+        Assert(result == 0, static_cast<uint32_t>(result), std::format(" could not open unit profile {} ", profile));
+        Assert(file.SeekBlock("General") == 0, 0, std::format(" no General block in unit profile {} ", profile));
+        uint32_t chassis = 0;
+        Assert(ReadEntry(file, "Chassis", chassis), 0, std::format(" no Chassis in unit profile {} ", profile));
+        return chassis;
+    }
+
     /// <summary>The crew in vehicle profile <paramref name="profile"/>, as the force's vehicle made from it has.</summary>
     std::string VehicleCrew(std::string_view profile)
     {
@@ -122,7 +137,8 @@ namespace
         Assert(result == 0, static_cast<uint32_t>(result), std::format(" could not open vehicle profile {} ", profile));
         Assert(file.SeekBlock("General") == 0, 0, std::format(" no General block in vehicle profile {} ", profile));
         std::string crew;
-        Assert(ReadText(file, "Crew", 8, crew), 0, std::format(" no Crew in vehicle profile {} ", profile));
+        Assert(ReadText(file, "Crew", CrewFieldBytes, crew), 0,
+               std::format(" no Crew in vehicle profile {} ", profile));
         return crew;
     }
 
@@ -361,10 +377,13 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
 
         MCHeldPart& one = held.emplace_back(MCHeldPart{.Number = part});
         uint32_t pilot = 0;
-        check(ReadText(in, "ObjectProfile", 9, one.Profile) && ReadEntry(in, "ObjectNumber", one.ObjectNumber) &&
-                  ReadEntry(in, "Pilot", pilot) && ReadEntry(in, "PositionX", one.Place.X) &&
-                  ReadEntry(in, "PositionY", one.Place.Y) && ReadEntry(in, "Rotation", one.Place.Rotation),
+        check(ReadText(in, "ObjectProfile", 9, one.Profile) && ReadEntry(in, "Pilot", pilot) &&
+                  ReadEntry(in, "PositionX", one.Place.X) && ReadEntry(in, "PositionY", one.Place.Y) &&
+                  ReadEntry(in, "Rotation", one.Place.Rotation),
               std::format(" Could not read the mission's held part {} ", part));
+        // The profile's, as single player's force has it, not the mission's: some fan missions give a held vehicle a
+        // 'Mech's (1998's agree), and co-op's game couldn't load it.
+        one.ObjectNumber = ProfileChassis(one.Profile);
         one.Mech = !one.Profile.contains('v') && !one.Profile.contains('V');
 
         if (one.Mech)

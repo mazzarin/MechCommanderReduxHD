@@ -1814,6 +1814,14 @@ auto MCLogistics::GetCurrentMission() -> void
                 break;
             }
 
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player has a
+            // lance of places, and a mission whose zone takes fewer units may give no more than those.
+            if (MCCoopIds::Played() && slot > 0 && !file.Read<float>(std::format("OffsetX{}", slot)).has_value())
+            {
+                MCCoopFillPlaces(DropZonePositions[zone], DeploySlotPlacements[zone], slot);
+                break;
+            }
+
             DeploySlotInfo& info = DeploySlotPlacements[zone][slot];
             info.OffsetX = ReadRequired<float>(file, std::format("OffsetX{}", slot),
                                                " Could not read OffsetX block in mission file ");

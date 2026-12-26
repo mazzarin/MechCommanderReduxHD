@@ -681,15 +681,44 @@ auto MCLogistics::SetUpPlayerLights(std::span<const uint32_t> sortedIds) -> void
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// How far across from <paramref name="places"/>, in the drop zone at <paramref name="zone"/>, as many again stand
+    /// beside them: their width and a place's spacing, toward the map's middle.
+    /// </summary>
+    float CoopAcross(const MCLogistics::DropZonePosition& zone, std::span<const MCLogistics::DeploySlotInfo> places)
+    {
+        // The spacing of 1998's drop places (mission 1-1's: 71 world units between neighbours).
+        constexpr float PlaceSpacing = 71.0f;
+        const auto [least, most] =
+            std::ranges::minmax(places | std::views::transform(&MCLogistics::DeploySlotInfo::OffsetX));
+        return (most - least + PlaceSpacing) * (zone.X <= 0.0f ? 1.0f : -1.0f);
+    }
+}
+
+void MCCoopFillPlaces(const MCLogistics::DropZonePosition& zone,
+                      std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places, size_t given)
+{
+    if (given == 0 || given >= places.size())
+    {
+        return;
+    }
+
+    const float across = CoopAcross(zone, std::span(places).first(given));
+
+    for (size_t place = given; place < places.size(); place++)
+    {
+        places[place] = places[place - given];
+        places[place].OffsetX += across;
+    }
+}
+
 MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
                              const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places,
                              size_t step)
 {
-    // The spacing of 1998's drop places (mission 1-1's: 71 world units between neighbours).
-    constexpr float PlaceSpacing = 71.0f;
-    const auto [least, most] =
-        std::ranges::minmax(places | std::views::transform(&MCLogistics::DeploySlotInfo::OffsetX));
-    const float across = (most - least + PlaceSpacing) * static_cast<float>(step) * (zone.X <= 0.0f ? 1.0f : -1.0f);
+    const float across = CoopAcross(zone, places) * static_cast<float>(step);
     return {.Zone = {.X = zone.X + across, .Y = zone.Y}, .Places = places};
 }
 

@@ -1092,6 +1092,15 @@ struct MCCoopLance
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): the rest of a lance's
+/// <paramref name="places"/> in the drop zone at <paramref name="zone"/>, whose mission gives only its first
+/// <paramref name="given"/> (some fan missions, whose zone takes two or three units; 1998's give all four): those again,
+/// beside them as MCCoopBesideZone puts a lance beside a zone. Nothing with none given.
+/// </summary>
+void MCCoopFillPlaces(const MCLogistics::DropZonePosition& zone,
+                      std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places, size_t given);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "What the player sees"): the lance of places beside a mission's
 /// drop zone at <paramref name="zone"/> with <paramref name="places"/>, for a co-op player past the mission's zones: the
 /// same places, the zone moved across toward the map's middle <paramref name="step"/> times by their width and a place's
