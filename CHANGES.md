@@ -979,6 +979,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   lines MODERN's room has shown.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while each team still has a player. Before, their games closed.
+- **Redux HD.** With a fan campaign under way in single player, a match's next room (by REMATCH, or hosted or joined after
+  its results) plays the game's own files. It read the campaign's, and the other players' files didn't match them.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.

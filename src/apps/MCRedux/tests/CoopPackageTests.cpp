@@ -81,6 +81,8 @@ namespace
     constexpr int32_t RoomPlayers = 3;
     constexpr std::string_view AddressFormat = "127.0.0.1:{}";
     constexpr std::string_view LaidPort = "29220";
+    constexpr std::string_view NextRoomPort = "29228";
+    constexpr std::string_view MatchRoomPort = "29229";
     constexpr std::string_view DoorPort = "29221";
     constexpr std::string_view LackingPort = "29222";
     constexpr std::string_view GuestPort = "29223";
@@ -591,6 +593,79 @@ TEST_CASE_ISOLATED("game: a fan campaign's co-op room plays its package's data u
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil(MCTestGuest::OnLan));
     CHECK(OwnDataPlay());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): the menus made anew after a battle show the
+/// main menu for a frame on the way to its room: a co-op campaign's package stays laid then, whatever campaign the player
+/// holds in single player (red before: that one's data, or 1998's, so the next room was its mission of that number), and
+/// goes once the main menu is shown for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: the main menu under a fan campaign's next co-op room keeps its package's data")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_between");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    MCTestGuest::OpenLan();
+    HostRoom(NextRoomPort);
+    REQUIRE(MCChooseCampaignModel::Host(PackChoice()));
+    Settle();
+    REQUIRE(PackPlays());
+    MCMainMenuScreens::ShowMain();
+    CHECK(PackPlays());
+    MCCoopSession::RoomReopened();
+    CHECK_EQ(GlobalLog()->Room.MissionFile, PacketPath(PackFirst, PackHere()));
+
+    GlobalLog()->SetUpMainScreen();
+    CHECK(MultiPlayer() == nullptr);
+    CHECK(OwnDataPlay());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same of a match, whose data are the game's own, for a player who holds a fan campaign in
+/// single player (red before: REMATCH's room had the campaign's data, and its guests' files differed); the campaign's
+/// again under the main menu once the match is let go.
+/// </summary>
+TEST_CASE_ISOLATED("game: the main menu under a match's next room leaves it the game's own data, a fan campaign held")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_match");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    REQUIRE(MCFanCampaign::Change(std::string(PackId)));
+    MCFanCampaign::Hold();
+    MCTestGuest::OpenLan();
+    HostRoom(MatchRoomPort);
+    CHECK(OwnDataPlay());
+    MCMainMenuScreens::ShowMain();
+    CHECK(OwnDataPlay());
+
+    GlobalLog()->SetUpMainScreen();
+    CHECK(MultiPlayer() == nullptr);
+    CHECK(PackPlays());
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    MCFanCampaign::Hold();
 }
 
 namespace
