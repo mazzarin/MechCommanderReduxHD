@@ -53,7 +53,10 @@ struct UiAct
     static constexpr int32_t RIGHT_BUTTON = 1;
 };
 
-/// <summary>Collects the events of documents.</summary>
+/// <summary>
+/// Collects the events of documents. What the arrows go over in an open drop-down list isn't chosen yet: the choice comes
+/// once the list has closed, and it's the one before when that was by Escape.
+/// </summary>
 class UiListener final : public Rml::EventListener
 {
 public:
@@ -63,10 +66,12 @@ public:
     void listenTo(Rml::ElementDocument& document);
     void ProcessEvent(Rml::Event& event) override;
     /// <summary>The events since the last call.</summary>
-    std::vector<UiAct> take() { return std::exchange(_acts, {}); }
+    std::vector<UiAct> take();
 
 private:
     std::vector<UiAct> _acts;
+    /// <summary>The list that is or was open with another choice than it had.</summary>
+    Rml::ObserverPtr<Rml::Element> _openList;
 };
 
 class WindowUi

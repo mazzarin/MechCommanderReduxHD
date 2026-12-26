@@ -9,6 +9,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/StringUtilities.h>
 
@@ -158,8 +159,30 @@ void UiListener::listenTo(Rml::ElementDocument& document)
     }
 }
 
+std::vector<UiAct> UiListener::take()
+{
+    if (auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(_openList.get());
+        list != nullptr && !list->IsSelectBoxVisible())
+    {
+        _openList.reset();
+        // Before the click elsewhere that closed it.
+        _acts.insert(_acts.begin(), {.name = list->GetAttribute<Rml::String>(ACT, ""),
+                                     .kind = Rml::EventId::Change,
+                                     .typed = list->GetValue()});
+    }
+
+    return std::exchange(_acts, {});
+}
+
 void UiListener::ProcessEvent(Rml::Event& event)
 {
+    if (auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(event.GetTargetElement());
+        list != nullptr && event == Rml::EventId::Change && list->IsSelectBoxVisible())
+    {
+        _openList = event.GetTargetElement()->GetObserverPtr();
+        return;
+    }
+
     for (Rml::Element* element = event.GetTargetElement(); element != nullptr; element = element->GetParentNode())
     {
         if (element->HasAttribute(ACT))

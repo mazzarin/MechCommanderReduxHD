@@ -208,4 +208,120 @@ TEST_CASE_ISOLATED("Editor window: a stroke under way isn't lost as the window c
     CHECK_EQ(DifferentFiles(quit, FilesOf(game)), "");
 }
 
+/// <summary>
+/// The arrows go through an open list and change nothing: a kind passed over would take the settings of the one before with
+/// it. Enter, a click and leaving the list choose; Escape doesn't.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a list's choice counts once the list closes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Before = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Mine",
+  "description": "The car.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "car": {
+      "type": "Sedan", "at": [180, 180], "side": "team 2",
+      "orders": { "do": "go to", "path": [[186, 186], [189, 192]], "delay": 7 }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies", "description": "Leave none", "time limit": "5:00" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    const MCEditorTestGame game("window-lists");
+    MakeOwnMap(game, Before);
+    const std::map<std::string, std::string> before = FilesOf(game);
+    RunWindow(game, std::string(Open) + "menu Mission > Objectives - Team 1\n"
+                                        "click #row-0-kind-box\n"
+                                        "key Down\n"
+                                        "expect value #row-0-description-box Leave none\n"
+                                        "key Esc\n"
+                                        "expect value #row-0-description-box Leave none\n"
+                                        "expect text #row-0-settings Time Limit: 5 min\n"
+                                        "click #ok\n"
+                                        "click cell 180,180 double\n"
+                                        "expect text #title Sedan\n"
+                                        "click #kind-box\n"
+                                        "key Down\n"
+                                        "key Down\n"
+                                        "key Esc\n"
+                                        "expect value #value-0-box 7\n"
+                                        "expect text #value-2 )(\n"
+                                        "click #ok\n"
+                                        "key Cmd+S\n");
+    CHECK_EQ(DifferentFiles(before, FilesOf(game)), "");
+
+    RunWindow(game, std::string(Open) + "menu Mission > Objectives - Team 1\n"
+                                        "click #row-0-kind-box\n"
+                                        "key Down\n"
+                                        "key Enter\n"
+                                        "expect text #row-0-settings \n"
+                                        "expect class #row-0-settings hidden\n"
+                                        "expect text #caption Objectives - Team 1\n"
+                                        // Left for another field.
+                                        "choose #row-1-kind-box Destroy Units\n"
+                                        "click #row-1-kind-box\n"
+                                        "key Down\n"
+                                        "click #row-0-description-box\n"
+                                        "expect value #row-1-description-box Destroy Buildings\n"
+                                        "key Esc\n");
+}
+
+/// <summary>An event a condition waits for that is gone stays gone when its list is only looked through.</summary>
+TEST_CASE_ISOLATED("Editor window: a list without a choice has none after Escape")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Waiting = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Mine",
+  "description": "The car.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "events": {
+    "first": { "when": { "time": "1:00" }, "do": { "alarm": "on" } },
+    "second": { "when": { "after": "first" }, "do": { "alarm": "off" } },
+    "third": { "when": { "time": "2:00" }, "do": { "alarm": "on" } }
+  },
+  "objectives": { "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }] }
+}
+)";
+    const MCEditorTestGame game("window-event-list");
+    MakeOwnMap(game, Waiting);
+    RunWindow(game,
+              std::string(Open) + "menu Mission > Events...\n"
+                                  "expect value #name-box first\n"
+                                  "key Del\n"
+                                  "expect value #name-box second\n"
+                                  "click line #when has happened\n"
+                                  "key Enter\n"
+                                  "expect text #title When\n"
+                                  "expect class #ok off\n"
+                                  "click #setting-0-box\n"
+                                  "key Up\n"
+                                  "key Esc\n"
+                                  "expect class #ok off\n"
+                                  "click #setting-0-box\n"
+                                  "key Up\n"
+                                  "key Enter\n"
+                                  "expect class #ok push\n"
+                                  "expect text #finding third\n"
+                                  "key Esc\n"
+                                  "answer yes\n"
+                                  "key Esc\n",
+              "message: Close without keeping the changes to the events?\n");
+}
+
 #endif
