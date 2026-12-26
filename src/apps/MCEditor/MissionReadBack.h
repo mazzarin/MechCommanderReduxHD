@@ -34,6 +34,8 @@ struct FinishedMap
     std::string Terrain;
     /// <summary>What it calls itself in a room, "Many Bases"; empty for one that doesn't.</summary>
     std::string Title;
+    /// <summary>Its script's name, which may be another too: "data\missions\NAME.abl".</summary>
+    std::string Script;
 };
 
 /// <summary>

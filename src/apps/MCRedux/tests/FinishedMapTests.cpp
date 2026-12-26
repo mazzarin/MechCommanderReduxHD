@@ -471,6 +471,7 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
     static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     std::string packed;
     std::string text;
+    std::string ground;
 
     {
         const MCEditorTestGame game("finished-packed");
@@ -482,6 +483,7 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
         REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
         packed = Bytes(package);
         text = Bytes(game.TextPath(OwnMap));
+        ground = Bytes(game.DataFolder() / "Terrain" / "mybase.fit");
     }
 
     const MCMissionReading was = MCReadMission(text);
@@ -600,6 +602,19 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
             CHECK_EQ(Bytes(missions / "quick_OWN.abi"), OwnPart);
         }
 
+        // A file of the ground beside the package's, as a mod may have, is no sign that the script is there too.
+        {
+            const std::filesystem::path loose = game.DataFolder() / "Terrain" / "mybase.fit";
+            WriteBytes(loose, ground);
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            const auto script = document.ownScript();
+            REQUIRE(script.has_value() && script->has_value());
+            CHECK_EQ(std::string((*script)->begin(), (*script)->end()), OwnPart);
+            std::filesystem::remove(loose);
+        }
+
         for (const std::string_view copy : {"mycopy", "saved", "ground", "theirs", "quick"})
         {
             CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
@@ -622,6 +637,8 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     constexpr std::string_view GroundName = "3f2504e0_4f89_11d3_9a0c_0305e82c3301";
     constexpr std::string_view Terrain = "terrain/";
+    // Its script has a name of its own too, as a map made by hand may.
+    constexpr std::string_view ScriptName = "script";
     std::vector<FastEntry> packed;
     FastEntry room;
     MCMissionReading was;
@@ -630,6 +647,14 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
         const MCEditorTestGame game("finished-dpk-made");
         TakeMissions(game);
         WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
+
+        const auto rename = [](std::string& bytes, std::string_view format, std::string_view name)
+        {
+            const std::string named = std::vformat(format, std::make_format_args(OwnMap));
+            const size_t at = bytes.find(named);
+            REQUIRE(at != std::string::npos);
+            bytes.replace(at, named.size(), std::vformat(format, std::make_format_args(name)));
+        };
 
         for (auto& [file, bytes] : MakeOwnMap(game))
         {
@@ -642,10 +667,17 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
             }
             else if (path == std::format("missions/{}.fit", OwnMap))
             {
-                const std::string named = std::format("TerrainFileName = \"{}\"", OwnMap);
-                const size_t at = bytes.find(named);
-                REQUIRE(at != std::string::npos);
-                bytes.replace(at, named.size(), std::format("TerrainFileName = \"{}\"", GroundName));
+                rename(bytes, "TerrainFileName = \"{}\"", GroundName);
+                rename(bytes, "ScenarioScript = \"{}\"", ScriptName);
+            }
+            else if (path == std::format("missions/{}.abl", OwnMap))
+            {
+                rename(bytes, "#include_ \"{}_OWN.abi\"", ScriptName);
+                path = std::format("missions/{}.abl", ScriptName);
+            }
+            else if (path == std::format("missions/{}_own.abi", OwnMap))
+            {
+                path = std::format("missions/{}_own.abi", ScriptName);
             }
 
             std::ranges::replace(path, '/', '\\');
@@ -700,7 +732,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
     CHECK(is.Mistakes.empty());
     CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
-    // Its script comes too, under the mission's name and not the ground's.
+    // Its script comes too, by the name its mission gives it.
     CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "mycopy_OWN.abi"), OwnPart);
     CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
     CHECK(Bytes(game.DataFolder() / "Missions" / "mycopy.ABL").contains(" OwnPass;"));

@@ -346,7 +346,9 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             return false;
         }
 
-        if (room.empty() && !text.has_value())
+        const bool isLooseText = text.has_value();
+
+        if (room.empty() && !isLooseText)
         {
             text = addedText(files, mission);
         }
@@ -371,11 +373,13 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
-        // An added map's own script is in its package, as the map is, under its mission's name: without it, a save under
+        // An added map's own script is in its package, as its mission is, under its script's name: without it, a save under
         // another name would leave it out of the mission.
-        const std::string played = finished.has_value() ? finished->Mission : std::string(mission.GetString());
+        const bool isAddedText = text.has_value() && !isLooseText;
+        const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
         const std::string scriptPath = std::format("Data\\Missions\\{}{}", played, OWN_SCRIPT_SUFFIX);
-        const bool isPacked = !hasFiles && files.sizeOf(scriptPath).has_value();
+        const bool isPacked =
+            (!hasFiles || isAddedText || finished.has_value()) && files.sizeOf(scriptPath).has_value();
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
 
         if (isPacked && !script.has_value())
