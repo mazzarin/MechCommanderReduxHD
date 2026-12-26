@@ -45,7 +45,7 @@ namespace
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
-    /// <summary>Added to the document's name for its working files.</summary>
+    /// <summary>Added to the document's name for its working files, which no map's name can have in it.</summary>
     const char* const WORKING_SUFFIX = "~1";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
@@ -163,11 +163,11 @@ CString MapDocument::workingPath()
     else
     {
         workingName = path.Left(path.ReverseFind('.'));
-        // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always
-        // added.
-        workingName += WORKING_SUFFIX;
     }
 
+    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always added.
+    // The original's of a document without a path are called Working, as a map can be, whose files they went over.
+    workingName += WORKING_SUFFIX;
     return workingName;
 }
 

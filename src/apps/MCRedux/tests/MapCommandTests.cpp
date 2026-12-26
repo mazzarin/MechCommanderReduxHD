@@ -527,6 +527,24 @@ TEST_CASE("Map command: new makes every size and ground, and a copy of a map of 
     CHECK_EQ(Run({"new", "again", "--from", "copied", "--solo"}).Text,
              "copied is a match map, and its mission is one: a copy of it can't be --solo.\n");
     CHECK_EQ(Run({"show", "copied", "--json"}).Json()["others"], Run({"show", "achilles", "--json"}).Json()["others"]);
+
+    // The files an editor before wrote as it showed the cells of a map without a name are no map; one called so is.
+    for (const char* extension : {".elv", ".obj", ".fit"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / std::format("small{}", extension),
+                                   game.TerrainFolder() / std::format("Working{}", extension));
+    }
+
+    CHECK_EQ(Run({"show", "working"}).Code, NotRun);
+    CHECK_EQ(tilesOf({"Working"}), 120);
+    CHECK_EQ(Run({"show", "working"}).Code, Done);
+    const std::string ground = Bytes(game.TerrainFolder() / "Working.elv");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMapAlone("middle", true));
+    document.buildPathMaps();
+    CHECK(Bytes(game.TerrainFolder() / "Working.elv") == ground);
+    CHECK(std::ranges::none_of(document.listMaps(), [](const MapListing& map) { return map.name.Find('~') != -1; }));
 }
 
 TEST_CASE("Map command: every mistake of a list of changes is named with its line")

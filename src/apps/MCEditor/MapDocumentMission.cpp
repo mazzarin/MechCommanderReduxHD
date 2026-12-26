@@ -37,9 +37,13 @@ namespace
     constexpr std::string_view TERRAIN_FOLDER = "data\\terrain";
     constexpr std::string_view ELEVATIONS_EXTENSION = ".elv";
     constexpr const char* OBJECTS_EXTENSION = ".obj";
-    /// <summary>The working files of the cell display (MapDocument::workingPath), which aren't maps.</summary>
-    constexpr std::string_view WORKING_FILE = "working";
+    constexpr const char* BUILDINGS_EXTENSION = ".bdg";
+    /// <summary>
+    /// In the names of the working files of the cell display (MapDocument::workingPath), which aren't maps; and what those
+    /// of a map without a name were called up to 0.9.5, as a map can be.
+    /// </summary>
     constexpr char WORKING_MARK = '~';
+    constexpr std::string_view OLD_WORKING_FILE = "working";
     /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
     constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
     /// <summary>Asked before Save As writes over a mission's text that has no map yet.</summary>
@@ -90,6 +94,16 @@ namespace
         const std::string file = room.empty() ? std::string(ground.GetString()) : room;
         std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
         return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
+    }
+
+    /// <summary>
+    /// Whether the ground <paramref name="name"/>, which has no mission, is what an earlier editor wrote of a map without a
+    /// name as it showed its cells: a full save of a map alone writes the buildings' file too.
+    /// </summary>
+    bool isOldWorkingFile(const GameFiles& files, const std::string& name)
+    {
+        return name == OLD_WORKING_FILE &&
+               !files.isLoose(std::format("{}\\{}{}", TERRAIN_FOLDER, name, BUILDINGS_EXTENSION));
     }
 
     /// <summary>The tiles of a side of the ground <paramref name="name"/>, by how long the file of its heights is.</summary>
@@ -162,7 +176,7 @@ std::vector<MapListing> MapDocument::listMaps()
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
     {
-        if (name == WORKING_FILE || name.find(WORKING_MARK) != std::string::npos)
+        if (name.contains(WORKING_MARK))
         {
             continue;
         }
@@ -181,6 +195,10 @@ std::vector<MapListing> MapDocument::listMaps()
         else if (const auto [first, last] = finished.equal_range(name); first != last)
         {
             addFinished(maps, listing, std::ranges::subrange(first, last) | std::views::values);
+            continue;
+        }
+        else if (isOldWorkingFile(files, name))
+        {
             continue;
         }
 

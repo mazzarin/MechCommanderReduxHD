@@ -105,6 +105,9 @@ public:
     /// An empty document of the game folder (<see cref="EditorDataPath"/>; the original's settings, Paths\DataPath).
     /// </summary>
     MapDocument();
+    ~MapDocument() override;
+    MapDocument(const MapDocument&) = delete;
+    MapDocument& operator=(const MapDocument&) = delete;
 
     /// <summary>
     /// Goes to the game folder, opens the mission database if it isn't open, and its missions; says so in a message box when
@@ -234,7 +237,7 @@ public:
 
     /// <summary>
     /// The path of the working files the cell display writes: the document's path without its
-    /// extension and "~1" added; with no path, the current folder's data\terrain\Working (making data\terrain).
+    /// extension and "~1" added; with no path, the current folder's data\terrain\Working~1 (making data\terrain).
     /// </summary>
     /// <remarks>0x0044a880.</remarks>
     CString workingPath();
@@ -343,7 +346,7 @@ public:
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
-    /// <summary>The map being edited, or null.</summary>
+    /// <summary>The map being edited, or null. It goes with the document.</summary>
     EditorMap* map = nullptr;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
     char* templateText = nullptr;
