@@ -19,7 +19,7 @@
 #include "VertexTool.h"
 #include "ai/move.h"
 #include "lib/ffile.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "resource.h"
 #include "vfx/alphapalette.h"
 
@@ -937,7 +937,7 @@ bool MapDocument::loadPalette(CFile& config)
                     std::vector<uint8_t> packed(entry.size);
                     file.Read(packed.data(), entry.size);
                     paletteData.resize(std::max<size_t>(entry.realSize, PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE));
-                    LZDecomp(paletteData.data(), packed.data(), entry.size);
+                    LZDecomp(paletteData, packed);
                     rgb = paletteData.data() + PALETTE_HEADER_SIZE;
                 }
                 else
@@ -964,7 +964,7 @@ bool MapDocument::loadPalette(CFile& config)
                 if (entry.size != entry.realSize)
                 {
                     auto table = new uint8_t[entry.realSize];
-                    LZDecomp(table, stored, entry.size);
+                    LZDecomp({table, static_cast<size_t>(entry.realSize)}, {stored, static_cast<size_t>(entry.size)});
                     editorPaletteInstance.setFadeTable(database, table, entry.realSize);
                     delete[] stored;
                 }

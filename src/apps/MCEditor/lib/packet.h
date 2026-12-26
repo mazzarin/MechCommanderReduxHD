@@ -1,6 +1,8 @@
 #pragma once
 
-#include "lib/file.h"
+#include "file.h"
+
+#include <span>
 
 /// <summary>How a packet is stored (the top 3 bits of its offset in the packet table).</summary>
 enum PacketStorage : uint8_t
@@ -57,8 +59,9 @@ public:
     int32_t readPacketOffset(int32_t packet, int32_t* packetType = nullptr);
 
     /// <summary>Reads (and unpacks) packet <paramref name="packet"/> into <paramref name="buffer"/>; -1 = the current one.</summary>
-    /// <returns>Its unpacked size, or 0 on failure.</returns>
-    int32_t readPacket(int32_t packet, uint8_t* buffer);
+    /// <returns>Its unpacked size, or 0 on failure: a damaged packet, or one larger than the buffer.</returns>
+    /// <remarks>The original wrote past the buffer with one of those (a port fix).</remarks>
+    int32_t readPacket(int32_t packet, std::span<uint8_t> buffer);
 
     /// <summary>Reads a packet as it is stored, without unpacking it.</summary>
     /// <returns>Its size for a raw packet, 0 for a packed one.</returns>

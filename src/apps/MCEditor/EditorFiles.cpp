@@ -427,7 +427,7 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     }
 
     std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
-    return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
+    return file.readPacket(packet, bytes) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
 bool IsGameFolder(const CString& folder)

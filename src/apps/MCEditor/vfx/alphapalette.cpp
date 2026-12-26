@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "vfx/alphapalette.h"
 #include "lib/ffile.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 
 #include <sstream>
 
@@ -129,7 +129,7 @@ bool InitAlphaLookup(const uint8_t* palette, const char* dataPath)
             {
                 std::vector<uint8_t> packed(entry.size);
                 file.Read(packed.data(), entry.size);
-                LZDecomp(reinterpret_cast<uint8_t*>(text.data()), packed.data(), entry.size);
+                LZDecomp({reinterpret_cast<uint8_t*>(text.data()), text.size()}, packed);
             }
             else
             {

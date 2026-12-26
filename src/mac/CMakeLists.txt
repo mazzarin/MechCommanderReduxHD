@@ -259,6 +259,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorPacketTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp

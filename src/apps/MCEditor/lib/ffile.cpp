@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "lib/ffile.h"
 #include "lib/file.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 
 uint8_t* LZPacketBuffer = nullptr;
 uint32_t LZPacketBufferSize = 512000;
@@ -241,7 +241,8 @@ int32_t FastFile::readFast(int32_t fastFileHandle, void* bfr, int32_t size)
         return static_cast<int32_t>(GetLastError());
     }
 
-    const int32_t unpacked = LZDecomp(static_cast<uint8_t*>(bfr), LZPacketBuffer, static_cast<uint32_t>(fh.file->size));
+    const int32_t unpacked = LZDecomp({static_cast<uint8_t*>(bfr), static_cast<size_t>(size)},
+                                      {LZPacketBuffer, static_cast<size_t>(fh.file->size)});
     return unpacked == fh.file->realSize ? unpacked : 0;
 }
 

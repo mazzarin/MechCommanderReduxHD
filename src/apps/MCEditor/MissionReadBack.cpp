@@ -26,7 +26,7 @@
 #include "PilotRecord.h"
 #include "StaticObject.h"
 #include "UnitBrain.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "mission/MCOrdersScript.h"
 #include "platform/MCWindows1252.h"
 
@@ -188,8 +188,7 @@ namespace
                 // Its size unpacked, then its data.
                 const size_t size = end - start - NumberSize;
                 std::vector<uint8_t> unpacked(size * MostOfACode);
-                const int32_t length =
-                    LZDecomp(unpacked.data(), bytes.data() + start + NumberSize, static_cast<uint32_t>(size));
+                const int32_t length = LZDecomp(unpacked, std::span(bytes).subspan(start + NumberSize, size));
                 packet.assign(unpacked.begin(), unpacked.begin() + length);
             }
         }

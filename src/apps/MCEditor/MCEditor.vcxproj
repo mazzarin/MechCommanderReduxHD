@@ -155,7 +155,6 @@
     <ClCompile Include="lib\ffile.cpp" />
     <ClCompile Include="lib\file.cpp" />
     <ClCompile Include="lib\lzcomp.cpp" />
-    <ClCompile Include="lib\lzdecomp.cpp" />
     <ClCompile Include="lib\packet.cpp" />
     <ClCompile Include="lib\pqueue.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
@@ -550,7 +549,6 @@
     <ClInclude Include="lib\ffile.h" />
     <ClInclude Include="lib\file.h" />
     <ClInclude Include="lib\lzcomp.h" />
-    <ClInclude Include="lib\lzdecomp.h" />
     <ClInclude Include="lib\packet.h" />
     <ClInclude Include="lib\pqueue.h" />
     <ClInclude Include="LinkTool.h" />
