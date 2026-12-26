@@ -94,8 +94,8 @@ void putMission(EditorMap& map, const MCMissionSource& mission);
 
 /// <summary>
 /// Puts the mission of <paramref name="text"/>, one the editor kept for itself (a recovery copy's), onto
-/// <paramref name="map"/>, unless something other than its events is mistaken: an event may be half made when the editor
-/// closes, and is put as it was.
+/// <paramref name="map"/>, unless it has a word or a number that nothing can have, its events aside. The mission may be
+/// half made when the editor closes, with orders that never end or an objective without its target, and is put as it was.
 /// </summary>
 /// <returns>Whether it was put.</returns>
 bool putKeptMission(EditorMap& map, const std::string& text);

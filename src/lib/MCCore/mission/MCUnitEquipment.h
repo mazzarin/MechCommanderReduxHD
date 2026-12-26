@@ -60,3 +60,10 @@ MCEquippedUnit MCEquipUnit(std::string_view profile, std::span<const MCNamedCoun
 
 /// <summary>What the unit of <paramref name="profile"/> has, as its list: what a box that changes it starts from.</summary>
 std::vector<MCNamedCount> MCEquipmentOf(std::string_view profile, MCRefitRules::MCComponents components);
+
+/// <summary>
+/// The list with which <see cref="MCEquipUnit"/> makes of <paramref name="profile"/>, a variant's file's text, the unit of
+/// <paramref name="equipped"/>, a file it made; none for another unit's file, or one it wouldn't make.
+/// </summary>
+std::optional<std::vector<MCNamedCount>> MCEquipmentFrom(std::string_view profile, std::string_view equipped,
+                                                         MCRefitRules::MCComponents components);

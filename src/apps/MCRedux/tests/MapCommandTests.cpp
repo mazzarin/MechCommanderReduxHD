@@ -527,6 +527,24 @@ TEST_CASE("Map command: new makes every size and ground, and a copy of a map of 
     CHECK_EQ(Run({"new", "again", "--from", "copied", "--solo"}).Text,
              "copied is a match map, and its mission is one: a copy of it can't be --solo.\n");
     CHECK_EQ(Run({"show", "copied", "--json"}).Json()["others"], Run({"show", "achilles", "--json"}).Json()["others"]);
+
+    // The files an editor before wrote as it showed the cells of a map without a name are no map; one called so is.
+    for (const char* extension : {".elv", ".obj", ".fit"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / std::format("small{}", extension),
+                                   game.TerrainFolder() / std::format("Working{}", extension));
+    }
+
+    CHECK_EQ(Run({"show", "working"}).Code, NotRun);
+    CHECK_EQ(tilesOf({"Working"}), 120);
+    CHECK_EQ(Run({"show", "working"}).Code, Done);
+    const std::string ground = Bytes(game.TerrainFolder() / "Working.elv");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMapAlone("middle", true));
+    document.buildPathMaps();
+    CHECK(Bytes(game.TerrainFolder() / "Working.elv") == ground);
+    CHECK(std::ranges::none_of(document.listMaps(), [](const MapListing& map) { return map.name.Find('~') != -1; }));
 }
 
 TEST_CASE("Map command: every mistake of a list of changes is named with its line")
@@ -927,10 +945,27 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         CHECK(Has(script, "            OwnPass;"));
         CHECK(!Has(script, "OwnStart"));
         CHECK(Has(Run({"show", name}).Text, ", script \"LookoutOrders\""));
-        // A copy has its own.
+        // A copy has its own, but not in the place of another.
+        const std::filesystem::path copysPart = maker.DataFolder() / "Missions" / "yard2_OWN.abi";
+        WriteBytes(copysPart, "// Another\n");
+        CHECK_EQ(Run({"new", "yard2", "--from", name}).Text,
+                 "yard2_OWN.abi is there already, with another script than yard_OWN.abi. Move it away first.\n");
+        std::filesystem::remove(copysPart);
         REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
-        CHECK(Bytes(maker.DataFolder() / "Missions" / "yard2_OWN.abi") == OwnPart);
+        CHECK(Bytes(copysPart) == OwnPart);
+
+        // The script made calls what the map maker's has: a function added since, or the file gone, needs another build.
+        // What else changes in it is read as it is.
+        const std::string stale = "yard_OWN.abi has changed since the map was built: --map build yard first.\n";
+        WriteBytes(ownPart, std::string(OwnPart) + "function OwnStart;\ncode\n    Flag2 = TRUE;\nendfunction;\n");
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stale);
+        std::filesystem::remove(ownPart);
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stale);
+        WriteBytes(ownPart, "// Mine\n" + std::string(OwnPart));
+        CHECK_EQ(Run({"pack", name}).Text,
+                 "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
+        WriteBytes(ownPart, OwnPart);
 
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
@@ -958,6 +993,20 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         CHECK_EQ(first["kind"], "match map");
         CHECK_EQ(first["authors"].dump(), R"(["Wren","Alder"])");
         CHECK(std::ranges::contains(first["needs"], "ComputerUnits"));
+
+        // One whose record of it can't be written isn't made, and the record stays: the next would be another map's.
+        const std::filesystem::path kept = maker.DataFolder() / "Missions" / "yard.package.json";
+        const std::string record = Bytes(kept);
+        CHECK(!record.empty());
+        const std::string sentFirst = Bytes(package);
+        const std::filesystem::path inTheWay = maker.DataFolder() / "Missions" / "yard.package.json.new";
+        std::filesystem::create_directory(inTheWay);
+        CHECK(Has(Run({"pack", name, "--out", package.string()}).Text, "yard.package.json can't be written.\n"));
+        CHECK(Bytes(kept) == record);
+        CHECK(Bytes(package) == sentFirst);
+        std::filesystem::remove(inTheWay);
+        // The briefing a single-player mission would have by its name isn't this map's.
+        WriteBytes(maker.DataFolder() / "Missions" / "yard.txt", "Another's");
 
         // The next has the same author and id, and the version after; an earlier one is nobody's to add.
         const nlohmann::json second = Run({"pack", name, "--out", package.string(), "--json"}).Json();
@@ -990,6 +1039,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
                                        { return file.first.starts_with("data/missions/profiles/"); }),
                  1);
         CHECK(!packed.contains("data/missions/yard.package.json"));
+        CHECK(!packed.contains("data/missions/yard.txt"));
 
         // The map maker has the files already: the package beside them is no matter.
         CHECK_EQ(Run({"add", package.string()}).Code, Done);

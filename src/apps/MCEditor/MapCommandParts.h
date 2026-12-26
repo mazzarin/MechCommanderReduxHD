@@ -136,6 +136,8 @@ struct CommandMap
     /// another map's ground.
     /// </summary>
     bool own = false;
+    /// <summary>Whether it's one of the game's Maps folder.</summary>
+    bool added = false;
     /// <summary>The map whose ground it's on, for a mission on another map's.</summary>
     std::string ground;
     /// <summary>Whether its mission is a text's.</summary>

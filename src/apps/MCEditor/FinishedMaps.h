@@ -36,10 +36,13 @@ std::map<std::string, std::string> campaignGrounds(const GameFiles& files);
 
 /// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,
-/// or one that a map in the game's archives has as its ground's, its mission's or its room file's. A map maker's own map
-/// of that name stays theirs.
+/// or one that a map in the game's archives, or in its Maps folder (<see cref="isAddedMap"/>), has as its ground's, its
+/// mission's or its room file's. A map maker's own map of that name stays theirs.
 /// </summary>
 bool isGamesMap(const GameFiles& files, const std::string& name);
+
+/// <summary>Whether a map in the game's Maps folder has files or a room file called <paramref name="name"/>.</summary>
+bool isAddedMap(const GameFiles& files, const std::string& name);
 
 /// <summary>The path in the game folder of the room file called <paramref name="name"/>.</summary>
 std::string roomFileOf(const std::string& name);

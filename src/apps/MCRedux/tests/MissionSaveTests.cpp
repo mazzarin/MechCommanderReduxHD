@@ -1623,9 +1623,10 @@ namespace
         REQUIRE(map != nullptr);
         std::vector<uint8_t> shown = PartShown(*map);
 
-        for (const MCGuiHandle<MCGuiObject>* part : {&map->TabStrip, &map->PaletteFrame})
+        for (const MCGuiHandle<MCGuiObject>& part :
+             std::to_array<MCGuiHandle<MCGuiObject>>({map->TabStrip, map->PaletteFrame}))
         {
-            if (const std::shared_ptr<MCGuiObject> object = part->Lock(); object != nullptr && object->IsShowing())
+            if (const std::shared_ptr<MCGuiObject> object = part.Lock(); object != nullptr && object->IsShowing())
             {
                 std::ranges::copy(PartShown(*object), std::back_inserter(shown));
             }

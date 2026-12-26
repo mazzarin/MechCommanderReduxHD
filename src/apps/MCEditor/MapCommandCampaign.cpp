@@ -6,6 +6,7 @@
 #include "FinishedMaps.h"
 #include "GameFiles.h"
 #include "MapDocumentFiles.h"
+#include "MapName.h"
 #include "MapPack.h"
 #include "TileLibrary.h"
 #include "platform/MCUtf8Path.h"
@@ -20,7 +21,7 @@
 
 namespace
 {
-    constexpr std::string_view CAMPAIGN_SUFFIX = ".campaign.json";
+    constexpr std::string_view CAMPAIGN_SUFFIX = CAMPAIGN_TEXT_SUFFIX;
     constexpr std::string_view MISSIONS_FOLDER = "Data/Missions";
     /// <summary>The game's fan campaigns, each a folder with its description (main/MCFanCampaign.h).</summary>
     constexpr std::string_view CAMPAIGNS_FOLDER = "Campaigns";
@@ -241,8 +242,7 @@ namespace
 
 bool isCommandCampaign(const std::string& name)
 {
-    std::error_code error;
-    return std::filesystem::is_regular_file(campaignPath(name), error);
+    return isCampaignName(name.c_str());
 }
 
 CommandResult<CommandCampaign> readCommandCampaign(const std::string& name)

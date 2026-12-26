@@ -1140,9 +1140,11 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 3. Select the map. The picture shows it.
 4. Click **Open**.
 
-The list has your maps first, and then the maps of the game. Each line shows the name of the map, its type, and "Yours"
-or "The game's". The type is "Match", "Solo mission" or "Ground only". A map that you got from a different person is
-also "Yours". The size of the map is below its picture.
+The list has your maps first, and then the other maps. Each line shows the name of the map, its type, and "Yours",
+"Added" or "The game's". The type is "Match", "Solo mission" or "Ground only". The size of the map is below its picture.
+
+"Added" is a map from the folder `Maps` ([Add a Map to Your Game](#add-a-map-to-your-game)). You can open it with its
+mission. When you save it, the editor asks you for a new name, and the map in `Maps` does not change.
 
 The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
 also shows the names of their files.
@@ -1180,6 +1182,7 @@ A name must obey these rules:
 - It contains only letters, numbers and underscores.
 - It starts with a letter.
 - It is not the name of a map of the game.
+- It is not the name of one of your [campaigns](#make-a-campaign).
 
 | Command | Function |
 |---|---|
@@ -1188,6 +1191,9 @@ A name must obey these rules:
 | **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
+
+If **Save As...** replaces a map of the other type, the files of the old type go. For example, a match map in the place of
+a solo mission is only in the list of match maps.
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -1199,6 +1205,9 @@ start shows a question about the copy.
 
 - To open the copy, click **Yes**. Then save it.
 - To remove the copy, click **No**.
+
+If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
+opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
 
 ## Preview in Redux HD
 
@@ -1241,8 +1250,8 @@ A match map is in **CHOOSE MAP**. A solo mission is in **SOLO MISSIONS**, below 
 To remove the map, take the package out of `Maps`. The game changes no other file.
 
 - **A new version**: put it in `Maps`. The game uses the highest version. You can delete the old package.
-- **You have the files of the map already**: if they are the same, there is no problem. If they are different, the game
-  uses the files in its folder and ignores the package.
+- **You have the files of the map already**, in the folder of the game or in the saves folder: if they are the same,
+  there is no problem. If they are different, the game uses your files and ignores the package.
 - **The map is not in the list**: two maps cannot have the same file name. Also, the game ignores a package with damage. The
   command `--map list` shows the cause. The log of the game also shows it.
 
@@ -1394,7 +1403,7 @@ The editor reads the mission from the files that the game uses. These files can 
 change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. Each
 note tells you one of them. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
 
-> **CAUTION:** Examine the objectives before you save. For 32 of the match maps, a person wrote the script. These maps
+> **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.
 
 For a solo mission or a mission of a campaign, you can open only the ground and the buildings. Then add your units, drop
@@ -1426,6 +1435,9 @@ status bar tells you.
 
 If the map also has changes that you did not save, the editor asks you a question. **Yes** reads the file, and you lose
 your changes on the map. **No** keeps your changes on the map. Your next save then replaces the text.
+
+A save also asks you a question if another program changed the text or the map, and the editor did not read the change.
+**Yes** replaces the change with your map. **No** stops the save.
 
 A save in the editor keeps your comments and the layout of your text.
 
@@ -1561,7 +1573,7 @@ Each team in `"teams"` can have these parts:
 | `"resource points"` | 0 to 9,999,999. Write the number without commas. | `100000` |
 | `"drop weight"` | 5 to 990 tons | `990` |
 | `"small artillery"`, `"large artillery"`, `"sensor probes"` | 0 to 5 | `0` |
-| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"`. Team 2 can also have a `"title"`. | Empty |
+| `"briefing"` | The texts `"objectives"`, `"description"`, `"tactical warnings"` and `"tactical notices"`. Team 2 can also have a `"title"`. | Empty |
 
 The parts of `"match options"` have the value `"on"` or `"off"`. They are `"artillery"`, `"probes"`, `"sensors"`,
 `"mines"`, `"lrms"`, `"srms"`, `"thunderbolts"`, `"ppcs"`, `"lasers"`, `"pulse lasers"`, `"flamers"`, `"autocannons"`,
@@ -1759,8 +1771,11 @@ the table shows a building, you can also write the position of a wall or a bridg
   left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.
 - The game gives the usual warning before a strike. A strike and an earthquake are not from a team.
 - The strength of an earthquake is in percent, from 1 to 100.
-- If an event waits for the capture of a building, units can capture the building from the start of the battle. To
-  prevent this, use `"capture"` with `"allowed"` in a different event.
+- If an event or an objective is about the capture of a building, units can capture the building from the start of the
+  battle. To prevent this, use `"capture"` with `"allowed"` in a different event. Units cannot capture the building before
+  that event occurs.
+- If an objective has `"complete previous"`, its success counts only after the objective above it is a success or a
+  failure. An event can occur before that, and the game keeps its result.
 
 If only events can make an objective a success, write `"do": "decided by events"` for the objective. Without a success
 before the end of the mission, it is a failure.
@@ -1797,8 +1812,8 @@ This is the full text of a solo mission:
   "title": "The Patrol",
   "technology base": "inner sphere",
   "briefing": {
-    "dispatch": "A Clan patrol is near the headquarters. Destroy it before it leaves.",
-    "closing": "Good luck."
+    "objectives": "Destroy the Clan patrol before it leaves.",
+    "description": "A Clan patrol is near the headquarters."
   },
   "settings": { "resource points": 50000, "drop weight": 300, "camera drones": 1 },
   "force": {
@@ -1838,7 +1853,7 @@ This is the full text of a solo mission:
 | Part | Value | Start value |
 |---|---|---|
 | `"technology base"` | `"inner sphere"` or `"clan"` | `"inner sphere"` |
-| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"` | Empty |
+| `"briefing"` | The texts `"objectives"`, `"description"`, `"tactical warnings"` and `"tactical notices"` | Empty |
 | `"settings"` | The parts of a team, and `"camera drones"` from 0 to 5. The maximum of `"drop weight"` is 1,200 tons. | The start values of a team |
 | `"force"` | The `"units"`, `"pilots"` and `"parts"` that the player starts with | None |
 | `"shop"` | The changes to the shop | The shop of the technology base |
@@ -2209,6 +2224,9 @@ To use `--data` each time, make a shortcut:
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
 | "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
+| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Put the missing buildings and trees on the map again. If you have a copy of the file, use the copy. |
+| "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
@@ -2263,6 +2281,10 @@ NAME is the name of the map.
 3. Save the map. The script of the mission then includes your file.
 4. [Play the map](#play-without-a-player).
 
+**Save As...** gives the new map a copy of your file. If the new name has a different file `_OWN.abi`, the editor asks you
+before it replaces that file. If only the map that you replace has such a file, the editor tells you that the new mission
+will use it. To stop the save, click **Cancel**.
+
 | Function | When the game does it |
 |---|---|
 | `OwnStart` | One time, at the start of the mission |
@@ -2298,6 +2320,9 @@ endfunction;
 4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
    `"script": "lookout"`.
 5. Save the map.
+
+If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package then contains
+them.
 
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.

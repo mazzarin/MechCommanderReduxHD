@@ -287,7 +287,7 @@ enum class MCKeyCommand : int32_t
     TacticalMapZoomOutAlternate = 60,
     /// <summary>Alt+M: the tactical map's map page.</summary>
     MapPage = 61,
-    /// <summary>Alt+S (alt+C in multiplayer): the salvage (chat) page.</summary>
+    /// <summary>Alt+S (alt+C in a match): the salvage page (a match's chat page).</summary>
     SalvagePage = 62,
     /// <summary>Alt+D: the info page.</summary>
     InfoPage = 63,
@@ -362,6 +362,8 @@ enum class MCTacmapPage : int32_t
     Info = 1,
     /// <summary>The mission objectives.</summary>
     Mission = 2,
-    /// <summary>The salvage list, or the chat window in multiplayer.</summary>
-    Salvage = 3
+    /// <summary>The salvage list: single player's, and a co-op mission's (MCBattleModel::HasSalvagePage).</summary>
+    Salvage = 3,
+    /// <summary>The chat window, in multiplayer (the original's was its salvage page's, 3).</summary>
+    Chat = 4
 };

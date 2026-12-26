@@ -228,6 +228,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
   CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
   chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** In a co-op battle the panel has SALVAGE beside CHAT, as in single player: the enemy 'Mechs left whole and
+  what any player captured, one list for everyone. Alt+S opens it, Alt+C CHAT. The results share it out as before.
+  Before, only CHAT was there. While the host has an earlier version, the others' lists stay empty.
+- **Redux HD.** LosTech's and LosTech: Prometheus's battle panel says CHAT in co-op, in their own green and orange: its
+  last tab said SALVAGE, or was 1998's grey. In single player their expansion missions' MAP page says SALVAGE: it said CHAT.
 - **Redux HD.** Two co-op players share the third group of a mission with a third drop zone, two units each, the host's
   places first. It was closed to both. The mission's weight is as before, and the group stays closed while either
   player has an earlier version.
@@ -407,7 +412,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
-  first, and it can't replace the game's own files. Old `.dpk` files work there too.
+  first, and it can't replace the game's own files. Old `.dpk` files work there too, and the map editor opens what's
+  there.
+- **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
+  made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
@@ -1335,6 +1343,17 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The drop zone and objective marks are drawn on the logistics map picture. On Windows NT and later the original drew
   garbage pixels instead.
 - More than six objectives no longer draw garbage marks, and marks near the picture's edges are clipped.
+- Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
+  (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
+- Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a
+  letter before its name, so deleting `ross` deleted `cross.txt`, the briefing of `cross`. The editor asks for another name
+  when a save would write over one.
+- A mission saved over one of the other kind, a match map over a single-player one or the other way round, takes the old
+  one's place in the game too. The original left the old one's start, which the game went on listing.
+- A map whose save was stopped halfway says that some of its buildings are missing as it opens. It opened without a word,
+  and the next save lost them for good.
+- A new map of 240 tiles has hills and water all over. Its lower part had none.
+- A map can be called Working. The editor wrote its own files over it.
 - Fixed several memory, file and handle leaks.
 
 ---

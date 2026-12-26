@@ -111,6 +111,9 @@
     <ClCompile Include="abl\MCAblExpressions.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblIncludes.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -1841,6 +1844,9 @@
     <ClCompile Include="terrain\MCMinimap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCTabStrip.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -2060,6 +2066,9 @@
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblErrors.h">
+      <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="abl\MCAblIncludes.h">
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblModule.h">
@@ -3795,6 +3804,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMinimap.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCTabStrip.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

@@ -43,6 +43,13 @@ std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject
 std::vector<int32_t> partsToCapture(EditorMap& map);
 
 /// <summary>
+/// The part numbers of what <paramref name="map"/>'s events allow to be captured, each once: none can be till then, not
+/// even one an objective is about.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<int32_t> partsAllowedLater(EditorMap& map);
+
+/// <summary>
 /// The part numbers and the scripts' numbers of the sides of the buildings that <paramref name="map"/>'s mission puts on
 /// one only for its events or its units' orders to take: a control's, a bay's and that of an objective to capture are in
 /// the mission's rows.

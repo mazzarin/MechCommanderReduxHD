@@ -21,6 +21,8 @@ inline constexpr const char* KEPT_MOVEMENT_LINE = "b KeptMovement=1";
 /// <summary>The editor's folder under the game folder, and FitAbl's database in it.</summary>
 inline constexpr const char* TEDITOR_FOLDER = "Teditor";
 inline constexpr const char* FITABL_DATABASE = "FitAbl.mdb";
+/// <summary>The port's file of that database, beside where the original's is.</summary>
+inline constexpr const char* FITABL_FILE = "FitAbl.db";
 /// <summary>A path's extension with its dot, as the save drops it.</summary>
 inline constexpr int EXTENSION_LENGTH = 4;
 /// <summary>The tile set string offset of the GTiles set.</summary>

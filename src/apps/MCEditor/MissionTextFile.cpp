@@ -10,8 +10,6 @@
 namespace
 {
     const char* const MISSIONS_FOLDER = "\\Data\\Missions\\";
-    /// <summary>What the file is called until it's whole.</summary>
-    const char* const NEW_FILE_SUFFIX = ".new";
 }
 
 CString missionTextPath(const CString& name)
@@ -33,12 +31,7 @@ std::optional<std::string> readMissionText(const CString& name)
 
 bool writeMissionText(const CString& name, const std::string& text)
 {
-    const CString path = missionTextPath(name);
-    const CString beside = path + NEW_FILE_SUFFIX;
-    std::ofstream file(filePath(beside), std::ios::binary);
-    file.write(text.data(), static_cast<std::streamsize>(text.size()));
-    file.close();
-    return file.good() && MoveFileExA(beside, path, MOVEFILE_REPLACE_EXISTING) != FALSE;
+    return ReplaceFileBytes(missionTextPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()});
 }
 
 FileStamp FileStamp::of(const CString& path)

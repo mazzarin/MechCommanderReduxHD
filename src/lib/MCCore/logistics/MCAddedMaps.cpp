@@ -3,13 +3,16 @@
 
 #include "logistics/MCAddedMaps.h"
 
+#include "abl/MCAblIncludes.h"
 #include "lib/MCJsonText.h"
 #include "logistics/MCCampaignFiles.h"
 #include "platform/MCUtf8Path.h"
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <mutex>
 #include <random>
 #include <system_error>
 #include <tuple>
@@ -32,6 +35,8 @@ namespace
     constexpr std::string_view CampaignsFolder = "Campaigns";
     constexpr std::string_view ArchiveExtension = ".fst";
     constexpr std::string_view SaveFolder = "data/savegame/";
+    constexpr std::string_view WarriorFolder = "data/missions/warriors/";
+    constexpr std::string_view ScriptExtension = ".abl";
     /// <summary>What an unpacked map's folder says of the package it was unpacked from.</summary>
     constexpr std::string_view RecordName = "unpacked.json";
     constexpr std::string_view FromMember = "from";
@@ -119,40 +124,60 @@ namespace
         return authors.empty() ? list.Facts.Name : std::format("{} by {}", list.Facts.Name, authors);
     }
 
-    /// <summary>Why <paramref name="list"/>'s map can't be added beside <paramref name="other"/>'s, another map.</summary>
-    std::optional<std::string> WhyNotBeside(const MCList& list, const MCList& other)
+    /// <summary>The files and names of the maps in the game, which another can't have others of.</summary>
+    class MCFilesIn
     {
-        // A campaign's files are there while it plays, and no other map's then.
-        if (list.Facts.Kind == MCKind::Campaign || other.Facts.Kind == MCKind::Campaign)
+    public:
+        /// <summary>Counts in the files of <paramref name="list"/>'s map, a list that outlives this.</summary>
+        void Add(const MCList& list)
         {
+            // A campaign's files are there while it plays, and no other map's then.
+            if (list.Facts.Kind == MCKind::Campaign)
+            {
+                return;
+            }
+
+            for (const MCListedFile& file : list.Files)
+            {
+                _files.try_emplace(file.Path, file.Sha256, list);
+
+                if (std::string place = PlaceOf(file.Path); !place.empty())
+                {
+                    _names.try_emplace(std::move(place), list);
+                }
+            }
+        }
+
+        /// <summary>Why <paramref name="list"/>'s map, which is none of them, can't be added beside them.</summary>
+        std::optional<std::string> WhyNot(const MCList& list) const
+        {
+            if (list.Facts.Kind == MCKind::Campaign)
+            {
+                return std::nullopt;
+            }
+
+            for (const MCListedFile& file : list.Files)
+            {
+                if (const auto named = _names.find(PlaceOf(file.Path)); named != _names.end())
+                {
+                    return std::format("Another map called {} is added already: {}.", MCMapPackage::NameIn(file.Path),
+                                       Called(named->second));
+                }
+
+                if (const auto same = _files.find(file.Path); same != _files.end() && same->second.first != file.Sha256)
+                {
+                    return std::format("{} has another {}.", Called(same->second.second), file.Path);
+                }
+            }
+
             return std::nullopt;
         }
 
-        std::map<std::string_view, MCSha256::MCDigest> files;
-        std::set<std::string> names;
-
-        for (const MCListedFile& file : other.Files)
-        {
-            files.emplace(file.Path, file.Sha256);
-            names.insert(PlaceOf(file.Path));
-        }
-
-        for (const MCListedFile& file : list.Files)
-        {
-            if (const std::string place = PlaceOf(file.Path); !place.empty() && names.contains(place))
-            {
-                return std::format("Another map called {} is added already: {}.", MCMapPackage::NameIn(file.Path),
-                                   Called(other));
-            }
-
-            if (const auto same = files.find(file.Path); same != files.end() && same->second != file.Sha256)
-            {
-                return std::format("{} has another {}.", Called(other), file.Path);
-            }
-        }
-
-        return std::nullopt;
-    }
+    private:
+        /// <summary>By their paths, and by <see cref="PlaceOf"/>: each with the map it's of.</summary>
+        std::map<std::string_view, std::pair<MCSha256::MCDigest, std::reference_wrapper<const MCList>>> _files;
+        std::map<std::string, std::reference_wrapper<const MCList>> _names;
+    };
 
     /// <summary>Whether they are packages of one map or one campaign: a map with a campaign's id is another.</summary>
     bool IsSameMap(const MCList& a, const MCList& b)
@@ -179,9 +204,11 @@ namespace
 
     /// <summary>
     /// Says of each of <paramref name="maps"/> why it's left out: of a map's packages all but the newest that can be in
-    /// the game, and of two maps in each other's way the one that comes second here.
+    /// the game, and of two maps in each other's way the one that comes second here. <paramref name="whyNotReady"/> has
+    /// the last word on each that would be in: a sentence, or nothing.
     /// </summary>
-    void Judge(std::vector<MCMap>& maps, const MCMapsThere& there)
+    void Judge(std::vector<MCMap>& maps, const MCMapsThere& there,
+               const std::function<std::string(const MCMap&)>& whyNotReady)
     {
         // Each map's packages, in the place of the first of them: a map in the game keeps its place with a new version.
         std::vector<std::vector<size_t>> packages;
@@ -206,7 +233,7 @@ namespace
             packages[place->second].push_back(i);
         }
 
-        std::vector<size_t> in;
+        MCFilesIn in;
 
         for (std::vector<size_t>& versions : packages)
         {
@@ -225,16 +252,13 @@ namespace
                 }
 
                 map.Why = there.WhyNot(map.List).value_or("");
-
-                for (size_t j = 0; j < in.size() && map.Why.empty(); j++)
-                {
-                    map.Why = WhyNotBeside(map.List, maps[in[j]].List).value_or("");
-                }
+                map.Why = map.Why.empty() ? in.WhyNot(map.List).value_or("") : map.Why;
+                map.Why = map.Why.empty() ? whyNotReady(map) : map.Why;
 
                 if (map.Why.empty())
                 {
                     taken = version;
-                    in.push_back(version);
+                    in.Add(map.List);
                 }
             }
         }
@@ -290,10 +314,15 @@ namespace
         return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
     }
 
+    bool IsStart(const MCList& list, std::string_view path)
+    {
+        return list.Facts.Kind == MCKind::Campaign && path == MCMapPackage::StartOf(list.Facts);
+    }
+
     /// <summary>Where in its folder file <paramref name="path"/> of <paramref name="list"/> is unpacked to.</summary>
     std::vector<std::string_view> PathsUnpacked(const MCList& list, std::string_view path)
     {
-        if (list.Facts.Kind != MCKind::Campaign || path != MCMapPackage::StartOf(list.Facts))
+        if (!IsStart(list, path))
         {
             return {path};
         }
@@ -311,18 +340,20 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="folder"/> has every file of <paramref name="list"/>, by their sizes, and those made of it as
-    /// this game makes them.
+    /// this game makes them. A campaign's start may have been written again (MCCampaignFiles::StartFor), in a size of its
+    /// own.
     /// </summary>
     bool IsWhole(const std::filesystem::path& folder, const MCList& list)
     {
         const auto isThere = [&folder, &list](const MCListedFile& file)
         {
+            const bool isStart = IsStart(list, file.Path);
             return std::ranges::all_of(PathsUnpacked(list, file.Path),
                                        [&](std::string_view path)
                                        {
                                            std::error_code error;
-                                           return std::filesystem::file_size(folder / path, error) == file.Bytes &&
-                                                  !error;
+                                           const uintmax_t bytes = std::filesystem::file_size(folder / path, error);
+                                           return !error && (bytes == file.Bytes || (isStart && bytes != 0));
                                        });
         };
 
@@ -444,9 +475,14 @@ namespace
 
         for (const MCMapFile& file : package.Files)
         {
+            const std::optional<std::vector<uint8_t>> start =
+                IsStart(package.List, file.Path)
+                    ? MCCampaignFiles::StartFor(file.Bytes, package.List.Facts.Campaign.Expansion)
+                    : std::nullopt;
+
             for (const std::string_view to : PathsUnpacked(package.List, file.Path))
             {
-                write(to, file.Bytes);
+                write(to, start.has_value() ? *start : file.Bytes);
             }
         }
 
@@ -472,7 +508,8 @@ namespace
     {
         std::error_code error;
 
-        if (!std::filesystem::is_directory(map.From, error))
+        // A link to a folder goes by itself: what it leads to is elsewhere, and stays.
+        if (std::filesystem::symlink_status(map.From, error).type() != std::filesystem::file_type::directory)
         {
             return std::filesystem::remove(map.From, error);
         }
@@ -511,15 +548,8 @@ std::string MCMap::FileName() const
 }
 
 MCMapsThere::MCMapsThere(const MCPlaces& places)
+    : _Loose(LooseIn(places.Game)), _Players(places.User.empty() ? MCLooseFiles() : LooseIn(places.User))
 {
-    for (const std::string_view folder : MCMapPackage::Folders())
-    {
-        for (const std::filesystem::path& file : EntriesIn(places.Game, folder))
-        {
-            _Loose.emplace(std::string(folder) + MCMapPackage::Lowered(NameOf(file)), file);
-        }
-    }
-
     AddArchives(places.Game);
 
     for (const std::filesystem::path& campaign : EntriesOf(places.Game / CampaignsFolder))
@@ -537,6 +567,21 @@ MCMapsThere::MCMapsThere(const MCPlaces& places)
             _Names.insert(PlaceOf(std::string(SaveFolder) + MCMapPackage::Lowered(NameOf(file))));
         }
     }
+}
+
+MCMapsThere::MCLooseFiles MCMapsThere::LooseIn(const std::filesystem::path& folder)
+{
+    MCLooseFiles files;
+
+    for (const std::string_view path : MCMapPackage::Folders())
+    {
+        for (const std::filesystem::path& file : EntriesIn(folder, path))
+        {
+            files.emplace(std::string(path) + MCMapPackage::Lowered(NameOf(file)), file);
+        }
+    }
+
+    return files;
 }
 
 void MCMapsThere::AddArchives(const std::filesystem::path& folder)
@@ -598,6 +643,11 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
         {
             return std::format("The game's folder has another {} already.", file.Path);
         }
+
+        if (const auto loose = _Players.find(file.Path); loose != _Players.end() && !IsSame(loose->second, file))
+        {
+            return std::format("The saves folder has another {} already.", file.Path);
+        }
     }
 
     return std::nullopt;
@@ -605,7 +655,73 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
 
 bool MCMapsThere::HasLoose(const MCListedFile& file) const
 {
-    return _Loose.contains(file.Path);
+    return _Loose.contains(file.Path) || _Players.contains(file.Path);
+}
+
+std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files) const
+{
+    // Each script with its module's folder, which its includes go by: the mission's and the units' own first.
+    std::vector<std::pair<std::string, std::string>> scripts;
+    std::set<std::string> read;
+
+    for (const MCMapFile& file : files)
+    {
+        if (file.Path.ends_with(ScriptExtension))
+        {
+            scripts.emplace_back(file.Path, file.Path.substr(0, file.Path.rfind('/') + 1));
+        }
+    }
+
+    for (size_t i = 0; i < scripts.size(); i++)
+    {
+        // Copied: more are added on the way.
+        const auto [script, folder] = scripts[i];
+        const auto file = std::ranges::find(files, script, &MCMapFile::Path);
+
+        if (file == files.end() || !read.insert(script).second)
+        {
+            continue;
+        }
+
+        const std::string text(file->Bytes.begin(), file->Bytes.end());
+
+        for (const std::string& included : MCAblIncludes(text, folder))
+        {
+            std::string path = MCMapPackage::Lowered(included);
+            std::ranges::replace(path, '\\', '/');
+
+            if (_Archived.contains(path))
+            {
+                continue;
+            }
+
+            if (!std::ranges::contains(files, path, &MCMapFile::Path))
+            {
+                const auto loose = _Loose.find(path);
+                std::optional<std::vector<uint8_t>> bytes =
+                    loose != _Loose.end() ? MCMapPackage::BytesOf(loose->second) : std::nullopt;
+
+                if (!bytes.has_value())
+                {
+                    return std::format("{} includes {}, which isn't there.", script, path);
+                }
+
+                if (!path.starts_with(WarriorFolder))
+                {
+                    return std::format(
+                        "{} includes {}, which can't go in a package: a map's scripts may include files in "
+                        "{}.",
+                        script, path, WarriorFolder);
+                }
+
+                files.push_back({.Path = path, .Bytes = std::move(*bytes)});
+            }
+
+            scripts.emplace_back(std::move(path), folder);
+        }
+    }
+
+    return std::nullopt;
 }
 
 MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCKind kind,
@@ -675,6 +791,7 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         }
     }
 
+    unread = unread.has_value() ? unread : AddIncluded(files);
     return unread.has_value() ? MCResult<std::vector<MCMapFile>>(std::unexpected(std::move(*unread)))
                               : std::move(files);
 }
@@ -697,19 +814,72 @@ namespace
         return before;
     }
 
+    /// <summary>A package as it was last read, and the file it was read from.</summary>
+    struct MCReadPackage
+    {
+        std::filesystem::file_time_type Written;
+        uintmax_t Bytes = 0;
+        MCMap Map;
+    };
+
+    /// <summary>The package at <paramref name="path"/> read and checked: its list, or why it can't be read.</summary>
+    MCMap MapAt(const std::filesystem::path& path)
+    {
+        MCResult<MCPackage> package = MCMapPackage::Read(path);
+        return {.From = path,
+                .List = package.has_value() ? std::move(package->List) : MCList(),
+                .Why = package.has_value() ? std::string() : package.error()};
+    }
+
+    /// <summary>
+    /// <see cref="MapAt"/>, kept while the file stays as it is: the map editor asks for the added maps with every map it
+    /// opens or shows, and each takes a few hundredths of a second to check. A folder is read each time: its files change
+    /// without it.
+    /// </summary>
+    MCMap KeptMapAt(const std::filesystem::path& path)
+    {
+        static std::mutex lock;
+        static std::map<std::filesystem::path, MCReadPackage> kept;
+        std::error_code error;
+        const uintmax_t bytes =
+            std::filesystem::is_directory(path, error) ? 0 : std::filesystem::file_size(path, error);
+        const std::filesystem::file_time_type written = WrittenAt(path);
+
+        if (error || bytes == 0)
+        {
+            return MapAt(path);
+        }
+
+        const std::scoped_lock held(lock);
+        const auto found = kept.find(path);
+
+        if (found != kept.end() && found->second.Written == written && found->second.Bytes == bytes)
+        {
+            return found->second.Map;
+        }
+
+        return kept.insert_or_assign(path, MCReadPackage{.Written = written, .Bytes = bytes, .Map = MapAt(path)})
+            .first->second.Map;
+    }
+
     bool WasUnpacked(const std::vector<MCUnpacked>& before, const MCMap& map)
     {
         return std::ranges::contains(before, map.List, &MCUnpacked::List);
     }
 
     /// <summary>
-    /// Puts <paramref name="maps"/> in the order they're judged in: a map that was in the game stays, so it's the new one
-    /// that gives way, and of those the later.
+    /// Puts <paramref name="maps"/> in the order they're judged in: a map that was in the game stays, in a new version too,
+    /// so it's the new one that gives way, and of those the later.
     /// </summary>
     void PutInOrder(std::vector<MCMap>& maps, const std::vector<MCUnpacked>& before)
     {
         std::ranges::stable_sort(maps, {}, [](const MCMap& map) { return WrittenAt(map.From); });
-        std::ranges::stable_partition(maps, [&before](const MCMap& map) { return WasUnpacked(before, map); });
+        std::ranges::stable_partition(maps,
+                                      [&before](const MCMap& map)
+                                      {
+                                          return std::ranges::any_of(before, [&map](const MCUnpacked& unpacked)
+                                                                     { return IsSameMap(unpacked.List, map.List); });
+                                      });
     }
 }
 
@@ -717,23 +887,18 @@ std::vector<MCMap> MCAddedMaps::In(const MCPlaces& places)
 {
     std::vector<MCMap> maps;
 
-    for (std::filesystem::path& entry : EntriesOf(places.Game / Folder))
+    for (const std::filesystem::path& entry : EntriesOf(places.Game / Folder))
     {
-        if (!MCMapPackage::IsPackage(entry))
+        if (MCMapPackage::IsPackage(entry))
         {
-            continue;
+            maps.push_back(KeptMapAt(entry));
         }
-
-        MCResult<MCPackage> package = MCMapPackage::Read(entry);
-        maps.push_back({.From = std::move(entry),
-                        .List = package.has_value() ? std::move(package->List) : MCList(),
-                        .Why = package.has_value() ? std::string() : package.error()});
     }
 
     if (!maps.empty())
     {
         PutInOrder(maps, UnpackedAmong(EntriesOf(places.User / UnpackedFolder)));
-        Judge(maps, MCMapsThere(places));
+        Judge(maps, MCMapsThere(places), [](const MCMap&) { return std::string(); });
     }
 
     return maps;
@@ -777,15 +942,18 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
         replaced.push_back(map);
     }
 
-    std::optional<std::string> why = MCMapsThere(places).WhyNot(list);
+    MCFilesIn others;
 
     for (const MCMap& map : maps)
     {
-        if (!why.has_value() && map.Why.empty() && !IsSameMap(map.List, list))
+        if (map.Why.empty() && !IsSameMap(map.List, list))
         {
-            why = WhyNotBeside(list, map.List);
+            others.Add(map.List);
         }
     }
+
+    std::optional<std::string> why = MCMapsThere(places).WhyNot(list);
+    why = why.has_value() ? why : others.WhyNot(list);
 
     if (why.has_value())
     {
@@ -807,9 +975,8 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
     std::error_code error;
 
     if (std::filesystem::exists(added.At, error) &&
-        std::ranges::none_of(
-            replaced, [&added](const MCMap& map)
-            { return MCMapPackage::Lowered(map.FileName()) == MCMapPackage::Lowered(NameOf(added.At)); }))
+        std::ranges::none_of(replaced, [&added, &error](const MCMap& map)
+                             { return std::filesystem::equivalent(map.From, added.At, error); }))
     {
         return std::unexpected(std::format("{} has another {} already.", Folder, NameOf(added.At)));
     }
@@ -931,45 +1098,59 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
         started.Maps.push_back(std::move(map));
     }
 
+    // Unpacks a map that isn't yet, so that one that can't be leaves its place to the version before it.
+    const auto whyNotUnpacked = [&](const MCMap& map) -> std::string
+    {
+        const std::filesystem::path to = unpackedFolder / FolderNameOf(map.List);
+        const MCStamp stamp = MCStamp::Of(map.From).value_or(MCStamp{.From = MCFileSystem::ToUtf8(map.From)});
+
+        if (!WasUnpacked(before, map))
+        {
+            // Read again, and only now: one whole map in memory at a time.
+            const MCResult<MCPackage> package = MCMapPackage::Read(map.From);
+            return package.has_value() && package->List == map.List && Unpack(*package, stamp, to)
+                       ? std::string()
+                       : std::format("It can't be unpacked to {}.", MCFileSystem::ToUtf8(to));
+        }
+
+        // The same map in another file: read again at each start until its record can be written.
+        if (!std::ranges::contains(before, stamp, &MCUnpacked::Stamp) && !WriteRecord(to, stamp, map.List.Old))
+        {
+            started.Notes.push_back(std::format("{} can't be written to.", MCFileSystem::ToUtf8(to)));
+        }
+
+        return {};
+    };
+
     std::optional<MCMapsThere> there;
 
     if (!started.Maps.empty())
     {
         PutInOrder(started.Maps, before);
-        Judge(started.Maps, there.emplace(places));
+        Judge(started.Maps, there.emplace(places), whyNotUnpacked);
     }
 
     std::set<std::string> kept;
 
-    for (MCMap& map : started.Maps)
+    for (const MCMap& map : started.Maps)
     {
-        const std::string name = map.Why.empty() ? FolderNameOf(map.List) : std::string();
-        const std::filesystem::path to = unpackedFolder / name;
-        const MCStamp stamp = MCStamp::Of(map.From).value_or(MCStamp{.From = MCFileSystem::ToUtf8(map.From)});
-
-        if (map.Why.empty() && !WasUnpacked(before, map))
-        {
-            // Read again, and only now: one whole map in memory at a time.
-            const MCResult<MCPackage> package = MCMapPackage::Read(map.From);
-
-            if (!package.has_value() || package->List != map.List || !Unpack(*package, stamp, to))
-            {
-                map.Why = std::format("It can't be unpacked to {}.", MCFileSystem::ToUtf8(to));
-            }
-        }
-        else if (map.Why.empty() && !std::ranges::contains(before, stamp, &MCUnpacked::Stamp) &&
-                 !WriteRecord(to, stamp, map.List.Old))
-        {
-            // The same map in another file: read again at each start until its record can be written.
-            started.Notes.push_back(std::format("{} can't be written to.", MCFileSystem::ToUtf8(to)));
-        }
-
         if (!map.Why.empty())
         {
             started.Notes.push_back(std::format("{} is left out. {}", map.FileName(), map.Why));
+
+            // An older version left beside the new one stays unpacked with its package, which each start would read again.
+            if (WasUnpacked(before, map) &&
+                std::ranges::any_of(started.Maps, [&map](const MCMap& other)
+                                    { return other.Why.empty() && IsSameMap(other.List, map.List); }))
+            {
+                kept.insert(FolderNameOf(map.List));
+            }
+
             continue;
         }
 
+        const std::string name = FolderNameOf(map.List);
+        const std::filesystem::path to = unpackedFolder / name;
         kept.insert(name);
         started.Notes.push_back(std::format("{} is in the game: {}{}{}", map.FileName(), Called(map.List),
                                             map.List.Facts.Version.empty() ? "" : ", version ",

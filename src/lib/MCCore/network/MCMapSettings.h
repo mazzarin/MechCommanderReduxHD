@@ -100,6 +100,21 @@ std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission,
 uint32_t MCNeedsOf(const MCMissionSettings& own, uint32_t packetNeeds);
 
 /// <summary>
+/// Port-only (Redux HD): how many turrets the map of mission file <paramref name="mission"/> has, as a match's roster
+/// numbers them (MCMultiPlayer::AddToTurretRoster): its [TerrainSystem] map's .obj, each object of the class its type has
+/// in its [ObjectSystem] file. 0 where one of them can't be read, which the battle's load tells of. The game's thread's.
+/// </summary>
+int32_t MCTurretsOnMap(MCFitIniFile& mission);
+
+/// <summary>
+/// Port-only (Redux HD): MCMatchFeature::ManyTurrets where the map of mission <paramref name="mission"/> (its name) has
+/// more turrets than 1998's messages number and its room packet's <paramref name="packetNeeds"/> don't say so, as a map
+/// made with 1998's editor can't: its match stopped as it loaded. Asked once, as a room or a launcher's match takes the
+/// map: a packet that says so has nothing counted.
+/// </summary>
+uint32_t MCTurretNeedsOf(std::string_view mission, uint32_t packetNeeds);
+
+/// <summary>
 /// <paramref name="own"/> (the host's own match options) with the rows <paramref name="map"/> starts in its values, but
 /// those of <paramref name="keep"/> (MCMatchRule bits: a launcher's flags given) kept; the weather and time of day are
 /// the host's.

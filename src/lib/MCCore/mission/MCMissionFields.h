@@ -481,6 +481,12 @@ namespace MCMissionFields
                 return;
             }
 
+            if (!node->get().Value.is_object())
+            {
+                Mistake(node->get().Start, std::format("{} must be {{ \"name\": \"value\" }}", Quoted(key)));
+                return;
+            }
+
             std::vector<std::string> keys;
             std::ranges::transform(MCMapOptionKeys, std::back_inserter(keys),
                                    [](const MCMapOptionKey& option) { return Lower(option.Label); });
@@ -490,7 +496,7 @@ namespace MCMissionFields
             {
                 const auto found = std::ranges::find(keys, Lower(item.Key));
 
-                if (!node->get().Value.is_object() || found == keys.end())
+                if (found == keys.end())
                 {
                     Unknown(item, known);
                     continue;
@@ -1079,6 +1085,13 @@ namespace MCMissionFields
             if (word.has_value())
             {
                 Put(key, WordAt(words, *word), true);
+                return;
+            }
+
+            // In a list a name that is one of the words is a name still.
+            if (names.size() == 1 && std::ranges::contains(words, Lower(names.front())))
+            {
+                Put(key, MCOrderedJson(names), true);
                 return;
             }
 

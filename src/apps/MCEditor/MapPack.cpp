@@ -4,8 +4,10 @@
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
+#include "OwnScript.h"
 #include "lib/MCJsonText.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMatchFeatures.h"
@@ -207,6 +209,13 @@ namespace
             return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
         }
 
+        // FilesOf gives the briefings of both kinds, and those of the other are another mission's.
+        for (const CString& briefing : briefingFilesOf(file.c_str(), kind != MCKind::Match))
+        {
+            std::erase_if(*files, [&briefing](const MCMapFile& packed)
+                          { return packed.Path.ends_with(std::string("/") + briefing.GetString()); });
+        }
+
         for (const std::string& needed : own)
         {
             if (std::ranges::none_of(*files,
@@ -269,7 +278,7 @@ namespace
 
         const std::string text = kept.dump(1, ' ', false, MCOrderedJson::error_handler_t::replace) + "\n";
 
-        if (!WriteFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
+        if (!ReplaceFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
         {
             std::filesystem::remove(unfinished, error);
             return std::unexpected(
@@ -319,11 +328,18 @@ std::optional<std::string> whyMapNotBuilt(const CString& name)
         return std::format("{} hasn't been built yet: --map build {} writes the files the game plays.", called, called);
     }
 
+    const auto changed = [&called](const char* suffix)
+    { return std::format("{}{} has changed since the map was built: --map build {} first.", called, suffix, called); };
+
     // A save writes the mission's text before the files built from it.
-    return text != FileStamp() && text.written > built.written
-               ? std::optional(std::format("{}{} has changed since the map was built: --map build {} first.", called,
-                                           MISSION_TEXT_SUFFIX, called))
-               : std::nullopt;
+    if (text != FileStamp() && text.written > built.written)
+    {
+        return changed(MISSION_TEXT_SUFFIX);
+    }
+
+    // The script made then includes the map maker's own part, and calls what that had: whatever else in it changes, the
+    // game reads it as it is.
+    return ownScriptOf(name) == ownScriptIn(name) ? std::nullopt : std::optional(changed(OWN_SCRIPT_SUFFIX));
 }
 
 MCAddedMaps::MCPlaces editorPlaces()

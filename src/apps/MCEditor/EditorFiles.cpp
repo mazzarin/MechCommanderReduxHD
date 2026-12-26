@@ -406,6 +406,19 @@ bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
     return file.good();
 }
 
+bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes)
+{
+    const CString beside = path + NEW_FILE_SUFFIX;
+
+    if (WriteFileBytes(beside, bytes) && MoveFileExA(beside, path, MOVEFILE_REPLACE_EXISTING) != FALSE)
+    {
+        return true;
+    }
+
+    DeleteFileA(beside);
+    return false;
+}
+
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
 {
     if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)

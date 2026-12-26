@@ -230,13 +230,14 @@ public:
 
     /// <summary>
     /// Drops the units wrecked since they were listed: SALVAGE's rule, every half second while it is open in single
-    /// player (1998's), whichever style shows it.
+    /// player (1998's), whichever style shows it. Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and
+    /// salvage"): nothing in co-op, whose page shows what the host will deal, wrecks with it, whoever looks.
     /// </summary>
     void DropWreckedSalvage();
 
     /// <summary>
-    /// What is salvaged, in the order listed: the SALVAGE page shows it, and in single player the results and the
-    /// campaign take it as it is left.
+    /// What is salvaged, in the order listed: the SALVAGE page shows it, and the results and the campaign take it as it
+    /// is left (in co-op the host's, dealt among its players; a guest's is only shown).
     /// </summary>
     MCSalvageList Salvage;
 
@@ -278,6 +279,18 @@ public:
     bool DeckHidden = false;
     /// <summary>Whether the command palette is open.</summary>
     bool PaletteShown = false;
+    /// <summary>
+    /// Whether this battle has a SALVAGE page: single player's, and Port-only (Redux HD; the workspace's SPEC-coop.md,
+    /// "Artillery and salvage") a co-op mission's, whose players share one list. A match has nothing to salvage.
+    /// </summary>
+    static bool HasSalvagePage();
+    /// <summary>Whether this battle has a CHAT page: a match's and a co-op mission's.</summary>
+    static bool HasChatPage();
+    /// <summary>The page of the deck's last tab: CHAT where there is one, else SALVAGE.</summary>
+    static MCTacmapPage LastPage() { return HasChatPage() ? MCTacmapPage::Chat : MCTacmapPage::Salvage; }
+    /// <summary>The page the salvage page's key opens: a match's CHAT, as in 1998, else SALVAGE.</summary>
+    static MCTacmapPage SalvageKeyPage() { return HasSalvagePage() ? MCTacmapPage::Salvage : MCTacmapPage::Chat; }
+
     /// <summary>Whether the deck is out on its map page, where the speaking pilot's video plays.</summary>
     bool ShowsMapPage() const { return !DeckHidden && Page == MCTacmapPage::Map; }
 

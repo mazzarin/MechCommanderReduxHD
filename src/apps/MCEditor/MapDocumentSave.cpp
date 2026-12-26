@@ -11,6 +11,7 @@
 #include "MissionEvents.h"
 #include "MissionFile.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
@@ -30,6 +31,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <vector>
 
 // The saves of a map and its mission that need no window (0x0044a880-0x0044c990): the working files, the map's files, the
 // pathfinding maps built from them, the mission's files and what's asked first. DreditorDocSave.cpp has the rest.
@@ -43,7 +45,7 @@ namespace
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
-    /// <summary>Added to the document's name for its working files.</summary>
+    /// <summary>Added to the document's name for its working files, which no map's name can have in it.</summary>
     const char* const WORKING_SUFFIX = "~1";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
@@ -109,6 +111,20 @@ namespace
         SayOfSave(message);
     }
 
+    /// <summary>Deletes <paramref name="files"/>, which are there.</summary>
+    /// <returns>Whether they all went; the first that didn't is said.</returns>
+    bool deleteFiles(const std::vector<CString>& files)
+    {
+        const auto kept = std::ranges::find_if(files, [](const CString& file) { return DeleteFileA(file) == FALSE; });
+
+        if (kept != files.end())
+        {
+            reportOpenFailure(FILE_WRITE_FAILED, *kept);
+        }
+
+        return kept == files.end();
+    }
+
     /// <summary>
     /// Counts the use of every tile of <paramref name="map"/>, which 1998's editor did only of those its view had drawn: a
     /// save lists the tiles in use for the game to read ahead (EditorMap::writePreload).
@@ -147,11 +163,11 @@ CString MapDocument::workingPath()
     else
     {
         workingName = path.Left(path.ReverseFind('.'));
-        // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always
-        // added.
-        workingName += WORKING_SUFFIX;
     }
 
+    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always added.
+    // The original's of a document without a path are called Working, as a map can be, whose files they went over.
+    workingName += WORKING_SUFFIX;
     return workingName;
 }
 
@@ -183,7 +199,11 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
         const CString name = mapNameOf(base);
         const std::vector<EditorSaveFile> missionFiles = map->missionFiles(database, name, save);
         files.insert(files.end(), missionFiles.begin(), missionFiles.end());
+        files.push_back({missionTextPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
         files.push_back({missionTextPath(name), EditorFileWrite::Replaced});
+        std::ranges::transform(filesOfOtherKind(database, name, map->isMatchMap()), std::back_inserter(files),
+                               [](const CString& file)
+                               { return EditorSaveFile{.path = file, .how = EditorFileWrite::Replaced}; });
 
         // The mission's FIT and script, FitAbl's files.
         if (save == MissionSave::Full)
@@ -191,6 +211,14 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
             for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
             {
                 files.push_back({dataPath + MISSIONS_FOLDER + "\\" + name + suffix, EditorFileWrite::Alone});
+            }
+
+            // The map maker's own script comes with the mission to another name.
+            if (const CString from = missionName();
+                !from.IsEmpty() && from.CompareNoCase(name) != 0 && ownScriptOf(from).isThere)
+            {
+                files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
+                files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});
             }
         }
     }
@@ -200,8 +228,14 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
 
 bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSave save)
 {
-    if (const std::optional<CString> unwritable = FirstUnwritable(filesOfSave(path, withMission, save));
-        unwritable.has_value())
+    std::vector<EditorSaveFile> files = filesOfSave(path, withMission, save);
+
+    if (withMission)
+    {
+        files.push_back({dataPath + TEDITOR_FOLDER + "\\" + FITABL_FILE, EditorFileWrite::Shared});
+    }
+
+    if (const std::optional<CString> unwritable = FirstUnwritable(files); unwritable.has_value())
     {
         reportOpenFailure(FILE_WRITE_FAILED, *unwritable);
         return false;
@@ -215,14 +249,34 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if (withMission && (!checkMission(name) || !mayReplaceText(name)))
+    // Not a new name's, nor the working files (workingPath).
+    const bool isOpenMap = missionName().CompareNoCase(name) == 0;
+
+    if ((isOpenMap && !mayReplaceGround()) || (withMission && (!mayTakeBriefings(name) || !checkMission(name) ||
+                                                               !mayReplaceText(name) || !mayTakeOwnScript(name))))
     {
         return false;
     }
 
-    const bool isSaved = writeMap(base) && (!withMission || (writeMission(database, name, save) && saveText(name)));
-    // What a save that failed part way wrote is no other program's change.
-    noteFiles();
+    // Asked while the rows and the text are still those of the mission it takes the place of.
+    const std::vector<CString> ofOtherKind =
+        withMission ? filesOfOtherKind(database, name, map->isMatchMap()) : std::vector<CString>();
+    const bool isSaved =
+        writeMap(base) &&
+        (!withMission || (writeMission(database, name, save) && saveText(name) && deleteFiles(ofOtherKind)));
+
+    // What a save that failed part way wrote is no other program's change; what it didn't write still can be.
+    if (isOpenMap)
+    {
+        const FileStamp text = _stamps.back();
+        noteFiles();
+
+        if (!withMission)
+        {
+            _stamps.back() = text;
+        }
+    }
+
     return isSaved;
 }
 
@@ -635,6 +689,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             writer.objectiveTargets = map->objectiveTargetIds();
             writer.events = eventsScriptOf(*map);
             writer.capturable = partsToCapture(*map);
+            writer.allowedLater = partsAllowedLater(*map);
             writer.takenSides = sidesOfTaken(*map);
 
             if (!copyOwnScript(missionName(), name))

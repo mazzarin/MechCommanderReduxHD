@@ -189,6 +189,7 @@
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
     <ClCompile Include="MissionForceEdit.cpp" />
+    <ClCompile Include="MissionKind.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionReadBack.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
@@ -416,6 +417,7 @@
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />
     <ClInclude Include="MissionForceEdit.h" />
+    <ClInclude Include="MissionKind.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionReadBack.h" />
     <ClInclude Include="MissionRecordSet.h" />
@@ -919,9 +921,13 @@
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,
-       which the editor doesn't link: plain C++, without the precompiled header. Their SHA-256 (lib/MCSha256.h) includes
+       which the editor doesn't link: plain C++, without the precompiled header, with what a script includes
+       (abl/MCAblIncludes.h). Their SHA-256 (lib/MCSha256.h) includes
        MCCore's own stdafx.h, and is libsodium's, below. -->
   <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblIncludes.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -938,6 +944,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblIncludes.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />

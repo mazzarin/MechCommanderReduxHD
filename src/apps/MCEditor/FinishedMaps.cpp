@@ -123,6 +123,7 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
     const std::vector<std::string> loose = files.looseNames(ROOM_FOLDER, ROOM_EXTENSION);
     std::set<std::string> rooms(loose.begin(), loose.end());
     rooms.insert_range(files.archivedNames(ROOM_FOLDER, ROOM_EXTENSION));
+    rooms.insert_range(files.addedNames(ROOM_FOLDER, ROOM_EXTENSION));
     std::vector<FinishedListing> maps;
 
     for (const std::string& room : rooms)
@@ -195,7 +196,13 @@ bool isGamesMap(const GameFiles& files, const std::string& name)
     const std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(name), readerOf(files));
     return isArchivedAs(files, "terrain", name) || isArchivedAs(files, "missions", name) ||
            files.isArchived(roomFileOf(name)) ||
-           (finished.has_value() && isArchivedAs(files, "missions", finished->Mission));
+           (finished.has_value() && isArchivedAs(files, "missions", finished->Mission)) || isAddedMap(files, name);
+}
+
+bool isAddedMap(const GameFiles& files, const std::string& name)
+{
+    return files.isAdded(std::format("data\\terrain\\{}.fit", name)) ||
+           files.isAdded(std::format("data\\missions\\{}.fit", name)) || files.isAdded(roomFileOf(name));
 }
 
 std::string roomFileOf(const std::string& name)

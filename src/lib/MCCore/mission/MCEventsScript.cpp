@@ -19,8 +19,8 @@ namespace
     constexpr int32_t StoppedPart = 0;
     constexpr int32_t FirstPart = 1;
     /// <summary>
-    /// How long an event that can happen again rests, in seconds: units on the edge of an area would have the host send
-    /// a message every time the script runs.
+    /// How long an event that can happen again rests before it does, in seconds: units on the edge of an area would have
+    /// the host send a message every time the script runs. Whether its "when" was untrue since is looked at meanwhile.
     /// </summary>
     constexpr int32_t RestSeconds = 1;
     /// <summary>The warning of a strike, in seconds (the campaign's scripts').</summary>
@@ -82,6 +82,20 @@ namespace
     std::string AnyName(int32_t depth)
     {
         return std::format("Any{}", depth);
+    }
+
+    /// <summary>The variable that says an event won the objective at <paramref name="place"/>, which waits.</summary>
+    std::string WonName(size_t place)
+    {
+        return std::format("Objective_{}_Won", place);
+    }
+
+    /// <summary>
+    /// Whether what an event won counts only once the objective above the one at <paramref name="place"/> is decided.
+    /// </summary>
+    bool WaitsForPrevious(const std::vector<MCScriptObjective>& objectives, size_t place)
+    {
+        return place > 0 && place < objectives.size() && objectives[place].AfterPrevious;
     }
 
     /// <summary>A mission's facts as an event's functions need them.</summary>
@@ -198,8 +212,10 @@ namespace
 
             if (!ask.Who.Force.empty())
             {
-                Met(std::format("inArea({}, Place, {}.0, {})", ask.Who.Force, ask.Within,
-                                ask.Number > 0 ? ask.Number : WholeForce));
+                const auto inArea = [&ask](int32_t number)
+                { return std::format("inArea({}, Place, {}.0, {})", ask.Who.Force, ask.Within, number); };
+                // The whole of a force that has yet to come in is near any place, as the game counts it: one must be there.
+                Met(ask.Number > 0 ? inArea(ask.Number) : std::format("({}) AND ({})", inArea(WholeForce), inArea(1)));
                 return;
             }
 
@@ -216,7 +232,7 @@ namespace
                 return;
             }
 
-            Count(ask.Who.Parts, [](int32_t part) { return std::format("UnitsLeft({}) > 0", part); });
+            Count(ask.Who.Parts, [](int32_t part) { return std::format("UnitLeft({})", part); });
             Met(std::format("Count <= {}", ask.Number));
         }
 
@@ -260,9 +276,11 @@ namespace
                 case MCEventAsk::Damaged:
                 {
                     const int32_t part = ask.Parts.empty() ? 0 : ask.Parts.front();
-                    Met(part == 0
-                            ? "FALSE"
-                            : std::format("(getObjectDamage({0}) >= {1}) OR (isDeadorFled({0}))", part, ask.Number));
+                    // getObjectDamage doesn't know what share of a gate its damage is; getUnitStatus does.
+                    const std::string damaged =
+                        ask.IsGate ? std::format("getUnitStatus({}) <= {}.0", part, Percent - ask.Number)
+                                   : std::format("getObjectDamage({}) >= {}", part, ask.Number);
+                    Met(part == 0 ? "FALSE" : std::format("({}) OR (isDeadorFled({}))", damaged, part));
                     break;
                 }
                 case MCEventAsk::Near:
@@ -312,6 +330,53 @@ namespace
     {
     public:
         MCActWriter(MCScriptText& text, const MCEventFacts& facts) : _text(text), _facts(facts) {}
+
+        /// <summary>Wins or loses the objective at <paramref name="place"/>, unless it is decided: that stays so.</summary>
+        void Decide(size_t place, bool isWon, int32_t level)
+        {
+            const MCScriptObjective& objective = _facts.Objectives[place];
+            _text.Line(level, std::format("if (checkObjectiveStatus({}) == INCOMPLETE) then", place));
+            _text.Line(level + 1, std::format("setObjectiveStatus({}, {});", place, isWon ? "SUCCESS" : "FAILED"));
+            _text.Line(level + 1, std::format("Objective_{}_Decided = TRUE;", place));
+
+            if (isWon && objective.IsPrimary)
+            {
+                _text.Line(level + 1, std::format("{0} = {0} + 1;", VictoryOf(objective.Team)));
+            }
+
+            if (_facts.IsMatch)
+            {
+                _text.Line(level + 1, std::format("if (getHomeTeam == {}) then", ForceOf(objective.Team)));
+            }
+
+            const int32_t inTeam = level + (_facts.IsMatch ? 2 : 1);
+
+            if (isWon)
+            {
+                _text.Line(inTeam, "playBetty(BETTY_OBJECTIVE_COMPLETE);");
+                // The last one's music is the victory's.
+                _text.Line(inTeam, std::format("if ({}) then", NotWonYet()));
+                _text.Line(inTeam + 1, "playDigitalMusic(OBJECTIVE_SUCCESS_MUSIC);");
+                _text.Line(inTeam, "endif;");
+            }
+            else
+            {
+                _text.Line(inTeam, objective.IsPrimary ? "playBetty(BETTY_CANNOT_COMP_OBJ);"
+                                                       : "playBetty(BETTY_SECONDARY_FAILED);");
+
+                if (!objective.IsPrimary)
+                {
+                    _text.Line(inTeam, "playDigitalMusic(OBJECTIVE_FAIL_MUSIC);");
+                }
+            }
+
+            if (_facts.IsMatch)
+            {
+                _text.Line(level + 1, "endif;");
+            }
+
+            _text.Line(level, "endif;");
+        }
 
         void Write(const MCScriptEvent& event, size_t place)
         {
@@ -417,6 +482,34 @@ namespace
                                       at.X, at.Y, height, ScriptFlag(false), amount));
         }
 
+        /// <summary>Whether <paramref name="act"/>'s buildings may be captured from now on.</summary>
+        void Capture(const MCScriptAct& act)
+        {
+            for (const int32_t part : act.Parts)
+            {
+                if (part == 0)
+                {
+                    continue;
+                }
+
+                const std::string set = std::format("setCaptureable({}, {});", part, ScriptFlag(act.IsOn));
+
+                if (!_facts.IsMatch)
+                {
+                    _text.Line(4, set);
+                    continue;
+                }
+
+                // In a match setCaptureable forgets that the building was captured, which an objective asks.
+                _text.Line(4, std::format("if (isCaptured({}) == 1) then", part));
+                _text.Line(5, set);
+                _text.Line(5, std::format("setCaptured({});", part));
+                _text.Line(4, "else");
+                _text.Line(5, set);
+                _text.Line(4, "endif;");
+            }
+        }
+
         void Objective(const MCScriptAct& act)
         {
             const auto place = static_cast<size_t>(act.Number);
@@ -426,49 +519,14 @@ namespace
                 return;
             }
 
-            const MCScriptObjective& objective = _facts.Objectives[place];
-            // An objective once decided stays so.
-            _text.Line(4, std::format("if (checkObjectiveStatus({}) == INCOMPLETE) then", act.Number));
-            _text.Line(5, std::format("setObjectiveStatus({}, {});", act.Number, act.IsOn ? "SUCCESS" : "FAILED"));
-            _text.Line(5, std::format("Objective_{}_Decided = TRUE;", act.Number));
-
-            if (act.IsOn && objective.IsPrimary)
+            if (act.IsOn && WaitsForPrevious(_facts.Objectives, place))
             {
-                _text.Line(5, std::format("{0} = {0} + 1;", VictoryOf(objective.Team)));
+                // It counts once the one above it is won or lost (Checks).
+                _text.Line(4, std::format("{} = TRUE;", WonName(place)));
+                return;
             }
 
-            if (_facts.IsMatch)
-            {
-                _text.Line(5, std::format("if (getHomeTeam == {}) then", ForceOf(objective.Team)));
-            }
-
-            const int32_t level = _facts.IsMatch ? 6 : 5;
-
-            if (act.IsOn)
-            {
-                _text.Line(level, "playBetty(BETTY_OBJECTIVE_COMPLETE);");
-                // The last one's music is the victory's.
-                _text.Line(level, std::format("if ({}) then", NotWonYet()));
-                _text.Line(level + 1, "playDigitalMusic(OBJECTIVE_SUCCESS_MUSIC);");
-                _text.Line(level, "endif;");
-            }
-            else
-            {
-                _text.Line(level, objective.IsPrimary ? "playBetty(BETTY_CANNOT_COMP_OBJ);"
-                                                      : "playBetty(BETTY_SECONDARY_FAILED);");
-
-                if (!objective.IsPrimary)
-                {
-                    _text.Line(level, "playDigitalMusic(OBJECTIVE_FAIL_MUSIC);");
-                }
-            }
-
-            if (_facts.IsMatch)
-            {
-                _text.Line(5, "endif;");
-            }
-
-            _text.Line(4, "endif;");
+            Decide(place, act.IsOn, 4);
         }
 
         /// <summary>That no team has all of its primary objectives, as the script asks it.</summary>
@@ -528,12 +586,13 @@ namespace
                     OnHost(
                         [&](int32_t level)
                         {
-                            Each(act, level,
-                                 [&act](int32_t part)
-                                 {
-                                     return std::format("setObjectDamage({}, {});", part,
-                                                        act.Act == MCEventAct::Destroy ? Percent : act.Number);
-                                 });
+                            const int32_t percent = act.Act == MCEventAct::Destroy ? Percent : act.Number;
+                            // Below 0 it's an event's own, which damages gates too. 0.9.5 does nothing for that, so
+                            // 1998's follows it, which finds nothing left to do in a game that knows the first.
+                            Each(act, level, [percent](int32_t part)
+                                 { return std::format("setObjectDamage({}, {});", part, -percent); });
+                            Each(act, level, [percent](int32_t part)
+                                 { return std::format("setObjectDamage({}, {});", part, percent); });
                         });
                     break;
                 case MCEventAct::Side:
@@ -555,8 +614,7 @@ namespace
                     break;
                 }
                 case MCEventAct::Capture:
-                    Each(act, 4, [&act](int32_t part)
-                         { return std::format("setCaptureable({}, {});", part, ScriptFlag(act.IsOn)); });
+                    Capture(act);
                     break;
                 case MCEventAct::Gate:
                 {
@@ -637,7 +695,9 @@ namespace
                                    { return ask.Ask == MCEventAsk::UnitsLeft || AsksUnitsLeft(ask.Among); });
     }
 
-    /// <summary>The units of a force, or one unit, still in play: neither destroyed, gone nor yet to come in.</summary>
+    /// <summary>
+    /// The units of a force still in play, and whether one unit is: neither destroyed, gone nor yet to come in.
+    /// </summary>
     constexpr std::string_view UnitsLeftFunction = R"(function UnitsLeft(integer Unit) : integer;
 
     var
@@ -652,6 +712,23 @@ namespace
         objectStatusCount(Unit, Tally);
         return(Tally[OBJECT_STATUS_NORMAL] + Tally[OBJECT_STATUS_STARTING_UP] + Tally[OBJECT_STATUS_SHUTTING_DOWN] +
                Tally[OBJECT_STATUS_SHUTDOWN] + Tally[OBJECT_STATUS_INACTIVE]);
+
+endfunction;
+
+function UnitLeft(integer Unit) : boolean;
+
+    var
+        real[3] Place;
+
+    code
+        // One that has yet to come in counts as awake, but is nowhere.
+        if (getObjectActive(Unit) == 1) then
+            Place[0] = 0.0;
+            Place[1] = 0.0;
+            Place[2] = 0.0;
+            return(inArea(Unit, Place, 1000000.0, 1));
+        endif;
+        return(UnitsLeft(Unit) > 0);
 
 endfunction;
 )";
@@ -673,6 +750,16 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
             AddHeld(event.When, _held);
             AddHeld(event.OnlyIf, _held);
         }
+
+        for (const MCScriptAct& act : event.Do)
+        {
+            if (const auto place = static_cast<size_t>(act.Number); act.Act == MCEventAct::Objective && act.IsOn &&
+                                                                    WaitsForPrevious(_objectives, place) &&
+                                                                    !std::ranges::contains(_waiting, place))
+            {
+                _waiting.push_back(place);
+            }
+        }
     }
 }
 
@@ -688,15 +775,20 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
             variables.push_back({.Type = "static integer", .Name = VariableOf(i, count), .Start = "0"});
         }
 
-        for (const std::string_view time : {"Began", "At"})
-        {
-            variables.push_back({.Type = "static real", .Name = VariableOf(i, time), .Start = "0.0"});
-        }
+        variables.push_back({.Type = "static real", .Name = VariableOf(i, "Began"), .Start = "0.0"});
+        // Rested, for one that can happen as the mission starts.
+        variables.push_back(
+            {.Type = "static real", .Name = VariableOf(i, "At"), .Start = std::format("-{}.0", RestSeconds)});
     }
 
     for (size_t i = 0; i < _held.size(); i++)
     {
         variables.push_back({.Type = "static integer", .Name = HeldName(i), .Start = "0"});
+    }
+
+    for (const size_t place : _waiting)
+    {
+        variables.push_back({.Type = "static boolean", .Name = WonName(place), .Start = "FALSE"});
     }
 
     if (std::ranges::any_of(_events, [](const MCScriptEvent& event)
@@ -726,8 +818,10 @@ std::vector<std::string> MCEventsScript::Messages() const
 
     for (size_t i = 0; i < _held.size(); i++)
     {
-        // The host's game has the new side already; the others learn it here.
-        lines.push_back(std::format("{0} = MsgParams; objectChangeSides({1}, MsgParams);", HeldName(i), _held[i]));
+        // The host's game has the new side already; the others learn it here, and that it was captured, which an
+        // objective asks of the game that becomes the host.
+        lines.push_back(std::format("{0} = MsgParams; objectChangeSides({1}, MsgParams); setCaptured({1});",
+                                    HeldName(i), _held[i]));
     }
 
     for (size_t i = 0; i < _events.size(); i++)
@@ -815,8 +909,7 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
 
         if (CanWaitAgain(event))
         {
-            text.Line(3, std::format("if (({} == {}) AND (gametime >= {} + {}.0)) then", stage, WaitsForUntrue, at,
-                                     RestSeconds));
+            text.Line(3, std::format("if ({} == {}) then", stage, WaitsForUntrue));
             text.Line(4, std::format("if (NOT {}) then", VariableOf(i, "Ready")));
             text.Line(5, std::format("{} = 0;", stage));
             text.Line(4, "endif;");
@@ -828,7 +921,9 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
             text.Line(3, "if (isServer) then");
         }
 
-        text.Line(inHost, std::format("if ({} == 0) then", stage));
+        text.Line(inHost, CanWaitAgain(event)
+                              ? std::format("if (({} == 0) AND (gametime >= {} + {}.0)) then", stage, at, RestSeconds)
+                              : std::format("if ({} == 0) then", stage));
         text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
 
         if (event.OnlyIf.empty())
@@ -865,6 +960,17 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
             text.Line(3, "endif;");
         }
 
+        text.Line();
+    }
+
+    // In every game of a match: each learns from the host's messages what these wait for.
+    const MCEventFacts facts{.Objectives = _objectives, .Held = _held, .IsMatch = _isMatch};
+
+    for (const size_t place : _waiting)
+    {
+        text.Line(3, std::format("if (({}) AND (Objective_{}_Decided)) then", WonName(place), place - 1));
+        MCActWriter(text, facts).Decide(place, true, 4);
+        text.Line(3, "endif;");
         text.Line();
     }
 

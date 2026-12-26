@@ -405,9 +405,10 @@ namespace MCPreviewMap
             }
         }
 
-        // What its weather and time of day need too, and its units' orders (the file preferred above), as a room works
-        // it out (MCMPGameConfiguration's).
-        const uint32_t features = facts.Needs.Features | MCNeedsOf(MCMissionSettingsOf(mission), facts.Needs.Features);
+        // What its weather, time of day and turrets need too, and its units' orders (the file preferred above), as a room
+        // works it out (MCMPGameConfiguration's).
+        const uint32_t features = facts.Needs.Features | MCNeedsOf(MCMissionSettingsOf(mission), facts.Needs.Features) |
+                                  MCTurretNeedsOf(facts.Mission, facts.Needs.Features);
 
         if (!passedOver.empty())
         {

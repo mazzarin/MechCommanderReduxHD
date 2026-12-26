@@ -504,7 +504,17 @@ TEST_CASE("Events box: a mission the editor kept comes back with its events, a m
     REQUIRE(putKeptMission(edited, text));
     CHECK(missionOf(edited) == kept);
 
-    // Anything else that is wrong leaves the map as it is.
+    // Orders and objectives half made come back as they were too, and the events with them.
+    MCMissionSource half = kept;
+    half.Units.front().Orders = {.Do = MCUnitOrder::Sentry};
+    half.Units.front().Then = {{.Do = MCUnitOrder::Sentry}};
+    half.Objectives[0].push_back({.Do = MCObjectiveKind::DestroyEnemies});
+    CHECK(LinesOf(MCReadMission(MCMissionText(half)).Mistakes).contains("never ends"));
+    REQUIRE(putKeptMission(edited, MCMissionText(half)));
+    CHECK(missionOf(edited) == half);
+    REQUIRE(putKeptMission(edited, text));
+
+    // A word or a number that nothing has leaves the map as it is.
     MCMissionSource wrong = kept;
     wrong.Units.front().Type = "Nothing";
     CHECK(!putKeptMission(edited, MCMissionText(wrong)));
