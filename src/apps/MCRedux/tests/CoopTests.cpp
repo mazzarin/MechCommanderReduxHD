@@ -48,6 +48,7 @@
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
@@ -69,6 +70,7 @@
 #include "logistics/MCSmuti.h"
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCGamePaths.h"
@@ -2081,6 +2083,9 @@ namespace
     constexpr std::string_view CoopGuestLeavesPort = "29434";
     constexpr std::string_view CoopFieldedPort = "29061";
     constexpr std::string_view CoopCampaignPort = "29062";
+    /// <summary>The fan campaign's package the campaign test plays on (its tool alone), and that tool's port.</summary>
+    constexpr std::string_view CampaignPackageOption = "coop-campaign-package";
+    constexpr std::string_view CampaignPackagePort = "29227";
     constexpr std::string_view CoopHostDropPort = "29080";
     /// <summary>The host-drop test's guest's own room, where it hosts its copy of the campaign again.</summary>
     constexpr std::string_view CoopRehostPort = "29081";
@@ -8916,10 +8921,21 @@ namespace
         // The two games' missions in step with each other, as fast as the slower runs them, not the wall's clock.
         MCTwoGames::KeepInStep(folder.Path(), CoopHostName);
         // Before this game opens its sockets, which the peer would hold too.
-        MCTestGuest::PeerProcess ann(CoopGuestName,
-                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
-                                      {std::string(CoopPortOption), std::string(port)},
-                                      {std::string(CoopPlayOption), std::string(NameOf(play))}},
+        const std::optional<std::string> package =
+            play == MCCoopPlay::Campaign
+                ? MCTest::Option(CampaignPackageOption).transform([](std::string_view id) { return std::string(id); })
+                : std::nullopt;
+        std::vector<std::pair<std::string, std::string>> asked = {
+            {std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+            {std::string(CoopPortOption), std::string(port)},
+            {std::string(CoopPlayOption), std::string(NameOf(play))}};
+
+        if (package.has_value())
+        {
+            asked.emplace_back(CampaignPackageOption, *package);
+        }
+
+        MCTestGuest::PeerProcess ann(CoopGuestName, std::move(asked),
                                      play == MCCoopPlay::Campaign ? std::optional(CampaignPeerLife) : std::nullopt);
         // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
         struct MCHostEnd
@@ -9051,6 +9067,8 @@ namespace
         // by its key and sent the save, the room's start waiting for it.
         const std::string_view startFile =
             play == MCCoopPlay::Expansion ? MCSaves::StartFileOf(MCSaves::MCCampaign::Expansion) : CoopStartFile;
+        // (On a fan campaign's data: its package laid first, which the guest's game lays by the room's packet.)
+        REQUIRE((!package.has_value() || MCCoopPackages::Lay(package)));
         REQUIRE((kept.empty() ? MCCoopSession::HostNew(startFile) : MCCoopSession::HostKept(kept)));
 
         // Port-only (the workspace's SPEC-coop.md, "Joining"): a kept campaign's guest is new to it (no copy keeps a seat
@@ -9093,7 +9111,7 @@ namespace
 
         MCTwoGames::PlayTo("the mission's data check and the guest seated",
                            [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
-        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, package.has_value() ? MCCoopPackageNeeds : MCCoopNeeds);
         MCCoopSession& session = CoopSessionHeld();
         CHECK_EQ(session.Campaign.SeatOf(manager.MyPlayerID), std::optional<size_t>(0));
         CHECK_EQ(session.Campaign.SeatOf(guest), std::optional<size_t>(1));
@@ -9778,6 +9796,20 @@ TEST_CASE_ISOLATED("game: co-op campaign: a 'Mech's hit and whole copies of one 
 TEST_CASE_ISOLATED("game: co-op campaign: two games play 1-1 then 1-2, the results each seat's as the rules say")
 {
     PlayCoop(CoopCampaignPort, MCCoopPlay::Campaign);
+}
+
+/// <summary>
+/// Tool (Redux HD; the workspace's SPEC-coop.md, "Done means"): <c>--coop-campaign-package lostech</c> plays the test
+/// above on a fan campaign's data (<c>--game</c>'s Campaigns\), one whose first two missions are 1998's (LosTech's): its
+/// own 'Mechs, parts and MechWarriors through the deal, the battle, the salvage, the results and both games' saves.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "tool: --coop-campaign-package plays a fan campaign's 1-1 then 1-2 in co-op, the results as the rules")
+{
+    if (MCTest::Option(CampaignPackageOption).has_value())
+    {
+        PlayCoop(CampaignPackagePort, MCCoopPlay::Campaign);
+    }
 }
 
 /// <summary>
@@ -11021,6 +11053,11 @@ namespace
     /// </summary>
     constexpr std::string_view SweepAimTrain = "train";
     /// <summary>
+    /// The package whose campaign the mission is of ("dh42"), in the game folder: a fan campaign's sweep,
+    /// its data laid as a co-op host lays them. Its guests' games aren't told: the room's packet has them lay it.
+    /// </summary>
+    constexpr std::string_view SweepPackageOption = "coop-sweep-package";
+    /// <summary>
     /// The mission's seconds a run's trace (MCSweepTrace) notes every unit in every frame, as "from-to"; else once a
     /// second.
     /// </summary>
@@ -11331,6 +11368,29 @@ namespace
         return found != goods.end() ? std::optional(static_cast<size_t>(found - goods.begin())) : std::nullopt;
     }
 
+    /// <summary>
+    /// The Inner Sphere's 'Mechs put in a store that sells no unit (Exodus's: its campaign is played with what it starts
+    /// with), so the sweep has a force to buy, as a co-op room's store has them.
+    /// </summary>
+    void StockEmptyStore()
+    {
+        // Each chassis's A, J and W, lightest first: profiles PM10n100, 300 and 400.
+        constexpr std::array<std::string_view, 9> Chassis{"PM100", "PM101", "PM102", "PM103", "PM104",
+                                                          "PM105", "PM106", "PM107", "PM108"};
+        MCLogistics& logistics = *GlobalLog();
+
+        if (!logistics.PurMechList->Mechs.empty() || !logistics.PurVehicleList->Vehicles.empty())
+        {
+            return;
+        }
+
+        for (const std::string_view chassis : Chassis)
+        {
+            logistics.PurMechList->AddMech(std::format("{}100", chassis), 1, std::format("{}300", chassis), 1,
+                                           std::format("{}400", chassis), 1);
+        }
+    }
+
     /// <summary>Prints the store's rows of <paramref name="kind"/>: what a sweep that found none of a name had.</summary>
     void PrintStore(MCCampaignScreen& screen, MCLogisticsTabs::MCKind kind)
     {
@@ -11347,9 +11407,29 @@ namespace
     }
 
     /// <summary>
+    /// The MechWarriors the sweep could crew 'Mechs with: the store's for hire, and the company's own fit to fight, spare
+    /// or in the force (a fan campaign may start with vehicles alone and none for hire).
+    /// </summary>
+    size_t MechWarriorsAtHand(MCCampaignScreen& screen)
+    {
+        screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+        screen.Logistics().ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+        MCTestGame::RunFrame(FixedFrameSeconds);
+        const auto fit = [](const std::shared_ptr<MCLogWarrior>& warrior)
+        { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; };
+        const MCLogistics& logistics = *GlobalLog();
+        return static_cast<size_t>(std::ranges::count_if(screen.Logistics().StoreGoods(),
+                                                         [](const MCLogisticsTabs::MCGood& good)
+                                                         { return good.CanBuy; }) +
+                                   std::ranges::count_if(logistics.WarriorList->Warriors, fit) +
+                                   std::ranges::count_if(logistics.AssignedWarriorList->Warriors, fit));
+    }
+
+    /// <summary>
     /// The sweep's force for a drop of <paramref name="weight"/> tons with <paramref name="slots"/> places: as many units
     /// as the weight gives a light 'Mech each (one at least, four at most), each the heaviest of the ladder whose store
-    /// row weighs its share or less. Their MechWarriors are picked as they're bought.
+    /// row weighs its share or less, vehicles where there aren't MechWarriors for as many 'Mechs. Their MechWarriors are
+    /// picked as they're bought.
     /// </summary>
     std::vector<MCSweepUnit> ChooseForce(MCCampaignScreen& screen, int32_t weight, size_t slots)
     {
@@ -11357,9 +11437,15 @@ namespace
             std::min({SweepMostUnits, slots, static_cast<size_t>(std::max(weight, 0) / SweepLightestMech)}), 1,
             SweepMostUnits);
         const int32_t share = weight / static_cast<int32_t>(units);
+        const bool crewed = MechWarriorsAtHand(screen) >= units;
 
         for (const MCSweepChassis& chassis : SweepLadder)
         {
+            if (!chassis.Vehicle && !crewed)
+            {
+                continue;
+            }
+
             const MCLogisticsTabs::MCKind kind =
                 chassis.Vehicle ? MCLogisticsTabs::MCKind::Vehicles : MCLogisticsTabs::MCKind::Mechs;
             const std::optional<size_t> row = StoreRow(screen, kind, chassis.Name);
@@ -11377,6 +11463,43 @@ namespace
                                          *tons, weight);
                 return std::vector<MCSweepUnit>(
                     units, MCSweepUnit{.Vehicle = chassis.Vehicle, .Name = std::string(chassis.Name), .Tons = *tons});
+            }
+        }
+
+        // A store with none of them (a fan campaign's the clans' own): the heaviest it has at a share or less, by name
+        // among its equals so every run picks the same.
+        std::optional<MCSweepUnit> heaviest;
+
+        for (const MCLogisticsTabs::MCKind kind : {MCLogisticsTabs::MCKind::Mechs, MCLogisticsTabs::MCKind::Vehicles})
+        {
+            if (kind == MCLogisticsTabs::MCKind::Mechs && !crewed)
+            {
+                continue;
+            }
+
+            screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+            screen.Logistics().ChooseKind(kind);
+            MCTestGame::RunFrame(FixedFrameSeconds);
+
+            for (const MCLogisticsTabs::MCGood& good : screen.Logistics().StoreGoods())
+            {
+                const std::optional<int32_t> tons = GoodTons(good);
+
+                if (good.Off || !tons.has_value() || *tons > share ||
+                    (heaviest.has_value() && std::tie(*tons, good.Who) <= std::tie(heaviest->Tons, heaviest->Name)))
+                {
+                    continue;
+                }
+
+                heaviest =
+                    MCSweepUnit{.Vehicle = kind == MCLogisticsTabs::MCKind::Vehicles, .Name = good.Who, .Tons = *tons};
+            }
+
+            if (heaviest.has_value())
+            {
+                std::cout << std::format("  the force: {} of the store's {} ({} tons each) for {} tons\n", units,
+                                         heaviest->Name, heaviest->Tons, weight);
+                return std::vector<MCSweepUnit>(units, *heaviest);
             }
         }
 
@@ -11550,6 +11673,11 @@ namespace
                 warrior = SpareWarrior(fielded, unit.Pilot);
                 std::cout << std::format("  none for hire: the company's {} aboard\n",
                                          warrior != nullptr ? warrior->Callsign : std::string("(none)"));
+            }
+
+            if (warrior == nullptr)
+            {
+                std::cout << MCTestGame::BooksOf(logistics);
             }
 
             REQUIRE(warrior != nullptr);
@@ -13393,6 +13521,7 @@ namespace
         std::string Port;
         float Cap = 0.0f;
         size_t Players = CoopPlayers;
+        std::optional<std::string> Package;
     };
 
     /// <summary>Single player's reference file of <paramref name="setup"/>'s mission.</summary>
@@ -13411,18 +13540,22 @@ namespace
                                        seat.has_value() ? std::format("-guest{}", *seat) : std::string(), kind);
     }
 
-    /// <summary>The campaign master <paramref name="mission"/> is played in and its place there.</summary>
+    /// <summary>
+    /// The campaign master <paramref name="mission"/> is played in and its place there: the last, for one listed twice (DSC
+    /// Raid's first, whose campaign starts at the second).
+    /// </summary>
     std::pair<std::string_view, int32_t> MissionPlace(std::string_view mission)
     {
         for (const std::string_view master : CampaignMasters)
         {
             const std::vector<std::string> scenarios = CampaignScenarios(master);
-            const auto found = std::ranges::find_if(scenarios, [mission](const std::string& scenario)
-                                                    { return SameName(scenario, mission); });
+            const auto found =
+                std::ranges::find_if(scenarios | std::views::reverse,
+                                     [mission](const std::string& scenario) { return SameName(scenario, mission); });
 
-            if (found != scenarios.end())
+            if (found != scenarios.rend())
             {
-                return {master, static_cast<int32_t>(found - scenarios.begin())};
+                return {master, static_cast<int32_t>(scenarios.rend() - found) - 1};
             }
         }
 
@@ -13562,6 +13695,7 @@ namespace
         constexpr std::string_view JumpSave = "coop-sweep-jump";
         REQUIRE(MCTestGame::StartLogistics());
         MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); }, FixedFrame);
+        REQUIRE(!setup.Package.has_value() || MCFanCampaign::Change(setup.Package));
         const auto [master, index] = MissionPlace(setup.Mission);
 
         if (master == CampaignMasters[1])
@@ -13592,6 +13726,7 @@ namespace
         REQUIRE(SameName(Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), setup.Mission));
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
         ResourcePoints = SweepMoney;
+        StockEmptyStore();
         MCTestGame::StockStore(static_cast<int32_t>(SweepMostUnits));
         ShowFirstVariants();
         const int32_t weight = MaxDeployTonnage;
@@ -13626,7 +13761,7 @@ namespace
         const auto wall = std::chrono::steady_clock::now();
         std::filesystem::create_directories(setup.Out);
         const MCSweepRun run =
-            PlaySweep(FixedFrame, setup.Cap, [] { return false; }, SweepRunFile(setup, std::nullopt, "trace"));
+            PlaySweep(FixedFrameUndrawn, setup.Cap, [] { return false; }, SweepRunFile(setup, std::nullopt, "trace"));
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall).count();
         MCTwoGames::Say(SweepRunFile(setup, std::nullopt, "hits"), run.Hits);
         MCTwoGames::Say(setup.Play == MCSweepPlay::Split ? setup.Out / std::format("{}-split.txt", setup.Mission)
@@ -13990,11 +14125,12 @@ namespace
             room.Assign(ids[seat - 1], 1, static_cast<int32_t>(seat));
         }
 
+        REQUIRE(MCCoopPackages::Lay(setup.Package));
         REQUIRE(room.ChooseCoopMission(setup.Mission));
         MCTwoGames::PlayTo(
             "the mission's data check", [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); },
             SweepFrame);
-        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, setup.Package.has_value() ? MCCoopPackageNeeds : MCCoopNeeds);
         const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
         REQUIRE(screen);
         MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; }, SweepFrame);
@@ -14131,7 +14267,8 @@ namespace
 /// as co-op deals it between two seats; its games paced at <c>--coop-sweep-speed</c> (4) times the game's own; with
 /// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else, with
 /// <c>--coop-sweep-lag frames</c> (split only) its second lance's taken that many frames late, as a co-op host takes a
-/// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption). A co-op
+/// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption); with
+/// <c>--coop-sweep-package id</c> the mission is a fan campaign's, of that package in the game folder. A co-op
 /// run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's
 /// did. Every run writes each game's trace and hits there (MCSweepTrace, MCSweepHits: "mission-play[-guestN]-trace.txt"
 /// and "-hits.txt"), each unit in every frame of <c>--coop-sweep-detail from-to</c>'s seconds.
@@ -14155,6 +14292,7 @@ TEST_CASE_ISOLATED(SweepTestName)
     const std::optional<std::string_view> out = MCTest::Option(SweepOutOption);
     REQUIRE(out.has_value());
     setup.Out = MCFileSystem::FromUtf8(*out);
+    setup.Package = MCTest::Option(SweepPackageOption).transform([](std::string_view id) { return std::string(id); });
 
     if (const std::optional<std::string_view> seconds = MCTest::Option(SweepSecondsOption); seconds.has_value())
     {
