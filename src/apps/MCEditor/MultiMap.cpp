@@ -242,8 +242,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
-    const bool unitsWritten = saveUnits(database, missionId, save);
-    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
+    const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
 
     if (!rowsWritten)

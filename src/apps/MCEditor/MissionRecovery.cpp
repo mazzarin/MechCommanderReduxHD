@@ -138,7 +138,7 @@ RecoveryFolder::RecoveryFolder(int32_t slot) : _slot(slot), _gameFolder(EditorDa
     CreateDirectoryA(_gameFolder + RECOVERY_FOLDER, nullptr);
     CreateDirectoryA(folder, nullptr);
     SetEditorDataPath(folder, _gameFolder);
-    // A save's working files and a solo mission's campaign file go to the current folder.
+    // A save's working files go to the current folder.
     _chdir(folder);
 }
 

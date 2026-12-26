@@ -147,6 +147,10 @@ public:
     /// </remarks>
     bool openMission(const CString& name, bool match, const std::string& room = {});
     /// <summary>
+    /// Whether what it opens is only looked at, not saved: that needn't wait for a program that writes the map.
+    /// </summary>
+    bool isOnlyRead = false;
+    /// <summary>
     /// Opens the map <paramref name="name"/> without its mission, for a match when <paramref name="match"/>, and shows its
     /// editor's view. It has no name yet: a save asks for one.
     /// </summary>
@@ -155,7 +159,8 @@ public:
     CString missionName() const;
     /// <summary>
     /// Port-only (Redux HD): whether another program wrote the open map's files or its mission's text since the editor
-    /// last read or wrote them, and they're as they were when this was last asked: it has finished with them.
+    /// last read or wrote them, and they're as they were when this was last asked and the map's turn is free: it has finished
+    /// with them.
     /// </summary>
     bool changedOnDisk();
     /// <summary>
@@ -484,9 +489,22 @@ private:
     bool mayBeSaved(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Port-only (Redux HD): <see cref="saveWhole"/> once every question is answered: with the map's turn, a copy of what
-    /// was there, and the rows in one transaction.
+    /// was there, and the rows in one transaction. Files that aren't as they were when it asked, <paramref name="asked"/>,
+    /// are another program's since, and stay.
     /// </summary>
-    bool writeWhole(const CString& path, bool withMission, MissionSave save);
+    bool writeWhole(const CString& path, bool withMission, MissionSave save, const std::array<FileStamp, 3>& asked);
+    /// <summary>
+    /// Port-only (Redux HD): whether the files of the map <paramref name="base"/> (its path without an extension) that a save
+    /// asks about are as they were, <paramref name="asked"/>; the mission's text only <paramref name="withMission"/>. Those
+    /// that aren't are said.
+    /// </summary>
+    bool isAsAsked(const CString& base, const std::array<FileStamp, 3>& asked, bool withMission);
+    /// <summary>
+    /// Port-only (Redux HD): the turn of the map <paramref name="name"/>, for all of it to be read by one: a save of it that
+    /// was cut short is put back first.
+    /// </summary>
+    /// <returns>None, which is said, when another program writes it, or it can't be put back.</returns>
+    std::optional<MapTurn> turnToRead(const CString& name);
     /// <summary>Port-only (Redux HD): writes <see cref="ownScript"/> for the mission <paramref name="name"/>.</summary>
     bool writeOwnScript(const CString& name);
     /// <summary>What a full save writes after <see cref="saveMap"/>.</summary>
@@ -509,9 +527,11 @@ private:
     /// <summary>Port-only (Redux HD): the files as they were before the save being made.</summary>
     std::optional<SaveBackup> _backup;
     /// <summary>
-    /// Port-only (Redux HD): the open map's elevations and objects and its mission's text, as they were on the disk when
-    /// last read or written.
+    /// Port-only (Redux HD): the elevations and objects of the map <paramref name="base"/> (its path without an extension)
+    /// and its mission's text, as they are on the disk.
     /// </summary>
+    static std::array<FileStamp, 3> stampsOf(const CString& base);
+    /// <summary>Port-only (Redux HD): those of the open map, and as they were when last read or written.</summary>
     std::array<FileStamp, 3> fileStamps() const;
     std::array<FileStamp, 3> _stamps;
     /// <summary>Port-only (Redux HD): those last seen of files another program wrote.</summary>

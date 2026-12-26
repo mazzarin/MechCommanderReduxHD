@@ -113,7 +113,6 @@ std::optional<CString> SaveBackup::take(const std::vector<CString>& files)
 {
     std::error_code error;
     fs::create_directories(filePath(_folder), error);
-    std::string list = _name + "\n";
 
     for (const CString& file : files)
     {
@@ -124,12 +123,11 @@ std::optional<CString> SaveBackup::take(const std::vector<CString>& files)
             continue;
         }
 
-        const std::string number = std::to_string(_files.size());
         Kept kept{.file = file, .copy = {}};
 
         if (const FileStamp stamp = FileStamp::of(file); stamp != FileStamp{})
         {
-            kept.copy = _folder + "\\" + number.c_str();
+            kept.copy = _folder + "\\" + std::to_string(_files.size()).c_str();
             fs::copy_file(filePath(file), filePath(kept.copy), fs::copy_options::overwrite_existing, error);
 
             if (!error)
@@ -144,22 +142,32 @@ std::optional<CString> SaveBackup::take(const std::vector<CString>& files)
             }
         }
 
-        if (const std::string place = placeOf(file); !place.empty())
-        {
-            list += std::format("{} {}\n", kept.copy.IsEmpty() ? NO_COPY : number, place);
-        }
-
         _files.push_back(std::move(kept));
     }
 
-    if (const CString path = _folder + LIST_FILE;
-        !ReplaceFileBytes(path, {reinterpret_cast<const uint8_t*>(list.data()), list.size()}))
+    if (!writeList())
     {
         drop();
-        return path;
+        return _folder + LIST_FILE;
     }
 
     return std::nullopt;
+}
+
+bool SaveBackup::writeList() const
+{
+    std::string list = _name + "\n";
+
+    for (const Kept& kept : _files)
+    {
+        if (const std::string place = placeOf(kept.file); !place.empty())
+        {
+            const std::string number(static_cast<LPCTSTR>(kept.copy.Mid(kept.copy.ReverseFind('\\') + 1)));
+            list += std::format("{} {}\n", kept.copy.IsEmpty() ? NO_COPY : number, place);
+        }
+    }
+
+    return ReplaceFileBytes(_folder + LIST_FILE, {reinterpret_cast<const uint8_t*>(list.data()), list.size()});
 }
 
 bool SaveBackup::noteText(const std::string& text)
@@ -178,10 +186,21 @@ bool SaveBackup::putBack(const Kept& kept) const
         return true;
     }
 
-    // Written by another program since, or before this save came to it.
-    if (isMissionText(kept.file) && now != FileStamp{} && FileBytes(kept.file) != FileBytes(_folder + NOTED_TEXT_FILE))
+    if (isMissionText(kept.file) && now != FileStamp{})
     {
-        return true;
+        const CString noted = _folder + NOTED_TEXT_FILE;
+
+        // Nobody knows whose it is.
+        if (isFileUnread(kept.file) || isFileUnread(noted))
+        {
+            return false;
+        }
+
+        // Written by another program since, or before this save came to it.
+        if (FileBytes(kept.file) != FileBytes(noted))
+        {
+            return true;
+        }
     }
 
     std::error_code error;
@@ -203,30 +222,48 @@ bool SaveBackup::putBack()
 {
     std::erase_if(_files, [this](const Kept& kept) { return putBack(kept); });
 
-    if (_files.empty())
+    if (_files.empty() && drop())
     {
-        drop();
         return true;
     }
 
-    say(NOT_PUT_BACK, _files.front().file);
+    // Only what is left is tried again: a file that came to a place put back since is somebody's. Where that can't be
+    // written, the list there has all of them.
+    if (!_files.empty())
+    {
+        static_cast<void>(writeList());
+    }
+
+    say(NOT_PUT_BACK, _files.empty() ? CString(_name.c_str()) : _files.front().file);
     return false;
 }
 
-void SaveBackup::drop()
+std::optional<CString> SaveBackup::settle()
 {
-    // The list first: without it the copies are nothing's, however much of them stays.
     const CString list = _folder + LIST_FILE;
     std::error_code error;
-
+    fs::remove(filePath(list), error);
     // One that another program is reading can be emptied where it can't be deleted.
-    if (!fs::remove(filePath(list), error) && error)
+    return !error || WriteFileBytes(list, {}) ? std::nullopt : std::optional(list);
+}
+
+bool SaveBackup::drop()
+{
+    _files.clear();
+
+    if (settle().has_value())
     {
-        static_cast<void>(WriteFileBytes(list, {}));
+        return false;
     }
 
+    std::error_code error;
     fs::remove_all(filePath(_folder), error);
-    _files.clear();
+    return true;
+}
+
+bool SaveBackup::isListUnread() const
+{
+    return isFileUnread(_folder + LIST_FILE);
 }
 
 std::optional<std::string> SaveBackup::takeUp()
@@ -254,6 +291,14 @@ std::optional<std::string> SaveBackup::takeUp()
 bool putBackCutShort(const CString& name)
 {
     SaveBackup backup(name);
+
+    // The copies are all there is of what it had.
+    if (backup.isListUnread())
+    {
+        say(NOT_PUT_BACK, name);
+        return false;
+    }
+
     const std::optional<std::string> map = backup.takeUp();
 
     if (!map.has_value())

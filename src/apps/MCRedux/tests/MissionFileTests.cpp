@@ -25,6 +25,7 @@
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
 
+#include "logistics/MCMapPackage.h"
 #include "update/MCUpdateLock.h"
 
 #include <sqlite3.h>
@@ -36,12 +37,14 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -321,12 +324,13 @@ namespace
         return game.DatabasePath().parent_path() / "Saving" / name;
     }
 
-    /// <summary>The rows of the editor's missions, their units and their objectives, a line each.</summary>
+    /// <summary>The rows of the editor's missions and what is in them, a line each.</summary>
     std::string RowsOf(MapDocument& document)
     {
         std::string rows;
 
-        for (const char* table : {"NewMissions", "MissionAssignments", "Objectives"})
+        for (const char* table : {"NewMissions", "MissionAssignments", "MissionStructures", "Objectives",
+                                  "ObjectiveScripting", "PlayerEntryPoints"})
         {
             sqlite3_stmt* query = nullptr;
             REQUIRE_EQ(sqlite3_prepare_v2(document.database.GetHandle(), std::format("SELECT * FROM {}", table).c_str(),
@@ -852,6 +856,77 @@ TEST_CASE(
 }
 
 /// <summary>
+/// The window looked at the files, then waited for the map command that had the map, and saved over what that one had just
+/// written without a question.
+/// </summary>
+TEST_CASE("Mission file: what another program writes while a save waits isn't saved over")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-waits");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    document.nameDocument(path);
+    const std::filesystem::path elevations = game.TerrainFolder() / "mine.elv";
+    const auto asked = [](std::string_view files)
+    {
+        return std::format("Another program changed {} after you opened it.\n\nReplace its changes with yours?\n",
+                           files);
+    };
+
+    constexpr std::string_view Refused =
+        "Another program changed mine.elv while the save waited. Nothing was saved: save "
+        "again to choose whose changes stay.\n";
+
+    // A command has the map as the last question is answered, and writes it before it lets go.
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game.DatabasePath().parent_path(), "mine.lock");
+    std::jthread writing;
+    ChangeAsAnother(game.TextPath("mine"));
+    atNextEditorMessage(
+        [&]
+        {
+            CHECK(other->TryExclusive());
+            writing = std::jthread(
+                [&]
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                    ChangeAsAnother(elevations);
+                    other.reset();
+                });
+        });
+    CHECK_EQ(SavedAndSaid(document, path), std::format("not saved\n{}{}", asked("mine.mission.json"), Refused));
+    writing.join();
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n" + asked("mine.elv and mine.mission.json"));
+
+    // A Quick Save and Save Map Only look again too.
+    for (const std::function<bool()>& save :
+         {std::function([&] { return document.saveWhole(path, true, MissionSave::Quick); }),
+          std::function([&] { return document.saveAll(path, false); })})
+    {
+        ChangeAsAnother(game.TerrainFolder() / "mine.obj");
+        atNextEditorMessage([&] { ChangeAsAnother(elevations); });
+        CHECK(!save());
+        CHECK_EQ(MCEditorTestGame::Said(), std::format("{}{}", asked("mine.obj"), Refused));
+        CHECK(save());
+        CHECK_EQ(MCEditorTestGame::Said(), asked("mine.elv and mine.obj"));
+    }
+
+    // Save Map Only doesn't write the mission's text, whoever changes it.
+    ChangeAsAnother(elevations);
+    atNextEditorMessage([&] { ChangeAsAnother(game.TextPath("mine")); });
+    CHECK(document.saveAll(path, false));
+    CHECK_EQ(MCEditorTestGame::Said(), asked("mine.elv"));
+}
+
+/// <summary>
 /// A recovery copy is kept over the files it was made beside, but not over what another program wrote of them since: that
 /// is asked about as any other change.
 /// </summary>
@@ -1107,6 +1182,9 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     MakeSolo(document);
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
     document.nameDocument(game.MapPath("mine"));
+    // Its campaign file by its whole path: one in the current folder isn't put back once the program has ended.
+    CHECK(std::ranges::contains(document.filesOfSave(game.MapPath("mine"), true, MissionSave::Full),
+                                EditorDataPath() + "\\Data\\Missions\\campaignmine.fit", &EditorSaveFile::path));
     const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
     const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
 
@@ -1152,6 +1230,183 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     }
 
     CHECK(FilesIn(game.DataFolder()) == after);
+}
+
+/// <summary>
+/// A program that ended just after a save's rows were kept had the save's files undone under them when the editor next
+/// started, and so had a save that was said to be made, when the list of its copies couldn't be taken away. A deleted map
+/// came back without its mission.
+/// </summary>
+TEST_CASE("Mission file: a save or a delete isn't undone once its rows are kept")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    /// <summary>A document whose save can leave a list that is neither deleted nor emptied: a folder with a file.</summary>
+    struct StuckDocument : MapDocument
+    {
+        std::filesystem::path stuck;
+
+        bool writeSave(const CString& path, bool withMission, MissionSave save) override
+        {
+            const bool isWritten = MapDocument::writeSave(path, withMission, save);
+
+            if (!stuck.empty())
+            {
+                std::filesystem::remove(stuck);
+                std::filesystem::create_directory(stuck);
+                WriteBytes(stuck / "held", "");
+            }
+
+            return isWritten;
+        }
+    };
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-rows");
+    game.TakeStockMap(YardMap);
+    StuckDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::filesystem::path list = BackupOf(game, "mine") / "files.txt";
+    // By their names in small letters: one that is put back after it went has the letters it was deleted by.
+    const auto filesNow = [&game]
+    {
+        std::map<std::string, std::string> files;
+
+        for (const auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            files.emplace(MCMapPackage::Lowered(file), bytes);
+        }
+
+        return files;
+    };
+
+    const std::map<std::string, std::string> files = filesNow();
+    const std::string rows = RowsOf(document);
+    // The files that aren't as they were, and "rows" when those aren't.
+    const auto changes = [&]
+    {
+        std::string changed;
+        std::map<std::string, std::string> now = filesNow();
+
+        for (const auto& [file, bytes] : files)
+        {
+            const auto there = now.extract(file);
+            changed += there.empty() ? file + " is gone\n" : there.mapped() != bytes ? file + "\n" : "";
+        }
+
+        for (const auto& [file, bytes] : now)
+        {
+            changed += file + " is new\n";
+        }
+
+        return changed + (RowsOf(document) != rows ? "rows\n" : "");
+    };
+
+    // With its list there it would be undone, so it isn't made; and the copies stay as long as the list does.
+    document.map->missionText.title = "Another";
+    document.stuck = list;
+    const std::string stopped = SavedAndSaid(document, game.MapPath("mine"));
+    CHECK(stopped.starts_with("not saved\nCouldn't write "));
+    CHECK(
+        stopped.ends_with("files.txt.\nCouldn't put mine back as it was. The editor tries again when it next starts or "
+                          "opens a map.\n"));
+    CHECK_EQ(changes(), "");
+    CHECK(std::filesystem::exists(BackupOf(game, "mine") / "text"));
+    document.stuck.clear();
+    std::filesystem::remove_all(BackupOf(game, "mine"));
+
+    // Called as the rows are kept, which fails with anything but 0.
+    std::optional<bool> isListThere;
+    int answer = 0;
+    std::function<int()> look = [&]
+    {
+        isListThere = std::filesystem::exists(list);
+        return answer;
+    };
+
+    const auto called = [](void* function) { return (*static_cast<std::function<int()>*>(function))(); };
+    sqlite3_commit_hook(document.database.GetHandle(), called, &look);
+
+    // The list is gone by then, and the files can still be put back.
+    answer = 1;
+    CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\n"));
+    CHECK(isListThere == std::optional(false));
+    CHECK_EQ(changes(), "");
+    CHECK(!deleteMap(document.database, "mine"));
+    CHECK(MCEditorTestGame::Said().starts_with("Couldn't delete mine ("));
+    CHECK_EQ(changes(), "");
+
+    answer = 0;
+    isListThere.reset();
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(isListThere == std::optional(false));
+    CHECK(changes().ends_with("rows\n"));
+    isListThere.reset();
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK(isListThere == std::optional(false));
+    sqlite3_commit_hook(document.database.GetHandle(), nullptr, nullptr);
+
+    // What was cut short after that stays as it was written.
+    const std::filesystem::path text = game.TextPath("mine");
+    WriteBytes(text, "before");
+    {
+        SaveBackup backup("mine");
+        REQUIRE(!backup.take({CString(text.c_str())}).has_value());
+        WriteBytes(text, "after");
+        CHECK(!backup.settle().has_value());
+    }
+
+    CHECK(document.openMissions() != nullptr);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK_EQ(Bytes(text), "after");
+    CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
+}
+
+/// <summary>
+/// The database can roll a save back by itself, as on a full disk: the rows written after that were kept, though the save
+/// failed and its files were put back.
+/// </summary>
+TEST_CASE("Mission file: a save whose rows the database takes back writes no more of them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-rolled-back");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::string rows = RowsOf(document);
+    document.map->dropZones.front()->cellCol += MAP_CELLS_PER_TILE;
+
+    for (const char* table : {"MissionAssignments", "MissionStructures", "ObjectiveScripting"})
+    {
+        document.database.Execute(
+            std::format("CREATE TRIGGER full BEFORE INSERT ON {} BEGIN SELECT RAISE(ROLLBACK, 'Full'); END", table)
+                .c_str());
+        const std::string said = SavedAndSaid(document, game.MapPath("mine"));
+        CHECK_EQ(std::format("{}: {}", table, said.substr(0, said.find('\n'))), std::format("{}: not saved", table));
+        CHECK(said.contains("Full"));
+        CHECK_EQ(std::ranges::count(said, '\n'), 2);
+        CHECK(RowsOf(document) == rows);
+        CHECK(FilesIn(game.DataFolder()) == before);
+        document.database.Execute("DROP TRIGGER full");
+    }
+
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(RowsOf(document) != rows);
 }
 
 /// <summary>
@@ -1207,6 +1462,10 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
         CHECK(SavedAndSaid(document, game.MapPath("mine"))
                   .contains("Another program is writing mine. Nothing was saved"));
         CHECK(FilesIn(game.DataFolder()) == cut);
+        // Nor is it opened, or taken for a change that is finished.
+        CHECK(!ShowsChange(document));
+        CHECK(!document.openMission("mine", true));
+        CHECK_EQ(MCEditorTestGame::Said(), "Another program is writing mine. Open it again when that has finished.\n");
         OpenYard(document, game);
         CHECK(FilesIn(game.DataFolder()) == cut);
     }
@@ -1219,6 +1478,22 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
     CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
     CHECK(document.openMission("mine", true));
     CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    // As the map itself opens: its text and its ground are of one save.
+    startSave();
+    CHECK(document.openMission("mine", true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK_EQ(document.missionText.text, before.at("Missions/mine.mission.json"));
+    CHECK(document.missionText.mistakes.empty());
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // As the open one's change on the disk is taken, which is none then.
+    startSave();
+    CHECK(ShowsChange(document));
+    CHECK(!document.takeFromDisk());
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(!ShowsChange(document));
 
     // As it opens a map, too, and a text somebody has written since is theirs.
     startSave();
@@ -1235,6 +1510,36 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
     REQUIRE(Bytes(elevations) == before.at("Terrain/mine.elv"));
     CHECK(document.openMap(game.MapPath(YardMap), true));
     CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // A list that can't be read isn't one without files: the copies stay for when it can.
+    startSave();
+    {
+        const WithoutRights sealed(BackupOf(game, "mine") / "files.txt", std::filesystem::perms::owner_read);
+        CHECK(document.openMap(game.MapPath(YardMap), true));
+        CHECK_EQ(MCEditorTestGame::Said(),
+                 "Couldn't put mine back as it was. The editor tries again when it next starts or opens a map.\n");
+    }
+
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // Nor is a text that can't be read somebody else's. What was put back the first time isn't tried again: a script
+    // written by hand since, where the save's was, stays.
+    startSave();
+    {
+        const WithoutRights sealed(game.TextPath("mine"), std::filesystem::perms::owner_read);
+        CHECK(document.openMap(game.MapPath(YardMap), true));
+        CHECK(MCEditorTestGame::Said().contains("mine.mission.json back as it was."));
+    }
+
+    CHECK(!std::filesystem::exists(added));
+    WriteBytes(added, "by hand");
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK_EQ(Bytes(added), "by hand");
+    std::filesystem::remove(added);
     CHECK(FilesIn(game.DataFolder()) == before);
 
     // One stopped before all was copied had written nothing.

@@ -717,6 +717,22 @@ TEST_CASE("Map command: two commands that write one map take turns")
         });
     CHECK_EQ(Edit(game, YardList).Code, Done);
     finishing.join();
+
+    // One that copies a map waits too: it would copy it half written.
+    const std::filesystem::path objects = game.TerrainFolder() / "yard.obj";
+    const std::string whole = Bytes(objects);
+    WriteBytes(objects, whole.substr(0, whole.size() / 2));
+    other = hold(name);
+    std::jthread writing(
+        [&]
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            WriteBytes(objects, whole);
+            other.reset();
+        });
+    CHECK_EQ(Run({"new", "copy", "--from", name}).Code, Done);
+    writing.join();
+    CHECK(Bytes(game.TerrainFolder() / "copy.obj") == whole);
     static_cast<void>(hold(name));
 }
 

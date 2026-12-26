@@ -614,16 +614,23 @@ std::vector<CString> ownFilesThere(const CString& name)
 {
     const std::string mark = ownMarkOf(name);
     std::vector<CString> files;
+    const auto isOwn = [](const CString& path, std::string_view with)
+    {
+        const std::optional<std::vector<uint8_t>> bytes = FileBytes(path);
+        return bytes.has_value()
+                   ? std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()).contains(with)
+                   : GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+    };
 
     for (const std::string& profile : MissionStock::looseProfiles())
     {
-        if (const CString path = profilePathOf(profile); isOwnName(profile) && bytesOf(path).contains(mark))
+        if (const CString path = profilePathOf(profile); isOwnName(profile) && isOwn(path, mark))
         {
             files.push_back(path);
         }
     }
 
-    if (const CString shop = shopPathOf(name); bytesOf(shop).contains(MCOwnShopMark))
+    if (const CString shop = shopPathOf(name); isOwn(shop, MCOwnShopMark))
     {
         files.push_back(shop);
     }
@@ -639,7 +646,8 @@ void deleteOwnFiles(const CString& name, const std::vector<OwnFile>& kept)
             std::ranges::any_of(kept, [&path](const OwnFile& file)
                                 { return isSameFile(static_cast<LPCTSTR>(file.path), static_cast<LPCTSTR>(path)); });
 
-        if (!isKept)
+        // One that can't be read may be another mission's.
+        if (!isKept && !isFileUnread(path))
         {
             DeleteFile(path);
         }
