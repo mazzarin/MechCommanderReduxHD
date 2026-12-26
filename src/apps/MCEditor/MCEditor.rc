@@ -389,7 +389,6 @@ BEGIN
     VK_DELETE,     ID_EDIT_CUT,                     VIRTKEY, NOINVERT, SHIFT
     VK_DOWN,       ID_LOWER,                        VIRTKEY, NOINVERT
     VK_ESCAPE,     ID_KEY_ESCAPE,                   VIRTKEY, NOINVERT
-    VK_F1,         ID_HELP,                         VIRTKEY, NOINVERT
     VK_F1,         ID_CONTEXT_HELP,                 VIRTKEY, NOINVERT, SHIFT
     VK_F10,        ID_KEY_F10,                      VIRTKEY, NOINVERT
     VK_F6,         ID_PREV_PANE,                    VIRTKEY, NOINVERT, SHIFT

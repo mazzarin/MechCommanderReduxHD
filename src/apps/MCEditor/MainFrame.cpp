@@ -173,12 +173,23 @@ ON_COMMAND(ID_INDICATOR_PROBLEMS, &MainFrame::OnShowProblems)
 ON_COMMAND(ID_VIEW_DARK_THEME, &MainFrame::OnViewDarkTheme)
 ON_UPDATE_COMMAND_UI(ID_VIEW_DARK_THEME, &MainFrame::OnUpdateViewDarkTheme)
 ON_WM_QUERYNEWPALETTE()
+ON_WM_HELPINFO()
 ON_COMMAND(ID_FILE_OPEN, &MainFrame::OnFileOpen)
 ON_WM_SETTINGCHANGE()
 ON_WM_TIMER()
 ON_MESSAGE(WM_EDITOR_SELECT_OBJECT, &MainFrame::OnSelectObject)
 ON_MESSAGE(WM_EDITOR_SCROLL_VIEW, &MainFrame::OnScrollView)
 END_MESSAGE_MAP()
+
+BOOL MainFrame::OnHelpInfo([[maybe_unused]] HELPINFO* pHelpInfo)
+{
+    if (::GetKeyState(VK_SHIFT) >= 0)
+    {
+        SendMessage(WM_COMMAND, ID_HELP);
+    }
+
+    return TRUE;
+}
 
 int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {

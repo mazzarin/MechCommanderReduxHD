@@ -4,6 +4,7 @@
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorPath.h"
+#include "EditorStatusBar.h"
 #include "MapPack.h"
 #include "resource.h"
 #include "platform/MCWindows1252.h"
@@ -121,6 +122,7 @@ CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& 
 
         if (packed.has_value())
         {
+            showStatus("Wrote " + file + ".");
             playDistributionSound();
             return CString();
         }
