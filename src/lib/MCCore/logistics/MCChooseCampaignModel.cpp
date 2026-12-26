@@ -7,6 +7,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCRoomModel.h"
 #include "main/MCFanCampaign.h"
+#include "ui/MCRmlArt.h"
 
 #include <algorithm>
 #include <array>
@@ -200,6 +201,12 @@ void MCChooseCampaignModel::ReadScenario()
 
     _Scenario = mission.Scenario;
     _Place = std::pair(static_cast<int>(mission.Operation), static_cast<int>(mission.Mission));
+}
+
+std::string MCChooseCampaignModel::MapSource() const
+{
+    const std::optional<MCCoopChoice> choice = Choice();
+    return _Scenario.empty() || !choice.has_value() ? std::string() : MCRmlArt::MapSource(_Scenario, choice->Package);
 }
 
 std::string MCChooseCampaignModel::Logged(const MCCoopChoice& choice)

@@ -14,6 +14,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChooseCampaignModel.h"
+#include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
@@ -88,6 +89,7 @@ namespace
     constexpr std::string_view GuestPort = "29223";
     constexpr std::string_view TwoGamesPort = "29224";
     constexpr std::string_view UpdatedPort = "29226";
+    constexpr std::string_view ChosenMapPort = "29230";
     /// <summary>What a game without a file answers of it.</summary>
     constexpr uint32_t NoFile = 0;
     constexpr std::string_view Extension = ".mpk";
@@ -763,6 +765,45 @@ TEST_CASE_ISOLATED("game: a kept fan campaign's co-op goes on in its mission whe
     CHECK_EQ(MCCoopCampaign::Copies(std::string(PackId)).size(), size_t{1});
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil(MCTestGuest::OnLan));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN shows a fan campaign's next mission on
+/// the map its own data have for it. Red before: on 1998's of that name.
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN shows a fan campaign's mission on its own map")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_map");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    MCTestGuest::OpenLan();
+    MCRoomScreen& room = HostRoom(ChosenMapPort);
+    room.PressChooseCampaign();
+    Settle();
+    REQUIRE(ChooseCampaignWindowShown());
+    MCChooseCampaignWindow& choose = *ChooseCampaignWindow();
+    const std::vector<MCChooseCampaignEntry>& campaigns = choose.Model().Campaigns();
+    const auto fans = std::ranges::find(campaigns, std::optional<std::string>(PackId), &MCChooseCampaignEntry::Package);
+    REQUIRE(fans != campaigns.end());
+    choose.PickCampaign(static_cast<int>(fans - campaigns.begin()));
+    Settle();
+    CHECK_EQ(choose.Seen().Picture, std::format("map:{}@{}", PackFirst, PackId));
+
+    // 1998's first again: its own.
+    choose.PickCampaign(0);
+    Settle();
+    CHECK_EQ(choose.Seen().Picture, std::string("map:mis0101"));
 }
 
 /// <summary>

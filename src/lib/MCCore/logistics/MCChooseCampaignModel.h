@@ -97,6 +97,8 @@ public:
     /// scenario ("mis0203"); empty when the campaign's data names none.
     /// </summary>
     const std::string& Scenario() const { return _Scenario; }
+    /// <summary>Its briefing map's picture as the page names it, from its campaign's own data (MCRmlArt::MapSource); empty with no scenario.</summary>
+    std::string MapSource() const;
     /// <summary>Port-only (CLASSIC): that mission's operation and its place in it, from 1; none with no scenario.</summary>
     std::optional<std::pair<int, int>> Place() const { return _Place; }
 
