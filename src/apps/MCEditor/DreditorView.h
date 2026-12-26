@@ -1,29 +1,22 @@
 #pragma once
 
 #include "EditorGuide.h"
-#include "EditorMap.h"
-#include "EditorTool.h"
+#include "MapView.h"
 
-class BrushTool;
-class EditorObject;
 class EditorStatusBar;
 class FindBar;
 class MapFeaturesPane;
 class MoverObject;
-class ObjectCopy;
 class ObjectivesTeamDialog;
-struct MCMapPiece;
-struct ViewPlace;
-
-/// <summary>
-/// The zoom the views draw at (0x00527524): above 0.99 the full-size tiles, above 0.49 the middle ones, else the
-/// smallest.
-/// </summary>
-extern float viewZoom;
 
 /// <summary>A view of the mission map.</summary>
-/// <remarks>0x8d0 bytes in the original; only the members the translated code uses are here yet.</remarks>
-class DreditorView : public CView
+/// <remarks>
+/// 0x8d0 bytes in the original; only the members the translated code uses are here yet. What needs no window (the tool in
+/// use, the commands that change the map) is <see cref="MapView"/>'s.
+/// </remarks>
+class DreditorView
+    : public CView
+    , public MapView
 {
 protected:
     /// <summary>
@@ -68,37 +61,13 @@ public:
     /// <summary>Invalidates the view, then lets the base handle the scroll.</summary>
     BOOL OnScroll(UINT nScrollCode, UINT nPos, BOOL bDoScroll = TRUE) override;
 
-    /// <summary>
-    /// Scrolls to <paramref name="position"/> (scroll bar units: view pixels from the map's top-left extent less two
-    /// tiles), clamped to the map: moves <see cref="origin"/>, the tactical map's view rectangle and the scroll bars.
-    /// </summary>
-    /// <remarks>0x0041b1a0.</remarks>
-    void scrollTo(const POINT& position);
-    /// <summary>The horizontal and vertical scroll positions.</summary>
-    POINT scrollPosition();
+    POINT scrollPosition() override;
     /// <summary>
     /// Takes the window's new size (rounded up to a multiple of 4) for the bitmap, which is made again on the next
     /// draw, and scrolls to the current position again.
     /// </summary>
     /// <remarks>0x0041c300; <paramref name="zoom"/> isn't used.</remarks>
     void resize(const CSize& size, float zoom);
-    /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
-    bool isDragging() const { return dragging; }
-    /// <summary>
-    /// Port-only (Redux HD): whether a target or path is being picked on the map for a dialog, hidden meanwhile.
-    /// </summary>
-    bool isPicking() const;
-
-    /// <summary>Port-only (Redux HD): what the view shows, for the Find bar.</summary>
-    ViewPlace viewPlace() const;
-    /// <summary>Port-only (Redux HD): scrolls <paramref name="position"/>, a view position, to the window's middle.</summary>
-    void centreOn(POINT position);
-    /// <summary>
-    /// Port-only (Redux HD): selects <paramref name="piece"/> and centres on it, if it's still on the map. A tool in use is
-    /// put down first, except while a unit's settings hold the tools off or a dialog's pick is on: then it's only centred
-    /// on.
-    /// </summary>
-    void showPiece(const MCMapPiece& piece);
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
     EditorStatusBar* statusBar = nullptr;
@@ -108,45 +77,10 @@ public:
     FindBar* findBar = nullptr;
 
 protected:
-    /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>
-    bool cursorInView = false;
     /// <summary>The bitmap the map is drawn into (+0x44).</summary>
     HBITMAP dib = nullptr;
-    /// <summary>Its pixels (+0x48).</summary>
-    uint8_t* bits = nullptr;
-    /// <summary>Its size: the window's rounded up to a multiple of 4 (+0x4c, +0x50).</summary>
-    int32_t bitsWidth = 0;
-    int32_t bitsHeight = 0;
-    /// <summary>The current tool (+0x54); a select tool at first.</summary>
-    EditorTool* tool = nullptr;
-    /// <summary>
-    /// The left button is down on the map and the tool in use (+0x58); the view scrolls when the cursor nears an edge.
-    /// </summary>
-    bool dragging = false;
-    /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>
-    bool _usingTool = false;
-    bool _endAfterUse = false;
-    /// <summary>The tool can be applied where the cursor is (+0x59): its cursor or its "not allowed" one is drawn.</summary>
-    bool canApply = false;
-    /// <summary>The command that made the current tool (+0x5c).</summary>
-    int32_t toolCommand = ID_TOOLS_SELECT;
     /// <summary>The index of the gamma setting in the gamma menu (+0x60).</summary>
     int32_t gammaIndex = 0;
-    /// <summary>The view position of the window's top-left corner (+0x64).</summary>
-    POINT origin = {};
-    /// <summary>The tiles are outlined and the footprints drawn (+0x6c).</summary>
-    bool gridlines = true;
-    /// <summary>The cells' passability is drawn (+0x6d).</summary>
-    bool showCells = false;
-    /// <summary>
-    /// The select tool is in use (+0x6e): the palette's terrain and overlay buttons paint the selection instead of
-    /// picking a tool. Not during a pick on the map.
-    /// </summary>
-    bool selectMode = false;
-    /// <summary>The window position of the last mouse message (+0x70).</summary>
-    POINT lastMouse = {};
-    /// <summary>The map position (in the game's units) of the last click, the Delta pane's start (+0x78).</summary>
-    POINT measurePoint = {};
     /// <summary>The DC the bitmap is selected into to draw and copy it (+0x80).</summary>
     CDC* memoryDC = nullptr;
     /// <summary>The palette of the window's DC (+0x84).</summary>
@@ -164,18 +98,8 @@ protected:
     bool pickingForUnit = false;
     /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
     MapSelection _selectedBeforePick;
-    /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
-    EditorObject* clickedObject = nullptr;
     /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
     GuideTopic clickedTopic = GuideTopic::Select;
-    /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
-    CursorTool defaultCursor;
-    /// <summary>The cached enablings below are worked out again on the next update (+0x8bc).</summary>
-    bool refreshEnabling = true;
-    /// <summary>The cached enablings of Rotate, Damage and Repair (+0x8bd, +0x8be, +0x8bf).</summary>
-    bool rotateEnabled = true;
-    bool damageEnabled = true;
-    bool repairEnabled = true;
     /// <summary>The request for the WM_MOUSELEAVE that hides the tool's cursor (+0x8c0).</summary>
     TRACKMOUSEEVENT trackMouse = {};
 
@@ -191,140 +115,31 @@ protected:
     /// </summary>
     CRect mapClient() const;
     static CPoint toMapPixels(CPoint point);
-    bool cursorOnMap(POINT& cursor) const;
-    /// <summary>Port-only (Redux HD): moves the cursor to the window's middle.</summary>
-    void centreCursor();
-    /// <summary>
-    /// Draws the tool's cursor image (or its "not allowed" one, or the default cursor's) centred on the cursor into
-    /// the bitmap, its 0xff pixels transparent.
-    /// </summary>
-    /// <remarks>0x0041e1e0.</remarks>
-    void drawToolCursor();
-    /// <summary>Plays the click, unselects everything and makes the tool a select tool (area mode with <paramref name="area"/>).</summary>
-    /// <remarks>Inlined in the select commands; the click and the unselecting only where the original does.</remarks>
-    void selectTool(bool area, int32_t command);
-    /// <summary>The document's map.</summary>
-    EditorMap* map() const;
-    /// <summary>
-    /// Uses <paramref name="painter"/> on the selection (the palette's buttons in select mode): begins it, applies it
-    /// to every selected tile (a message when that fails somewhere), puts its action on the undo list and redraws.
-    /// </summary>
-    /// <remarks>0x0041b6d0.</remarks>
-    void applyToSelection(BrushTool& painter);
-    /// <summary>
-    /// Whether tiles are selected, or an object, mover or drop zone: the test the commands make before working on the
-    /// selection in select mode.
-    /// </summary>
-    /// <remarks>Inlined in the Erase, Damage, Repair and Rotate commands.</remarks>
-    bool anythingSelected() const;
-    /// <summary>Whether an object, mover or drop zone is selected.</summary>
-    bool anyObjectSelected() const;
-    /// <summary>Whether <see cref="pausingDialog"/> is shown, which holds the tools off.</summary>
-    bool toolsPaused() const;
-    /// <summary>
-    /// Ends the use of the tool: its action goes on the undo list. Port-only (Redux HD): once a copy is put down, the
-    /// arrow tool is back (<see cref="finishPaste"/>).
-    /// </summary>
-    /// <remarks>
-    /// Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>. EB-154 fixed: a question the tool asks ends the
-    /// drag, and the original took its action from under it. It ends once the tool is done.
-    /// </remarks>
-    void endDrag();
-    /// <summary>
-    /// Port-only (Redux HD): applies the tool at view position (<paramref name="x"/>, <paramref name="y"/>) in a drag, if it
-    /// can be there.
-    /// </summary>
-    void useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys);
+    bool cursorOnMap(POINT& cursor) const override;
+    void centreCursor() override;
 
-    // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+    // What MapView asks of its window.
 
-    /// <summary>
-    /// Whether objects can be cut, copied and pasted now, and steps undone and redone: no drag, unit settings, objectives
-    /// or pick for them is going on.
-    /// </summary>
-    bool canEditObjects() const;
-    /// <summary>
-    /// Says why step <paramref name="step"/> of the undo list wasn't undone or redone, with message
-    /// <paramref name="failed"/> when the step can't tell.
-    /// </summary>
-    void showStepFailed(int32_t step, UINT failed);
-    /// <summary>Whether that is so and something is selected that can be copied.</summary>
-    bool canCopyObjects() const;
-    /// <summary>Whether that is so and there is a copy.</summary>
-    bool canPasteObjects() const;
-    /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
-    bool canPasteWithoutGround() const;
-    /// <summary>
-    /// Greys the Cut, Copy, Paste, Duplicate and Rotate items of <paramref name="popup"/>, the menu of
-    /// <see cref="clickedObject"/>, that can't act.
-    /// </summary>
-    void enableEditItems(CMenu& popup) const;
-    /// <summary>Makes the paste tool, with <paramref name="copy"/>, the tool.</summary>
-    /// <param name="command">Paste, Paste Without Ground or Duplicate, whose name its step to undo gets.</param>
-    void startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command);
-    /// <summary>
-    /// Makes the arrow tool the tool, what was pasted still selected, and shows <paramref name="message"/> unless it is
-    /// empty.
-    /// </summary>
-    void finishPaste(const CString& message);
-    /// <summary>
-    /// The Raise and Lower Vertex commands: a second press goes back to the select tool; in select mode with vertices
-    /// selected they move by <paramref name="step"/> at once, otherwise a vertex tool of that step is the tool.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041d2e0 and 0x0041d5b0.</remarks>
-    void vertexCommand(int32_t command, int32_t step);
-    /// <summary>Moves the selected vertices by <paramref name="step"/> as one undoable action.</summary>
-    void moveSelectedVertices(int32_t step);
-    /// <summary>
-    /// The Raise and Lower commands (the keys): the selected vertices move by <paramref name="step"/>, or with none
-    /// selected the Raise or Lower Vertex command runs.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041da30 and 0x0041d880.</remarks>
-    void raiseOrLower(int32_t step);
-    /// <summary>
-    /// The View menu's Zoom In and Out: zooms once about the window's centre, with the view's Zoom In tool when that
-    /// is the tool, else with one of its own.
-    /// </summary>
-    /// <remarks>Inlined in 0x00421250 and 0x004213c0.</remarks>
-    void zoomCommand(bool zoomIn);
-    /// <summary>
-    /// The Drag View and Zoom tool commands: a second press goes back to the select tool, otherwise the tool
-    /// <paramref name="make"/> makes is the tool.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041fd80, 0x004200d0 and 0x00420390.</remarks>
-    void viewToolCommand(int32_t command, EditorTool* (*make)());
-    /// <summary>
-    /// The Make Hilly and Flatten commands: a second press goes back to the select tool; in select mode with tiles
-    /// selected the selected vertices are made hilly or set to their average at once, otherwise the hill tool is the
-    /// tool.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041f0c0 and 0x0041f640.</remarks>
-    void hillCommand(int32_t command, bool flatten);
-    /// <summary>
-    /// The Damage and Repair commands: a second press goes back to the select tool; in select mode with something
-    /// selected it is damaged or repaired at once, otherwise the damage tool is the tool.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041e7b0 and 0x0041eba0.</remarks>
-    void damageCommand(int32_t command, bool damage);
-    /// <summary>
-    /// The Link and Unlink Buildings commands: a second press goes back to the select tool, otherwise the link tool
-    /// is the tool.
-    /// </summary>
-    /// <remarks>Inlined in 0x00421a50 and 0x00421c30.</remarks>
-    void linkCommand(int32_t command, bool link);
-    /// <summary>
-    /// The Left and Right keys: an object or mover place tool (its command up to <paramref name="lastObjectCommand"/>
-    /// or a mover's) steps its object <paramref name="delta"/> frames; the wrong-button sound when it can't or the
-    /// tools are paused.
-    /// </summary>
-    /// <remarks>Inlined in 0x0041f370 and 0x0041f4c0.</remarks>
-    void frameCommand(int32_t delta, int32_t lastObjectCommand);
-    /// <summary>
-    /// Puts the object the last right click was on (and, for a control structure, the structures it is linked to) on
-    /// <paramref name="side"/>.
-    /// </summary>
-    /// <remarks>0x00423480.</remarks>
-    void setClickedSide(int32_t side);
+    MapDocument& mapDocument() const override;
+    CSize mapArea() const override;
+    void redraw() override;
+    void redrawNow() override;
+    void holdMouse(bool hold) override;
+    void showScroll(const ViewScroll& scroll) override;
+    void showOnTactical(const RECT& rect) override;
+    void mapChanged() override;
+    void playClickSound() override;
+    void playWrongSound() override;
+    void tell(const CString& message) override;
+    int32_t pickedLook() const override;
+    int32_t overlayOf(UINT layoutCommand) const override;
+    bool toolsPaused() const override;
+    bool isSettingObjectives() const override;
+    void takeBackPoint() override;
+    void drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
+    /// <summary>Puts a step's name and whether it can be taken in the Undo or Redo item.</summary>
+    void showStep(CCmdUI* pCmdUI);
+
     /// <summary>
     /// The popup menu for a right click on <paramref name="object"/> (null for none), loaded into
     /// <paramref name="menu"/>.
@@ -350,15 +165,6 @@ protected:
     /// <see cref="pausingDialog"/> there was; the view owns it. An Events box still open comes back instead.
     /// </summary>
     void openPausing(std::unique_ptr<CDialog> dialog, UINT id);
-
-    /// <summary>
-    /// The map's extent in the view: the leftmost and rightmost view x and the top and bottom view y of its edges'
-    /// vertices.
-    /// </summary>
-    /// <remarks>0x0041b000, also inlined in <see cref="scrollTo"/> and <see cref="OnInitialUpdate"/>.</remarks>
-    void mapExtent(int32_t* left, int32_t* right, int32_t* top, int32_t* bottom);
-    /// <summary>The tile art level of <see cref="viewZoom"/>: 0 full size, 1 the middle, 2 the smallest.</summary>
-    static int32_t zoomLevel();
 
 protected:
     /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
@@ -586,26 +392,17 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_ALLIED).</summary>
     afx_msg void OnAllied();
 
-    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_ALLIED).</summary>
-    afx_msg void OnUpdateAllied(CCmdUI* pCmdUI);
+    /// <summary>Checks the side of the object right-clicked, for the four sides' commands.</summary>
+    afx_msg void OnUpdateSide(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_ENEMY).</summary>
     afx_msg void OnEnemy();
 
-    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_ENEMY).</summary>
-    afx_msg void OnUpdateEnemy(CCmdUI* pCmdUI);
-
     /// <summary>Handles ON_COMMAND(ID_NEUTRAL).</summary>
     afx_msg void OnNeutral();
 
-    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_NEUTRAL).</summary>
-    afx_msg void OnUpdateNeutral(CCmdUI* pCmdUI);
-
     /// <summary>Port-only (Redux HD): handles ON_COMMAND(ID_THIRD_SIDE), a match map's third side.</summary>
     afx_msg void OnThirdSide();
-
-    /// <summary>Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE).</summary>
-    afx_msg void OnUpdateThirdSide(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_UNIT_SETTINGS).</summary>
     afx_msg void OnUnitSettings();

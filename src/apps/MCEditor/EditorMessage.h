@@ -17,6 +17,11 @@ struct EditorMessage
 /// <summary>From here on no message is shown. The build without windows (mc_editor) never shows one.</summary>
 void collectEditorMessages();
 bool areEditorMessagesCollected();
+/// <summary>
+/// From here on <paramref name="show"/> shows each message and gives its answer (IDOK, IDYES, IDNO, IDCANCEL), for the
+/// windows of the systems without MFC (window/MainWindow.h); empty collects them again.
+/// </summary>
+void showEditorMessagesBy(std::function<int(const EditorMessage&)> show);
 /// <summary>Collects a message.</summary>
 /// <returns>The first button of its box, as the answer: OK, or Yes.</returns>
 int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style);

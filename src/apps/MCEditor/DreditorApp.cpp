@@ -253,42 +253,15 @@ std::optional<int> DreditorApp::runCommandLine()
 BOOL DreditorApp::HoldGameLock(const CString& dataPath)
 {
     // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
-    const std::filesystem::path folder(static_cast<LPCTSTR>(dataPath));
-    std::error_code error;
+    auto held = holdGameUpdates(std::filesystem::path(static_cast<LPCTSTR>(dataPath)));
 
-    if (!std::filesystem::is_directory(folder / MCContentSwap::UpdateFolder, error))
+    if (!held)
     {
-        return TRUE;
-    }
-
-    // Held shared, it waits out a game putting an update in place right now, for as long as a game's start waits for
-    // one; a journal left after that is an update stopped midway, which the game's next start finishes, and a repair's
-    // file one the game is repairing.
-    _gameLock = MCUpdateLock::Open(folder, MCUpdateLock::GameLock);
-
-    if (_gameLock == nullptr)
-    {
-        return TRUE;
-    }
-
-    if (!_gameLock->SharedBy(std::chrono::steady_clock::now() + MCContentSwap::MidwayWait))
-    {
-        _gameLock.reset();
-        AfxMessageBox("The game is putting an update in place. Open the editor again once the game has started.",
-                      MB_OK | MB_ICONEXCLAMATION);
+        AfxMessageBox(held.error(), MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
 
-    if (std::filesystem::exists(folder / MCContentSwap::JournalFile, error) ||
-        std::filesystem::exists(folder / MCContentSwap::RepairFile, error))
-    {
-        _gameLock.reset();
-        AfxMessageBox(
-            "The game's last update stopped partway. Start the game to finish it, then open the editor again.",
-            MB_OK | MB_ICONEXCLAMATION);
-        return FALSE;
-    }
-
+    _gameLock = std::move(*held);
     return TRUE;
 }
 

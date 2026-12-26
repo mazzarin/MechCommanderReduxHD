@@ -43,3 +43,8 @@ std::string guideAddress(GuideTopic topic)
                            { return letter == ' ' ? '-' : static_cast<char>(std::tolower(letter)); });
     return address + "#" + anchor;
 }
+
+std::string guideNotOpenedText(GuideTopic topic)
+{
+    return "The guide couldn't be opened. It's at " + guideAddress(topic);
+}

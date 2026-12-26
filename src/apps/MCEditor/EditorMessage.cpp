@@ -15,11 +15,17 @@ namespace
     std::vector<EditorMessage> messages;
     std::optional<int> nextAnswer;
     std::function<void()> nextLook;
+    std::function<int(const EditorMessage&)> shownBy;
 }
 
 void collectEditorMessages()
 {
     areCollected = true;
+}
+
+void showEditorMessagesBy(std::function<int(const EditorMessage&)> show)
+{
+    shownBy = std::move(show);
 }
 
 bool areEditorMessagesCollected()
@@ -29,6 +35,11 @@ bool areEditorMessagesCollected()
 
 int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style)
 {
+    if (shownBy)
+    {
+        return shownBy({text, caption, style});
+    }
+
     messages.push_back({text, caption, style});
 
     if (const std::function<void()> look = std::exchange(nextLook, nullptr); look)

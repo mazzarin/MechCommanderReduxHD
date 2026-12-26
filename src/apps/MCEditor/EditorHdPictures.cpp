@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorHdPictures.h"
 #include "EditorFiles.h"
+#include "MapDocumentFiles.h"
 #include "lib/packet.h"
 
 #include <algorithm>
@@ -21,8 +22,13 @@
 
 namespace
 {
+    /// <summary>What a message says of a saved map's pictures.</summary>
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap of %s weren't drawn: %s";
+    const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
+                                          "overlap or pass the map's edge can't "
+                                          "be drawn.\n%s";
+
     /// <summary>The map files' extensions the drawing reads.</summary>
-    const char* const DAT_EXTENSION = ".dat";
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
     const char* const TGA_EXTENSION = ".tga";
@@ -379,4 +385,27 @@ void OwnPictures::finish()
 
         drawWindows();
     }
+}
+
+CString pictureNewsText(const OwnPictures::News& news)
+{
+    const CString name = mapNameOf(news.base.c_str());
+    CString message;
+
+    if (!news.failure.empty())
+    {
+        message.Format(HD_PICTURES_FAILED, static_cast<LPCTSTR>(name), news.failure.c_str());
+        return message;
+    }
+
+    CString marks;
+
+    for (const std::string& mark : news.leftOut)
+    {
+        marks += "\n";
+        marks += mark.c_str();
+    }
+
+    message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(marks));
+    return message;
 }

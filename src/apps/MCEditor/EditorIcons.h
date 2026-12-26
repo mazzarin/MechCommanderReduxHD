@@ -1,25 +1,12 @@
 #pragma once
 
+#include "IconPaths.h"
+
 /// <summary>
 /// Draws the tool bar icon of <paramref name="command"/> in the middle of <paramref name="rect"/>, a line drawing
 /// <paramref name="size"/> pixels across in <paramref name="color"/>. A command with no icon draws nothing.
 /// </summary>
 void drawCommandIcon(HDC dc, UINT command, const RECT& rect, int size, COLORREF color);
-
-/// <summary>The icons that stand for no command.</summary>
-enum class EditorIcon
-{
-    /// <summary>A magnifier.</summary>
-    Search,
-    /// <summary>A cross.</summary>
-    Close,
-    /// <summary>Arrowheads up and down.</summary>
-    Previous,
-    Next,
-    /// <summary>A circled cross, and a triangle with an exclamation mark.</summary>
-    Stop,
-    Warning,
-};
 
 /// <summary>Draws <paramref name="icon"/> as <see cref="drawCommandIcon"/> draws a command's.</summary>
 void drawIcon(HDC dc, EditorIcon icon, const RECT& rect, int size, COLORREF color);

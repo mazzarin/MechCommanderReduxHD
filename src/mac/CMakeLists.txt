@@ -337,42 +337,44 @@ target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
 set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
 set(MC_EDITOR_PORTABLE_SOURCES)
 
-foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableObject PortableString
+foreach(name PortableApp PortableBitmap PortableDraw PortableFile PortableFormat PortableHandle PortableObject PortableString
              PortableText PortableTypes PortableVariant)
   list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
 endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorGuide
-             EditorMessage EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
+foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorGuide
+             EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
-             FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LinkTool LookOutPtRecord
+             FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HillTool IconPaths JetDatabase KeptMovement LibraryThumbnails LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
-             MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
+             MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
+             MapPack MapPickFilter MapPicture MapPictureGround MapProblems MapThumbnail MapView MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
              OwnScript MissionForceEdit MissionKind MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PasteTool PictureCanvas PictureFont
-             PieceCatalog PilotRecord PlaceObjectTool QuietSave RotateTool SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
-             TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool WaysOut X87Extended ai/move lib/aerror
+             ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PasteTool PictureCanvas PictureFont
+             PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
+             TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
 endforeach()
 
-# Its string table and bitmaps, from its resource script.
-set(MC_EDITOR_RESOURCES ${MC_GENERATED_DIR}/editor/EditorStrings.inc ${MC_GENERATED_DIR}/editor/EditorBitmaps.inc)
+# Its string table, menus and bitmaps, from its resource script.
+set(MC_EDITOR_RESOURCES ${MC_GENERATED_DIR}/editor/EditorStrings.inc ${MC_GENERATED_DIR}/editor/EditorBitmaps.inc
+                        ${MC_GENERATED_DIR}/editor/EditorMenus.inc)
 file(GLOB MC_EDITOR_BITMAPS ${MC_EDITOR_DIR}/res/bitmap_*.bmp)
 add_custom_command(OUTPUT ${MC_EDITOR_RESOURCES}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${MC_GENERATED_DIR}/editor
   COMMAND ${CMAKE_COMMAND} -DRC=${MC_EDITOR_DIR}/MCEditor.rc -DSTRINGS=${MC_GENERATED_DIR}/editor/EditorStrings.inc
-          -DBITMAPS=${MC_GENERATED_DIR}/editor/EditorBitmaps.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
+          -DBITMAPS=${MC_GENERATED_DIR}/editor/EditorBitmaps.inc
+          -DMENUS=${MC_GENERATED_DIR}/editor/EditorMenus.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
   DEPENDS ${MC_EDITOR_DIR}/MCEditor.rc ${MC_EDITOR_BITMAPS} ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
-  COMMENT "Getting the map editor's strings and bitmaps from MCEditor.rc"
+  COMMENT "Getting the map editor's strings, menus and bitmaps from MCEditor.rc"
   VERBATIM)
 set_source_files_properties(${MC_EDITOR_PORTABLE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # SQLite, the mission database's engine, as MCEditor.vcxproj builds it.

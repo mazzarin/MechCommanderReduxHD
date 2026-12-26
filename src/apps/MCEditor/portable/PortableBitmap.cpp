@@ -1,4 +1,5 @@
 #include "PortableBitmap.h"
+#include "PortableDraw.h"
 
 #include "../resource.h"
 
@@ -63,8 +64,11 @@ int portableGetDIBits(HDC, HBITMAP bitmap, UINT start, UINT lines, void* bits, B
     return static_cast<int>(end - start);
 }
 
-BOOL portableDeleteObject(HGDIOBJ)
+BOOL portableDeleteObject([[maybe_unused]] HGDIOBJ object)
 {
+#ifndef _WIN32
+    portableDeleteDrawn(object);
+#endif
     return TRUE;
 }
 

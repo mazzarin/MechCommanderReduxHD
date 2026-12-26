@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-class ObjectCopy;
 struct RecoveryCopy;
 
 /// <summary>The mission being edited: <see cref="MapDocument"/> with the editor's windows.</summary>
@@ -57,12 +56,6 @@ public:
     bool openMap(const char* path, bool multiplayer) override;
 
     /// <summary>
-    /// Port-only (Redux HD): what Cut or Copy took last, for Paste, in this map or another opened in the same run; null
-    /// before the first.
-    /// </summary>
-    std::shared_ptr<const ObjectCopy> copiedObjects;
-
-    /// <summary>
     /// Port-only (Redux HD): the map as it is now, as its HD tactical map is drawn from it: what a save would write,
     /// kept in memory; what went wrong otherwise.
     /// </summary>
@@ -87,7 +80,7 @@ public:
     /// The full save (<see cref="MapDocument::saveAll"/>) under the wait cursor; the status bar says when it's done.
     /// </summary>
     /// <returns>Whether all of it was written.</returns>
-    bool saveAll(const CString& path, bool withMission);
+    bool saveAll(const CString& path, bool withMission) override;
     /// <summary>Names the document, putting it on File's recent maps when its file is there.</summary>
     /// <remarks>
     /// Port: the 1998 editor named a map before its first save wrote it (SetPathName(path, TRUE)); MFC's recent files
@@ -140,6 +133,8 @@ public:
     bool saveChecked();
 
 private:
+    /// <summary>Asks for a name to save the map by, in a <see cref="SaveDialog"/>.</summary>
+    std::optional<CString> askPath();
     /// <summary>The map is about to be replaced: the tactical map and the views' open dialog boxes let go of it.</summary>
     void letGoOfMap() override;
     void forgetRecoveryCopies() override;

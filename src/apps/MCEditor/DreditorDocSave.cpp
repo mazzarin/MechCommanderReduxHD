@@ -30,14 +30,6 @@ namespace
     /// <summary>Port-only (Redux HD): said of a recovery copy whose text didn't read, so its rows alone were taken.</summary>
     const char* const RECOVERED_FROM_ROWS =
         "Not all of the copy of %s could be read, so its events are missing. Look it over before you save it.";
-    /// <summary>
-    /// Port-only (Redux HD): what the status bar and a message say of a saved map's Redux HD pictures.
-    /// </summary>
-    const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
-    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap of %s weren't drawn: %s";
-    const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
-                                          "overlap or pass the map's edge can't "
-                                          "be drawn.\n%s";
 
     /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
     std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
@@ -346,27 +338,7 @@ void DreditorDoc::tellHdPictures()
 
     for (const OwnPictures::News& news : _ownPictures.takeNews())
     {
-        const CString name = mapNameOf(news.base.c_str());
-        CString message;
-
-        if (!news.failure.empty())
-        {
-            message.Format(HD_PICTURES_FAILED, static_cast<LPCTSTR>(name), news.failure.c_str());
-        }
-        else
-        {
-            CString marks;
-
-            for (const std::string& mark : news.leftOut)
-            {
-                marks += "\n";
-                marks += mark.c_str();
-            }
-
-            message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(marks));
-        }
-
-        AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
+        AfxMessageBox(pictureNewsText(news), MB_OK | MB_ICONWARNING, 0);
     }
 }
 
@@ -382,17 +354,13 @@ void DreditorDoc::nameDocument(const CString& path)
 
 BOOL DreditorDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
-    const CString path = lpszPathName;
+    return saveUnder(lpszPathName) ? TRUE : FALSE;
+}
 
-    if (!saveAll(path, true))
-    {
-        return FALSE;
-    }
-
-    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
-    // next one went over the map of that name without asking.
-    nameDocument(path);
-    return TRUE;
+std::optional<CString> DreditorDoc::askPath()
+{
+    SaveDialog dialog(&database, true);
+    return dialog.DoModal() == IDOK ? std::optional(dialog.mapPath) : std::nullopt;
 }
 
 BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
@@ -492,31 +460,7 @@ void DreditorDoc::OnQuickSave()
 
 bool DreditorDoc::saveChecked()
 {
-    if (!checkMission(CString()))
-    {
-        return false;
-    }
-
-    if (!m_strPathName.IsEmpty())
-    {
-        return OnSaveDocument(m_strPathName) != FALSE;
-    }
-
-    // Original behaviour: the mission is checked a second time.
-    if (!checkMission(CString()))
-    {
-        return false;
-    }
-
-    SaveDialog dialog(&database, true);
-
-    if (dialog.DoModal() != IDOK)
-    {
-        forgetOrdersToClear();
-        return false;
-    }
-
-    return OnSaveDocument(dialog.mapPath) != FALSE;
+    return MapDocument::saveChecked([this] { return askPath(); });
 }
 
 void DreditorDoc::OnFileSave()
@@ -526,49 +470,10 @@ void DreditorDoc::OnFileSave()
 
 void DreditorDoc::OnFileSaveAs()
 {
-    if (!checkMission(CString()))
-    {
-        return;
-    }
-
-    SaveDialog dialog(&database, true);
-
-    if (dialog.DoModal() == IDOK)
-    {
-        OnSaveDocument(dialog.mapPath);
-    }
-    else
-    {
-        forgetOrdersToClear();
-    }
+    MapDocument::saveChecked([this] { return askPath(); }, true);
 }
 
 void DreditorDoc::OnFileSaveMapOnly()
 {
-    CString path = m_strPathName;
-
-    if (path.IsEmpty())
-    {
-        SaveDialog dialog(&database, true);
-
-        if (dialog.DoModal() != IDOK)
-        {
-            return;
-        }
-
-        path = dialog.mapPath;
-    }
-
-    if (saveAll(path, false))
-    {
-        nameDocument(path);
-    }
-    else
-    {
-        CString message;
-        message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
-        CString caption;
-        caption.LoadString(MESSAGE_CAPTION);
-        showMessageBox(message, caption, MB_OK);
-    }
+    saveMapOnly([this] { return askPath(); });
 }

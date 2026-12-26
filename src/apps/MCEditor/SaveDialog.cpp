@@ -2,10 +2,9 @@
 #include "SaveDialog.h"
 #include "DaoDatabase.h"
 #include "EditorIcons.h"
-#include "FinishedMaps.h"
-#include "GameFiles.h"
 #include "MapName.h"
 #include "MapDelete.h"
+#include "SaveName.h"
 #include "resource.h"
 #include "EditorFiles.h"
 
@@ -13,20 +12,11 @@ namespace
 {
     /// <summary>A map file's extension.</summary>
     const char* const MAP_EXTENSION = ".fit";
-    /// <summary>Said of a name one of the map maker's campaigns has (isCampaignName).</summary>
-    const char* const CAMPAIGNS_NAME = "%s is a campaign's name too. Choose another name.";
 
     /// <summary>The game folder the editor works in (the original's Paths\DataPath), without a backslash.</summary>
     CString settingsDataPath()
     {
         return EditorDataPath();
-    }
-
-    /// <summary>The character's class as the original's CRT tested it (a char above 127 is in no class).</summary>
-    bool isClass(char c, int (*test)(int))
-    {
-        // EB-111 fixed (UB): the original passes a char above 127 as a negative index into the class table.
-        return test(static_cast<unsigned char>(c)) != 0;
     }
 }
 
@@ -95,117 +85,19 @@ void SaveDialog::OnOK()
         return;
     }
 
+    const SaveName chosen = saveNameOf(_name);
     CString title;
     title.LoadString(IDS_MCEDITOR);
-    const auto refuse = [&](const CString& message) { MessageBox(message, title, MB_OK); };
 
-    if (_name.IsEmpty())
+    if (chosen.path.IsEmpty())
     {
-        CString message;
-        message.LoadString(IDS_PLEASE_ENTER_A_NAME);
-        refuse(message);
+        MessageBox(chosen.refusal, title, MB_OK);
         return;
     }
 
-    mapPath = _name;
+    mapPath = chosen.path;
 
-    // Port-only (Redux HD): nor one of the maps Redux HD brings, whose room files are loose.
-    if (isGamesMap(GameFiles(settingsDataPath() + "\\"), mapPath.GetString()))
-    {
-        CString message;
-        message.Format(IDS_THE_S_FILE_IS, static_cast<const char*>(mapPath));
-        refuse(message);
-        return;
-    }
-
-    if (_saving && isCampaignName(mapPath))
-    {
-        CString message;
-        message.Format(CAMPAIGNS_NAME, static_cast<const char*>(mapPath));
-        refuse(message);
-        return;
-    }
-
-    if (_saving)
-    {
-        for (int i = 0; i < mapPath.GetLength(); i++)
-        {
-            const char c = mapPath[i];
-
-            if (!isClass(c, isdigit) && !isClass(c, isalpha) && c != '_')
-            {
-                CString message;
-
-                if (isClass(c, isspace))
-                {
-                    message.LoadString(IDS_SPACES_CANNOT_BE_USED);
-                }
-                else
-                {
-                    message.Format(IDS_CS_CANNOT_BE_USED, c);
-                }
-
-                refuse(message);
-                return;
-            }
-        }
-
-        if (!isClass(mapPath[0], isalpha))
-        {
-            CString message;
-            message.LoadString(IDS_FILE_NAME_MUST_START_WITH_LETTER);
-            refuse(message);
-            return;
-        }
-    }
-
-    if (mapPath.Find(MAP_EXTENSION) == -1)
-    {
-        mapPath += MAP_EXTENSION;
-    }
-
-    if (mapPath.Find(' ') != -1)
-    {
-        CString message;
-        message.LoadString(IDS_SPACES_CANNOT_BE_USED);
-        refuse(message);
-        return;
-    }
-
-    if (mapPath.IsEmpty())
-    {
-        return;
-    }
-
-    mapPath = settingsDataPath() + "\\Data\\Terrain\\" + mapPath;
-    CFileFind finder;
-
-    if (!finder.FindFile(mapPath, 0))
-    {
-        if (_saving)
-        {
-            CDialog::OnOK();
-        }
-        else
-        {
-            CString message;
-            message.LoadString(IDS_THE_SPECIFIED_FILE_WAS);
-            refuse(message);
-        }
-
-        return;
-    }
-
-    if (!_saving)
-    {
-        CDialog::OnOK();
-        return;
-    }
-
-    CString question;
-    question.Format(IDS_OVERWRITE_THE_S_FILE, static_cast<const char*>(_name));
-
-    if (MessageBox(question, title, MB_YESNO) == IDYES)
+    if (chosen.question.IsEmpty() || MessageBox(chosen.question, title, MB_YESNO) == IDYES)
     {
         CDialog::OnOK();
     }

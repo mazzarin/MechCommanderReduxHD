@@ -784,6 +784,7 @@
     <ClCompile Include="ui\MCRmlDrawnScroll.cpp" />
     <ClCompile Include="ui\MCRmlFlow.cpp" />
     <ClCompile Include="ui\MCRmlGameFonts.cpp" />
+    <ClCompile Include="ui\MCRmlInput.cpp" />
     <ClCompile Include="ui\MCRmlKit.cpp" />
     <ClCompile Include="ui\MCRmlLayer.cpp" />
     <ClCompile Include="ui\MCRmlMenus.cpp" />
@@ -1453,6 +1454,7 @@
     <ClInclude Include="ui\MCRmlFigures.h" />
     <ClInclude Include="ui\MCRmlFlow.h" />
     <ClInclude Include="ui\MCRmlGameFonts.h" />
+    <ClInclude Include="ui\MCRmlInput.h" />
     <ClInclude Include="ui\MCRmlKit.h" />
     <ClInclude Include="ui\MCRmlLayer.h" />
     <ClInclude Include="ui\MCRmlLettering.h" />

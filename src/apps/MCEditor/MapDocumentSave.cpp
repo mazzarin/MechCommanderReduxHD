@@ -889,3 +889,68 @@ void MapDocument::warnStuckMovers()
         AfxMessageBox(message, MB_OK, 0);
     }
 }
+
+bool MapDocument::saveUnder(const CString& path)
+{
+    if (!saveAll(path, true))
+    {
+        return false;
+    }
+
+    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
+    // next one went over the map of that name without asking.
+    nameDocument(path);
+    return true;
+}
+
+bool MapDocument::saveChecked(const AskPath& ask, bool asNew)
+{
+    if (!checkMission(CString()))
+    {
+        return false;
+    }
+
+    if (!asNew && !m_strPathName.IsEmpty())
+    {
+        return saveUnder(m_strPathName);
+    }
+
+    // Original behaviour: the mission of a map without a name is checked a second time.
+    if (!asNew && !checkMission(CString()))
+    {
+        return false;
+    }
+
+    const std::optional<CString> path = ask();
+
+    if (!path.has_value())
+    {
+        forgetOrdersToClear();
+        return false;
+    }
+
+    return saveUnder(*path);
+}
+
+bool MapDocument::saveMapOnly(const AskPath& ask)
+{
+    const std::optional<CString> path = m_strPathName.IsEmpty() ? ask() : m_strPathName;
+
+    if (!path.has_value())
+    {
+        return false;
+    }
+
+    if (!saveAll(*path, false))
+    {
+        CString message;
+        message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        showMessageBox(message, caption, MB_OK);
+        return false;
+    }
+
+    nameDocument(*path);
+    return true;
+}

@@ -121,3 +121,8 @@ private:
     std::optional<Written> _written;
     std::vector<News> _news;
 };
+
+/// <summary>What the status bar says while a saved map's Redux HD pictures are drawn.</summary>
+inline constexpr char HD_PICTURES_DRAWING[] = "Drawing the Redux HD briefing map and minimap...";
+/// <summary>What a message says of a saved map's Redux HD pictures: not drawn, or without some marks.</summary>
+CString pictureNewsText(const OwnPictures::News& news);

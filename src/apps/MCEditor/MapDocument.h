@@ -16,6 +16,7 @@
 
 class EditorMap;
 class MissionRecordSet;
+class ObjectCopy;
 class ScenarioMap;
 enum class MissionSave; // EditorMap.h
 struct MCMissionReading;
@@ -344,7 +345,21 @@ public:
     /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
     /// the mission with it (the original does so first, and without the mission too).
     /// </remarks>
-    bool saveAll(const CString& path, bool withMission);
+    virtual bool saveAll(const CString& path, bool withMission);
+    /// <summary>
+    /// Asks the map maker what to save the map as, a name no other's (SaveName.h): its path, or none when they give up.
+    /// </summary>
+    using AskPath = std::function<std::optional<CString>()>;
+    /// <summary>
+    /// File > Save: checks the mission, then saves it all under the name it has, or the one <paramref name="ask"/> gives
+    /// when it has none, or is to be saved <paramref name="asNew"/>.
+    /// </summary>
+    /// <returns>Whether it's saved.</returns>
+    bool saveChecked(const AskPath& ask, bool asNew = false);
+    /// <summary>File > Save Map Only: the ground and buildings, and a message when they can't be.</summary>
+    bool saveMapOnly(const AskPath& ask);
+    /// <summary>Saves it all as <paramref name="path"/>, which it's then named.</summary>
+    bool saveUnder(const CString& path);
     /// <summary>
     /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
     /// </summary>
@@ -361,6 +376,11 @@ public:
     UndoList undoActions{this};
     /// <summary>The map being edited, or null. It goes with the document.</summary>
     EditorMap* map = nullptr;
+    /// <summary>
+    /// Port-only (Redux HD): what Cut or Copy took last, for Paste, in this map or another opened in the same run; null
+    /// before the first.
+    /// </summary>
+    std::shared_ptr<const ObjectCopy> copiedObjects;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
     char* templateText = nullptr;
     /// <summary>The size of <see cref="templateText"/>'s buffer (the port's, for EB-042).</summary>

@@ -24,3 +24,5 @@ enum class GuideTopic : uint8_t
 std::string_view guideHeading(GuideTopic topic);
 /// <summary>The web page of <paramref name="topic"/>.</summary>
 std::string guideAddress(GuideTopic topic);
+/// <summary>What to say when no browser shows that page.</summary>
+std::string guideNotOpenedText(GuideTopic topic);

@@ -77,10 +77,12 @@
     <ClCompile Include="FitAblStructures.cpp" />
     <ClCompile Include="FitAblUnits.cpp" />
     <ClCompile Include="GameFiles.cpp" />
+    <ClCompile Include="GameUpdate.cpp" />
     <ClCompile Include="GroundTools.cpp" />
     <ClCompile Include="GroupAction.cpp" />
     <ClCompile Include="HdMapDrawer.cpp" />
     <ClCompile Include="HillTool.cpp" />
+    <ClCompile Include="IconPaths.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
     <ClCompile Include="JetDatabase.cpp" />
     <ClCompile Include="KeptMovement.cpp" />
@@ -127,9 +129,11 @@
     <ClCompile Include="MapEditList.cpp" />
     <ClCompile Include="MapEditor.cpp" />
     <ClCompile Include="MapEditorGround.cpp" />
+    <ClCompile Include="MapFeaturesModel.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapFindDraw.cpp" />
+    <ClCompile Include="MapListText.cpp" />
     <ClCompile Include="MapName.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPack.cpp" />
@@ -138,6 +142,8 @@
     <ClCompile Include="MapPicture.cpp" />
     <ClCompile Include="MapPictureGround.cpp" />
     <ClCompile Include="MapProblems.cpp" />
+    <ClCompile Include="MapThumbnail.cpp" />
+    <ClCompile Include="MapView.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -195,6 +201,9 @@
     <ClCompile Include="portable\PortableBitmap.cpp">
       <Filter>portable</Filter>
     </ClCompile>
+    <ClCompile Include="portable\PortableDraw.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="portable\PortableFile.cpp">
       <Filter>portable</Filter>
     </ClCompile>
@@ -230,6 +239,7 @@
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SalvageRecord.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
+    <ClCompile Include="SaveName.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
@@ -245,7 +255,9 @@
     <ClCompile Include="StructureLink.cpp" />
     <ClCompile Include="StructureRecord.cpp" />
     <ClCompile Include="TacticalMapPane.cpp" />
+    <ClCompile Include="TacticalMapShape.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
+    <ClCompile Include="ThumbnailDraw.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
     <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
@@ -331,10 +343,12 @@
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="ForceKindText.h" />
     <ClInclude Include="GameFiles.h" />
+    <ClInclude Include="GameUpdate.h" />
     <ClInclude Include="GroundTools.h" />
     <ClInclude Include="GroupAction.h" />
     <ClInclude Include="HdMapDrawer.h" />
     <ClInclude Include="HillTool.h" />
+    <ClInclude Include="IconPaths.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
     <ClInclude Include="JetDatabase.h" />
     <ClInclude Include="KeptMovement.h" />
@@ -375,8 +389,10 @@
     <ClInclude Include="MapDocumentFiles.h" />
     <ClInclude Include="MapEditList.h" />
     <ClInclude Include="MapEditor.h" />
+    <ClInclude Include="MapFeaturesModel.h" />
     <ClInclude Include="MapFeaturesPane.h" />
     <ClInclude Include="MapFind.h" />
+    <ClInclude Include="MapListText.h" />
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapName.h" />
     <ClInclude Include="MapOverlay.h" />
@@ -386,6 +402,8 @@
     <ClInclude Include="MapPictureGround.h" />
     <ClInclude Include="MapProblems.h" />
     <ClInclude Include="MapState.h" />
+    <ClInclude Include="MapThumbnail.h" />
+    <ClInclude Include="MapView.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -444,6 +462,9 @@
     <ClInclude Include="portable\PortableBitmap.h">
       <Filter>portable</Filter>
     </ClInclude>
+    <ClInclude Include="portable\PortableDraw.h">
+      <Filter>portable</Filter>
+    </ClInclude>
     <ClInclude Include="portable\PortableFile.h">
       <Filter>portable</Filter>
     </ClInclude>
@@ -486,6 +507,7 @@
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SalvageRecord.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="SaveName.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />
@@ -502,6 +524,8 @@
     <ClInclude Include="StructureLink.h" />
     <ClInclude Include="StructureRecord.h" />
     <ClInclude Include="TacticalMapPane.h" />
+    <ClInclude Include="TacticalMapShape.h" />
+    <ClInclude Include="ThemeColors.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
     <ClInclude Include="TilePaste.h" />

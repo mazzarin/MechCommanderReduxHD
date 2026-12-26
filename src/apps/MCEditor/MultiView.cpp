@@ -3,14 +3,12 @@
 #include "DreditorDoc.h"
 #include "DistributionDialog.h"
 #include "DistributionFile.h"
-#include "EditorObject.h"
 #include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
 #include "MissionForce.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
 #include "OwnScript.h"
-#include "PlaceObjectTool.h"
 #include "SettingsPlayerDialog.h"
 #include "ValueDialog.h"
 #include "resource.h"
@@ -21,12 +19,6 @@
 
 namespace
 {
-    /// <summary>Team 2's side (the Clans).</summary>
-    inline constexpr int32_t TEAM_2_SIDE = 1;
-    /// <summary>Team 2's drop zones beyond which Drop Zones (team 2) is off.</summary>
-    inline constexpr int32_t MAX_TEAM_2_DROP_ZONES = 2;
-    /// <summary>The object id of team 2's drop zone: the drop zone's frame 1.</summary>
-    inline constexpr uint32_t TEAM_2_DROP_ZONE_ID = 1 << 16 | 2;
     /// <summary>The distribution file's extension and the save dialog's filter.</summary>
     const char* const DPK_EXTENSION = ".dpk";
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
@@ -215,17 +207,7 @@ void MultiView::OnMissionObjectivesTeam1()
 
 void MultiView::OnUpdateMissionDropZonesTeam2(CCmdUI* pCmdUI)
 {
-    int32_t teamZones = 0;
-
-    for (const EditorObject* zone : map()->dropZones)
-    {
-        if (zone->side == TEAM_2_SIDE)
-        {
-            teamZones++;
-        }
-    }
-
-    pCmdUI->Enable(teamZones > MAX_TEAM_2_DROP_ZONES ? FALSE : TRUE);
+    pCmdUI->Enable(stateOf(ID_MISSION_DROP_ZONES_TEAM_2).isEnabled);
 }
 
 void MultiView::OnMissionObjectivesTeam2()
@@ -277,10 +259,7 @@ void MultiView::OnMissionSettingsTeam2()
 
 void MultiView::OnMissionDropZonesTeam2()
 {
-    // Original behaviour: unlike team 1's command, no click sound and no redraw.
-    delete tool;
-    tool = new PlaceObjectTool(TEAM_2_DROP_ZONE_ID, TEAM_2_SIDE, false);
-    toolCommand = ID_MISSION_DROP_ZONES_TEAM_2;
+    dropZoneCommand(true);
 }
 
 void MultiView::OnMissionDescription()

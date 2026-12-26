@@ -18,6 +18,7 @@ inline CString shownText(const std::string& text)
     return MCWindows1252::BytesOf(text).value_or(text).c_str();
 }
 
+#ifndef MC_EDITOR_PORTABLE
 /// <summary>What is typed in the field <paramref name="id"/> of <paramref name="dialog"/>, in UTF-8.</summary>
 inline std::string typedText(const CWnd& dialog, int id)
 {
@@ -25,3 +26,4 @@ inline std::string typedText(const CWnd& dialog, int id)
     dialog.GetDlgItemText(id, typed);
     return MCWindows1252::Utf8Of(typed.GetString());
 }
+#endif
