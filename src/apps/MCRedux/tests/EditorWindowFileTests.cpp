@@ -18,10 +18,13 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <format>
+#include <functional>
 #include <optional>
 #include <regex>
 #include <set>
+#include <thread>
 
 namespace
 {
@@ -493,6 +496,53 @@ TEST_CASE("Editor window: the maps last opened are four, the last first")
 
     // The one before it stays whole.
     CHECK_EQ(MCEditorTestFiles::Bytes(file), before);
+    CHECK_EQ(MCEditorTestFiles::FilesIn(folder.Path()).size(), size_t{1});
+}
+
+/// <summary>
+/// The editors of two games' folders keep their settings in one file: each writes it whole, and neither spoils the other's.
+/// </summary>
+TEST_CASE("Editor window: two editors that write their settings at once leave one's, whole")
+{
+    constexpr int32_t Times = 500;
+    const MCScratchFolder folder("mc_editor", "settings-twice");
+    const std::filesystem::path file = folder.Path() / EditorSettings::FILE_NAME;
+    EditorSettings one;
+    one.distributionFolder = "/maps";
+    EditorSettings other = one;
+
+    for (const char* map : {"/a.fit", "/b.fit", "/c.fit", "/d.fit"})
+    {
+        other.addRecent(map);
+    }
+
+    REQUIRE(one.write(file).has_value());
+    std::atomic<int32_t> notWritten = 0;
+    std::atomic<int32_t> writers = 2;
+    const auto writeOften = [&](const EditorSettings& settings)
+    {
+        for (int32_t time = 0; time < Times; ++time)
+        {
+            notWritten += settings.write(file).has_value() ? 0 : 1;
+        }
+
+        --writers;
+    };
+
+    int32_t spoiled = 0;
+    std::thread first(writeOften, std::cref(one));
+    std::thread second(writeOften, std::cref(other));
+
+    while (writers > 0)
+    {
+        const EditorSettings read = EditorSettings::read(file);
+        spoiled += read == one || read == other ? 0 : 1;
+    }
+
+    first.join();
+    second.join();
+    CHECK_EQ(notWritten.load(), 0);
+    CHECK_EQ(spoiled, 0);
     CHECK_EQ(MCEditorTestFiles::FilesIn(folder.Path()).size(), size_t{1});
 }
 
