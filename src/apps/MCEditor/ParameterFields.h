@@ -183,7 +183,7 @@ public:
     /// <remarks>0x00431a30.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>Port-only (Redux HD): its button takes them: the box shows no mark for the keys, and Tab would pass the button.</summary>
-    void takeKeys() override { button.SetFocus(); }
+    void takeKeys() override;
 
 protected:
     CRect pickedBox() const override;

@@ -283,6 +283,12 @@ BOOL TargetField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
     return createLabel(rect, parent);
 }
 
+void TargetField::takeKeys()
+{
+    // The dialog moves its mark for the button that Enter presses along with them.
+    GetParent()->SendMessage(WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(button.m_hWnd), TRUE);
+}
+
 CRect TargetField::pickedBox() const
 {
     CRect box;
