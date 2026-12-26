@@ -148,7 +148,7 @@ begin() {
   next=$3
   shift 3
   echo "== $case"
-  folder=$work/$case
+  folder=$work/case-$case
   log=$folder/log
   app=$folder/apps/$name
   mkdir -p "$folder/home" "$folder/tmp"
