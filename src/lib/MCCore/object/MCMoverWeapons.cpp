@@ -26,6 +26,10 @@ namespace
     /// entries it sorted after the real ones.
     /// </summary>
     constexpr int32_t MoverSortListSize = 100;
+    /// <summary>MCMover::GetFireRange's selector of a left click's attack: the rules' DefaultAttackRange.</summary>
+    constexpr int32_t DefaultRange = -4;
+    /// <summary>1998's own DefaultAttackRange, in meters.</summary>
+    constexpr float RetailAttackRange = 70.0f;
 }
 
 auto MCMover::GetContacts(std::span<int32_t> contactList, int32_t contactCriteria, int32_t sortType) -> int32_t
@@ -449,6 +453,7 @@ auto MCMover::CalcOptimalRange(std::shared_ptr<MCGameObject> target) -> int
 
 auto MCMover::CalcLongestRangeWeapon() -> int32_t
 {
+    const float defaultRange = GetFireRange(DefaultRange);
     float longestRange = 0.0f;
     float shortestRange = 1000000.0f;
     LongestRangeWeapon = 0xff;
@@ -482,6 +487,14 @@ auto MCMover::CalcLongestRangeWeapon() -> int32_t
         }
     }
 
+    // OB-321: a left click's attack under way goes on at what its weapons left reach.
+    if (const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+        pilot != nullptr && pilot->CurTacOrder.AttackParams.Range == DefaultRange &&
+        pilot->OrderFireRange == defaultRange)
+    {
+        pilot->OrderFireRange = GetFireRange(DefaultRange);
+    }
+
     return LongestRangeWeapon;
 }
 
@@ -495,8 +508,18 @@ auto MCMover::GetFireRange(int32_t which) -> float
             return WeaponRange[1];
         case 2:
             return WeaponRange[2];
-        case -4:
-            return DefaultAttackRange;
+        case DefaultRange:
+        {
+            // OB-321 (fixed): the original's is the rules' distance whatever the unit carries. 1998's rules say 70 m; a fan
+            // campaign's that say more (Darkest Hours' and Prometheus's 150) stopped a unit of short weapons out of their
+            // reach, circling and never firing. So no farther than its longest reaches, and as 1998's up to theirs.
+            if (LongestRangeWeapon == 0xff)
+            {
+                return DefaultAttackRange;
+            }
+
+            return std::min(DefaultAttackRange, std::max(GetFireRange(-2), RetailAttackRange));
+        }
         case -3:
             return 0.0f;
         case -2:

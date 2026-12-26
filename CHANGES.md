@@ -478,6 +478,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
   way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
   the orders you had queued after never came.
+- A unit you order to attack in a campaign whose rules stop it far from its target (Darkest Hours' and Prometheus's 150 m,
+  where 1998's say 70) comes as near as its own weapons need (OB-321). The original stopped every unit at the rules'
+  distance, so one with only short-range weapons circled out of their reach and never fired. 1998's campaigns and
+  multiplayer play as before.
 
 ### Logistics and Menus
 
