@@ -34,6 +34,7 @@
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCServiceSignaling.h"
 #include "platform/MCSocket.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
@@ -176,6 +177,18 @@ namespace
         MCStandIns(const MCStandIns&) = delete;
         MCStandIns& operator=(const MCStandIns&) = delete;
     };
+
+    /// <summary>What the service says to turn a game away for good, and what INTERNET then reads.</summary>
+    struct MCTurnedAway
+    {
+        std::string_view Said;
+        std::string_view Reads;
+        /// <summary>Whether the service's games list is held to it too: a blocked copy still gets the list.</summary>
+        bool ListHeld;
+    };
+
+    constexpr std::array TurnedAway = {MCTurnedAway{"update", "Update to play online.", true},
+                                       MCTurnedAway{"banned", "This copy is blocked from online games.", false}};
 
     /// <summary>INTERNET's screen (made by its first opening).</summary>
     MCGamesScreen& Internet()
@@ -973,17 +986,10 @@ TEST_CASE_ISOLATED("game: INTERNET lists and joins no MechCommander Online room 
         return;
     }
 
-    struct MCTurnedAway
-    {
-        std::string_view Said;
-        std::string_view Reads;
-    };
-
     MCStandIns standIns;
     REQUIRE(MCTestGame::StartLogistics());
 
-    for (const MCTurnedAway& turned :
-         {MCTurnedAway{"update", "Update to play online."}, {"banned", "This copy is blocked from online games."}})
+    for (const MCTurnedAway& turned : TurnedAway)
     {
         const MCTest::Scope scope(std::format("the service says \"{}\"", turned.Said));
         MCGamesScreen& screen = OpenInternet();
@@ -1002,7 +1008,7 @@ TEST_CASE_ISOLATED("game: INTERNET lists and joins no MechCommander Online room 
         CHECK(screen.Seen().PickName.empty());
         CHECK(!screen.Seen().CanJoin);
 
-        // Its password typed all the same: MCO isn't asked.
+        // Typed all the same: MCO isn't asked.
         const size_t joins = standIns.Mco.Asked("register_peer");
         screen.PasswordWindow()->SetTyped(std::string(BunkerPassword));
         screen.PasswordWindow()->PressJoin();
@@ -1014,6 +1020,8 @@ TEST_CASE_ISOLATED("game: INTERNET lists and joins no MechCommander Online room 
 
         screen.Back();
         REQUIRE(SettleUntil([] { return !OnInternet(); }));
+        // It holds while the game runs: the next word is another game's.
+        MCServiceTurnedAway::Forget();
     }
 }
 
@@ -1053,6 +1061,86 @@ TEST_CASE_ISOLATED("game: a join of a MechCommander Online room under way is cal
     CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
     CHECK(!screen.Seen().InRoom);
     CHECK(DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service turning this game away for good on a game's own socket (JOIN GAME), the list's still
+/// open: INTERNET lists nothing and leaves MCO's lobby, and stays so left and come back to with the list slow to come.
+/// A list on a socket opened since says an update is no longer asked for; of a block it says nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a game's own socket turned away for good closes INTERNET's list too, left and come back to, "
+                   "until the service takes this game again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+
+    for (const MCTurnedAway& turned : TurnedAway)
+    {
+        const MCTest::Scope scope(std::format("the service says \"{}\"", turned.Said));
+        MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+        standIns.Games.RefuseJoinsWith = std::string(turned.Said);
+        PickNamed(screen, "Bob's game");
+        screen.PressJoin();
+        REQUIRE(SettleUntil([&] { return DialogText() == turned.Reads; }));
+
+        // INTERNET stays up: UPDATE, the first button when it's offered, would open its page.
+        if (turned.Said == "update")
+        {
+            PressDialogCancel();
+        }
+        else
+        {
+            PressDialogOk();
+        }
+
+        Settle();
+        CHECK(OnInternet());
+        CHECK_EQ(screen.Seen().Empty, std::string(turned.Reads));
+        CHECK(screen.Seen().Rows.empty());
+        CHECK(!screen.Seen().CanJoin);
+        CHECK(SettleUntil([] { return !MCMcoRooms::Now().Seen().Listed; }));
+        // The list's socket was let in before that: what it still hears doesn't say this game is taken again.
+        standIns.List.Send(MCInternetSpots::Listing(Json::array(), 2, 0));
+        REQUIRE(SettleUntil([&] { return standIns.List.Inbox.empty(); }));
+        CHECK_EQ(screen.Seen().Empty, std::string(turned.Reads));
+
+        screen.Back();
+        REQUIRE(SettleUntil([] { return !OnInternet(); }));
+        const size_t registered = standIns.Mco.Asked("register_peer");
+        MCGamesScreen& again = OpenInternet();
+        CHECK_EQ(again.Seen().Empty, std::string(turned.Reads));
+        // Past the wait for the list, after which MCO's rooms would show without it.
+        const auto past = std::chrono::steady_clock::now() + MCGamesList::McoListWait + PollMost * 2;
+        REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() >= past; }));
+        CHECK(again.Seen().Rows.empty());
+        CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
+
+        standIns.Games.RefuseJoinsWith.reset();
+        standIns.List.Send(BobsListing());
+
+        if (turned.ListHeld)
+        {
+            // Taken again: the list, and MCO's rooms with it.
+            CHECK(SettleUntil([&] { return again.Seen().Rows.size() == 4; }));
+        }
+        else
+        {
+            // The list says nothing of a block.
+            REQUIRE(SettleUntil([&] { return standIns.List.Inbox.empty(); }));
+            CHECK_EQ(again.Seen().Empty, std::string(turned.Reads));
+            CHECK(again.Seen().Rows.empty());
+            CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
+        }
+
+        again.Back();
+        REQUIRE(SettleUntil([] { return !OnInternet(); }));
+        MCServiceTurnedAway::Forget();
+    }
 }
 
 /// <summary>
