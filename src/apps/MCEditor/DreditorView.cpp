@@ -741,6 +741,7 @@ void DreditorView::enableEditItems(CMenu& popup) const
     enable(ID_EDIT_COPY, canCopy);
     enable(ID_EDIT_DUPLICATE, canCopy);
     enable(ID_EDIT_PASTE, canPasteObjects());
+    enable(ID_ROTATE_BUILDING, canEditObjects());
 }
 
 void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command)
@@ -859,7 +860,9 @@ void DreditorView::moveSelectedVertices(int32_t step)
 
 void DreditorView::raiseOrLower(int32_t step)
 {
-    if (map()->selectedVertices.empty())
+    // Port: during a pick on the map the selection stays as it is, and the command makes its tool the tool, as the others
+    // do.
+    if (map()->selectedVertices.empty() || isPicking())
     {
         if (step == RAISE_STEP)
         {
@@ -1812,8 +1815,9 @@ void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
 
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
-    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg).
-    if (dragging)
+    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg). During a pick on the map they would change
+    // what the box that waits for it is about, or put another box in its place.
+    if (dragging || isPicking())
     {
         Default();
         return;
@@ -2860,14 +2864,15 @@ void DreditorView::OnOverlayCommand(UINT nID)
 
 LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 {
+    const auto id = static_cast<int32_t>(wParam);
+
     // EB-085: the original deletes the tool during a drag too (Ctrl+Tab turns the palette's page), and the drag's end
-    // then asks it for its action.
-    if (dragging)
+    // then asks it for its action. A page turned during a pick on the map leaves the pick on.
+    if (dragging || (isPicking() && id == NO_PICK))
     {
         return 0;
     }
 
-    const auto id = static_cast<int32_t>(wParam);
     const auto side = static_cast<int32_t>(lParam);
     // The command of the object's type.
     const int32_t command = static_cast<int32_t>(objectIdType(static_cast<uint32_t>(id))) + OBJECT_COMMANDS;
@@ -2910,13 +2915,14 @@ LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 
 LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
 {
+    const auto id = static_cast<int32_t>(wParam);
+
     // EB-085: as for a building.
-    if (dragging)
+    if (dragging || (isPicking() && id == NO_PICK))
     {
         return 0;
     }
 
-    const auto id = static_cast<int32_t>(wParam);
     const auto sideAndVariant = static_cast<int32_t>(lParam);
     playClickSound();
     // The command of the mover's group.
@@ -3257,6 +3263,9 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
     delete tool;
     tool = new MapPickTool(static_cast<int32_t>(wParam), *reinterpret_cast<const CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
+    // Port: the original stays in select mode, and a command (Backspace for a path's last point) then works on the
+    // selection: it erased the unit whose settings wait for the pick.
+    selectMode = false;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.
     if (objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd))
@@ -3300,7 +3309,8 @@ void DreditorView::OnRotateBuilding()
 
 void DreditorView::OnUpdateRotateBuilding(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable(clickedObject != nullptr && clickedObject->hasOtherFrame() ? TRUE : FALSE);
+    // Port: the object turned is a new one, so not while its settings or an objective about it are open.
+    pCmdUI->Enable(canEditObjects() && clickedObject != nullptr && clickedObject->hasOtherFrame() ? TRUE : FALSE);
 }
 
 void DreditorView::OnMissionTimeOfDay(UINT nID)

@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "ObjectiveSettings.h"
+#include "EditorMap.h"
+#include "MissionFile.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
@@ -189,4 +191,69 @@ void settleObjective(Objective& objective, bool isNew)
 
     objective.withdrawnCount = objective.withdrawnCount && objective.unitType.IsEmpty();
     objective.endsWithPrimaries = objective.endsWithPrimaries && !objective.primary;
+}
+
+bool putObjectives(EditorMap& map, std::vector<ObjectiveRow> rows)
+{
+    const NumberedObjectives numbered = numberedObjectives(map);
+    std::vector<std::unique_ptr<Objective>> gone;
+    std::vector<const Objective*> placed;
+    bool isChanged = false;
+
+    for (ObjectiveRow& row : rows)
+    {
+        if (row.was == nullptr)
+        {
+            if (row.now != nullptr)
+            {
+                placed.push_back(row.now.get());
+                map.addObjective(row.now.release());
+                isChanged = true;
+            }
+
+            continue;
+        }
+
+        const auto place = std::ranges::find(map.objectives, row.was);
+
+        if (place == map.objectives.end() || (row.now != nullptr && row.now->equals(*row.was)))
+        {
+            continue;
+        }
+
+        isChanged = true;
+        gone.emplace_back(row.was);
+
+        if (row.now == nullptr)
+        {
+            map.objectives.erase(place);
+            continue;
+        }
+
+        // Of another kind now, it's a new one: the row's to the events all the same.
+        row.now->identity = row.was->identity;
+        placed.push_back(row.now.get());
+        *place = row.now.release();
+    }
+
+    // Once all of them are there: the flag of an area that another has now stays.
+    for (const std::unique_ptr<Objective>& objective : gone)
+    {
+        objective->release(map);
+    }
+
+    for (const Objective* objective : placed)
+    {
+        if (objective->type == OBJECTIVE_MOVE_TO_AREA)
+        {
+            const auto& area = static_cast<const AreaParameter&>(*objective->parameters[0]);
+            int32_t col = 0;
+            int32_t row = 0;
+            map.worldToCell(area.x, area.y, &col, &row);
+            map.addAreaFlag(col, row);
+        }
+    }
+
+    renumberObjectives(map, numbered);
+    return isChanged;
 }

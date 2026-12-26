@@ -1293,15 +1293,24 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Undoing an erase brings back everything that went with it: a control's links, the objectives, and the orders of units that
   aimed at it. So does undoing water, a cliff or a change of height that took a building away. The original brought back the
   building alone, or after water on level ground, nothing.
-- Erasing a selection asks its questions first, and a No keeps all of it.
-- Undoing a turn no longer undoes the building's links, nor asks about its objectives.
+- Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
+  changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
+- **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
+  changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
+- Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
+  then crashed the editor. The other commands no longer change what's selected during a pick on the map either.
+- A right click does nothing while you pick something on the map, and a unit can't be rotated from its menu while its
+  settings are open: they could be left with a unit that was gone.
+- Taking another tool while you pick a path takes the path's lines off the map.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
 - The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
   its OK.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
-  original kept no undo step for it, so Undo took all of the control's links at once.
+  original kept no undo step for it, so Undo took all of the control's links at once. Unlinking a turret and its control in
+  one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
 - Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
@@ -1329,7 +1338,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
-  removed.
+  removed. Cancel then leaves all of them as they were, and OK with nothing changed doesn't mark the mission as changed.
+- Two objectives of a solo mission that name the same unit each count all of their units. The original left it out of the
+  first, which was then won with the unit alive. Saving such a mission again cures it.
 - Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
   values, they did nothing.
 - The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.

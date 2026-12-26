@@ -86,6 +86,8 @@ public:
     ObjectCopy(const ObjectCopy&) = delete;
     ObjectCopy& operator=(const ObjectCopy&) = delete;
 
+    /// <summary>Whether it was copied on a map of the terrain set loaded now.</summary>
+    bool isOfSetLoaded() const;
     /// <summary>Whether there is nothing in it.</summary>
     bool isEmpty() const { return _objects.empty() && _tiles.empty(); }
     /// <summary>Whether there is anything in it but bare ground.</summary>

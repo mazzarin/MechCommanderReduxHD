@@ -38,4 +38,6 @@ private:
     };
 
     std::vector<Tile> _tiles;
+    /// <summary>The height of the map's lowest tile when they were taken.</summary>
+    int32_t _baseElevation = 0;
 };

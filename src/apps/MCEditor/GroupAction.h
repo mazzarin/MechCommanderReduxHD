@@ -59,6 +59,12 @@ public:
     /// Whether they are on the map; when a cell is taken, or an objective has no room, nothing is changed.
     /// </returns>
     bool putBack(bool select);
+    /// <summary>
+    /// Whether <paramref name="groups"/>, taken off <paramref name="map"/> one after the other, can all go back: their cells
+    /// are free, and each side has room for its objectives that went with them.
+    /// </summary>
+    /// <param name="refusal">What is said of an objective without room.</param>
+    static bool canPutBack(EditorMap& map, const std::vector<const GroupAction*>& groups, CString& refusal);
 
 private:
     /// <summary>An objective that went with the group, its place among the map's, and how many its side had.</summary>
@@ -101,8 +107,6 @@ private:
     bool takeBack();
     /// <summary>Deletes the recorded objects.</summary>
     void forgetObjects();
-    /// <summary>Whether each side has room for its objectives that went with the group; else the refusal says so.</summary>
-    bool objectivesFit();
     /// <summary>The map's objects the recorded ones are of, in the map's order, and the place of each in its list.</summary>
     std::vector<EditorObject*> findOnMap(std::vector<size_t>& places) const;
     /// <summary>Takes the links of <paramref name="group"/>'s objects off the map and records them.</summary>

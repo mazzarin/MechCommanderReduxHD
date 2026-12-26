@@ -111,6 +111,7 @@ public:
     /// <summary>
     /// Sets the selected vertices to their average elevation (truncated), then lays the look on every selected tile.
     /// </summary>
+    /// <returns>Whether the library has the look; false, the use undone, when a stranded object can't be removed.</returns>
     /// <remarks>0x00407dc0.</remarks>
     bool applyToSelection(EditorMap& map, int32_t step) override;
     /// <summary>

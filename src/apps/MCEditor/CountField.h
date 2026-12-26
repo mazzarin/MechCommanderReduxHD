@@ -7,7 +7,7 @@
 /// Port-only (Redux HD): a dialog box's field for how many there are of what's picked in its list, 1 to a most. What is
 /// typed counts as it's typed.
 /// </summary>
-class NumberField : public CEdit
+class CountField : public CEdit
 {
 public:
     /// <summary>

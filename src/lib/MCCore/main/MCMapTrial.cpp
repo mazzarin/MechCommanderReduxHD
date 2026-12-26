@@ -20,6 +20,8 @@
 #include "main/MCHdSettings.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
@@ -36,6 +38,7 @@
 #include "network/MCMatchFeatures.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
@@ -43,6 +46,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCManualClock.h"
 #include "platform/MCUtf8Path.h"
+#include "platform/MCWindows1252.h"
 #include "save/MCMissionLaunch.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlFlow.h"
@@ -54,8 +58,19 @@ namespace
     constexpr uint64_t NanosecondsPerSecond = 1'000'000'000;
     /// <summary>The frames a trial's mission may take to be under way, before the trial gives up on it.</summary>
     constexpr int32_t MostFramesToStart = 6000;
-    /// <summary>How often a solo mission's force is sent at the nearest enemy, in seconds.</summary>
-    constexpr int32_t SecondsBetweenOrders = 5;
+    /// <summary>
+    /// When the trial looks at the mission: as each second ends, so what comes in a second is told with that second.
+    /// </summary>
+    constexpr float FirstLook = 0.9f;
+    constexpr float SecondsBetweenLooks = 1.0f;
+    /// <summary>
+    /// A solo mission's force is sent at the nearest enemy at the second look, past the start-up's turns, and at every
+    /// fifth from there.
+    /// </summary>
+    constexpr int32_t LooksBetweenOrders = 5;
+    constexpr int32_t LookOfOrders = 2;
+    /// <summary>By when units in ambush have shut down, in seconds: that isn't told, as they start so.</summary>
+    constexpr float InAmbush = 2.0f;
     /// <summary>The most of the game's own checks that a report tells of.</summary>
     constexpr size_t MostNoted = 50;
     /// <summary>The exit codes of a trial that can't start, and of one that ended itself, stuck.</summary>
@@ -78,7 +93,7 @@ namespace
     {
         /// <summary>A solo mission's: the game on its way to its main menu.</summary>
         Booting,
-        /// <summary>The mission loading, and its start-up's turns.</summary>
+        /// <summary>The mission loading.</summary>
         Starting,
         Playing,
         Over,
@@ -104,7 +119,7 @@ namespace
         int32_t Stops = 0;
     };
 
-    /// <summary>A building as the trial last saw it.</summary>
+    /// <summary>A building, a wall or a bridge as the trial last saw it.</summary>
     struct MCSeenBuilding
     {
         bool IsGone = false;
@@ -198,7 +213,16 @@ namespace
                                                    : MCMapSide::Neutral;
     }
 
-    /// <summary>Whether the trial tells of a map object: a building, a turret, a gate, not a tree or a mark.</summary>
+    /// <summary>The map's side a unit is on.</summary>
+    int32_t SideOf(MCMover& unit)
+    {
+        // A match's third side has its ally's alignment where it fights alongside a team.
+        return unit.GetCommanderId() == MCForces::RenegadesCommander ? MCMapSide::Third : SideOf(unit.GetAlignment());
+    }
+
+    /// <summary>
+    /// Whether the trial tells of a map object: a building, a turret, a gate, a wall or a bridge, not a tree or a mark.
+    /// </summary>
     bool IsReported(const MCBaseObject& object)
     {
         switch (object.ObjectClass)
@@ -209,9 +233,23 @@ namespace
             case MCObjectClass::Turret:
             case MCObjectClass::Gate:
                 return object.PartId >= MCObjectList::FirstListedPartId;
+            case MCObjectClass::MiscTerrainObject:
+                return static_cast<const MCMiscTerrainObject&>(object).Kind != MCMiscTerrainKind::Forest &&
+                       object.PartId >= MCObjectList::FirstListedPartId;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="building"/> has been destroyed. A wall or a bridge that the map has broken is disabled from
+    /// its first turn, which comes with a unit or the view near it: only one that fell since is gone.
+    /// </summary>
+    bool IsGone(MCGameObject& building)
+    {
+        return building.ObjectClass == MCObjectClass::MiscTerrainObject
+                   ? static_cast<const MCMiscTerrainObject&>(building).Destroyed
+                   : building.IsDisabled() != 0;
     }
 
     class MCTrial
@@ -246,6 +284,26 @@ namespace
 
             _Callback->SetExec(Frame);
             GuiSystem().AddCallback(_Callback);
+        }
+
+        void Begin()
+        {
+            if (_Phase != MCPhase::Starting)
+            {
+                return;
+            }
+
+            _Phase = MCPhase::Playing;
+            Write({.Event = MCTrialEvent::Started});
+            LookAtUnits(true);
+            LookAtBuildings(true);
+
+            for (int32_t number = 0; Scenario()->Objectives.IsValid(number); number++)
+            {
+                _Objectives.push_back(MCScenarioObjective::Pending);
+            }
+
+            LookAtObjectives();
         }
 
         void TakeResult(uint32_t result)
@@ -298,17 +356,8 @@ namespace
                     break;
                 }
                 case MCPhase::Starting:
-                {
-                    if (IsUnderWay())
-                    {
-                        Begin();
-                    }
-                    else
-                    {
-                        CountToStart();
-                    }
+                    CountToStart();
                     break;
-                }
                 case MCPhase::Playing:
                     PlayFrame();
                     break;
@@ -322,13 +371,6 @@ namespace
             return Mission() != nullptr && Mission()->State == MCMissionState::Logistics &&
                    MCMenuScreens::Top() == MCMenuScreens::Main() && !MCScreenChange::Running() &&
                    !MCScreenFlow::Waiting();
-        }
-
-        /// <summary>Past the start-up's turns, the sensors' passes run.</summary>
-        static bool IsUnderWay()
-        {
-            return Mission() != nullptr && Mission()->State == MCMissionState::Scenario && Scenario() != nullptr &&
-                   !Scenario()->StartingUp && Scenario()->StartUpTurns < Turn;
         }
 
         void CountToStart()
@@ -354,7 +396,7 @@ namespace
             }
 
             GlobalLog()->SetUpBriefingScreen();
-            MCMechBay::CrewSpares();
+            FillForce();
 
             if (DeployReady() == 0)
             {
@@ -366,6 +408,21 @@ namespace
                 Stop(begun == MCDeploy::MCBegin::TooManyUnits ? MCDeploy::TooManyUnitsText()
                                                               : std::string("BEGIN MISSION refuses its force"));
                 KillTheGame(CantStart);
+            }
+        }
+
+        /// <summary>What the player starts with put in the force while it has room: the 'Mechs, then the vehicles.</summary>
+        static void FillForce()
+        {
+            MCMechBay::CrewSpares();
+
+            // A copy of the list: a vehicle that joins the force leaves it.
+            for (const std::shared_ptr<MCLogVehicle>& vehicle : std::vector(GlobalLog()->VehicleList->Vehicles))
+            {
+                if (!MCMechBay::JoinForce(*vehicle))
+                {
+                    break;
+                }
             }
         }
 
@@ -416,43 +473,27 @@ namespace
             DeployReady();
         }
 
-        void Begin()
-        {
-            _Phase = MCPhase::Playing;
-            _Began = ScenarioTime;
-            Write({.Event = MCTrialEvent::Started});
-            LookAtUnits(true);
-            LookAtBuildings(true);
-
-            for (int32_t number = 0; Scenario()->Objectives.IsValid(number); number++)
-            {
-                _Objectives.push_back(MCScenarioObjective::Pending);
-            }
-
-            LookAtObjectives();
-            LookAtEvents();
-        }
-
         void PlayFrame()
         {
-            const bool isOver = _Asked.Solo && _Result.has_value();
+            const bool isOver = (_Asked.Solo && _Result.has_value()) || Now() >= static_cast<float>(_Asked.Seconds);
 
-            if (!isOver && ++_Frames % FramesPerSecond != 0)
+            if (!isOver && Now() < _NextLook)
             {
                 return;
             }
 
+            _NextLook += SecondsBetweenLooks;
             LookAtUnits(false);
             LookAtBuildings(false);
             LookAtObjectives();
             LookAtEvents();
 
-            if (isOver || Now() >= _Asked.Seconds)
+            if (isOver)
             {
                 End();
             }
 
-            if (_Asked.Attack && _Frames % (SecondsBetweenOrders * FramesPerSecond) == FramesPerSecond)
+            if (++_Looks % LooksBetweenOrders == LookOfOrders && _Asked.Attack)
             {
                 AttackNearest();
             }
@@ -481,7 +522,7 @@ namespace
             {
                 seen.IsPlayers = _Asked.Solo && unit.GetTeam() == HomeTeam();
                 seen.Name = NameOf(unit, seen.IsPlayers);
-                seen.Side = SideOf(unit.GetAlignment());
+                seen.Side = SideOf(unit);
                 seen.State = isFirst ? state : MCTrialState::Waiting;
                 seen.At = unit.Position;
 
@@ -503,7 +544,11 @@ namespace
             {
                 const MCTrialEvent event = EventOf(seen.State, state);
                 seen.State = state;
-                WriteUnit(event, part, seen);
+
+                if (event != MCTrialEvent::ShutDown || Now() >= InAmbush)
+                {
+                    WriteUnit(event, part, seen);
+                }
             }
 
             LookAtOrder(part, unit, seen);
@@ -554,7 +599,7 @@ namespace
 
         void LookAtBuilding(MCGameObject& building, bool isFirst)
         {
-            const MCSeenBuilding now{.IsGone = building.IsDisabled() != 0,
+            const MCSeenBuilding now{.IsGone = IsGone(building),
                                      .IsCaptured = building.IsCaptured() != 0,
                                      .Alignment = building.GetAlignment()};
             const auto [found, isNew] = _Buildings.try_emplace(building.PartId, now);
@@ -572,11 +617,17 @@ namespace
                 return;
             }
 
+            // A solo mission's building is taken once, and a match's is taken back too, by a team. One that the script gives
+            // to another side isn't taken.
+            const bool isTaken = now.IsCaptured && !before.IsCaptured;
+            const bool isTakenBack = !_Asked.Solo && now.IsCaptured && now.Alignment != before.Alignment &&
+                                     SideOf(now.Alignment) != MCMapSide::Neutral;
+
             if (now.IsGone && !before.IsGone)
             {
                 write(MCTrialEvent::Destroyed);
             }
-            else if ((now.IsCaptured && !before.IsCaptured) || (now.IsCaptured && now.Alignment != before.Alignment))
+            else if (isTaken || isTakenBack)
             {
                 write(MCTrialEvent::Captured);
             }
@@ -591,7 +642,7 @@ namespace
                 if (objective.Status != std::exchange(_Objectives[number], objective.Status))
                 {
                     Write({.Event = MCTrialEvent::Objective,
-                           .Name = objective.Name,
+                           .Name = MCWindows1252::Utf8Of(objective.Name),
                            .Number = static_cast<int32_t>(number),
                            .State =
                                std::string(objective.Status == MCScenarioObjective::Succeeded ? MCTrialState::Done
@@ -735,7 +786,8 @@ namespace
             KillTheGame(0);
         }
 
-        double Now() const { return _Phase == MCPhase::Playing ? ScenarioTime - _Began : 0.0; }
+        /// <summary>The mission's own time, which its events go by, in seconds.</summary>
+        float Now() const { return _Phase == MCPhase::Playing ? ScenarioTime : 0.0f; }
 
         void WriteUnit(MCTrialEvent event, int32_t part, const MCSeenUnit& unit)
         {
@@ -751,8 +803,7 @@ namespace
 
         void Write(MCTrialLine line)
         {
-            constexpr double Tenths = 10.0;
-            line.At = std::round(Now() * Tenths) / Tenths;
+            line.At = std::floor(Now());
             _Report << line.Text() << '\n' << std::flush;
         }
 
@@ -762,9 +813,8 @@ namespace
         std::shared_ptr<MCGuiCallback> _Callback;
         MCPhase _Phase = MCPhase::Booting;
         int32_t _FramesToStart = 0;
-        /// <summary>The frames played, and the scenario's time as they began.</summary>
-        int32_t _Frames = 0;
-        float _Began = 0.0f;
+        int32_t _Looks = 0;
+        float _NextLook = FirstLook;
         std::optional<int32_t> _Result;
         std::set<std::string, std::less<>> _Noted;
         std::map<int32_t, MCSeenUnit> _Units;
@@ -868,6 +918,11 @@ namespace MCMapTrial
     void Arm()
     {
         current()->Arm();
+    }
+
+    void Begin()
+    {
+        current()->Begin();
     }
 
     void TakeResult(uint32_t result)

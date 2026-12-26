@@ -1176,6 +1176,16 @@ TEST_CASE("map editor: the ground around pasted ground blends into its textures,
     paved[0].Ground.Whole = true;
     CHECK(MCGroundAround(map, paved, rules).empty());
 
+    // Not under water: ground at the lowest height is.
+    MCGroundMap low = FlatGround(7, 5, Grass, 1);
+    low.Tiles[2 * 7 + 2].Whole = true;
+    const std::vector<MCGroundChange> lake = {{2 * 7 + 1, FlatGround(1, 1, Water, 0).Tiles[0]},
+                                              {2 * 7 + 3, FlatGround(1, 1, Water, 0).Tiles[0]}};
+    const MCGroundTile sunk = Stamped(low, lake, rules).Tiles[2 * 7 + 2];
+    CHECK_EQ(sunk.Elevations[0], 0);
+    CHECK((sunk.Textures == GroundTextures{Water, Water, Water, Water}));
+    CHECK(!sunk.Whole);
+
     // A rough tile is rough on every corner or none.
     map = FlatGround(7, 5, Rough, 4);
     CHECK((Stamped(map, stamp, rules).Tiles[2 * 7 + 2].Textures == GroundTextures{Grass, Dirt, Grass, Dirt}));

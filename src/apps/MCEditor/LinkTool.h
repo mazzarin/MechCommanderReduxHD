@@ -8,7 +8,7 @@
 #include "EditorTool.h"
 #include "MapMarker.h"
 
-class DreditorDoc;
+class MapDocument;
 
 // The Link and Unlink Buildings tools (virtual table 0x004fabec), their action (0x004fac18) and the line from the
 // control structure to the cursor (0x004fac24). Their source file name wasn't kept; the names are the port's.
@@ -56,7 +56,7 @@ public:
 
     /// <summary>
     /// Records <paramref name="link"/> as it is, with <paramref name="change"/>, unless a record for its control
-    /// structure's cell is there.
+    /// structure's cell is there: a changed set's becomes a removed one's then, as the set was.
     /// </summary>
     /// <remarks>0x0040be40, and inlined in the tool.</remarks>
     void record(const ControlLink& link, Change change);
@@ -87,7 +87,7 @@ class LinkMarker : public MapMarker
 public:
     /// <summary>Draws the line from (<paramref name="x"/>, <paramref name="y"/>) to the cursor.</summary>
     /// <returns>true.</returns>
-    /// <remarks>0x0040b790.</remarks>
+    /// <remarks>0x0040b790 (EditorMapDraw.cpp).</remarks>
     bool draw(HDC dc, int32_t width, int32_t height, int32_t x, int32_t y, int32_t zoom) override;
 
     /// <summary>The cursor's offset from the mark (+4, +8).</summary>
@@ -109,7 +109,7 @@ class LinkTool : public CursorTool
 public:
     /// <summary>The Link tool with <paramref name="link"/>, else the Unlink tool, for <paramref name="document"/>'s map.</summary>
     /// <remarks>0x0040a990.</remarks>
-    LinkTool(DreditorDoc& document, bool link);
+    LinkTool(MapDocument& document, bool link);
     /// <summary>Takes the line off the map and deletes it.</summary>
     /// <remarks>0x0040aa40.</remarks>
     ~LinkTool() override;
@@ -177,7 +177,7 @@ private:
     int32_t controllerCol = -1;
     int32_t controllerRow = -1;
     /// <summary>The document whose map the line is on (+0x828).</summary>
-    DreditorDoc& document;
+    MapDocument& document;
     /// <summary>The Link tool rather than the Unlink tool (+0x82c).</summary>
     bool link;
     /// <summary>The use's action (+0x830).</summary>

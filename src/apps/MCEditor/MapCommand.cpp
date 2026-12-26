@@ -57,6 +57,9 @@ namespace
     constexpr int32_t SEED_MOST = 1'000'000;
     constexpr int32_t SECONDS_PER_MINUTE = 60;
     constexpr size_t DROPPED_LINE_ENDS = 1;
+    /// <summary>What names the game's folder, before a verb is looked for.</summary>
+    constexpr std::array<std::string_view, 2> FOLDER_OPTIONS = {"--data", "-d"};
+    constexpr std::string_view OPTION_START = "--";
 
     /// <summary>What a verb takes besides a map's name and --json: its options, and a list of changes.</summary>
     struct Verb
@@ -132,6 +135,12 @@ namespace
         return true;
     }
 #endif
+
+    /// <summary>Whether the option at <paramref name="place"/> has a value after it, which another option isn't.</summary>
+    template <typename Word> bool hasValue(std::span<const Word> words, size_t place)
+    {
+        return place + 1 < words.size() && !words[place + 1].starts_with(OPTION_START);
+    }
 
     CommandResult<int32_t> numberOf(std::string_view text, std::string_view option, int32_t least, int32_t most)
     {
@@ -242,7 +251,13 @@ namespace
         {
             const std::string& word = arguments[i];
 
-            if (!word.starts_with("--"))
+            // One with a folder after it has been taken (mapCommandLineOf).
+            if (std::ranges::contains(FOLDER_OPTIONS, word))
+            {
+                return std::unexpected(std::format("{} needs a value after it.", word));
+            }
+
+            if (!word.starts_with(OPTION_START))
             {
                 words.push_back(word);
             }
@@ -277,7 +292,7 @@ namespace
                 // What campaign does in any case.
                 continue;
             }
-            else if (i + 1 == arguments.size())
+            else if (!hasValue(arguments, i))
             {
                 return std::unexpected(std::format("{} needs a value after it.", word));
             }
@@ -379,9 +394,7 @@ MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
 
     for (size_t i = 0; i < words.size(); i++)
     {
-        const bool isFolder = words[i] == "--data" || words[i] == "-d";
-
-        if (isFolder && i + 1 < words.size())
+        if (std::ranges::contains(FOLDER_OPTIONS, words[i]) && hasValue(words, i))
         {
             const std::string_view folder = words[++i];
             line.folder = std::u8string(folder.begin(), folder.end());

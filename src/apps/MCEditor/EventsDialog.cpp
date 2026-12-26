@@ -263,6 +263,7 @@ void EventsDialog::showEvent()
     const bool wasShowing = std::exchange(_isShowing, true);
     _nameMistake.clear();
     SetDlgItemText(IDC_EVENT_NAME, _event.has_value() ? shownText(_edit.events()[*_event].Name) : CString());
+    _name.GetWindowText(_shownName);
     CheckDlgButton(IDC_EVENT_AGAIN, _event.has_value() && _edit.events()[*_event].Again ? BST_CHECKED : BST_UNCHECKED);
     _isShowing = wasShowing;
     showState();
@@ -454,8 +455,16 @@ void EventsDialog::OnNameChanged()
         return;
     }
 
-    _nameMistake = _edit.nameMistake(*_event, typedText(*this, IDC_EVENT_NAME));
+    const std::optional<std::string> typed = typedName();
+    _nameMistake = typed.has_value() ? _edit.nameMistake(*_event, *typed) : std::string();
     showState();
+}
+
+std::optional<std::string> EventsDialog::typedName() const
+{
+    CString name;
+    _name.GetWindowText(name);
+    return name != _shownName ? std::optional(typedText(*this, IDC_EVENT_NAME)) : std::nullopt;
 }
 
 void EventsDialog::takeName()
@@ -465,9 +474,10 @@ void EventsDialog::takeName()
         return;
     }
 
-    if (const std::string typed = typedText(*this, IDC_EVENT_NAME); typed != _edit.events()[*_event].Name)
+    if (const std::optional<std::string> typed = typedName(); typed.has_value())
     {
-        _edit.rename(*_event, typed);
+        _edit.rename(*_event, *typed);
+        _name.GetWindowText(_shownName);
         showLines();
         showState();
     }
@@ -521,9 +531,12 @@ void EventsDialog::OnLineDoubleClicked(UINT nID, [[maybe_unused]] NMHDR* pNMHDR,
     *pResult = 0;
 }
 
-void EventsDialog::OnLineKey([[maybe_unused]] UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
+void EventsDialog::OnLineKey(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
 {
-    if (reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE)
+    // A click under its lines gives a list the keys, but leaves the line picked in another.
+    const auto list = static_cast<EventList>(nID - IDC_EVENT_WHEN_LIST);
+
+    if (reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE && listOf(list).picked().has_value())
     {
         OnRemoveLine();
     }

@@ -3,6 +3,7 @@
 #include <list>
 
 #include "EditorTool.h"
+#include "lib/MCOptionalRef.h"
 
 class CWnd;
 class EditorObject;
@@ -89,8 +90,8 @@ public:
     /// <remarks>0x0046f700.</remarks>
     MapPickTool(int32_t mode, const CWnd& window);
     /// <remarks>
-    /// 0x0046f7d0. Original behaviour: the line marker stays on the map. Port-only (Redux HD): the status bar's prompt
-    /// goes, and the window hears of a pick that has no answer (<see cref="WM_EDITOR_PICK_LEFT"/>).
+    /// 0x0046f7d0. Port: a path's lines go with it, which the original leaves on the map. Port-only (Redux HD): the status
+    /// bar's prompt goes, and the window hears of a pick that has no answer (<see cref="WM_EDITOR_PICK_LEFT"/>).
     /// </remarks>
     ~MapPickTool() override;
 
@@ -190,4 +191,6 @@ private:
     uint8_t pickImage[IMAGE_WIDTH * IMAGE_HEIGHT] = {};
     /// <summary>The line from the path's last point to the cursor (+0x13434); the map's marks own it.</summary>
     LinkMarker* endMarker = nullptr;
+    /// <summary>The map the path's lines are on, till the pick is done.</summary>
+    MCOptionalRef<EditorMap> _marked;
 };

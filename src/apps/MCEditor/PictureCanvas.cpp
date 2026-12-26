@@ -66,9 +66,23 @@ void PictureCanvas::line(const Point& a, const Point& b, double width, const Rgb
 {
     const PictureBox from = around(a, width);
     const PictureBox to = around(b, width);
-    fill({(std::min)(from.left, to.left), (std::min)(from.top, to.top), (std::max)(from.right, to.right),
-          (std::max)(from.bottom, to.bottom)},
-         color, share, [&](const Point& p) { return raster::SegmentDistance(p, a, b) - width / 2; });
+    const PictureBox box = {(std::min)(from.left, to.left), (std::min)(from.top, to.top),
+                            (std::max)(from.right, to.right), (std::max)(from.bottom, to.bottom)};
+    // A long line's box is mostly empty: each row is looked at only beside the stretch of the line that is near it.
+    const double reach = width / 2 + 1;
+    const auto acrossAt = [&](double down)
+    { return a.X + (b.X - a.X) * (std::clamp)((down - a.Y) / (b.Y - a.Y), 0.0, 1.0); };
+
+    for (int32_t row = (std::max)(box.top, _frame.top); row < (std::min)(box.bottom, _frame.bottom); row++)
+    {
+        const bool isLevel = a.Y == b.Y;
+        const double first = isLevel ? a.X : acrossAt(row + 0.5 - reach);
+        const double last = isLevel ? b.X : acrossAt(row + 0.5 + reach);
+        const PictureBox stretch = {
+            (std::max)(box.left, static_cast<int32_t>(std::floor((std::min)(first, last) - reach)) - 1), row,
+            (std::min)(box.right, static_cast<int32_t>(std::ceil((std::max)(first, last) + reach)) + 1), row + 1};
+        fill(stretch, color, share, [&](const Point& p) { return raster::SegmentDistance(p, a, b) - width / 2; });
+    }
 }
 
 void PictureCanvas::square(const Point& at, double half, const Rgb& color)

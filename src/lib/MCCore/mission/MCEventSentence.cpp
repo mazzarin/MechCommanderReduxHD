@@ -414,6 +414,12 @@ std::string MCObjectiveName(const MCMissionSource& mission, int32_t number, int3
 {
     const bool isMatch = mission.Kind == MCMissionKind::Match;
     const auto list = static_cast<size_t>(isMatch ? team : 0);
+
+    if (number < 1)
+    {
+        return "a removed objective";
+    }
+
     std::string name = std::format("objective {}", number);
 
     if (list >= mission.Objectives.size())
@@ -423,7 +429,7 @@ std::string MCObjectiveName(const MCMissionSource& mission, int32_t number, int3
 
     name += isMatch ? std::format(" of {}", MCMissionWords::Teams[list]) : "";
 
-    if (number < 1 || static_cast<size_t>(number) > mission.Objectives[list].size())
+    if (static_cast<size_t>(number) > mission.Objectives[list].size())
     {
         return name;
     }

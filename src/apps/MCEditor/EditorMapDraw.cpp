@@ -2,6 +2,7 @@
 #include "EditorMap.h"
 #include "ControlLink.h"
 #include "EditorObject.h"
+#include "LinkTool.h"
 #include "MapMarker.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
@@ -417,6 +418,18 @@ bool EditorMap::drawSelectionBox(const POINT& origin, HDC dc, const EditorObject
     HGDIOBJ oldPen = SelectObject(dc, pen);
     Polyline(dc, leftTick, 2);
     Polyline(dc, rightTick, 2);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+    return true;
+}
+
+bool LinkMarker::draw(HDC dc, [[maybe_unused]] int32_t width, [[maybe_unused]] int32_t height, int32_t x, int32_t y,
+                      [[maybe_unused]] int32_t zoom)
+{
+    HPEN pen = CreatePen(PS_DASH, 1, color);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    MoveToEx(dc, x, y, nullptr);
+    LineTo(dc, dx + x, dy + y);
     SelectObject(dc, oldPen);
     DeleteObject(pen);
     return true;

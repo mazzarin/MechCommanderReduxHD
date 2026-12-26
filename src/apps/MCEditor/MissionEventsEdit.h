@@ -10,6 +10,7 @@
 #include "EditorAction.h"
 #include "EventFindings.h"
 #include "EventPartEdit.h"
+#include "MissionFile.h"
 #include "mission/MCMissionEvents.h"
 #include "mission/MCMissionSource.h"
 
@@ -104,4 +105,6 @@ public:
 private:
     EditorMap& _map;
     std::vector<MCMissionEvent> _events;
+    /// <summary>The objectives as those number them: the Objectives box changes them without a step to undo.</summary>
+    NumberedObjectives _objectives;
 };

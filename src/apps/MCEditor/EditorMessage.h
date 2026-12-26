@@ -19,5 +19,10 @@ bool areEditorMessagesCollected();
 /// <summary>Collects a message.</summary>
 /// <returns>The first button of its box, as the answer: OK, or Yes.</returns>
 int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style);
+/// <summary>
+/// The next message collected is answered with <paramref name="answer"/>, as someone who read it may (IDNO), not with its
+/// first button. For the tests.
+/// </summary>
+void answerNextEditorMessage(int answer);
 /// <summary>The messages collected since the last call.</summary>
 std::vector<EditorMessage> takeEditorMessages();

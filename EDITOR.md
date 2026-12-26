@@ -372,7 +372,8 @@ To set an exact height:
 
 The height changes by a maximum of 2 between a tile and the next tile. If a slope is too steep, the editor also moves the
 adjacent ground. For example, a hill of 8 more than its ground has a slope of 4 tiles on each side. If a building cannot stand on the new slope, the
-editor removes it. If the building is a target, the editor asks you first.
+editor removes it. If the building is a target, the editor asks you first. If you click **No**, the ground does not
+change.
 
 **Flatten** on one tile uses the lowest corner of the tile. **Flatten** on a selection uses the average height.
 
@@ -1192,8 +1193,8 @@ A name must obey these rules:
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
-If **Save As...** replaces a map of the other type, the files of the old type go. For example, a match map in the place of
-a solo mission is only in the list of match maps.
+If **Save As...** replaces a map of the other type, the editor removes the files of the old type. For example, if a match map
+replaces a solo mission, it is only in the list of match maps.
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -1963,7 +1964,7 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 | `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
-| `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
+| `new NAME` | Makes a new map with an empty mission. It does not replace a map or a mission. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
@@ -1973,6 +1974,8 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
 name with spaces in quotation marks. You cannot change a map of the game. Make a copy of it first.
+
+If the text file of the map has mistakes, `show` and `picture` do not show the mission. `check` shows the mistakes.
 
 | Option | Commands | Function |
 |---|---|---|
@@ -2122,11 +2125,16 @@ The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
 - When a unit started the next of its orders, and the cause
-- Which units and buildings the weapons destroyed, and which side captured a building
+- Which units, buildings, walls and bridges were destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
 - The position of each unit at the end
 - Which units did not move
+
+The times in the result are the times that the [events](#events) use. The first second is 0:00.
+
+If a unit starts the same order again, the text does not show it again. With `--json`, the result shows each start of an
+order.
 
 ## Keyboard Shortcuts
 
@@ -2225,7 +2233,7 @@ To use `--data` each time, make a shortcut:
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
 | "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 | "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
-| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Put the missing buildings and trees on the map again. If you have a copy of the file, use the copy. |
+| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Some buildings and trees are not on the map. Put them on the map again. If you have a copy of the file, use the copy. |
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
