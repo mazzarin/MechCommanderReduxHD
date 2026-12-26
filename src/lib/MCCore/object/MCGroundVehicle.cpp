@@ -1302,7 +1302,7 @@ auto MCGroundVehicle::GetTotalEffectiveness() -> float
         return 0.0f;
     }
 
-    const float weaponRatio = MaxWeaponEffectiveness == 0.0f ? 1.0f : WeaponEffectiveness / MaxWeaponEffectiveness;
+    const float weaponRatio = WeaponsLeft();
     // Each location's armor share, scaled to 0.4..1; a turret without armor counts in full.
     const auto armorFactor = [&](int32_t location)
     { return static_cast<float>(Armor[location].CurArmor / static_cast<float>(Armor[location].MaxArmor) * 0.6 + 0.4); };

@@ -1,9 +1,10 @@
 #pragma once
 
+#include "EditorGuide.h"
+#include "EditorMap.h"
 #include "EditorTool.h"
 
 class BrushTool;
-class EditorMap;
 class EditorObject;
 class EditorStatusBar;
 class FindBar;
@@ -43,11 +44,14 @@ public:
     /// </summary>
     void OnDraw(CDC* pDC) override;
     /// <summary>
-    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken.
+    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken; none
+    /// of the view's or the document's while no map is open.
     /// </summary>
     BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
     void closeMapDialogs();
+    /// <summary>Whether the Events box is open: shown, or away for a pick on the map.</summary>
+    bool hasEventsOpen() const;
     /// <summary>
     /// Port-only (Redux HD): brings the Events box back when it is away for a pick on the map, with the changes made in it,
     /// for what would close it or another box in its place.
@@ -136,7 +140,7 @@ protected:
     bool showCells = false;
     /// <summary>
     /// The select tool is in use (+0x6e): the palette's terrain and overlay buttons paint the selection instead of
-    /// picking a tool.
+    /// picking a tool. Not during a pick on the map.
     /// </summary>
     bool selectMode = false;
     /// <summary>The window position of the last mouse message (+0x70).</summary>
@@ -158,8 +162,12 @@ protected:
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
+    /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
+    MapSelection _selectedBeforePick;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
+    /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
+    GuideTopic clickedTopic = GuideTopic::Select;
     /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
     CursorTool defaultCursor;
     /// <summary>The cached enablings below are worked out again on the next update (+0x8bc).</summary>
@@ -247,7 +255,7 @@ protected:
     /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
     bool canPasteWithoutGround() const;
     /// <summary>
-    /// Greys the Cut, Copy, Paste and Duplicate items of <paramref name="popup"/>, the menu of
+    /// Greys the Cut, Copy, Paste, Duplicate and Rotate items of <paramref name="popup"/>, the menu of
     /// <see cref="clickedObject"/>, that can't act.
     /// </summary>
     void enableEditItems(CMenu& popup) const;
@@ -356,6 +364,8 @@ protected:
     /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
     afx_msg void OnMissionEvents();
     afx_msg void OnUpdateMissionEvents(CCmdUI* pCmdUI);
+    /// <summary>Port-only (Redux HD): Mission > Objectives waits while a box does for a pick on the map.</summary>
+    afx_msg void OnUpdateMissionObjectives(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_WM_LBUTTONDOWN().</summary>
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);

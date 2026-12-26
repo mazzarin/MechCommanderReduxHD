@@ -3,12 +3,14 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "MoverObject.h"
+#include "MultiMap.h"
 #include "ObjectLibrary.h"
 #include "mission/MCMissionSource.h"
 #include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
+#include <optional>
 
 // The orders' writers (virtual table slot 2, 0x0043b400-0x0043f640) and the warrior FIT helpers they share
 // (0x0043a7b0-0x0043aa60): each unit's warrior section in the mission's warrior FIT
@@ -334,8 +336,13 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
     MCScriptUnitOrders script{.Number = warrior,
                               .Name = unit.name.empty() ? objectLibrary->moverName(unit.id) : unit.name};
 
+    // The team the third side fights alongside is no enemy of its units.
+    const auto* match = dynamic_cast<const MultiMap*>(&map);
+    const std::optional<int32_t> ally =
+        match != nullptr && unit.side == MCMapSide::Third ? match->thirdSide.Ally : std::nullopt;
+
     // On a match map no script can ask where the third side's units are: no force has them.
-    if (unit.side != MCMapSide::Team1)
+    if (unit.side != MCMapSide::Team1 && ally != MCMatchUnitTeam(MCMapSide::Team1))
     {
         script.Enemies.push_back(MCScriptForces::Player);
 
@@ -345,7 +352,7 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
         }
     }
 
-    if (unit.side != MCMapSide::Team2)
+    if (unit.side != MCMapSide::Team2 && ally != MCMatchUnitTeam(MCMapSide::Team2))
     {
         script.Enemies.push_back(MCScriptForces::Clan);
     }

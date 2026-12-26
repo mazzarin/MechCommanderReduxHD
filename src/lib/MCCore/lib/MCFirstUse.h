@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -79,6 +80,13 @@ namespace MCFirstUses
 
     /// <summary>How many uses went unkept since the last take, past MostKept.</summary>
     size_t Dropped();
+
+    /// <summary>
+    /// Port-only (Redux HD: the reports' freezes): how long (ms) the counted thread waited on files since this was last asked:
+    /// its uses that open, read or write one, or wait on a reader or a movie's (an HD frame's read holds its unpacking),
+    /// inside another use or not. None when none was counted meanwhile (outside play). On that thread.
+    /// </summary>
+    std::optional<double> TakeFileWait();
 
     /// <summary>The kind's name, as the guard's lines give it.</summary>
     std::string_view KindName(MCFirstUseKind kind);
@@ -157,5 +165,7 @@ public:
 
 private:
     bool _Counting = false;
+    /// <summary>Whether it's the outermost use of a kind that waits on files (MCFirstUses::TakeFileWait).</summary>
+    bool _Waiting = false;
     std::chrono::steady_clock::time_point _Started;
 };

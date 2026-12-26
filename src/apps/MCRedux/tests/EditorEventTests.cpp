@@ -7,17 +7,23 @@
 #include "MCWavesMap.h"
 #include "../../MCEditor/MultiMap.h"
 
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
 #include "iface/MCBattleNotice.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCArtillery.h"
 #include "object/MCGate.h"
+#include "object/MCGateType.h"
+#include "object/MCMechWarrior.h"
 #include "terrain/MCTerrain.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -241,6 +247,157 @@ namespace
   }
 }
 )";
+    /// <summary>
+    /// What an event does and what another, or an objective, then asks about it: a capture whose building can't be taken
+    /// again, a gate's damage, a unit's arrival, a force that has yet to come, and an objective that waits for the one
+    /// above it.
+    /// </summary>
+    constexpr std::string_view Agreed = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events agreed",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200], "side": "team 2" },
+    "shut": { "type": "Processing Plant", "at": [110, 230] },
+    "mill": { "type": "Processing Plant", "at": [160, 250] },
+    "gate": { "type": "Large Gate", "at": [220, 180] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "late": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "comes in at": "0:06", "orders": { "do": "none" } },
+    "reserve": { "type": "Bulldog", "at": [250, 100], "side": "team 2", "comes in at": "never", "orders": { "do": "none" } }
+  },
+  "events": {
+    "taken": { "when": { "captured": "plant" }, "do": { "capture": "plant", "is": "refused" } },
+    "shut taken": { "when": { "captured": "shut" }, "do": { "alarm": "on" } },
+    "opened": { "when": { "time": "0:08" }, "do": { "capture": "shut", "is": "allowed" } },
+    "arrives": {
+      "when": { "time": "0:06" }, "only if": { "near": [100, 185], "within": 100, "who": ["late"] },
+      "do": { "voice": "objective complete" }
+    },
+    "no reserve": { "when": { "units left": ["reserve"], "at most": 0 }, "do": { "voice": "objective complete" } },
+    "both left": { "when": { "units left": ["taker", "late"], "at most": 1 }, "do": { "voice": "objective complete" } },
+    "all there": {
+      "when": { "near": [160, 250], "within": 50, "who": "team 2", "at least": "all" },
+      "do": { "voice": "objective complete" }
+    },
+    "hits": {
+      "when": { "time": "0:03" },
+      "do": [{ "damage": ["gate", "mill"], "to": 29 }, { "wait": "0:04" }, { "destroy": "gate" }]
+    },
+    "gate hit": { "when": { "damaged": "gate", "to": 29 }, "do": { "voice": "objective complete" } },
+    "gate worse": { "when": { "damaged": "gate", "to": 60 }, "do": { "voice": "objective complete" } },
+    "gate gone": { "when": { "destroyed": "gate" }, "do": { "voice": "objective complete" } },
+    "mill hit": { "when": { "damaged": "mill", "to": 29 }, "do": { "voice": "objective complete" } },
+    "early": { "when": { "time": "0:02" }, "do": { "objective": 2, "of": "team 2", "is": "done" } },
+    "flips": {
+      "when": [
+        { "time": "0:12" },
+        { "any of": [{ "not": { "objective": 1, "of": "team 2", "is": "failed" } }, { "time": "0:13" }] }
+      ],
+      "again": true,
+      "do": { "voice": "objective complete" }
+    },
+    "first lost": { "when": { "time": "0:12" }, "do": { "objective": 1, "of": "team 2", "is": "failed" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "capture buildings", "targets": ["plant"] },
+      { "do": "capture buildings", "targets": ["shut"], "primary": false }
+    ],
+    "team 2": [{ "do": "decided by events", "primary": false }, { "do": "decided by events", "complete previous": true }]
+  }
+}
+)";
+    /// <summary>
+    /// A building an event lets nobody capture while a unit is on its way to it, and one the events leave alone.
+    /// </summary>
+    constexpr std::string_view Refused = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events refused",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200] },
+    "mill": { "type": "Processing Plant", "at": [130, 225] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [120, 200], "side": "team 1", "orders": { "do": "none" } },
+    "foe": { "type": "Harasser", "at": [230, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": { "shut": { "when": { "time": "0:05" }, "do": { "capture": "plant", "is": "refused" } } },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy all enemies" }, { "do": "capture buildings", "targets": ["mill"], "primary": false }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    /// <summary>
+    /// When an event is judged, and what is so then: a success that waits for the objective above it, given at once or by
+    /// its deadline; an "only if" as the "when" is true again; a unit that withdrew; and a side without units.
+    /// </summary>
+    constexpr std::string_view Judged = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events judged",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "guarded": { "type": "Processing Plant", "at": [160, 250] }
+  },
+  "units": {
+    "visitor": { "type": "Bulldog", "at": [150, 120], "side": "team 1", "orders": { "do": "none" } },
+    "leaver": { "type": "Bulldog", "at": [60, 165], "side": "team 2", "orders": { "do": "withdraw" } },
+    "keeper": { "type": "Bulldog", "at": [100, 185], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "early": {
+      "when": { "time": "0:02" },
+      "do": [{ "objective": 2, "of": "team 1", "is": "done" }, { "objective": 3, "of": "team 2", "is": "done" }]
+    },
+    "first": { "when": { "time": "0:03" }, "do": { "objective": 1, "of": "team 2", "is": "done" } },
+    "second": { "when": { "time": "0:06" }, "do": { "objective": 2, "of": "team 2", "is": "done" } },
+    "with it": {
+      "when": { "time": "0:06" },
+      "only if": [{ "objective": 2, "of": "team 2", "is": "done" }, { "objective": 3, "of": "team 2", "is": "done" }],
+      "do": { "voice": "objective complete" }
+    },
+    "visit": {
+      "when": { "near": [110, 230], "within": 50, "who": ["visitor"] },
+      "only if": { "time": "0:10" },
+      "do": { "voice": "objective complete" }
+    },
+    "call": {
+      "when": { "near": [60, 230], "within": 50, "who": ["visitor"] },
+      "only if": { "time": "0:15" },
+      "do": { "voice": "objective complete" }
+    },
+    "gone": { "when": { "units left": ["leaver"], "at most": 0 }, "do": { "voice": "objective complete" } },
+    "not near": {
+      "when": { "not": { "near": [60, 165], "within": 2000, "who": ["leaver"] } },
+      "do": { "voice": "objective complete" }
+    },
+    "nobody": {
+      "when": { "near": "guarded", "within": 100, "who": "third side", "at least": "all" },
+      "do": { "voice": "objective complete" }
+    }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "guard buildings", "targets": ["guarded"], "time limit": 1 },
+      { "do": "decided by events", "complete previous": true, "time limit": 1 }
+    ],
+    "team 2": [
+      { "do": "decided by events", "primary": false },
+      { "do": "decided by events", "primary": false, "complete previous": true },
+      { "do": "decided by events", "primary": false, "complete previous": true },
+      { "do": "decided by events" }
+    ]
+  }
+}
+)";
     // The events' places in the mission.
     constexpr size_t FirstLight = 0;
     constexpr size_t Taken = 1;
@@ -290,7 +447,9 @@ namespace
       "when": { "time": "0:02" },
       "do": [{ "strike": "shed" }, { "earthquake": "barn", "within": 200, "strength": 80 }, { "alarm": "on" }]
     },
-    "after it": { "when": { "after": "storm", "seconds": 9 }, "do": { "say": "It is over." } }
+    "after it": {
+      "when": { "after": "storm", "seconds": 9 }, "do": [{ "say": "It is over." }, { "capture": "apart", "is": "refused" }]
+    }
   },
   "objectives": {
     "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }]
@@ -483,6 +642,252 @@ TEST_CASE_ISOLATED("game: a mission's events tell, show and allow a player what 
 }
 
 /// <summary>
+/// What an event does holds for what is asked next: of a building by its objective, of a gate or a building it damaged by
+/// another event, and of a unit that comes in at the moment it asks; and one that hasn't come in is neither left nor near.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units coming in agree on what happened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    enum Event : size_t
+    {
+        TakenIt,
+        ShutTaken,
+        Opened,
+        Arrives,
+        NoReserve,
+        BothLeft,
+        AllThere,
+        Hits,
+        GateHit,
+        GateWorse,
+        GateGone,
+        MillHit,
+        Early,
+        Flips,
+    };
+
+    const PlayedMission played = Start(Agreed);
+    const auto times = [](size_t event) { return CountOf(event, MCEventCount::Times); };
+    const std::shared_ptr<MCGameObject> gate = played.Building("gate");
+    static_cast<MCGateType&>(*gate->GetObjectType()).DmgLevel = 100;
+
+    // One that has yet to come in isn't left, nor is a force of such units near a place.
+    CHECK_EQ(times(NoReserve), 1);
+    CHECK_EQ(times(BothLeft), 1);
+    CHECK_EQ(times(AllThere), 0);
+    // Its objective doesn't open what an event opens later.
+    CHECK(played.Building("plant")->IsCaptureable() != 0);
+    CHECK(played.Building("shut")->IsCaptureable() == 0);
+
+    Capture(played, "taker", "plant");
+    Play(4);
+    CHECK_EQ(times(Hits), 1);
+    // In whole points, as a gate's is read, and no more of them than the percentage takes.
+    CHECK_EQ(gate->GetDamage(), 29.0f);
+    CHECK(gate->IsDestroyed() == 0);
+    CHECK_EQ(times(GateHit), 1);
+    CHECK_EQ(times(GateWorse), 0);
+    CHECK_EQ(times(GateGone), 0);
+    CHECK_EQ(times(MillHit), 1);
+    // An event's success waits for the objective above, as any other does.
+    CHECK_EQ(times(Early), 1);
+    CHECK_EQ(Stand().substr(2), "..");
+
+    Play(5);
+    CHECK(gate->IsDestroyed() != 0);
+    CHECK_EQ(times(GateWorse), 1);
+    CHECK_EQ(times(GateGone), 1);
+    CHECK_EQ(times(Arrives), 1);
+    CHECK_EQ(CountOf(Arrives, MCEventCount::Stops), 0);
+    CHECK_EQ(times(Opened), 1);
+    CHECK(played.Building("shut")->IsCaptureable() != 0);
+
+    // Untrue for less than a second and true again, it happens again.
+    Play(6);
+    CHECK_EQ(times(Flips), 2);
+    CHECK_EQ(Stand().substr(2), "LW");
+
+    Play(10);
+    CHECK_EQ(times(TakenIt), 1);
+    CHECK(played.Building("plant")->IsCaptured() != 0);
+    CHECK(played.Building("plant")->IsCaptureable() == 0);
+    CHECK_EQ(Stand().front(), 'W');
+}
+
+/// <summary>
+/// A unit on its way to capture what an event then lets nobody capture walks up to it, its order is over there, and what
+/// was queued after it runs. What any other script closes, as 1998's match maps do their artillery crates, it may open
+/// again: the unit waits there for that, and takes it.
+/// </summary>
+TEST_CASE_ISOLATED("game: an event's refusal ends a capture on its way, and another script's holds it as in 1998")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The most a walk here takes, and long past it.
+    constexpr int32_t WalkSeconds = 60;
+    const PlayedMission played = Start(Refused);
+    const std::shared_ptr<MCMover> taker = played.Unit("taker");
+    const std::shared_ptr<MCGameObject> plant = played.Building("plant");
+    const std::shared_ptr<MCGameObject> mill = played.Building("mill");
+    const auto captures = [&taker] { return taker->GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::Capture; };
+
+    const auto playUntil = [](int32_t most, const auto& isSo)
+    {
+        for (int32_t second = 0; second < most && !isSo(); second++)
+        {
+            Play(1);
+        }
+
+        return isSo();
+    };
+
+    const Place home = played.At("taker");
+    MCTacticalOrder back;
+    back.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    back.SetWayPoint(0, taker->GetPosition());
+    back.MoveParams.Wait = 0;
+    CHECK(plant->IsCaptureable() != 0);
+    Capture(played, "taker", "plant");
+    REQUIRE_EQ(taker->HandleTacticalOrder(back, 1, 1), 0);
+    Play(6);
+    CHECK_EQ(Happened(1), "1");
+    CHECK(plant->IsCaptureable() == 0);
+    CHECK(captures());
+    CHECK(playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(!played.IsAt("taker", home.Col, home.Row));
+    CHECK(plant->IsCaptured() == 0);
+    CHECK(playUntil(WalkSeconds, [&] { return played.IsAt("taker", home.Col, home.Row); }));
+
+    const auto setCaptureable = [&played](int32_t isOn)
+    { MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {played.Parts.at("mill"), isOn}}); };
+
+    Capture(played, "taker", "mill");
+    Play(2);
+    CHECK(captures());
+    setCaptureable(0);
+    CHECK(!playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(mill->IsCaptured() == 0);
+    setCaptureable(1);
+    CHECK(playUntil(WalkSeconds, [&mill] { return mill->IsCaptured() != 0; }));
+}
+
+/// <summary>
+/// An event is judged the moment its "when" is true, by what is so then: a success before it counts at once if the
+/// objective above is decided, and by that objective's deadline if it isn't; and a unit that withdrew is neither left nor
+/// near.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, and a success that waited counts in time")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    enum Event : size_t
+    {
+        Early,
+        First,
+        Second,
+        WithIt,
+        Visit,
+        Call,
+        Gone,
+        NotNear,
+        Nobody,
+    };
+
+    const PlayedMission played = Start(Judged);
+    const auto times = [](size_t event) { return CountOf(event, MCEventCount::Times); };
+    const auto playUntil = [](float second)
+    {
+        while (ScenarioTime < second)
+        {
+            MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+        }
+    };
+
+    const auto putVisitor = [&played](float col, float row)
+    {
+        const std::shared_ptr<MCMover> visitor = played.Unit("visitor");
+        MCVector3D place = visitor->Position;
+        place.X = col * CellSize - played.HalfSize;
+        place.Y = played.HalfSize - row * CellSize;
+        visitor->SetPosition(place);
+    };
+
+    CHECK_EQ(times(Gone), 0);
+    CHECK_EQ(times(NotNear), 0);
+    // A side without units is near no place.
+    CHECK_EQ(times(Nobody), 0);
+
+    playUntil(5.5f);
+    CHECK_EQ(Stand(), "..W...");
+
+    // The second objective's success, and the third's that waited for it, are so for the event after theirs.
+    playUntil(7.0f);
+    CHECK_EQ(Stand(), "..WWW.");
+    CHECK_EQ(times(WithIt), 1);
+
+    // Both times it came before its time: it stays there past it, and the event doesn't happen till it comes again.
+    playUntil(9.4f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(9.6f);
+    CHECK_EQ(CountOf(Visit, MCEventCount::Stops), 1);
+    putVisitor(150.0f, 120.0f);
+    playUntil(9.8f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(12.0f);
+    CHECK_EQ(CountOf(Visit, MCEventCount::Stops), 2);
+    CHECK_EQ(times(Visit), 0);
+    putVisitor(150.0f, 120.0f);
+    playUntil(12.4f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(13.0f);
+    CHECK_EQ(times(Visit), 1);
+
+    // Before its time, then in time, but gone again within the second an event rests after it was judged: it happens.
+    playUntil(14.6f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(14.8f);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
+    putVisitor(150.0f, 120.0f);
+    playUntil(15.1f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(15.4f);
+    putVisitor(150.0f, 120.0f);
+    playUntil(16.5f);
+    CHECK_EQ(times(Call), 1);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
+
+    playUntil(19.0f);
+    CHECK(played.Unit("leaver")->HasWithdrawn());
+    CHECK_EQ(times(Gone), 1);
+    CHECK_EQ(times(NotNear), 1);
+    CHECK_EQ(times(Nobody), 0);
+
+    // The first objective is won as its time ends, and the second, whose own ends too, with it: that wins team 1 the
+    // match, and team 2 loses what it has left.
+    CHECK_EQ(Stand(), "..WWW.");
+    playUntil(61.0f);
+    CHECK_EQ(Stand(), "WWWWWL");
+
+    // In a match the host alone gives a success that waited, by a message: what every game runs gives none.
+    const std::string script = Written("zzorders.ABL");
+    const size_t host = script.find("// SERVER CODE");
+    // The last before it: the mission's title is a comment too.
+    const size_t events = script.rfind("// Events", host);
+    REQUIRE(events < host);
+    CHECK(!script.substr(events, host - events).contains("setObjectiveStatus("));
+}
+
+/// <summary>
 /// An event's orders take the place of those a unit is on, whatever it is doing, each list by itself; one still asleep
 /// begins them once it wakes.
 /// </summary>
@@ -540,6 +945,8 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
 
     const PlayedMission played = Start(Struck);
     CHECK(MCEarthquake::MayCome());
+    // Only refused, and later: till then it may be taken.
+    CHECK(played.Building("apart")->IsCaptureable() != 0);
     Play(3);
     CHECK(MCEarthquake::Shaking() > 0.0f);
     Play(11);
@@ -547,13 +954,18 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
     CHECK(played.Building("barn")->GetDamage() > 0.0f);
     CHECK_EQ(played.Building("apart")->GetDamage(), 0.0f);
     CHECK_EQ(Happened(2), "11");
+    CHECK(played.Building("apart")->IsCaptureable() == 0);
+    // Its strike has a number of its own: in a game without the map's own, 1998's would be one of the player's.
+    CHECK(Written("zzorders.ABL").contains(std::format("callStrikeEx({}, {}", MCMapStrike::Large, MCMapStrikeTarget)));
+    CHECK(!std::ranges::contains(ArtilleryTypeTable, MCMapStrike::Large));
+    CHECK(!std::ranges::contains(ArtilleryTypeTable, MCMapStrike::Small));
 }
 
 /// <summary>
 /// A building only an event gives to the third side makes a match map need what one placed there does: a game that has no
 /// third side mustn't play it.
 /// </summary>
-TEST_CASE_ISOLATED("a match map whose events have a third side's building or a disaster needs a game that has them")
+TEST_CASE_ISOLATED("a match map needs a game that has what its events and its units' orders do")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -578,6 +990,25 @@ TEST_CASE_ISOLATED("a match map whose events have a third side's building or a d
     CHECK_EQ(needs(Watched) & MCMatchFeature::Disasters, 0U);
     CHECK_EQ(needs(With(Watched, Given, R"("earthquake": "hill")")) & MCMatchFeature::Disasters,
              MCMatchFeature::Disasters);
+
+    // A unit that withdraws, by its own orders or an event's, and a vehicle that is mended; not a 'Mech, nor any other
+    // order.
+    constexpr std::string_view Own = R"("side": "team 2", "orders": { "do": "none" })";
+    CHECK_EQ(needs(Watched) & MCMatchFeature::EditorOrders, 0U);
+    CHECK_EQ(needs(With(Watched, Own, R"("side": "team 2", "orders": { "do": "withdraw" })")) &
+                 MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, Given, R"("orders": { "do": "withdraw" }, "for": "prey")")) &
+                 MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, Given, R"("orders": { "do": "sentry" }, "for": "prey")")) &
+                 MCMatchFeature::EditorOrders,
+             0U);
+    CHECK_EQ(needs(With(Watched, Own, R"("side": "team 2", "repairs at": 50)")) & MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, R"("type": "Sedan")", R"("type": "Mad Cat W", "repairs at": 50)")) &
+                 MCMatchFeature::EditorOrders,
+             0U);
 }
 
 bool MCWavesMap::CanMake()
@@ -587,8 +1018,10 @@ bool MCWavesMap::CanMake()
 
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
-    // The depot beside team 1's drop zones; the second wave 12 seconds after the first, with a strike and an earthquake
-    // apart from each other.
+    // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
+    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about, and the yard,
+    // which only an objective is. The second objective is won before the first, which it waits for, and lost by an event
+    // as soon as the first is won.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -596,6 +1029,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
   "drop zones": {{ "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] }},
   "buildings": {{
     "depot": {{ "type": "Processing Plant", "at": [182, 80] }},
+    "mill": {{ "type": "Processing Plant", "at": [200, 80] }},
+    "yard": {{ "type": "Processing Plant", "at": [164, 80] }},
     "shed": {{ "type": "Farmhouse", "at": [150, 110] }},
     "barn": {{ "type": "Processing Plant", "at": [200, 150] }}
   }},
@@ -615,17 +1050,28 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     "waves": {{
       "when": {{ "captured": "depot", "by": "team 1" }},
       "do": [
-        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }},
+        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "capture": "depot", "is": "refused" }},
+        {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }},
         {{ "strike": "shed" }}, {{ "earthquake": "barn", "within": {} }}
       ]
     }},
     "held": {{
       "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 24 }}],
-      "do": {{ "objective": 1, "of": "team 1", "is": "done" }}
+      "do": [{{ "capture": "mill", "is": "refused" }}, {{ "objective": 3, "of": "team 1", "is": "done" }}]
+    }},
+    "early": {{ "when": {{ "time": "0:01" }}, "do": {{ "objective": 2, "of": "team 1", "is": "done" }} }},
+    "undone": {{
+      "when": {{ "objective": 1, "of": "team 1", "is": "done" }},
+      "do": {{ "objective": 2, "of": "team 1", "is": "failed" }}
     }}
   }},
   "objectives": {{
-    "team 1": [{{ "do": "decided by events" }}],
+    "team 1": [
+      {{ "do": "capture buildings", "targets": ["depot"], "primary": false }},
+      {{ "do": "decided by events", "primary": false, "complete previous": true }},
+      {{ "do": "decided by events" }},
+      {{ "do": "capture buildings", "targets": ["yard"], "primary": false }}
+    ],
     "team 2": [{{ "do": "destroy all enemies" }}]
   }}
 }}
@@ -634,6 +1080,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     PlayedMission played = GiveMap(mission);
     return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
             .Depot = played.Parts.at("depot"),
+            .Mill = played.Parts.at("mill"),
+            .Yard = played.Parts.at("yard"),
             .First = played.Parts.at("first"),
             .Second = played.Parts.at("second"),
             .Leaver = played.Parts.at("leaver"),

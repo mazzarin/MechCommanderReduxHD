@@ -32,14 +32,13 @@ inline constexpr int32_t MCMapStrikeTarget = -2;
 /// <summary>callStrikeEx's strikes, for <see cref="MCMapStrikeTarget"/>.</summary>
 namespace MCMapStrike
 {
-    /// <summary>The game's object types, as 1998's scripts name them.</summary>
-    inline constexpr int32_t Large = 507;
-    inline constexpr int32_t Small = 508;
-    /// <summary>
-    /// An earthquake: its height is its radius in metres and its delay its strength in percent. No strike has this number,
-    /// so a game without earthquakes does nothing.
-    /// </summary>
+    // None is a side's strike's (MCTacticalInterface's StrikeTypes), so a game without the map's own does nothing: a
+    // strike there would be the player's, out of those they have.
+    /// <summary>An earthquake: its height is its radius in metres and its delay its strength in percent.</summary>
     inline constexpr int32_t Earthquake = 1000;
+    /// <summary>Large and small artillery.</summary>
+    inline constexpr int32_t Large = 1001;
+    inline constexpr int32_t Small = 1002;
 }
 
 /// <summary>
@@ -65,6 +64,8 @@ struct MCScriptAsk
     int32_t Seconds = 0;
     /// <summary>What must be captured (one), destroyed, or damaged (one).</summary>
     std::vector<int32_t> Parts;
+    /// <summary>Whether what must be damaged is a gate.</summary>
+    bool IsGate = false;
     /// <summary>The side it is captured by; <see cref="MCAnySide"/> for any.</summary>
     int32_t Side = MCAnySide;
     /// <summary>The place units are near, and how near, in metres.</summary>
@@ -117,11 +118,17 @@ struct MCScriptEvent
     bool Again = false;
 };
 
-/// <summary>An objective as the events' script needs it: whose it is, and whether the team must reach it.</summary>
+/// <summary>
+/// An objective as the events' script needs it: whose it is, whether the team must reach it, and whether what is done
+/// counts only once the one above it is won or lost.
+/// </summary>
 struct MCScriptObjective
 {
     int32_t Team = 0;
     bool IsPrimary = true;
+    bool AfterPrevious = false;
+    /// <summary>The buildings it asks to capture or hold.</summary>
+    std::vector<int32_t> Captures;
 };
 
 /// <summary>A variable of the mission's script.</summary>
@@ -158,8 +165,8 @@ public:
     std::vector<MCScriptVariable> Variables() const;
 
     /// <summary>
-    /// In a match, the line handleMessage runs for each message the events send, in the order <see cref="Checks"/> takes
-    /// their codes; none in a solo mission.
+    /// In a match, the line handleMessage runs for each message the events send, in the order <see cref="Checks"/> and
+    /// <see cref="GiveWaiting"/> take their codes; none in a solo mission.
     /// </summary>
     std::vector<std::string> Messages() const;
 
@@ -172,13 +179,32 @@ public:
     /// </summary>
     std::string Checks(std::span<const int32_t> messages) const;
 
+    /// <summary>
+    /// For what decides the objectives, which only the host of a match runs, just before the one at
+    /// <paramref name="place"/>: gives it the success an event had for it before the objective above was decided, once
+    /// that is. Empty for an objective without one.
+    /// </summary>
+    std::string GiveWaiting(size_t place, std::span<const int32_t> messages) const;
+
     /// <summary>The script's name of a number of the event at <paramref name="place"/>, from 0: "Event3Times".</summary>
     static std::string VariableOf(size_t place, std::string_view count);
+
+    /// <summary>
+    /// The script's name of what is 1 while an event refuses the capture of the building <paramref name="part"/>, which an
+    /// event allows or refuses: "Refused_49704". A unit on its way to it then goes on to its next order.
+    /// </summary>
+    static std::string RefusedOf(int32_t part);
 
 private:
     std::vector<MCScriptEvent> _events;
     std::vector<MCScriptObjective> _objectives;
     bool _isMatch = false;
-    /// <summary>In a match, the buildings whose capture an event asks about, each once.</summary>
+    /// <summary>
+    /// In a match, the buildings whose capture an event asks about, allows or refuses, or an objective asks for, each once.
+    /// </summary>
     std::vector<int32_t> _held;
+    /// <summary>
+    /// The places, in order, of the objectives an event may win before the one above, which they wait for, is decided.
+    /// </summary>
+    std::vector<size_t> _waiting;
 };

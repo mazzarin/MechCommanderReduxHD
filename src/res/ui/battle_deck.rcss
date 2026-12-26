@@ -132,7 +132,7 @@ img { display: block; }
 
 /* ---- The tabs and the pages ---- */
 
-/* The pages' tabs: a switch on end in the bottom right corner, as tall as the console, each a third of it; the open
+/* The pages' tabs: a switch on end in the bottom right corner, as tall as the console, shared evenly; the open
    page's card teal; a tab with news (a chat line) cream. */
 #tabs { right: 0; bottom: 0; width: 54dp; height: 107dp; border-width: var(--line) 0 0 var(--line); display: flex; flex-direction: column; }
 .tab { position: relative; flex: 1 1 0; border-bottom: var(--line) var(--c-rule); }

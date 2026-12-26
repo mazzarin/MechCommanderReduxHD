@@ -76,13 +76,23 @@ enum class MissionSave
     Quick,
 };
 
-/// <summary>Port-only (Redux HD): what goes with objects that are taken off a map, by the user's leave.</summary>
+/// <summary>
+/// Port-only (Redux HD): what goes with objects that are taken off a map, or with a unit's side, by the user's leave.
+/// </summary>
 struct LostReferences
 {
     /// <summary>The objectives that refer to them.</summary>
     std::vector<Objective*> objectives;
     /// <summary>The other units whose orders aim at them.</summary>
     std::vector<MoverObject*> units;
+};
+
+/// <summary>Port-only (Redux HD): what is selected on a map: its objects of all kinds, tiles and vertices.</summary>
+struct MapSelection
+{
+    std::vector<EditorObject*> objects;
+    std::vector<EditorTile*> tiles;
+    std::list<POINT> vertices;
 };
 
 /// <summary>A tool's mark: a shape at a view position.</summary>
@@ -124,12 +134,16 @@ public:
     /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
     /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
     /// </summary>
+    /// <param name="toClear">
+    /// Port-only (Redux HD): gets the units whose orders the map maker lets the save clear, for the caller to clear once it
+    /// is to be made; those in it aren't asked about again.
+    /// </param>
     /// <remarks>
     /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
     /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
     /// were its game's memory, and it plays in Redux HD, which has no such limit.
     /// </remarks>
-    bool checkMission(DaoDatabase& database, const CString& name);
+    bool checkMission(DaoDatabase& database, const CString& name, std::vector<MoverObject*>& toClear);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
@@ -313,6 +327,11 @@ public:
     /// </summary>
     /// <remarks>Throws <see cref="DaoException"/> when it can't.</remarks>
     void keepOrders(MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): whether a full save as mission <paramref name="name"/> writes no script of its units' orders
+    /// (<see cref="writeUnits"/>) over one that somebody wrote.
+    /// </summary>
+    bool mayWriteOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -588,6 +607,11 @@ public:
     /// <remarks>0x0045d3d0.</remarks>
     void deselectAll();
     /// <summary>
+    /// Port-only (Redux HD): what is selected, and selects just that again, while the map still has all of it.
+    /// </summary>
+    MapSelection selection();
+    void select(const MapSelection& chosen);
+    /// <summary>
     /// Port-only (Redux HD): selects the tiles <paramref name="chosen"/> with their vertices, after
     /// <see cref="deselectAll"/>.
     /// </summary>
@@ -607,6 +631,11 @@ public:
     /// another object stands there; null when there is none.
     /// </summary>
     EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): puts the flag of an area centred on cell (<paramref name="col"/>, <paramref name="row"/>) there;
+    /// another's on the cell does for both.
+    /// </summary>
+    void addAreaFlag(int32_t col, int32_t row);
     /// <summary>Asks whether <paramref name="objective"/>, which refers to <paramref name="object"/>, may go with it.</summary>
     bool askToDeleteObjective(const EditorObject& object, const Objective& objective);
     /// <summary>
@@ -619,6 +648,10 @@ public:
     /// </summary>
     /// <returns>What refers to them; nothing after a No. The map is as it was.</returns>
     std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
+    /// <summary>Port-only (Redux HD): every objective that refers to <paramref name="object"/>, and every other unit's orders.</summary>
+    LostReferences referencesTo(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): deletes the objectives of <paramref name="lost"/> and gives its units new orders.</summary>
+    void loseReferences(const LostReferences& lost);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new
@@ -653,6 +686,11 @@ public:
     /// <returns>false when it isn't one of the map's.</returns>
     /// <remarks>0x00458ce0.</remarks>
     bool removeObjective(Objective* objective);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="removeObjective"/>, with the events' numbers for those after it kept right
+    /// (<see cref="renumberObjectives"/>).
+    /// </summary>
+    void loseObjective(Objective& objective);
     /// <summary>Adds <paramref name="link"/> to <see cref="controlLinks"/>, which takes it, unless an equal one is there.</summary>
     /// <returns>Whether it was added; the caller keeps it otherwise.</returns>
     /// <remarks>0x0045b340.</remarks>

@@ -127,5 +127,5 @@
 {"MCOrderState", "Alarm Count General Player"},
 {"MCPUActorState", "Closed Closing DestroyedClosed DestroyedOpen Open Opening"},
 {"MCPotentialContactType", "Allied Clan InnerSphere"},
-{"MCTacmapPage", "Info Map Mission Salvage"},
+{"MCTacmapPage", "Chat Info Map Mission Salvage"},
 {"MCTacticalOrderCode", "AttackObject AttackPoint Capture Count DeployElementals Eject Escort Follow GetFixed Guard HoldFire JumpToObject JumpToPoint LoadIntoCarrier MoveToObject MoveToPoint None PatrolPath PowerDown PowerUp Refit Scramble Stop TraversePath Wait WayPointsDone Withdraw"},

@@ -27,8 +27,6 @@ namespace
 
     /// <summary>The filter of a pick (the high word of its mode).</summary>
     constexpr int PICK_FILTER_SHIFT = 16;
-    /// <summary>What a pick that was given up gives for a column.</summary>
-    constexpr LONG NOTHING_PICKED = -1;
 
     /// <summary>The pick tool's mode (WM_EDITOR_PICK) for setting <paramref name="id"/> of <paramref name="edit"/>.</summary>
     int32_t pickModeOf(const EventPartEdit& edit, EventSettingId id)
@@ -96,6 +94,7 @@ ON_BN_CLICKED(IDC_EVENT_LINE_REMOVE, &EventsDialog::OnRemoveLine)
 ON_BN_CLICKED(IDC_EVENT_LINE_UP, &EventsDialog::OnLineUp)
 ON_BN_CLICKED(IDC_EVENT_LINE_DOWN, &EventsDialog::OnLineDown)
 ON_MESSAGE(WM_EDITOR_PICKED, &EventsDialog::OnPicked)
+ON_MESSAGE(WM_EDITOR_PICK_LEFT, &EventsDialog::OnPickLeft)
 ON_MESSAGE(WM_OPEN_DRAFT, &EventsDialog::OnOpenDraft)
 END_MESSAGE_MAP()
 
@@ -263,7 +262,12 @@ void EventsDialog::showEvent()
 {
     const bool wasShowing = std::exchange(_isShowing, true);
     _nameMistake.clear();
-    SetDlgItemText(IDC_EVENT_NAME, _event.has_value() ? shownText(_edit.events()[*_event].Name) : CString());
+    const std::string name = _event.has_value() ? _edit.events()[*_event].Name : std::string();
+    SetDlgItemText(IDC_EVENT_NAME, shownText(name));
+    _name.GetWindowText(_shownName);
+    // A name with letters that aren't in Windows-1252 shows as its bytes: what's typed among them would save them as
+    // letters of their own.
+    _name.SetReadOnly(MCWindows1252::BytesOf(name).has_value() ? FALSE : TRUE);
     CheckDlgButton(IDC_EVENT_AGAIN, _event.has_value() && _edit.events()[*_event].Again ? BST_CHECKED : BST_UNCHECKED);
     _isShowing = wasShowing;
     showState();
@@ -455,16 +459,32 @@ void EventsDialog::OnNameChanged()
         return;
     }
 
-    const std::string typed = typedText(*this, IDC_EVENT_NAME);
-    _nameMistake = _edit.nameMistake(*_event, typed);
+    const std::optional<std::string> typed = typedName();
+    _nameMistake = typed.has_value() ? _edit.nameMistake(*_event, *typed) : std::string();
+    showState();
+}
 
-    if (_nameMistake.empty() && typed != _edit.events()[*_event].Name)
+std::optional<std::string> EventsDialog::typedName() const
+{
+    CString name;
+    _name.GetWindowText(name);
+    return name != _shownName ? std::optional(typedText(*this, IDC_EVENT_NAME)) : std::nullopt;
+}
+
+void EventsDialog::takeName()
+{
+    if (_isShowing || !_event.has_value() || !_nameMistake.empty())
     {
-        _edit.rename(*_event, typed);
-        showLines();
+        return;
     }
 
-    showState();
+    if (const std::optional<std::string> typed = typedName(); typed.has_value())
+    {
+        _edit.rename(*_event, *typed);
+        _name.GetWindowText(_shownName);
+        showLines();
+        showState();
+    }
 }
 
 void EventsDialog::OnNameLeft()
@@ -472,6 +492,10 @@ void EventsDialog::OnNameLeft()
     if (!_nameMistake.empty())
     {
         showEvent();
+    }
+    else
+    {
+        takeName();
     }
 }
 
@@ -511,9 +535,12 @@ void EventsDialog::OnLineDoubleClicked(UINT nID, [[maybe_unused]] NMHDR* pNMHDR,
     *pResult = 0;
 }
 
-void EventsDialog::OnLineKey([[maybe_unused]] UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
+void EventsDialog::OnLineKey(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
 {
-    if (reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE)
+    // A click under its lines gives a list the keys, but leaves the line picked in another.
+    const auto list = static_cast<EventList>(nID - IDC_EVENT_WHEN_LIST);
+
+    if (reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE && listOf(list).picked().has_value())
     {
         OnRemoveLine();
     }
@@ -655,8 +682,23 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+LRESULT EventsDialog::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    // Not when Mission > Events has it back already.
+    if (!_isClosed && !IsWindowVisible())
+    {
+        comeBack();
+    }
+
+    return 0;
+}
+
 void EventsDialog::comeBack()
 {
+    // The map may have changed since the pick was asked for.
+    _edit.refresh();
+    showLines();
+    showState();
     holdEditor(true);
     ShowWindow(SW_SHOW);
     SetActiveWindow();
@@ -698,6 +740,9 @@ void EventsDialog::OnDestroy()
 
 void EventsDialog::OnOK()
 {
+    // The Enter key leaves the field as it is.
+    takeName();
+
     if (!_nameMistake.empty() || _edit.unfinished().has_value())
     {
         return;
@@ -716,6 +761,8 @@ void EventsDialog::OnOK()
 
 void EventsDialog::OnCancel()
 {
+    takeName();
+
     if (_edit.isChanged() &&
         MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO | MB_DEFBUTTON2) != IDYES)
     {

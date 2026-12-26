@@ -8,7 +8,6 @@
 #include "MapPickTool.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
-#include "StaticObject.h"
 #include "mission/MCMissionSource.h"
 #include "resource.h"
 
@@ -50,6 +49,7 @@ namespace
 
 BEGIN_MESSAGE_MAP(ParameterField, CWnd)
 ON_WM_RBUTTONDOWN()
+ON_MESSAGE(WM_EDITOR_PICK_LEFT, &ParameterField::OnPickLeft)
 END_MESSAGE_MAP()
 
 ParameterField::ParameterField(Parameter& parameter) : parameter(parameter)
@@ -86,6 +86,12 @@ void ParameterField::showOwnerDialog()
     CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd))->ShowWindow(SW_SHOW);
 }
 
+LRESULT ParameterField::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    showOwnerDialog();
+    return 0;
+}
+
 void ParameterField::OnRButtonDown([[maybe_unused]] UINT nFlags, [[maybe_unused]] CPoint point)
 {
     parameter.reset();
@@ -114,42 +120,13 @@ BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
     return createLabel(rect, parent);
 }
 
-bool AreaField::save(EditorMap& map)
+bool AreaField::save([[maybe_unused]] EditorMap& map)
 {
     UpdateData(TRUE);
 
     if (x == -1 && y == -1)
     {
         return false;
-    }
-
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!area.isSet())
-    {
-        // A new centre: the flag object goes on its cell, unless another area's is there.
-        map.worldToCell(x, y, &col, &row);
-        auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
-
-        if (map.addObject(flag.get()))
-        {
-            flag.release();
-        }
-    }
-    else
-    {
-        // The flag on the old centre's cell moves to the new one's.
-        map.worldToCell(area.x, area.y, &col, &row);
-        // EB-147 fixed: the original moves whatever stands there, a building too.
-        EditorObject* flag = map.areaFlagAt(col, row);
-        map.worldToCell(x, y, &col, &row);
-
-        // EB-093: the original moves no object (null) as well.
-        if (flag != nullptr)
-        {
-            map.moveObject(*flag, col, row);
-        }
     }
 
     area.x = x;
@@ -170,14 +147,16 @@ void AreaField::OnPickButton()
 LRESULT AreaField::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 {
     const POINT& point = *reinterpret_cast<const POINT*>(lParam);
-    x = point.x;
-    y = point.y;
-    CString picked;
-    picked.Format(POINT_FORMAT, x, y);
 
-    // The original empties the text for no point, then takes the formatted one anyway.
-    text = picked;
-    UpdateData(FALSE);
+    // EB-204 fixed: the original takes a pick given up as the point (-1, -1).
+    if (point.x != NOTHING_PICKED)
+    {
+        x = point.x;
+        y = point.y;
+        text.Format(POINT_FORMAT, x, y);
+        UpdateData(FALSE);
+    }
+
     showOwnerDialog();
     return 0;
 }
@@ -316,6 +295,12 @@ void PathField::OnPickButton()
 
 LRESULT PathField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
+    if (wParam == 0)
+    {
+        showOwnerDialog();
+        return 0;
+    }
+
     text.Empty();
     points.clear();
     const auto* picked = reinterpret_cast<const POINT*>(lParam);
@@ -460,19 +445,11 @@ bool TargetField::save(EditorMap& map)
 
 LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
-    const POINT& cell = *reinterpret_cast<const POINT*>(lParam);
-    cellCol = cell.x;
-    cellRow = cell.y;
-
-    if (cellCol == -1)
+    // EB-204 fixed: the original empties the field for a pick given up.
+    if (const POINT& cell = *reinterpret_cast<const POINT*>(lParam); cell.x != NOTHING_PICKED)
     {
-        cellCol = -1;
-        cellRow = -1;
-        objectId = -1;
-        SetWindowText(nullptr);
-    }
-    else
-    {
+        cellCol = cell.x;
+        cellRow = cell.y;
         const auto id = static_cast<uint32_t>(wParam);
         SetWindowText(targetName(id));
         objectId = static_cast<int32_t>(id);

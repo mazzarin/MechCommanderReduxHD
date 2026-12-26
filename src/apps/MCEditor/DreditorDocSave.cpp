@@ -7,6 +7,7 @@
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "MissionFile.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
@@ -26,6 +27,9 @@ namespace
 {
     /// <summary>Port-only (Redux HD): what the recovery copy of a mission never saved is called.</summary>
     const char* const UNTITLED_MISSION = "Untitled";
+    /// <summary>Port-only (Redux HD): said of a recovery copy whose text didn't read, so its rows alone were taken.</summary>
+    const char* const RECOVERED_FROM_ROWS =
+        "Not all of the copy of %s could be read, so its events are missing. Look it over before you save it.";
     /// <summary>
     /// Port-only (Redux HD): what the status bar and a message say of a saved map's Redux HD pictures.
     /// </summary>
@@ -34,24 +38,6 @@ namespace
     const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
                                           "overlap or pass the map's edge can't "
                                           "be drawn.\n%s";
-
-    /// <summary>Shows <paramref name="text"/> in the status bar.</summary>
-    void showStatus(const char* text)
-    {
-        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-        {
-            frame->SetMessageText(text);
-        }
-    }
-
-    /// <summary>Shows what the status bar says when nothing goes on.</summary>
-    void showIdleStatus()
-    {
-        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-        {
-            frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
-        }
-    }
 
     /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
     std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
@@ -196,6 +182,8 @@ bool DreditorDoc::offerRecoveryCopy()
 bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
 {
     const CWaitCursor wait;
+    FileStamp copied;
+    bool isPutWhole = true;
 
     {
         const RecoveryFolder folder(copy.slot);
@@ -213,8 +201,10 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             // The text says all of the mission; a copy an earlier version kept has the rows alone. EB-180 fixed: one
             // mistaken event had the rows taken, which have no events, so all of them were lost.
             const std::optional<std::string> text = readMissionText(copy.name);
+            copied = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + ".elv");
+            isPutWhole = text.has_value() && putKeptMission(*map, *text);
 
-            if ((!text.has_value() || !putKeptMission(*map, *text)) && !map->loadMission(rows, copy.name))
+            if (!isPutWhole && !map->loadMission(rows, copy.name))
             {
                 return false;
             }
@@ -249,9 +239,16 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
         if (const CString game = EditorDataPath() + "\\"; copy.path.Left(game.GetLength()).CompareNoCase(game) == 0)
         {
             nameDocument(copy.path);
-            // A save writes over the mission's text as it is now.
-            keepOverDisk();
+            // A save writes over the mission's text as it was when the copy was made, and asks about a later one.
+            keepOverDiskAsOf(copied);
         }
+    }
+
+    if (!isPutWhole)
+    {
+        CString message;
+        message.Format(RECOVERED_FROM_ROWS, static_cast<LPCTSTR>(copy.name));
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 
     SetModifiedFlag(TRUE);
@@ -278,6 +275,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     BeginWaitCursor();
     // The save before's pictures may still be drawing: nothing says "Saved" once a later one is refused.
     _savedText.Empty();
+    _picturesDone = false;
 
     if (!MapDocument::saveAll(path, withMission))
     {
@@ -305,20 +303,7 @@ void DreditorDoc::writeHdPictures()
     }
 
     _ownPictures.writeDrawn();
-
-    if (_ownPictures.isBusy())
-    {
-        return;
-    }
-
-    if (_savedText.IsEmpty())
-    {
-        showIdleStatus();
-    }
-    else
-    {
-        showStatus(_savedText);
-    }
+    _picturesDone = !_ownPictures.isBusy();
 }
 
 void DreditorDoc::finishHdPictures()
@@ -343,6 +328,22 @@ void DreditorDoc::OnCloseDocument()
 
 void DreditorDoc::tellHdPictures()
 {
+    // The status bar says they're being drawn. Its text may be a tool's while they are: a pick's on the map tells what to
+    // click.
+    if (_picturesDone)
+    {
+        _picturesDone = false;
+
+        if (_savedText.IsEmpty())
+        {
+            showIdleStatus();
+        }
+        else
+        {
+            showStatus(_savedText);
+        }
+    }
+
     for (const OwnPictures::News& news : _ownPictures.takeNews())
     {
         const CString name = mapNameOf(news.base.c_str());
@@ -480,7 +481,7 @@ void DreditorDoc::OnQuickSave()
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     // Checked first as a full save is, which also makes a new map's folders.
-    if (canWriteSave(path, true, MissionSave::Quick) && saveMap(path, true, MissionSave::Quick))
+    if (saveWhole(path, true, MissionSave::Quick))
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
@@ -511,6 +512,7 @@ bool DreditorDoc::saveChecked()
 
     if (dialog.DoModal() != IDOK)
     {
+        forgetOrdersToClear();
         return false;
     }
 
@@ -534,6 +536,10 @@ void DreditorDoc::OnFileSaveAs()
     if (dialog.DoModal() == IDOK)
     {
         OnSaveDocument(dialog.mapPath);
+    }
+    else
+    {
+        forgetOrdersToClear();
     }
 }
 

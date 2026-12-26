@@ -578,6 +578,77 @@ namespace
     }
 }
 
+/// <summary>
+/// Port-only (Redux HD: the reports' freezes): the wait on files (MCFirstUses::TakeFileWait) is the counted thread's time
+/// in the uses that read, inside another use or not, each once; what only works, or turned out to be in memory, isn't.
+/// </summary>
+TEST_CASE("first uses: the wait on files is the time spent reading, once, and none is known outside play")
+{
+    using std::chrono::milliseconds;
+    using std::chrono::steady_clock;
+    // A sleep may last longer than asked, never less: each use's is between its own and all the time that passed.
+    static constexpr milliseconds Read{5};
+    const auto use = [](MCFirstUseKind kind, const std::function<void()>& inside = {})
+    {
+        const MCFirstUseScope scope(kind);
+        std::this_thread::sleep_for(Read);
+
+        if (inside)
+        {
+            inside();
+        }
+    };
+
+    MCFirstUses::PlayEnded();
+    static_cast<void>(MCFirstUses::TakeFileWait());
+    use(MCFirstUseKind::Read);
+    CHECK(!MCFirstUses::TakeFileWait().has_value());
+
+    MCFirstUses::PlayStarted();
+    CHECK(MCFirstUses::TakeFileWait() == 0.0);
+    use(MCFirstUseKind::Unpack);
+    use(MCFirstUseKind::Build);
+    CHECK(MCFirstUses::TakeFileWait() == 0.0);
+    {
+        // An HD frame whose bytes are held packed: no read after all.
+        MCFirstUseScope held(MCFirstUseKind::Read);
+        held.Kind = MCFirstUseKind::Unpack;
+        std::this_thread::sleep_for(Read);
+    }
+
+    CHECK(MCFirstUses::TakeFileWait() == 0.0);
+    // Another thread's is its own.
+    std::jthread([&use] { use(MCFirstUseKind::Read); }).join();
+    CHECK(MCFirstUses::TakeFileWait() == 0.0);
+
+    const auto waited = [&use](MCFirstUseKind outer, MCFirstUseKind inner)
+    {
+        const steady_clock::time_point from = steady_clock::now();
+        use(outer, [&use, inner] { use(inner); });
+        const double all = std::chrono::duration<double, std::milli>(steady_clock::now() - from).count();
+        const std::optional<double> wait = MCFirstUses::TakeFileWait();
+        REQUIRE(wait.has_value());
+        return std::pair(*wait, all);
+    };
+
+    constexpr double OneRead = std::chrono::duration<double, std::milli>(Read).count();
+    // A read inside an unpacking is the wait's, without the unpacking.
+    const auto [inside, both] = waited(MCFirstUseKind::Unpack, MCFirstUseKind::Read);
+    CHECK(inside >= OneRead);
+    CHECK(inside <= both - OneRead);
+    // One read inside another counts once.
+    const auto [nested, all] = waited(MCFirstUseKind::Wait, MCFirstUseKind::Read);
+    CHECK(nested >= 2.0 * OneRead);
+    CHECK(nested <= all);
+
+    // The play's last wait is still the frame's it ended in.
+    use(MCFirstUseKind::Movie);
+    MCFirstUses::PlayEnded();
+    CHECK(MCFirstUses::TakeFileWait().value_or(0.0) >= OneRead);
+    CHECK(!MCFirstUses::TakeFileWait().has_value());
+    static_cast<void>(MCFirstUses::Take());
+}
+
 TEST_CASE_ISOLATED("game: in mission 1's battle the game's thread reads and unpacks nothing after the load")
 {
     GuardMission(1);

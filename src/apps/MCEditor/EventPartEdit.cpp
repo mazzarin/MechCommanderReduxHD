@@ -2,6 +2,7 @@
 #include "EventPartEdit.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EventFindings.h"
 #include "MissionFile.h"
 #include "ObjectLibrary.h"
 #include "PieceCatalog.h"
@@ -256,6 +257,8 @@ void EventPartEdit::setKind(size_t place)
     const auto kept = _kept.find(place);
     _part = kept != _kept.end() ? kept->second : started(place);
     _badClock.reset();
+    _typedCol.reset();
+    _typedRow.reset();
     _pickMistake.clear();
     _seenThings.clear();
     _seenUnits.clear();
@@ -441,10 +444,11 @@ EventSetting EventPartEdit::placeSetting(std::string caption) const
 {
     EventSetting setting{.id = EventSettingId::Place, .caption = std::move(caption), .pick = wanted()};
     const std::vector<MCEventThing> offered = offeredThings();
+    const NamedBuildings buildings = namedBuildings();
 
     for (const MCEventThing& thing : offered)
     {
-        const EventName named = nameOf(thing);
+        const EventName named = nameOf(thing, buildings);
         setting.choices.push_back(named.type.empty() || named.name.starts_with(named.type)
                                       ? named.name
                                       : std::format("{} ({})", named.name, named.type));
@@ -475,7 +479,8 @@ EventSetting EventPartEdit::thingsSetting(std::string caption) const
                                         ? "No gate has a name yet. Pick one on the map."
                                         : "No building has a name yet. Pick one on the map."};
     std::ranges::transform(offeredThings(), std::back_inserter(setting.names),
-                           [this](const MCEventThing& thing) { return nameOf(thing); });
+                           [this, buildings = namedBuildings()](const MCEventThing& thing)
+                           { return nameOf(thing, buildings); });
     return setting;
 }
 
@@ -547,6 +552,16 @@ EventSetting EventPartEdit::clockSetting(std::string caption, int32_t least) con
             .text = _badClock.value_or(MCUnitEntryTimeText(seconds()))};
 }
 
+EventSetting EventPartEdit::cellSetting(EventSettingId id, std::string caption,
+                                        const std::optional<MCMapCell>& cell) const
+{
+    return {.id = id,
+            .kind = EventSettingKind::Cell,
+            .caption = std::move(caption),
+            .col = cell.has_value() ? std::optional(cell->Col) : _typedCol,
+            .row = cell.has_value() ? std::optional(cell->Row) : _typedRow};
+}
+
 EventSetting EventPartEdit::objectiveSetting() const
 {
     EventSetting setting{.id = EventSettingId::Objective, .caption = "Objective"};
@@ -578,10 +593,7 @@ void EventPartEdit::addPlace(std::vector<EventSetting>& settings, std::string ca
 
     if (!things().empty() && things().front().Name.empty())
     {
-        settings.push_back({.id = EventSettingId::PlaceCell,
-                            .kind = EventSettingKind::Cell,
-                            .caption = "Column and row",
-                            .cell = things().front().Cell});
+        settings.push_back(cellSetting(EventSettingId::PlaceCell, "Column and row", things().front().Cell));
     }
 }
 
@@ -786,10 +798,7 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         case MCEventAct::Marker:
         {
             settings.push_back(objectiveSetting());
-            settings.push_back({.id = EventSettingId::MarkerCell,
-                                .kind = EventSettingKind::Cell,
-                                .caption = "The marker's new column and row",
-                                .cell = act().At});
+            settings.push_back(cellSetting(EventSettingId::MarkerCell, "The marker's new column and row", act().At));
             break;
         }
         case MCEventAct::Strike:
@@ -822,6 +831,9 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
     {
         case EventSettingId::Place:
         {
+            _typedCol.reset();
+            _typedRow.reset();
+
             if (const std::vector<MCEventThing> offered = offeredThings(); place < offered.size())
             {
                 things() = {offered[place]};
@@ -945,9 +957,20 @@ void EventPartEdit::setTicked(EventSettingId id, size_t name, bool isTicked)
     }
 }
 
-void EventPartEdit::setCell(EventSettingId id, const std::optional<MCMapCell>& cell)
+void EventPartEdit::setCell(EventSettingId id, std::optional<int32_t> col, std::optional<int32_t> row)
 {
     _pickMistake.clear();
+    std::optional<MCMapCell> cell;
+
+    if (col.has_value() && row.has_value())
+    {
+        cell = MCMapCell{.Col = *col, .Row = *row};
+        col.reset();
+        row.reset();
+    }
+
+    _typedCol = col;
+    _typedRow = row;
 
     if (id == EventSettingId::MarkerCell)
     {
@@ -971,20 +994,27 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
 
     if (id == EventSettingId::MarkerCell || id == EventSettingId::PlaceCell)
     {
-        setCell(id, cell);
+        setCell(id, cell.Col, cell.Row);
         return;
     }
 
     if (id == EventSettingId::Units)
     {
-        if (const EditorObject* unit = _map.moverAt(cell.Col, cell.Row); unit != nullptr)
+        const EditorObject* const there = _map.moverAt(cell.Col, cell.Row);
+        const auto unit = there != nullptr ? _mission.FindUnit(there->name) : std::nullopt;
+
+        if (!unit.has_value())
         {
-            addOnce(units(), unit->name);
-            see();
+            _pickMistake = "No unit stands there.";
+        }
+        else if (!isFit(unit->get()))
+        {
+            _pickMistake = std::format("{} {}.", there->name, act().Act == MCEventAct::Wake ? NOT_ASLEEP : IN_PLAY);
         }
         else
         {
-            _pickMistake = "No unit stands there.";
+            addOnce(units(), there->name);
+            see();
         }
 
         return;
@@ -998,7 +1028,12 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
             return;
         }
 
-        tick({.Name = nameBuilding(_map, *building), .Cell = std::nullopt});
+        // Not by a name an event, or this part of one, has for a building that is gone. Nor one of the map's own events,
+        // which are back when the box is cancelled or its changes are undone.
+        std::vector<std::string> meant = MCNamesInEvents(_mission.Events);
+        std::ranges::move(MCNamesInEvents(_map.events), std::back_inserter(meant));
+        std::ranges::transform(things(), std::back_inserter(meant), &MCEventThing::Name);
+        tick({.Name = nameBuilding(_map, *building, meant), .Cell = std::nullopt});
     }
     else if (wanted() == EventPick::Place ||
              (wanted() == EventPick::BuildingOrWall && _map.wallAtCell(cell.Col, cell.Row) != OVERLAY_NONE))
@@ -1143,12 +1178,12 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
         }
         case EventSettingKind::Cell:
         {
-            if (!setting.cell.has_value())
+            if (!setting.col.has_value() || !setting.row.has_value())
             {
                 return "Type a column and a row, or pick the place on the map.";
             }
 
-            const bool isInGrid = _map.isCellInGrid(setting.cell->Col, setting.cell->Row);
+            const bool isInGrid = _map.isCellInGrid(*setting.col, *setting.row);
 
             if (!isInGrid)
             {
@@ -1156,7 +1191,7 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
             }
 
             return setting.id == EventSettingId::PlaceCell && wanted() == EventPick::BuildingOrWall &&
-                           _map.wallAtCell(setting.cell->Col, setting.cell->Row) == OVERLAY_NONE
+                           _map.wallAtCell(*setting.col, *setting.row) == OVERLAY_NONE
                        ? "There is no wall or bridge there."
                        : std::string();
         }
@@ -1169,12 +1204,25 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
 
 EventPart EventPartEdit::part() const
 {
-    if (isAct() || !_isNot)
+    if (isAct())
     {
         return _part;
     }
 
-    return MCEventCondition{.Ask = MCEventAsk::Not, .Among = {ask()}};
+    MCEventCondition asked = ask();
+
+    // Units ticked before a side was chosen stay ticked here, but the condition isn't about them.
+    if (asked.Force.has_value())
+    {
+        asked.Units.clear();
+    }
+
+    if (_isNot)
+    {
+        return MCEventCondition{.Ask = MCEventAsk::Not, .Among = {std::move(asked)}};
+    }
+
+    return asked;
 }
 
 EventPick EventPartEdit::wanted() const
@@ -1223,10 +1271,16 @@ std::string EventPartEdit::unfit(const EditorObject& object) const
     }
 }
 
-const EditorObject* EventPartEdit::buildingNamed(const std::string& name) const
+EventPartEdit::NamedBuildings EventPartEdit::namedBuildings() const
 {
-    const auto found = std::ranges::find(_map.objects, name, &EditorObject::name);
-    return found != _map.objects.end() ? *found : nullptr;
+    NamedBuildings buildings;
+
+    for (const EditorObject* object : _map.objects)
+    {
+        buildings.try_emplace(object->name, object);
+    }
+
+    return buildings;
 }
 
 bool EventPartEdit::isAtOnePlace() const
@@ -1264,16 +1318,18 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
     return offered;
 }
 
+bool EventPartEdit::isFit(const MCMissionUnitSource& unit) const
+{
+    return !isAct() || unit.Entry == (act().Act == MCEventAct::Wake ? MCUnitEntry::Asleep : MCUnitEntry::OutOfPlay);
+}
+
 std::vector<std::string> EventPartEdit::offeredUnits() const
 {
     std::vector<std::string> offered;
 
     for (const MCMissionUnitSource& unit : _mission.Units)
     {
-        const bool isFit = !isAct() || (act().Act == MCEventAct::Wake ? unit.Entry == MCUnitEntry::Asleep
-                                                                      : unit.Entry == MCUnitEntry::OutOfPlay);
-
-        if (isFit)
+        if (isFit(unit))
         {
             offered.push_back(unit.Name);
         }
@@ -1314,7 +1370,7 @@ std::vector<std::pair<int32_t, int32_t>> EventPartEdit::offeredObjectives() cons
     return offered;
 }
 
-EventName EventPartEdit::nameOf(const MCEventThing& thing) const
+EventName EventPartEdit::nameOf(const MCEventThing& thing, const NamedBuildings& buildings) const
 {
     EventName named{.name = thing.Name, .isTicked = std::ranges::contains(things(), thing)};
 
@@ -1323,15 +1379,16 @@ EventName EventPartEdit::nameOf(const MCEventThing& thing) const
         named.name = std::format("[{}, {}]", thing.Cell->Col, thing.Cell->Row);
         named.type = "Wall or bridge";
     }
-    else if (const EditorObject* object = buildingNamed(thing.Name); object == nullptr)
+    else if (const auto found = buildings.find(thing.Name); found == buildings.end())
     {
         named.type = NOT_ON_THE_MAP;
     }
     else
     {
-        const std::string why = unfit(*object);
-        named.type = why.empty() ? std::string(objectTypeName(object->id)) : why;
-        named.side = sideText(_mission.Kind, object->side);
+        const EditorObject& object = *found->second;
+        const std::string why = unfit(object);
+        named.type = why.empty() ? std::string(objectTypeName(object.id)) : why;
+        named.side = sideText(_mission.Kind, object.side);
     }
 
     return named;

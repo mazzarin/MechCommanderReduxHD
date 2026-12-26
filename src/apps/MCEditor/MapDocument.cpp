@@ -25,8 +25,10 @@
 #include <direct.h>
 #endif
 #include <array>
+#include <cstring>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <sstream>
 #include <utility>
 
@@ -53,6 +55,10 @@ namespace
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
     /// <summary>The archive buffer the map files are read through.</summary>
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
+    /// <summary>Port-only (Redux HD): what a map maker is told of objects that a save stopped part way left out.</summary>
+    inline constexpr const char* OBJECTS_CUT_SHORT =
+        "%s is cut short, as its save was stopped. The map is open with the "
+        "objects that are in it: the others are missing.";
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
     inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
                                                   "shown. They stay in the map when you save it.";
@@ -146,6 +152,50 @@ namespace
                    : std::nullopt;
     }
 
+    /// <summary>A vertex of <paramref name="map"/> at random, by its number, row by row.</summary>
+    /// <remarks>
+    /// Port-only (Redux HD): the original takes one number of rand's, which has no more than 0x8000, for the vertices of a
+    /// map of 240 tiles too: no water and no hills began in its last 103 rows. A smaller map hasn't more, so the same numbers
+    /// still make the same one.
+    /// </remarks>
+    int32_t randomVertex(const EditorMap& map)
+    {
+        const int32_t vertices = (map.maxCol + 1) * (map.maxRow + 1);
+        const int32_t number = nextRandom();
+        return (vertices > RANDOM_NUMBERS ? number * RANDOM_NUMBERS + nextRandom() : number) % vertices;
+    }
+
+    /// <summary>
+    /// Whether the save of a map's objects <paramref name="file"/> came to its end: it writes where each block's records
+    /// begin once they're all there. The first are at <paramref name="first"/>, after that table.
+    /// </summary>
+    /// <remarks>The game's own files have how a packet is stored in an entry's top bits: a block without objects as none.</remarks>
+    bool isWholeObjectFile(std::span<const uint8_t> file, int32_t first)
+    {
+        constexpr size_t TABLE_START = 8;
+        constexpr uint32_t OFFSET_MASK = 0x1fffffff;
+        const auto isRecordsStart = [&](size_t at)
+        { return at >= static_cast<size_t>(first) && (at - first) % OBJ_RECORD_SIZE == 0; };
+        size_t last = first;
+
+        for (size_t entry = TABLE_START; entry + sizeof(uint32_t) <= static_cast<size_t>(first);
+             entry += sizeof(uint32_t))
+        {
+            uint32_t at = 0;
+            std::memcpy(&at, file.data() + entry, sizeof(at));
+            at &= OFFSET_MASK;
+
+            if (!isRecordsStart(at) || at < last)
+            {
+                return false;
+            }
+
+            last = at;
+        }
+
+        return file.size() >= last && isRecordsStart(file.size());
+    }
+
     /// <summary>Shows "Couldn't open the <paramref name="name"/> file." in a plain message box.</summary>
     void reportOpenFailure(const CString& name)
     {
@@ -169,6 +219,14 @@ MapDocument::MapDocument()
     }
 }
 
+MapDocument::~MapDocument()
+{
+    // Made from the map, before it goes.
+    _movement.reset();
+    delete map;
+    delete[] templateText;
+}
+
 void MapDocument::letGoOfMap()
 {
     // The next map may lie where this one did.
@@ -190,8 +248,14 @@ void MapDocument::drawHdPictures([[maybe_unused]] const CString& base)
 
 void MapDocument::nameDocument(const CString& path)
 {
+    const bool isNamed = missionName().CompareNoCase(mapNameOf(withoutExtension(path))) == 0;
     SetPathName(path, FALSE);
-    noteFiles();
+
+    // A save under the name it has notes what it wrote itself (saveMap): another program may have changed the rest.
+    if (!isNamed)
+    {
+        noteFiles();
+    }
 }
 
 void MapDocument::SetModifiedFlag(BOOL bModified)
@@ -314,7 +378,7 @@ bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
     // Each patch is a rectangle of vertices with ragged sides; the count adds every vertex selected, even twice.
     for (int32_t count = 0; count < target;)
     {
-        const int32_t cell = nextRandom() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
+        const int32_t cell = randomVertex(editorMap);
         const int32_t top = cell / (editorMap.maxCol + 1);
         const int32_t left = cell % (editorMap.maxCol + 1);
         const int32_t rows = nextRandom() % PATCH_MAX_SIDE + 1;
@@ -377,7 +441,7 @@ bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
     {
         for (int32_t i = 0; i < bumps; i++)
         {
-            const int32_t cell = nextRandom() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
+            const int32_t cell = randomVertex(editorMap);
             const int32_t row = cell / (editorMap.maxCol + 1);
             const int32_t col = cell % (editorMap.maxCol + 1);
 
@@ -522,6 +586,15 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     const auto length = static_cast<uint32_t>(objFile.GetLength());
     map->readObjects(static_cast<int32_t>((length - static_cast<uint32_t>(firstObject)) / OBJ_RECORD_SIZE), blocks,
                      objArchive);
+
+    // Port-only (Redux HD): the ground is whole, so it opens, but not without a word: a save writes only what is here.
+    if (!isWholeObjectFile(*objBytes, firstObject))
+    {
+        CString message;
+        message.Format(OBJECTS_CUT_SHORT, static_cast<LPCTSTR>(mapNameOf(name) + ".obj"));
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
+    }
+
     keepMovement(name, elvName, std::string_view(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size()));
     return result;
 }
@@ -763,7 +836,6 @@ bool MapDocument::loadPalette(CFile& config)
     CString palettePath;
     CFile file;
     std::vector<uint8_t> paletteData;
-    const uint8_t* rgb = nullptr;
     CString fadePath;
     const bool fadeFound =
         findDataFile(config, "PalettePath", objectLibrary->gTiles ? "gfade.tbl" : "fade.tbl", fadePath, false);
@@ -777,10 +849,22 @@ bool MapDocument::loadPalette(CFile& config)
         file.Close();
     }
 
+    if (findDataFile(config, "PalettePath", objectLibrary->gTiles ? "ghb.pal" : "hb.pal", palettePath, false))
+    {
+        // EB-041 (fixed): findDataFile's path is already complete, and the original puts the data path before it a second
+        // time, so a loose palette never opens and the reads throw.
+        paletteData = FileBytes(palettePath).value_or(std::vector<uint8_t>());
+    }
+
     // misc.fst names its entries relative to the game folder.
     fadePath.Replace(dataPath, "");
+    // Of a loose palette cut short, the archive's is taken.
+    bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
+    const uint8_t* rgb = paletteLoaded ? paletteData.data() + PALETTE_HEADER_SIZE : nullptr;
 
-    if (!findDataFile(config, "PalettePath", objectLibrary->gTiles ? "ghb.pal" : "hb.pal", palettePath, false))
+    // The archive has what isn't loose: with a loose palette alone the fade table is still its own, which the units' paint
+    // schemes and tonnages are read with.
+    if (!paletteLoaded || !fadeFound)
     {
         if (!file.Open(dataPath + "misc.fst", CFile::modeRead | CFile::shareDenyNone))
         {
@@ -795,7 +879,6 @@ bool MapDocument::loadPalette(CFile& config)
         palettePath.Replace(dataPath, "");
         int32_t count = 0;
         file.Read(&count, sizeof(count));
-        bool paletteLoaded = false;
         bool fadeLoaded = fadeFound;
 
         for (int32_t i = 0; i < count; i++)
@@ -803,7 +886,7 @@ bool MapDocument::loadPalette(CFile& config)
             FILEENTRY entry;
             file.Read(&entry, sizeof(entry));
 
-            if (_stricmp(entry.name, palettePath) == 0)
+            if (!paletteLoaded && _stricmp(entry.name, palettePath) == 0)
             {
                 const ULONGLONG position = file.GetPosition();
                 file.Seek(entry.offset, CFile::begin);
@@ -864,22 +947,9 @@ bool MapDocument::loadPalette(CFile& config)
         {
             return false;
         }
-    }
-    else
-    {
-        // Original behaviour (EB-041): findDataFile's path is already complete, and the data path goes before it a
-        // second time, so a loose palette never opens and the reads throw.
-        palettePath = dataPath + palettePath;
-        file.Open(palettePath, CFile::modeRead | CFile::shareDenyNone);
-        uint16_t header[2];
-        file.Read(&header[0], sizeof(header[0]));
-        file.Read(&header[1], sizeof(header[1]));
-        paletteData.resize(PALETTE_DATA_SIZE);
-        file.Read(paletteData.data(), PALETTE_DATA_SIZE);
-        rgb = paletteData.data();
-    }
 
-    file.Close();
+        file.Close();
+    }
 
     if (!InitAlphaLookup(rgb, dataPath))
     {

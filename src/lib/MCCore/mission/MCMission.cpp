@@ -514,8 +514,8 @@ auto LoadComponentListIfSwitched() -> void
     gameSystemFile.Close();
 
     std::string componentName = GamePath(ObjectPath, "compbas", ".csv");
-    const int32_t loadResult =
-        InitMasterComponentListExcel(componentName.data(), 0xff, maxVisualRange / maxWeaponRange, baseSensorRange);
+    const int32_t loadResult = InitMasterComponentListExcel(componentName.data(), GameComponentRows,
+                                                            maxVisualRange / maxWeaponRange, baseSensorRange);
     Assert(loadResult == 0, static_cast<uint32_t>(loadResult), " Could not load compBas.csv ");
 }
 
@@ -2656,7 +2656,7 @@ auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> int32_t
     logistics.CurrentMission = CurrentScenario;
     logistics.GetCurrentMission();
     const std::string startName =
-        std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
+        std::format("{}{}", CampaignStateFile, replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
     const MCFrameLog::Scope part("menus.campaign");
     return logistics.LoadCampaign(startName, StartFileExtension, replay, false);
 }

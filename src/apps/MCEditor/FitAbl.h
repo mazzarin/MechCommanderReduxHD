@@ -40,6 +40,13 @@ public:
     bool noMatch = false;
 };
 
+/// <summary>Port-only (Redux HD): where in the script the units that come in at a time are.</summary>
+enum class UnitEntriesIn
+{
+    ServerCode,
+    EveryGame,
+};
+
 /// <summary>FitAbl.WriteFitAbl: the mission's .FIT and ABL writers.</summary>
 class FitAbl
 {
@@ -91,6 +98,12 @@ public:
     /// unit's orders that wait for it (partsToCapture).
     /// </summary>
     std::vector<int32_t> capturable;
+
+    /// <summary>
+    /// Port-only (Redux HD): the part numbers of the buildings that can be captured only once an event allows it, though
+    /// an objective is to capture them (partsAllowedLater).
+    /// </summary>
+    std::vector<int32_t> allowedLater;
     /// <summary>
     /// Port-only (Redux HD): the sides of the buildings the events or the units' orders are about, which the database has
     /// no row for: each one's part number, and its side as the scripts number them (sidesOfTaken).
@@ -209,6 +222,9 @@ private:
     /// <returns>False, after a message, when the objectives' data is wrong.</returns>
     /// <remarks>0x11053610.</remarks>
     bool writeScript(short missionId);
+    /// <summary>Port: writes all of <see cref="WriteMissionScript"/>'s files, the database held while it reads the rows.</summary>
+    /// <returns>False, after a message, when the mission's rows are wrong.</returns>
+    bool writeScriptFiles(short missionId);
     /// <summary>The game's id of the object on a map cell: block, vertex and the index of the object there.</summary>
     /// <remarks>0x110593d0.</remarks>
     static long objectId(short block, short vertex, short index);
@@ -234,11 +250,12 @@ private:
     bool writeMatchUnits(short missionId, const COleVariant& brainParameterFile);
     /// <summary>
     /// Port-only (Redux HD): writes to the script the checks that bring in the units that come in at a time
-    /// (objectCreate of their part ids, MCUnitPartIds), a flag a time; in a match (<paramref name="match"/>, in the
-    /// server's code) through handleMessage, so every game creates them.
+    /// (objectCreate of their part ids, MCUnitPartIds), a flag a time; in a match (<paramref name="match"/>) through
+    /// handleMessage, so every game creates them, and asked by the server alone: the part of the script it writes in,
+    /// <paramref name="code"/>, may be every game's.
     /// </summary>
     /// <returns>False, after a message, when the units can't be read.</returns>
-    bool writeUnitEntries(short missionId, bool match);
+    bool writeUnitEntries(short missionId, bool match, UnitEntriesIn code);
 
     /// <summary>The mission's NewMissions row (open while the script is written).</summary>
     std::unique_ptr<FitAblRecordset> mission;

@@ -6,7 +6,9 @@
 #include "FinishedMaps.h"
 #include "GameFiles.h"
 #include "MapDocumentFiles.h"
+#include "MapName.h"
 #include "MapPack.h"
+#include "MapProblems.h"
 #include "TileLibrary.h"
 #include "platform/MCUtf8Path.h"
 
@@ -20,7 +22,7 @@
 
 namespace
 {
-    constexpr std::string_view CAMPAIGN_SUFFIX = ".campaign.json";
+    constexpr std::string_view CAMPAIGN_SUFFIX = CAMPAIGN_TEXT_SUFFIX;
     constexpr std::string_view MISSIONS_FOLDER = "Data/Missions";
     /// <summary>The game's fan campaigns, each a folder with its description (main/MCFanCampaign.h).</summary>
     constexpr std::string_view CAMPAIGNS_FOLDER = "Campaigns";
@@ -181,6 +183,14 @@ namespace
                                                name));
         }
 
+        // It may be built as its text says, and a script of a unit's gone since.
+        if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits((*open)->map()); !units.empty())
+        {
+            return std::unexpected(std::format("a unit of {} runs the script \"{}\", which isn't in "
+                                               "Data/Missions/Warriors",
+                                               name, units.front().Script));
+        }
+
         const std::optional<std::string> why = whyMapNotBuilt(name.c_str());
 
         if (!why.has_value())
@@ -190,6 +200,7 @@ namespace
 
         if (!build)
         {
+            campaign.notBuilt = why;
             return std::unexpected(
                 std::format("{} --map campaign {} --build builds every mission that needs it.", *why, campaign.name));
         }
@@ -197,7 +208,17 @@ namespace
         // Closed first: a build opens it itself.
         open->reset();
 
-        if (const CommandReport built = buildCommand({.verb = "build", .name = name}); built.end != CommandEnd::Done)
+        const CommandReport built = buildCommand({.verb = "build", .name = name});
+
+        if (built.end == CommandEnd::NotRun)
+        {
+            const std::string stopped =
+                std::format("{} couldn't be built. {}", name, built.json["error"].get<std::string>());
+            campaign.notRun = campaign.notRun.value_or(stopped);
+            return std::unexpected(stopped);
+        }
+
+        if (built.end != CommandEnd::Done)
         {
             return std::unexpected(
                 std::format("{} can't be built: --map check {} lists what's wrong with it", name, name));
@@ -213,12 +234,35 @@ namespace
         return std::format("The campaign starts with {}'s force and shop. Those of {} aren't used.", missions.front(),
                            MCMapPackage::NamesOf(later));
     }
+
+    /// <summary>What there is to say of missions that aren't on the ground the campaign has its music and roads by.</summary>
+    std::string otherGroundNote(const std::string& first, const std::vector<std::string>& elsewhere)
+    {
+        const std::string are = MCMapPackage::NamesOf(elsewhere) + (elsewhere.size() == 1 ? " is" : " are");
+        return elsewhere.front() == first
+                   ? std::format(
+                         "{} on the other tile set from the campaign's first package. It keeps that one's music "
+                         "and road speeds, so that players' saves go on.",
+                         are)
+                   : std::format("{} on the other tile set from {}: the campaign's music and road speeds are {}'s.",
+                                 are, first, first);
+    }
+
+    /// <summary>
+    /// What there is to say of missions left at a new one's drop weight: the campaign pays for each ton not dropped.
+    /// </summary>
+    std::string dropWeightNote(const std::vector<std::string>& missions)
+    {
+        return std::format(
+            "{} a new mission's drop weight, {} tons. The game pays for each ton the player doesn't use, "
+            "so set it in each mission.",
+            MCMapPackage::NamesOf(missions) + (missions.size() == 1 ? " has" : " have"), MCMissionTeam().DropWeight);
+    }
 }
 
 bool isCommandCampaign(const std::string& name)
 {
-    std::error_code error;
-    return std::filesystem::is_regular_file(campaignPath(name), error);
+    return isCampaignName(name.c_str());
 }
 
 CommandResult<CommandCampaign> readCommandCampaign(const std::string& name)
@@ -267,6 +311,7 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
     const std::vector<std::string> missions = MCCampaignMissions(campaign.source.Operations);
     std::vector<std::string> withForce;
     std::vector<std::string> elsewhere;
+    std::vector<std::string> unweighed;
 
     for (size_t i = 0; i < missions.size(); i++)
     {
@@ -283,21 +328,23 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
 
         const auto& map = static_cast<const SingleMap&>((*open)->map());
 
+        if (map.settings().playerForceLimit == MCMissionTeam().DropWeight)
+        {
+            unweighed.push_back(missions[i]);
+        }
+
         if (i == 0)
         {
-            campaign.expansion = isOnCermak();
+            campaign.expansion = keptExpansion(campaign.name.c_str()).value_or(isOnCermak());
         }
-        else
+        else if (map.force != MCMissionForce() || map.shop != MCMissionShop())
         {
-            if (map.force != MCMissionForce() || map.shop != MCMissionShop())
-            {
-                withForce.push_back(missions[i]);
-            }
+            withForce.push_back(missions[i]);
+        }
 
-            if (isOnCermak() != campaign.expansion)
-            {
-                elsewhere.push_back(missions[i]);
-            }
+        if (isOnCermak() != campaign.expansion)
+        {
+            elsewhere.push_back(missions[i]);
         }
 
         if (const CommandResult<void> visited = visit ? visit(**open, i == 0) : CommandResult<void>(); !visited)
@@ -311,12 +358,14 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
         campaign.notes.push_back(leftOutNote(missions, withForce));
     }
 
+    if (!unweighed.empty())
+    {
+        campaign.notes.push_back(dropWeightNote(unweighed));
+    }
+
     if (!elsewhere.empty())
     {
-        campaign.notes.push_back(
-            std::format("{} on the other tile set from {}: the campaign's music and road speeds are {}'s.",
-                        MCMapPackage::NamesOf(elsewhere) + (elsewhere.size() == 1 ? " is" : " are"), missions.front(),
-                        missions.front()));
+        campaign.notes.push_back(otherGroundNote(missions.front(), elsewhere));
     }
 
     std::ranges::stable_sort(campaign.mistakes, {}, [](const MCTextMistake& mistake)
@@ -325,7 +374,15 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
 
 CommandReport campaignReport(const CommandCampaign& campaign)
 {
-    CommandReport report{.end = campaign.mistakes.empty() ? CommandEnd::Done : CommandEnd::Mistakes};
+    CommandReport report{.end = campaign.notRun.has_value() ? CommandEnd::NotRun
+                                : campaign.mistakes.empty() ? CommandEnd::Done
+                                                            : CommandEnd::Mistakes};
+
+    if (campaign.notRun.has_value())
+    {
+        report.json["error"] = *campaign.notRun;
+    }
+
     report.json["campaign"] = campaign.name;
     report.json["name"] = campaign.source.Name;
     report.json["operations"] = operationsJson(campaign.source);

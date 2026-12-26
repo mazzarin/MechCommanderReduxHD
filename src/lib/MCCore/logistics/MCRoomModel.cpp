@@ -2251,6 +2251,8 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
     {
         SetMap(text);
 
+        std::string missionName;
+
         // Port-only (SPEC-memory.md's "From the briefing": a match's map at the room's pick): its mission's art held from
         // now, behind the room, as a campaign's from its briefing; START's mech bay keeps it, another map lets go of it.
         // Port-only (Redux HD): its mission's own time of day, weather and time limit read (the data check has made every
@@ -2259,6 +2261,7 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
         {
             StartMissionHold(*mission);
             map.Own = MCReadMissionSettings(*mission);
+            missionName = *mission;
         }
 
         // OB-195 (fixed): the original set the room's time limit only from a file that has one, so a map with none
@@ -2283,6 +2286,8 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
         MultiPlayer()->RoomNeeds = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
         MultiPlayer()->RoomNeeds.Features |=
             map.Own.has_value() ? MCNeedsOf(*map.Own, MultiPlayer()->RoomNeeds.Features) : 0;
+        // And the many turrets a map of 1998's editor has no word for.
+        MultiPlayer()->RoomNeeds.Features |= MCTurretNeedsOf(missionName, MultiPlayer()->RoomNeeds.Features);
 
         if (MultiPlayer()->RoomNeeds != MCMatchNeeds{})
         {

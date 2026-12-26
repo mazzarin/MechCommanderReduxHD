@@ -5,6 +5,7 @@
 #include "DreditorApp.h"
 #include "DreditorView.h"
 #include "EditorMap.h"
+#include "EditorStatusBar.h"
 #include "MissionEditorDialog.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
@@ -82,6 +83,9 @@ BOOL DreditorDoc::SaveModified()
 void DreditorDoc::letGoOfMap()
 {
     MapDocument::letGoOfMap();
+    // What was said of the map before ("Saved ...") goes with it.
+    _savedText.Empty();
+    showIdleStatus();
 
     if (tacticalMap != nullptr)
     {
@@ -337,5 +341,13 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         }
     }
 
-    return MapDocument::openMap(path, multiplayer);
+    const bool opened = MapDocument::openMap(path, multiplayer);
+
+    // Port: the one before is gone, and its picture with it.
+    if (map == nullptr)
+    {
+        UpdateAllViews(nullptr);
+    }
+
+    return opened;
 }

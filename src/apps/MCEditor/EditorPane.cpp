@@ -10,6 +10,7 @@ namespace
 
 BEGIN_MESSAGE_MAP(EditorPane, CDockablePane)
 ON_WM_ERASEBKGND()
+ON_WM_LBUTTONDBLCLK()
 END_MESSAGE_MAP()
 
 BOOL EditorPane::create(CWnd& frame, UINT id, UINT nameString, const CSize& size, DWORD side)
@@ -51,4 +52,8 @@ int EditorPane::GetCaptionHeight() const
 BOOL EditorPane::OnEraseBkgnd([[maybe_unused]] CDC* pDC)
 {
     return TRUE;
+}
+
+void EditorPane::OnLButtonDblClk([[maybe_unused]] UINT nFlags, [[maybe_unused]] CPoint point)
+{
 }

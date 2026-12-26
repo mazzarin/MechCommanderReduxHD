@@ -27,6 +27,10 @@ namespace
     /// entries it sorted after the real ones.
     /// </summary>
     constexpr int32_t MoverSortListSize = 100;
+    /// <summary>AttackParams.Type of an attack that conserves ammunition: only weapons that need none fire.</summary>
+    constexpr int32_t ConservingAttack = 3;
+    /// <summary>GetWeaponShots of a weapon that needs no ammunition.</summary>
+    constexpr int32_t EndlessShots = 9999;
 }
 
 auto MCMover::GetContacts(std::span<int32_t> contactList, int32_t contactCriteria, int32_t sortType) -> int32_t
@@ -213,7 +217,7 @@ auto MCMover::GetWeaponShots(int32_t weaponIndex) -> int32_t
     // Weapons without ammo (energy) never run out.
     if (MasterComponentList[Inventory[weaponIndex].MasterID].MissileType == 0)
     {
-        return 9999;
+        return EndlessShots;
     }
 
     return AmmoTypeTotal[Inventory[weaponIndex].AmmoIndex].CurAmount;
@@ -228,6 +232,11 @@ auto MCMover::GetWeaponAmmoLevel(int32_t weaponIndex) -> float
 
     const MCAmmoTally& ammo = AmmoTypeTotal[Inventory[weaponIndex].AmmoIndex];
     return static_cast<float>(static_cast<double>(ammo.CurAmount) / ammo.StartAmount);
+}
+
+auto MCMover::WeaponsLeft() const -> float
+{
+    return MaxWeaponEffectiveness == 0.0f ? 1.0f : WeaponEffectiveness / MaxWeaponEffectiveness;
 }
 
 auto MCMover::CalcWeaponEffectiveness(int setMax) -> void
@@ -496,8 +505,34 @@ auto MCMover::GetFireRange(int32_t which) -> float
             return WeaponRange[1];
         case 2:
             return WeaponRange[2];
-        case -4:
-            return DefaultAttackRange;
+        case DefaultAttackRangeSelector:
+        {
+            // OB-321 (fixed): the original's is the rules' distance whatever the unit carries. 1998's rules say 70 m; a fan
+            // campaign's that say more (Darkest Hours' and Prometheus's 150) stopped a unit of short weapons out of their
+            // reach, circling and never firing. So no farther than the longest it can still fire reaches (conserving
+            // ammunition, of those that need none), nor nearer than 1998's for it.
+            if (DefaultAttackRange <= RetailAttackRange)
+            {
+                return DefaultAttackRange;
+            }
+
+            const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+            const bool conserving = pilot != nullptr && pilot->CurTacOrder.AttackParams.Type == ConservingAttack;
+            float longest = 0.0f;
+
+            for (int32_t i = NumOther; i < NumOther + NumWeapons; i++)
+            {
+                const int32_t shots = GetWeaponShots(i);
+
+                if (Inventory[i].Disabled == 0 && (conserving ? shots == EndlessShots : shots > 0))
+                {
+                    longest = std::max(longest, MasterComponentList[Inventory[i].MasterID].WeaponRange[3]);
+                }
+            }
+
+            return longest > 0.0f ? std::min(DefaultAttackRange, std::max(longest, RetailAttackRange))
+                                  : DefaultAttackRange;
+        }
         case -3:
             return 0.0f;
         case -2:

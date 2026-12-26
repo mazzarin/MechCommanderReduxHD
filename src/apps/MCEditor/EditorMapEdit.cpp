@@ -2,6 +2,7 @@
 #include "EditorMap.h"
 #include "ControlLink.h"
 #include "EditorObject.h"
+#include "MissionFile.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "Objective.h"
@@ -9,7 +10,10 @@
 #include "X87Extended.h"
 #include "ai/move.h"
 
+#include <algorithm>
+#include <iterator>
 #include <set>
+#include <unordered_set>
 
 // The map's editing operations: selection, the tile under the cursor, and removing and moving objects with what refers
 // to them.
@@ -235,6 +239,35 @@ void EditorMap::deselectAll()
     tilesSelected = false;
 }
 
+MapSelection EditorMap::selection()
+{
+    MapSelection chosen{.objects = {}, .tiles = {}, .vertices = selectedVertices};
+
+    for (const std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        std::ranges::copy_if(*list, std::back_inserter(chosen.objects), &EditorObject::selected);
+    }
+
+    for (EditorTile& tile : tiles)
+    {
+        if (tile.selected)
+        {
+            chosen.tiles.push_back(&tile);
+        }
+    }
+
+    return chosen;
+}
+
+void EditorMap::select(const MapSelection& chosen)
+{
+    deselectAll();
+    selectedVertices = chosen.vertices;
+    tilesSelected = !chosen.tiles.empty();
+    std::ranges::for_each(chosen.objects, [](EditorObject* object) { object->selected = true; });
+    std::ranges::for_each(chosen.tiles, [](EditorTile* tile) { tile->selected = true; });
+}
+
 void EditorMap::selectTiles(const std::vector<POINT>& chosen)
 {
     std::set<std::pair<int32_t, int32_t>> vertices;
@@ -404,6 +437,17 @@ bool EditorMap::askToResetOrders(const EditorObject& object, const EditorObject&
 std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorObject*>& group)
 {
     LostReferences lost;
+    // A whole map's objects are tens of thousands, too many to look through for each unit about each.
+    const std::unordered_set<const EditorObject*> going(group.begin(), group.end());
+    std::vector<MoverObject*> staying;
+
+    for (EditorObject* mover : movers)
+    {
+        if (!going.contains(mover))
+        {
+            staying.push_back(static_cast<MoverObject*>(mover));
+        }
+    }
 
     for (const EditorObject* object : group)
     {
@@ -422,12 +466,9 @@ std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorOb
             lost.objectives.push_back(objective);
         }
 
-        for (EditorObject* other : movers)
+        for (MoverObject* unit : staying)
         {
-            auto* unit = static_cast<MoverObject*>(other);
-
-            if (std::ranges::contains(lost.units, unit) || std::ranges::contains(group, other) ||
-                !unit->brain->referencesObject(*object, *this))
+            if (std::ranges::contains(lost.units, unit) || !unit->brain->referencesObject(*object, *this))
             {
                 continue;
             }
@@ -442,6 +483,30 @@ std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorOb
     }
 
     return lost;
+}
+
+LostReferences EditorMap::referencesTo(const EditorObject& object)
+{
+    LostReferences found;
+    std::ranges::copy_if(objectives, std::back_inserter(found.objectives),
+                         [this, &object](Objective* objective) { return objective->referencesObject(object, *this); });
+
+    for (EditorObject* mover : movers)
+    {
+        if (auto* const unit = static_cast<MoverObject*>(mover);
+            unit != &object && unit->brain->referencesObject(object, *this))
+        {
+            found.units.push_back(unit);
+        }
+    }
+
+    return found;
+}
+
+void EditorMap::loseReferences(const LostReferences& lost)
+{
+    std::ranges::for_each(lost.objectives, [this](Objective* objective) { loseObjective(*objective); });
+    std::ranges::for_each(lost.units, &MoverObject::resetBrain);
 }
 
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
@@ -475,9 +540,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
                 return false;
             }
 
-            objectives.remove(objective);
-            objective->release(*this);
-            delete objective;
+            loseObjective(*objective);
 
             // The object is looked for again on its cell (the objective may have taken it with it).
             current = objectCoveringCell(col, row);
@@ -611,9 +674,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
                 return false;
             }
 
-            objectives.remove(objective);
-            objective->release(*this);
-            delete objective;
+            loseObjective(*objective);
             objective = findObjective();
         }
 
@@ -711,6 +772,13 @@ bool EditorMap::removeObjective(Objective* objective)
     objective->release(*this);
     delete objective;
     return true;
+}
+
+void EditorMap::loseObjective(Objective& objective)
+{
+    const NumberedObjectives numbered = numberedObjectives(*this);
+    removeObjective(&objective);
+    renumberObjectives(*this, numbered);
 }
 
 Objective* EditorMap::objectiveFor(const EditorObject& object)

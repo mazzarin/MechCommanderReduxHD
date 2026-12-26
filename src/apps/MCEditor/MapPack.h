@@ -28,6 +28,12 @@ CString mapPackPath(const CString& name);
 /// <summary>What to propose for map <paramref name="name"/>'s next package: its last one's author, and the version after.</summary>
 MapPackAsked nextMapPack(const CString& name);
 
+/// <summary>
+/// Whether campaign <paramref name="name"/>'s packages say it starts on the expansion's ground, as its first did: a
+/// player's saves of it are listed by that. None before the first.
+/// </summary>
+std::optional<bool> keptExpansion(const CString& name);
+
 /// <summary>Why map <paramref name="name"/>'s files aren't its text as it stands, a sentence; nothing when they are.</summary>
 std::optional<std::string> whyMapNotBuilt(const CString& name);
 

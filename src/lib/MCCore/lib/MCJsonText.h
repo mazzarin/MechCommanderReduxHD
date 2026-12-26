@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,21 @@ struct MCTextPlace
     int32_t Column = 1;
 
     bool operator==(const MCTextPlace&) const = default;
+};
+
+/// <summary>The places of a text's bytes, for a reader that asks for many: the text's lines are found once.</summary>
+class MCTextPlaces
+{
+public:
+    explicit MCTextPlaces(std::string_view text);
+
+    /// <summary>The place of byte <paramref name="offset"/>.</summary>
+    MCTextPlace Of(size_t offset) const;
+
+private:
+    std::string_view _text;
+    /// <summary>The first byte of each line but the first.</summary>
+    std::vector<size_t> _lineStarts;
 };
 
 /// <summary>What is wrong with a text, and where.</summary>
@@ -79,12 +95,33 @@ namespace MCJsonText
     /// </summary>
     std::string Written(const MCOrderedJson& value);
 
+    /// <summary>Whether two values say the same, an object's members in any order.</summary>
+    bool Same(const MCOrderedJson& a, const MCOrderedJson& b);
+
+    /// <summary>Whether an object of a text is another kind of thing after a change than before it.</summary>
+    using MCIsAnother = std::function<bool(const MCOrderedJson& before, const MCOrderedJson& after)>;
+
+    /// <summary>How <see cref="Changed"/> treats a text whose members mean more than their values.</summary>
+    struct MCChange
+    {
+        /// <summary>
+        /// The member of the outermost object whose own members' order says something: they're put in the new order, each
+        /// with its comments. None: empty.
+        /// </summary>
+        std::string_view Ordered = {};
+        /// <summary>
+        /// Which objects lose the members only the text has, as their new kind mayn't have them. None: empty.
+        /// </summary>
+        MCIsAnother IsAnother = {};
+    };
+
     /// <summary>
     /// <paramref name="text"/> changed to say <paramref name="after"/> where it said <paramref name="before"/>: a value
     /// that is the same in both keeps its bytes, and so does a member that is in neither (one the text spells out though
     /// it needn't). A member taken away goes with the comments above it and on its line; a new one follows the member
-    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Without a text that reads, or one of
-    /// another kind of value, <see cref="Written"/>.
+    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Members stay in the text's order. Without
+    /// a text that reads, or one of another kind of value, <see cref="Written"/>.
     /// </summary>
-    std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after);
+    std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after,
+                        const MCChange& how = {});
 }

@@ -144,6 +144,15 @@ namespace
         {
             problems.push_back({MCMapProblemKind::NoUnits, "This mission needs at least one unit.", {}});
         }
+
+        // The editor places no more, but a mission's text may name them.
+        if (map.Units > MCMapLimit::ComputerUnits)
+        {
+            problems.push_back({MCMapProblemKind::PastLimit,
+                                std::format("This map has {} computer units; a solo mission holds {}.", map.Units,
+                                            MCMapLimit::ComputerUnits),
+                                {}});
+        }
     }
 }
 
@@ -289,10 +298,12 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
 
     for (const MCBlockedPoint& point : map.BlockedPoints)
     {
-        problems.push_back({MCMapProblemKind::BlockedPoint,
-                            std::format("The path of {} has a point at [{}, {}], where units can't go.",
-                                        InSentence(point.Unit.Name), point.Col, point.Row),
-                            point.Unit});
+        const std::string path =
+            point.Event.empty() ? std::format("The path of {}", InSentence(point.Unit.Name))
+                                : std::format("The path \"{}\" gives {}", point.Event, InSentence(point.Unit.Name));
+        problems.push_back(
+            {MCMapProblemKind::BlockedPoint,
+             std::format("{} has a point at [{}, {}], where units can't go.", path, point.Col, point.Row), point.Unit});
     }
 
     if (map.MovementMissing)
@@ -313,8 +324,7 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
 
 bool MCHasMission(const MCMapFacts& map)
 {
-    return map.Units > 0 || map.HasLinks || map.DropZones[0] + map.DropZones[1] > 0 ||
-           (!map.IsMatch && map.Objectives[0] + map.Objectives[1] > 0);
+    return map.IsBegun || map.Units > 0 || map.HasLinks || map.DropZones[0] + map.DropZones[1] > 0;
 }
 
 std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems, bool hasMission)

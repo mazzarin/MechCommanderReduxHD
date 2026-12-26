@@ -220,15 +220,15 @@ namespace MCMissionLimit
     inline constexpr int32_t AreaRadius = 5000;
 }
 
-/// <summary>What the player reads before the mission.</summary>
+/// <summary>What the player reads before the mission, by the names the map editor's Player Briefing box gives it.</summary>
 struct MCMissionBriefing
 {
     /// <summary>A match's team's own title; none for the mission's.</summary>
     std::optional<std::string> Title;
-    std::string Dispatch;
-    std::string FireSupport;
-    std::string TacticalNotice;
-    std::string Closing;
+    std::string Objectives;
+    std::string Description;
+    std::string TacticalWarnings;
+    std::string TacticalNotices;
 
     bool operator==(const MCMissionBriefing&) const = default;
 };
@@ -408,6 +408,11 @@ struct MCMissionReading
 
 /// <summary>Reads a mission's <paramref name="text"/>.</summary>
 MCMissionReading MCReadMission(std::string_view text);
+/// <summary>
+/// Reads the <paramref name="text"/> of a mission the editor kept as it was being made: its values are looked at, but not
+/// whether they go together, as orders whose target is gone yet, or an objective without one.
+/// </summary>
+MCMissionReading MCReadUnfinishedMission(std::string_view text);
 
 /// <summary>
 /// <paramref name="mission"/>'s text, written over <paramref name="old"/>, the text it had: only what changed is

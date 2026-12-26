@@ -10,6 +10,7 @@
 #include "EditorAction.h"
 #include "EventFindings.h"
 #include "EventPartEdit.h"
+#include "MissionFile.h"
 #include "mission/MCMissionEvents.h"
 #include "mission/MCMissionSource.h"
 
@@ -31,6 +32,8 @@ public:
     const MCMissionSource& mission() const { return _mission; }
     /// <summary>Whether they aren't the map's.</summary>
     bool isChanged() const;
+    /// <summary>Reads the map again, which may have changed while the box was away for a pick.</summary>
+    void refresh() { check(); }
     bool canAdd() const { return events().size() < MCEventLimit::Events; }
 
     /// <summary>Adds an event with a name of its own and nothing in it, after <paramref name="after"/> or as the last.</summary>
@@ -57,8 +60,10 @@ public:
     /// <summary>Whether one more line fits in it.</summary>
     bool canAddLine(size_t event, EventList list) const;
     bool canEditLine(size_t event, const EventLine& at) const;
-    /// <summary>The edit of <paramref name="event"/>'s <paramref name="line"/> of a list, or of a new one.</summary>
-    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const;
+    /// <summary>The edit of <paramref name="event"/>'s <paramref name="line"/> of a list, or of a new one. It reads this edit's
+    /// mission as it goes, so it can't be of one that is gone by the next line.</summary>
+    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const&;
+    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const&& = delete;
     /// <summary>Puts <paramref name="part"/> in the place of <paramref name="line"/>, or as the last.</summary>
     /// <returns>Its place.</returns>
     size_t setLine(size_t event, EventList list, std::optional<size_t> line, const EventPart& part);
@@ -100,4 +105,6 @@ public:
 private:
     EditorMap& _map;
     std::vector<MCMissionEvent> _events;
+    /// <summary>The objectives as those number them: the Objectives box changes them without a step to undo.</summary>
+    NumberedObjectives _objectives;
 };

@@ -4,9 +4,11 @@
 #ifndef _WIN32
 
 #include "EditorTestFiles.h"
+#include "EditorTestGame.h"
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/DistributionFile.h"
 #include "../../MCEditor/FitAbl.h"
 #include "../../MCEditor/VbRuntime.h"
 #include "MCCore.h"
@@ -15,12 +17,14 @@
 
 #include <sqlite3.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -327,6 +331,150 @@ TEST_CASE("Editor core: the writer makes the Windows editor's files byte for byt
             exception->Delete();
             MCTest::ReportFailure(__FILE__, __LINE__, std::format("{}: {}", set, message));
         }
+    }
+}
+
+/// <summary>
+/// The window and the map command have the missions' database open at once, and so have two commands: the second to write
+/// failed at once, "database is locked".
+/// </summary>
+TEST_CASE("Editor database: one that writes waits until another has written")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("database-turns");
+    DaoDatabase first;
+    first.Open(game.DatabasePath().c_str());
+    first.Execute("CREATE TABLE Turns (Number INTEGER)");
+    // What the other one found, and why it stopped.
+    std::string found;
+    std::string error;
+
+    // It has read before it writes, as a save looks its mission's row up: SQLite gives that no turn at all once another
+    // has begun to write.
+    const auto writeToo = [&]
+    {
+        try
+        {
+            DaoDatabase second;
+            second.Open(game.DatabasePath().c_str());
+            DaoTransaction transaction(second);
+            const Statement count = Prepare(second, "SELECT COUNT(*) FROM Turns");
+            found = std::format("{} row, {}", sqlite3_step(count.get()) == SQLITE_ROW ? "a" : "no",
+                                sqlite3_column_int(count.get(), 0));
+            second.Execute("INSERT INTO Turns VALUES (2)");
+            transaction.Commit();
+        }
+        catch (DaoException* exception)
+        {
+            error = exception->m_strDescription.GetString();
+            exception->Delete();
+        }
+    };
+
+    {
+        DaoTransaction transaction(first);
+        first.Execute("INSERT INTO Turns VALUES (1)");
+        std::jthread other(writeToo);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        transaction.Commit();
+    }
+
+    CHECK_EQ(error, "");
+    CHECK_EQ(found, "a row, 1");
+
+    // One that has begun to write has its turn, whether it has written yet or not; one that only reads needs none.
+    DaoTransaction transaction(first);
+    DaoDatabase reader;
+    reader.Open(game.DatabasePath().c_str());
+    const DaoTransaction reading(reader, DaoAccess::Read);
+    const Statement rows = Prepare(reader, "SELECT COUNT(*) FROM Turns");
+    CHECK_EQ(sqlite3_step(rows.get()), SQLITE_ROW);
+    CHECK_EQ(sqlite3_column_int(rows.get(), 0), 2);
+    CHECK(sqlite3_txn_state(first.GetHandle(), nullptr) == SQLITE_TXN_WRITE);
+}
+
+/// <summary>
+/// A .dpk's archive is made under a name of its own and called by its map's in the file: for a map called Terrain it was
+/// made, and then deleted, as the game's TERRAIN.FST.
+/// </summary>
+TEST_CASE("Distribution file: the archive in it is kept under another name while it's made")
+{
+    CHECK_EQ(std::string(distributionArchiveName("yard").GetString()), "yard.FST");
+    // MCXTRACT.EXE puts it in the game's folder under the name it has in the file.
+    CHECK_EQ(std::string(distributionArchiveName("Terrain").GetString()), "Terrain_MAP.FST");
+
+    const MCScratchFolder folder("mc_editor", "distribution");
+    const auto path = [&folder](std::string_view name) { return CString((folder.Path() / name).string().c_str()); };
+    WriteBytes(folder.Path() / "Terrain.sol", "a save");
+    WriteBytes(folder.Path() / "copies.FST", "the map's files");
+    const CString archiveName = distributionArchiveName("Terrain");
+    WriteBytes(folder.Path() / "list.rsp",
+               std::format("{}\r\n{}\r\n\r\n", path("Terrain.sol").GetString(), archiveName.GetString()));
+    const auto build = [&]
+    {
+        return buildFastFile(path("list.rsp"), path("sent.dpk"),
+                             ListedElsewhere{.name = archiveName, .path = path("copies.FST")});
+    };
+
+    CHECK(build());
+
+    // The directory's entry has the name listed, and its bytes are the other file's.
+    const std::string sent = Bytes(folder.Path() / "sent.dpk");
+    CHECK(sent.contains(std::string("Terrain_MAP.FST") + '\0'));
+    CHECK(!sent.contains("copies.FST"));
+    CHECK(sent.ends_with("a savethe map's files"));
+
+    // One that isn't all written, or lacks a file, isn't taken for made.
+    {
+        const FullDisk full(sent.size() - 1);
+        CHECK(!build());
+    }
+
+    std::filesystem::remove(folder.Path() / "copies.FST");
+    CHECK(!build());
+}
+
+/// <summary>
+/// A script or an include the disk had no room for was taken for written, and the save for done: the mission had half of it.
+/// </summary>
+TEST_CASE("Editor core: the writer says which file it couldn't write")
+{
+    const MCScratchFolder folder("mc_editor", "writer-full");
+    const CString path((folder.Path() / "yard.ABL").string().c_str());
+    // Past what is buffered, so written before it's closed, and within it.
+    constexpr int32_t Written[] = {0x10000, 0x10};
+
+    for (const int32_t size : Written)
+    {
+        VbFile file;
+        file.Open(path);
+        CString said;
+
+        {
+            const FullDisk full(size / 2);
+            file.Text(CString('x', size));
+
+            try
+            {
+                file.Close();
+            }
+            catch (const VbError& error)
+            {
+                said = error.description;
+            }
+        }
+
+        CHECK_EQ(std::string(said), std::format("Couldn't write {}.", static_cast<const char*>(path)));
+        CHECK(!file.IsOpen());
+        // With room again it's written.
+        file.Open(path);
+        file.Text(CString('x', size));
+        file.Close();
+        CHECK_EQ(Bytes(folder.Path() / "yard.ABL").size(), static_cast<size_t>(size));
     }
 }
 

@@ -24,6 +24,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -189,6 +190,13 @@ namespace MCEditorPlay
         const MCEditorTestGame game("editor-play");
         const MCMissionReading reading = MCReadMission(text);
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+
+        // A unit's own equipment is put in its type's file.
+        if (std::ranges::any_of(reading.Mission.Units, [](const auto& unit) { return unit.Equipment.has_value(); }))
+        {
+            game.TakeUnitArchive();
+        }
+
         MapDocument document;
         MakeMap(document, reading.Mission);
         REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
@@ -204,7 +212,14 @@ namespace MCEditorPlay
         for (int32_t save = 0; save < saves; save++)
         {
             const bool saved = document.saveAll(game.MapPath(PlayedMap), true);
-            CHECK_EQ(MCEditorTestGame::Said(), "");
+            // A script under the map's name before there's such a map was written for it: only a save over the map says that
+            // it will run in this one.
+            const bool hasOwn = save > 0 && scripts.contains(std::format("{}_OWN.abi", PlayedMap));
+            CHECK_EQ(MCEditorTestGame::Said(),
+                     hasOwn
+                         ? std::format("{}_OWN.abi, the script of the map you replace, will run in this mission too.\n",
+                                       PlayedMap)
+                         : "");
             REQUIRE(saved);
         }
 

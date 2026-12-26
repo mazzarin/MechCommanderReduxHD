@@ -68,11 +68,14 @@ namespace
             return event;
         }
 
-        /// <summary>The part numbers of what the events and the units' orders wait to see captured (partsToCapture).</summary>
+        /// <summary>
+        /// The part numbers of what the events and the units' orders wait to see captured, and of what an event refuses
+        /// (partsToCapture): that may be captured until then.
+        /// </summary>
         std::vector<int32_t> toCapture() const
         {
             std::vector<int32_t> parts;
-            std::vector<int32_t> later;
+            const std::vector<int32_t> later = allowedLater();
 
             for (const MCMissionEvent& event : _mission.Events)
             {
@@ -81,9 +84,9 @@ namespace
 
                 for (const MCEventAction& act : event.Do)
                 {
-                    if (act.Act == MCEventAct::Capture && act.IsFirst)
+                    if (act.Act == MCEventAct::Capture)
                     {
-                        std::ranges::copy(partsOf(act.Things), std::back_inserter(later));
+                        std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
                     }
 
                     std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
@@ -100,11 +103,27 @@ namespace
                                        { return targetPart(_map, order->until.captured); });
             }
 
-            std::ranges::sort(parts);
-            const auto again = std::ranges::unique(parts);
-            parts.erase(again.begin(), again.end());
-            std::erase_if(parts, [&later](int32_t part) { return part == 0 || std::ranges::contains(later, part); });
-            return parts;
+            std::erase_if(parts, [&later](int32_t part) { return std::ranges::contains(later, part); });
+            return eachOnce(std::move(parts));
+        }
+
+        /// <summary>The part numbers of what an event allows to be captured (partsAllowedLater).</summary>
+        std::vector<int32_t> allowedLater() const
+        {
+            std::vector<int32_t> parts;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                for (const MCEventAction& act : event.Do)
+                {
+                    if (act.Act == MCEventAct::Capture && act.IsFirst)
+                    {
+                        std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
+                    }
+                }
+            }
+
+            return eachOnce(std::move(parts));
         }
 
         /// <summary>The sides that no row of the mission has (sidesOfTaken).</summary>
@@ -135,7 +154,18 @@ namespace
             {
                 for (const MCMissionObjective& objective : _mission.Objectives[team])
                 {
-                    all.push_back({.Team = static_cast<int32_t>(team), .IsPrimary = objective.Primary});
+                    MCScriptObjective& made =
+                        all.emplace_back(MCScriptObjective{.Team = static_cast<int32_t>(team),
+                                                           .IsPrimary = objective.Primary,
+                                                           .AfterPrevious = objective.AfterPrevious});
+
+                    if (objective.Do == MCObjectiveKind::CaptureBuildings ||
+                        objective.Do == MCObjectiveKind::HoldBuildings)
+                    {
+                        std::ranges::transform(objective.Targets, std::back_inserter(made.Captures),
+                                               [this](const std::string& name)
+                                               { return partOf({.Name = name, .Cell = std::nullopt}); });
+                    }
                 }
             }
 
@@ -143,6 +173,16 @@ namespace
         }
 
     private:
+        /// <summary><paramref name="parts"/> in order, without what isn't there.</summary>
+        static std::vector<int32_t> eachOnce(std::vector<int32_t> parts)
+        {
+            std::ranges::sort(parts);
+            const auto again = std::ranges::unique(parts);
+            parts.erase(again.begin(), again.end());
+            std::erase(parts, 0);
+            return parts;
+        }
+
         /// <summary>A text in the letters the game's fonts and scripts have.</summary>
         static std::string lettersOf(const std::string& text) { return MCWindows1252::BytesOf(text).value_or(text); }
 
@@ -174,6 +214,14 @@ namespace
 
             const EditorObject* object = _map.objectCoveringCell(at->Col, at->Row);
             return object != nullptr ? _map.objectPartId(*object) : 0;
+        }
+
+        bool isGate(const MCEventThing& thing) const
+        {
+            const std::optional<MCMapCell> at = cellOf(thing);
+            const EditorObject* object =
+                !thing.Cell.has_value() && at.has_value() ? _map.objectCoveringCell(at->Col, at->Row) : nullptr;
+            return object != nullptr && objectIdClass(object->id) == OBJECT_CLASS_GATE;
         }
 
         std::vector<int32_t> partsOf(const std::vector<MCEventThing>& things) const
@@ -317,6 +365,7 @@ namespace
             MCScriptAsk ask{.Ask = source.Ask,
                             .Seconds = source.Seconds,
                             .Parts = partsOf(source.Things),
+                            .IsGate = !source.Things.empty() && isGate(source.Things.front()),
                             .Side = capturerOf(source.Force),
                             .Within = source.Within,
                             .Number = source.Number,
@@ -676,6 +725,12 @@ std::vector<int32_t> partsToCapture(EditorMap& map)
 {
     const MCMissionSource mission = missionOf(map);
     return EventNumbers(map, mission).toCapture();
+}
+
+std::vector<int32_t> partsAllowedLater(EditorMap& map)
+{
+    const MCMissionSource mission = missionOf(map);
+    return EventNumbers(map, mission).allowedLater();
 }
 
 std::vector<std::pair<int32_t, int32_t>> sidesOfTaken(EditorMap& map)

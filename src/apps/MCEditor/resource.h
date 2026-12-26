@@ -633,6 +633,7 @@
 #define IDS_KIND_VEHICLE                  2363
 #define IDS_KIND_PILOT                    2364
 #define IDS_KIND_PART                     2365
+#define IDS_MAP_ADDED                     2366
 #define IDS_ORDERS_THE_UNIT_TO_WITHDRAW   9072
 #define IDS_ORDERS_THE_UNIT_TO_START_OVER 9073
 

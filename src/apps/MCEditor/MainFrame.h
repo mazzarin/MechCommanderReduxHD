@@ -90,6 +90,11 @@ protected:
 
     /// <summary>Handles ON_WM_QUERYNEWPALETTE(): passes it to every child window first.</summary>
     afx_msg BOOL OnQueryNewPalette();
+    /// <summary>
+    /// Handles ON_WM_HELPINFO(): Windows' own message for F1, from any window of the editor's: shows the guide. It comes
+    /// for Shift+F1 too, which is a shortcut (ID_CONTEXT_HELP). F1 can't be one as well: the guide would open twice.
+    /// </summary>
+    afx_msg BOOL OnHelpInfo(HELPINFO* pHelpInfo);
 
     /// <summary>Handles ON_COMMAND(ID_FILE_OPEN).</summary>
     afx_msg void OnFileOpen();
@@ -154,8 +159,8 @@ private:
     /// <summary>Find on the map, over the view shown.</summary>
     FindBar _findBar;
     /// <summary>The map as the problems were last listed, and as the timer last saw it.</summary>
-    std::optional<MapState> _problemsState;
-    std::optional<MapState> _lastState;
+    std::optional<ProblemsState> _problemsState;
+    std::optional<ProblemsState> _lastState;
     /// <summary>The multiplayer view is shown.</summary>
     bool _multiplayer = true;
 };

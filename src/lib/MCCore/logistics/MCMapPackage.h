@@ -181,9 +181,9 @@ namespace MCMapPackage
     std::string NextVersion(std::string_view version);
     /// <summary>Whether <paramref name="text"/> can be a map's or an author's name: on one line, not blank or too long.</summary>
     bool IsName(std::string_view text);
-    /// <summary>"Ronin", "Ronin and magicX"; empty without any.</summary>
+    /// <summary>"Wren", "Wren and Alder"; empty without any.</summary>
     std::string AuthorsOf(const MCFacts& facts);
-    /// <summary>Names in a sentence: "Ronin, magicX and NimoStar".</summary>
+    /// <summary>Names in a sentence: "Wren, Alder and Briar".</summary>
     std::string NamesOf(std::span<const std::string> names);
 
     /// <summary><paramref name="text"/> in small letters, a to z.</summary>

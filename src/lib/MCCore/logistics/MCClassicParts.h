@@ -246,6 +246,13 @@ namespace MCClassicParts
 
     private:
         void SetUpSlider();
+        /// <summary>A press on the track over or under the slider: a pane's height up or <paramref name="down"/>.</summary>
+        void Page(bool down);
+        /// <summary>
+        /// An arrow's step where there are no rows: the slider moved by the black font's height, or a page in content so
+        /// long that it would pass over lines.
+        /// </summary>
+        void StepSlider(bool down);
         /// <summary>Release 12's ScrollToRow: <paramref name="row"/>'s top at the pane's.</summary>
         void ScrollToRow(int row);
         /// <summary>Release 12's NextRow: the row below the one at the pane's top (or the one cut there).</summary>

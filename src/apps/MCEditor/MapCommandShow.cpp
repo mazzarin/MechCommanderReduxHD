@@ -39,7 +39,8 @@ namespace
             , _area(area)
             , _isArea(isArea)
             , _hasMission(open.hasMission())
-            , _mission(missionOf(open.map()))
+            , _isShown(_hasMission && open.mistakes() == 0)
+            , _mission(open.mistakes() == 0 ? missionOf(open.map()) : MCMissionSource{})
         {
         }
 
@@ -52,7 +53,7 @@ namespace
                 showGround();
             }
 
-            if (_hasMission)
+            if (_isShown)
             {
                 showBuildings();
                 showUnits();
@@ -60,7 +61,7 @@ namespace
             }
 
             // An area has no objectives or events of its own.
-            if (_hasMission && !_isArea)
+            if (_isShown && !_isArea)
             {
                 showObjectives();
                 showEvents();
@@ -83,29 +84,36 @@ namespace
         {
             const int32_t cells = _map.maxRow * MAP_CELLS_PER_TILE;
             const std::string_view set = tileSetStringOffset != 0 ? "Cermak" : "Port Arthur";
-            // Only a mission says which a map is: without one, it's opened as a match's.
+            // Only a mission says which a map is: without one it's opened as a match's, or as what was last saved.
             const MCOrderedJson kind =
-                _hasMission ? MCOrderedJson(_map.isMatchMap() ? "match" : "solo") : MCOrderedJson(nullptr);
-            const std::string_view kindText = !_hasMission        ? "a map"
+                _isShown ? MCOrderedJson(_map.isMatchMap() ? "match" : "solo") : MCOrderedJson(nullptr);
+            const std::string_view kindText = !_isShown           ? "a map"
                                               : _map.isMatchMap() ? "a match map"
                                                                   : "a single-player map";
-            _report.json = {{"map", _open.name},       {"own", _open.own},      {"kind", kind},
-                            {"title", _mission.Title}, {"tile set", set},       {"tiles", _map.maxRow + 1},
-                            {"cells", cells},          {"mission", _hasMission}};
+            _report.json = {{"map", _open.name},       {"own", _open.own},       {"kind", kind},
+                            {"title", _mission.Title}, {"tile set", set},        {"tiles", _map.maxRow + 1},
+                            {"cells", cells},          {"mission", _hasMission}, {"added", _open.added}};
             line(std::format("{}: {}{}, {}, {} tiles, cells 0 to {} each way{}.", _open.name,
                              _mission.Title.empty() ? "" : std::format("\"{}\", ", _mission.Title), kindText, set,
-                             _map.maxRow + 1, cells - 1, _open.own ? "" : ", one of the game's own"));
+                             _map.maxRow + 1, cells - 1,
+                             _open.own     ? ""
+                             : _open.added ? ", an added map"
+                                           : ", one of the game's own"));
 
-            if (const size_t mistakes = _open.document.missionText.mistakes.size(); mistakes > 0)
+            if (_open.mistakes() > 0)
             {
-                _report.json["mistakes"] = mistakes;
-                line(std::format("{} has {}, so its mission isn't shown: check {} lists them.", _open.textName(),
-                                 counted(mistakes, "mistake", "mistakes"), _open.name));
+                _report.json["mistakes"] = _open.mistakes();
+                line(_open.whyMissionIsnt("shown"));
             }
             else if (!_hasMission)
             {
                 line(_open.own ? std::format("It has no mission yet: {} would be its text.", _open.textName())
-                               : "Its mission isn't shown: of the game's own, the editor reads the match maps' alone.");
+                     : _open.added
+                         ? std::string(
+                               "Its mission isn't shown: it came without its text, and the editor reads the match "
+                               "maps' files alone.")
+                         : std::string("Its mission isn't shown: of the game's own, the editor reads the match maps' "
+                                       "alone."));
             }
 
             if (_isArea)
@@ -579,6 +587,8 @@ namespace
         CellArea _area;
         bool _isArea;
         bool _hasMission;
+        /// <summary>Whether that is the mission its text says: with mistakes in it, the map has the one last saved.</summary>
+        bool _isShown;
         MCMissionSource _mission;
         /// <summary>The cells of the mission's buildings.</summary>
         std::set<std::pair<int32_t, int32_t>> _ofMission;

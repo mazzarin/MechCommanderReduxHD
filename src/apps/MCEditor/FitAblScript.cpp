@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "QuietSave.h"
 #include "network/MCMapUnits.h"
 
 // FitAbl's ABL script writer (0x11026c80-0x11027ef0, 0x11038e50-0x11039c20, 0x11052a40-0x110593d0): the mission's
@@ -120,27 +121,7 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
             return false;
         }
 
-        // Port: held while the rows are read. Without it SQLite locks and checks the file again for every value, most of
-        // the time this took.
-        const DaoTransaction reading(database);
-
-        if (!openMission(missionId))
-        {
-            return false;
-        }
-
-        openVariableIncludes();
-        openMultiplayerInclude();
-
-        if (!writeScript(missionId))
-        {
-            return false;
-        }
-
-        writeStructures(missionId);
-        closeVariableIncludes();
-        closeMultiplayerInclude();
-        return true;
+        return SayAfter([this, missionId] { return writeScriptFiles(missionId); });
     }
     catch (const VbError& error)
     {
@@ -155,6 +136,38 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
     }
 
     return false;
+}
+
+bool FitAbl::writeScriptFiles(short missionId)
+{
+    // Port: held while the rows are read. Without it SQLite locks and checks the file again for every value, most of the
+    // time this took.
+    const DaoTransaction reading(database, DaoAccess::Read);
+
+    if (!openMission(missionId))
+    {
+        return false;
+    }
+
+    openVariableIncludes();
+    openMultiplayerInclude();
+
+    if (!writeScript(missionId))
+    {
+        return false;
+    }
+
+    writeStructures(missionId);
+
+    // Port-only (Redux HD): after what the objectives make capturable.
+    for (const int32_t part : allowedLater)
+    {
+        addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
+    }
+
+    closeVariableIncludes();
+    closeMultiplayerInclude();
+    return true;
 }
 
 bool FitAbl::openMission(short missionId)
@@ -926,20 +939,26 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
 
+    std::vector<int32_t> eventMessages;
+
     // Port-only (Redux HD): the events, which every game of a match follows.
     if (events.has_value())
     {
-        std::vector<int32_t> messages;
-
         for (const std::string& message : events->Messages())
         {
-            messages.push_back(addMultiplayerEvent(message.c_str(), true));
+            eventMessages.push_back(addMultiplayerEvent(message.c_str(), true));
+        }
+
+        // An event at the time a unit comes in is about the battle with it in.
+        if (!writeUnitEntries(missionId, multiplayer, UnitEntriesIn::EveryGame))
+        {
+            return false;
         }
 
         script.Line("            //---------------------------------------");
         script.Line("            // Events");
         script.Line("            //---------------------------------------");
-        script.Text(events->Checks(messages).c_str()).EndLine();
+        script.Text(events->Checks(eventMessages).c_str()).EndLine();
     }
 
     // Port-only (Redux HD): in every game of a match too.
@@ -987,8 +1006,8 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
 
-    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp).
-    if (!writeUnitEntries(missionId, multiplayer))
+    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp); with events, before those.
+    if (!events.has_value() && !writeUnitEntries(missionId, multiplayer, UnitEntriesIn::ServerCode))
     {
         return false;
     }
@@ -1108,6 +1127,13 @@ bool FitAbl::writeScript(short missionId)
     {
         objective = Vb::Add(objective, Vb::Integer(1));
         bool delayed = false;
+
+        // Port-only (Redux HD): an event's success that waited for the objective above, which may be decided just now,
+        // comes before the end of this one's own time.
+        if (events.has_value())
+        {
+            script.Text(events->GiveWaiting(Vb::CInt(objective), eventMessages).c_str());
+        }
 
         if (!Vb::Eq((*objectives)["DelayDetermination"], Vb::Boolean(false)))
         {

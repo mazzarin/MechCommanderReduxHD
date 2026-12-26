@@ -4,8 +4,10 @@
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
+#include "OwnScript.h"
 #include "lib/MCJsonText.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMatchFeatures.h"
@@ -29,6 +31,7 @@ namespace
     constexpr const char* ID_KEY = "id";
     constexpr const char* AUTHOR_KEY = "author";
     constexpr const char* VERSION_KEY = "version";
+    constexpr const char* EXPANSION_KEY = "expansion";
     /// <summary>What a package is called until it's whole.</summary>
     constexpr const char* UNFINISHED_SUFFIX = ".new";
 
@@ -37,6 +40,8 @@ namespace
     {
         std::string id;
         MapPackAsked last;
+        /// <summary>A campaign's alone.</summary>
+        std::optional<bool> expansion;
     };
 
     KeptPack keptPackOf(const CString& name)
@@ -45,7 +50,10 @@ namespace
         const MCOrderedJson json = MCOrderedJson::parse(bytes, nullptr, false);
         const auto text = [&json](const char* key)
         { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : ""; };
-        return {.id = text(ID_KEY), .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)}};
+        const bool hasGround = json.is_object() && json.contains(EXPANSION_KEY) && json[EXPANSION_KEY].is_boolean();
+        return {.id = text(ID_KEY),
+                .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)},
+                .expansion = hasGround ? std::optional(json[EXPANSION_KEY].get<bool>()) : std::nullopt};
     }
 
     std::string_view trimmed(std::string_view text)
@@ -173,7 +181,11 @@ namespace
                             kept.last.version, asked.version, MCMapPackage::NextVersion(kept.last.version)));
         }
 
-        return MCFacts{.Id = MCMapPackage::IsIdOf(kept.id, kind) ? kept.id : MCMapPackage::NewId(file, kind),
+        // A campaign and a map called the same, one after the other, are two: only a campaign's keeps its ground.
+        const bool isSame =
+            MCMapPackage::IsIdOf(kept.id, kind) && (kind == MCKind::Campaign) == kept.expansion.has_value();
+
+        return MCFacts{.Id = isSame ? kept.id : MCMapPackage::NewId(file, kind),
                        .Version = asked.version,
                        .Made = today(),
                        .Kind = kind,
@@ -182,19 +194,33 @@ namespace
     }
 
     /// <summary>
-    /// The files of map <paramref name="name"/> as its save wrote them, those of its units and shop called
-    /// <paramref name="own"/> among them; or why it can't be packed.
+    /// The files of <paramref name="map"/>, called <paramref name="name"/>, as its save wrote them, those of its units and
+    /// shop called <paramref name="own"/> among them; or why it can't be packed.
     /// </summary>
-    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const CString& name, MCKind kind,
+    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const EditorMap& map, const CString& name,
+                                                                   MCKind kind,
                                                                    const std::set<std::string, std::less<>>& own)
     {
         const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
+
+        if (const std::optional<std::string> why = whyUnitScriptsStay(map); why.has_value())
+        {
+            return std::unexpected(std::format("{} can't be packed. {}", file, *why));
+        }
+
         MCMapPackage::MCResult<std::vector<MCMapFile>> files =
             MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, kind, own);
 
         if (!files.has_value())
         {
             return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
+        }
+
+        // FilesOf gives the briefings of both kinds, and those of the other are another mission's.
+        for (const CString& briefing : briefingFilesOf(file.c_str(), kind != MCKind::Match))
+        {
+            std::erase_if(*files, [&briefing](const MCMapFile& packed)
+                          { return packed.Path.ends_with(std::string("/") + briefing.GetString()); });
         }
 
         for (const std::string& needed : own)
@@ -250,12 +276,16 @@ namespace
         }
 
         // What's kept goes first: a package without it would be another map's at the next.
-        const std::string text =
-            MCOrderedJson{{ID_KEY, facts.Id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}}.dump(
-                1, ' ', false, MCOrderedJson::error_handler_t::replace) +
-            "\n";
+        MCOrderedJson kept{{ID_KEY, facts.Id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}};
 
-        if (!WriteFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
+        if (facts.Kind == MCKind::Campaign)
+        {
+            kept[EXPANSION_KEY] = facts.Campaign.Expansion;
+        }
+
+        const std::string text = kept.dump(1, ' ', false, MCOrderedJson::error_handler_t::replace) + "\n";
+
+        if (!ReplaceFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
         {
             std::filesystem::remove(unfinished, error);
             return std::unexpected(
@@ -289,22 +319,48 @@ MapPackAsked nextMapPack(const CString& name)
     return next;
 }
 
+std::optional<bool> keptExpansion(const CString& name)
+{
+    return keptPackOf(name).expansion;
+}
+
 std::optional<std::string> whyMapNotBuilt(const CString& name)
 {
+    const CString base = EditorDataPath() + MISSIONS_FOLDER + name;
     const FileStamp text = FileStamp::of(missionTextPath(name));
-    const FileStamp built = FileStamp::of(EditorDataPath() + MISSIONS_FOLDER + name + ".fit");
+    const FileStamp built = FileStamp::of(base + ".fit");
     const std::string called = static_cast<LPCTSTR>(name);
+    // A save names the script as the mission. A finished one from elsewhere, without a text, may have another.
+    const bool hasScript = text == FileStamp() || FileStamp::of(base + ".abl") != FileStamp();
 
-    if (built == FileStamp())
+    if (built == FileStamp() || !hasScript)
     {
         return std::format("{} hasn't been built yet: --map build {} writes the files the game plays.", called, called);
     }
 
+    const auto changed = [&called](const char* suffix)
+    { return std::format("{}{} has changed since the map was built: --map build {} first.", called, suffix, called); };
+
     // A save writes the mission's text before the files built from it.
-    return text != FileStamp() && text.written > built.written
-               ? std::optional(std::format("{}{} has changed since the map was built: --map build {} first.", called,
-                                           MISSION_TEXT_SUFFIX, called))
-               : std::nullopt;
+    if (text != FileStamp() && text.written > built.written)
+    {
+        return changed(MISSION_TEXT_SUFFIX);
+    }
+
+    // Save Map Only writes the ground and the buildings alone: the mission's files name buildings by their places in them.
+    for (const char* ground : {".elv", ".obj"})
+    {
+        const FileStamp file = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + name + ground);
+
+        if (text != FileStamp() && file.written > built.written)
+        {
+            return changed(ground);
+        }
+    }
+
+    // The script made then includes the map maker's own part, and calls what that had: whatever else in it changes, the
+    // game reads it as it is.
+    return ownScriptOf(name) == ownScriptIn(name) ? std::nullopt : std::optional(changed(OWN_SCRIPT_SUFFIX));
 }
 
 MCAddedMaps::MCPlaces editorPlaces()
@@ -328,7 +384,8 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
     const std::string shown(trimmed(title));
     facts->Name = MCMapPackage::IsName(shown) ? shown : file;
     facts->Needs = needsOf(map);
-    std::expected<std::vector<MCMapFile>, std::string> files = filesToPack(name, kind, ownNamesOf(map.ownFiles(name)));
+    std::expected<std::vector<MCMapFile>, std::string> files =
+        filesToPack(map, name, kind, ownNamesOf(map.ownFiles(name)));
     return files.has_value() ? writePackage(*facts, std::move(*files), name, asked, to)
                              : std::unexpected(files.error());
 }
@@ -338,7 +395,7 @@ std::expected<void, std::string> CampaignPack::add(const EditorMap& map, const C
     const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
     // The company it starts with is the first mission's: a later one's stays out, with the shop.
     std::expected<std::vector<MCMapFile>, std::string> files =
-        filesToPack(name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
+        filesToPack(map, name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
 
     if (!files.has_value())
     {

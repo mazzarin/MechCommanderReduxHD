@@ -715,6 +715,15 @@ TEST_CASE("mech: a shot drawn off its flight comes onto it by the time it lands"
     CHECK_EQ(shot.ShiftAt(to, to).Magnitude(), 0.0);
     // A target that runs off never throws it further out than it left.
     CHECK_EQ(shot.ShiftAt(from, MCVector3D(400.0f, 0.0f, 20.0f)).Z, shift.Z);
+    // OB-318: drawn ahead of its flight as well, but never past where it lands.
+    constexpr float Ahead = 25.0f;
+    shot.Leave(shift, from, to, Ahead);
+    CHECK_EQ(shot.ShiftAt(from, to).X, shift.X + Ahead);
+    CHECK_EQ(shot.ShiftAt(to, to).Magnitude(), 0.0);
+    shot.Leave(NullVector3d, from, MCVector3D(10.0f, 0.0f, 20.0f), Ahead);
+    CHECK_EQ(shot.AtGun.X, 10.0f);
+    shot.Leave(NullVector3d, from, from, Ahead);
+    CHECK_EQ(shot.AtGun.Magnitude(), 0.0);
 }
 
 /// <summary>

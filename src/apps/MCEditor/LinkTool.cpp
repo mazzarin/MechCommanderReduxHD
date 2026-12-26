@@ -1,9 +1,9 @@
 #include "stdafx.h"
 #include "LinkTool.h"
-#include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
+#include "MapDocument.h"
 #include "ObjectLibrary.h"
 #include "X87Extended.h"
 #include "resource.h"
@@ -43,13 +43,20 @@ void LinkAction::record(const ControlLink& link, Change change)
     POINT cell;
     link.getCell(&cell);
 
-    for (const Record& existing : records)
+    for (Record& existing : records)
     {
         POINT recorded;
         existing.link.getCell(&recorded);
 
         if (recorded.x == cell.x && recorded.y == cell.y)
         {
+            // Port: a set changed and then removed in one use is made again as it was before both. In the original the undo
+            // looks for it to swap, and finds none.
+            if (existing.change == Change::Changed && change == Change::Removed)
+            {
+                existing.change = change;
+            }
+
             return;
         }
     }
@@ -157,19 +164,7 @@ bool LinkAction::undo()
     return true;
 }
 
-bool LinkMarker::draw(HDC dc, [[maybe_unused]] int32_t width, [[maybe_unused]] int32_t height, int32_t x, int32_t y,
-                      [[maybe_unused]] int32_t zoom)
-{
-    HPEN pen = CreatePen(PS_DASH, 1, color);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    MoveToEx(dc, x, y, nullptr);
-    LineTo(dc, dx + x, dy + y);
-    SelectObject(dc, oldPen);
-    DeleteObject(pen);
-    return true;
-}
-
-LinkTool::LinkTool(DreditorDoc& document, bool link)
+LinkTool::LinkTool(MapDocument& document, bool link)
     : CursorTool(link ? IDB_LINK_CURSOR : IDB_UNLINK_CURSOR, link ? LINK_HOT_X : UNLINK_HOT_X,
                  link ? LINK_HOT_Y : UNLINK_HOT_Y)
     , document(document)
@@ -335,8 +330,9 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     if (links == nullptr)
     {
-        // Original behaviour: the new set is the clicked structure's, not the control structure's.
-        links = new ControlLink(*target);
+        // Port: an undo between the two clicks took the control structure's set away. The original makes one of the clicked
+        // structure's.
+        links = new ControlLink(*controller);
 
         if (!map.addControlLink(links))
         {
@@ -346,10 +342,15 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    if (ControlLink* owner = map.controlLinkWith(*target); owner != nullptr && owner != links)
+    // Port: the control structure that has it. The original takes the first set that names it, which for a turret control may
+    // be its own, so two power stations had it.
+    const auto owner = std::ranges::find_if(map.controlLinks, [links, target](const ControlLink* other)
+                                            { return other != links && other->isLinked(*target); });
+
+    if (owner != map.controlLinks.end())
     {
-        linkAction->record(*owner, LinkAction::Change::Changed);
-        owner->removeLinked(*target);
+        linkAction->record(**owner, LinkAction::Change::Changed);
+        (*owner)->removeLinked(*target);
     }
 
     // EB-086 (fixed): the original recorded this only for a structure another control had, so linking any other one

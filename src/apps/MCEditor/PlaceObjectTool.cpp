@@ -148,15 +148,10 @@ bool ObjectsAction::undo()
 
 bool ObjectsAction::isRecorded(const EditorObject& object) const
 {
-    for (const EditorObject* recorded : objects)
-    {
-        if (object.isSameAs(*recorded))
-        {
-            return true;
-        }
-    }
-
-    return false;
+    // Port: one a stroke turns more than once has one record, of how it was before the first. In the original each turn has its
+    // own, and an undo, which swaps them in the same order, leaves it turned.
+    return std::ranges::any_of(objects, [this, &object](const EditorObject* recorded)
+                               { return replace ? object.isLike(*recorded) : object.isSameAs(*recorded); });
 }
 
 void ObjectsAction::recordObject(EditorObject& object)
@@ -238,7 +233,15 @@ bool ObjectsAction::placeRecorded()
         return true;
     }
 
-    // Those that can't go back now stay for the next time.
+    // All of them or none: a use that took them off one after the other is one step.
+    std::vector<const GroupAction*> taken;
+    std::ranges::transform(_taken, std::back_inserter(taken), &std::unique_ptr<GroupAction>::get);
+
+    if (!GroupAction::canPutBack(*objectMap, taken, refusal))
+    {
+        return false;
+    }
+
     while (!_taken.empty())
     {
         if (!_taken.back()->putBack(false))
@@ -255,21 +258,31 @@ bool ObjectsAction::placeRecorded()
 
 void ObjectsAction::swapRecorded()
 {
-    for (EditorObject*& recorded : objects)
+    for (EditorObject* recorded : objects)
     {
         // Original behaviour: no object on the recorded cell is a crash; the port leaves the record.
-        EditorObject* current = findRecorded(*objectMap, *recorded, recorded->cellCol, recorded->cellRow);
+        EditorObject* current = objectMap->findLike(*recorded);
 
         if (current == nullptr)
         {
             continue;
         }
 
-        EditorObject* copy = current->clone();
+        // Port: only the way it is turned. The original puts the recorded one there whole, so a unit lost what its settings
+        // box, which is no step to undo, had changed since.
+        std::unique_ptr<EditorObject> turned(current->clone());
+        const int32_t frames =
+            static_cast<int32_t>(objectIdFrame(recorded->id)) - static_cast<int32_t>(objectIdFrame(turned->id));
+        turned->cycleFrame(frames);
+        recorded->cycleFrame(-frames);
         // EB-163 fixed: what refers to it stays, as when it was turned. The original asks about it, and undoes its links.
         objectMap->removeAnyObject(*current, false);
-        objectMap->placeAnyObject(recorded);
-        recorded = copy;
+
+        if (objectMap->placeAnyObject(turned.get()))
+        {
+            // The map's now.
+            static_cast<void>(turned.release());
+        }
     }
 }
 
@@ -632,12 +645,17 @@ bool PlaceObjectTool::terrainTakes(const EditorTile& tile, uint32_t id)
     return !(objectIdClass(id) == OBJECT_CLASS_SPRAY_CAN && paved) && terrainAllows(tile, objectFrame(id));
 }
 
-bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
+bool PlaceObjectTool::overlayTakes(std::span<const int32_t> kinds, uint32_t id)
 {
     // A gate goes into a wall.
     const bool gate = objectIdClass(id) == OBJECT_CLASS_GATE;
-    const auto blocks = [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); };
-    return terrainTakes(tile, id) && (tile.overlay == nullptr || std::ranges::none_of(tile.overlay->kinds, blocks));
+    return std::ranges::none_of(kinds,
+                                [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); });
+}
+
+bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
+{
+    return terrainTakes(tile, id) && (tile.overlay == nullptr || overlayTakes(tile.overlay->kinds, id));
 }
 
 bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)

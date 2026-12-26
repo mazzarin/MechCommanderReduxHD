@@ -193,13 +193,12 @@ namespace
 
     /// <summary>
     /// The earthquakes the mission's events have started and that aren't over: each its time, strength, place and radius.
-    /// None are written while there are none.
+    /// None are written while there are none, and any number is read: a mission's events may start thousands at once.
     /// </summary>
     void Quakes(MCSaveArchive& a)
     {
         constexpr std::string_view Name = "Quakes";
         constexpr size_t Each = 5;
-        constexpr size_t Most = 100;
         std::vector<float> values;
 
         if (a.Writing())
@@ -219,8 +218,8 @@ namespace
         }
 
         a.Value(Name, values);
-        const bool fits = values.size() % Each == 0 && values.size() <= Each * Most &&
-                          std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
+        const bool fits =
+            values.size() % Each == 0 && std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
         a.Expect(Name, fits);
 
         for (size_t i = 0; fits && i < values.size(); i += Each)

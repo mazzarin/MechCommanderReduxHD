@@ -44,7 +44,7 @@ public:
 
     /// <summary>
     /// Opens the database <paramref name="lpszName"/>: for "X.mdb", the SQLite file "X.db", made from X.mdb when it
-    /// doesn't exist yet.
+    /// doesn't exist yet. Port: from then on, what finds another program writing in it waits up to 10 seconds.
     /// </summary>
     /// <remarks>Throws <see cref="DaoException"/> when neither opens. The connect string is ignored.</remarks>
     virtual void Open(LPCTSTR lpszName, BOOL bExclusive = FALSE, BOOL bReadOnly = FALSE, LPCTSTR lpszConnect = _T(""));
@@ -77,16 +77,28 @@ protected:
     CString m_strName;
 };
 
+/// <summary>Port-only: what a <see cref="DaoTransaction"/> is for.</summary>
+enum class DaoAccess
+{
+    Read,
+    /// <summary>
+    /// To write, also when it reads first: it waits for another program's writing as it begins. SQLite gives one that has
+    /// read already no turn once another has begun to write.
+    /// </summary>
+    Write
+};
+
 /// <summary>
 /// Port-only: a transaction on a database while it lives, so the writes in it are one commit, the file flushed once,
-/// where each statement was a commit of its own (DAO's autocommit, as the original wrote rows).
+/// where each statement was a commit of its own (DAO's autocommit, as the original wrote rows). Other programs' writing
+/// waits for it (<see cref="DaoDatabase::Open"/>): nothing in it may wait for an answer.
 /// </summary>
 class DaoTransaction
 {
 public:
     /// <summary>Begins a transaction on <paramref name="database"/>, which is open.</summary>
     /// <remarks>Throws <see cref="DaoException"/> when it can't begin.</remarks>
-    explicit DaoTransaction(DaoDatabase& database);
+    explicit DaoTransaction(DaoDatabase& database, DaoAccess access = DaoAccess::Write);
     /// <summary>
     /// Rolls back what wasn't committed: a save that fails part way (a return or a throw before <see cref="Commit"/>)
     /// leaves the mission's rows as its last save wrote them, not half replaced.

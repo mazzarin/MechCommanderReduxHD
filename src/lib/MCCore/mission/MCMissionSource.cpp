@@ -43,10 +43,10 @@ namespace
 
     constexpr auto DescribeBriefing = [](auto& io, auto& briefing)
     {
-        io.Text("dispatch", briefing.Dispatch, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("fire support", briefing.FireSupport, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("tactical notice", briefing.TacticalNotice, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("closing", briefing.Closing, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("objectives", briefing.Objectives, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("description", briefing.Description, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("tactical warnings", briefing.TacticalWarnings, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("tactical notices", briefing.TacticalNotices, MCNeed::May, MCMissionLimit::Briefing);
     };
 
     template <typename TIo, typename T> void DescribeTeam(TIo& io, T& team, MCMissionKind kind)
@@ -541,6 +541,28 @@ namespace
     }
 
     /// <summary>
+    /// What says which members <paramref name="thing"/> of a mission's text may have: the "do" of orders or an objective, or
+    /// the word a condition or an action of an event begins with. Empty for anything else.
+    /// </summary>
+    std::string_view KindIn(const MCOrderedJson& thing)
+    {
+        if (const auto what = thing.find(DoKey); what != thing.end() && what->is_string())
+        {
+            return what->get_ref<const std::string&>();
+        }
+
+        const std::string_view first = thing.empty() ? std::string_view() : thing.begin().key();
+        const bool isWord =
+            std::ranges::contains(MCEventWords::Asks, first) || std::ranges::contains(MCEventWords::Acts, first);
+        return isWord ? first : std::string_view();
+    }
+
+    bool IsAnotherKind(const MCOrderedJson& before, const MCOrderedJson& after)
+    {
+        return KindIn(before) != KindIn(after);
+    }
+
+    /// <summary>
     /// <paramref name="mission"/> with its areas said as <paramref name="before"/>, the text it goes into, says them: an
     /// area to keep clear is "enemies allowed" in a text of before (EB-173), until something of it changes.
     /// </summary>
@@ -649,7 +671,8 @@ MCTextPlace MCMissionReading::PlaceOf(std::string_view path) const
     return {};
 }
 
-MCMissionReading MCReadMission(std::string_view text)
+/// <summary>Reads <paramref name="text"/>; unless it <paramref name="isUnfinished"/>, what it says must go together.</summary>
+static MCMissionReading Read(std::string_view text, bool isUnfinished)
 {
     MCMissionReading reading;
     const std::expected<MCJsonNode, MCTextMistake> read = MCJsonText::Read(text);
@@ -660,7 +683,8 @@ MCMissionReading MCReadMission(std::string_view text)
         return reading;
     }
 
-    MCFieldReader reader(text, *read, "", reading);
+    const MCTextPlaces places(text);
+    MCFieldReader reader(places, *read, "", reading);
 
     if (!read->Value.is_object())
     {
@@ -686,18 +710,55 @@ MCMissionReading MCReadMission(std::string_view text)
     DescribeKind(reader, KindKey, reading.Mission.Kind, MCMissionWords::Kinds, MCNeed::Must);
     DescribeMission(reader, reading.Mission);
     reader.Done();
-    MCMissionChecks(reading).Run();
-    MCCheckEvents(reading);
+
+    if (!isUnfinished)
+    {
+        MCMissionChecks(reading).Run();
+        MCCheckEvents(reading);
+    }
+
     std::ranges::stable_sort(reading.Mistakes, {}, [](const MCTextMistake& mistake)
                              { return std::pair(mistake.At.Line, mistake.At.Column); });
     return reading;
+}
+
+MCMissionReading MCReadMission(std::string_view text)
+{
+    return Read(text, false);
+}
+
+MCMissionReading MCReadUnfinishedMission(std::string_view text)
+{
+    return Read(text, true);
 }
 
 std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
 {
     if (const MCMissionReading before = MCReadMission(old); before.Mistakes.empty())
     {
-        return MCJsonText::Changed(old, JsonOf(before.Mission), JsonOf(InOldWords(mission, before.Mission)));
+        // The events are looked at in their order. The map has its units and its buildings by their places, whatever the
+        // text's order.
+        const MCOrderedJson was = JsonOf(before.Mission);
+        const MCOrderedJson now = JsonOf(InOldWords(mission, before.Mission));
+        const auto says = [&now](const std::string& text)
+        {
+            const MCMissionReading reading = MCReadMission(text);
+            return reading.Mistakes.empty() && MCJsonText::Same(JsonOf(reading.Mission), now);
+        };
+
+        std::string text = MCJsonText::Changed(old, was, now, {.Ordered = EventsKey});
+
+        if (text == old || says(text))
+        {
+            return text;
+        }
+
+        // A thing that is another kind now mayn't have what the text spelled out of the old one, as "delay": 0 of an order
+        // to stay, or reads it as another value than its own.
+        text = MCJsonText::Changed(old, was, now, {.Ordered = EventsKey, .IsAnother = IsAnotherKind});
+        std::string fresh = says(text) ? std::string() : MCJsonText::Written(now);
+        // A mission with mistakes of its own keeps its text's comments: a new text would have them too.
+        return fresh.empty() || !says(fresh) ? text : fresh;
     }
 
     return MCJsonText::Written(JsonOf(mission));

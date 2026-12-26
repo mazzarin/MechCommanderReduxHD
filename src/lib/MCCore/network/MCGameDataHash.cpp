@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "network/MCGameDataHash.h"
+#include "abl/MCAblIncludes.h"
 #include "lib/MCReleaseData.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
@@ -327,76 +328,6 @@ namespace
         return slash == std::string_view::npos ? std::string_view() : gamePath.substr(0, slash + 1);
     }
 
-    /// <summary>
-    /// The files ABL source <paramref name="source"/> includes, as MCAblScanner opens them: <c>#include "file"</c> as
-    /// written, <c>#include_ "file"</c> in <paramref name="moduleFolder"/> (the folder of the module's own file, the one
-    /// compiled, whatever file includes it). Comments are skipped.
-    /// </summary>
-    std::vector<std::string> Includes(std::span<const uint8_t> source, std::string_view moduleFolder)
-    {
-        constexpr std::string_view LineComment = "//";
-        constexpr std::string_view BlockCommentStart = "/*";
-        constexpr std::string_view BlockCommentEnd = "*/";
-        constexpr std::string_view Spaces = " \t";
-        constexpr std::string_view WordEnds = " \t\r\n";
-        const std::string_view text(reinterpret_cast<const char*>(source.data()), source.size());
-        std::vector<std::string> files;
-        size_t at = 0;
-
-        while (at < text.size())
-        {
-            const std::string_view rest = text.substr(at);
-
-            if (rest.starts_with(LineComment))
-            {
-                at = text.find('\n', at);
-                continue;
-            }
-
-            if (rest.starts_with(BlockCommentStart))
-            {
-                const size_t end = text.find(BlockCommentEnd, at + BlockCommentStart.size());
-                at = end == std::string_view::npos ? end : end + BlockCommentEnd.size();
-                continue;
-            }
-
-            if (rest.front() != '#')
-            {
-                at++;
-                continue;
-            }
-
-            const size_t wordEnd = std::min(text.find_first_of(WordEnds, at + 1), text.size());
-            const std::string_view directive = text.substr(at + 1, wordEnd - at - 1);
-            at = wordEnd;
-
-            if (directive != "include" && directive != "include_")
-            {
-                continue;
-            }
-
-            const size_t open = text.find_first_not_of(Spaces, at);
-
-            if (open == std::string_view::npos || text[open] != '"')
-            {
-                continue;
-            }
-
-            const size_t close = text.find('"', open + 1);
-
-            if (close == std::string_view::npos)
-            {
-                break;
-            }
-
-            const std::string_view name = text.substr(open + 1, close - open - 1);
-            files.push_back(directive == "include_" ? GamePath(moduleFolder, name, "") : std::string(name));
-            at = close + 1;
-        }
-
-        return files;
-    }
-
     /// <summary>A file's length and XXH3-64 of its contents.</summary>
     struct MCFileDigest
     {
@@ -701,7 +632,9 @@ namespace
             {
                 std::vector<MCToRead> includes;
 
-                for (std::string& included : Includes(contents, moduleFolder))
+                const std::string_view source(reinterpret_cast<const char*>(contents.data()), contents.size());
+
+                for (std::string& included : MCAblIncludes(source, moduleFolder))
                 {
                     includes.push_back(
                         {.Path = std::move(included), .ModuleFolder = std::string(moduleFolder), .Versions = versions});

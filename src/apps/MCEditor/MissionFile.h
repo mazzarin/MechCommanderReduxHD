@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -22,6 +23,23 @@ class MoverObject;
 /// another has the same (<see cref="EditorObject::name"/>).
 /// </summary>
 MCMissionSource missionOf(EditorMap& map);
+
+/// <summary>
+/// The objectives of each team that a map's mission has, in order, by their own numbers (<see cref="Objective::identity"/>):
+/// an event calls a team's first one 1.
+/// </summary>
+using NumberedObjectives = std::array<std::vector<int32_t>, MCMissionWords::Teams.size()>;
+
+/// <summary><paramref name="map"/>'s objectives as its events number them.</summary>
+NumberedObjectives numberedObjectives(EditorMap& map);
+
+/// <summary>
+/// Gives <paramref name="map"/>'s events the numbers that the objectives they are about have now. To call after any change of
+/// its list of them, or an event would be about another. One that is gone leaves its events about none, which stops a save
+/// (<see cref="eventMistakes"/>); when it comes back, as an undo brings it, they are about it again.
+/// </summary>
+/// <param name="before">The objectives as the events number them until now.</param>
+void renumberObjectives(EditorMap& map, const NumberedObjectives& before);
 
 /// <summary>
 /// What <paramref name="reading"/>'s mission says that isn't so on <paramref name="map"/>: a type that doesn't exist, a
@@ -52,9 +70,10 @@ EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell);
 
 /// <summary>
 /// The name of <paramref name="building"/> in the mission's text; one without a name is given its type and a number, as
-/// <see cref="missionOf"/> gives those with a part in the mission.
+/// <see cref="missionOf"/> gives those with a part in the mission, and none of <paramref name="others"/>: the names that
+/// events a box is changing have.
 /// </summary>
-std::string nameBuilding(EditorMap& map, EditorObject& building);
+std::string nameBuilding(EditorMap& map, EditorObject& building, const std::vector<std::string>& others);
 
 /// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
 struct UnitProfiles
@@ -93,8 +112,8 @@ void putMission(EditorMap& map, const MCMissionSource& mission);
 
 /// <summary>
 /// Puts the mission of <paramref name="text"/>, one the editor kept for itself (a recovery copy's), onto
-/// <paramref name="map"/>, unless something other than its events is mistaken: an event may be half made when the editor
-/// closes, and is put as it was.
+/// <paramref name="map"/>, unless it has a word or a number that nothing can have, its events aside. The mission may be
+/// half made when the editor closes, with orders that never end or an objective without its target, and is put as it was.
 /// </summary>
 /// <returns>Whether it was put.</returns>
 bool putKeptMission(EditorMap& map, const std::string& text);

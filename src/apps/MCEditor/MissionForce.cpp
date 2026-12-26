@@ -67,10 +67,13 @@ namespace
         return profile.size() == 1 + OWN_DIGIT_COUNT && profile.starts_with(OWN_LETTER);
     }
 
+    /// <summary>How the second line of every profile of a mission's own starts.</summary>
+    constexpr std::string_view OWN_MARK = "// Of the mission \"";
+
     /// <summary>The second line of every profile of the mission <paramref name="name"/>'s own, which tells them.</summary>
     std::string ownMarkOf(const CString& name)
     {
-        return std::format("// Of the mission \"{}\", made by the map editor.", lower(static_cast<LPCTSTR>(name)));
+        return std::format("{}{}\", made by the map editor.", OWN_MARK, lower(static_cast<LPCTSTR>(name)));
     }
 
     std::string bytesOf(const CString& path)
@@ -511,6 +514,33 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
 
     own.files = maker.has_value() ? maker->takeFiles() : std::vector<OwnFile>();
     return own;
+}
+
+std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile)
+{
+    const size_t mark = profile.find(OWN_MARK);
+    const size_t end = mark != std::string_view::npos ? profile.find('\n', mark) : mark;
+
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+
+    const std::string text = std::string(profile.substr(0, mark)) + std::string(profile.substr(end + 1));
+
+    for (const NamedUnitType& type : namedUnitTypes())
+    {
+        const std::optional<std::string> variant = stock.profile(type.profiles.own);
+        std::optional<std::vector<MCNamedCount>> equipment =
+            variant.has_value() ? MCEquipmentFrom(*variant, text, stock.parts()) : std::nullopt;
+
+        if (equipment.has_value())
+        {
+            return UnitOfProfile{.stock = type.profiles.own, .equipment = std::move(*equipment)};
+        }
+    }
+
+    return std::nullopt;
 }
 
 SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop& shop, const CString& name,

@@ -151,9 +151,9 @@ bool WaterTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     vertex.setSelectedElevation(map, waterLevel);
     map.selectedVertices.clear();
-    const bool result = TextureTool::apply(map, x, y, keys);
+    const bool result = !vertex.isRefused && TextureTool::apply(map, x, y, keys);
 
-    if (vertex.removeStrandedObjects(map) == -1)
+    if (vertex.takeRefusal(map))
     {
         abandonUse(*this, true);
         return false;
@@ -238,9 +238,9 @@ bool WaterTool::applyToSelection(EditorMap& map, int32_t step)
         map.setVertexSelected(vertexAt.x, vertexAt.y, false);
     }
 
-    const bool result = TextureTool::applyToSelection(map, step);
+    const bool result = !vertex.isRefused && TextureTool::applyToSelection(map, step);
 
-    if (vertex.removeStrandedObjects(map) == -1)
+    if (vertex.takeRefusal(map))
     {
         abandonUse(*this, false);
         return false;
@@ -1088,6 +1088,13 @@ bool ConcreteTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t ste
     }
 
     vertex.setSelectedElevation(map, sum);
+
+    // The use's end, which the caller comes to next, takes the heights back.
+    if (vertex.isRefused)
+    {
+        return false;
+    }
+
     bool result = true;
 
     for (int32_t col = 0; col < map.maxRow; col++)

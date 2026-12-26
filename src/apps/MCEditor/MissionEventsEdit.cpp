@@ -217,7 +217,7 @@ bool EventsEdit::canEditLine(size_t event, const EventLine& at) const
                     });
 }
 
-EventPartEdit EventsEdit::editLine(size_t event, EventList list, std::optional<size_t> line) const
+EventPartEdit EventsEdit::editLine(size_t event, EventList list, std::optional<size_t> line) const&
 {
     std::optional<EventPart> part;
 
@@ -291,13 +291,17 @@ void EventsEdit::check()
     _findings = eventFindings(_map, _mission);
 }
 
-EventsAction::EventsAction(const std::string& name, EditorMap& map) : EditorAction(name), _map(map), _events(map.events)
+EventsAction::EventsAction(const std::string& name, EditorMap& map)
+    : EditorAction(name), _map(map), _events(map.events), _objectives(numberedObjectives(map))
 {
 }
 
 bool EventsAction::redo()
 {
+    NumberedObjectives now = numberedObjectives(_map);
     std::swap(_map.events, _events);
+    renumberObjectives(_map, _objectives);
+    _objectives = std::move(now);
     return true;
 }
 

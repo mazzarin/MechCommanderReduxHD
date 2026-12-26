@@ -554,12 +554,6 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): what a match's start file's own brain parameter file is named after it (its computer units'
-    /// orders), as the map editor names a mission's (<c>&lt;mission&gt;Params</c>).
-    /// </summary>
-    constexpr std::string_view StartOrdersSuffix = "Params";
-
-    /// <summary>
     /// Port-only (Redux HD): writes <paramref name="orders"/> (MCComputerUnitsText::Orders) as start file
     /// <paramref name="startFile"/>'s own brain parameter file beside it in the temporary save folder, where the
     /// scenario's load finds it (MCScenario::LoadWarriors); its name for the start file's [Warriors] block, none when

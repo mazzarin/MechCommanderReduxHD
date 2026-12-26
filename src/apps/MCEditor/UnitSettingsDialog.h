@@ -50,7 +50,7 @@ protected:
     /// <summary>
     /// Saves the orders' values (stopping on an unset one, or orders that target the unit itself), then gives the unit
     /// the new orders, pilot, paint scheme, side and (a mech) variant; the port's (Redux HD) when it comes into play,
-    /// first stopping on a time that isn't one.
+    /// first stopping on a time that isn't one. With a new side, what refers to the unit goes.
     /// </summary>
     /// <remarks>0x00437440.</remarks>
     void OnOK() override;
@@ -108,9 +108,15 @@ protected:
     int32_t changeSide(int32_t side);
 
     /// <summary>
-    /// Handles ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY): changing sides, after asking, deletes the objective that
-    /// refers to the unit and resets the orders of the units that target it; the orders may be reset, or the change
-    /// undone.
+    /// Port-only (Redux HD): asks about each objective that refers to the unit, and each unit whose orders target it,
+    /// which a change of its side takes away as OK is pressed.
+    /// </summary>
+    /// <returns>false after a No.</returns>
+    bool askToLose();
+
+    /// <summary>
+    /// Handles ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY): changing sides, after asking (<see cref="askToLose"/>); the orders
+    /// may be reset, or the change undone.
     /// </summary>
     /// <remarks>0x004379a0.</remarks>
     afx_msg void OnAlliedRange(UINT nID);
@@ -164,8 +170,8 @@ protected:
     /// <summary>Port-only (Redux HD): its own equipment, none for its variant's.</summary>
     std::optional<std::vector<MCNamedCount>> equipment;
     /// <summary>
-    /// Port-only (Redux HD): the units selected as the box opened (picking an order's target lets go of them), and those
-    /// the equipment's box said it's for, once it set another.
+    /// Port-only (Redux HD): the units selected as the box opened (a pick on the map left for another tool lets go of
+    /// them), and those the equipment's box said it's for, once it set another.
     /// </summary>
     std::vector<MoverObject*> selected;
     std::vector<MoverObject*> equipped;

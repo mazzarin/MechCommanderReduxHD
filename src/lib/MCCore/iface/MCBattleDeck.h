@@ -219,7 +219,7 @@ private:
     void FillData(MCBattleModel& battle);
     /// <summary>BRIEFING: the home side's objectives, a timed one's time left in its status's place, as 1998's page writes it.</summary>
     void FillObjectives();
-    /// <summary>SALVAGE: what is salvaged so far; a unit wrecked since it was listed drops off while the page is open.</summary>
+    /// <summary>SALVAGE: what is salvaged so far (MCBattleModel::DropWreckedSalvage's units off it first).</summary>
     void FillSalvage(MCBattleModel& battle);
     /// <summary>CHAT: the match's every line, the name in its player's colour; the chat seen.</summary>
     void FillChat(MCBattleModel& battle);

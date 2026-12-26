@@ -11,8 +11,11 @@
 #include "object/MCMasterComponent.h"
 
 #include <algorithm>
+#include <expected>
 #include <format>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -146,8 +149,44 @@ TEST_CASE("equipment: what a unit can't have is said as the refit has it, with t
     CHECK_EQ(MistakesOf("pm207100", {{"C Sensor - Adv", 2}}),
              "C Sensor - Adv: it can have one sensor, and has one already");
     CHECK_EQ(MistakesOf("pm207100", {{"Machine Gun", 33}}), ": it has 33 weapons, and may have 32");
+    // As many weapons as there may be, and no slot for all their ammunition.
+    CHECK_EQ(MistakesOf("pm207100", {{"Machine Gun", 32}}),
+             ": its arms and side torsos have no room for all its ammunition");
     CHECK_EQ(MistakesOf("pv20500", {{"Heavy Flamer", 1}}), "Heavy Flamer: a vehicle can't have a \"Heavy Flamer\"");
     CHECK_EQ(MistakesOf("pv20500", {{"Laser", 1}}), "");
+}
+
+TEST_CASE("equipment: a gun without rounds, and a part past those the game reads, are none a unit can have")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    constexpr std::string_view Rifle = "C Gauss Rifle";
+    const std::expected<uint8_t, std::string> rifle = MCPartNamed(Parts(), Rifle);
+    REQUIRE(rifle.has_value());
+    std::vector<MCMasterComponent> parts = Parts();
+    // A map maker's own table may have a gun and not its rounds.
+    parts[parts[*rifle].AmmoMasterId].Form = MCComponentForm::Simple;
+    const std::vector<MCNamedCount> equipment = {{std::string(Rifle), 1}};
+    const MCEquippedUnit unit = MCEquipUnit(ProfileText("pm207100"), equipment, parts);
+    REQUIRE_EQ(unit.Mistakes.size(), size_t{1});
+    CHECK_EQ(unit.Mistakes.front().What, "the game's parts have no ammunition for a \"C Gauss Rifle\"");
+    CHECK(!unit.Profile.has_value());
+
+    // A row past those the game reads is none.
+    std::string table = TextOf("data\\objects\\compbas.csv");
+    const size_t sensor = table.find("\n13,Sensor - Basic,");
+    const size_t last = table.find("\n254,");
+    REQUIRE(sensor != std::string::npos);
+    REQUIRE(last != std::string::npos);
+    std::string row = table.substr(sensor, table.find('\n', sensor + 1) - sensor);
+    row.replace(row.find("13,Sensor - Basic"), std::string_view("13,Sensor - Basic").size(), "255,Sensor - Own");
+    const size_t end = table.find('\n', last + 1);
+    table.insert(end != std::string::npos ? end : table.size(), row);
+    CHECK(!MCPartNamed(MCMasterComponentsOf(table), "Sensor - Own").has_value());
 }
 
 TEST_CASE("equipment: a profile of its own is its variant's with the items it says, each weapon in a slot")
@@ -178,6 +217,112 @@ TEST_CASE("equipment: a profile of its own is its variant's with the items it sa
     // The rest of the file is as it was, its line ends too.
     CHECK_EQ(unit.Profile->substr(0, stock.find("[InventoryInfo]")), stock.substr(0, stock.find("[InventoryInfo]")));
     CHECK(unit.Profile->ends_with("\r\n\r\nFITEnd\r\n"));
+}
+
+/// <summary>
+/// A profile of its own says which unit it was made of and with what: every unit the shops sell with its weapons gone, with
+/// other ones, and with its sensor out.
+/// </summary>
+TEST_CASE("equipment: a profile of its own reads back as its variant and its list")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::vector<std::string> profiles = SoldProfiles();
+    std::map<std::string, std::string> stocks;
+
+    for (const std::string& profile : profiles)
+    {
+        stocks[profile] = ProfileText(profile);
+    }
+
+    size_t made = 0;
+
+    for (const auto& [profile, stock] : stocks)
+    {
+        std::vector<std::vector<MCNamedCount>> lists = {{}, {{"Laser", 1}}, {{"Flamer", 2}, {"Machine Gun", 1}}};
+
+        for (const MCNamedCount& has : MCEquipmentOf(stock, Parts()))
+        {
+            lists.push_back({{has.Name, 0}});
+            // One more of what it has, after another's part: the first ones stay where they are.
+            lists.push_back({{"Laser", 1}, {has.Name, has.Count + 1}});
+        }
+
+        for (const std::vector<MCNamedCount>& list : lists)
+        {
+            const MCEquippedUnit unit = MCEquipUnit(stock, list, Parts());
+
+            if (!unit.Profile.has_value())
+            {
+                continue;
+            }
+
+            made++;
+            const auto read = MCEquipmentFrom(stock, *unit.Profile, Parts());
+            REQUIRE(read.has_value());
+            const MCEquippedUnit again = MCEquipUnit(stock, *read, Parts());
+            CHECK_EQ(std::format("{}: {}", profile, EquipmentText(again.Profile.value_or(stock))),
+                     std::format("{}: {}", profile, EquipmentText(*unit.Profile)));
+            CHECK(again.Profile == unit.Profile);
+        }
+
+        // One without a weapon is no other unit's.
+        if (const std::optional<std::string> bare = MCEquipUnit(stock, {}, Parts()).Profile; bare.has_value())
+        {
+            for (const auto& [other, otherStock] : stocks)
+            {
+                CHECK_EQ(std::format("{} as {}: {}", profile, other,
+                                     MCEquipmentFrom(otherStock, *bare, Parts()).has_value()),
+                         std::format("{} as {}: {}", profile, other, other == profile));
+            }
+        }
+    }
+
+    CHECK(made > stocks.size());
+
+    // The list says what isn't the variant's: a sensor in another's place, or none.
+    const std::string stock = ProfileText("pm207100");
+    const auto listed = [&stock](const std::vector<MCNamedCount>& list)
+    {
+        std::string text;
+
+        for (const MCNamedCount& part :
+             MCEquipmentFrom(stock, MCEquipUnit(stock, list, Parts()).Profile.value_or(stock), Parts())
+                 .value_or(std::vector<MCNamedCount>{{"unread", 1}}))
+        {
+            text += std::format("{}{} {}", text.empty() ? "" : ", ", part.Name, part.Count);
+        }
+
+        return text;
+    };
+
+    CHECK_EQ(listed({{"C ER PPC", 1}}), "C ER PPC 1");
+    CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Adv", 1}}), "C ER PPC 1, C Sensor - Adv 1");
+    CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Basic", 0}}), "C ER PPC 1, C Sensor - Basic 0");
+    CHECK_EQ(listed({{"Laser", 1}, {"C Heavy Flamer", 2}}), "Laser 1, C Heavy Flamer 2");
+
+    // One changed by hand: another armor, a gun without its ammunition or with an empty bin, or one in another place.
+    const std::string own =
+        MCEquipUnit(stock, std::vector<MCNamedCount>{{"C Gauss Rifle", 1}}, Parts()).Profile.value();
+    MCFitText armor(own);
+    armor.Set("Armor", "f", "Tonnage", "1.0");
+    CHECK(!MCEquipmentFrom(stock, armor.Text(), Parts()).has_value());
+    MCFitText ammo(own);
+    ammo.Set("InventoryInfo", "uc", "NumAmmo", "0");
+    CHECK(!MCEquipmentFrom(stock, ammo.Text(), Parts()).has_value());
+
+    std::string emptied = own;
+    constexpr std::string_view Full = "l Amount = -1";
+    REQUIRE(emptied.contains(Full));
+    emptied.replace(emptied.find(Full), Full.size(), "l Amount = 0");
+    CHECK(!MCEquipmentFrom(stock, emptied, Parts()).has_value());
+    MCFitText moved(own);
+    moved.Set(MechLocationNames[0], "uc[2]", "Component:0", "9,9");
+    CHECK(!MCEquipmentFrom(stock, moved.Text(), Parts()).has_value());
 }
 
 TEST_CASE("force and shop: 1998's shops read and write again as themselves, and a starting force goes in its file")

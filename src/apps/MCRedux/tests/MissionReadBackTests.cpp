@@ -262,7 +262,7 @@ namespace
   "weather": "rain",
   "time limit": 20,
   "teams": {
-    "team 1": { "drop weight": 300, "sensor probes": 2, "briefing": { "dispatch": "Take it.", "tactical notice": "Rain." } },
+    "team 1": { "drop weight": 300, "sensor probes": 2, "briefing": { "objectives": "Take it.", "tactical warnings": "Rain." } },
     "team 2": { "resource points": 50000, "drop weight": 300, "small artillery": 1 }
   },
   "third side": { "name": "Wardens", "fights": "alongside team 2" },
@@ -307,11 +307,14 @@ namespace
 )";
     constexpr const char* YardMap = "achilles";
 
-    /// <summary>Puts the Yard on its map in <paramref name="document"/> and saves it in <paramref name="game"/>.</summary>
-    void SaveYard(const MCEditorTestGame& game, MapDocument& document)
+    /// <summary>
+    /// Puts the mission of <paramref name="text"/> on the Yard's map in <paramref name="document"/> and saves it in
+    /// <paramref name="game"/>.
+    /// </summary>
+    void SaveOnYard(const MCEditorTestGame& game, MapDocument& document, std::string_view text)
     {
         game.TakeStockMap(YardMap);
-        const MCMissionReading reading = MCReadMission(Yard);
+        const MCMissionReading reading = MCReadMission(text);
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
         REQUIRE(document.openMissions() != nullptr);
         REQUIRE(document.openMap(game.MapPath(YardMap), true));
@@ -320,6 +323,11 @@ namespace
         putMission(*document.map, reading.Mission);
         REQUIRE(document.saveAll(game.MapPath(YardMap), true));
         REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    }
+
+    void SaveYard(const MCEditorTestGame& game, MapDocument& document)
+    {
+        SaveOnYard(game, document, Yard);
     }
 }
 
@@ -346,6 +354,259 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     REQUIRE(back.has_value());
     CHECK_EQ(LinesOf(back->Notes), "");
     CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+namespace
+{
+    /// <summary>A mission on Achilles with what every kind of objective is about; its team 1's objectives are a test's.</summary>
+    constexpr std::string_view Posts = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Posts",
+  "description": "Hold the posts.",
+  "time limit": 30,
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "yard turrets": {
+      "type": "Turret Control", "at": [235, 112], "side": "third side", "controls": ["left turret", "right turret"]
+    },
+    "left turret": { "type": "Missile Turret", "at": [238, 112] },
+    "right turret": { "type": "Missile Turret", "at": [244, 112] },
+    "plant": { "type": "Processing Plant", "at": [145, 103] }
+  },
+  "units": {
+    "guard 1": { "type": "Mad Cat A", "at": [160, 118], "side": "team 1" },
+    "guard 2": { "type": "Mad Cat W", "at": [164, 118], "side": "team 1" },
+    "prey 1": { "type": "Armored Car", "at": [164, 122], "side": "team 2" },
+    "prey 2": { "type": "Mad Cat J", "at": [165, 124], "side": "team 2" },
+    "prey 3": { "type": "Sedan", "at": [166, 126], "side": "team 2" }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }OTHERS],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    constexpr std::string_view OthersPlace = "OTHERS";
+
+    /// <summary>The Posts with <paramref name="objectives"/> after team 1's first, saved and read back.</summary>
+    struct PostsRead
+    {
+        std::string Saved;
+        MissionReadBack Back;
+    };
+
+    std::string PostsWith(const std::vector<std::string>& objectives, std::string text = std::string(Posts))
+    {
+        std::string others;
+
+        for (const std::string& objective : objectives)
+        {
+            others += ",\n      " + objective;
+        }
+
+        text.replace(text.find(OthersPlace), OthersPlace.size(), others);
+        return text;
+    }
+
+    PostsRead ReadPosts(const MCEditorTestGame& game, const std::vector<std::string>& objectives,
+                        const std::string& text = std::string(Posts))
+    {
+        MapDocument document;
+        SaveOnYard(game, document, PostsWith(objectives, text));
+
+        for (const std::list<EditorObject*>* const list : {&document.map->objects, &document.map->movers})
+        {
+            std::ranges::for_each(*list, [](EditorObject* object) { object->name.clear(); });
+        }
+
+        PostsRead read{.Saved = MCMissionText(missionOf(*document.map)), .Back = {}};
+        std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+        REQUIRE(back.has_value());
+        read.Back = std::move(*back);
+        return read;
+    }
+}
+
+/// <summary>
+/// Each kind of objective, with a time limit of its own and without, waiting for the one before it and not, comes back as it
+/// was: a building to guard with a time limit is asked for as one to destroy is, and only what it wins and loses tells them.
+/// </summary>
+TEST_CASE("Mission read back: an objective keeps its own time limit, and its wait for the one before")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_objectives");
+    constexpr std::string_view Kinds[] = {
+        R"("do": "destroy all enemies")",
+        R"("do": "destroy all enemies", "withdrawn count": true)",
+        R"("do": "destroy enemies", "number": 2)",
+        R"("do": "destroy enemies", "number": 2, "withdrawn count": true)",
+        R"("do": "let no enemy leave")",
+        R"("do": "let no enemy leave", "number": 2)",
+        R"("do": "destroy buildings", "targets": ["plant", "left turret"])",
+        R"("do": "guard buildings", "targets": ["plant", "left turret"])",
+        R"("do": "capture buildings", "targets": ["plant"], "marker": true)",
+        R"("do": "move to area", "at": [130, 120], "radius": 60)",
+        R"("do": "move to area", "at": [130, 120], "radius": 60, "who": "all units")",
+        R"("do": "move to area", "at": [130, 120], "radius": 60, "who": "all units", "clear of enemies": true)"};
+
+    for (const std::string_view kind : Kinds)
+    {
+        const PostsRead read =
+            ReadPosts(game, {std::format("{{ {} }}", kind), std::format("{{ {}, \"time limit\": 10 }}", kind),
+                             std::format("{{ {}, \"complete previous\": true }}", kind),
+                             std::format("{{ {}, \"time limit\": \"1:30\", \"complete previous\": true }}", kind)});
+        CHECK_EQ(std::format("{}: {}", kind, LinesOf(read.Back.Notes)), std::format("{}: ", kind));
+        CHECK_EQ(MCMissionText(read.Back.Mission), read.Saved);
+    }
+}
+
+/// <summary>
+/// A unit asleep until an event wakes it, and those whose profile is the mission's own: another gun and sensor, no weapon,
+/// and no sensor.
+/// </summary>
+TEST_CASE("Mission read back: a unit stays asleep, and keeps its own equipment")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_equipment");
+    game.TakeUnitArchive();
+    const std::vector<std::pair<std::string, std::string>> given = {
+        {R"("at": [160, 118], )",
+         R"("at": [160, 118], "equipment": { "C ER PPC": 1, "C Gauss Rifle": 1, "C Sensor - Adv": 1 }, )"},
+        {R"("at": [164, 118], )", R"("at": [164, 118], "equipment": {}, "comes in at": "asleep", )"},
+        {R"("at": [164, 122], )", R"("at": [164, 122], "comes in at": "asleep", )"},
+        {R"("at": [165, 124], )",
+         R"("at": [165, 124], "comes in at": "3:00", "equipment": { "Laser": 2, "C Sensor - Basic": 0 }, )"}};
+    std::string text(Posts);
+
+    for (const auto& [from, to] : given)
+    {
+        text.replace(text.find(from), from.size(), to);
+    }
+
+    const PostsRead read = ReadPosts(game, {}, text);
+    CHECK_EQ(LinesOf(read.Back.Notes), "");
+    CHECK_EQ(MCMissionText(read.Back.Mission), read.Saved);
+}
+
+/// <summary>
+/// A script of units' orders isn't read, and the note says whose it is: the save's own, for more than one order, or the map
+/// maker's, whatever its name.
+/// </summary>
+TEST_CASE("Mission read back: a script of units' orders is noted as the save's or the map maker's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_orders");
+    const std::filesystem::path scripts = game.DataFolder() / "Missions" / "Warriors";
+    std::filesystem::create_directories(scripts);
+    std::ofstream(scripts / "LookoutOrders.abl") << "module Lookout : integer;\n";
+    std::string text(Posts);
+
+    for (const auto& [from, to] :
+         {std::pair(std::string_view(R"("at": [160, 118], )"), std::string_view(R"("at": [160, 118], "orders": [
+        { "do": "go to", "path": [[155, 110]] }, { "do": "sentry" }], )")),
+          std::pair(std::string_view(R"("at": [164, 118], )"),
+                    std::string_view(R"("at": [164, 118], "script": "LookoutOrders", )"))})
+    {
+        text.replace(text.find(from), from.size(), to);
+    }
+
+    const std::string notes = LinesOf(ReadPosts(game, {}, text).Back.Notes);
+    CHECK_EQ(notes, "The orders of 1 unit are the map maker's own script, \"LookoutOrders\": they have none here.\n"
+                    "The orders of 1 unit are in the script a save writes for several orders or for repairs, "
+                    "\"achillesOrders\", which isn't read: they have none here.\n");
+}
+
+/// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>
+TEST_CASE("Mission read back: an objective that isn't read is noted")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_unread");
+
+    for (const auto& [kind, note] :
+         {std::pair(R"("do": "destroy units", "targets": ["prey 1"])", "Destroy Units"),
+          std::pair(R"("do": "guard units", "targets": ["guard 1"])", "Guard Units"),
+          std::pair(R"("do": "capture units", "targets": ["prey 1"])", "Capture Units"),
+          std::pair(R"("do": "destroy buildings", "targets": ["plant", "left turret"], "number": 1)",
+                    "Destroy Buildings"),
+          std::pair(R"("do": "hold buildings", "targets": ["plant"])", "Hold Buildings"),
+          std::pair(R"("do": "guard force")", "Guard Force"),
+          std::pair(R"("do": "decided by events")", "Decided by Events")})
+    {
+        const std::string notes = LinesOf(ReadPosts(game, {std::format("{{ {} }}", kind)}).Back.Notes);
+        const std::string leftOut = std::format("team 1's objective 2, \"{}\", is left out", note);
+        CHECK_EQ(std::format("{}: {}", kind, notes.contains(leftOut) ? leftOut : notes),
+                 std::format("{}: {}", kind, leftOut));
+    }
+
+    const std::string withPrimaries =
+        R"({ "do": "destroy buildings", "targets": ["plant"], "primary": false, "lost once primaries are won": true })";
+    CHECK(LinesOf(ReadPosts(game, {withPrimaries}).Back.Notes) != "");
+
+    // One that waits for it would wait for another once it's gone.
+    const PostsRead waits = ReadPosts(game, {R"({ "do": "destroy units", "targets": ["prey 1"] })",
+                                             R"({ "do": "destroy enemies", "number": 2, "complete previous": true })",
+                                             R"({ "do": "let no enemy leave" })"});
+    CHECK(
+        LinesOf(waits.Back.Notes)
+            .contains("team 1's objective 3, \"Destroy Enemies\", is left out: it waits for objective 2, which is left "
+                      "out too."));
+    const std::string left = MCMissionText(waits.Back.Mission);
+    CHECK(!left.contains("complete previous"));
+    CHECK(!left.contains("destroy enemies"));
+    CHECK(left.contains("let no enemy leave"));
+}
+
+/// <summary>A profile more units have is read and looked up once, one that isn't there too.</summary>
+TEST_CASE("Mission read back: the profile of units of a kind is read once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_profiles");
+    game.TakeUnitArchive();
+    std::string text = PostsWith({});
+
+    for (const std::string_view unit : {R"("type": "Mad Cat A", )", R"("type": "Mad Cat W", )"})
+    {
+        text.replace(text.find(unit), unit.size(), R"("type": "Mad Cat A", "equipment": { "C ER PPC": 1 }, )");
+    }
+
+    MapDocument document;
+    SaveOnYard(game, document, text);
+
+    for (const bool isThere : {true, false})
+    {
+        int32_t asked = 0;
+        const GameFileReader read = [&, saved = SavedReader(game)](std::string_view path)
+        {
+            const bool isOwn = lowerOf(path).starts_with("data\\missions\\profiles\\x");
+            asked += isOwn ? 1 : 0;
+            return isOwn && !isThere ? std::optional<std::vector<uint8_t>>() : saved(path);
+        };
+
+        REQUIRE(readMissionBack(*document.map, document.database, SavedMap(YardMap), read).has_value());
+        CHECK_EQ(asked, 1);
+    }
 }
 
 namespace
@@ -515,10 +776,11 @@ namespace
     }
 
     /// <summary>Reads the Yard with each of <paramref name="changes"/>, and checks what is noted and that its text is right.</summary>
-    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes)
+    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes,
+                      std::string_view mission = Yard)
     {
         MapDocument document;
-        SaveYard(game, document);
+        SaveOnYard(game, document, mission);
         const GameFileReader read = SavedReader(game);
         const std::optional<MissionReadBack> whole =
             readMissionBack(*document.map, document.database, SavedMap(YardMap), read);
@@ -551,6 +813,40 @@ namespace
     {
         return std::format("data\\missions\\{}{}{}", folder, YardMap, ending);
     }
+}
+
+/// <summary>
+/// What an objective's messages make of it settles whether its building is to stand or to go, in the game's words or its
+/// numbers for them; and buildings that don't agree on the time or on the wait are no objective of the map editor's.
+/// </summary>
+TEST_CASE("Mission read back: an objective whose outcome or whose buildings' times don't settle it is left out")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_outcomes");
+    const std::string script = YardFile("", ".abl");
+    const std::string messages = YardFile("", "_mp.abi");
+    constexpr std::string_view Lost = "SetObjectiveStatus(1,FAILED)";
+    constexpr std::string_view GuardLeftOut = "team 1's objective 2, \"Guard Buildings\", is left out";
+    constexpr std::string_view DestroyLeftOut = "team 1's objective 3, \"Destroy Buildings\", is left out";
+    CheckChanges(
+        game,
+        {{"a building lost by the number of it", messages, std::string(Lost), "SetObjectiveStatus(1,2)", ""},
+         {"a building won by the number of it", messages, "SetObjectiveStatus(1,SUCCESS)", "SetObjectiveStatus(1,1)",
+          ""},
+         {"a building neither won nor lost", messages, std::string(Lost), "SetObjectiveStatus(1,3)", GuardLeftOut},
+         {"a building won and lost", messages, std::string(Lost),
+          std::format("SetObjectiveStatus(1,SUCCESS);\n{}", Lost), GuardLeftOut},
+         {"buildings with times of their own", script, "if (gametime > 300) then", "if (gametime > 240) then",
+          DestroyLeftOut},
+         {"one building that waits and one that doesn't", script, "if ((Objective_1_Decided) AND (isDead(x))) then",
+          "if (isDead(x)) then", DestroyLeftOut}},
+        PostsWith({R"({ "do": "guard buildings", "targets": ["plant"], "time limit": 10 })",
+                   R"({ "do": "destroy buildings", "targets": ["left turret", "right turret"], "time limit": 5,
+        "complete previous": true })"}));
 }
 
 /// <summary>A stranger's numbers, names and lengths, none of which a save writes: each is noted, and none stops the reading.</summary>
@@ -593,6 +889,8 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "Unit 2 is of a type the map editor doesn't have, \"PV207400\""},
          {"a vehicle's number for a mech", fit, "ObjectProfile = \"PV31500\"", "ObjectProfile = \"PM31500\"",
           "Unit 5 is of a type the map editor doesn't have, \"PM31500\""},
+         {"a unit's own file that isn't there", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"x0000000\"",
+          "Unit 2 is of a type the map editor doesn't have, \"x0000000\""},
          {"a guard of a building that isn't there", orders, "l Value = 32000", "l Value = 4100",
           "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
          {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",
@@ -613,6 +911,8 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "The script has more files than are read"},
          {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
           "The script has more lines than are read"},
+         {"a time limit no text says to the second", fit, "l TimeLeft =1200", "l TimeLeft =7000",
+          "The time limit is 7000 seconds, and a mission's text takes whole minutes past 99:59: 116 minutes it is."},
          {"fewer than no objectives", fit, "NumInnerSphereObjectives = 3", "NumInnerSphereObjectives = -2147483648",
           "The number of team 1's objectives is -2147483648"}});
 }
@@ -760,9 +1060,10 @@ TEST_CASE("Mission read back: a briefing changed by hand loses no line")
             readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
         REQUIRE(back.has_value());
         const MCMissionBriefing& briefing = back->Mission.Teams[0].Briefing;
-        CHECK_EQ(std::format("{}: {}", mark,
-                             (briefing.Dispatch + briefing.FireSupport + briefing.TacticalNotice + briefing.Closing)
-                                 .contains(Added)),
+        CHECK_EQ(std::format(
+                     "{}: {}", mark,
+                     (briefing.Objectives + briefing.Description + briefing.TacticalWarnings + briefing.TacticalNotices)
+                         .contains(Added)),
                  std::format("{}: true", mark));
         CHECK(LinesOf(back->Notes).contains("isn't laid out as the map editor's"));
     }

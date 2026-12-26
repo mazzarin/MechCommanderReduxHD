@@ -88,8 +88,8 @@ namespace MCMissionFields
     class MCFieldReader
     {
     public:
-        MCFieldReader(std::string_view text, const MCJsonNode& node, std::string path, MCMissionReading& reading)
-            : _text(text), _node(node), _path(std::move(path)), _reading(reading)
+        MCFieldReader(const MCTextPlaces& places, const MCJsonNode& node, std::string path, MCMissionReading& reading)
+            : _places(places), _node(node), _path(std::move(path)), _reading(reading)
         {
         }
 
@@ -99,7 +99,7 @@ namespace MCMissionFields
             std::string where = _path;
             std::ranges::replace(where, '/', ',');
             const std::string named = where.empty() ? std::string(what) : std::format("{}: {}", Spaced(where), what);
-            _reading.Mistakes.push_back({.At = MCJsonText::PlaceOf(_text, at), .What = named});
+            _reading.Mistakes.push_back({.At = _places.Of(at), .What = named});
         }
 
         void Text(std::string_view key, std::string& value, MCNeed need, size_t most, std::string_view = "")
@@ -229,7 +229,7 @@ namespace MCMissionFields
 
             const MCOrderedJson& given = node->get().Value;
             const std::optional<int32_t> time =
-                given.is_string() ? MCUnitEntryTimeOf(given.get<std::string>()) : std::nullopt;
+                given.is_string() ? MCMinutesOf(given.get<std::string>(), most * SecondsAMinute) : std::nullopt;
 
             if (time.has_value() && *time >= least * SecondsAMinute)
             {
@@ -423,7 +423,10 @@ namespace MCMissionFields
 
             for (const MCJsonNode& item : node->get().Items)
             {
-                if (item.Key.empty() || item.Key.size() > MCMissionLimit::Name)
+                // In the game's letters, a byte each, as a text's.
+                const size_t letters = MCWindows1252::BytesOf(item.Key).value_or(item.Key).size();
+
+                if (letters == 0 || letters > MCMissionLimit::Name)
                 {
                     Mistake(item.KeyStart,
                             std::format("a name in {} has 1 to {} characters", Quoted(key), MCMissionLimit::Name));
@@ -481,6 +484,12 @@ namespace MCMissionFields
                 return;
             }
 
+            if (!node->get().Value.is_object())
+            {
+                Mistake(node->get().Start, std::format("{} must be {{ \"name\": \"value\" }}", Quoted(key)));
+                return;
+            }
+
             std::vector<std::string> keys;
             std::ranges::transform(MCMapOptionKeys, std::back_inserter(keys),
                                    [](const MCMapOptionKey& option) { return Lower(option.Label); });
@@ -490,7 +499,7 @@ namespace MCMissionFields
             {
                 const auto found = std::ranges::find(keys, Lower(item.Key));
 
-                if (!node->get().Value.is_object() || found == keys.end())
+                if (found == keys.end())
                 {
                     Unknown(item, known);
                     continue;
@@ -770,7 +779,7 @@ namespace MCMissionFields
         void NotePlace(std::string_view key, size_t at) const
         {
             _reading.Places.emplace(_path.empty() ? std::string(key) : std::format("{}/{}", _path, key),
-                                    MCJsonText::PlaceOf(_text, at));
+                                    _places.Of(at));
         }
 
         MCNodeRef Member(std::string_view key, MCNeed need)
@@ -817,7 +826,7 @@ namespace MCMissionFields
         template <typename T, typename Describer>
         void Inside(const MCJsonNode& node, std::string_view key, T& value, Describer&& describe) const
         {
-            MCFieldReader inside(_text, node, _path.empty() ? std::string(key) : std::format("{}/{}", _path, key),
+            MCFieldReader inside(_places, node, _path.empty() ? std::string(key) : std::format("{}/{}", _path, key),
                                  _reading);
             NotePlace(key, node.KeyStart != 0 ? node.KeyStart : node.Start);
 
@@ -905,7 +914,7 @@ namespace MCMissionFields
             return MCMapCell{.Col = node.Value[0].get<int32_t>(), .Row = node.Value[1].get<int32_t>()};
         }
 
-        std::string_view _text;
+        const MCTextPlaces& _places;
         const MCJsonNode& _node;
         std::string _path;
         MCMissionReading& _reading;
@@ -1079,6 +1088,13 @@ namespace MCMissionFields
             if (word.has_value())
             {
                 Put(key, WordAt(words, *word), true);
+                return;
+            }
+
+            // In a list a name that is one of the words is a name still.
+            if (names.size() == 1 && std::ranges::contains(words, Lower(names.front())))
+            {
+                Put(key, MCOrderedJson(names), true);
                 return;
             }
 

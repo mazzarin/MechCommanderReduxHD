@@ -652,13 +652,13 @@ auto MCTacticalInterface::TakePlayerKeys() -> void
     // Port: the player's key bindings as they are now (the CONTROLS screen may have changed them since Init).
     Keys = MCKeyBindings::Player();
 
-    // The salvage page's key (alt+S by default) becomes alt+C, the chat page, in multiplayer. Port: unless the player
-    // gave it another key.
+    // The salvage page's key (alt+S by default) becomes alt+C, the chat page, in a match. Port: unless the player gave
+    // it another key; a co-op mission has both pages, alt+C still opening CHAT (HandleKeyDown's CoopChatPageKey).
     uint32_t& salvageKey = Keys[static_cast<size_t>(MCKeyCommand::SalvagePage)];
 
     if (salvageKey == MCKeyBindings::Defaults()[static_cast<size_t>(MCKeyCommand::SalvagePage)])
     {
-        MCKeyBindings::BindKey(salvageKey, MultiPlayer() != nullptr ? 0x2e : 0x1f, 0);
+        MCKeyBindings::BindKey(salvageKey, MCBattleModel::HasSalvagePage() ? 0x1f : 0x2e, 0);
     }
 
     // Port-only (Redux HD): range rings toggled on that no press can hide now, another setting accepted or their key
@@ -830,7 +830,7 @@ auto MCTacticalInterface::RevealObjectivesOffMap() const -> void
 
 auto MCTacticalInterface::NoteChatLine() -> void
 {
-    if (_Battle->DeckHidden || _Battle->Page != MCTacmapPage::Salvage)
+    if (_Battle->DeckHidden || _Battle->Page != MCTacmapPage::Chat)
     {
         _Battle->ChatUnread = true;
 

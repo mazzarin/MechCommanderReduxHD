@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ai/MCTacticalOrder.h"
 #include "abl/MCAblEffects.h"
+#include "abl/MCAblModule.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "iface/MCTacticalInterface.h"
@@ -8,6 +9,8 @@
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEventsScript.h"
+#include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBuilding.h"
 #include "object/MCBuildingType.h"
@@ -101,9 +104,8 @@ namespace
     /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, and what it
     /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op host tells its
     /// guests, as of a script's effects, since orders run on its game alone. Before, a guest's game showed what either
-    /// player had taken as the enemy's and still to capture, and the host refused to capture it again. The salvage list
-    /// stays the host's own: it deals what's in it, and a guest's battle has CHAT where single player has the SALVAGE
-    /// page.
+    /// player had taken as the enemy's and still to capture, and the host refused to capture it again. So too the
+    /// salvage, for the guests' SALVAGE page: only the host's list is dealt.
     /// </summary>
     void TakePrize(const std::shared_ptr<MCGameObject>& prize, std::optional<int32_t> side)
     {
@@ -120,6 +122,7 @@ namespace
         if (!prize->GetSalvage().empty())
         {
             TacticalInterface()->AddSalvage(prize);
+            MCAblEffects::Tell({.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {part, 1}});
         }
     }
 }
@@ -1201,7 +1204,18 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
     // OB-314 (fixed): taken already, or destroyed, it's nothing to capture: the unit walks up to it, as in 1998, and its
     // order is over there, without a word. The original's stood by it, still capturing, and what was queued after never
     // ran. (A match's building may be taken back: it stays one to capture.)
-    const bool lost = prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0);
+    // Port-only: so too for one that stands, but that an event of the mission lets nobody capture now. The mission's
+    // script says so in a variable only an event sets: what any other script closes, as 1998's match maps do their
+    // artillery crates, it opens again, and the unit waits there for that, as in 1998.
+    const auto isRefused = [&prize]
+    {
+        const std::shared_ptr<MCAblModule>& script = Scenario()->ScenarioBrain;
+        const int32_t part = MCCoopIds::ToScript(prize->PartId);
+        return script != nullptr && script->StaticInteger(MCEventsScript::RefusedOf(part)) == 1;
+    };
+
+    const bool lost =
+        prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0 || isRefused());
 
     // An enemy guarding it stops the unit, as in 1998, one that's lost too, though there's nothing to say of that.
     if (prize->GetCaptureBlocker(alignment) != nullptr)

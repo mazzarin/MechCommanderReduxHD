@@ -4,6 +4,7 @@
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "MapOverlay.h"
+#include "MissionEvents.h"
 #include "MissionFile.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
@@ -171,7 +172,7 @@ MapEditWords EditPalette::words() const
 }
 
 MapEditor::MapEditor(CommandMap& open, const EditPalette& palette)
-    : _map(open.map()), _palette(palette), _mission(missionOf(open.map()))
+    : _map(open.map()), _palette(palette), _mission(missionOf(open.map())), _eventMistakes(eventMistakes(open.map()))
 {
     if (open.document.missionText.mistakes.empty())
     {
@@ -214,6 +215,16 @@ CommandResult<std::string> MapEditor::make(const MapEdit& edit)
     if (const std::optional<std::string> lost = lostOf(_mission, missionOf(_map)); lost.has_value())
     {
         return std::unexpected(std::format("it would take away {}. Change the mission's text first.", *lost));
+    }
+
+    // The walls and bridges that events name are only on the ground.
+    for (const std::string& mistake : eventMistakes(_map))
+    {
+        if (!std::ranges::contains(_eventMistakes, mistake))
+        {
+            return std::unexpected(
+                std::format("it would take away what an event names. {} Change the mission's text first.", mistake));
+        }
     }
 
     for (const NamedBuilding& building : _named)

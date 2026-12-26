@@ -228,6 +228,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
   CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
   chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** In a co-op battle the panel has SALVAGE beside CHAT, as in single player: the enemy 'Mechs left whole and
+  what any player captured, one list for everyone. Alt+S opens it, Alt+C CHAT. The results share it out as before.
+  Before, only CHAT was there. While the host has an earlier version, the others' lists stay empty.
+- **Redux HD.** LosTech's and LosTech: Prometheus's battle panel says CHAT in co-op, in their own green and orange: its
+  last tab said SALVAGE, or was 1998's grey. In single player their expansion missions' MAP page says SALVAGE: it said CHAT.
 - **Redux HD.** Two co-op players share the third group of a mission with a third drop zone, two units each, the host's
   places first. It was closed to both. The mission's weight is as before, and the group stays closed while either
   player has an earlier version.
@@ -382,6 +387,41 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
   done in the status bar instead of a box to click away.
 - **Redux HD.** Right-clicking a building or unit selects it.
+- **Redux HD.** **File > New** asks for the map's size, 120, 180 or 240 tiles a side, and its ground, for a match or a
+  single-player mission.
+- **Redux HD.** **File > Open** lists your maps and the game's own by the names CHOOSE MAP shows, and opens a finished map
+  with its mission: the units and their orders, the objectives and the settings. The original opened only maps made in
+  it. A mission written by hand keeps what the editor can't read out of its script as a note.
+- **Redux HD.** A computer unit takes up to 16 orders, one after another (**Orders**, in its settings). Each ends by itself
+  or at what you choose: a time, a hit, damage, an enemy near, something destroyed or captured. A list can start over, and
+  there are new orders to patrol for a number of rounds and to withdraw from the map. The original gave a unit one order
+  for the whole mission.
+- **Redux HD.** A computer unit can go to a repair bay of its side once it is damaged so far, and come back mended.
+  Vehicles go to vehicle bays.
+- **Redux HD.** Set what a unit carries (**Equipment**, in its settings), and a single-player mission's starting 'Mechs,
+  vehicles and MechWarriors (**Mission > Starting Force**) and shop (**Mission > Shop**). The original needed the
+  mission's files changed by hand, and wrote over them at the next save.
+- **Redux HD.** A mission has up to eight objectives, each with its number, time limit, marker and reward, and more
+  kinds of them: hold buildings, guard or destroy so many units, or decided by events.
+- **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
+  unit comes near, a time is reached or an objective is done, the game shows a message, wakes or brings in units, gives
+  them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or decides an
+  objective. Each reads as a sentence, and places are picked on the map.
+- **Redux HD.** A mission is kept as a text file beside its map (`NAME.mission.json`), which you can read, change, compare
+  and share. The map editor's `--map` command makes, checks, changes, pictures and tries out a map without its window,
+  for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
+- **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
+  author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
+  first, and it can't replace the game's own files. Old `.dpk` files work there too, and the map editor opens what's
+  there.
+- **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
+  made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
+- **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
+  `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
+  the map is saved.
+- **Redux HD.** Elementals can be the computer's units in a single-player mission, and 24 civilian vehicles can be placed on
+  any map.
 - **Redux HD.** F1 and **Help > Help Topics** open the [map editor's guide](EDITOR.md) in the browser, and Shift+F1 its part
   about the tool in use. Windows 10 and 11 can't show the original's help file.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
@@ -490,6 +530,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
   way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
   the orders you had queued after never came.
+- A unit you order to attack in a campaign whose rules stop it far from its target (Darkest Hours' and Prometheus's 150 m,
+  where 1998's say 70) comes as near as its own weapons need (OB-321). The original stopped every unit at the rules'
+  distance, so one with only short-range weapons circled out of their reach and never fired. 1998's campaigns and
+  multiplayer play as before.
 
 ### Logistics and Menus
 
@@ -658,6 +702,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
   (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
   battle.
+- **Redux HD.** A click just under a short scroll thumb, as a long chat's in CLASSIC's menus, scrolls down (OB-320). In
+  the original, and in 0.9.5, it scrolled up. The thumb dragged to the foot of its track shows the last line, however long
+  the list. Before, a very long one stopped short of it.
 - **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
   Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
   and a strike you were aiming was called. The strike waits for you to pick its target again.
@@ -693,6 +740,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   a Hollander's arm, 310 billion units up, is put right too.
 - An aiming JagerMech's shots leave from its gun barrels (OB-306). The original raised its arms to aim but showed its shots
   coming from where they hang, at its knees. Only what you see moves: every shot still lands when and where it did.
+- A PPC's bolt leaves from the end of its gun at any frame rate (OB-318). It is drawn as a string of streaks, the first
+  after a frame's flight: clear of the gun at the original's 15 frames a second, half back over the 'Mech at 60 or 120.
+  Only what you see moves.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
@@ -700,6 +750,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - In Gold's mission to capture seven Salvage Rigs, an escort whose rig is captured goes on to the next rig and then
   leaves, as its orders say. The original's script asked after units that don't exist, so the escort stayed by the
   captured rig.
+- In Operation 3's second mission, Major Piotrev's lance comes two minutes after you take a repair bay or damage an
+  industrial complex, whatever happened to the turrets' power (OB-319). The original timed the lance and the turrets'
+  outage with one countdown: a bay taken within about a minute of the power brought the lance in seconds, and the turrets
+  stayed off longer than the 70 seconds meant.
 
 ### Multiplayer Fixes
 
@@ -812,8 +866,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
   hands over, which the second try left out.
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
-  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
-  done at once. If they come back before the host answers, they keep their seat.
+  replaced ("Replace Kestrel") and asks first, saying that the newcomer takes over the seat's 'Mechs, pilots and RP. It
+  read "Seat 3" and was done at once. If they come back before the host answers, they keep their seat.
 - **Redux HD.** In a co-op campaign every player starts with the campaign's full starting resource points, and three
   players who finish a mission earn 40% of its points each. A share of each left three players short of what one player
   or two could buy.
@@ -1105,6 +1159,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech icon part for a location without armor no longer divides by zero when it picks its colour. It shows red, as
   in the original.
 - The health bar over popup turrets and gates is green, yellow and red again instead of black.
+- The health bar of a mech without weapons shows its health. The original divided zero by zero for it.
 - A Light Transport is named as one in battle (Lt. Transport), as the store names it (OB-309). The original called it
   an Armored Car on the info page, its tag and the results, though it carries no weapons.
 - Buildings, trees, mechs and vehicles scrolled into view from any edge are drawn from the first frame any of them
@@ -1212,6 +1267,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A damaged tile, shape, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
 - Objects near the map's edges no longer write outside the map, the tactical map picture or the mission marks
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
+- The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
+  looked for it under a path with the game folder written twice, and then opened no map.
+- When a map can't be opened because one of the game's files is missing, the editor waits for you to open another. The
+  original had closed the one before by then, and crashed when the mouse next moved over it.
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.
@@ -1237,8 +1296,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** (Ctrl+A) selects the whole map with its buildings, units and Drop Zones. The original's command
   had no menu line or key, and left the units out.
-- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
-  The mission now counts as changed, so closing it asks to save.
+- Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
+  to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
+  several.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
@@ -1246,21 +1306,66 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Undoing an erase brings back everything that went with it: a control's links, the objectives, and the orders of units that
   aimed at it. So does undoing water, a cliff or a change of height that took a building away. The original brought back the
   building alone, or after water on level ground, nothing.
-- Erasing a selection asks its questions first, and a No keeps all of it.
-- Undoing a turn no longer undoes the building's links, nor asks about its objectives.
+- Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
+  changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
+- **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
+  order names it, as every other change of height does. The original left units and buildings under water.
+- A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
+  off the water there, and Undo didn't bring it back.
+- Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
+  changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
+- Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
+  then crashed the editor. The other commands no longer change what's selected during a pick on the map either.
+- A right click does nothing while you pick something on the map, and a unit can't be rotated from its menu while its
+  settings are open: they could be left with a unit that was gone.
+- Taking another tool while you pick a path takes the path's lines off the map.
+- **Mission > Objectives** waits while you pick something on the map. It closed the box that waited for the pick, and what
+  you had changed in it was lost.
+- What was selected before a pick on the map is selected again after it. The pick left nothing selected.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
 - The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
   its OK.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
-  original kept no undo step for it, so Undo took all of the control's links at once.
+  original kept no undo step for it, so Undo took all of the control's links at once. Unlinking a turret and its control in
+  one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- A turret control linked to another power station leaves the first. In the original both could keep it.
+- Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
+  numbers could end too soon or never. The game's own maps play as they did.
+- A 240-tile map gets a movement map of its own size. The original gave it a 180-tile map's.
+- The **Tactic** list says what a unit does. The original's names were those of other tactics, all but **Default** and
+  **Fire from Long**: "Attack Rear" made it jump now and then, and "Stop to Fire" kept it at medium range. Finished maps
+  play as they did.
+- An escort keeps to the side of its unit you choose. The original's **Direction** put it ahead, whichever you chose.
+- Objectives: "After Last Action" works for every kind, those about units can be used in a match, holding a building works,
+  a time limit and resource points of an objective's own are saved, and a second action about the allies looks at the
+  allies. The original's did nothing, or stopped the mission's script.
+- A side's first objective waits for none, though "After Last Action" is on, as once the objectives before it are removed.
+  The original's waited for one that wasn't there, or team 2's for team 1's last.
+- "Allow enemies" on an area to reach says what it does. It said the opposite.
+- A mission with a building to salvage can be saved.
+- A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
+  leaves open.
+- A distribution file no longer holds the name of a folder on your computer.
+- A solo mission in a `.dpk` with another name than the mission's can be played. The game looked for a file the `.dpk`
+  had by its own name.
+- The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
+- While you pick something on the map for a box, the status bar says what to click and how to go back. Esc then brings the
+  box back as it was. The original emptied the field, and before a path's first point the unit's settings didn't come back.
+- Tab goes through every row of the objectives. It went round in one.
+- Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
+  windmill's had no sails.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
-  removed.
+  removed. Cancel then leaves all of them as they were, and OK with nothing changed doesn't mark the mission as changed.
+- Two objectives of a solo mission that name the same unit each count all of their units. The original left it out of the
+  first, which was then won with the unit alive. Saving such a mission again cures it.
 - Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
   values, they did nothing.
 - The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.
@@ -1274,6 +1379,22 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The drop zone and objective marks are drawn on the logistics map picture. On Windows NT and later the original drew
   garbage pixels instead.
 - More than six objectives no longer draw garbage marks, and marks near the picture's edges are clipped.
+- Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
+  (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
+- Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a
+  letter before its name, so deleting `ross` deleted `cross.txt`, the briefing of `cross`. The editor asks for another name
+  when a save would write over one.
+- A mission saved over one of the other kind, a match map over a single-player one or the other way round, takes the old
+  one's place in the game too. The original left the old one's start, which the game went on listing.
+- A map whose save was stopped halfway says that some of its buildings are missing as it opens. It opened without a word,
+  and the next save lost them for good.
+- A new map of 240 tiles has hills and water all over. Its lower part had none.
+- A map can be called Working. The editor wrote its own files over it.
+- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
+  a mission script or a `.dpk` cut short passed for a whole one.
+- Cancelling a save no longer clears the orders of a unit whose wall is gone.
+- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
+  could still show it.
 - Fixed several memory, file and handle leaks.
 
 ---

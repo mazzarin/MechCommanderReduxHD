@@ -7,6 +7,8 @@
 
 #include "logistics/MCMapPackage.h"
 
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,6 +28,13 @@ namespace MCCampaignFiles
     /// two campaigns' names its missions in order and its shop, which no mission after the first adds to.
     /// </summary>
     std::vector<MCTextFile> MadeOf(const MCMapPackage::MCList& list);
+
+    /// <summary>
+    /// <paramref name="start"/>, the first mission's, on the planet of the campaign's slot, MechCommander's or Desperate
+    /// Measures' (<paramref name="expansion"/>): its saves, its music and its roads go by the start's, and a new version may
+    /// begin on the other planet's ground. None when it says so already, or can't be read.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> StartFor(std::span<const uint8_t> start, bool expansion);
 
     /// <summary>
     /// Where the campaign's start goes, the same file for either campaign's name: its first mission's (MCMapPackage::

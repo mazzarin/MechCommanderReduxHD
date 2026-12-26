@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vector>
 
 // Port-only (Redux HD): the messages the editor's code shows (showMessageBox, AfxMessageBox) where there is no one to
@@ -19,5 +20,12 @@ bool areEditorMessagesCollected();
 /// <summary>Collects a message.</summary>
 /// <returns>The first button of its box, as the answer: OK, or Yes.</returns>
 int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style);
+/// <summary>
+/// The next message collected is answered with <paramref name="answer"/>, as someone who read it may (IDNO), not with its
+/// first button. For the tests.
+/// </summary>
+void answerNextEditorMessage(int answer);
+/// <summary>Calls <paramref name="look"/> as the next message is collected, when its box would wait. For the tests.</summary>
+void atNextEditorMessage(std::function<void()> look);
 /// <summary>The messages collected since the last call.</summary>
 std::vector<EditorMessage> takeEditorMessages();

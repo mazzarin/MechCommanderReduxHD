@@ -28,6 +28,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCForces.h"
 #include "object/MCTreeBuilding.h"
+#include "object/MCTurret.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCSpriteManager.h"
 #include "sprite/MCSpriteTree.h"
@@ -1789,4 +1790,257 @@ TEST_CASE_ISOLATED("game: a match's repair bay gives a guest's unit what the hos
     round(0, 0, 8.0f, 0.5f);
     round(0, 0, 8.0f, 0.25f);
     bay->SetDamage(wholeDamage);
+}
+
+/// <summary>
+/// OB-319 (fixed): Operation 3's second mission (MIS0301) keeps two countdowns: its turrets come on again 70 seconds after
+/// their power went, and its ambush, set off by a repair bay taken, comes from 119 seconds after (the first of its five as
+/// 16 of its 135 seconds are left, the last at 4). Red before: both were timer 7, so a bay taken soon after the power
+/// brought the ambush as the turrets' 70 ran out, and the turrets waited for the ambush's.
+/// </summary>
+TEST_CASE_ISOLATED("game: Piotrev's ambush and its base's turrets each keep their own time")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // MIS0301's place in the campaign, from 1.
+    constexpr int32_t Segment = 14;
+    // The turrets' power, one of the turrets it runs and a repair bay, as the script's getterrainobjectpartid has them.
+    constexpr std::pair<int32_t, int32_t> Power{42, 215};
+    constexpr std::pair<int32_t, int32_t> Turret{49, 325};
+    constexpr std::pair<int32_t, int32_t> Bay{49, 298};
+    // The scripts' CLAN_VEHICLE0_STAR0.
+    constexpr int32_t FirstOfAmbush = 896;
+    constexpr int32_t AmbushUnits = 5;
+    constexpr float Outage = 70.0f;
+    constexpr float FirstComes = 119.0f;
+    constexpr float LastComes = 131.0f;
+    constexpr float BayAfterPower = 5.0f;
+    constexpr float Slack = 1.0f;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr float MoreThanItTakes = 10000.0f;
+    REQUIRE(MCTestGame::StartMission(Segment));
+    const auto building = [](std::pair<int32_t, int32_t> place)
+    {
+        constexpr int32_t BlockPlaces = 400;
+        constexpr int32_t PartsAPlace = 8;
+        constexpr int32_t FirstTerrainPart = 0x1000;
+        return std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(
+            (place.first * BlockPlaces + place.second) * PartsAPlace + FirstTerrainPart));
+    };
+
+    const std::shared_ptr<MCGameObject> power = building(Power);
+    const std::shared_ptr<MCGameObject> turret = building(Turret);
+    const std::shared_ptr<MCGameObject> bay = building(Bay);
+    REQUIRE(power != nullptr);
+    REQUIRE(turret != nullptr);
+    REQUIRE(bay != nullptr);
+    CHECK(turret->GetAwake() != 0);
+    const auto come = []
+    {
+        return static_cast<int32_t>(std::ranges::count_if(
+            Scenario()->CreatedParts, [](const MCCreatedPart& part)
+            { return part.PartId >= FirstOfAmbush && part.PartId < FirstOfAmbush + AmbushUnits && part.Created; }));
+    };
+
+    const float powerGone = ScenarioTime;
+    MCWeaponShotInfo shot;
+    shot.Damage = MoreThanItTakes;
+    power->HandleWeaponHit(shot, 0);
+    float bayTaken = 0.0f;
+    float turretsOff = 0.0f;
+    float turretsOn = 0.0f;
+    float firstCame = 0.0f;
+    float lastCame = 0.0f;
+    const float ends = powerGone + BayAfterPower + LastComes + 2.0f * Slack;
+
+    while (ScenarioTime < ends && lastCame == 0.0f)
+    {
+        if (bayTaken == 0.0f && ScenarioTime >= powerGone + BayAfterPower)
+        {
+            bayTaken = ScenarioTime;
+            bay->SetCaptured();
+        }
+
+        MCTestGame::RunFrame(FrameSeconds);
+
+        if (turretsOff == 0.0f && turret->GetAwake() == 0)
+        {
+            turretsOff = ScenarioTime;
+        }
+
+        if (turretsOff != 0.0f && turretsOn == 0.0f && turret->GetAwake() != 0)
+        {
+            turretsOn = ScenarioTime;
+        }
+
+        const int32_t units = come();
+
+        if (firstCame == 0.0f && units > 0)
+        {
+            firstCame = ScenarioTime;
+        }
+
+        if (units == AmbushUnits)
+        {
+            lastCame = ScenarioTime;
+        }
+    }
+
+    std::cout << std::format(
+        "  the power gone, turrets off {:.1f} s after and on {:.1f} s after; the bay taken {:.1f} s after, "
+        "the ambush {:.1f} to {:.1f} s after it\n",
+        turretsOff - powerGone, turretsOn - powerGone, bayTaken - powerGone, firstCame - bayTaken, lastCame - bayTaken);
+    CHECK(turretsOff - powerGone < Slack);
+    CHECK(std::abs(turretsOn - powerGone - Outage) < Slack);
+    CHECK(std::abs(firstCame - bayTaken - FirstComes) < Slack);
+    CHECK(std::abs(lastCame - bayTaken - LastComes) < Slack);
+}
+
+/// <summary>
+/// OB-321: a left click's attack in mission 1 under rules that stop it at 150 m, as Darkest Hours' and Prometheus's do
+/// (1998's say 70): the Commandos, whose weapons reach 75, come near enough to fire at a turret, and the Firestarter stops
+/// at its PPC's reach, or nearer once it has lost it. Under 1998's rules each stops where those say. Red before: neither
+/// Commando ever fired.
+/// </summary>
+TEST_CASE_ISOLATED("game: a left click's attack stops within reach of the unit's own weapons")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t FirstPart = 0x200;
+    constexpr int32_t Lance = 3;
+    constexpr int32_t ByDefault = -4;
+    constexpr int32_t Longest = -2;
+    constexpr float RetailRange = 70.0f;
+    constexpr float FanRange = 150.0f;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr int32_t MostFrames = 15 * 180;
+    REQUIRE_EQ(DefaultAttackRange, RetailRange);
+    std::vector<std::shared_ptr<MCMover>> lance;
+
+    for (int32_t partId = FirstPart; partId < FirstPart + Lance; partId++)
+    {
+        lance.push_back(GetMoverFromPartId(partId));
+        REQUIRE(lance.back() != nullptr);
+        CHECK_EQ(lance.back()->GetFireRange(ByDefault), RetailRange);
+    }
+
+    std::shared_ptr<MCTurret> turret;
+    double nearest = std::numeric_limits<double>::max();
+
+    for (const std::shared_ptr<MCObjectList>& objects : ObjectList()->Lists())
+    {
+        for (const std::shared_ptr<MCBaseObject>& object : *objects)
+        {
+            if (const auto found = std::dynamic_pointer_cast<MCTurret>(object);
+                found != nullptr && found->Alignment == -1)
+            {
+                MCVector3D at = lance.front()->GetPosition();
+
+                if (const double away = found->DistanceFrom(at); away < nearest)
+                {
+                    nearest = away;
+                    turret = found;
+                }
+            }
+        }
+    }
+
+    REQUIRE(turret != nullptr);
+    DefaultAttackRange = FanRange;
+    std::shared_ptr<MCMover> farthest = lance.front();
+
+    for (const std::shared_ptr<MCMover>& mover : lance)
+    {
+        CHECK_EQ(mover->GetFireRange(ByDefault), std::min(FanRange, mover->GetFireRange(Longest)));
+        farthest = mover->GetFireRange(Longest) > farthest->GetFireRange(Longest) ? mover : farthest;
+
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        order.Target = turret;
+        order.AttackParams.Type = 1;
+        order.AttackParams.Method = 0;
+        order.AttackParams.Range = ByDefault;
+        order.AttackParams.Pursue = 1;
+        mover->HandleTacticalOrder(order, 1, 0);
+    }
+
+    // The battle until each of the units has fired, or the time is up: the shots of each (its weapons readying again).
+    const auto fight = [&turret](const std::vector<std::shared_ptr<MCMover>>& units)
+    {
+        const auto readyTimes = [](const MCMover& mover)
+        {
+            std::vector<float> times;
+
+            for (int32_t weapon = mover.NumOther; weapon < mover.NumOther + mover.NumWeapons; weapon++)
+            {
+                times.push_back(mover.Inventory[weapon].ReadyTime);
+            }
+
+            return times;
+        };
+
+        std::vector<int32_t> shots(units.size());
+        std::vector<std::vector<float>> ready;
+        std::ranges::transform(units, std::back_inserter(ready),
+                               [&readyTimes](const std::shared_ptr<MCMover>& unit) { return readyTimes(*unit); });
+
+        for (int32_t frame = 0; frame < MostFrames && std::ranges::contains(shots, 0); frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+            // (Kept standing, so each has the time to come up to it.)
+            turret->SetDamage(0.0f);
+
+            for (size_t unit = 0; unit < units.size(); unit++)
+            {
+                std::vector<float> now = readyTimes(*units[unit]);
+                shots[unit] += now != ready[unit] ? 1 : 0;
+                ready[unit] = std::move(now);
+            }
+        }
+
+        return shots;
+    };
+
+    const std::vector<int32_t> shots = fight(lance);
+
+    for (size_t unit = 0; unit < lance.size(); unit++)
+    {
+        const MCTest::Scope scope(lance[unit]->GetIfaceName());
+        CHECK(shots[unit] > 0);
+    }
+
+    REQUIRE_EQ(farthest->GetFireRange(ByDefault), FanRange);
+    const std::shared_ptr<MCMechWarrior> pilot = farthest->GetPilot();
+    REQUIRE_EQ(pilot->CurTacOrder.AttackParams.Range, ByDefault);
+    CHECK_EQ(pilot->OrderFireRange, FanRange);
+
+    // Conserving ammunition, as far as its weapons that need none: its PPC made one that does.
+    MCInventoryItem& farthestWeapon = farthest->Inventory[farthest->LongestRangeWeapon];
+    auto& ammunition = MasterComponentList[farthestWeapon.MasterID].MissileType;
+    const auto none = std::exchange(ammunition, 1);
+    farthest->AmmoTypeTotal.emplace_back().CurAmount = 1;
+    const auto ammoIndex = std::exchange(farthestWeapon.AmmoIndex, static_cast<int16_t>(farthest->NumAmmoTypes() - 1));
+    const int32_t attackType = std::exchange(pilot->CurTacOrder.AttackParams.Type, 3);
+    CHECK(farthest->GetFireRange(ByDefault) < FanRange);
+    pilot->CurTacOrder.AttackParams.Type = attackType;
+    farthestWeapon.AmmoIndex = ammoIndex;
+    farthest->AmmoTypeTotal.pop_back();
+    ammunition = none;
+    CHECK_EQ(farthest->GetFireRange(ByDefault), FanRange);
+
+    // The PPC gone under way, the same order brings the rest to bear, also one stored at another long weapon's reach.
+    constexpr float LostReach = 120.0f;
+    pilot->OrderFireRange = LostReach;
+    farthestWeapon.Disabled = 1;
+    farthest->CalcLongestRangeWeapon();
+    CHECK_EQ(farthest->GetFireRange(ByDefault), farthest->GetFireRange(Longest));
+    CHECK(farthest->GetFireRange(ByDefault) < FanRange);
+    CHECK(fight({farthest}).front() > 0);
 }

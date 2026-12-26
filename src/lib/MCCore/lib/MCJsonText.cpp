@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <unordered_set>
 #include <utility>
 
@@ -191,7 +194,8 @@ namespace
             MCJsonNode node{.Start = at, .End = end};
             node.Value = MCOrderedJson::parse(word, nullptr, false);
 
-            if (node.Value.is_discarded())
+            // The library takes a zero byte for the end, and what is before it for all of it.
+            if (node.Value.is_discarded() || word.contains('\0'))
             {
                 Stop(at, word.starts_with('"')
                              ? "this text holds a \\ or a letter JSON can't read (write \\ as \\\\)"
@@ -289,26 +293,32 @@ namespace
         std::string_view _text;
     };
 
-    /// <summary>Whether two values say the same, an object's members in any order.</summary>
-    bool Same(const MCOrderedJson& a, const MCOrderedJson& b)
+    /// <summary>The member <paramref name="name"/> of the object <paramref name="value"/>, or an empty one.</summary>
+    MCOrderedJson MemberOf(const MCOrderedJson& value, std::string_view name)
     {
-        if (a.is_object() && b.is_object())
-        {
-            return a.size() == b.size() && std::ranges::all_of(a.items(),
-                                                               [&b](const auto& item)
-                                                               {
-                                                                   const auto other = b.find(item.key());
-                                                                   return other != b.end() &&
-                                                                          Same(item.value(), *other);
-                                                               });
-        }
+        const auto found = value.find(name);
+        return found != value.end() ? *found : MCOrderedJson::object();
+    }
 
-        if (a.is_array() && b.is_array())
+    /// <summary>Whether members that both objects have stand in another order in <paramref name="b"/>.</summary>
+    bool IsMoved(const MCOrderedJson& a, const MCOrderedJson& b)
+    {
+        const auto inBoth = [](const MCOrderedJson& of, const MCOrderedJson& other)
         {
-            return std::ranges::equal(a, b, Same);
-        }
+            std::vector<std::string> names;
 
-        return a == b;
+            for (const auto& item : of.items())
+            {
+                if (other.contains(item.key()))
+                {
+                    names.push_back(item.key());
+                }
+            }
+
+            return names;
+        };
+
+        return a.is_object() && b.is_object() && inBoth(a, b) != inBoth(b, a);
     }
 
     std::string Quoted(std::string_view key)
@@ -418,12 +428,19 @@ namespace
     class MCJsonEditor
     {
     public:
-        explicit MCJsonEditor(std::string_view text) : _text(text) {}
+        /// <summary>
+        /// An editor of <paramref name="text"/>, whose outermost object's member <paramref name="moved"/> has its own members
+        /// in a new order; empty for none. <paramref name="isAnother"/>: MCChange's.
+        /// </summary>
+        MCJsonEditor(std::string_view text, std::string_view moved, MCJsonText::MCIsAnother isAnother)
+            : _text(text), _moved(moved), _isAnother(std::move(isAnother))
+        {
+        }
 
         std::string Value(const MCJsonNode& node, const MCOrderedJson& before, const MCOrderedJson& after,
                           int32_t depth)
         {
-            if (Same(before, after))
+            if (MCJsonText::Same(before, after) && !IsMovedAt(node, depth) && (depth != 0 || _moved.empty()))
             {
                 return Copied(node.Start, node.End);
             }
@@ -444,18 +461,176 @@ namespace
                 return Array(node, before, after, depth);
             }
 
+            // A list of one that the text has says no more than the one thing in it.
+            if (node.Value.is_array() && node.Items.size() == 1 && before.is_object())
+            {
+                return Array(node, MCOrderedJson::array({before}),
+                             after.is_array() ? after : MCOrderedJson::array({after}), depth);
+            }
+
+            // One order that is now the first of two, or the other way: a list of one is written as the thing itself.
+            if (const std::string_view own = _text.substr(node.Start, node.End - node.Start);
+                node.Value.is_object() && before.is_object() && after.is_array() && (HasComment(own) || HasLine(own)))
+            {
+                return OneOfList(node, before, after, depth);
+            }
+
+            if (node.Value.is_array() && before.is_array() && after.is_object() && before.size() == node.Items.size())
+            {
+                return LeftOfList(node, before, after, depth);
+            }
+
             return Fresh(after, ItemStart(node), node.Start, depth);
         }
 
     private:
+        /// <summary>Whether <paramref name="node"/> is the one whose members are in a new order.</summary>
+        bool IsMovedAt(const MCJsonNode& node, int32_t depth) const
+        {
+            return depth == 1 && !_moved.empty() && node.Key == _moved;
+        }
+
+        /// <summary>
+        /// What <paramref name="before"/> and <paramref name="after"/> call the member the text calls
+        /// <paramref name="key"/>: another name only when neither has that one, and one of them has it in other capitals.
+        /// </summary>
+        static std::string NameIn(const std::string& key, const MCOrderedJson& before, const MCOrderedJson& after)
+        {
+            if (before.contains(key) || after.contains(key))
+            {
+                return key;
+            }
+
+            const auto letter = [](char byte)
+            { return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + ('a' - 'A')) : byte; };
+
+            for (const std::reference_wrapper<const MCOrderedJson> values : {std::cref(before), std::cref(after)})
+            {
+                for (const auto& item : values.get().items())
+                {
+                    if (std::ranges::equal(item.key(), key, {}, letter, letter))
+                    {
+                        return item.key();
+                    }
+                }
+            }
+
+            return key;
+        }
+
+        /// <summary>
+        /// Puts <paramref name="pieces"/>, called <paramref name="keys"/>, in the order <paramref name="after"/> has them
+        /// in; one it hasn't stays after the one it stood after.
+        /// </summary>
+        static void PutInOrder(std::vector<MCPiece>& pieces, std::vector<std::string>& keys, const MCOrderedJson& after)
+        {
+            std::vector<std::pair<ptrdiff_t, size_t>> order;
+
+            for (size_t i = 0; i < keys.size(); i++)
+            {
+                const auto place = after.find(keys[i]);
+                order.emplace_back(place != after.end() ? std::distance(after.begin(), place)
+                                   : i > 0              ? order.back().first
+                                                        : -1,
+                                   i);
+            }
+
+            std::ranges::sort(order);
+            std::vector<MCPiece> moved;
+            std::vector<std::string> names;
+
+            for (const size_t from : order | std::views::values)
+            {
+                moved.push_back(std::move(pieces[from]));
+                names.push_back(std::move(keys[from]));
+            }
+
+            // The one that was first may have stood right after the bracket: it's now set out as the first is.
+            const auto first = std::ranges::find(order, size_t{0}, &std::pair<ptrdiff_t, size_t>::second);
+
+            if (MCPiece& piece = moved[static_cast<size_t>(first - order.begin())];
+                !HasLine(piece.Lead) && !HasComment(piece.Lead))
+            {
+                piece.Lead = LayoutOf(moved.front().Lead);
+            }
+
+            pieces = std::move(moved);
+            keys = std::move(names);
+        }
+
         std::string Copied(size_t from, size_t to) const { return std::string(_text.substr(from, to - from)); }
 
         /// <summary>A new value where the text's line at <paramref name="lineOf"/> is set in as it is.</summary>
         std::string Fresh(const MCOrderedJson& value, size_t lineOf, size_t at, int32_t depth) const
         {
-            const size_t line = LineStart(lineOf);
-            const size_t indent = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-            return Laid(value, indent, at - LineStart(at), depth);
+            return Laid(value, IndentAt(lineOf), at - LineStart(at), depth);
+        }
+
+        /// <summary>How far the text's line at <paramref name="at"/> is set in.</summary>
+        size_t IndentAt(size_t at) const
+        {
+            const size_t line = LineStart(at);
+            return std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
+        }
+
+        /// <summary><paramref name="text"/>, set in <paramref name="from"/>, with its lines after the first set in <paramref name="to"/>.</summary>
+        static std::string SetIn(std::string_view text, size_t from, size_t to)
+        {
+            std::string moved;
+
+            for (size_t at = 0; at < text.size();)
+            {
+                const size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
+                std::string_view line = text.substr(at, end - at);
+
+                if (at > 0 && line != "\n")
+                {
+                    const size_t spaces = std::min(line.find_first_not_of(" \t"), line.size());
+                    line.remove_prefix(std::min(spaces, from));
+                    moved += std::string(to, ' ');
+                }
+
+                moved += line;
+                at = end;
+            }
+
+            return moved;
+        }
+
+        /// <summary>The list <paramref name="after"/>, which <paramref name="node"/> is now one of: its own text among the others.</summary>
+        std::string OneOfList(const MCJsonNode& node, const MCOrderedJson& before, const MCOrderedJson& after,
+                              int32_t depth)
+        {
+            const std::vector<std::optional<size_t>> from = Matched(MCOrderedJson::array({before}), after);
+            const size_t outer = IndentAt(ItemStart(node));
+            const size_t inner = outer + IndentStep;
+            const std::string lead = "\n" + std::string(inner, ' ');
+            std::string text = "[";
+
+            for (size_t i = 0; i < after.size(); i++)
+            {
+                text += (i > 0 ? "," : "") + lead;
+                text += from[i].has_value() && after[i].is_object()
+                            ? SetIn(Value(node, before, after[i], depth), outer, inner)
+                            : Laid(after[i], inner, inner, depth + 1);
+            }
+
+            return text + "\n" + std::string(outer, ' ') + "]";
+        }
+
+        /// <summary>The one thing the list <paramref name="node"/> is left with, <paramref name="after"/>, by its text there.</summary>
+        std::string LeftOfList(const MCJsonNode& node, const MCOrderedJson& before, const MCOrderedJson& after,
+                               int32_t depth)
+        {
+            const std::optional<size_t> from = Matched(before, MCOrderedJson::array({after})).front();
+
+            if (!from.has_value() || !before[*from].is_object())
+            {
+                return Fresh(after, ItemStart(node), node.Start, depth);
+            }
+
+            const MCJsonNode& item = node.Items[*from];
+            return SetIn(Value(item, before[*from], after, depth), IndentAt(item.Start), IndentAt(ItemStart(node)));
         }
 
         size_t LineStart(size_t at) const
@@ -539,15 +714,17 @@ namespace
             std::vector<MCPiece> old = Pieces(node, closing);
             std::vector<MCPiece> kept;
             std::vector<std::string> keys;
+            const bool drops = _isAnother && _isAnother(before, after);
             bool changed = false;
 
             for (size_t i = 0; i < node.Items.size(); i++)
             {
                 const MCJsonNode& item = node.Items[i];
-                const auto was = before.find(item.Key);
-                const auto now = after.find(item.Key);
+                const std::string key = NameIn(item.Key, before, after);
+                const auto was = before.find(key);
+                const auto now = after.find(key);
 
-                if (now == after.end() && was != before.end())
+                if (now == after.end() && (was != before.end() || drops))
                 {
                     changed = true;
                     continue;
@@ -559,7 +736,13 @@ namespace
                               (stays ? Copied(item.Start, item.End)
                                      : Value(item, was != before.end() ? *was : item.Value, *now, depth + 1));
                 kept.push_back(std::move(old[i]));
-                keys.push_back(item.Key);
+                keys.push_back(key);
+            }
+
+            if (IsMovedAt(node, depth) && !kept.empty())
+            {
+                PutInOrder(kept, keys, after);
+                changed = true;
             }
 
             size_t place = 0;
@@ -640,14 +823,15 @@ namespace
                 {
                     for (size_t c = cols; c-- > 0;)
                     {
-                        longest[r][c] = Same(before[r], after[c]) ? longest[r + 1][c + 1] + 1
-                                                                  : std::max(longest[r + 1][c], longest[r][c + 1]);
+                        longest[r][c] = MCJsonText::Same(before[r], after[c])
+                                            ? longest[r + 1][c + 1] + 1
+                                            : std::max(longest[r + 1][c], longest[r][c + 1]);
                     }
                 }
 
                 for (size_t r = 0, c = 0; r < rows && c < cols;)
                 {
-                    if (Same(before[r], after[c]))
+                    if (MCJsonText::Same(before[r], after[c]))
                     {
                         inTurn(r, c);
                         from[col++] = row++;
@@ -674,9 +858,7 @@ namespace
                     const std::string& name, const MCOrderedJson& value) const
         {
             MCPiece piece;
-            const size_t line = LineStart(node.Start);
-            const size_t outer = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-            size_t indent = outer + IndentStep;
+            size_t indent = IndentAt(node.Start) + IndentStep;
 
             if (!pieces.empty())
             {
@@ -744,22 +926,21 @@ namespace
                 }
             }
 
-            const size_t line = LineStart(node.Start);
-            const size_t outer = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-
             if (pieces.empty())
             {
                 closing = HasComment(closing) ? closing : "";
             }
             else if (!HasLine(closing) && HasLine(pieces.back().Lead))
             {
-                closing += "\n" + std::string(outer, ' ');
+                closing += "\n" + std::string(IndentAt(node.Start), ' ');
             }
 
             return text + closing + _text[node.End - 1];
         }
 
         std::string_view _text;
+        std::string_view _moved;
+        MCJsonText::MCIsAnother _isAnother;
     };
 }
 
@@ -781,14 +962,26 @@ std::expected<MCJsonNode, MCTextMistake> MCJsonText::Read(std::string_view text)
     }
 }
 
+MCTextPlaces::MCTextPlaces(std::string_view text) : _text(text)
+{
+    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n', end + 1))
+    {
+        _lineStarts.push_back(end + 1);
+    }
+}
+
+MCTextPlace MCTextPlaces::Of(size_t offset) const
+{
+    const auto next = std::ranges::upper_bound(_lineStarts, offset);
+    const size_t start = next == _lineStarts.begin() ? 0 : *std::prev(next);
+    const auto letters =
+        std::ranges::count_if(_text.substr(start, offset - start), [](char byte) { return !IsRestOfLetter(byte); });
+    return {.Line = static_cast<int32_t>(next - _lineStarts.begin()) + 1, .Column = static_cast<int32_t>(letters) + 1};
+}
+
 MCTextPlace MCJsonText::PlaceOf(std::string_view text, size_t offset)
 {
-    const std::string_view before = text.substr(0, offset);
-    const size_t end = before.rfind('\n');
-    const std::string_view line = before.substr(end == std::string_view::npos ? 0 : end + 1);
-    const auto letters = std::ranges::count_if(line, [](char byte) { return !IsRestOfLetter(byte); });
-    return {.Line = static_cast<int32_t>(std::ranges::count(before, '\n')) + 1,
-            .Column = static_cast<int32_t>(letters) + 1};
+    return MCTextPlaces(text).Of(offset);
 }
 
 std::string MCJsonText::OnOneLine(const MCOrderedJson& value)
@@ -815,9 +1008,32 @@ std::string MCJsonText::Written(const MCOrderedJson& value)
     return Laid(value, 0, 0, 0) + "\n";
 }
 
-std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after)
+bool MCJsonText::Same(const MCOrderedJson& a, const MCOrderedJson& b)
 {
-    if (!text.empty() && Same(before, after))
+    if (a.is_object() && b.is_object())
+    {
+        return a.size() == b.size() && std::ranges::all_of(a.items(),
+                                                           [&b](const auto& item)
+                                                           {
+                                                               const auto other = b.find(item.key());
+                                                               return other != b.end() && Same(item.value(), *other);
+                                                           });
+    }
+
+    if (a.is_array() && b.is_array())
+    {
+        return std::ranges::equal(a, b, Same);
+    }
+
+    return a == b;
+}
+
+std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after,
+                                const MCChange& how)
+{
+    const bool isMoved = !how.Ordered.empty() && IsMoved(MemberOf(before, how.Ordered), MemberOf(after, how.Ordered));
+
+    if (!text.empty() && Same(before, after) && !isMoved)
     {
         return std::string(text);
     }
@@ -829,7 +1045,7 @@ std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& befo
         const auto returns = std::ranges::count(text, '\r');
         std::string plain(text);
         std::erase(plain, '\r');
-        std::string changed = Changed(plain, before, after);
+        std::string changed = Changed(plain, before, after, how);
 
         if (returns * 2 <= lines)
         {
@@ -853,6 +1069,8 @@ std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& befo
         return Written(after);
     }
 
-    return std::string(text.substr(0, read->Start)) + MCJsonEditor(text).Value(*read, before, after, 0) +
+    return std::string(text.substr(0, read->Start)) +
+           MCJsonEditor(text, isMoved ? how.Ordered : std::string_view(), how.IsAnother)
+               .Value(*read, before, after, 0) +
            std::string(text.substr(read->End));
 }

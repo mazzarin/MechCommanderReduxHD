@@ -1094,7 +1094,15 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
 
             // Port-only: what touches the run's side of the renderer waits for a frame run ahead; and as the next
             // frame is drawn, the one run ahead is shown once it's done.
-            presenter->_Renderer->WaitForRun = [waiting = presenter.get()] { waiting->_Thread.Wait(); };
+            presenter->_Renderer->WaitForRun = [waiting = presenter.get()]
+            {
+                if (!waiting->_Thread.Idle())
+                {
+                    const MCFrameLog::GraphicsScope waited;
+                    waiting->_Thread.Wait();
+                }
+            };
+
             presenter->_Renderer->Checkpoint = [showing = presenter.get()] { showing->ShowFinished(); };
         }
         else
@@ -2703,7 +2711,8 @@ void MCVulkanPresenter::KeepLate(std::string_view error)
 
 std::expected<void, std::string> MCVulkanPresenter::FinishFrames()
 {
-    if (_Running != nullptr)
+    // Timed with no frame to wait for too: the reports then know the wait was none.
+    if (const MCFrameLog::GraphicsScope waited; _Running != nullptr)
     {
         MCFrameLog::Scope part("present.wait");
         _Thread.Wait();

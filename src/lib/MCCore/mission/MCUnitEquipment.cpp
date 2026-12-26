@@ -26,6 +26,8 @@ namespace
     constexpr uint8_t FitsBoth = 1;
     /// <summary>The name index of a unit that is none of MCRefitRules::RestrictedMechs: a vehicle's are others' numbers.</summary>
     constexpr int32_t NoMechIndex = -1;
+    /// <summary>The number of no part of the game's.</summary>
+    constexpr uint8_t NoPart = UINT8_MAX;
 
     /// <summary>A name to compare: in lower case, its runs of blanks one space ("C Pulse  Laser" has two).</summary>
     std::string Plain(std::string_view name)
@@ -355,6 +357,11 @@ namespace
                 return std::format("a 'Mech can't have a \"{}\"", name);
             }
 
+            if (MCRefitRules::UsesAmmo(part.Form) && Part(part.AmmoMasterId).Form != MCComponentForm::Ammo)
+            {
+                return std::format("the game's parts have no ammunition for a \"{}\"", name);
+            }
+
             switch (fit)
             {
                 case MCFit::OneFitted:
@@ -421,7 +428,16 @@ namespace
                 }
             }
 
-            std::ranges::for_each(_items.Ammo, [&](uint8_t masterID) { add(masterID, "l Amount = -1\n"); });
+            for (const uint8_t masterID : _items.Ammo)
+            {
+                // Without a slot no hit could reach it.
+                if (!add(masterID, "l Amount = -1\n").has_value() && _isMech)
+                {
+                    Mistake("", "its arms and side torsos have no room for all its ammunition");
+                    return;
+                }
+            }
+
             _fit.Set(InventoryInfo, "uc", "NumOther", std::to_string(_items.Others.size()));
             _fit.Set(InventoryInfo, "uc", "NumWeapons", std::to_string(_items.Weapons.size()));
             _fit.Set(InventoryInfo, "uc", "NumAmmo", std::to_string(_items.Ammo.size()));
@@ -555,4 +571,59 @@ std::vector<MCNamedCount> MCEquipmentOf(std::string_view profile, MCComponents c
     std::ranges::for_each(items->Weapons, add, &MCFittedWeapon::MasterID);
     std::ranges::for_each(items->Others, add);
     return equipment;
+}
+
+std::optional<std::vector<MCNamedCount>> MCEquipmentFrom(std::string_view profile, std::string_view equipped,
+                                                         MCComponents components)
+{
+    const std::optional<MCItems> items = ItemsOf(MCFitText(equipped), components);
+
+    if (!items.has_value())
+    {
+        return std::nullopt;
+    }
+
+    std::vector<MCNamedCount> equipment = MCEquipmentOf(equipped, components);
+
+    // The weapons a variant hasn't come after those it keeps, in the list's order: that of each one's last place.
+    const auto lastPlace = [&](const MCNamedCount& part)
+    {
+        const uint8_t id = MCPartNamed(components, part.Name).value_or(NoPart);
+        return std::ranges::find_last(items->Weapons, id, &MCFittedWeapon::MasterID).begin() - items->Weapons.begin();
+    };
+
+    std::ranges::stable_sort(equipment, {}, lastPlace);
+
+    // A sensor, ECM or probe is said only where it isn't the variant's: another in its place, or 0 for none.
+    for (const MCNamedCount& has : MCEquipmentOf(profile, components))
+    {
+        const std::expected<uint8_t, std::string> id = MCPartNamed(components, has.Name);
+
+        if (!id.has_value() || !MCRefitRules::IsEquipment(components[*id].Form))
+        {
+            continue;
+        }
+
+        const auto isOfForm = [&](const MCNamedCount& part)
+        {
+            const std::expected<uint8_t, std::string> other = MCPartNamed(components, part.Name);
+            return other.has_value() && components[*other].Form == components[*id].Form;
+        };
+
+        if (std::erase(equipment, has) == 0 && std::ranges::none_of(equipment, isOfForm))
+        {
+            equipment.push_back({.Name = has.Name, .Count = 0});
+        }
+    }
+
+    // All of it is the same, but for the ends of its lines: each item, its slots and its ammunition too.
+    const auto textOf = [](std::string_view file)
+    {
+        std::string text(file);
+        std::erase(text, '\r');
+        return text;
+    };
+
+    const std::optional<std::string> made = MCEquipUnit(profile, equipment, components).Profile;
+    return made.has_value() && textOf(*made) == textOf(equipped) ? std::optional(std::move(equipment)) : std::nullopt;
 }

@@ -4392,12 +4392,34 @@ namespace
         return unit->GetAwake() != 0;
     }
 
+    /// <summary>
+    /// Whether this game has the building as captured, which an objective to capture or hold it asks of the host's: the
+    /// next host must know it too.
+    /// </summary>
+    bool IsCaptured(int32_t part)
+    {
+        const std::shared_ptr<MCBaseObject> building = ObjectList()->FindObjectFromPart(part);
+        REQUIRE(building != nullptr);
+        return std::static_pointer_cast<MCGameObject>(building)->IsCaptured() != 0;
+    }
+
     /// <summary>Whether a unit that withdraws has left this game's battle.</summary>
     bool HasLeft(int32_t part)
     {
         const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
         REQUIRE(unit != nullptr);
         return unit->HasWithdrawn();
+    }
+
+    /// <summary>
+    /// Whether this game has team 1's first two objectives won, the second's success kept till the first's, and what
+    /// would lose the second after both.
+    /// </summary>
+    bool HasWonBoth()
+    {
+        const auto isWon = [](int32_t place)
+        { return Scenario()->Objectives[place].Status == MCScenarioObjective::Succeeded; };
+        return TimesOf(MCWavesMap::Undone) == 1 && isWon(0) && isWon(1);
     }
 
     /// <summary>
@@ -4417,6 +4439,10 @@ namespace
         PlayTo("the first wave", [&map] { return IsAwake(map.First); });
         CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
         CHECK(!IsAwake(map.Second));
+        CHECK(IsCaptured(map.Depot));
+        PlayTo("the mill taken", [&map] { return IsCaptured(map.Mill); });
+        PlayTo("the yard taken", [&map] { return IsCaptured(map.Yard); });
+        PlayTo("the two objectives won", HasWonBoth);
         // The computer's unit that withdraws leaves BOB's game, and with it this one.
         PlayTo("the leaver gone", [&map] { return HasLeft(map.Leaver); });
         Say(WordOf(folder, HeardWord, name), "1");
@@ -4463,14 +4489,26 @@ namespace
         WaitForWord(folder, InBattleWord, GuestName, ended);
         WaitForWord(folder, InBattleWord, ThirdName, ended);
 
-        MCTacticalOrder order;
-        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
-        order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(map.Depot));
-        order.MoveParams.WayPath.Mode[0] = 1;
-        REQUIRE_EQ(CommandedBy(HostName).front()->HandleTacticalOrder(order, 1, 0), 0);
+        const auto take = [](const std::shared_ptr<MCMover>& taker, int32_t part, int32_t isQueued = 0)
+        {
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+            order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+            order.MoveParams.WayPath.Mode[0] = 1;
+            REQUIRE_EQ(taker->HandleTacticalOrder(order, 1, isQueued), 0);
+        };
+
+        const std::vector<std::shared_ptr<MCMover>> takers = CommandedBy(HostName);
+        REQUIRE(takers.size() > 1);
+        take(takers[0], map.Yard);
+        take(takers[0], map.Depot, 1);
+        take(takers[1], map.Mill);
         WaitForWord(folder, HeardWord, GuestName, ended);
         WaitForWord(folder, HeardWord, ThirdName, ended);
         CHECK(!IsAwake(map.Second));
+        // It stays so though the event lets no one take it again.
+        CHECK(IsCaptured(map.Depot));
+        CHECK(HasWonBoth());
         CHECK(HasLeft(map.Leaver));
         DropLinks();
         Say(folder / HostActedSignal, "1");

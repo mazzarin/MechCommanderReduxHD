@@ -7,14 +7,17 @@
 #include <set>
 #include <span>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
 #include "MissionScriptMeaning.h"
 #include "MissionScriptText.h"
+#include "MissionStock.h"
 #include "MissionWriteBack.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
@@ -24,6 +27,7 @@
 #include "StaticObject.h"
 #include "UnitBrain.h"
 #include "lib/lzdecomp.h"
+#include "mission/MCOrdersScript.h"
 #include "platform/MCWindows1252.h"
 
 namespace
@@ -39,10 +43,14 @@ namespace
     constexpr int32_t MOST_UNITS = 1000;
     /// <summary>The most objectives a mission has that are read.</summary>
     constexpr int32_t MOST_OBJECTIVES = 32;
+    constexpr int32_t SECONDS_A_MINUTE = 60;
 
     /// <summary>Where the units' orders are.</summary>
     constexpr std::string_view WARRIORS_FOLDER = "data\\missions\\warriors\\";
+    /// <summary>Where the units' files are, those of a mission's own among them.</summary>
+    constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles\\";
     constexpr std::string_view FIT_EXTENSION = ".fit";
+    constexpr std::string_view SCRIPT_EXTENSION = ".abl";
     constexpr std::string_view OBJECTIVES_BLOCK = "Objectives";
     constexpr std::string_view CAMPAIGN_BLOCK = "Campaign";
     constexpr std::string_view TEAMS_BLOCK = "Teams";
@@ -249,9 +257,15 @@ namespace
         int32_t x = 0;
         int32_t y = 0;
         int32_t radius = 0;
-        /// <summary>1998's "Extraction Zone": all units there, and no enemy near.</summary>
-        bool extractionZone = false;
+        /// <summary>Whether all units must be there, and no enemy near.</summary>
+        bool allUnits = false;
+        bool clearOfEnemies = false;
+        /// <summary>How many enemies, 0 for all of them, and whether those that withdrew count.</summary>
+        int32_t number = 0;
+        bool withdrawnCount = false;
         bool afterPrevious = false;
+        /// <summary>Its own time limit in seconds, 0 for none.</summary>
+        int32_t timeLimit = 0;
     };
 
     /// <summary>The values a script has set by one of its lines: "x = 44680;", "aPoint[0] = 128;".</summary>
@@ -467,7 +481,6 @@ namespace
 
         void readTimeLimit(MCMissionSource& mission, const FitText& room)
         {
-            constexpr int32_t SecondsAMinute = 60;
             const int32_t inRoom = room.whole(MULTIPLAYER_BLOCK, MCMissionTimeKey);
             const int32_t limit = _fit.whole(OBJECTIVES_BLOCK, "TimeLeft", inRoom);
 
@@ -479,10 +492,28 @@ namespace
 
             if (limit > 0)
             {
-                mission.TimeLimit =
-                    limited(limit, MCMissionLimit::TimeLimitMinutesLeast * SecondsAMinute,
-                            MCMissionLimit::TimeLimitMinutes * SecondsAMinute, "The time limit, in seconds,");
+                mission.TimeLimit = timeKept(limit, MCMissionLimit::TimeLimitMinutesLeast, "The time limit");
             }
+        }
+
+        /// <summary>
+        /// A time limit of <paramref name="seconds"/> as a mission's text takes it, from <paramref name="leastMinutes"/>
+        /// on: to the second up to 99:59, and past that in whole minutes. A note where it isn't one.
+        /// </summary>
+        int32_t timeKept(int32_t seconds, int32_t leastMinutes, std::string_view what)
+        {
+            const int32_t kept =
+                limited(seconds, leastMinutes * SECONDS_A_MINUTE, MCMissionLimit::TimeLimitMinutes * SECONDS_A_MINUTE,
+                        std::format("{}, in seconds,", what));
+            const int32_t over = kept > MCUnitEntry::Latest ? kept % SECONDS_A_MINUTE : 0;
+
+            if (over > 0)
+            {
+                note("{} is {} seconds, and a mission's text takes whole minutes past {}: {} minutes it is.", what,
+                     kept, MCUnitEntryTimeText(MCUnitEntry::Latest), kept / SECONDS_A_MINUTE);
+            }
+
+            return kept - over;
         }
 
         void readEnvironment(MCMissionSource& mission)
@@ -1297,6 +1328,18 @@ namespace
 
             for (const auto& [brain, given] : _ownBrains)
             {
+                // By its first line: a map maker's own may be named as a save's is.
+                const std::optional<std::string> script = gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION);
+
+                if (script.has_value() && script->starts_with(MCOrdersScriptMark))
+                {
+                    note(
+                        "The orders of {} are in the script a save writes for several orders or for repairs, {}, which "
+                        "isn't read: they have none here.",
+                        counted(given, "unit", "units"), inQuotes(brain));
+                    continue;
+                }
+
                 note("The orders of {} are the map maker's own script, {}: they have none here.",
                      counted(given, "unit", "units"), inQuotes(brain));
             }
@@ -1403,6 +1446,7 @@ namespace
         {
             const std::string block = std::format("Part{}", part);
             const std::string profile = _fit.find(block, "ObjectProfile").value_or(std::string());
+            const std::optional<UnitOfProfile> equipped = equippedUnitOf(profile);
             const std::optional<MCMapCell> cell = placeIn(block);
 
             if (!cell.has_value())
@@ -1411,7 +1455,7 @@ namespace
                 return nullptr;
             }
 
-            std::unique_ptr<MoverObject> unit = unitOf(profile, *cell, block);
+            std::unique_ptr<MoverObject> unit = unitOf(equipped.has_value() ? equipped->stock : profile, *cell, block);
 
             if (unit == nullptr)
             {
@@ -1425,9 +1469,18 @@ namespace
             unit->role = slot.Role;
             readPilot(*unit, _fit.whole(block, "Pilot", part));
 
+            if (equipped.has_value())
+            {
+                unit->equipment = equipped->equipment;
+            }
+
             if (_fit.whole(block, "Exists", 1) == 0)
             {
                 unit->entryTime = entryOf(part);
+            }
+            else if (_fit.whole(block, "Active", 1) == 0)
+            {
+                unit->entryTime = MCUnitEntry::Asleep;
             }
 
             if (!addNear(*unit))
@@ -1476,22 +1529,66 @@ namespace
         }
 
         /// <summary>
+        /// The unit of a profile of the mission's own, "x3k09ab1", by its file: which it is, and its equipment. None for one
+        /// of the game's, and for a file no save writes. Units with the same equipment have the same file, read once.
+        /// </summary>
+        std::optional<UnitOfProfile> equippedUnitOf(const std::string& profile)
+        {
+            if (isGameProfile(profile))
+            {
+                return std::nullopt;
+            }
+
+            const auto [known, isNew] = _equipped.try_emplace(lowerOf(profile));
+
+            if (isNew)
+            {
+                known->second = readEquippedUnit(profile);
+            }
+
+            return known->second;
+        }
+
+        std::optional<UnitOfProfile> readEquippedUnit(const std::string& profile)
+        {
+            const std::optional<std::string> file = gameTextOf(_read, PROFILES_FOLDER, profile, FIT_EXTENSION);
+
+            if (!file.has_value())
+            {
+                return std::nullopt;
+            }
+
+            if (!_stock.has_value())
+            {
+                _stock.emplace();
+            }
+
+            return unitOfProfile(*_stock, *file);
+        }
+
+        /// <summary>Whether <paramref name="profile"/> is a 'Mech's or a vehicle's of the game's, by its first letters.</summary>
+        static bool isGameProfile(std::string_view profile)
+        {
+            const std::string kind = lowerOf(profile.substr(0, PROFILE_PREFIX_SIZE));
+            return kind == MECH_PREFIX || kind == VEHICLE_PREFIX;
+        }
+
+        /// <summary>
         /// A unit of <paramref name="profile"/>: "PM207100" is a mech, its type and variant (1 A, 4 W, 3 J), "PV21300" a
         /// vehicle.
         /// </summary>
         std::unique_ptr<MoverObject> unitOf(const std::string& profile, const MCMapCell& cell, const std::string& block)
         {
-            constexpr size_t PrefixSize = 2;
+            constexpr size_t PrefixSize = PROFILE_PREFIX_SIZE;
             constexpr size_t VariantDigit = 3;
             constexpr std::string_view VariantDigits = "143";
             constexpr int32_t WholeTurn = 360;
             constexpr int32_t QuarterTurn = 90;
-            const std::string kind = lowerOf(profile.substr(0, PrefixSize));
             const std::optional<int32_t> type = profile.size() > PrefixSize
                                                     ? wholeNumberOf(std::string_view(profile).substr(PrefixSize))
                                                     : std::nullopt;
 
-            if (!type.has_value() || *type <= 0 || (kind != "pm" && kind != "pv"))
+            if (!type.has_value() || *type <= 0 || !isGameProfile(profile))
             {
                 return nullptr;
             }
@@ -1501,7 +1598,7 @@ namespace
             // The frames face 45, 135, 225 and 315 degrees.
             const int32_t facing = rotation / QuarterTurn;
             const uint32_t frame = objectLibrary->findMoverFrame(*type, facing * QuarterTurn + QuarterTurn / 2);
-            const bool isMech = kind == "pm";
+            const bool isMech = lowerOf(profile).starts_with(MECH_PREFIX);
 
             // Every kind of unit is looked for: a mech's number is none for a vehicle.
             if (frame == ObjectLibrary::NoFrame || (objectIdClass(frame) == OBJECT_CLASS_MECH) != isMech ||
@@ -1684,6 +1781,7 @@ namespace
                                                count, "The number of team 1's objectives");
 
             _objectives.assign(static_cast<size_t>(count), {});
+            bool isPreviousRead = false;
 
             for (int32_t objective = 0; objective < count; objective++)
             {
@@ -1696,6 +1794,15 @@ namespace
                 const int32_t first = team == 0 ? 0 : team1Count;
                 std::unique_ptr<Objective> read =
                     check != nullptr ? readObjective(*check, team, objective, objective > first) : nullptr;
+
+                // Without the one it waits for, it would wait for the one before that.
+                if (read != nullptr && read->afterLastAction != 0 && !isPreviousRead)
+                {
+                    _notUnderstood = std::format("it waits for objective {}, which is left out too", objective - first);
+                    read.reset();
+                }
+
+                isPreviousRead = read != nullptr;
 
                 if (read == nullptr)
                 {
@@ -1766,14 +1873,15 @@ namespace
                     continue;
                 }
 
-                std::optional<FoundAction> action =
-                    actionOf(part, values, TEAM_WORDS[team], hasPrevious ? std::optional(number - 1) : std::nullopt);
+                std::optional<FoundAction> action = actionOf(part, values, TEAM_WORDS[team], number, hasPrevious);
 
-                // Of those without a building, the map editor's have one.
-                const bool isSecond = !actions.empty() && action.has_value() &&
-                                      (actions.front().kind != action->kind || action->target == nullptr);
+                // Of those without a building, the map editor's have one; all its buildings have one time limit and wait.
+                const bool isAnother = !actions.empty() && action.has_value() &&
+                                       (actions.front().kind != action->kind || action->target == nullptr ||
+                                        actions.front().timeLimit != action->timeLimit ||
+                                        actions.front().afterPrevious != action->afterPrevious);
 
-                if (!action.has_value() || isSecond || actions.size() == MCMissionLimit::Targets)
+                if (!action.has_value() || isAnother || actions.size() == MCMissionLimit::Targets)
                 {
                     return isUnknown(part);
                 }
@@ -1789,12 +1897,21 @@ namespace
             return objectiveOf(actions, team, number);
         }
 
-        /// <summary>"x = 44680;", "aPoint[0] = 128;".</summary>
-        static bool readValue(std::string_view text, ScriptValues& values)
+        /// <summary>"x = 44680;", "x = getTerrainObjectPartID(26,326);", "aPoint[0] = 128;".</summary>
+        bool readValue(std::string_view text, ScriptValues& values)
         {
+            constexpr std::string_view Target = "x=";
+
             if (const auto x = partsOf(text, "x=?"); x.has_value())
             {
                 values.x = wholeNumberOf(x->front());
+                return true;
+            }
+
+            if (const auto building = text.starts_with(Target) ? buildingOf(text.substr(Target.size())) : std::nullopt;
+                building.has_value())
+            {
+                values.x = *building != nullptr ? std::optional(_map.objectPartId(**building)) : std::nullopt;
                 return true;
             }
 
@@ -1831,11 +1948,83 @@ namespace
         }
 
         /// <summary>
-        /// What a check of <paramref name="team"/>'s objective asks: a condition, what it does, and "else" the one it fails
-        /// by; none for any the map editor doesn't write.
+        /// The time limit of its own by which <paramref name="ends"/>, the check at the end of an objective, asks for the
+        /// time, "gametime>600": in seconds, and the check is made the one without, "gettimeleft==0.0". 0 for one without.
+        /// </summary>
+        static int32_t takeTimeLimit(std::string& ends)
+        {
+            constexpr std::string_view Time = "gametime>";
+            const size_t at = ends.find(Time);
+
+            if (at == std::string::npos)
+            {
+                return 0;
+            }
+
+            const size_t start = at + Time.size();
+            const size_t end = (std::min)(ends.find_first_not_of("0123456789.", start), ends.size());
+            const int32_t limit = wholeNumberOf(std::string_view(ends).substr(start, end - start)).value_or(0);
+
+            if (limit > 0)
+            {
+                ends.replace(at, end - at, TIME_IS_UP);
+            }
+
+            return (std::max)(limit, 0);
+        }
+
+        /// <summary>What a script's messages make of an objective.</summary>
+        enum class Outcome
+        {
+            /// <summary>None of them says: it is one of its buildings'.</summary>
+            Unsaid,
+            Won,
+            Lost,
+            /// <summary>Neither, or both.</summary>
+            Unknown
+        };
+
+        /// <summary>
+        /// What the messages of <paramref name="sends"/> make of objective <paramref name="objective"/>:
+        /// "SetObjectiveStatus(0,FAILED);" in one's case of handleMessage.
+        /// </summary>
+        Outcome outcomeOf(const std::vector<ScriptCheck>& sends, int32_t objective) const
+        {
+            const std::vector<ScriptLine>& lines = _script.lines;
+            const std::string decides = std::format("setobjectivestatus({},", objective);
+            const auto messages = std::ranges::find(lines, "function handlemessage", &ScriptLine::text);
+            Outcome outcome = Outcome::Unsaid;
+
+            for (const ScriptCheck& send : sends)
+            {
+                const auto code = partsOf(lines[send.line].text, "sendmessage(?,0)");
+                const auto start = code.has_value()
+                                       ? std::ranges::find(messages, lines.end(),
+                                                           std::format("case {}:", code->front()), &ScriptLine::text)
+                                       : lines.end();
+                const auto end = std::ranges::find(start, lines.end(), "endcase", &ScriptLine::text);
+
+                for (const ScriptLine& line : std::ranges::subrange(start, end))
+                {
+                    if (line.text.starts_with(decides))
+                    {
+                        const Outcome said = line.text == decides + "success)"  ? Outcome::Won
+                                             : line.text == decides + "failed)" ? Outcome::Lost
+                                                                                : Outcome::Unknown;
+                        outcome = outcome == Outcome::Unsaid || outcome == said ? said : Outcome::Unknown;
+                    }
+                }
+            }
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// What a check of <paramref name="team"/>'s objective <paramref name="objective"/> asks: a condition, what it does,
+        /// and "else" the one it fails by; none for any the map editor doesn't write.
         /// </summary>
         std::optional<FoundAction> actionOf(const ScriptCheck& check, const ScriptValues& values, const TeamWords& team,
-                                            std::optional<int32_t> previous)
+                                            int32_t objective, bool hasPrevious)
         {
             if (check.otherwise.size() != 1 || !check.otherwise.front().otherwise.empty() ||
                 !onlySends(_script, check.then) || !onlySends(_script, check.otherwise.front().then))
@@ -1843,9 +2032,17 @@ namespace
                 return std::nullopt;
             }
 
+            const Outcome outcome = outcomeOf(check.then, objective);
+
+            if (outcome == Outcome::Unknown || outcomeOf(check.otherwise.front().then, objective) == Outcome::Unknown)
+            {
+                return std::nullopt;
+            }
+
             std::string asks = _script.lines[check.line].text;
             std::string fails = _script.lines[check.otherwise.front().line].text;
             FoundAction action;
+            action.timeLimit = takeTimeLimit(fails);
 
             // "if ((Obj_1_Action_1_Success) AND (" ... ")) then" after the objective's marker, which the 1998 editor wrote
             // first and is done from the start: at any time, whatever "Complete Previous" was meant to do.
@@ -1860,23 +2057,32 @@ namespace
                 asks = withoutParentheses(asks.substr(close + After.size()));
             }
 
+            // What ends it besides the time: the one before being decided, or the enemy's force being dead.
+            const auto endsWith = [&fails](std::string_view flag)
+            { return fails == std::format("if(({})or({}))then", TIME_IS_UP, flag); };
+            const std::string decided = std::format("objective_{}_decided", objective - 1);
+            const bool endsWithPrevious = hasPrevious && endsWith(decided);
+
             // "if ((Objective_0_Decided) AND (" ... ")) then": once the one before is.
-            if (const std::string after = std::format("if((objective_{}_decided)and", previous.value_or(-1));
-                previous.has_value() && asks.starts_with(after))
+            if (const std::string after = std::format("if(({})and", decided); hasPrevious && asks.starts_with(after))
             {
                 action.afterPrevious = true;
                 asks = withoutParentheses(asks.substr(after.size()));
+                fails = endsWithPrevious ? std::string(TIME_OUT) : fails;
+            }
 
-                if (fails == std::format("if((gettimeleft==0.0)or(objective_{}_decided))then", *previous))
-                {
-                    fails = TIME_OUT;
-                }
+            // A building to guard with a time limit of its own is asked for as one to destroy is, but is lost by it.
+            const bool isLost = action.timeLimit > 0 && fails == TIME_OUT && outcome == Outcome::Lost;
+
+            if (!action.afterPrevious && (isLost || endsWithPrevious || endsWith(team.enemyDead)))
+            {
+                action.afterPrevious = endsWithPrevious;
+                return isKeepingAsked(asks, values, team, action) ? std::optional(action) : std::nullopt;
             }
 
             return isAreaAsked(asks, fails, values, team, action) ||
                            isBuildingAsked(asks, fails, values, team, action) ||
-                           (asks == std::format("if(isdead({}))then", team.enemyForce) && fails == TIME_OUT &&
-                            !action.afterPrevious)
+                           (fails == TIME_OUT && isForceAsked(asks, team, action))
                        ? std::optional(action)
                        : std::nullopt;
         }
@@ -1891,10 +2097,12 @@ namespace
             }
 
             const std::string anyone = std::format("distancetoposition({},apoint)<?", team.force);
-            const std::string alone = std::format("if((iswithinarea({},apoint,?))and(not inhotspot({},?,?,?)))then",
-                                                  team.force, team.enemyForce);
+            const std::string all = std::format("iswithinarea({},apoint,?)", team.force);
+            const std::string alone = std::format("if(({})and(not inhotspot({},?,?,?)))then", all, team.enemyForce);
             std::optional<std::vector<std::string>> parts = partsOf(asks, "if(" + anyone + ")then");
-            action.extractionZone = !parts.has_value();
+            action.allUnits = !parts.has_value();
+            parts = action.allUnits ? partsOf(asks, "if(" + all + ")then") : parts;
+            action.clearOfEnemies = !parts.has_value();
 
             if (!parts.has_value())
             {
@@ -1911,7 +2119,7 @@ namespace
             constexpr int32_t EnemiesAway = 2;
 
             if (!radius.has_value() || *radius < 1 || *radius > MCMissionLimit::AreaRadius ||
-                (action.extractionZone && wholeNumberOf(parts->back()) != std::optional(*radius * EnemiesAway)))
+                (action.clearOfEnemies && wholeNumberOf(parts->back()) != std::optional(*radius * EnemiesAway)))
             {
                 return false;
             }
@@ -1928,26 +2136,63 @@ namespace
             return true;
         }
 
+        /// <summary>What a team has to keep to the end: a building that stands, or enemies that don't leave.</summary>
+        bool isKeepingAsked(std::string_view asks, const ScriptValues& values, const TeamWords& team,
+                            FoundAction& action)
+        {
+            if (asks == IS_DEAD)
+            {
+                action.kind = MCObjectiveKind::GuardBuildings;
+                return aimAtBuilding(values, action);
+            }
+
+            action.kind = MCObjectiveKind::KeepEnemies;
+            const auto gone = partsOf(asks, std::format("if(numwithdrawn({})>=?)then", team.enemyForce));
+            return gone.has_value() && takeNumber(gone->front(), action);
+        }
+
+        /// <summary>Whether the enemy's force is asked for: all of it dead, or so many, with those that withdrew or without.</summary>
+        static bool isForceAsked(std::string_view asks, const TeamWords& team, FoundAction& action)
+        {
+            for (const auto& [all, some, withdrawnCount] :
+                 {std::tuple("if(isdead({0}))then", "if(numdead({0})>=?)then", false),
+                  std::tuple("if(isdeadorfled({0}))then", "if(numdead({0})+numwithdrawn({0})>=?)then", true)})
+            {
+                action.withdrawnCount = withdrawnCount;
+
+                if (asks == std::vformat(all, std::make_format_args(team.enemyForce)))
+                {
+                    action.kind = MCObjectiveKind::DestroyAll;
+                    return true;
+                }
+
+                if (const auto number = partsOf(asks, std::vformat(some, std::make_format_args(team.enemyForce)));
+                    number.has_value())
+                {
+                    action.kind = MCObjectiveKind::DestroyEnemies;
+                    return takeNumber(number->front(), action);
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Takes how many enemies <paramref name="said"/> says; false for more or fewer than a mission's text can.</summary>
+        static bool takeNumber(std::string_view said, FoundAction& action)
+        {
+            action.number = wholeNumberOf(said).value_or(0);
+            return action.number >= 1 && action.number <= MCMissionLimit::ForceUnits;
+        }
+
         bool isBuildingAsked(std::string_view asks, std::string_view fails, const ScriptValues& values,
                              const TeamWords& team, FoundAction& action)
         {
-            if (!values.x.has_value() || action.afterPrevious)
-            {
-                return false;
-            }
-
-            const bool isDead = asks == "if(isdead(x))then";
-
-            if (isDead && fails == TIME_OUT)
+            if (asks == IS_DEAD && fails == TIME_OUT)
             {
                 action.kind = MCObjectiveKind::DestroyBuildings;
             }
-            else if (isDead && fails == std::format("if((gettimeleft==0.0)or({}))then", team.enemyDead))
-            {
-                action.kind = MCObjectiveKind::GuardBuildings;
-            }
             else if (asks == std::format("if((iscaptured(x)==1)and(objectside(x)=={}))then", team.sideWord) &&
-                     fails == "if((gettimeleft==0.0)or(getobjectdamage(x)>99))then")
+                     fails == std::format("if(({})or(getobjectdamage(x)>99))then", TIME_IS_UP))
             {
                 action.kind = MCObjectiveKind::CaptureBuildings;
             }
@@ -1956,7 +2201,13 @@ namespace
                 return false;
             }
 
-            action.target = objectOf(*values.x);
+            return aimAtBuilding(values, action);
+        }
+
+        /// <summary>Makes <paramref name="action"/> about the building the lines before it name; false where none is there.</summary>
+        bool aimAtBuilding(const ScriptValues& values, FoundAction& action)
+        {
+            action.target = values.x.has_value() ? objectOf(*values.x) : nullptr;
             return action.target != nullptr;
         }
 
@@ -1967,6 +2218,16 @@ namespace
             auto objective = std::make_unique<Objective>(static_cast<int32_t>(first.kind));
             objective->side = TEAM_WORDS[team].side;
             objective->afterLastAction = first.afterPrevious ? 1 : 0;
+            // One enemy that leaves is what the kind asks without a number.
+            const bool isNumberless = first.kind == MCObjectiveKind::KeepEnemies && first.number == 1;
+            objective->count = isNumberless ? 0 : first.number;
+            objective->withdrawnCount = first.withdrawnCount;
+
+            if (first.timeLimit > 0)
+            {
+                objective->timeLimit = timeKept(first.timeLimit, MCMissionLimit::ObjectiveMinutesLeast,
+                                                std::format("Objective {}'s time limit", number + 1));
+            }
 
             if (first.kind == MCObjectiveKind::MoveToArea)
             {
@@ -1974,8 +2235,8 @@ namespace
                 area.x = first.x;
                 area.y = first.y;
                 area.radius = first.radius;
-                area.who = first.extractionZone ? MCObjectiveMover::AllUnits : MCObjectiveMover::OneUnit;
-                area.clearOfEnemies = first.extractionZone;
+                area.who = first.allUnits ? MCObjectiveMover::AllUnits : MCObjectiveMover::OneUnit;
+                area.clearOfEnemies = first.clearOfEnemies;
             }
 
             for (size_t i = 0; i < actions.size() && first.target != nullptr; i++)
@@ -2583,8 +2844,15 @@ namespace
 
         /// <summary>How a line ends that sets a flag.</summary>
         static constexpr std::string_view FLAG_SET = "=true";
-        /// <summary>The check an objective fails by when the time is up.</summary>
+        /// <summary>How a script asks whether the time is up, and the check an objective fails by then.</summary>
+        static constexpr std::string_view TIME_IS_UP = "gettimeleft==0.0";
         static constexpr std::string_view TIME_OUT = "if(gettimeleft==0.0)then";
+        /// <summary>How it asks whether the building it named last is destroyed.</summary>
+        static constexpr std::string_view IS_DEAD = "if(isdead(x))then";
+        /// <summary>How the names of the game's profiles start.</summary>
+        static constexpr size_t PROFILE_PREFIX_SIZE = 2;
+        static constexpr std::string_view MECH_PREFIX = "pm";
+        static constexpr std::string_view VEHICLE_PREFIX = "pv";
         /// <summary>The room file's packet with the map's description.</summary>
         static constexpr size_t DESCRIPTION_PACKET = 1;
 
@@ -2595,6 +2863,10 @@ namespace
         FitText _fit;
         /// <summary>The file of the units' orders.</summary>
         FitText _orders{{}};
+        /// <summary>The game's units and parts, once a unit has equipment of its own.</summary>
+        std::optional<MissionStock> _stock;
+        /// <summary>The units of the mission's own profiles, by their names in lower case; none for one that doesn't read.</summary>
+        std::map<std::string, std::optional<UnitOfProfile>> _equipped;
         MissionScript _script;
         MissionReadBack _result;
         /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>

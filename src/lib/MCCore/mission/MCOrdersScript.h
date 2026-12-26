@@ -74,6 +74,9 @@ inline constexpr std::string_view MCOrdersScriptSuffix = "Orders";
 /// <summary>The script's variable with the unit's number (a static of the unit's values).</summary>
 inline constexpr std::string_view MCOrdersScriptUnit = "UnitNumber";
 
+/// <summary>The script's variable that counts the times an event has given the unit orders.</summary>
+inline constexpr std::string_view MCOrdersScriptTold = "Told";
+
 /// <summary>Why an order of a unit's was over.</summary>
 enum class MCOrderCause : int32_t
 {
@@ -105,6 +108,17 @@ inline constexpr std::string_view MCOrdersScriptCause = "LastCause";
 /// the original a vehicle never needs repairs, and for 1998's scripts it stays so.
 /// </summary>
 inline constexpr uint32_t MCMendsVehicles = 2;
+/// <summary>
+/// inArea's count, beside 1998's own (-1 for all, or the units that must be there): whether the unit has withdrawn from
+/// the battle, wherever its place is. 1998's scripts are told such a unit still stands (objectStatus). An earlier game
+/// answers no.
+/// </summary>
+inline constexpr int32_t MCHasLeft = -2;
+/// <summary>
+/// getUnitStatus's unit, beside 1998's own (-1 and the part numbers): the script's own, with a strength for the units
+/// 1998's have none for: an Elemental, and a 'Mech without weapons. An earlier game answers 0.
+/// </summary>
+inline constexpr int32_t MCOwnStrength = -2;
 
 // What the mission's own script tells this one of the unit numbered <paramref name="unit"/>, as 1998's scripts tell their
 // units of an alarm: variables both read by name, the mission's compiled first.

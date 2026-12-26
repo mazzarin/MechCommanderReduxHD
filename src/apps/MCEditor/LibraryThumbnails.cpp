@@ -22,6 +22,25 @@ namespace
         std::memcpy(&value, p, sizeof(value));
         return value;
     }
+
+    /// <summary>The pixels a shape covers, about its hot spot: each edge's last.</summary>
+    struct ShapeBounds
+    {
+        int32_t left;
+        int32_t top;
+        int32_t right;
+        int32_t bottom;
+    };
+
+    /// <summary>The bounds of shape <paramref name="number"/> of <paramref name="table"/>.</summary>
+    ShapeBounds boundsOfShape(const uint8_t* table, int32_t number)
+    {
+        const uint8_t* shape = table + read32(table + 8 + number * 8);
+        return {.left = read32(shape + 0x08),
+                .top = read32(shape + 0x0c),
+                .right = read32(shape + 0x10),
+                .bottom = read32(shape + 0x14)};
+    }
 }
 
 HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant)
@@ -151,31 +170,39 @@ HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* in
         return nullptr;
     }
 
-    const uint8_t* shape = table + read32(table + 8);
-    const int32_t shapeX0 = read32(shape + 0x08);
-    const int32_t shapeY0 = read32(shape + 0x0c);
-    int32_t width = read32(shape + 0x10) - shapeX0 + 1;
-    int32_t height = read32(shape + 0x14) - shapeY0 + 1;
+    if (slot->shape == nullptr)
+    {
+        slot->shape = objectLibrary->getShape(slot->id);
+    }
 
-    if (width == 0 || height == 0)
+    ShapeBounds bounds = boundsOfShape(table, 0);
+
+    // EB-203 fixed: the original gives the picture the first shape's bounds, which a windmill's sails, a derrick's arm
+    // and other second shapes reach past.
+    if (slot->delta)
+    {
+        const ShapeBounds second = boundsOfShape(table, 1);
+        bounds = {.left = (std::min)(bounds.left, second.left),
+                  .top = (std::min)(bounds.top, second.top),
+                  .right = (std::max)(bounds.right, second.right),
+                  .bottom = (std::max)(bounds.bottom, second.bottom)};
+    }
+
+    const int32_t width = bounds.right - bounds.left + 1;
+    const int32_t height = bounds.bottom - bounds.top + 1;
+
+    if (width <= 0 || height <= 0)
     {
         return nullptr;
     }
 
-    // The shape is drawn at its own size (at least the thumbnail's width), then copied or shrunk into the thumbnail.
-    if (width < info->bmiHeader.biWidth)
-    {
-        width = info->bmiHeader.biWidth;
-    }
-    else if (height < info->bmiHeader.biHeight)
-    {
-        height = info->bmiHeader.biHeight;
-    }
-
-    auto* drawn = reinterpret_cast<BITMAPINFO*>(new uint8_t[BITMAPINFO_256_SIZE]);
-    std::memcpy(drawn, info, BITMAPINFO_256_SIZE);
-    drawn->bmiHeader.biHeight = -4 - height / 4 * 4;
-    drawn->bmiHeader.biWidth = width / 4 * 4 + 4;
+    // The shape is drawn at its own size, its rows whole double words, then copied or shrunk into the thumbnail.
+    const int32_t pitch = width / 4 * 4 + 4;
+    std::vector<uint8_t> header(BITMAPINFO_256_SIZE);
+    std::memcpy(header.data(), info, header.size());
+    auto* drawn = reinterpret_cast<BITMAPINFO*>(header.data());
+    drawn->bmiHeader.biWidth = pitch;
+    drawn->bmiHeader.biHeight = -height;
     drawn->bmiHeader.biSizeImage = 0;
     void* thumbnailBits = nullptr;
     void* drawnBits = nullptr;
@@ -186,83 +213,37 @@ HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* in
     {
         DeleteObject(thumbnail);
         DeleteObject(drawnBitmap);
-        delete[] reinterpret_cast<uint8_t*>(drawn);
         return nullptr;
     }
 
-    std::memset(drawnBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(drawn->bmiHeader.biHeight * drawn->bmiHeader.biWidth)));
+    const int32_t thumbnailWidth = info->bmiHeader.biWidth;
+    const int32_t thumbnailHeight = -info->bmiHeader.biHeight;
+    std::memset(drawnBits, THUMBNAIL_BACKGROUND, static_cast<size_t>(pitch) * static_cast<size_t>(height));
     std::memset(thumbnailBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(info->bmiHeader.biHeight * info->bmiHeader.biWidth)));
-    const int32_t pitch = drawn->bmiHeader.biWidth;
-    const int32_t rows = -drawn->bmiHeader.biHeight;
+                static_cast<size_t>(thumbnailWidth) * static_cast<size_t>(thumbnailHeight));
 
-    if (slot->shape == nullptr)
-    {
-        slot->shape = objectLibrary->getShape(slot->id);
-    }
-
-    drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 0, -shapeX0, -shapeY0);
+    drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 0, -bounds.left, -bounds.top);
 
     if (slot->delta)
     {
-        drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 1, -shapeX0, -shapeY0);
+        drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 1, -bounds.left, -bounds.top);
     }
 
-    // Original behaviour (EB-024): the early returns below leave the bitmaps, the memory DC and the copy of the
-    // header behind.
-    const HGDIOBJ oldThumbnailObject = SelectObject(dc, thumbnail);
-
-    if (oldThumbnailObject == nullptr)
-    {
-        return nullptr;
-    }
-
+    // EB-203 fixed: the original stretches the shape over the whole thumbnail, a small one (an Elemental, a car) to twice
+    // its height and at the left. It goes in the middle in its own proportions, and only shrinks.
+    const double scale =
+        (std::min)({1.0, static_cast<double>(thumbnailWidth) / width, static_cast<double>(thumbnailHeight) / height});
+    const int32_t shownWidth = (std::max)(static_cast<int32_t>(width * scale), 1);
+    const int32_t shownHeight = (std::max)(static_cast<int32_t>(height * scale), 1);
     const HDC drawnDC = CreateCompatibleDC(dc);
+    const HGDIOBJ oldThumbnailObject = SelectObject(dc, thumbnail);
     const HGDIOBJ oldDrawnObject = SelectObject(drawnDC, drawnBitmap);
-
-    if (oldDrawnObject == nullptr)
-    {
-        return nullptr;
-    }
-
-    const LONG thumbnailWidth = info->bmiHeader.biWidth;
-
-    if (drawn->bmiHeader.biWidth <= thumbnailWidth && drawn->bmiHeader.biHeight >= info->bmiHeader.biHeight)
-    {
-        int32_t x = (thumbnailWidth - drawn->bmiHeader.biWidth) >> 1;
-        int32_t y = (drawn->bmiHeader.biHeight - info->bmiHeader.biHeight) >> 1;
-
-        if (x < 0)
-        {
-            x = 0;
-        }
-
-        if (y < 0)
-        {
-            y = 0;
-        }
-
-        if (!BitBlt(dc, x, y, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-    else
-    {
-        SetStretchBltMode(dc, COLORONCOLOR);
-
-        if (!StretchBlt(dc, 0, 0, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, drawn->bmiHeader.biWidth,
-                        -drawn->bmiHeader.biHeight, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-
+    SetStretchBltMode(dc, COLORONCOLOR);
+    StretchBlt(dc, (thumbnailWidth - shownWidth) / 2, (thumbnailHeight - shownHeight) / 2, shownWidth, shownHeight,
+               drawnDC, 0, 0, width, height, SRCCOPY);
     SelectObject(dc, oldThumbnailObject);
     SelectObject(drawnDC, oldDrawnObject);
     DeleteObject(drawnBitmap);
     DeleteDC(drawnDC);
-    delete[] reinterpret_cast<uint8_t*>(drawn);
     return thumbnail;
 }

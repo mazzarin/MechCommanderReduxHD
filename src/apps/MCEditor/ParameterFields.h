@@ -57,6 +57,8 @@ protected:
     /// <summary>Shows the dialog the field's dialog is in (hidden while the pick went on).</summary>
     void showOwnerDialog();
 
+    /// <summary>Another tool took the pick's place: the dialog comes back.</summary>
+    afx_msg LRESULT OnPickLeft(WPARAM wParam, LPARAM lParam);
     /// <summary>A right click clears the value.</summary>
     /// <remarks>0x0042d9c0.</remarks>
     afx_msg void OnRButtonDown(UINT nFlags, CPoint point);
@@ -85,11 +87,13 @@ public:
     /// <remarks>0x00418500.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>
-    /// Takes the centre into the area, and puts the flag object on the new centre's cell (or moves the one on the old
-    /// centre's).
+    /// Takes the centre into the area.
     /// </summary>
     /// <returns>false when no centre was picked.</returns>
-    /// <remarks>0x00418560.</remarks>
+    /// <remarks>
+    /// 0x00418560. Port: the original puts the flag on the map here too; it goes with the objective (<see
+    /// cref="putObjectives"/>).
+    /// </remarks>
     bool save(EditorMap& map) override;
 
 protected:

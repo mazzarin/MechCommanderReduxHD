@@ -6186,8 +6186,6 @@ namespace
             CHECK(shown());
             MCTwoGames::Say(CaptureFile(folder, CaptureGuestFile, step), PrizeSeen(*prize));
         }
-
-        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>
@@ -7083,8 +7081,11 @@ namespace
     constexpr int32_t TogetherGuestSupport = MCBattleModel::SupportCommands[2];
     /// <summary>1-1's Clan Uller by the mission's number (MCCoopIds::FromScript gives the game's), whose pilot ejects.</summary>
     constexpr int32_t TogetherUllerPart = 896;
-    /// <summary>A mover's salvage roll before any (MCMover::SalvageRoll), and its status once blown apart (MCMover::Disable).</summary>
+    /// <summary>
+    /// A mover's salvage roll before any (MCMover::SalvageRoll), its status standing, and once blown apart (MCMover::Disable).
+    /// </summary>
     constexpr int32_t NotRolled = -999;
+    constexpr int32_t StandingStatus = 0;
     constexpr int32_t BlownApartStatus = 2;
     /// <summary>The window the together test's games play in: the shots' 1920x1080.</summary>
     constexpr int TogetherWindowWidth = 1920;
@@ -7232,6 +7233,167 @@ namespace
 
         MCTwoGames::DrawSteps = false;
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
+    }
+
+    /// <summary>
+    /// The capture test's salvage, a file a step for each game's list: the Uller on it, left whole; the Uller blown apart
+    /// since, each game's SALVAGE page opened; the Uller taken off it by its salvage roll.
+    /// </summary>
+    enum class MCSalvageStep : uint8_t
+    {
+        Whole,
+        Wrecked,
+        RolledOff
+    };
+
+    constexpr std::string_view SalvageHostFile = "salvage-host-";
+    constexpr std::string_view SalvageGuestFile = "salvage-guest-";
+    /// <summary>How long the page stays open in a style, in the mission's seconds: past its look over the list (0.5 s).</summary>
+    constexpr float SalvageOpenSeconds = 1.0f;
+
+    /// <summary>
+    /// This game's salvage as its SALVAGE page lists it, in its order: each thing's part as the mission's script numbers
+    /// it, then its lines.
+    /// </summary>
+    std::string SalvageListed()
+    {
+        std::string text;
+
+        for (const std::shared_ptr<MCGameObject>& object : TacticalInterface()->Battle().Salvage.Pins())
+        {
+            REQUIRE(object != nullptr);
+            text += std::format("{}:", MCCoopIds::ToScript(object->PartId));
+
+            for (const MCSalvageLines::MCLine& line : MCSalvageLines::Of(*object))
+            {
+                text += std::format(" [{}]", line.Text);
+            }
+
+            text += "\n";
+        }
+
+        return text;
+    }
+
+    /// <summary>What the mission's end would deal of this game's salvage: its 'Mechs' parts, then each component and how many.</summary>
+    std::string SalvageDealt()
+    {
+        const MCMissionLogisticsBridge::MCMissionSalvage salvage = MCMissionLogisticsBridge::MissionSalvage();
+        std::string text;
+
+        for (const std::shared_ptr<MCBattleMech>& mech : salvage.Mechs)
+        {
+            text += std::format("mech {}\n", MCCoopIds::ToScript(mech->PartId));
+        }
+
+        for (const auto& [id, count] : salvage.Parts)
+        {
+            text += std::format("component {}: {}\n", id, count);
+        }
+
+        return text;
+    }
+
+    /// <summary>The SALVAGE page open in both styles, saved as shot <paramref name="name"/>_style.</summary>
+    void OpenSalvage(std::string_view name)
+    {
+        TacticalInterface()->ShowPage(MCTacmapPage::Salvage);
+
+        for (const MCInterfaceStyle style : {MCInterfaceStyle::Modern, MCInterfaceStyle::Classic})
+        {
+            const float from = ScenarioTime;
+            MCTwoGames::PlayTo("SALVAGE open a while", [from] { return ScenarioTime >= from + SalvageOpenSeconds; });
+            ShotInStyle(style, name);
+        }
+    }
+
+    /// <summary>A game's file (SalvageHostFile, SalvageGuestFile) for <paramref name="step"/>.</summary>
+    std::filesystem::path SalvageFile(const std::filesystem::path& folder, std::string_view whose, MCSalvageStep step)
+    {
+        return folder / std::format("{}{}", whose, static_cast<int32_t>(step));
+    }
+
+    /// <summary>The host's list, said to the guest: its game's comes to the same, line for line, in the same order.</summary>
+    void SalvageAlike(const std::filesystem::path& folder, MCSalvageStep step, const MCTestGuest::PeerProcess& ann)
+    {
+        MCTest::Scope scope(std::format("salvage step {}", static_cast<int32_t>(step)));
+        const std::string listed = SalvageListed();
+        std::cout << std::format("  the salvage:\n{}", listed);
+        MCTwoGames::Say(SalvageFile(folder, SalvageHostFile, step), listed);
+        const std::filesystem::path seen = SalvageFile(folder, SalvageGuestFile, step);
+        MCTwoGames::PlayTo("the guest's salvage",
+                           [&seen, &ann] { return std::filesystem::exists(seen) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(seen), listed);
+    }
+
+    /// <summary>
+    /// The guest's list, said to the host once it is the host's for <paramref name="step"/>, or after as long as a step
+    /// gets.
+    /// </summary>
+    void SaySalvageAsHosts(const std::filesystem::path& folder, MCSalvageStep step)
+    {
+        const std::filesystem::path hosts = SalvageFile(folder, SalvageHostFile, step);
+        MCTwoGames::PlayTo("the host's salvage", [&hosts] { return std::filesystem::exists(hosts); });
+        const float from = ScenarioTime;
+        MCTwoGames::PlayTo(
+            "the same salvage on the guest's game",
+            [&] { return SalvageListed() == WordsSaid(hosts) || ScenarioTime >= from + CaptureSeenSeconds; });
+        MCTwoGames::Say(SalvageFile(folder, SalvageGuestFile, step), SalvageListed());
+    }
+
+    /// <summary>
+    /// The capture test's end on its host: the Uller's pilot ejects, leaving it whole (its roll pinned), so it is salvage
+    /// beside what the players took; the guest's list is the same, line for line, in the same order. Then it is blown
+    /// apart, and each game's SALVAGE page opened: the lists stay alike, and what the end would deal is as before (the 25
+    /// Dec review's 1: an open page took the wreck off the list the host deals from). Last, standing again on this game,
+    /// it is blown apart by its salvage roll, as one the mission's script had listed: off both lists.
+    /// </summary>
+    void SalvageAsHost(const std::filesystem::path& folder, const MCTestGuest::PeerProcess& ann)
+    {
+        const std::shared_ptr<MCBattleMech> uller = TogetherUller();
+        uller->SalvageRoll = 1;
+        uller->HandleEjection();
+        MCTwoGames::PlayTo("the Uller disabled", [&uller] { return uller->IsDisabled() != 0; });
+        CHECK(std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
+                                    std::static_pointer_cast<MCGameObject>(uller)));
+        SalvageAlike(folder, MCSalvageStep::Whole, ann);
+        const std::string dealt = SalvageDealt();
+        std::cout << std::format("  dealt at the end:\n{}", dealt);
+        OpenSalvage("coop_salvage");
+        CHECK_EQ(SalvageDealt(), dealt);
+
+        uller->GetObjectType()->HandleDestruction(*uller, 0);
+        REQUIRE_EQ(uller->Status, BlownApartStatus);
+        REQUIRE(uller->NetRosterIndex >= 0);
+        const std::array<uint16_t, 1> wreck{static_cast<uint16_t>(uller->NetRosterIndex)};
+        MultiPlayer()->SendCoopUnits(std::nullopt, wreck);
+        OpenSalvage("coop_salvage_wreck");
+        CHECK_EQ(SalvageDealt(), dealt);
+        SalvageAlike(folder, MCSalvageStep::Wrecked, ann);
+
+        uller->Status = StandingStatus;
+        uller->SalvageRoll = 0;
+        uller->Disable(0);
+        CHECK_EQ(uller->Status, BlownApartStatus);
+        CHECK(!std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
+                                     std::static_pointer_cast<MCGameObject>(uller)));
+        SalvageAlike(folder, MCSalvageStep::RolledOff, ann);
+    }
+
+    /// <summary>
+    /// The capture test's end on its guest: what its SALVAGE page lists once that is the host's list, then once the Uller is
+    /// blown apart here too, the page left open, and once it is off the host's. It stays in the mission until the host's checks are done.
+    /// </summary>
+    void SalvageAsGuest(const std::filesystem::path& folder)
+    {
+        SaySalvageAsHosts(folder, MCSalvageStep::Whole);
+        OpenSalvage("coop_salvage_guest");
+        const std::shared_ptr<MCBattleMech> uller = TogetherUller();
+        MCTwoGames::PlayTo("the Uller blown apart here", [&uller] { return uller->Status == BlownApartStatus; });
+        OpenSalvage("coop_salvage_guest_wreck");
+        SaySalvageAsHosts(folder, MCSalvageStep::Wrecked);
+        SaySalvageAsHosts(folder, MCSalvageStep::RolledOff);
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>An aborted mission's results left with REPLAY MISSION: its room again, in the same session.</summary>
@@ -8492,6 +8654,7 @@ namespace
         if (play == MCCoopPlay::Capture)
         {
             CaptureAsGuest(folder);
+            SalvageAsGuest(folder);
             return;
         }
 
@@ -9199,7 +9362,8 @@ namespace
         else if (play == MCCoopPlay::Capture)
         {
             CaptureAsHost(folder.Path(), ann);
-            // The guest stays in the mission until this game's checks are done (CaptureAsGuest).
+            SalvageAsHost(folder.Path(), ann);
+            // The guest stays in the mission until this game's checks are done (SalvageAsGuest).
             ended.Say();
         }
         else if (play != MCCoopPlay::Load && play != MCCoopPlay::ClassicLoad && play != MCCoopPlay::Pilots)
@@ -10302,7 +10466,9 @@ TEST_CASE_ISOLATED(
 /// 'Mech captures one of the two buildings its script lets them take. An enemy up beside the guest's refuses it on both
 /// games, the same one asleep doesn't, and both games then show each building taken: on the players' side, nothing left
 /// to capture. So too a vehicle the guest takes. Red before: a guest's game was never told of a capture, its own or the
-/// host's, so its pointer went on offering it and the host refused the order as if an enemy were too near.
+/// host's, so its pointer went on offering it and the host refused the order as if an enemy were too near. Then a 'Mech
+/// left whole by its pilot: with what was taken, both games' SALVAGE lists alike (fork issue 9; red before, the guest's
+/// was empty).
 /// </summary>
 TEST_CASE_ISOLATED("game: two games in co-op, what either player captures is captured on both")
 {

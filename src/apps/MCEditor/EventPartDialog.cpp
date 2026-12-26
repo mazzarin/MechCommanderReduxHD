@@ -57,8 +57,9 @@ namespace
     constexpr UINT NO_ID = static_cast<UINT>(IDC_STATIC);
 
     constexpr DWORD CONTROL_STYLE = WS_CHILD | WS_VISIBLE;
+    // The check boxes are this box's: a list that didn't share them would take them with it when the settings change.
     constexpr DWORD LIST_STYLE = CONTROL_STYLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOCOLUMNHEADER |
-                                 LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT;
+                                 LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS;
     constexpr SearchList::Column NAME_COLUMNS[] = {
         {.title = 0, .share = 5}, {.title = 0, .share = 4}, {.title = 0, .share = 2}};
     constexpr SearchList::Column AMONG_COLUMNS[] = {{.title = 0, .share = 1}};
@@ -451,10 +452,12 @@ void EventPartDialog::placeSetting(size_t index, const Place& place)
             addField(CString(), place.left + place.width + APART_GAP, field, place.width, ES_NUMBER, CELL_CHARS,
                      idOf(index, ROW_PART));
 
-            if (setting.cell.has_value())
+            for (const auto& [part, typed] : {std::pair(FIELD_PART, setting.col), std::pair(ROW_PART, setting.row)})
             {
-                SetDlgItemInt(static_cast<int>(id), static_cast<UINT>(setting.cell->Col), FALSE);
-                SetDlgItemInt(static_cast<int>(idOf(index, ROW_PART)), static_cast<UINT>(setting.cell->Row), FALSE);
+                if (typed.has_value())
+                {
+                    SetDlgItemInt(static_cast<int>(idOf(index, part)), static_cast<UINT>(*typed), FALSE);
+                }
             }
 
             break;
@@ -577,7 +580,8 @@ std::vector<EventSetting> EventPartDialog::shapesOf(std::vector<EventSetting> se
         setting.least = 0;
         setting.most = 0;
         setting.text.clear();
-        setting.cell.reset();
+        setting.col.reset();
+        setting.row.reset();
         std::ranges::for_each(setting.names, [](EventName& name) { name.isTicked = false; });
     }
 
@@ -665,14 +669,8 @@ void EventPartDialog::OnSettingChanged(UINT nID)
             edit.setText(setting.id, typedText(*this, static_cast<int>(nID)));
             break;
         case EventSettingKind::Cell:
-        {
-            const std::optional<int32_t> col = number(idOf(index, FIELD_PART));
-            const std::optional<int32_t> row = number(idOf(index, ROW_PART));
-            edit.setCell(setting.id, col.has_value() && row.has_value()
-                                         ? std::optional(MCMapCell{.Col = *col, .Row = *row})
-                                         : std::nullopt);
+            edit.setCell(setting.id, number(idOf(index, FIELD_PART)), number(idOf(index, ROW_PART)));
             break;
-        }
         default:
             break;
     }

@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <set>
 #include <utility>
 
 using namespace MCMissionFields;
@@ -30,6 +31,21 @@ namespace
         {
             AddBuildings(ask.Things, names);
             AddBuildings(ask.Among, names);
+        }
+    }
+
+    void AddNames(const std::vector<std::string>& some, std::vector<std::string>& names)
+    {
+        std::ranges::copy_if(some, std::back_inserter(names),
+                             [&names](const std::string& name) { return !std::ranges::contains(names, name); });
+    }
+
+    void AddUnits(const std::vector<MCEventCondition>& asks, std::vector<std::string>& names)
+    {
+        for (const MCEventCondition& ask : asks)
+        {
+            AddNames(ask.Units, names);
+            AddUnits(ask.Among, names);
         }
     }
 
@@ -149,7 +165,7 @@ namespace
             }
         }
 
-        void Objective(std::string_view path, int32_t number, std::optional<int32_t> team)
+        void Objective(std::string_view path, std::string_view key, int32_t number, std::optional<int32_t> team)
         {
             const bool match = _mission.Kind == MCMissionKind::Match;
 
@@ -161,7 +177,15 @@ namespace
 
             const auto place = static_cast<size_t>(match ? *team : 0);
 
-            if (number > static_cast<int32_t>(_mission.Objectives[place].size()))
+            if (number < 1)
+            {
+                // One a text gives that can't be is named already.
+                if (!_reading.Places.contains(std::format("{}/{}", path, key)))
+                {
+                    Note(path, "its objective is gone");
+                }
+            }
+            else if (number > static_cast<int32_t>(_mission.Objectives[place].size()))
             {
                 Note(path, match ? std::format("{} has no objective {}", MCMissionWords::Teams[place], number)
                                  : std::format("there's no objective {}", number));
@@ -227,7 +251,7 @@ namespace
                     break;
                 }
                 case MCEventAsk::Objective:
-                    Objective(path, ask.Number, ask.Team);
+                    Objective(path, key, ask.Number, ask.Team);
                     break;
                 case MCEventAsk::Chance:
                 {
@@ -323,7 +347,7 @@ namespace
                     [[fallthrough]];
                 }
                 case MCEventAct::Objective:
-                    Objective(path, act.Number, act.Team);
+                    Objective(path, key, act.Number, act.Team);
                     break;
                 case MCEventAct::Orders:
                 {
@@ -338,7 +362,28 @@ namespace
                     }
 
                     OrderList("", act.Units, orders, paths);
+                    CheckTargets(act.Orders, paths);
                     break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Notes the <paramref name="orders"/>, each at its own of <paramref name="paths"/>, that don't say what they are
+        /// about: a unit is given them by hand in the mission's text, and would be done with them at once.
+        /// </summary>
+        void CheckTargets(const std::vector<MCMissionOrders>& orders, const std::vector<std::string>& paths)
+        {
+            for (size_t i = 0; i < orders.size(); i++)
+            {
+                const MCMissionOrders& order = orders[i];
+                const bool isAboutOne = OrderHasUnit(order.Do) || OrderHasBuilding(order.Do);
+
+                if (isAboutOne && order.Target.empty() && !order.Wall.has_value())
+                {
+                    Note(paths[i], std::format("{} needs a \"target\"{}",
+                                               Quoted(MCMissionWords::Orders[static_cast<size_t>(order.Do)]),
+                                               order.Do == MCUnitOrder::DestroyStructure ? " or a \"wall\"" : ""));
                 }
             }
         }
@@ -352,6 +397,14 @@ namespace
     public:
         explicit MCEventReach(const MCMissionSource& mission) : _mission(mission), _canHappen(mission.Events.size())
         {
+            for (const MCMissionUnitSource& unit : mission.Units)
+            {
+                if (unit.Entry == MCUnitEntry::OutOfPlay)
+                {
+                    _absent.insert(unit.Name);
+                }
+            }
+
             // None can till its conditions can be so, so events that wait for each other never do.
             for (bool isNew = true; isNew;)
             {
@@ -363,6 +416,7 @@ namespace
                     {
                         _canHappen[i] = true;
                         isNew = true;
+                        BringIn(mission.Events[i]);
                     }
                 }
             }
@@ -376,7 +430,62 @@ namespace
             return why.has_value() ? why : WhyNotAll(event.OnlyIf);
         }
 
+        /// <summary>
+        /// Whether an event that can happen decides the objective <paramref name="number"/> (from 1) of
+        /// <paramref name="team"/>.
+        /// </summary>
+        bool IsDecided(int32_t team, int32_t number) const
+        {
+            const auto decides = [team, number](const MCEventAction& act)
+            { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; };
+
+            for (size_t i = 0; i < _canHappen.size(); i++)
+            {
+                if (_canHappen[i] && std::ranges::any_of(_mission.Events[i].Do, decides))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
     private:
+        /// <summary>The units <paramref name="event"/>, which can happen, brings in are in play at some time.</summary>
+        void BringIn(const MCMissionEvent& event)
+        {
+            for (const MCEventAction& act : event.Do)
+            {
+                for (size_t i = 0; act.Act == MCEventAct::BringIn && i < act.Units.size(); i++)
+                {
+                    _absent.erase(act.Units[i]);
+                }
+            }
+        }
+
+        /// <summary>Whether the unit <paramref name="name"/> is in play at some time.</summary>
+        bool ComesIn(const std::string& name) const { return !_absent.contains(name); }
+
+        /// <summary>Why too few of the units <paramref name="ask"/> names are ever in play to be near; none if they may be.</summary>
+        std::optional<std::string> WhyNotNear(const MCEventCondition& ask) const
+        {
+            // Units named before a force was picked instead (the Events box keeps them) aren't asked about.
+            if (ask.Force.has_value())
+            {
+                return std::nullopt;
+            }
+
+            const auto missing =
+                std::ranges::find_if(ask.Units, [this](const std::string& name) { return !ComesIn(name); });
+            const auto there =
+                std::ranges::count_if(ask.Units, [this](const std::string& name) { return ComesIn(name); });
+            const auto wanted = ask.Number > 0 ? ask.Number : static_cast<int32_t>(ask.Units.size());
+            return missing == ask.Units.end() || there >= wanted
+                       ? std::nullopt
+                       : std::optional(
+                             std::format("no event brings in {} (only a script of your own could)", Quoted(*missing)));
+        }
+
         std::optional<std::string> WhyNotAll(const std::vector<MCEventCondition>& asks) const
         {
             for (const MCEventCondition& ask : asks)
@@ -425,6 +534,8 @@ namespace
 
                     return why;
                 }
+                case MCEventAsk::Near:
+                    return WhyNotNear(ask);
                 default:
                     return std::nullopt;
             }
@@ -432,16 +543,9 @@ namespace
 
         const MCMissionSource& _mission;
         std::vector<bool> _canHappen;
+        /// <summary>The units that only an event brings in, and that none which can happen does.</summary>
+        std::set<std::string> _absent;
     };
-
-    /// <summary>Whether an event decides the objective <paramref name="number"/> (from 1) of <paramref name="team"/>.</summary>
-    bool IsDecided(const MCMissionSource& mission, int32_t team, int32_t number)
-    {
-        const auto decides = [team, number](const MCEventAction& act)
-        { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; };
-        return std::ranges::any_of(mission.Events, [&decides](const MCMissionEvent& event)
-                                   { return std::ranges::any_of(event.Do, decides); });
-    }
 }
 
 bool MCEventCondition::operator==(const MCEventCondition& other) const = default;
@@ -460,6 +564,20 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
             AddBuildings(act.Things, names);
             std::ranges::for_each(act.Orders, [&names](const MCMissionOrders& orders) { AddTargets(orders, names); });
         }
+    }
+
+    return names;
+}
+
+std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& events)
+{
+    std::vector<std::string> names = MCBuildingsOfEvents(events);
+
+    for (const MCMissionEvent& event : events)
+    {
+        AddUnits(event.When, names);
+        AddUnits(event.OnlyIf, names);
+        std::ranges::for_each(event.Do, [&names](const MCEventAction& act) { AddNames(act.Units, names); });
     }
 
     return names;
@@ -523,7 +641,7 @@ std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
             const MCMissionObjective& objective = mission.Objectives[team][i];
 
             if (const auto number = static_cast<int32_t>(i) + 1;
-                objective.Do == MCObjectiveKind::ByEvents && !IsDecided(mission, static_cast<int32_t>(team), number))
+                objective.Do == MCObjectiveKind::ByEvents && !reach.IsDecided(static_cast<int32_t>(team), number))
             {
                 const std::string whose = mission.Kind == MCMissionKind::Match
                                               ? std::format(" of {}", MCMissionWords::Teams[team])

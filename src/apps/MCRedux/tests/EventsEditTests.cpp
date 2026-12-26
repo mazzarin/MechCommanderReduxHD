@@ -504,12 +504,38 @@ TEST_CASE("Events box: a mission the editor kept comes back with its events, a m
     REQUIRE(putKeptMission(edited, text));
     CHECK(missionOf(edited) == kept);
 
-    // Anything else that is wrong leaves the map as it is.
+    // Orders and objectives half made come back as they were too, and the events with them.
+    MCMissionSource half = kept;
+    half.Units.front().Orders = {.Do = MCUnitOrder::Sentry};
+    half.Units.front().Then = {{.Do = MCUnitOrder::Sentry}};
+    half.Objectives[0].push_back({.Do = MCObjectiveKind::DestroyEnemies});
+    CHECK(LinesOf(MCReadMission(MCMissionText(half)).Mistakes).contains("never ends"));
+    REQUIRE(putKeptMission(edited, MCMissionText(half)));
+    CHECK(missionOf(edited) == half);
+    REQUIRE(putKeptMission(edited, text));
+
+    // A word or a number that nothing has leaves the map as it is.
     MCMissionSource wrong = kept;
     wrong.Units.front().Type = "Nothing";
     CHECK(!putKeptMission(edited, MCMissionText(wrong)));
     CHECK(!putKeptMission(edited, text.substr(0, text.size() / 2)));
     CHECK(missionOf(edited) == kept);
+
+    // A building with a side that nothing but an event takes: without the events it couldn't have one.
+    std::string sided(MatchText);
+    constexpr std::string_view Depot = R"("depot": { "type": "Processing Plant", "at": [160, 200])";
+    sided.replace(sided.find(Depot), Depot.size(), std::string(Depot) + R"(, "side": "team 2")");
+    const MCMissionReading reading = MCReadMission(sided);
+    CHECK_EQ(LinesOf(reading.Mistakes), "");
+    putMission(edited, reading.Mission);
+    const MCMissionSource withSide = missionOf(edited);
+    putMission(edited, MCReadMission(MatchText).Mission);
+    REQUIRE(putKeptMission(edited, MCMissionText(withSide)));
+    CHECK_EQ(MCMissionText(missionOf(edited)), MCMissionText(withSide));
+    const auto depot = std::ranges::find(withSide.Buildings, "depot", &MCMissionBuilding::Name);
+    REQUIRE(depot != withSide.Buildings.end());
+    CHECK(depot->Side.has_value());
+    CHECK_EQ(edited.events.size(), 2U);
 }
 
 TEST_CASE("Events box: a condition's settings are the map's own things, and say what is missing")
@@ -533,9 +559,9 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
              "depot (Processing Plant)\ngate (Large Gate)\nplant (Processing Plant)\nA place by its cell\n");
     near.setValue(EventSettingId::Place, 3);
     CHECK_EQ(near.mistake(), "Type a column and a row, or pick the place on the map.");
-    near.setCell(EventSettingId::PlaceCell, MCMapCell{9999, 3});
+    near.setCell(EventSettingId::PlaceCell, 9999, 3);
     CHECK_EQ(near.mistake(), "That place is off the map.");
-    near.setCell(EventSettingId::PlaceCell, MCMapCell{230, 118});
+    near.setCell(EventSettingId::PlaceCell, 230, 118);
     near.setValue(EventSettingId::Within, std::nullopt);
     CHECK_EQ(near.mistake(), "Within: type a number from 1 to 2000.");
     near.setValue(EventSettingId::Within, 60);
@@ -565,7 +591,7 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     CHECK_EQ(SettingOf(near, EventSettingId::Place).choices.size(), 5U);
     CHECK_EQ(std::get<MCEventCondition>(near.part()).Among[0].Things[0].Name, "Processing Plant 1");
     near.setPicked(EventSettingId::Place, {10, 12});
-    CHECK_EQ(SettingOf(near, EventSettingId::PlaceCell).cell->Row, 12);
+    CHECK_EQ(SettingOf(near, EventSettingId::PlaceCell).row, 12);
 
     // Captured: what can be, by a side or anyone.
     EventPartEdit captured = edit.editLine(0, EventList::When, std::nullopt);
@@ -645,11 +671,16 @@ TEST_CASE("Events box: an action's settings are the map's own things, and say wh
     act.setKind(KindNamed(act, "Wake units"));
     CHECK_EQ(NamesOf(SettingOf(act, EventSettingId::Units)), "*sleeper (Bulldog, Team 1)\n");
     act.setPicked(EventSettingId::Units, {250, 100});
-    CHECK_EQ(NamesOf(SettingOf(act, EventSettingId::Units)), "*sleeper (Bulldog, Team 1)\n*prey (Sedan, Team 2)\n");
+    CHECK_EQ(act.mistake(), "prey isn't asleep: choose Asleep until woken in its settings.");
+    CHECK_EQ(NamesOf(SettingOf(act, EventSettingId::Units)), "*sleeper (Bulldog, Team 1)\n");
     act.setPicked(EventSettingId::Units, {10, 10});
     CHECK_EQ(act.mistake(), "No unit stands there.");
+    act.setPicked(EventSettingId::Units, {100, 165});
+    CHECK_EQ(act.mistake(), "");
     act.setKind(KindNamed(act, "Bring in units"));
     CHECK_EQ(NamesOf(SettingOf(act, EventSettingId::Units)), "*late (Bulldog, Team 1)\n");
+    act.setPicked(EventSettingId::Units, {100, 165});
+    CHECK_EQ(act.mistake(), "sleeper is in play without it: choose Out of play in its settings.");
 
     act.setKind(KindNamed(act, "Open or close gates"));
     CHECK_EQ(NamesOf(SettingOf(act, EventSettingId::Things)), "*gate (Large Gate, Neutral)\n");
@@ -694,6 +725,184 @@ TEST_CASE("Events box: an action's settings are the map's own things, and say wh
     CHECK_EQ(act.mistake(), "Type minutes and seconds, as 2:30.");
     act.setText(EventSettingId::Clock, "1:30");
     CHECK_EQ(Said(act, mission), "Wait 1:30");
+}
+
+TEST_CASE("Events box: a thing without a name is never given one that an event has for a thing that is gone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-names");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    // An event waits for a building that was deleted, and the plant beside it has no name yet.
+    constexpr std::string_view Gone = "Processing Plant 1";
+    MCEventCondition gone{.Ask = MCEventAsk::Destroyed};
+    gone.Things.push_back({.Name = std::string(Gone), .Cell = std::nullopt});
+    edited.events.front().When.push_back(gone);
+    PutBuilding(edited, "Processing Plant", 60, 60);
+    EditorObject* const plant = buildingOn(edited, {.Col = 60, .Row = 60});
+    REQUIRE(plant != nullptr);
+    CHECK_EQ(plant->name, "");
+    const EventsEdit edit(edited);
+    EventPartEdit destroyed = edit.editLine(0, EventList::When, std::nullopt);
+    destroyed.setKind(KindNamed(destroyed, "Buildings are destroyed"));
+    destroyed.setPicked(EventSettingId::Things, {60, 60});
+    CHECK_EQ(destroyed.mistake(), "");
+    CHECK_EQ(plant->name, "Processing Plant 2");
+
+    // Nor when a save names what has a part in the mission.
+    plant->name.clear();
+    plant->side = 1;
+    const MCMissionSource mission = missionOf(edited);
+    CHECK(!std::ranges::contains(mission.Buildings, Gone, &MCMissionBuilding::Name));
+}
+
+TEST_CASE("Events box: a building picked isn't given the name of one that is gone, taken out of the events since")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-taken-out");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    MCEventAction strike{.Act = MCEventAct::Strike};
+    strike.Things.push_back({.Name = "Processing Plant 1", .Cell = std::nullopt});
+    edited.events.front().Do.push_back(strike);
+    PutBuilding(edited, "Processing Plant", 60, 60);
+    EditorObject* const plant = buildingOn(edited, {.Col = 60, .Row = 60});
+    REQUIRE(plant != nullptr);
+
+    // The box can still be cancelled, or its changes undone: the strike is then back, on the plant that is gone.
+    EventsEdit edit(edited);
+    edit.removeLine(0, {EventList::Do, 1});
+    EventPartEdit act = edit.editLine(0, EventList::Do, std::nullopt);
+    act.setKind(KindNamed(act, "Call an artillery strike"));
+    act.setPicked(EventSettingId::Place, {60, 60});
+    CHECK_EQ(act.mistake(), "");
+    CHECK_EQ(plant->name, "Processing Plant 2");
+}
+
+TEST_CASE("Events box: units ticked before a side was chosen have no part in the condition")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-side");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    EventsEdit edit(edited);
+    constexpr int32_t TheseUnits = 3;
+
+    for (const std::string_view kind : {"Few units are left", "Units are near a place"})
+    {
+        EventPartEdit part = edit.editLine(1, EventList::When, std::nullopt);
+        part.setKind(KindNamed(part, kind));
+        part.setValue(EventSettingId::Force, TheseUnits);
+        part.setTicked(EventSettingId::Units, 1, true);
+        CHECK_EQ(std::get<MCEventCondition>(part.part()).Units, std::vector<std::string>{"prey"});
+        part.setValue(EventSettingId::Force, 1);
+        CHECK(std::get<MCEventCondition>(part.part()).Units.empty());
+        // They are ticked still if the choice goes back to them.
+        EventPartEdit back = part;
+        back.setValue(EventSettingId::Force, TheseUnits);
+        CHECK_EQ(std::get<MCEventCondition>(back.part()).Units, std::vector<std::string>{"prey"});
+        edit.setLine(1, EventList::When, std::nullopt, part.part());
+    }
+
+    // So one of them can go, and nothing is wrong with the condition.
+    edited.events = edit.events();
+    const auto prey = std::ranges::find(edited.movers, "prey", &EditorObject::name);
+    REQUIRE(prey != edited.movers.end());
+    (*prey)->name = "hunter";
+    CHECK(EventsEdit(edited).findingsOf(1).empty());
+}
+
+TEST_CASE("Events box: a column typed without a row stays while its box is away or changes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-half");
+    const Map map(MatchText);
+    const EventsEdit edit(map.Get());
+    constexpr std::string_view TypeBoth = "Type a column and a row, or pick the place on the map.";
+    EventPartEdit act = edit.editLine(0, EventList::Do, std::nullopt);
+    act.setKind(KindNamed(act, "Move an objective's marker"));
+    act.setCell(EventSettingId::MarkerCell, 120, std::nullopt);
+    CHECK_EQ(act.mistake(), TypeBoth);
+    CHECK(SettingOf(act, EventSettingId::MarkerCell).col == 120);
+    CHECK(!SettingOf(act, EventSettingId::MarkerCell).row.has_value());
+    act.setCell(EventSettingId::MarkerCell, 120, 90);
+    CHECK_EQ(act.mistake(), "");
+    // The other's emptied: what's left is no place, and isn't the last one's either.
+    act.setCell(EventSettingId::MarkerCell, std::nullopt, 90);
+    CHECK_EQ(act.mistake(), TypeBoth);
+    CHECK(!std::get<MCEventAction>(act.part()).At.has_value());
+    CHECK(SettingOf(act, EventSettingId::MarkerCell).row == 90);
+
+    // A condition's place, while its side gives way to units by name; another place starts empty.
+    EventPartEdit near = edit.editLine(0, EventList::When, std::nullopt);
+    constexpr int32_t PlaceByCell = 3;
+    near.setValue(EventSettingId::Place, PlaceByCell);
+    near.setCell(EventSettingId::PlaceCell, 70, std::nullopt);
+    near.setValue(EventSettingId::Force, 3);
+    CHECK(SettingOf(near, EventSettingId::PlaceCell).col == 70);
+    near.setValue(EventSettingId::Place, 0);
+    near.setValue(EventSettingId::Place, PlaceByCell);
+    CHECK(!SettingOf(near, EventSettingId::PlaceCell).col.has_value());
+}
+
+TEST_CASE("Events box: a mistake is said of its own event, whatever the events are called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-paths");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    const MCEventCondition gone{.Ask = MCEventAsk::After, .Event = "gone"};
+    const MCEventCondition start{.Ask = MCEventAsk::Time};
+    const MCEventAction alarm{.Act = MCEventAct::Alarm};
+
+    for (const bool isFirst : {true, false})
+    {
+        const MCMissionEvent waits{.Name = "A", .When = {gone}, .Do = {alarm}};
+        const MCMissionEvent other{.Name = "A/when/1", .When = {start}, .Do = {alarm}};
+        edited.events = isFirst ? std::vector{waits, other} : std::vector{other, waits};
+        const EventsEdit edit(edited);
+        CHECK_EQ(edit.findingsOf(isFirst ? 0 : 1, EventLine{EventList::When, 0}).size(), 1U);
+        CHECK(edit.findingsOf(isFirst ? 1 : 0).empty());
+    }
+}
+
+TEST_CASE("Events box: back from a pick, it says what the map is like by then")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-refresh");
+    const Map map(MatchText);
+    EventsEdit edit(map.Get());
+    CHECK_EQ(Found(edit), "");
+    const auto sleeper = std::ranges::find(map.Get().movers, "sleeper", &EditorObject::name);
+    REQUIRE(sleeper != map.Get().movers.end());
+    (*sleeper)->name = "dreamer";
+    edit.refresh();
+    CHECK(Found(edit).contains("sleeper"));
+    CHECK_EQ(edit.events().size(), 2U);
 }
 
 TEST_CASE("Events box: a kind of action it hasn't is shown and kept, not changed")

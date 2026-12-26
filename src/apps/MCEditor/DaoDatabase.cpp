@@ -8,6 +8,11 @@ namespace
 {
     /// <summary>FitAbl.mdb's code page (its text columns say 0x4e4).</summary>
     constexpr UINT JET_CODE_PAGE = 1252;
+    /// <summary>
+    /// How long a statement waits for another program, a second command or the editor's window, to finish writing, in
+    /// milliseconds: as long as one command waits for another on the same map.
+    /// </summary>
+    constexpr int WRITER_WAIT = 10'000;
 
     /// <summary>The SQLite file for the database named <paramref name="name"/>: "X.mdb" becomes "X.db".</summary>
     CString databaseFile(const CString& name)
@@ -397,6 +402,7 @@ void DaoDatabase::Open(LPCTSTR lpszName, BOOL bExclusive, BOOL bReadOnly, LPCTST
         ThrowDaoException(path + ": " + error, code);
     }
 
+    sqlite3_busy_timeout(m_pConnection, WRITER_WAIT);
     // Jet enforced the relationships; SQLite does when asked, on each connection.
     sqlite3_exec(m_pConnection, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
 
@@ -454,9 +460,11 @@ sqlite3* DaoDatabase::GetHandle() const
     return m_pConnection;
 }
 
-DaoTransaction::DaoTransaction(DaoDatabase& database) : m_pConnection(database.GetHandle())
+DaoTransaction::DaoTransaction(DaoDatabase& database, DaoAccess access) : m_pConnection(database.GetHandle())
 {
-    if (CString error; m_pConnection == nullptr || !execute(m_pConnection, "BEGIN;", error))
+    const char* const begin = access == DaoAccess::Write ? "BEGIN IMMEDIATE;" : "BEGIN;";
+
+    if (CString error; m_pConnection == nullptr || !execute(m_pConnection, begin, error))
     {
         const int code = m_pConnection != nullptr ? sqlite3_errcode(m_pConnection) : 0;
         m_pConnection = nullptr;

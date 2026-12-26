@@ -7,6 +7,7 @@
 #include "mission/MCOrdersScript.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -22,6 +23,10 @@ namespace
     inline constexpr int32_t RESPONSE_LINE_SIZE = 0xf9;
     /// <summary>A FastFile entry's name field.</summary>
     inline constexpr size_t ENTRY_NAME_SIZE = 250;
+
+    /// <summary>The game's own archives, in its folder, and what a map called as one adds to its archive's name.</summary>
+    constexpr const char* GAME_ARCHIVES[] = {"ART", "MISC", "MISSION", "SHAPES", "TERRAIN"};
+    constexpr const char* MAP_ARCHIVE_SUFFIX = "_MAP";
 
 #pragma pack(push, 1)
     /// <summary>A FastFile's directory entry.</summary>
@@ -174,13 +179,22 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
     return true;
 }
 
-void buildFastFile(const char* responseName, const char* fastFileName)
+CString distributionArchiveName(const CString& name)
 {
+    const bool isGames =
+        std::ranges::any_of(GAME_ARCHIVES, [&name](const char* archive) { return name.CompareNoCase(archive) == 0; });
+    return name + (isGames ? MAP_ARCHIVE_SUFFIX : "") + ".FST";
+}
+
+bool buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+{
+    const auto pathOf = [&elsewhere](const char* name) -> CString
+    { return elsewhere.has_value() && elsewhere->name == name ? elsewhere->path : CString(name); };
     File response;
 
     if (response.open(responseName, READ, 50) != 0)
     {
-        return;
+        return false;
     }
 
     File fastFile;
@@ -191,10 +205,12 @@ void buildFastFile(const char* responseName, const char* fastFileName)
 
     if (fastFile.create(fastFileName) != 0)
     {
-        return;
+        return false;
     }
 
-    fastFile.writeLong(count);
+    bool isWhole = fastFile.writeLong(count) == NO_ERR;
+    const auto write = [&fastFile, &isWhole](const void* bytes, int32_t size)
+    { isWhole = fastFile.write(static_cast<const uint8_t*>(bytes), size) == size && isWhole; };
 
     // The directory: each file's sizes, packed in trial.
     for (FastFileEntry& entry : entries)
@@ -205,9 +221,9 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         strcpy_s(entry.name, line);
         File source;
 
-        if (source.open(line, READ, 50) != 0)
+        if (source.open(pathOf(line), READ, 50) != 0)
         {
-            return;
+            return false;
         }
 
         entry.offset = offset;
@@ -218,9 +234,9 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         {
             File data;
 
-            if (data.open(entry.name, READ, 50) != 0)
+            if (data.open(pathOf(entry.name), READ, 50) != 0)
             {
-                return;
+                return false;
             }
 
             const std::vector<uint8_t> bytes = readAll(data, entry.size);
@@ -234,7 +250,7 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         }
 
         offset += entry.size;
-        fastFile.write(reinterpret_cast<const uint8_t*>(&entry), static_cast<int32_t>(sizeof(entry)));
+        write(&entry, static_cast<int32_t>(sizeof(entry)));
     }
 
     response.close();
@@ -244,9 +260,9 @@ void buildFastFile(const char* responseName, const char* fastFileName)
     {
         File source;
 
-        if (source.open(entry.name, READ, 50) != 0)
+        if (source.open(pathOf(entry.name), READ, 50) != 0)
         {
-            return;
+            return false;
         }
 
         if (entry.realSize != 0)
@@ -255,16 +271,17 @@ void buildFastFile(const char* responseName, const char* fastFileName)
 
             if (entry.realSize == entry.size)
             {
-                fastFile.write(bytes.data(), entry.realSize);
+                write(bytes.data(), entry.realSize);
             }
             else
             {
                 std::vector<uint8_t> packed(LZCompressBound(entry.realSize));
                 const int32_t packedSize = LZCompress(packed.data(), bytes.data(), entry.realSize);
-                fastFile.write(packed.data(), packedSize);
+                write(packed.data(), packedSize);
             }
         }
     }
 
     fastFile.close();
+    return isWhole;
 }

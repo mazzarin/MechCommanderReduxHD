@@ -10,6 +10,7 @@
 #include "MissionForce.h"
 #include "MissionForceAction.h"
 #include "MissionRecordSet.h"
+#include "OwnScript.h"
 #include "SettingsPlayerDialog.h"
 #include "ShopDialog.h"
 #include "StartingForceDialog.h"
@@ -247,9 +248,10 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.Add("st Scenario0 = \"" + name + "\"");
     rewriteMissionFile(name, guid, CAMPAIGN_PREFIX, ".FIT", lines);
 
-    // The campaign file is kept aside while the copy takes the .dpk's name.
+    // The campaign file is kept aside while the copy takes its name: the save's, which the game finds it by. (The
+    // original gave it the .dpk's, so a mission sent under another name couldn't be played.)
     CFile::Rename(CAMPAIGN_PREFIX + name + ".FIT", CAMPAIGN_HOLDER);
-    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + dpkName + ".FIT");
+    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + name + ".FIT");
 
     CStdioFile response;
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
@@ -260,7 +262,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
         response.WriteString(MISSIONS_FOLDER + guid + extension);
     }
 
-    response.WriteString(CAMPAIGN_PREFIX + dpkName + ".FIT\n");
+    response.WriteString(CAMPAIGN_PREFIX + name + ".FIT\n");
 
     for (const char* extension :
          {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n"})
@@ -272,9 +274,14 @@ void SingleView::OnFileWriteDistributionFileDpk()
     response.WriteString(ordersScript);
     response.WriteString(ownScript);
     response.WriteString(ownProfilesToPack(*map(), name));
+    // Asked before the file was: they can go along.
+    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, name + ".fst");
+    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
+    const CString archive = guid + ".FST";
+    const CString archiveName = distributionArchiveName(name);
+    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the terrain, missions and warriors folders.
     const CString copies = "*" + guid + "*.*";
@@ -296,18 +303,20 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     _chdir("..\\..\\..");
-    DeleteFileA(CAMPAIGN_PREFIX + dpkName + ".FIT");
+    DeleteFileA(CAMPAIGN_PREFIX + name + ".FIT");
     CFile::Rename(CAMPAIGN_HOLDER, CAMPAIGN_PREFIX + name + ".Fit");
 
     // The .dpk: the mission's save and the FastFile of its files.
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
     response.WriteString("data\\savegame\\" + name + ".sol\n");
-    response.WriteString(name + ".FST\n\n");
+    response.WriteString(archiveName + "\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, folder + dpkName + DPK_EXTENSION);
+    const CString dpk = folder + dpkName + DPK_EXTENSION;
+    const bool isWritten =
+        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
-    DeleteFileA(name + ".FST");
+    DeleteFileA(archive);
 
-    playDistributionSound();
+    tellDistributionFile(dpk, isWritten);
     EndWaitCursor();
 }

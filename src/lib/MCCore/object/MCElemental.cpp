@@ -626,7 +626,10 @@ auto MCElemental::Update() -> int32_t
         newPosition.X = move.X + Position.X;
         newPosition.Y = move.Y + Position.Y;
         newPosition.Z = move.Z + Position.Z;
+        const bool wasDestroyed = IsDestroyed() != 0;
         SetPosition(newPosition);
+        // Port-only (Redux HD): over the map's edge it has withdrawn (MCMover::SetPosition), as at its way out below.
+        Removed = Removed || (!wasDestroyed && IsDestroyed() != 0);
         DistanceSinceMarkSeen =
             static_cast<float>(std::sqrt(static_cast<double>(move.X) * move.X + static_cast<double>(move.Y) * move.Y +
                                          static_cast<double>(move.Z) * move.Z) +
@@ -635,7 +638,7 @@ auto MCElemental::Update() -> int32_t
 
         const int visibleNow = OnScreen();
 
-        if (Withdrawing != 0 && WithdrawalEnds(visibleNow))
+        if (Withdrawing != 0 && !Removed && WithdrawalEnds(visibleNow))
         {
             ObjType->HandleDestruction(*this, 0);
             Removed = true;

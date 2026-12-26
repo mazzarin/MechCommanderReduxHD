@@ -18,6 +18,7 @@
 #include "network/MCMultiPlayer.h"
 #include "gui/MCFloatHelp.h"
 #include "gui/MCGuiEvent.h"
+#include "gui/MCGuiScrollTextObject.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCUpdateDisplay.h"
 #include "gui/MCGuiSystem.h"
@@ -38,7 +39,9 @@
 #include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
 #include "mission/MCMission.h"
+#include "mission/MCSalvageLines.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCBattleMech.h"
 #include "object/MCMoverParts.h"
 #include "object/MCCommander.h"
@@ -188,10 +191,9 @@ namespace
         }
     }
 
-    /// <summary>Sends the interface the key <paramref name="command"/> is bound to, going down or coming up.</summary>
-    void SendCommandKey(MCKeyCommand command, bool down)
+    /// <summary>Sends the interface <paramref name="key"/>, a scan code with its modifiers, down or up.</summary>
+    void SendBoundKey(uint32_t key, bool down)
     {
-        const uint32_t key = TacticalInterface()->Key(command);
         MCGuiEvent event;
         event.Clear();
         event.Type = down ? MCGuiEventType::KeyDown : MCGuiEventType::KeyUp;
@@ -200,6 +202,12 @@ namespace
         event.CtrlKey = (key & KeyCtrl) != 0 ? 1 : 0;
         event.AltKey = (key & KeyAlt) != 0 ? 1 : 0;
         TacticalInterface()->HandleEvent(event);
+    }
+
+    /// <summary>Sends the interface the key <paramref name="command"/> is bound to, going down or coming up.</summary>
+    void SendCommandKey(MCKeyCommand command, bool down)
+    {
+        SendBoundKey(TacticalInterface()->Key(command), down);
     }
 
     /// <summary>Presses and lets go of the key <paramref name="command"/> is bound to.</summary>
@@ -1750,7 +1758,7 @@ TEST_CASE_ISOLATED(
         say(line);
     }
 
-    iface->ShowPage(MCTacmapPage::Salvage);
+    iface->ShowPage(MCTacmapPage::Chat);
     Frames(Settle);
     const std::shared_ptr<MCGuiChatWindow> chat = TacticalMap()->ChatWindow.Lock();
     REQUIRE(chat != nullptr);
@@ -1974,7 +1982,7 @@ TEST_CASE_ISOLATED(
 
     // Opened again, it shows the newest.
     Frames(Settle);
-    iface->ShowPage(MCTacmapPage::Salvage);
+    iface->ShowPage(MCTacmapPage::Chat);
     Frames(Settle);
     CHECK(bottom().ends_with("On my way"));
 }
@@ -2033,7 +2041,7 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
     // The CHAT key: the page, its line taking the keys.
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Frames(TypeFrames);
-    CHECK(iface->Battle().Page == MCTacmapPage::Salvage);
+    CHECK(iface->Battle().Page == MCTacmapPage::Chat);
     CHECK(layer.Typing());
 
     // Typed and sent: to all, the player's own line; the keys the battle's again.
@@ -2792,4 +2800,223 @@ TEST_CASE_ISOLATED(
     }
 
     GHdArt = 0;
+}
+
+namespace
+{
+    /// <summary>
+    /// A tab of the co-op panel's strip: its page, its first row and its word's, and 1998's picture with that tab open,
+    /// with its word's rows there.
+    /// </summary>
+    struct MCCoopTab
+    {
+        MCTacmapPage Page = MCTacmapPage::Map;
+        int32_t Top = 0;
+        int32_t Word = 0;
+        std::string_view Lit;
+        int32_t LitWord = 0;
+        int32_t LitWordEnd = 0;
+    };
+
+    constexpr std::array<MCCoopTab, 5> CoopTabs = {{{MCTacmapPage::Map, 28, 35, "mfdmts01.tga", 43, 62},
+                                                    {MCTacmapPage::Info, 60, 66, "mfddts01.tga", 84, 106},
+                                                    {MCTacmapPage::Mission, 94, 100, "mfdbts01.tga", 124, 164},
+                                                    {MCTacmapPage::Salvage, 146, 152, "mfdsts01.tga", 182, 221},
+                                                    {MCTacmapPage::Chat, 197, 203, "mfdsts03.tga", 193, 215}}};
+    /// <summary>The row after the strip's last that opens a page.</summary>
+    constexpr int32_t TabsEnd = 0xe3;
+
+    /// <summary>
+    /// The strip's bands on this panel, in order: each page's first row and the row after its last ("0 28-60, ...").
+    /// </summary>
+    std::string TabBands(const MCTabStrip& strip)
+    {
+        std::string bands;
+        std::optional<MCTacmapPage> open;
+
+        for (int32_t row = 0; row <= TabsEnd; row++)
+        {
+            const std::optional<MCTacmapPage> page = strip.TabAt(row);
+
+            if (page == open)
+            {
+                continue;
+            }
+
+            bands += open.has_value() ? std::format("-{} ", row) : "";
+            bands += page.has_value() ? std::format("{} {}", std::to_underlying(*page), row) : "";
+            open = page;
+        }
+
+        return bands;
+    }
+
+    /// <summary>
+    /// Whether the screen shows <paramref name="tab"/>'s word on <paramref name="strip"/> as 1998's picture with that tab
+    /// open has it, letter for letter (its transparent pixels aside).
+    /// </summary>
+    bool WordLit(MCGuiObject& strip, const MCCoopTab& tab)
+    {
+        MCGuiPort picture;
+        REQUIRE_EQ(picture.Init(tab.Lit), 0);
+        const std::vector<uint8_t> screen = ShownScreen();
+        const int32_t screenWidth = ScreenPort()->Width();
+
+        for (int32_t row = tab.LitWord; row < tab.LitWordEnd; row++)
+        {
+            for (int32_t x = 0; x < picture.Width(); x++)
+            {
+                const uint8_t drawn = picture.Pixels()[static_cast<size_t>(row * picture.Width() + x)];
+                const int32_t shownRow = strip.GlobalY() + tab.Word + row - tab.LitWord;
+                const uint8_t shown = screen[static_cast<size_t>(shownRow * screenWidth + strip.GlobalX() + x)];
+
+                if (drawn != 0 && drawn != shown)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A key with its modifiers pressed and let go, whatever it is bound to.</summary>
+    void PressKey(uint32_t key)
+    {
+        SendBoundKey(key, true);
+        SendBoundKey(key, false);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"; fork issue 9): a co-op mission's panel has
+/// SALVAGE and CHAT, a match's CHAT alone, as in 1998. In CLASSIC: the strip's bands; each page by its tab, the open
+/// one's word alone lit, in 1998's letters; alt+S and alt+C, and Enter with the chat's line taking the keys; a line said
+/// while SALVAGE is open waits, its blinker on the CHAT tab, until CHAT is opened; the Uller's salvage listed as single
+/// player's. In MODERN: a tab for each, opening its page. Red before: co-op had no SALVAGE.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission's battle panel has SALVAGE beside CHAT, each with its tab and its key")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28741";
+    constexpr int32_t Places = 2;
+    constexpr uint32_t AltS = 0x1fu | KeyAlt;
+    constexpr uint32_t AltC = 0x2eu | KeyAlt;
+    // 1998's bands with CHAT last, and co-op's five.
+    constexpr std::string_view MatchBands = "0 28-76 1 76-116 2 116-174 4 174-227 ";
+    constexpr std::string_view CoopBands = "0 28-60 1 60-94 2 94-146 3 146-197 4 197-227 ";
+
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "COOPPANEL", Places) != nullptr);
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+
+    for (const bool coop : {false, true})
+    {
+        MCTest::Scope scope(coop ? "co-op" : "a match");
+        MCSetMatchFeaturesInForce(coop ? MCMatchFeature::Coop : 0);
+        iface->SetStyle(MCInterfaceStyle::Classic);
+        iface->TakePlayerKeys();
+        Frames(SettleFrames);
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        REQUIRE(map != nullptr);
+        const std::shared_ptr<MCTabStrip> strip = map->TabStrip.Lock();
+        REQUIRE(strip != nullptr);
+        CHECK_EQ(TabBands(*strip), coop ? CoopBands : MatchBands);
+        CHECK_EQ(iface->Key(MCKeyCommand::SalvagePage), coop ? AltS : AltC);
+
+        // By key.
+        iface->ShowPage(MCTacmapPage::Map);
+        PressKey(AltS);
+        CHECK(iface->Battle().Page == (coop ? MCTacmapPage::Salvage : MCTacmapPage::Map));
+        PressKey(AltC);
+        CHECK(iface->Battle().Page == MCTacmapPage::Chat);
+        iface->ShowPage(MCTacmapPage::Map);
+        PressCommandKey(MCKeyCommand::Chat);
+        CHECK(iface->Battle().Page == MCTacmapPage::Chat);
+        CHECK(GuiSystem().TextObject() == map->ChatWindow->ChatInput.Lock());
+        GuiSystem().SetText({});
+
+        // A player's own alt+C comes first.
+        uint32_t& lights = iface->Keys[static_cast<size_t>(MCKeyCommand::Lights)];
+        const uint32_t lightsKey = std::exchange(lights, coop ? AltC : lights);
+        iface->ShowPage(MCTacmapPage::Map);
+        PressKey(AltC);
+        CHECK(iface->Battle().Page == (coop ? MCTacmapPage::Map : MCTacmapPage::Chat));
+        lights = lightsKey;
+
+        if (!coop)
+        {
+            iface->SetStyle(MCInterfaceStyle::Modern);
+            Frames(2);
+            const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+            REQUIRE(deck != nullptr);
+            CHECK_EQ(DeckElements(*deck, "tab").size(), 3u);
+            continue;
+        }
+
+        // By tab, the open one's word alone lit.
+        for (const MCCoopTab& open : CoopTabs)
+        {
+            MCTest::Scope page(std::format("page {}", std::to_underlying(open.Page)));
+            Click(strip->GlobalX() + strip->Width() / 2, strip->GlobalY() + open.Top + 1);
+            MCTestGame::ParkCursor();
+            Frames(SettleFrames);
+            CHECK(iface->Battle().Page == open.Page);
+
+            for (const MCCoopTab& tab : CoopTabs)
+            {
+                CHECK_EQ(WordLit(*strip, tab), &tab == &open);
+            }
+        }
+
+        // A line said while SALVAGE is open: the CHAT tab blinks, its picture inside the tab, till CHAT is opened.
+        iface->ShowPage(MCTacmapPage::Salvage);
+        iface->NoteChatLine();
+        CHECK(iface->Battle().ChatUnread);
+        const std::shared_ptr<MCGuiObject> blinker = map->ChatBlinkerOff.Lock();
+        REQUIRE(blinker != nullptr);
+        CHECK(strip->TabAt(blinker->Y() - strip->Y()) == MCTacmapPage::Chat);
+        CHECK(blinker->Y() + blinker->Height() <= strip->Y() + strip->Height());
+        iface->ShowPage(MCTacmapPage::Chat);
+        CHECK(!iface->Battle().ChatUnread);
+
+        // The Uller left whole by its pilot (its roll pinned: 0 blows it apart).
+        const std::shared_ptr<MCBattleMech> uller = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(Uller));
+        REQUIRE(uller != nullptr);
+        uller->SalvageRoll = 1;
+        uller->HandleEjection();
+        Frames(EjectFrames);
+        iface->ShowPage(MCTacmapPage::Salvage);
+        Frames(SettleFrames);
+        CHECK_EQ(iface->Battle().Salvage.Pins().size(), 1u);
+        CHECK_EQ(map->SalvageText->NumLines, static_cast<int32_t>(MCSalvageLines::Of(*uller).size()));
+
+        // MODERN's.
+        iface->SetStyle(MCInterfaceStyle::Modern);
+        Frames(2);
+        const std::shared_ptr<MCBattleDeck> deck = ShownDeck();
+        REQUIRE(deck != nullptr);
+        const std::vector<Rml::Element*> tabs = DeckElements(*deck, "tab");
+        constexpr auto DeckTabs =
+            std::to_array<std::pair<std::string_view, MCTacmapPage>>({{"Data", MCTacmapPage::Info},
+                                                                      {"Briefing", MCTacmapPage::Mission},
+                                                                      {"Salvage", MCTacmapPage::Salvage},
+                                                                      {"Chat", MCTacmapPage::Chat}});
+        REQUIRE(tabs.size() == DeckTabs.size());
+
+        for (size_t tab = 0; tab < tabs.size(); tab++)
+        {
+            CHECK(tabs[tab]->GetInnerRML().contains(DeckTabs[tab].first));
+            ClickDeck(*tabs[tab]);
+            Frames(1);
+            CHECK(iface->Battle().Page == DeckTabs[tab].second);
+        }
+    }
+
+    MCSetMatchFeaturesInForce(0);
 }

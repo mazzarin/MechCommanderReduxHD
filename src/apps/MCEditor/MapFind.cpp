@@ -11,6 +11,7 @@
 #include "network/MCMapUnits.h"
 #include "network/MCNameSearch.h"
 #include "network/MCTileRuns.h"
+#include "platform/MCWindows1252.h"
 
 namespace
 {
@@ -45,7 +46,16 @@ namespace
                                                                        : objectTypeName(object->id);
             map.pieces.push_back(
                 {.piece = {.Name = name, .Col = object->cellCol, .Row = object->cellRow, .Id = object->id}});
-            map.names.push_back({.Name = std::move(name), .Kind = groupName(object->id)});
+            // Its own name in the mission finds it as well, as it's typed.
+            std::string kind = groupName(object->id);
+
+            if (!object->name.empty())
+            {
+                kind += " ";
+                kind += MCWindows1252::BytesOf(object->name).value_or(object->name);
+            }
+
+            map.names.push_back({.Name = std::move(name), .Kind = std::move(kind)});
         }
     }
 

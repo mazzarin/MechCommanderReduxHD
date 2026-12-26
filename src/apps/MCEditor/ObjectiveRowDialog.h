@@ -2,6 +2,8 @@
 
 #include <vector>
 
+#include "ObjectiveSettings.h"
+
 class EditorMap;
 class Objective;
 class ParameterField;
@@ -9,7 +11,7 @@ class ParameterField;
 /// <summary>
 /// The IDD_OBJECTIVE_ROW_DIALOG dialog: one row of the objectives dialog (<see cref="ObjectivesTeamDialog"/>), a child
 /// window with the objective's kind, description, Primary, Marker and Complete Previous boxes and a field per value.
-/// It edits a copy of the objective, which <see cref="save"/> hands back.
+/// It edits a copy of the objective, which <see cref="result"/> hands back.
 /// </summary>
 /// <remarks>
 /// 0x1a8 bytes, virtual table 0x004fd480. Port-only (Redux HD): the objective's other settings are in one line under its
@@ -42,13 +44,22 @@ public:
 
     /// <summary>
     /// Takes the fields' values and the boxes into the copy, refusing a value that isn't set (the first must be) and
-    /// two equal values. A row that had an objective puts a copy of the edited one on <paramref name="map"/> in its
-    /// place (<paramref name="result"/> unset), or with "None" hands it back to be removed; an empty row hands back a
-    /// new objective to be added.
+    /// two equal values.
     /// </summary>
-    /// <returns>0 when refused (after a message box), 1 for an empty row left at "None", else 2.</returns>
-    /// <remarks>0x0042cea0.</remarks>
-    int32_t save(Objective*& result, bool& added, bool& removed, EditorMap& map);
+    /// <returns>false when refused (after a message box).</returns>
+    /// <remarks>
+    /// 0x0042cea0. Port: the original puts the copy on the map here too, before the rows after it are taken
+    /// (<see cref="putObjectives"/>).
+    /// </remarks>
+    bool take(EditorMap& map);
+    /// <summary>The row's objective as it was and, once taken, as it is.</summary>
+    ObjectiveRow result() const;
+
+    /// <summary>
+    /// Port-only (Redux HD): leaves the keys to the dialog this is a row of, so that Tab goes through every row. The
+    /// original's went round in one.
+    /// </summary>
+    BOOL PreTranslateMessage(MSG* pMsg) override;
 
 protected:
     /// <remarks>0x0042c6e0.</remarks>

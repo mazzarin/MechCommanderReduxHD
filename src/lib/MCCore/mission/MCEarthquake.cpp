@@ -148,23 +148,6 @@ namespace
         return MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0;
     }
 
-    /// <summary>
-    /// Damages <paramref name="object"/> as an explosion does, in every game of a match: a hit is told in quarters of a
-    /// point, so many at most, and more in another hit (MCWeaponHitChunk).
-    /// </summary>
-    void Hit(MCGameObject& object, float damage)
-    {
-        constexpr float Quarters = 4.0f;
-        constexpr float Most = 255.0f;
-
-        for (float left = std::floor(damage * Quarters) / Quarters; left > 0.0f; left -= Most)
-        {
-            MCWeaponShotInfo shot;
-            shot.Init(nullptr, -1, std::min(left, Most), 0, 0.0f);
-            object.HandleWeaponHit(shot, MultiPlayer() != nullptr ? 1 : 0);
-        }
-    }
-
     /// <summary>Every standing mech in reach checks its footing, as after a hit to its leg.</summary>
     void CheckFooting(const MCQuake& quake)
     {
@@ -235,7 +218,8 @@ namespace
             if (Decides())
             {
                 const int32_t percent = shock.LeastDamage + RandomNumber(shock.MostDamage - shock.LeastDamage + 1);
-                Hit(*structure, static_cast<float>(level) * static_cast<float>(percent) * Percent * quake.Strength);
+                HitByNoOne(*structure,
+                           static_cast<float>(level) * static_cast<float>(percent) * Percent * quake.Strength);
             }
 
             MCParticles::AddDust(structure->GetPosition(), BuildingDust);
@@ -276,7 +260,7 @@ namespace
 
         if (const auto& span = spans[RandomNumber(static_cast<int32_t>(spans.size()))]; GetDamageLevel(*span, level))
         {
-            Hit(*span, static_cast<float>(level));
+            HitByNoOne(*span, static_cast<float>(level));
         }
     }
 

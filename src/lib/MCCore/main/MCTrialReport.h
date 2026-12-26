@@ -110,7 +110,7 @@ namespace MCTrialState
 struct MCTrialLine
 {
     MCTrialEvent Event = MCTrialEvent::Note;
-    /// <summary>When, in seconds of play.</summary>
+    /// <summary>When: the second of the mission's own time that it was seen in, or in which the trial was over.</summary>
     double At = 0.0;
     /// <summary>The unit's or building's part number, as the mission's scripts have it; 0 for none.</summary>
     int32_t Part = 0;

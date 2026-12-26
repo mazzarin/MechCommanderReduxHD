@@ -169,7 +169,7 @@ BEGIN
         MENUITEM "&Zoom Out\t-", ID_TOOLS_ZOOM_OUT
         MENUITEM "Spray &Trees\tT", ID_TOOLS_SPRAY_TREES
         MENUITEM "&Erase\tE", ID_TOOLS_ERASE
-        MENUITEM "R&otate\tLeft Arrow", ID_TOOLS_ROTATE
+        MENUITEM "R&otate", ID_TOOLS_ROTATE
         MENUITEM "Raise &Vertex\tUp Arrow", ID_TOOLS_RAISE_VERTEX
         MENUITEM "Lo&wer Vertex\tDown Arrow", ID_TOOLS_LOWER_VERTEX
         MENUITEM "Make &Hilly\tH", ID_TOOLS_MAKE_HILLY
@@ -389,7 +389,6 @@ BEGIN
     VK_DELETE,     ID_EDIT_CUT,                     VIRTKEY, NOINVERT, SHIFT
     VK_DOWN,       ID_LOWER,                        VIRTKEY, NOINVERT
     VK_ESCAPE,     ID_KEY_ESCAPE,                   VIRTKEY, NOINVERT
-    VK_F1,         ID_HELP,                         VIRTKEY, NOINVERT
     VK_F1,         ID_CONTEXT_HELP,                 VIRTKEY, NOINVERT, SHIFT
     VK_F10,        ID_KEY_F10,                      VIRTKEY, NOINVERT
     VK_F6,         ID_PREV_PANE,                    VIRTKEY, NOINVERT, SHIFT
@@ -499,7 +498,7 @@ FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 12, 204, 8
     CONTROL "", IDC_OPEN_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 12, 24, 268, 14
-    CONTROL "List1", IDC_MISSION_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 268, 160
+    CONTROL "List1", IDC_MISSION_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 268, 160
     CONTROL "", IDC_MISSION_PREVIEW, "Static", SS_BLACKFRAME, 288, 24, 136, 112
     CONTROL "", IDC_OPEN_SIZE, "Static", SS_LEFT | WS_GROUP, 288, 142, 136, 8
     CONTROL "Open its &mission too", IDC_OPEN_MISSION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 288, 158, 136, 10
@@ -514,7 +513,7 @@ EXSTYLE WS_EX_DLGMODALFRAME
 CAPTION "Save"
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
-    CONTROL "List2", IDC_SAVE_FILES, "SysListView32", LVS_LIST | LVS_SINGLESEL | LVS_SORTASCENDING | WS_BORDER | WS_TABSTOP, 12, 12, 288, 160
+    CONTROL "List2", IDC_SAVE_FILES, "SysListView32", LVS_SHAREIMAGELISTS | LVS_LIST | LVS_SINGLESEL | LVS_SORTASCENDING | WS_BORDER | WS_TABSTOP, 12, 12, 288, 160
     CONTROL "Map &Name", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 187, 44, 8
     CONTROL "", IDC_MAP_NAME, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 60, 184, 104, 14
     CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 176, 184, 60, 14
@@ -537,7 +536,7 @@ END
 
 IDD_OBJECTIVE_ROW_DIALOG DIALOGEX 0, 0, 584, 38
 STYLE WS_CHILD
-EXSTYLE WS_EX_TRANSPARENT
+EXSTYLE WS_EX_TRANSPARENT | WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "", IDC_OBJECTIVE_KIND, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 0, 12, 100, 160
@@ -576,8 +575,10 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 148, 190, 60, 14
 END
 
+// DS_CONTROL: a part of the box it is in, so it doesn't take the keys as it is made.
 IDD_OBJECTIVE_AREA_DIALOG DIALOGEX 0, 0, 72, 14
-STYLE WS_CHILD
+STYLE DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "", IDC_OBJECTIVE_AREA_TEXT, "Edit", ES_LEFT | ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 0, 0, 54, 14
@@ -660,8 +661,9 @@ BEGIN
     CONTROL "", IDC_END_HEALTH, "Edit", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 288, 100, 88, 14
 END
 
+// DS_CONTROL: a part of the box it is in, so it doesn't take the keys as it is made.
 IDD_BROWSE_FIELD_DIALOG DIALOGEX 0, 0, 72, 14
-STYLE WS_CHILD
+STYLE DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
@@ -897,7 +899,7 @@ CAPTION "Events"
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "&Events", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 12, 206, 8
-    CONTROL "List1", IDC_EVENT_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 24, 206, 156
+    CONTROL "List1", IDC_EVENT_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 24, 206, 156
     CONTROL "&Add", IDC_EVENT_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 184, 38, 14
     CONTROL "&Copy", IDC_EVENT_COPY, "Button", BS_PUSHBUTTON | WS_TABSTOP, 54, 184, 38, 14
     CONTROL "&Delete", IDC_EVENT_DELETE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 96, 184, 38, 14
@@ -907,13 +909,13 @@ BEGIN
     CONTROL "", IDC_EVENT_NAME, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 276, 12, 140, 14
     CONTROL "It can happen a&gain", IDC_EVENT_AGAIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 424, 14, 124, 10
     CONTROL "W&hen", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 38, 42, 8
-    CONTROL "List2", IDC_EVENT_WHEN_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 38, 272, 38
+    CONTROL "List2", IDC_EVENT_WHEN_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 38, 272, 38
     CONTROL "Add...", IDC_EVENT_WHEN_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 50, 42, 14
     CONTROL "Only &if", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 84, 42, 8
-    CONTROL "List3", IDC_EVENT_ONLY_IF_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 84, 272, 28
+    CONTROL "List3", IDC_EVENT_ONLY_IF_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 84, 272, 28
     CONTROL "Add...", IDC_EVENT_ONLY_IF_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 96, 42, 14
     CONTROL "D&o", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 120, 42, 8
-    CONTROL "List4", IDC_EVENT_DO_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 120, 272, 60
+    CONTROL "List4", IDC_EVENT_DO_LIST, "SysListView32", LVS_SHAREIMAGELISTS | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 120, 272, 60
     CONTROL "Add...", IDC_EVENT_DO_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 132, 42, 14
     CONTROL "Edi&t...", IDC_EVENT_LINE_EDIT, "Button", BS_PUSHBUTTON | WS_TABSTOP, 276, 184, 60, 14
     CONTROL "&Remove", IDC_EVENT_LINE_REMOVE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 340, 184, 60, 14
@@ -1169,7 +1171,7 @@ BEGIN
     IDS_MISSION                              "&Mission"
     IDS_THIS_MAP_CONTAINS_TOO                "This map contains too many objects to successfully run in a mission. Try removing some buildings, forest, bridges, or walls."
     IDS_SETTINGS                             "Settings"
-    IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME      "This map contains too many game play objects to successfully run in a mission.  Try removing some control buildings, Mech Bays, perimeter alrams, artillery crates or units."
+    IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME      "This map contains too many game play objects to successfully run in a mission. Try removing some control buildings, 'Mech bays, perimeter alarms, artillery crates or units."
 END
 
 STRINGTABLE
@@ -1290,14 +1292,14 @@ STRINGTABLE
 BEGIN
     ID_VIEW_GRIDLINES                        "Display the tile outlines.\nDisplay Grid"
     ID_MISSION_TIME_OF_DAY_DAY               "Set the mission by day.\nDay"
-    ID_MISSION_TIME_OF_DAY_DUSK              "Set the mission at dusk: MCRedux shows it darker with HD lighting on, and units see less.\nDusk"
-    ID_MISSION_TIME_OF_DAY_NIGHT             "Set the mission at night: MCRedux shows it dark with HD lighting on, and units see much less.\nNight"
+    ID_MISSION_TIME_OF_DAY_DUSK              "Set the mission at dusk. The game is darker with HD lighting on, and units see less.\nDusk"
+    ID_MISSION_TIME_OF_DAY_NIGHT             "Set the mission at night. The game is dark with HD lighting on, and units see much less.\nNight"
     ID_MISSION_WEATHER_CLEAR                 "Set the mission under a clear sky.\nClear"
-    ID_MISSION_WEATHER_RAIN                  "Set the mission in rain: MCRedux shows it with HD weather on, and nothing in play changes.\nRain"
-    ID_MISSION_WEATHER_DOWNPOUR              "Set the mission in a downpour: MCRedux shows heavier rain, with thunder, with HD weather on, and nothing in play changes.\nDownpour"
-    ID_MISSION_WEATHER_LIGHT_SNOW            "Set the mission in light snow: MCRedux shows flakes falling, barely settling, with HD weather on, and nothing in play changes.\nLight Snow"
-    ID_MISSION_WEATHER_SNOW                  "Set the mission in snow: MCRedux shows it settling on the ground as the mission goes, with HD weather on, and nothing in play changes.\nSnow"
-    ID_MISSION_WEATHER_BLIZZARD              "Set the mission in a blizzard: MCRedux shows driven snow soon covering the ground, with HD weather on, and nothing in play changes.\nBlizzard"
+    ID_MISSION_WEATHER_RAIN                  "Set the mission in rain. The game shows it with WEATHER on. In a match, it changes play too.\nRain"
+    ID_MISSION_WEATHER_DOWNPOUR              "Set the mission in a downpour, with thunder. The game shows it with WEATHER on. In a match, it changes play too.\nDownpour"
+    ID_MISSION_WEATHER_LIGHT_SNOW            "Set the mission in light snow, which barely settles. The game shows it with WEATHER on. In a match, it changes play too.\nLight Snow"
+    ID_MISSION_WEATHER_SNOW                  "Set the mission in snow, which settles as the mission goes. The game shows it with WEATHER on. In a match, it changes play too.\nSnow"
+    ID_MISSION_WEATHER_BLIZZARD              "Set the mission in a blizzard, which soon covers the ground. The game shows it with WEATHER on. In a match, it changes play too.\nBlizzard"
     ID_UNDO                                  "Undo the last operation.\nUndo"
     ID_REDO                                  "Redo the previously undone action.\nRedo"
     IDS_ASSIGN_A_SPECIFIC_HEIGHT             "Assign a specific height to all selected vertices.\nSet Height"
@@ -1595,6 +1597,7 @@ BEGIN
     IDS_MAP_OF_SOLO "Solo mission"
     IDS_MAP_YOURS "Yours"
     IDS_MAP_OF_GAME "The game's"
+    IDS_MAP_ADDED "Added"
     IDS_MAP_GROUND_ONLY "Ground only"
     IDS_MAP_TILES_DD "%d x %d tiles"
     IDS_END_WHEN_DESTROYED                   "End When Destroyed"
@@ -1688,12 +1691,12 @@ BEGIN
     IDS_THE_MISSION_LOAD_FAILED              "The mission load failed. %s"
     IDS_A_MULTIPLAYER_MISSION_REQUIRES       "A multiplayer mission requires at least one objective for each team. Currently Team 1 has %ld objectives and Team 2 has %ld objectives."
     IDS_YOU_MUST_ASSIGN_THREE                "You must assign three Drop Zones for each team. Currently Team 1 has %ld Drop Zones and Team 2 has %ld Drop Zones."
-    IDS_THE_S_COULD_NOT                      "The %s could not be saved because the specified combination of color %s and pilot skill %s was not in the database. Please tell Mike Lee."
-    IDS_THE_S_PARAMETER_IS                   "The %s Parameter is invalid."
+    IDS_THE_S_COULD_NOT                      "The %s could not be saved: the game has no crew for it with the colors %s and the pilot skill %s."
+    IDS_THE_S_PARAMETER_IS                   """%s"" isn't valid."
     IDS_THIS_S_IS_THE                        "This %s is the target of objective %s. If you change this alignment, the objective will become invalid and will be deleted. Continue anyway?"
-    IDS_THIS_MISSION_NEEDS_AT                "This mission needs at least one objective in order to be valid."
-    IDS_THIS_MAP_REQUIRES_AT                 "This map requires at least one Drop Zone."
-    IDS_THIS_MISSION_REQUIRES_AT             "This mission requires at least one unit."
+    IDS_THIS_MISSION_NEEDS_AT                "This mission needs at least one objective."
+    IDS_THIS_MAP_REQUIRES_AT                 "This mission needs at least one drop zone."
+    IDS_THIS_MISSION_REQUIRES_AT             "This mission needs at least one unit."
     IDS_DELETE_MISSION_S                     "Delete mission %s?"
     IDS_FAILED_TO_SAVE_S                     "Failed to save %s. %s"
     IDS_NOT_ENOUGH_MEMORY_TRY                "Not enough memory. Try zooming out."
@@ -1721,7 +1724,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_THE_S_FILE_IS                        "The %s file is already used by MechCommander. Please choose another name."
-    IDS_S_PARAMETE_LD_IS                     " %s Paramete %ld is Invalid."
+    IDS_S_PARAMETE_LD_IS                     """%s"" %ld isn't valid."
     IDS_THIS_S_IS_TARGETED_BY_A              "This %s is targeted by a %s. Deleting it will reset the %s's orders. Continue anyway?"
 END
 

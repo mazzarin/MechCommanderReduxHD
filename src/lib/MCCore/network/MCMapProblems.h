@@ -84,9 +84,12 @@ struct MCBlockedDropZone
 /// <summary>A point of a unit's path where no unit can go: in water, on a cliff or a building, or past the map's edge.</summary>
 struct MCBlockedPoint
 {
+    /// <summary>The unit; the first of those the event orders along it.</summary>
     MCMapPiece Unit;
     int32_t Col = 0;
     int32_t Row = 0;
+    /// <summary>The name of the event that gives the path; empty for one of the unit's own orders.</summary>
+    std::string Event;
 };
 
 /// <summary>An objective about more units than its side of the map has: it can't be won, or is lost at once.</summary>
@@ -107,6 +110,10 @@ struct MCMapFacts
     std::array<int32_t, 2> Objectives{};
     std::array<int32_t, 2> DropZones{};
     int32_t Units = 0;
+    /// <summary>
+    /// The map maker set an objective or added an event. The objectives count for nothing in this: a new map has some.
+    /// </summary>
+    bool IsBegun = false;
     /// <summary>What a match map's needs and limits are worked out from.</summary>
     MCMapContents Contents;
     /// <summary>What 1998's budgets count, for a match map any game can play.</summary>
@@ -150,7 +157,7 @@ enum class MCMapProblemKind
     NoObjectives,
     NoDropZones,
     NoUnits,
-    // A match map's teams lack an objective or a drop zone, or the map holds more than a match does.
+    // A match map's teams lack an objective or a drop zone, or the map holds more than its mission can.
     TeamObjectives,
     TeamDropZones,
     PastLimit,
@@ -217,9 +224,9 @@ bool MCStopsSave(MCMapProblemKind kind);
 std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map);
 
 /// <summary>
-/// Whether <paramref name="map"/> has anything of a mission yet: a unit, a drop zone, a link, or a single-player mission's
-/// objective (a match map starts with one). A new map has none, nor does one opened without its mission, as the game's
-/// own are: their missions ship compiled.
+/// Whether <paramref name="map"/> has anything of a mission yet: a unit, a drop zone, a link, or what the map maker set
+/// of its objectives and events. A new map has none, nor does one opened without its mission, as the game's own are:
+/// their missions ship compiled.
 /// </summary>
 bool MCHasMission(const MCMapFacts& map);
 

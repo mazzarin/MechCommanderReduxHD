@@ -19,6 +19,13 @@ namespace
     {
         return EditorTheme::get().scaled(size);
     }
+
+    /// <summary>The main window, while it has a window; none before and after.</summary>
+    CFrameWnd* mainFrame()
+    {
+        CFrameWnd* const frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd());
+        return frame != nullptr && ::IsWindow(frame->m_hWnd) ? frame : nullptr;
+    }
 }
 
 BEGIN_MESSAGE_MAP(EditorStatusBar, CMFCStatusBar)
@@ -124,4 +131,20 @@ void EditorStatusBar::OnLButtonDown(UINT nFlags, CPoint point)
     }
 
     CMFCStatusBar::OnLButtonDown(nFlags, point);
+}
+
+void showStatus(const char* text)
+{
+    if (CFrameWnd* const frame = mainFrame(); frame != nullptr)
+    {
+        frame->SetMessageText(text);
+    }
+}
+
+void showIdleStatus()
+{
+    if (CFrameWnd* const frame = mainFrame(); frame != nullptr)
+    {
+        frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+    }
 }

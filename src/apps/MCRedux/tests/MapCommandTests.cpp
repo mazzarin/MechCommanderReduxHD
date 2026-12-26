@@ -14,6 +14,7 @@
 #include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/PictureFont.h"
 
 #include "logistics/MCAddedMaps.h"
@@ -21,13 +22,16 @@
 #include "logistics/MCMatchMaps.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "update/MCUpdateLock.h"
 
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -54,6 +58,23 @@ namespace
                                                 { return unit.contains("name") && unit["name"] == name; });
         REQUIRE(found != trial["units"].end());
         return *found;
+    }
+
+    /// <summary>When a trial says <paramref name="what"/> of the unit or thing <paramref name="who"/>, by a key of its line.</summary>
+    std::vector<double> TimesOf(const nlohmann::json& trial, std::string_view what, std::string_view key,
+                                const nlohmann::json& who)
+    {
+        std::vector<double> times;
+
+        for (const nlohmann::json& event : trial["events"])
+        {
+            if (event.value("what", "") == what && event.contains(key) && event[key] == who)
+            {
+                times.push_back(event["at"].get<double>());
+            }
+        }
+
+        return times;
     }
 
     /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
@@ -99,6 +120,24 @@ namespace
         }
 
         return Run(arguments);
+    }
+
+    /// <summary>
+    /// The map maker's own script, which marks the mission's building <paramref name="name"/> as captured, by the number
+    /// show gives it, between two times of the mission's.
+    /// </summary>
+    void WriteCapture(const MCEditorTestGame& game, std::string_view map, std::string_view name, double after,
+                      double before)
+    {
+        const nlohmann::json shown = Run({"show", std::string(map), "--json"}).Json();
+        const auto building = std::ranges::find_if(shown["buildings"], [name](const nlohmann::json& one)
+                                                   { return one.value("name", "") == name; });
+        REQUIRE(building != shown["buildings"].end());
+        WriteBytes(
+            game.DataFolder() / "Missions" / std::format("{}_OWN.abi", map),
+            std::format("function OwnPass;\n\n    code\n\n        if ((gametime > {:.1f}) AND (gametime < {:.1f})) "
+                        "then\n            setCaptured({});\n        endif;\n\nendfunction;\n",
+                        after, before, (*building)["number"].get<int32_t>()));
     }
 
     /// <summary>A walled yard with a gate, its control, two hangars, a road to it and trees beside it.</summary>
@@ -228,6 +267,15 @@ TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
 
     // In JSON, the one document is the reason.
     CHECK_EQ(Run({"check", "nosuch", "--json"}).Json()["error"], "There is no map called nosuch.");
+
+    // An option isn't the value of the one before it: --json still has its document.
+    CHECK_EQ(refused({"picture", "yard", "--at", "--size", "30"}), "--at needs a value after it.\n");
+    CHECK_EQ(Run({"pack", "yard", "--author", "--json"}).Json()["error"], "--author needs a value after it.");
+    constexpr std::array<std::string_view, 5> noFolder = {"--map", "check", "yard", "--data", "--json"};
+    const MapCommandLine line = mapCommandLineOf(noFolder);
+    CHECK(line.folder.empty());
+    CHECK_EQ(Run(line.arguments).Json()["error"], "--data needs a value after it.");
+    CHECK_EQ(refused(mapCommandLineOf(std::span(noFolder).first(4)).arguments), "--data needs a value after it.\n");
 
     setMapCommandFolder(game.DataFolder());
     CHECK(Has(refused({"check", "achilles"}), "isn't a MechCommander folder: it has no SYSTEM.CFG."));
@@ -366,6 +414,25 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     const nlohmann::json drawn = Run({"picture", name, "--out", file.string(), "--json"}).Json();
     CHECK_EQ(drawn["names left out"].size(), size_t{0});
 
+    // Its text mistaken again, what was built from it before isn't shown as its mission.
+    WriteBytes(game.TextPath(name), mistaken);
+    const nlohmann::json unread = Run({"show", name, "--json"}).Json();
+    CHECK_EQ(unread["mistakes"], 1);
+    CHECK_EQ(unread["title"], "");
+    CHECK(unread["kind"].is_null());
+    CHECK(Run({"show", name}).Text.starts_with("yard: a map, "));
+    CHECK_EQ(unread["mission"], true);
+
+    for (const std::string_view part : {"buildings", "units", "drop zones", "objectives", "events"})
+    {
+        CHECK_EQ(unread.contains(part) ? part : "", "");
+    }
+
+    CHECK_EQ(Run({"picture", name, "--out", file.string(), "--json"}).Json()["mistakes"], 1);
+    CHECK(Has(Run({"picture", name, "--out", file.string()}).Text,
+              "yard.mission.json has 1 mistake, so its mission isn't drawn: check yard lists them.\n"));
+    WriteBytes(game.TextPath(name), YardMission);
+
     // A copy's mission is the same, comments and all.
     CHECK_EQ(Run({"new", "copied", "--from", name}).Code, Done);
     CHECK_EQ(Bytes(game.TextPath("copied")), YardMission);
@@ -408,6 +475,21 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK(Has(kept.Text, "; gone, as it can't stand there now: Hangar [135, 205]\n"));
     CHECK(Has(kept.Text, "  Data/SaveGame/yard.mpk\n"));
     CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+
+    // A wall that only an event names stays too.
+    std::string watched(YardMission);
+    constexpr std::string_view WallOrders = R"("orders": { "do": "destroy structure", "wall": [127, 199] })";
+    watched.replace(watched.find(WallOrders), WallOrders.size(), R"("orders": { "do": "none" })");
+    constexpr std::string_view Objectives = "  \"objectives\": {";
+    watched.insert(watched.find(Objectives),
+                   R"(  "events": { "breach": { "when": { "destroyed": [[127, 199]] }, "do": { "alarm": "on" } } },
+)");
+    WriteBytes(game.TextPath(name), watched);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    CHECK_EQ(refused(R"([{ "remove": "Everything", "at": [127, 199] }])"),
+             "Change 1 (line 1, remove Everything): it would take away what an event names. \"breach\": there is "
+             "no wall or bridge at [127, 199]. Change the mission's text first. Nothing was changed.\n");
+    CHECK_EQ(Edit(game, R"([{ "remove": "Everything", "at": [160, 187] }])").Code, Done);
 }
 
 TEST_CASE("Map command: a save draws the HD pictures, and one that stops part way leaves all as it was")
@@ -450,6 +532,196 @@ TEST_CASE("Map command: a save draws the HD pictures, and one that stops part wa
     CHECK(Has(stopped.Text, "Stopped"));
     CHECK(Has(stopped.Text, " Its files are as they were.\n"));
     CHECK(FilesIn(game.DataFolder()) == before);
+}
+
+TEST_CASE("Map command: what another program wrote since the map was opened isn't saved over")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-meanwhile");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    REQUIRE_EQ(Edit(game, YardList).Code, Done);
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    const auto refused = [&](bool withMission, const std::filesystem::path& changed, std::string_view bytes)
+    {
+        const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(name);
+        REQUIRE(open.has_value());
+        WriteBytes(changed, bytes);
+        const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+        const CommandResult<SavedFiles> saved = saveCommandMap(**open, withMission);
+        CHECK_EQ(saved.has_value() ? "" : saved.error(),
+                 "Another program changed yard after this command opened it. Nothing was written: do the command "
+                 "again.");
+        CHECK(FilesIn(game.DataFolder()) == before);
+    };
+
+    std::string theirs(YardMission);
+    theirs.replace(theirs.find("The Yard"), std::string_view("The Yard").size(), "Theirs");
+    refused(true, game.TextPath(name), theirs);
+    CHECK_EQ(Bytes(game.TextPath(name)), theirs);
+    // The ground saved by the editor's window, whatever is in it.
+    const std::filesystem::path ground = game.TerrainFolder() / "yard.elv";
+    refused(true, ground, Bytes(ground));
+    refused(false, ground, Bytes(ground));
+    // With nothing changed meanwhile, it's saved.
+    const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(name);
+    REQUIRE(open.has_value());
+    CHECK(saveCommandMap(**open, true).has_value());
+}
+
+TEST_CASE("Map command: a file it can't read stays, and a new map that can't be finished leaves nothing")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    using std::filesystem::perms;
+    const MCEditorTestGame game("map-command-rights");
+    const std::string name(OwnMap);
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    std::filesystem::create_directories(missions);
+
+    // The ground can be written and the mission's text can't: the next try starts as this one did.
+    {
+        const WithoutRights sealed(missions, perms::owner_write);
+        const Ran stopped = Run({"new", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, "yard.mission.json."));
+        CHECK(Has(stopped.Text, " Its files are as they were.\n"));
+        CHECK(FilesIn(game.TerrainFolder()).empty());
+    }
+
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    REQUIRE_EQ(Edit(game, YardList).Code, Done);
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+
+    // A file a save would write over, which can't be kept to be put back.
+    const std::filesystem::path paths = game.TerrainFolder() / "yard.gmm";
+    const std::string kept = Bytes(paths);
+    REQUIRE(!kept.empty());
+    {
+        const WithoutRights sealed(paths, perms::owner_all);
+        const Ran stopped = Run({"build", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, "yard.gmm can't be read, so it couldn't be put back if the save failed. Nothing was "
+                                "written.\n"));
+    }
+
+    CHECK(Bytes(paths) == kept);
+
+    // A text that can't be read is there all the same: neither read nor new writes one in its place.
+    {
+        const WithoutRights sealed(game.TextPath(name), perms::owner_all);
+        CHECK_EQ(Run({"read", name}).Text, "yard's mission has its text already: Data/Missions/yard.mission.json.\n");
+    }
+
+    CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+    WriteBytes(game.TextPath("alone"), YardMission);
+    {
+        const WithoutRights sealed(game.TextPath("alone"), perms::owner_all);
+        CHECK(Has(Run({"new", "alone"}).Text, "There is a mission's text called alone.mission.json already"));
+    }
+
+    CHECK_EQ(Bytes(game.TextPath("alone")), YardMission);
+
+    // Nor does a copy go on without the map maker's own script, or over one that is there.
+    constexpr std::string_view Theirs = "// theirs\n";
+    WriteBytes(missions / "yard_OWN.abi", "// ours\n");
+    WriteBytes(missions / "copy_OWN.abi", Theirs);
+
+    for (const std::string_view script : {"yard_OWN.abi", "copy_OWN.abi"})
+    {
+        const WithoutRights sealed(missions / script, perms::owner_read);
+        const Ran stopped = Run({"new", "copy", "--from", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, std::format("{} can't be read. Nothing was written.\n", script)));
+    }
+
+    CHECK_EQ(Bytes(missions / "copy_OWN.abi"), Theirs);
+    CHECK(!std::filesystem::exists(game.TerrainFolder() / "copy.elv"));
+}
+
+TEST_CASE("Map command: two commands that write one map take turns")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-turns");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    // Another command's hold on a map, whatever that one is doing.
+    const auto hold = [&game](std::string_view map)
+    {
+        std::unique_ptr<MCUpdateLock> other =
+            MCUpdateLock::Open(game.DatabasePath().parent_path(), std::format("{}.lock", map));
+        REQUIRE(other != nullptr);
+        REQUIRE(other->TryExclusive());
+        return other;
+    };
+
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    {
+        const std::unique_ptr<MCUpdateLock> other = hold(name);
+        const Ran stopped = Edit(game, YardList);
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK_EQ(stopped.Text, "Another command is writing yard. Nothing was changed: do this one again when that has "
+                               "finished.\n");
+        // One that only reads it goes on, and so does one for another map.
+        CHECK_EQ(Run({"show", name}).Code, Done);
+        CHECK_EQ(Run({"new", "other"}).Code, Done);
+    }
+
+    // A new map's name is held before it's looked for.
+    {
+        const std::unique_ptr<MCUpdateLock> other = hold("harbor");
+        CHECK_EQ(Run({"new", "Harbor"}).Code, NotRun);
+        CHECK(!std::filesystem::exists(game.TerrainFolder() / "harbor.elv"));
+    }
+
+    for (const auto& [file, bytes] : before)
+    {
+        CHECK(Bytes(game.DataFolder() / file) == bytes);
+    }
+
+    // It waits for one that finishes, and holds the map no longer than it runs.
+    std::unique_ptr<MCUpdateLock> other = hold(name);
+    std::jthread finishing(
+        [&other]
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            other.reset();
+        });
+    CHECK_EQ(Edit(game, YardList).Code, Done);
+    finishing.join();
+    static_cast<void>(hold(name));
+}
+
+TEST_CASE("Map command: a new map isn't called as a mission that is there, whatever that mission's ground is called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-taken");
+    // A player's old map: its room file and its mission have names of their own.
+    WriteBytes(game.DataFolder() / "SaveGame" / "harbor.mpk", "a room file");
+    WriteBytes(game.DataFolder() / "Missions" / "quay.fit", "a mission");
+    CHECK_EQ(Run({"new", "Harbor"}).Text,
+             "There is a mission called harbor already: Data/SaveGame/harbor.mpk. A new map needs another name.\n");
+    CHECK_EQ(Run({"new", "quay", "--solo"}).Text,
+             "There is a mission called quay already: Data/Missions/quay.fit. A new map needs another name.\n");
+    CHECK(FilesIn(game.TerrainFolder()).empty());
+    CHECK_EQ(Run({"new", "harbors"}).Code, Done);
 }
 
 TEST_CASE("Map command: a map's files made by hand are read whatever is in them, and the game's names aren't written")
@@ -526,6 +798,24 @@ TEST_CASE("Map command: new makes every size and ground, and a copy of a map of 
     CHECK_EQ(Run({"new", "again", "--from", "copied", "--solo"}).Text,
              "copied is a match map, and its mission is one: a copy of it can't be --solo.\n");
     CHECK_EQ(Run({"show", "copied", "--json"}).Json()["others"], Run({"show", "achilles", "--json"}).Json()["others"]);
+
+    // The files an editor before wrote as it showed the cells of a map without a name are no map; one called so is.
+    for (const char* extension : {".elv", ".obj", ".fit"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / std::format("small{}", extension),
+                                   game.TerrainFolder() / std::format("Working{}", extension));
+    }
+
+    CHECK_EQ(Run({"show", "working"}).Code, NotRun);
+    CHECK_EQ(tilesOf({"Working"}), 120);
+    CHECK_EQ(Run({"show", "working"}).Code, Done);
+    const std::string ground = Bytes(game.TerrainFolder() / "Working.elv");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMapAlone("middle", true));
+    document.buildPathMaps();
+    CHECK(Bytes(game.TerrainFolder() / "Working.elv") == ground);
+    CHECK(std::ranges::none_of(document.listMaps(), [](const MapListing& map) { return map.name.Find('~') != -1; }));
 }
 
 TEST_CASE("Map command: every mistake of a list of changes is named with its line")
@@ -629,15 +919,20 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     REQUIRE_EQ(Run({"new", std::string(OwnMap)}).Code, Done);
     REQUIRE_EQ(
         Edit(game,
-             R"([{ "place": "Processing Plant", "at": [160, 200] }, { "place": "Large Tree A", "at": [200, 200] }])")
+             R"([{ "place": "Processing Plant", "at": [160, 200] }, { "place": "Large Tree A", "at": [200, 200] },
+                 { "place": "Farmhouse", "at": [250, 100] }])")
             .Code,
         Done);
     WriteBytes(game.TextPath(OwnMap), R"({
   "format": 1,
   "kind": "match",
   "title": "Played",
+  "third side": { "name": "Garrison", "fights": "alongside team 1" },
   "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
-  "buildings": { "plant": { "type": "Processing Plant", "at": [160, 200] } },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200] },
+    "depot": { "type": "Farmhouse", "at": [250, 100], "side": "team 1" }
+  },
   "units": {
     "walker": { "type": "Bulldog", "at": [140, 110], "side": "team 1",
                 "orders": { "do": "go to", "path": [[155, 110]], "speed": "run" } },
@@ -645,9 +940,14 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
                  "orders": { "do": "destroy structure", "target": "plant" } },
     "guard": { "type": "Bulldog", "at": [100, 165], "side": "team 2", "orders": { "do": "none" } },
     "leaver": { "type": "Bulldog", "at": [100, 205], "side": "team 1",
-                "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "withdraw" }] }
+                "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "withdraw" }] },
+    "looper": { "type": "Bulldog", "at": [100, 185], "side": "team 1",
+                "orders": [{ "do": "none", "until": { "seconds": 8 } }, { "do": "none", "until": { "seconds": 8 } },
+                           { "do": "start over" }] },
+    "ally": { "type": "Bulldog", "at": [100, 245], "side": "third side", "orders": { "do": "none" } }
   },
   "events": {
+    "handed over": { "when": { "time": "0:02" }, "do": { "side": ["depot"], "is": "team 2" } },
     "plant down": { "when": { "destroyed": "plant" }, "do": { "say": "The plant is down.", "to": "team 1" } },
     "too early": {
       "when": { "time": "0:03" },
@@ -665,6 +965,7 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     const Ran early = Run({"play", std::string(OwnMap)});
     CHECK_EQ(early.Code, NotRun);
     CHECK(Has(early.Text, "yard hasn't been built yet: --map build yard writes the files the game plays."));
+    WriteCapture(game, OwnMap, "depot", 0.5, 1.5);
     const Ran built = Run({"build", std::string(OwnMap)});
     CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
     REQUIRE_EQ(built.Code, Done);
@@ -700,7 +1001,9 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
         }
     }
 
-    CHECK_EQ(told, "too early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
+    CHECK_EQ(told, "handed over: happened\ntoo early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
+    // An event that gives a captured building to the other team doesn't capture it.
+    CHECK_EQ(TimesOf(json, "was captured", "name", "depot"), std::vector<double>{0.0});
     CHECK_EQ(json["never happened"].dump(),
              R"([{"name":"too early","state":"never"},{"name":"too late","state":"never","untrue":{"time":"30:00"}}])");
 
@@ -716,12 +1019,23 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
               "  \"plant down\":\n    when: The plant is destroyed\n    do: Say to team 1: The plant is down.\n"));
 
     // Each unit as the minute ends: where its orders took it, the leaver on its way out.
-    CHECK_EQ(json["units"].size(), 4U);
+    CHECK_EQ(json["units"].size(), 6U);
     CHECK(UnitOf(json, "walker")["cell"] == nlohmann::json({155, 110}));
     CHECK(UnitOf(json, "walker")["side"] == "team 1");
+    // The third side's is its own, though it fights as its ally's.
+    CHECK_EQ(UnitOf(json, "ally")["side"], "third side");
     CHECK(UnitOf(json, "wrecker")["went"].get<int32_t>() > 0);
     CHECK(UnitOf(json, "leaver")["went"].get<int32_t>() > 0);
     CHECK_EQ(UnitOf(json, "guard")["went"].get<int32_t>(), 0);
+
+    // One that starts over goes through its orders again: each time in JSON, and once in the text.
+    CHECK(TimesOf(json, "next order", "name", "looper").size() > 3);
+    // Starting over is no end of an order's own, so it has no cause.
+    CHECK(!Has(ran.Text, "its 0 seconds were up"));
+    const std::string again = Run({"play", std::string(OwnMap), "--minutes", "1"}).Text;
+    constexpr std::string_view Second = "\"looper\" (Bulldog, team 1) went on to its order 2, ";
+    CHECK(Has(again, Second));
+    CHECK_EQ(again.find(Second), again.rfind(Second));
 
     // The text changed after the build: what the game would play isn't it.
     std::filesystem::last_write_time(game.TextPath(OwnMap),
@@ -758,7 +1072,8 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     "unarmed": {
       "when": { "time": "0:20" }, "only if": { "units left": "player", "at most": 0 }, "do": { "alarm": "off" }
     },
-    "later": { "when": { "after": "unarmed" }, "do": { "alarm": "off" } }
+    "later": { "when": { "after": "unarmed" }, "do": { "alarm": "off" } },
+    "past the end": { "when": { "time": "1:01" }, "do": { "alarm": "off" } }
   },
   "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard" }]
 }
@@ -768,14 +1083,15 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     // On its own the force stands where it lands, and the guard keeps its post: only the clock's events happen.
     const Ran stood = Run({"play", std::string(OwnMap), "--minutes", "1"});
     CHECK_EQ(stood.Code, Done);
-    CHECK_EQ(stood.Text, "yard: played for 1:01 of the mission's time.\n"
+    CHECK_EQ(stood.Text, "yard: played for 1:00 of the mission's time.\n"
                          "   0:00  The mission began, with 2 units.\n"
                          "   0:10  event \"soon\" happened\n"
                          "   0:20  event \"unarmed\" was stopped by its \"only if\", as this wasn't so: "
                          "Units of the player left: none.\n\n"
                          "Events that never happened:\n"
                          "  \"unarmed\": its \"only if\" stopped it each time\n"
-                         "  \"later\": still waiting for this: \"unarmed\" has happened.\n\n"
+                         "  \"later\": still waiting for this: \"unarmed\" has happened.\n"
+                         "  \"past the end\": still waiting for this: The mission has run for 1:01.\n\n"
                          "2 units never moved: the player's Mad Cat W (HAWK), \"guard\" (Armored Car, enemy).\n");
 
     // Sent at the enemy, it goes until it sees the guard, destroys it, and so wins before the time is up.
@@ -790,7 +1106,101 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK_EQ(json["units"].size(), 2U);
 }
 
-/// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one that fights.</summary>
+/// <summary>
+/// What a mission does at its very start, and to walls and buildings: told by the trial as what comes later is. Its force
+/// drops with its vehicles.
+/// </summary>
+TEST_CASE("Map command: play tells what a mission does as it starts, what falls, and what is captured, once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-start");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    REQUIRE_EQ(
+        Edit(game, R"([{ "place": "Farmhouse", "at": [185, 165] }, { "place": "Processing Plant", "at": [200, 200] },
+                              { "lay": "Heavy Wall", "path": [[126, 186], [150, 186]] },
+                              { "lay": "Heavy Wall", "path": [[126, 240], [150, 240]] }])")
+            .Code,
+        Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "At once",
+  "drop zones": [[150, 150]],
+  "settings": { "resource points": 100000, "drop weight": 300 },
+  "force": { "units": [{ "type": "Mad Cat W" }, { "type": "Harasser", "number": 2 }], "pilots": ["Hawk"] },
+  "buildings": {
+    "farm": { "type": "Farmhouse", "at": [185, 165] },
+    "depot": { "type": "Processing Plant", "at": [200, 200], "side": "allied" }
+  },
+  "units": {
+    "far": { "type": "Armored Car", "at": [100, 220], "side": "enemy", "orders": { "do": "none" } },
+    "ambusher": { "type": "Bulldog", "at": [250, 250], "side": "enemy", "orders": { "do": "ambush" } },
+    "ambush mech": { "type": "Mad Cat W", "at": [250, 100], "side": "enemy", "orders": { "do": "ambush" } },
+    "late": { "type": "Armored Car", "at": [100, 240], "side": "enemy", "comes in at": "never",
+              "orders": { "do": "none" } },
+    "runner": { "type": "Bulldog", "at": [250, 200], "side": "enemy",
+                "orders": { "do": "patrol loop", "path": [[250, 212], [250, 200]], "speed": "run" } },
+    "keeper": { "type": "Bulldog", "at": [280, 200], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": {
+    "at once": { "when": { "time": "0:00" },
+                 "do": [{ "destroy": ["farm"] }, { "bring in": ["late"] }, { "objective": 2, "is": "done" }] },
+    "breach": { "when": { "time": "0:05" }, "do": { "destroy": [[136, 187]] } },
+    "handed over": { "when": { "time": "0:10" }, "do": { "side": ["depot"], "is": "neutral" } },
+    "passed": { "when": { "near": [250, 212], "who": ["runner"], "within": 30 },
+                "do": { "orders": { "do": "none" }, "for": ["keeper"] }, "again": true }
+  },
+  "objectives": [
+    { "do": "destroy all enemies" },
+    { "do": "decided by events", "description": "D\u00e9fendre le d\u00e9p\u00f4t", "primary": false }
+  ]
+}
+)");
+    WriteCapture(game, OwnMap, "depot", 3.0, 4.0);
+    const Ran built = Run({"build", std::string(OwnMap)});
+    CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
+    REQUIRE_EQ(built.Code, Done);
+    const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "1", "--json"});
+    CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
+    REQUIRE_EQ(ran.Code, Done);
+    const nlohmann::json json = ran.Json();
+    const std::vector<double> atOnce = {0.0};
+    CHECK_EQ(TimesOf(json, "was destroyed", "name", "farm"), atOnce);
+    CHECK_EQ(TimesOf(json, "came in", "name", "late"), atOnce);
+    CHECK_EQ(TimesOf(json, "event", "name", "at once"), atOnce);
+    CHECK_EQ(TimesOf(json, "objective", "description", "D\u00e9fendre le d\u00e9p\u00f4t"), atOnce);
+    CHECK_EQ(TimesOf(json, "event", "name", "breach"), std::vector<double>{5.0});
+    CHECK_EQ(TimesOf(json, "was destroyed", "type", "Heavy Wall"), std::vector<double>{5.0});
+    // Given to another side after that, it isn't captured again.
+    CHECK_EQ(TimesOf(json, "was captured", "name", "depot"), std::vector<double>{3.0});
+    CHECK_EQ(json["played"], 60.0);
+
+    // An order that an event gives again is told each time, though the unit is on it already.
+    const std::vector<double> passed = TimesOf(json, "event", "name", "passed");
+    CHECK(passed.size() > 1);
+    CHECK_EQ(TimesOf(json, "next order", "name", "keeper").size(), passed.size());
+
+    // The player's own: the 'Mech and both vehicles.
+    CHECK_EQ(std::ranges::count_if(json["units"], [](const nlohmann::json& unit) { return unit.contains("player's"); }),
+             3);
+    CHECK_EQ(UnitOf(json, "late")["state"], "in play");
+
+    // Those in ambush start shut down: their state says so, and no event.
+    for (const std::string_view name : {"ambusher", "ambush mech"})
+    {
+        CHECK_EQ(UnitOf(json, name)["state"], "shut down");
+        CHECK(TimesOf(json, "shut down", "name", name).empty());
+    }
+}
+
+/// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one beside the map's
+/// edge that leaves over it, one that fights; and one that waits until it is damaged, which nothing does.</summary>
 TEST_CASE("Map command: a single-player mission's Elementals follow their orders, fight and withdraw")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -813,6 +1223,9 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     "walker": { "type": "Elemental", "at": [180, 150], "side": "enemy",
                 "orders": [{ "do": "go to", "path": [[186, 150]] }, { "do": "sentry" }] },
     "leaver": { "type": "Elemental", "at": [280, 135], "side": "enemy", "orders": { "do": "withdraw" } },
+    "over": { "type": "Elemental", "at": [250, 258], "side": "enemy", "orders": { "do": "withdraw" } },
+    "waiter": { "type": "Elemental", "at": [240, 100], "side": "enemy",
+                "orders": [{ "do": "none", "until": { "damaged to": 1 } }, { "do": "withdraw" }] },
     "hunter": { "type": "Elemental", "at": [180, 220], "side": "enemy", "orders": { "do": "attack" } },
     "prey": { "type": "Harasser", "at": [186, 220], "side": "allied", "orders": { "do": "sentry" } }
   },
@@ -826,8 +1239,16 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
     REQUIRE_EQ(ran.Code, Done);
     const nlohmann::json json = ran.Json();
-    CHECK(EventOf(json, "next order")["name"] == "walker");
-    CHECK(EventOf(json, "withdrew")["name"] == "leaver");
+    const auto happened = [&json](std::string_view what, std::string_view name)
+    {
+        return std::ranges::any_of(json["events"], [what, name](const nlohmann::json& event)
+                                   { return event.value("what", "") == what && event.value("name", "") == name; });
+    };
+
+    CHECK(happened("next order", "walker"));
+    CHECK(happened("withdrew", "leaver"));
+    CHECK(happened("withdrew", "over"));
+    CHECK(!happened("next order", "waiter"));
     // One of the two that meet is lost.
     CHECK((EventOf(json, "was destroyed")["name"] == "hunter" || EventOf(json, "was destroyed")["name"] == "prey"));
     // What a unit can be is told by the kind of map.
@@ -835,7 +1256,10 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     CHECK(!Has(Run({"show", std::string(StockMap), "--types"}).Text, "Infantry"));
 }
 
-/// <summary>A strike an event calls falls where it says, whether or not one of the enemy's units sees the place.</summary>
+/// <summary>
+/// A strike an event calls falls where it says, whether or not one of the enemy's units sees the place; and an objective
+/// an event has won already is done with the one above it, which the strike wins.
+/// </summary>
 TEST_CASE("Map command: play tells what a single-player mission's artillery strike destroys")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -859,8 +1283,17 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
   "units": {
     "far": { "type": "Armored Car", "at": [100, 220], "side": "enemy", "orders": { "do": "none" } }
   },
-  "events": { "barrage": { "when": { "time": "0:10" }, "do": { "strike": "farm", "with": "large artillery" } } },
-  "objectives": [{ "do": "destroy all enemies" }]
+  "events": {
+    "barrage": {
+      "when": { "time": "0:10" },
+      "do": [{ "objective": 2, "is": "done" }, { "strike": "farm", "with": "large artillery" }]
+    }
+  },
+  "objectives": [
+    { "do": "destroy buildings", "targets": ["farm"], "primary": false, "description": "The farm" },
+    { "do": "decided by events", "primary": false, "complete previous": true, "description": "The call" },
+    { "do": "destroy all enemies" }
+  ]
 }
 )");
     const Ran built = Run({"build", std::string(OwnMap)});
@@ -872,6 +1305,18 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
     const nlohmann::json json = ran.Json();
     CHECK(EventOf(json, "event")["name"] == "barrage");
     CHECK(EventOf(json, "was destroyed")["name"] == "farm");
+    std::string won;
+
+    for (const nlohmann::json& event : json["events"])
+    {
+        if (event.value("what", "") == "objective" && event.value("state", "") == "done")
+        {
+            won += event.value("description", "") + "\n";
+            CHECK(event["at"].get<double>() >= EventOf(json, "was destroyed")["at"].get<double>());
+        }
+    }
+
+    CHECK_EQ(won, "The farm\nThe call\n");
 }
 
 TEST_CASE("Map command: a built map is packed, and another game adds it, lists it, plays its files and removes it")
@@ -890,20 +1335,20 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         maker.TakeMapArchive();
         maker.TakeUnitArchive();
         REQUIRE_EQ(Run({"new", name, "--water", "5", "--forest", "10", "--hills", "20"}).Code, Done);
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
                  "yard hasn't been built yet: --map build yard writes the files the game plays.\n");
         REQUIRE_EQ(Edit(maker, YardList).Code, Done);
         // A unit with equipment of its own has a file of its own.
         std::string mission(YardMission);
         const std::string_view asItComes = R"("type": "Mad Cat A", )";
         mission.replace(mission.find(asItComes), asItComes.size(),
-                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, "script": "lookout", )");
+                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, "script": "LookoutOrders", )");
         WriteBytes(maker.TextPath(name), mission);
-        // The map maker's own scripts: a unit's must be there, and a save keeps both.
+        // The map maker's own scripts: a unit's must be there, and a save keeps both. It's named as those a save writes.
         const Ran unscripted = Run({"build", name});
         CHECK_EQ(unscripted.Code, HasMistakes);
-        CHECK(Has(unscripted.Text, "runs the script \"lookout\", which isn't in Data\\Missions\\Warriors."));
-        const std::filesystem::path lookout = maker.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+        CHECK(Has(unscripted.Text, "runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors."));
+        const std::filesystem::path lookout = maker.DataFolder() / "Missions" / "Warriors" / "LookoutOrders.abl";
         const std::filesystem::path ownPart = maker.DataFolder() / "Missions" / "yard_OWN.abi";
         constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
         std::filesystem::create_directories(lookout.parent_path());
@@ -915,19 +1360,60 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         CHECK(Has(script, "#include_ \"yard_OWN.abi\""));
         CHECK(Has(script, "            OwnPass;"));
         CHECK(!Has(script, "OwnStart"));
-        CHECK(Has(Run({"show", name}).Text, ", script \"lookout\""));
-        // A copy has its own.
+        CHECK(Has(Run({"show", name}).Text, ", script \"LookoutOrders\""));
+        // A copy has its own, but not in the place of another.
+        const std::filesystem::path copysPart = maker.DataFolder() / "Missions" / "yard2_OWN.abi";
+        WriteBytes(copysPart, "// Another\n");
+        CHECK_EQ(Run({"new", "yard2", "--from", name}).Text,
+                 "yard2_OWN.abi is there already, with another script than yard_OWN.abi. Move it away first.\n");
+
+        // One that can't be read isn't taken for none, whichever's it is.
+        for (const std::filesystem::path& script : {copysPart, ownPart})
+        {
+            const WithoutRights sealed(script, std::filesystem::perms::owner_read);
+            const Ran stopped = Run({"new", "yard2", "--from", name});
+            CHECK_EQ(stopped.Code, NotRun);
+            CHECK(
+                Has(stopped.Text, std::format("{} can't be read. Nothing was written.\n", script.filename().string())));
+        }
+
+        CHECK(Bytes(copysPart) == "// Another\n");
+        std::filesystem::remove(copysPart);
         REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
-        CHECK(Bytes(maker.DataFolder() / "Missions" / "yard2_OWN.abi") == OwnPart);
+        CHECK(Bytes(copysPart) == OwnPart);
+
+        // The script made calls what the map maker's has: a function added since, or the file gone, needs another build.
+        // What else changes in it is read as it is.
+        const std::string stale = "yard_OWN.abi has changed since the map was built: --map build yard first.\n";
+        WriteBytes(ownPart, std::string(OwnPart) + "function OwnStart;\ncode\n    Flag2 = TRUE;\nendfunction;\n");
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stale);
+        std::filesystem::remove(ownPart);
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text, stale);
+        WriteBytes(ownPart, "// Mine\n" + std::string(OwnPart));
+        CHECK_EQ(Run({"pack", name}).Text,
+                 "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
+        WriteBytes(ownPart, OwnPart);
+
+        // Save Map Only: the mission's files are of the ground before.
+        {
+            MapDocument document;
+            document.openMissions();
+            REQUIRE(document.openMission(CString(name.c_str()), true));
+            REQUIRE(document.saveAll(maker.MapPath(name), false));
+        }
+
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
+                 "yard.elv has changed since the map was built: --map build yard first.\n");
+        REQUIRE_EQ(Run({"build", name}).Code, Done);
 
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
-        CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Ronin"}).Text,
+        CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Wren"}).Text,
                  "achilles isn't a map of your own, so it can't be packed.\n");
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--version", "one"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren", "--version", "one"}).Text,
                  "A version is a number, as 1 or 1.2, not \"one\".\n");
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--out", "yard.zip"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren", "--out", "yard.zip"}).Text,
                  "--out must be a .mcgmap file, not yard.zip.\n");
         CHECK(!std::filesystem::exists(package));
 
@@ -936,17 +1422,31 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         const std::string rightly = Bytes(lookouts);
         WriteBytes(lookouts,
                    "// Lookout Point Include file for mission C:\\Users\\Ann\\MCG\\Data\\Missions\\yard_LOP.ABI\r\n");
-        CHECK(Has(Run({"pack", name, "--author", "Ronin"}).Text,
+        CHECK(Has(Run({"pack", name, "--author", "Wren"}).Text,
                   "an older editor wrote a folder of this computer in its files"));
         WriteBytes(lookouts, rightly);
 
         const nlohmann::json first =
-            Run({"pack", name, "--author", "Ronin, magicX", "--out", package.string(), "--json"}).Json();
+            Run({"pack", name, "--author", "Wren, Alder", "--out", package.string(), "--json"}).Json();
         CHECK_EQ(first["version"], "1");
         CHECK_EQ(first["name"], "The Yard");
         CHECK_EQ(first["kind"], "match map");
-        CHECK_EQ(first["authors"].dump(), R"(["Ronin","magicX"])");
+        CHECK_EQ(first["authors"].dump(), R"(["Wren","Alder"])");
         CHECK(std::ranges::contains(first["needs"], "ComputerUnits"));
+
+        // One whose record of it can't be written isn't made, and the record stays: the next would be another map's.
+        const std::filesystem::path kept = maker.DataFolder() / "Missions" / "yard.package.json";
+        const std::string record = Bytes(kept);
+        CHECK(!record.empty());
+        const std::string sentFirst = Bytes(package);
+        const std::filesystem::path inTheWay = maker.DataFolder() / "Missions" / "yard.package.json.new";
+        std::filesystem::create_directory(inTheWay);
+        CHECK(Has(Run({"pack", name, "--out", package.string()}).Text, "yard.package.json can't be written.\n"));
+        CHECK(Bytes(kept) == record);
+        CHECK(Bytes(package) == sentFirst);
+        std::filesystem::remove(inTheWay);
+        // The briefing a single-player mission would have by its name isn't this map's.
+        WriteBytes(maker.DataFolder() / "Missions" / "yard.txt", "Another's");
 
         // The next has the same author and id, and the version after; an earlier one is nobody's to add.
         const nlohmann::json second = Run({"pack", name, "--out", package.string(), "--json"}).Json();
@@ -969,7 +1469,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         for (const std::string_view file :
              {"data/savegame/yard.mpk", "data/terrain/yard.elv", "data/terrain/yard.log.hd", "data/terrain/yard.tga.hd",
               "data/missions/yard.fit", "data/missions/yard_mp.abi", "data/missions/yard.mission.json",
-              "data/missions/yard_own.abi", "data/missions/warriors/lookout.abl", "data/missions/isyard.txt",
+              "data/missions/yard_own.abi", "data/missions/warriors/lookoutorders.abl", "data/missions/isyard.txt",
               "data/missions/cyard.txt", "data/missions/warriors/yardparams.fit"})
         {
             CHECK_EQ(packed.contains(std::string(file)) ? "" : file, "");
@@ -979,16 +1479,48 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
                                        { return file.first.starts_with("data/missions/profiles/"); }),
                  1);
         CHECK(!packed.contains("data/missions/yard.package.json"));
+        CHECK(!packed.contains("data/missions/yard.txt"));
 
         // The map maker has the files already: the package beside them is no matter.
         CHECK_EQ(Run({"add", package.string()}).Code, Done);
+        // A unit runs a script that came with another map, as this one's does with its loose copy gone; whoever has this
+        // map alone would lack it.
+        std::filesystem::remove(lookout);
+        const std::string lacking =
+            "A unit runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors. "
+            "If another map brought it, copy it there first.";
+        CHECK_EQ(Run({"pack", name, "--out", (sent.Path() / "lacking.mcgmap").string()}).Text,
+                 std::format("yard can't be packed. {}\n", lacking));
         CHECK_EQ(Run({"remove", name}).Code, Done);
         // The Save box takes a name that a package can't have.
         {
             MapDocument document;
             document.openMissions();
             REQUIRE(document.openMission(CString(name.c_str()), true));
-            CHECK(Has(packMap(*document.map, "my yard", {.author = "Ronin", .version = "1"}, package).error(),
+            // A distribution file for the original game has the unit's script too, and what that and the map maker's own
+            // part include; but the map's own files go by another name there.
+            const auto listed = [&]
+            {
+                const std::expected<CString, std::string> scripts = unitScriptsToPack(*document.map, name.c_str());
+                return scripts.has_value() ? std::string(*scripts) : scripts.error();
+            };
+
+            CHECK_EQ(listed(), lacking);
+            WriteBytes(lookout, "module Lookout : integer;\n#include_ \"Watch.abi\"\n");
+            CHECK_EQ(listed(),
+                     "data/missions/warriors/lookoutorders.abl includes data/missions/warriors/watch.abi, which "
+                     "isn't there.");
+            WriteBytes(lookout.parent_path() / "Watch.abi", "");
+            WriteBytes(lookout.parent_path() / "Shared.abi", "");
+            WriteBytes(ownPart, "#include \"data\\missions\\warriors\\Shared.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data\\missions\\warriors\\lookoutorders.abl\n"
+                               "data\\missions\\warriors\\watch.abi\n"
+                               "data\\missions\\warriors\\shared.abi\n");
+            WriteBytes(ownPart, "#include_ \"yard_VAR.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data/missions/yard_own.abi includes data/missions/yard_var.abi, which can't go in a "
+                               "package: a map's scripts may include files in data/missions/warriors/.");
+            WriteBytes(ownPart, OwnPart);
+            CHECK(Has(packMap(*document.map, "my yard", {.author = "Wren", .version = "1"}, package).error(),
                       "save my yard under another name first"));
         }
 
@@ -1012,11 +1544,11 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
     CHECK_EQ(Run({"list"}).Text, "No maps are added: Maps has none.\n");
     const Ran added = Run({"add", package.string()});
     CHECK_EQ(added.Code, Done);
-    CHECK(added.Text.starts_with("Added yard 2, The Yard by Ronin and magicX, a match map\n"));
+    CHECK(added.Text.starts_with("Added yard 2, The Yard by Wren and Alder, a match map\n"));
     CHECK(Run({"add", package.string()}).Text.starts_with("It was there already: yard 2"));
     CHECK_EQ(Run({"add", (sent.Path() / "none.mcgmap").string()}).Text,
              "none.mcgmap wasn't added. There's no such file.\n");
-    CHECK_EQ(Run({"list"}).Text, "1 map added:\n  yard 2, The Yard by Ronin and magicX, a match map: yard.mcgmap\n");
+    CHECK_EQ(Run({"list"}).Text, "1 map added:\n  yard 2, The Yard by Wren and Alder, a match map: yard.mcgmap\n");
     const nlohmann::json listed = Run({"list", "--json"}).Json();
     CHECK_EQ(listed["maps"][0]["map"], name);
     CHECK_EQ(listed["maps"][0]["in the game"], true);
@@ -1046,7 +1578,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         MCAddedMaps::SetPlayed({});
         REQUIRE_EQ(maps.size(), size_t{1});
         CHECK_EQ(maps[0].File, name);
-        CHECK_EQ(maps[0].By, "Ronin and magicX");
+        CHECK_EQ(maps[0].By, "Wren and Alder");
         CHECK(maps[0].Listed);
     }
 

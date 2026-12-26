@@ -69,6 +69,10 @@ TEST_CASE("a mission's text is read with its comments, and each value knows its 
     CHECK(!read->Find("nothing").has_value());
     // A comma after the last, a byte order mark and Windows' line ends are read too.
     CHECK(MCJsonText::Read("\xEF\xBB\xBF{\r\n \"a\": [1, 2,],\r\n}\r\n").has_value());
+    // At a line's start, at its end, and at the text's.
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 1) == MCTextPlace{.Line = 1, .Column = 2}));
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 2) == MCTextPlace{.Line = 2, .Column = 1}));
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 5) == MCTextPlace{.Line = 3, .Column = 1}));
     // A column counts letters, not bytes.
     CHECK((MCJsonText::PlaceOf("\"\xC3\xA9\" x", 5) == MCTextPlace{.Line = 1, .Column = 5}));
 }
@@ -88,6 +92,8 @@ TEST_CASE("a mission's text with a mistake says what and where")
     CHECK_EQ(MistakeOf("{ \"a\": \"C:\\maps\" }"),
              "1:8 this text holds a \\ or a letter JSON can't read (write \\ as \\\\)");
     CHECK_EQ(MistakeOf(std::string(1000, '[')), "1:33 too many values inside each other");
+    // The library ends a number at a zero byte, and would read this one as 1.
+    CHECK(MistakeOf(std::string_view("{ \"a\": 1\0009 }", 12)).starts_with("1:8 "));
     CHECK_EQ(MistakeOf(""), "1:1 a value is missing at the end of the file");
 }
 
@@ -134,6 +140,77 @@ TEST_CASE("a thing taken out of a mission's text goes with its comments, and a n
              "{ \"a\": [[1, 2]] }");
 }
 
+TEST_CASE("a thing that becomes one of a list keeps its comments, and so does the one a list is left with")
+{
+    // A unit's order, and a second one after it.
+    constexpr std::string_view One = R"({
+  "units": {
+    "tank": {
+      "orders": { /* from the west */ "do": "go to", "path": [[150, 150]] }, // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    constexpr std::string_view Two = R"({
+  "units": {
+    "tank": {
+      "orders": [
+        { /* from the west */ "do": "go to", "path": [[150, 150]] },
+        { "do": "attack" }
+      ], // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    const auto orders = [](MCOrderedJson& value) -> MCOrderedJson& { return value["units"]["tank"]["orders"]; };
+    CHECK_EQ(After(One, [&](MCOrderedJson& value)
+                   { orders(value) = MCOrderedJson::array({orders(value), Json(R"({"do": "attack"})")}); }),
+             std::string(Two));
+    CHECK_EQ(After(Two, [&](MCOrderedJson& value) { orders(value) = MCOrderedJson(orders(value)[0]); }),
+             std::string(One));
+
+    // Set out over lines, with a new one before it; and changed, with one after it.
+    constexpr std::string_view Lines = R"({
+  "do": {
+    // The way out
+    "say": "Go"
+  }
+}
+)";
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"wait": "0:30"}, {"say": "Go"}])"); }),
+             R"({
+  "do": [
+    { "wait": "0:30" },
+    {
+      // The way out
+      "say": "Go"
+    }
+  ]
+}
+)");
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"say": "Stay"}, {"wait": "0:30"}])"); }),
+             R"({
+  "do": [
+    {
+      // The way out
+      "say": "Stay"
+    },
+    { "wait": "0:30" }
+  ]
+}
+)");
+
+    // A list of one in the text, of which the values say the one thing alone: it stays a list.
+    const std::string_view listed = R"({ "orders": [ /* first */ { "do": "go to" } ] })";
+    const MCOrderedJson before = Json(R"({"orders": {"do": "go to"}})");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": {"do": "sentry"}})")),
+             R"({ "orders": [ /* first */ { "do": "sentry" } ] })");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": [{"do": "go to"}, {"do": "attack"}]})")),
+             R"({ "orders": [ /* first */ { "do": "go to" }, { "do": "attack" } ] })");
+}
+
 TEST_CASE("a value a mission's text spells out though it needn't stays")
 {
     // "facing" is the starting value: what the text says leaves it out, before and after.
@@ -146,6 +223,66 @@ TEST_CASE("a value a mission's text spells out though it needn't stays")
     CHECK_EQ(MCJsonText::Changed(R"({ "at": [1, 2], "facing": "north" })", Json(R"({"at": [1, 2], "facing": "north"})"),
                                  Json(R"({"at": [1, 2]})")),
              R"({ "at": [1, 2] })");
+}
+
+TEST_CASE("a member whose name the text writes in other capitals than the values do is that member")
+{
+    constexpr std::string_view Text = R"({ "Sensors": "off", /* dark */ "mines": "off" })";
+    const MCOrderedJson before = Json(R"({"sensors": "off", "mines": "off"})");
+    CHECK_EQ(MCJsonText::Changed(Text, before, Json(R"({"mines": "off"})")), R"({ "mines": "off" })");
+    CHECK_EQ(MCJsonText::Changed(Text, before, Json(R"({"sensors": "on", "mines": "off"})")),
+             R"({ "Sensors": "on", /* dark */ "mines": "off" })");
+    // Two names the values tell apart are two members.
+    CHECK_EQ(MCJsonText::Changed(R"({ "Guard": 1, "guard": 2 })", Json(R"({"Guard": 1, "guard": 2})"),
+                                 Json(R"({"guard": 2})")),
+             R"({ "guard": 2 })");
+}
+
+TEST_CASE("things whose order counts are written in their new order, each with its comments")
+{
+    constexpr std::string_view Text = R"({
+  "events": {
+    // The first wave.
+    "wave": { "after": 60 }, // from the north
+    "alarm": { "after": 90 },
+
+    /* At last */
+    "end": { "after": 120 }
+  },
+  "units": { "a": 1, "b": 2 }
+}
+)";
+    const MCOrderedJson before = MCJsonText::Read(Text)->Value;
+    MCOrderedJson after = before;
+    after["events"] =
+        Json(R"({"end": {"after": 120}, "alarm": {"after": 95}, "new": {"after": 5}, "wave": {"after": 60}})");
+    after["units"] = Json(R"({"b": 2, "a": 1})");
+    CHECK_EQ(MCJsonText::Changed(Text, before, after, {.Ordered = "events"}), R"({
+  "events": {
+
+    /* At last */
+    "end": { "after": 120 },
+    "alarm": { "after": 95 },
+    "new": { "after": 5 },
+    // The first wave.
+    "wave": { "after": 60 } // from the north
+  },
+  "units": { "a": 1, "b": 2 }
+}
+)");
+    // Moved alone, on one line, and with Windows' line ends.
+    after = before;
+    after["events"] = Json(R"({"alarm": {"after": 90}, "wave": {"after": 60}, "end": {"after": 120}})");
+    const auto moved = MCJsonText::Read(MCJsonText::Changed(Text, before, after, {.Ordered = "events"}));
+    REQUIRE(moved.has_value());
+    CHECK_EQ(moved->Value["events"].dump(), after["events"].dump());
+    const MCOrderedJson line = Json(R"({"events": {"a": 1, "b": 2, "c": 3}})");
+    const MCOrderedJson turned = Json(R"({"events": {"c": 3, "a": 1, "b": 2}})");
+    CHECK_EQ(MCJsonText::Changed("{\r\n\"events\": {\"a\": 1, \"b\": 2, \"c\": 3}\r\n}", line, turned,
+                                 {.Ordered = "events"}),
+             "{\r\n\"events\": {\"c\": 3, \"a\": 1, \"b\": 2}\r\n}");
+    // Where the order says nothing, a text's own stays.
+    CHECK_EQ(MCJsonText::Changed(Text, before, after), std::string(Text));
 }
 
 TEST_CASE("a new mission's text has a line a thing")

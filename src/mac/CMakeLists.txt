@@ -296,14 +296,14 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), a map's units (MCMapUnits.h), its
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
-# (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
+# (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, what a script includes (abl/MCAblIncludes.h), a mission's text (lib/MCJsonText.h,
 # mission/MCMissionSource.h, MCMissionEvents.h, MCEventSentence.h), its units' script and its events' (mission/MCOrdersScript.h, MCEventsScript.h,
 # MCScriptPlace.h), 1998's letters (platform/MCWindows1252.h), a
 # FIT file's text (lib/MCFitText.h), the
 # refit's rules with the parts they're about (logistics/MCRefitRules.h, object/MCMasterComponent.h) and what a mission's
 # player starts with and its units carry (mission/MCMissionForce.h, mission/MCUnitEquipment.h): plain C++ the map editor
 # builds too, so without the precompiled header, as on Windows, and a missing include shows here.
-set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
+set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCCampaignFiles.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
@@ -347,17 +347,17 @@ set(MC_EDITOR_SOURCES)
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorMessage EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
-             FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LookOutPtRecord
+             FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
              MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
-             OwnScript MissionForceEdit MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
+             OwnScript MissionForceEdit MissionKind MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
-             PieceCatalog PilotRecord PlaceObjectTool QuietSave SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
+             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PasteTool PictureCanvas PictureFont
+             PieceCatalog PilotRecord PlaceObjectTool QuietSave RotateTool SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
              TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
@@ -382,6 +382,8 @@ target_compile_options(mc_sqlite PRIVATE -w)
 target_include_directories(mc_sqlite PUBLIC ${MC_SRC}/lib/sqlite-3.50.4)
 add_library(mc_editor STATIC ${MC_EDITOR_SOURCES} ${MC_EDITOR_PORTABLE_SOURCES} ${MC_EDITOR_RESOURCES})
 target_compile_definitions(mc_editor PRIVATE MC_EDITOR_PORTABLE)
+# Windows links a class declared as a struct as another type.
+target_compile_options(mc_editor PRIVATE -Werror=mismatched-tags)
 target_include_directories(mc_editor PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
 target_precompile_headers(mc_editor PRIVATE ${MC_EDITOR_DIR}/stdafx.h)
 target_link_libraries(mc_editor PUBLIC MCCore mc_sqlite)

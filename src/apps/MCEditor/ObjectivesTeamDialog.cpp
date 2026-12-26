@@ -65,13 +65,16 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     ScreenToClient(&rect);
     const int32_t gap = DialogLayout::down(*this, DialogLayout::APART_GAP);
     const int top = rect.bottom + gap;
+    // Port-only (Redux HD): Tab goes through the rows in turn, then to the buttons.
+    const CWnd* before = &headingLine;
 
     for (size_t i = 0; i < rows.size(); i++)
     {
         ObjectiveRowDialog* const row = rows[i];
         rect.top = i % ROWS_SHOWN == 0 ? top : rect.bottom + gap;
         row->Create(ObjectiveRowDialog::IDD, this);
-        row->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        row->SetWindowPos(before, rect.left, rect.top, 0, 0, SWP_NOSIZE);
+        before = row;
         row->GetWindowRect(&rect);
         ScreenToClient(&rect);
     }
@@ -79,7 +82,9 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     showRowsWith(0);
     ShowWindow(SW_SHOW);
     CenterWindow();
-    return TRUE;
+    // Not the button for the other rows, which Enter would then press rather than OK.
+    rows.front()->GetDlgItem(IDC_OBJECTIVE_KIND)->SetFocus();
+    return FALSE;
 }
 
 void ObjectivesTeamDialog::OnOtherRows()
@@ -105,35 +110,25 @@ void ObjectivesTeamDialog::showRowsWith(size_t row)
 
 void ObjectivesTeamDialog::OnOK()
 {
+    // Port: all of them first, so that the map keeps the ones it has when one is refused. The original saves the rows before
+    // it, which Cancel doesn't bring back, and (EB-166 fixed) OK pressed again added one of them twice.
     for (size_t i = 0; i < rows.size(); i++)
     {
-        ObjectiveRowDialog* const row = rows[i];
-        Objective* objective = nullptr;
-        bool added = false;
-        bool removed = false;
-        const int32_t result = row->save(objective, added, removed, map);
-
-        if (result == 0)
+        if (!rows[i]->take(map))
         {
             showRowsWith(i);
             return;
         }
+    }
 
-        if (result == 2)
-        {
-            // EB-155 fixed: the original marks the mission changed as the dialog opens, so a look at it asked to save.
-            document.SetModifiedFlag(TRUE);
+    std::vector<ObjectiveRow> edited;
+    std::ranges::transform(rows, std::back_inserter(edited),
+                           [](const ObjectiveRowDialog* row) { return row->result(); });
 
-            if (added)
-            {
-                objective->side = otherSide ? ENEMY_SIDE : PLAYER_SIDE;
-                map.addObjective(objective);
-            }
-            else if (removed)
-            {
-                map.removeObjective(objective);
-            }
-        }
+    // EB-155 fixed: the original marks the mission changed as the dialog opens, so a look at it asked to save.
+    if (putObjectives(map, std::move(edited)))
+    {
+        document.SetModifiedFlag(TRUE);
     }
 
     CDialog::OnOK();

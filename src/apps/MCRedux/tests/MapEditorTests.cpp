@@ -199,6 +199,9 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
     // An event's strike or earthquake.
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Disasters = true}), Disasters);
 
+    // A unit that withdraws, or a vehicle that is mended.
+    CHECK_EQ(MCMapNeedsOf(MCMapContents{.Units = 1, .EditorOrders = true}), ComputerUnits | ManyUnits | EditorOrders);
+
     // The mission's weather and time of day.
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ClearWeather = false}), WeatherPlay);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Night = true}), NightLights);
@@ -212,6 +215,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ThirdSideUnits = 1,
                                    .ThirdSideAlly = 0,
                                    .Disasters = true,
+                                   .EditorOrders = true,
                                    .ClearWeather = false,
                                    .Night = true};
     CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds & ~MCMatchFeature::UnitOrders);
@@ -1176,6 +1180,16 @@ TEST_CASE("map editor: the ground around pasted ground blends into its textures,
     paved[0].Ground.Whole = true;
     CHECK(MCGroundAround(map, paved, rules).empty());
 
+    // Not under water: ground at the lowest height is.
+    MCGroundMap low = FlatGround(7, 5, Grass, 1);
+    low.Tiles[2 * 7 + 2].Whole = true;
+    const std::vector<MCGroundChange> lake = {{2 * 7 + 1, FlatGround(1, 1, Water, 0).Tiles[0]},
+                                              {2 * 7 + 3, FlatGround(1, 1, Water, 0).Tiles[0]}};
+    const MCGroundTile sunk = Stamped(low, lake, rules).Tiles[2 * 7 + 2];
+    CHECK_EQ(sunk.Elevations[0], 0);
+    CHECK((sunk.Textures == GroundTextures{Water, Water, Water, Water}));
+    CHECK(!sunk.Whole);
+
     // A rough tile is rough on every corner or none.
     map = FlatGround(7, 5, Rough, 4);
     CHECK((Stamped(map, stamp, rules).Tiles[2 * 7 + 2].Textures == GroundTextures{Grass, Dirt, Grass, Dirt}));
@@ -1504,6 +1518,13 @@ TEST_CASE("map editor: a mission's problems are what a save refuses it for, in t
     mission.DropZones = {0, 1};
     mission.Weight.PlayObjects = 100000;
     CHECK(MCMapProblemsOf(mission).empty());
+
+    // As many units as the editor places, and one more from a mission's text.
+    mission.Units = MCMapLimit::ComputerUnits;
+    CHECK(MCMapProblemsOf(mission).empty());
+    mission.Units++;
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"! This map has 233 computer units; a solo mission holds 232."}));
 }
 
 TEST_CASE("map editor: a match map's problems are what a save refuses it for, in the save's order")
@@ -1569,13 +1590,18 @@ TEST_CASE("map editor: a map without a mission yet isn't told what a mission nee
     begun.DropZones = {0, 1};
     CHECK(MCHasMission(begun));
     begun = map;
-    begun.Objectives = {1, 0};
+    begun.IsBegun = true;
     CHECK(MCHasMission(begun));
     begun = map;
     begun.HasLinks = true;
     CHECK(MCHasMission(begun));
 
-    // A new match map has an objective already. What is wrong with the map itself shows all the same.
+    // A new map has an objective already.
+    MCMapFacts solo = map;
+    solo.Objectives = {0, 1};
+    CHECK(!MCHasMission(solo));
+
+    // What is wrong with the map itself shows all the same.
     MCMapFacts match{.IsMatch = true, .Objectives = {0, 1}};
     CHECK(!MCHasMission(match));
     match.Weight.Objects = 1000000;
@@ -1601,7 +1627,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.StuckUnits = {carrier};
     mission.UnmendedUnits = {{atlas, "Mech Repair Bay"}};
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
-    mission.BlockedPoints = {{atlas, 17, 18}};
+    mission.BlockedPoints = {{atlas, 17, 18, ""}, {cat, 19, 20, "Reinforce"}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LateObjectives = {"Guard Units"};
     mission.FirstUnitObjectives = {"Keep them safe"};
@@ -1622,6 +1648,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                       "A drop zone is where its units can't move.",
                                       "A Team 2 drop zone is where its units can't move.",
                                       "The path of an Atlas has a point at [17, 18], where units can't go.",
+                                      "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
+                                      "can't go.",
                                       "A Gate Control isn't linked to a gate.",
                                   }));
     CHECK(problems[0].Piece == cat);
@@ -1630,7 +1658,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[9].Piece == atlas);
     CHECK(problems[11].Piece == mission.BlockedDropZones[1].Zone);
     CHECK(problems[12].Piece == atlas);
-    CHECK(problems[13].Piece == control);
+    CHECK(problems[13].Piece == cat);
+    CHECK(problems[14].Piece == control);
 
     // The game stops on a unit whose script isn't there.
     mission = SoundMission();
@@ -1660,6 +1689,12 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(MCMapProblemsOf(mission)[0].Kind == MCMapProblemKind::WallGone);
     CHECK(MCMapProblemsOf(mission)[0].Sentence ==
           "A Mad Cat is ordered to destroy a wall that is no longer on the map.");
+
+    // An order that ends when something is destroyed or captured never would.
+    mission = SoundMission();
+    mission.BrokenOrders = {{atlas, MCMapOrderKind::WaitFor, "Oil Derrick", false}};
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"An Atlas is ordered to wait for an Oil Derrick that is no longer on the map."}));
 
     // A time limit ends the guarding, but not one the editor's own boxes refuse.
     mission = SoundMission();

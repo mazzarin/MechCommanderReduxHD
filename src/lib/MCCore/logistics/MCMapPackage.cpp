@@ -84,7 +84,7 @@ namespace
     /// <summary>The room file and the single-player start, by <see cref="MCKind"/>; a campaign's is a mission's.</summary>
     constexpr std::array<std::string_view, 3> SaveTypes = {".mpk", ".sol", ".sol"};
     constexpr std::array<std::string_view, 6> MissionTypes = {".fit", ".abl", ".abi", ".txt", ".pur", ".mission.json"};
-    constexpr std::array<std::string_view, 2> WarriorTypes = {".fit", ".abl"};
+    constexpr std::array<std::string_view, 3> WarriorTypes = {".fit", ".abl", ".abi"};
     constexpr std::array<std::string_view, 1> ProfileTypes = {".fit"};
     constexpr std::array<std::string_view, 12> TerrainTypes = {
         ".fit", ".elv", ".dat", ".gmm", ".bdg", ".obj", ".pre", ".tga", ".log.tga", ".log24.tga", ".tga.hd", ".log.hd"};
@@ -93,21 +93,28 @@ namespace
     constexpr std::array<std::span<const std::string_view>, MapFolders.size()> FolderTypes = {
         SaveTypes, MissionTypes, WarriorTypes, ProfileTypes, TerrainTypes};
 
-    /// <summary>What comes before and after a map's name in its files in data/missions/.</summary>
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 14> MissionNames = {{{"", ".fit"},
-                                                                                             {"", ".abl"},
-                                                                                             {"", "_mp.abi"},
-                                                                                             {"", "_lop.abi"},
-                                                                                             {"", "_init.abi"},
-                                                                                             {"", "_str.abi"},
-                                                                                             {"", "_var.abi"},
-                                                                                             {"", "_own.abi"},
-                                                                                             {"", ".txt"},
-                                                                                             {"is", ".txt"},
-                                                                                             {"c", ".txt"},
-                                                                                             {"campaign", ".fit"},
-                                                                                             {"", ".pur"},
-                                                                                             {"", ".mission.json"}}};
+    /// <summary>A mission's briefing, which the game shows before each of a campaign's or a single-player one.</summary>
+    constexpr std::string_view BriefingType = ".txt";
+    /// <summary>What a single-player mission's campaign of one is called before its name (MCSaves::ReadSolo).</summary>
+    constexpr std::string_view SoloMaster = "campaign";
+
+    /// <summary>What comes before and after a map's name in a file of its in data/missions/.</summary>
+    using MCAround = std::pair<std::string_view, std::string_view>;
+    constexpr std::array<MCAround, 9> MissionNames = {{{"", ".fit"},
+                                                       {"", ".abl"},
+                                                       {"", "_mp.abi"},
+                                                       {"", "_lop.abi"},
+                                                       {"", "_init.abi"},
+                                                       {"", "_str.abi"},
+                                                       {"", "_var.abi"},
+                                                       {"", "_own.abi"},
+                                                       {"", ".mission.json"}}};
+    /// <summary>
+    /// Besides, a match's: each side's briefing. Only a match's: cridge.txt is mission cridge's briefing as well.
+    /// </summary>
+    constexpr std::array<MCAround, 2> MatchNames = {{{"is", BriefingType}, {"c", BriefingType}}};
+    /// <summary>Or a single-player mission's, a campaign's too.</summary>
+    constexpr std::array<MCAround, 3> SoloNames = {{{"", BriefingType}, {SoloMaster, ".fit"}, {"", ".pur"}}};
 
     /// <summary>What every map has besides its room file or start: the game stops on a map without one of them.</summary>
     constexpr std::array<std::pair<std::string_view, std::string_view>, 9> EveryMaps = {{{MissionFolder, ".fit"},
@@ -119,9 +126,6 @@ namespace
                                                                                          {TerrainFolder, ".bdg"},
                                                                                          {TerrainFolder, ".obj"},
                                                                                          {TerrainFolder, ".pre"}}};
-
-    /// <summary>A mission's briefing, which a campaign shows before each.</summary>
-    constexpr std::string_view BriefingType = ".txt";
 
     constexpr std::string_view NotAPackage = "It isn't a map package.";
     constexpr std::string_view TooLarge = "It holds more than a map can.";
@@ -176,8 +180,10 @@ namespace
         { return name.starts_with(before) && std::ranges::all_of(name.substr(before.size()), IsDigit); };
 
         return (folder == MissionFolder && name == MissionStartFile) ||
+               (folder == SaveFolder && IsCampaignStateFile(name)) ||
                (folder == ProfileFolder && (isNumbered(LaunchedUnitFile) || isNumbered(LaunchedMatchUnitFile))) ||
-               (folder == WarriorFolder && isNumbered(LaunchedPilotFile));
+               (folder == WarriorFolder && (isNumbered(LaunchedPilotFile) ||
+                                            name == Lowered(std::format("{}{}", MissionStartFile, StartOrdersSuffix))));
     }
 
     /// <summary>What's wrong with <paramref name="path"/> as any map's file, a sentence.</summary>
@@ -201,7 +207,9 @@ namespace
         }
 
         const std::string_view name = path.substr(MapFolders[*folder].size());
-        const std::string_view type = name.substr((std::min)(name.find('.'), name.size()));
+        // A script's own name may have a dot in it.
+        const size_t dot = MapFolders[*folder] == WarriorFolder ? name.rfind('.') : name.find('.');
+        const std::string_view type = name.substr((std::min)(dot, name.size()));
 
         if (type.size() == name.size() || !std::ranges::contains(FolderTypes[*folder], type))
         {
@@ -216,24 +224,36 @@ namespace
         return std::nullopt;
     }
 
-    /// <summary>The paths of what the game stops on without: a map's, or those of every mission of a campaign.</summary>
-    std::vector<std::string> NeededBy(const MCFacts& facts)
+    /// <summary>
+    /// The paths of what the game stops on without: a map's, or those of every mission of a campaign. Of a .dpk's
+    /// (<paramref name="isOld"/>), those that go by its map's name: the others have one made up for them.
+    /// </summary>
+    std::vector<std::string> NeededBy(const MCFacts& facts, bool isOld)
     {
         const bool isCampaign = facts.Kind == MCKind::Campaign;
         std::vector<std::string> needed = {
             isCampaign ? StartOf(facts)
                        : std::format("{}{}{}", SaveFolder, facts.File, SaveTypes[static_cast<size_t>(facts.Kind)])};
+        const std::vector<std::string> maps = isOld        ? std::vector<std::string>()
+                                              : isCampaign ? MCCampaignMissions(facts.Campaign.Operations)
+                                                           : std::vector<std::string>{facts.File};
 
-        for (const std::string& map :
-             isCampaign ? MCCampaignMissions(facts.Campaign.Operations) : std::vector<std::string>{facts.File})
+        for (const std::string& map : maps)
         {
             std::ranges::transform(EveryMaps, std::back_inserter(needed), [&map](const auto& every)
                                    { return std::format("{}{}{}", every.first, map, every.second); });
 
-            if (isCampaign)
+            // A match plays without its briefings.
+            if (facts.Kind != MCKind::Match)
             {
                 needed.push_back(std::format("{}{}{}", MissionFolder, map, BriefingType));
             }
+        }
+
+        // The game plays one as a campaign of one mission, by this file.
+        if (facts.Kind == MCKind::Solo)
+        {
+            needed.push_back(std::format("{}{}{}.fit", MissionFolder, SoloMaster, facts.File));
         }
 
         return needed;
@@ -350,9 +370,7 @@ namespace
             return "It has no mission.";
         }
 
-        // Of a .dpk's names only its start's is known.
-        std::vector<std::string> needed = NeededBy(list.Facts);
-        needed.resize(list.Old ? 1 : needed.size());
+        const std::vector<std::string> needed = NeededBy(list.Facts, list.Old);
         const auto lacking =
             std::ranges::find_if(needed, [&paths](const std::string& path) { return !paths.contains(path); });
         return lacking == needed.end() ? std::nullopt
@@ -433,8 +451,12 @@ namespace
             const std::string name = entry.is_object() ? TextIn(entry, NameMember) : std::string();
 
             if (!names.has_value() || names->empty() || !MCCampaignLineMistake(name, MCCampaignLimit::Name).empty() ||
-                !std::ranges::all_of(*names, [&missions](const std::string& mission)
-                                     { return IsFileName(mission) && missions.insert(mission).second; }))
+                !std::ranges::all_of(*names,
+                                     [&missions](const std::string& mission)
+                                     {
+                                         return IsFileName(mission) && !IsCampaignStateFile(mission) &&
+                                                missions.insert(mission).second;
+                                     }))
             {
                 return std::nullopt;
             }
@@ -770,14 +792,16 @@ namespace
 
         room.Files -= entries->size();
         std::vector<MCMapFile> files;
+        const uint64_t directoryEnd = sizeof(int32_t) + entries->size() * sizeof(MCOldEntry);
         // Files that share their bytes would unpack a small archive again and again: together they're no more than it has.
-        uint64_t stillStored = archive.size() - sizeof(int32_t) - entries->size() * sizeof(MCOldEntry);
+        uint64_t stillStored = archive.size() - directoryEnd;
 
         for (const MCOldEntry& entry : *entries)
         {
             const bool isInside =
                 entry.Offset >= 0 && entry.Stored >= 0 && entry.Unpacked >= 0 &&
                 static_cast<uint64_t>(entry.Stored) <= stillStored &&
+                (entry.Stored == 0 || static_cast<uint64_t>(entry.Offset) >= directoryEnd) &&
                 static_cast<uint64_t>(entry.Offset) + static_cast<uint64_t>(entry.Stored) <= archive.size();
 
             if (!isInside)
@@ -1017,8 +1041,14 @@ std::string_view MCMapPackage::NameIn(std::string_view path)
 std::vector<std::string> MCMapPackage::OwnPathsOf(std::string_view file, MCKind kind)
 {
     std::vector<std::string> paths = {std::format("{}{}{}", SaveFolder, file, SaveTypes[static_cast<size_t>(kind)])};
-    std::ranges::transform(MissionNames, std::back_inserter(paths), [file](const auto& around)
-                           { return std::format("{}{}{}{}", MissionFolder, around.first, file, around.second); });
+    const auto addNamed = [&paths, file](std::span<const MCAround> names)
+    {
+        std::ranges::transform(names, std::back_inserter(paths), [file](const MCAround& around)
+                               { return std::format("{}{}{}{}", MissionFolder, around.first, file, around.second); });
+    };
+
+    addNamed(MissionNames);
+    addNamed(kind == MCKind::Match ? std::span<const MCAround>(MatchNames) : SoloNames);
     std::ranges::transform(TerrainTypes, std::back_inserter(paths),
                            [file](std::string_view type) { return std::format("{}{}{}", TerrainFolder, file, type); });
     return paths;

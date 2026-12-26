@@ -1623,9 +1623,10 @@ namespace
         REQUIRE(map != nullptr);
         std::vector<uint8_t> shown = PartShown(*map);
 
-        for (const MCGuiHandle<MCGuiObject>* part : {&map->TabStrip, &map->PaletteFrame})
+        for (const MCGuiHandle<MCGuiObject>& part :
+             std::to_array<MCGuiHandle<MCGuiObject>>({map->TabStrip, map->PaletteFrame}))
         {
-            if (const std::shared_ptr<MCGuiObject> object = part->Lock(); object != nullptr && object->IsShowing())
+            if (const std::shared_ptr<MCGuiObject> object = part.Lock(); object != nullptr && object->IsShowing())
             {
                 std::ranges::copy(PartShown(*object), std::back_inserter(shown));
             }
@@ -2026,6 +2027,128 @@ TEST_CASE_ISOLATED("tool: --mission-save-fits writes a mission's battle every fr
     constexpr int32_t MostTurns = 1500;
     EveryFrameLoads(AnyMission(segment), Number("mission-save-turns", MostTurns),
                     Number("mission-save-rate", DrawnASecond));
+}
+
+/// <summary>
+/// OB-319's saves: Operation 3's second mission (MIS0301) saved by 0.9.5 in its turrets' outage has the outage's timer
+/// under the ambush's number, 7. Loaded here it keeps the time it had left, a bay taken by then or not, and the ambush's
+/// own timer stays 7. This version's save loads as it was. Red before: the script asked after timer 8, found none, and the
+/// turrets came on as the battle was loaded.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: 0.9.5's battle saved in Operation 3's turrets' outage keeps the outage's time")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // MIS0301's place in the campaign, from 1.
+    constexpr int32_t Segment = 14;
+    // Block and place of the turrets' power, a turret it runs and a repair bay (the script's getterrainobjectpartid).
+    constexpr std::pair<int32_t, int32_t> Power{42, 215};
+    constexpr std::pair<int32_t, int32_t> Turret{49, 325};
+    constexpr std::pair<int32_t, int32_t> Bay{49, 298};
+    constexpr float MoreThanItTakes = 10000.0f;
+    constexpr int32_t OutageMs = 70000;
+    constexpr int32_t AmbushMs = 135000;
+    constexpr int32_t OldNumber = 7;
+    constexpr int32_t OwnNumber = 8;
+    constexpr float SaveAfter = 20.0f;
+    constexpr float Slack = 1.0f;
+    REQUIRE(MCTestGame::StartMission(Segment));
+    const std::string mission = MissionUp();
+    const auto building = [](std::pair<int32_t, int32_t> place)
+    {
+        constexpr int32_t BlockPlaces = 400;
+        constexpr int32_t PartsAPlace = 8;
+        constexpr int32_t FirstTerrainPart = 0x1000;
+        const auto found = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(
+            (place.first * BlockPlaces + place.second) * PartsAPlace + FirstTerrainPart));
+        REQUIRE(found != nullptr);
+        return found;
+    };
+
+    const auto playTo = [](float time)
+    {
+        while (ScenarioTime < time)
+        {
+            MCTestGame::RunFrame(TurnSeconds);
+            REQUIRE(InBattle());
+        }
+    };
+
+    // The scripts' timers running: each one's number and how long it runs.
+    const auto timers = []
+    {
+        std::vector<std::pair<int32_t, int32_t>> running;
+
+        for (int32_t i = 0; i < GuiSystem().TimerManager->NumTimers(); i++)
+        {
+            if (const std::shared_ptr<MCGuiTimer> timer = GuiSystem().TimerManager->GetTimer(i);
+                timer->EventType == MCScriptTimerEvent)
+            {
+                running.emplace_back(timer->Id, static_cast<int32_t>(timer->Interval));
+            }
+        }
+
+        return running;
+    };
+
+    using MCTimers = std::vector<std::pair<int32_t, int32_t>>;
+    const MCTimers outage{{OwnNumber, OutageMs}};
+    const MCTimers both{{OwnNumber, OutageMs}, {OldNumber, AmbushMs}};
+    const float powerGone = ScenarioTime;
+    MCWeaponShotInfo shot;
+    shot.Damage = MoreThanItTakes;
+    building(Power)->HandleWeaponHit(shot, 0);
+    playTo(powerGone + SaveAfter);
+    REQUIRE(building(Turret)->GetAwake() == 0);
+    REQUIRE(timers() == outage);
+    const std::string alone = MCBattleSave::Write();
+    building(Bay)->SetCaptured();
+    playTo(powerGone + 2.0f * SaveAfter);
+    REQUIRE(timers() == both);
+    const std::string withAmbush = MCBattleSave::Write();
+
+    // As 0.9.5 wrote it: the outage's timer under the ambush's number.
+    const auto older = [&](const std::string& save)
+    {
+        return Changed(save, "script timers]", "Timers=",
+                       [&](std::string_view line)
+                       {
+                           const std::string own = std::format("{} {} {}", OwnNumber, MCScriptTimerEvent, OutageMs);
+                           const std::string old = std::format("{} {} {}", OldNumber, MCScriptTimerEvent, OutageMs);
+                           std::string text(line);
+                           const size_t at = text.find(own);
+                           REQUIRE(at != std::string::npos);
+                           return text.replace(at, own.size(), old);
+                       });
+    };
+
+    const auto goesOn = [&](std::string_view name, const std::string& save, const MCTimers& running)
+    {
+        const MCTest::Scope scope(name);
+        REQUIRE(RestoreInTheDark(mission, save).has_value());
+        CHECK(timers() == running);
+        const std::shared_ptr<MCGameObject> turret = building(Turret);
+        playTo(ScenarioTime + Slack);
+        CHECK(turret->GetAwake() == 0);
+        float on = 0.0f;
+
+        while (on == 0.0f && ScenarioTime < powerGone + 2.0f * static_cast<float>(OutageMs) / 1000.0f)
+        {
+            MCTestGame::RunFrame(TurnSeconds);
+            REQUIRE(InBattle());
+            on = turret->GetAwake() != 0 ? ScenarioTime : 0.0f;
+        }
+
+        std::cout << std::format("  {}: the turrets on {:.1f} s after their power went\n", name, on - powerGone);
+        CHECK(std::abs(on - powerGone - static_cast<float>(OutageMs) / 1000.0f) < Slack);
+    };
+
+    goesOn("0.9.5's, in the outage", older(alone), outage);
+    goesOn("0.9.5's, a bay taken", older(withAmbush), both);
+    goesOn("this version's", withAmbush, both);
 }
 
 /// <summary>

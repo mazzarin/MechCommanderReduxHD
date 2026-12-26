@@ -2,6 +2,7 @@
 #include "MultiMap.h"
 #include "DaoDatabase.h"
 #include "EditorObject.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
@@ -11,6 +12,8 @@
 #include "EditorPath.h"
 #include "EditorThirdSide.h"
 #include "MissionWeather.h"
+#include "MoverObject.h"
+#include "WaysOut.h"
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
@@ -82,7 +85,8 @@ namespace
     std::pair<CString, CString> dispatchPaths(const CString& name)
     {
         const CString folder = dataPath() + "\\Data\\Missions\\";
-        return {folder + "is" + (name + ".txt"), folder + "c" + (name + ".txt")};
+        const std::vector<CString> files = briefingFilesOf(name, true);
+        return {folder + files.front(), folder + files.back()};
     }
 
     /// <summary>A match map's save game, <paramref name="name"/>.mpk.</summary>
@@ -155,6 +159,15 @@ MCMapContents MultiMap::contents() const
                                   { return act.Act == MCEventAct::Side && act.Side == MCMapSide::Third; }));
     }
 
+    // Those an earlier game doesn't play to their end: a unit that withdraws, or a vehicle that goes for repairs.
+    map.EditorOrders = std::ranges::any_of(movers,
+                                           [this](const EditorObject* object)
+                                           {
+                                               const auto& unit = static_cast<const MoverObject&>(*object);
+                                               const bool isMended = unit.repairsAt > 0 && unit.script.empty() &&
+                                                                     objectIdClass(unit.id) != OBJECT_CLASS_MECH;
+                                               return isMended || withdraws(*this, unit);
+                                           });
     map.Units = static_cast<int32_t>(movers.size());
     map.ThirdSideUnits = static_cast<int32_t>(std::ranges::count_if(movers, onThirdSide));
     map.ThirdSideAlly = thirdSide.Ally;

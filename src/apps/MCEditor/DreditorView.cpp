@@ -107,6 +107,10 @@ namespace
     inline constexpr UINT COMMANDS_IN_USE[] = {ID_PAINT,        ID_ZOOM_IN,        ID_ZOOM_OUT,
                                                ID_VIEW_ZOOM_IN, ID_VIEW_ZOOM_OUT,  ID_VIEW_GRIDLINES,
                                                ID_TOGGLE_CELLS, ID_PREVIOUS_FRAME, ID_NEXT_FRAME};
+    /// <summary>The messages whose handlers work on the map, and the cursor's, which the map's drawing puts there.</summary>
+    inline constexpr UINT MAP_MESSAGES[] = {
+        WM_LBUTTONDOWN, WM_LBUTTONDBLCLK,        WM_RBUTTONUP,           WM_MOUSEMOVE,
+        WM_SETCURSOR,   WM_EDITOR_SELECT_OBJECT, WM_EDITOR_SELECT_MOVER, WM_EDITOR_CENTRE_ON_TACTICAL};
     /// <summary>The message when a palette button couldn't paint all of the selection.</summary>
     inline constexpr UINT PAINT_FAILED = 0xe005;
     /// <summary>The caption of the views' message boxes ("MCEditor").</summary>
@@ -741,6 +745,7 @@ void DreditorView::enableEditItems(CMenu& popup) const
     enable(ID_EDIT_COPY, canCopy);
     enable(ID_EDIT_DUPLICATE, canCopy);
     enable(ID_EDIT_PASTE, canPasteObjects());
+    enable(ID_ROTATE_BUILDING, canEditObjects());
 }
 
 void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command)
@@ -859,7 +864,9 @@ void DreditorView::moveSelectedVertices(int32_t step)
 
 void DreditorView::raiseOrLower(int32_t step)
 {
-    if (map()->selectedVertices.empty())
+    // Port: during a pick on the map the selection stays as it is, and the command makes its tool the tool, as the others
+    // do.
+    if (map()->selectedVertices.empty() || isPicking())
     {
         if (step == RAISE_STEP)
         {
@@ -1028,6 +1035,14 @@ void DreditorView::selectTool(bool area, int32_t command)
 
 BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)
 {
+    // Port: a map whose tiles or objects can't be loaded has already taken the place of the one before, and the original's
+    // commands go on without one. The view's and the document's are off until another map opens; New and Open are the
+    // program's and the window's.
+    if (map() == nullptr)
+    {
+        return FALSE;
+    }
+
     // EB-085: the original changes the tool in the middle of its use too, and the button's release then ends one that never
     // began.
     if (dragging && nCode == CN_COMMAND && !std::ranges::contains(COMMANDS_IN_USE, nID))
@@ -1050,6 +1065,12 @@ LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
             endDrag();
             Default();
         }
+    }
+
+    // Port: as the commands (OnCmdMsg).
+    if (std::ranges::contains(MAP_MESSAGES, message) && map() == nullptr)
+    {
+        return DefWindowProc(message, wParam, lParam);
     }
 
     return CView::WindowProc(message, wParam, lParam);
@@ -1136,6 +1157,8 @@ ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE, &DreditorView::OnUpdateThirdSide)
 ON_COMMAND(ID_UNIT_SETTINGS, &DreditorView::OnUnitSettings)
 ON_COMMAND(ID_MISSION_EVENTS, &DreditorView::OnMissionEvents)
 ON_UPDATE_COMMAND_UI(ID_MISSION_EVENTS, &DreditorView::OnUpdateMissionEvents)
+ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_OBJECTIVES_TEAM_1, ID_MISSION_OBJECTIVES_TEAM_2,
+                           &DreditorView::OnUpdateMissionObjectives)
 ON_COMMAND(ID_CONTEXT_HELP, &DreditorView::OnContextHelp)
 ON_COMMAND(ID_HELP, &DreditorView::OnHelp)
 ON_WM_SETCURSOR()
@@ -1530,7 +1553,15 @@ void DreditorView::OnPaint()
         ReleaseCapture();
     }
 
+    const bool wasPicking = isPicking();
     selectTool(false, ID_TOOLS_SELECT);
+
+    if (wasPicking)
+    {
+        // Port: the original leaves nothing selected. The tool gets the map, as it lets go of the selection when it goes.
+        map()->select(_selectedBeforePick);
+        tool->begin(*map());
+    }
 }
 
 void DreditorView::OnUpdatePaint(CCmdUI* pCmdUI)
@@ -1812,8 +1843,9 @@ void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
 
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
-    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg).
-    if (dragging)
+    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg). During a pick on the map they would change
+    // what the box that waits for it is about, or put another box in its place.
+    if (dragging || isPicking())
     {
         Default();
         return;
@@ -1828,6 +1860,9 @@ void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
     if (map()->viewToCell(origin.x + onMap.x, origin.y + onMap.y, &col, &row))
     {
         clickedObject = map()->objectAt(col, row);
+        clickedTopic = clickedObject == nullptr                         ? GuideTopic::Select
+                       : isMoverClass(objectIdClass(clickedObject->id)) ? GuideTopic::Units
+                                                                        : GuideTopic::Buildings;
 
         if (clickedObject != nullptr && !clickedObject->selected && canEditObjects())
         {
@@ -2104,10 +2139,10 @@ void DreditorView::OnKeyEscape()
 
     if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
     {
-        static_cast<MapPickTool*>(tool)->finish(*map());
+        // Its end sends the command for OnPaint, as a pick's does.
+        static_cast<MapPickTool*>(tool)->giveUp(*map());
     }
-
-    if (!dragging)
+    else if (!dragging)
     {
         OnPaint();
     }
@@ -2431,6 +2466,7 @@ void DreditorView::closeMapDialogs()
 {
     // Port: the original keeps the object last right-clicked, which goes with its map.
     clickedObject = nullptr;
+    clickedTopic = GuideTopic::Select;
 
     if (objectivesDialog == nullptr && pausingDialog == nullptr)
     {
@@ -2455,14 +2491,20 @@ void DreditorView::openUnitSettings(MoverObject& mover)
     openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
 }
 
+bool DreditorView::hasEventsOpen() const
+{
+    const auto* const events = dynamic_cast<const EventsDialog*>(pausingDialog);
+    return events != nullptr && !events->isClosed();
+}
+
 bool DreditorView::returnToEvents()
 {
-    auto* const events = dynamic_cast<EventsDialog*>(pausingDialog);
-
-    if (events == nullptr || events->isClosed())
+    if (!hasEventsOpen())
     {
         return false;
     }
+
+    auto* const events = static_cast<EventsDialog*>(pausingDialog);
 
     if (!events->IsWindowVisible())
     {
@@ -2502,6 +2544,13 @@ void DreditorView::OnMissionEvents()
 void DreditorView::OnUpdateMissionEvents(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(canEditObjects() ? TRUE : FALSE);
+}
+
+void DreditorView::OnUpdateMissionObjectives(CCmdUI* pCmdUI)
+{
+    // Port: the original opens them during a pick on the map too, in place of the objectives that wait for it, whose
+    // changes are lost.
+    pCmdUI->Enable(isPicking() ? FALSE : TRUE);
 }
 
 void DreditorView::OnKeyEnter()
@@ -2676,18 +2725,14 @@ void DreditorView::OnContextHelp()
     }
     else if (command < MOVER_COMMANDS || command > LAST_MOVER_HELP_COMMAND)
     {
-        // The select tools tell by the object of the last right click.
+        // The select tools tell by what was right-clicked last. Port: kept then, as the object may be gone.
         if (command != ID_TOOLS_SELECT_AREA && command != ID_TOOLS_SELECT)
         {
             topic = GuideTopic::Ground;
         }
-        else if (clickedObject == nullptr)
+        else
         {
-            topic = GuideTopic::Select;
-        }
-        else if (!isMoverClass(objectIdClass(clickedObject->id)))
-        {
-            topic = GuideTopic::Buildings;
+            topic = clickedTopic;
         }
     }
 
@@ -2854,14 +2899,15 @@ void DreditorView::OnOverlayCommand(UINT nID)
 
 LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 {
+    const auto id = static_cast<int32_t>(wParam);
+
     // EB-085: the original deletes the tool during a drag too (Ctrl+Tab turns the palette's page), and the drag's end
-    // then asks it for its action.
-    if (dragging)
+    // then asks it for its action. A page turned during a pick on the map leaves the pick on.
+    if (dragging || (isPicking() && id == NO_PICK))
     {
         return 0;
     }
 
-    const auto id = static_cast<int32_t>(wParam);
     const auto side = static_cast<int32_t>(lParam);
     // The command of the object's type.
     const int32_t command = static_cast<int32_t>(objectIdType(static_cast<uint32_t>(id))) + OBJECT_COMMANDS;
@@ -2904,13 +2950,14 @@ LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 
 LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
 {
+    const auto id = static_cast<int32_t>(wParam);
+
     // EB-085: as for a building.
-    if (dragging)
+    if (dragging || (isPicking() && id == NO_PICK))
     {
         return 0;
     }
 
-    const auto id = static_cast<int32_t>(wParam);
     const auto sideAndVariant = static_cast<int32_t>(lParam);
     playClickSound();
     // The command of the mover's group.
@@ -3248,9 +3295,13 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    _selectedBeforePick = map()->selection();
     delete tool;
-    tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
+    tool = new MapPickTool(static_cast<int32_t>(wParam), *reinterpret_cast<const CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
+    // Port: the original stays in select mode, and a command (Backspace for a path's last point) then works on the
+    // selection: it erased the unit whose settings wait for the pick.
+    selectMode = false;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.
     if (objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd))
@@ -3294,7 +3345,8 @@ void DreditorView::OnRotateBuilding()
 
 void DreditorView::OnUpdateRotateBuilding(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable(clickedObject != nullptr && clickedObject->hasOtherFrame() ? TRUE : FALSE);
+    // Port: the object turned is a new one, so not while its settings or an objective about it are open.
+    pCmdUI->Enable(canEditObjects() && clickedObject != nullptr && clickedObject->hasOtherFrame() ? TRUE : FALSE);
 }
 
 void DreditorView::OnMissionTimeOfDay(UINT nID)
@@ -3361,7 +3413,8 @@ void DreditorView::centreOn(POINT position)
 
 void DreditorView::showPiece(const MCMapPiece& piece)
 {
-    EditorObject* object = pieceAt(*map(), piece);
+    // A map that failed to open leaves none, and the last one's problems listed.
+    EditorObject* object = map() != nullptr ? pieceAt(*map(), piece) : nullptr;
 
     if (object == nullptr || dragging)
     {

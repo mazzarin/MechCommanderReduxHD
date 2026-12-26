@@ -2,6 +2,7 @@
 #include "GroupAction.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "MissionFile.h"
 #include "MoverObject.h"
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
@@ -156,6 +157,7 @@ bool GroupAction::takeOff()
         return false;
     }
 
+    const NumberedObjectives numbered = numberedObjectives(*objectMap);
     // The objects, as they are now: their sides, settings and orders may have changed since they were recorded.
     forgetObjects();
 
@@ -196,6 +198,8 @@ bool GroupAction::takeOff()
         _objectives.push_back({place, std::unique_ptr<Objective>(*objective), ofSide[(*objective)->side]});
         objective = objectMap->objectives.erase(objective);
     }
+
+    renumberObjectives(*objectMap, numbered);
 
     for (const EditorObject* recorded : objects)
     {
@@ -241,8 +245,7 @@ void GroupAction::forgetObjects()
 bool GroupAction::putBack(bool select)
 {
     // All of it or nothing.
-    if (!std::ranges::all_of(objects, [this](const EditorObject* object) { return objectMap->canPlace(*object); }) ||
-        !objectivesFit())
+    if (!canPutBack(*objectMap, {this}, refusal))
     {
         return false;
     }
@@ -278,6 +281,7 @@ bool GroupAction::putBack(bool select)
 
     restoreLinks();
     restoreOrders();
+    const NumberedObjectives numbered = numberedObjectives(*objectMap);
 
     for (TakenObjective& taken : _objectives)
     {
@@ -286,25 +290,43 @@ bool GroupAction::putBack(bool select)
     }
 
     _objectives.clear();
+    renumberObjectives(*objectMap, numbered);
     return true;
 }
 
-bool GroupAction::objectivesFit()
+bool GroupAction::canPutBack(EditorMap& map, const std::vector<const GroupAction*>& groups, CString& refusal)
 {
     refusal.Empty();
+    std::map<int32_t, size_t> objectives;
+    // A map can be opened with more than a side may have.
+    std::map<int32_t, size_t> most;
 
-    for (const TakenObjective& taken : _objectives)
+    for (const GroupAction* group : groups)
     {
-        const int32_t side = taken.objective->side;
-        const auto back = static_cast<size_t>(std::ranges::count_if(_objectives, [side](const TakenObjective& other)
-                                                                    { return other.objective->side == side; }));
-
-        // A map can be opened with more than a side may have.
-        if (objectivesOf(*objectMap, side) + back > (std::max)(MAX_SIDE_OBJECTIVES, taken.ofSide))
+        if (!std::ranges::all_of(group->objects, [&map](const EditorObject* object) { return map.canPlace(*object); }))
         {
-            refusal.Format(IDS_OBJECTIVE_NO_ROOM, static_cast<LPCTSTR>(taken.objective->name),
-                           static_cast<int>(MAX_SIDE_OBJECTIVES));
             return false;
+        }
+
+        for (const TakenObjective& taken : group->_objectives)
+        {
+            const int32_t side = taken.objective->side;
+            objectives.try_emplace(side, objectivesOf(map, side)).first->second++;
+            size_t& limit = most.try_emplace(side, MAX_SIDE_OBJECTIVES).first->second;
+            limit = (std::max)(limit, taken.ofSide);
+        }
+    }
+
+    for (const GroupAction* group : groups)
+    {
+        for (const TakenObjective& taken : group->_objectives)
+        {
+            if (const int32_t side = taken.objective->side; objectives.at(side) > most.at(side))
+            {
+                refusal.Format(IDS_OBJECTIVE_NO_ROOM, static_cast<LPCTSTR>(taken.objective->name),
+                               static_cast<int>(MAX_SIDE_OBJECTIVES));
+                return false;
+            }
         }
     }
 

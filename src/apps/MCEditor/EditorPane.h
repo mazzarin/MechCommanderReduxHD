@@ -23,6 +23,11 @@ protected:
     int GetCaptionHeight() const override;
     /// <summary>Handles ON_WM_ERASEBKGND(): nothing to erase; the paint covers the pane.</summary>
     afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+    /// <summary>
+    /// Handles ON_WM_LBUTTONDBLCLK(): nothing. MFC floats a pane double-clicked anywhere, which a second click on a
+    /// picture did; its caption still does.
+    /// </summary>
+    afx_msg void OnLButtonDblClk(UINT nFlags, CPoint point);
 
     DECLARE_MESSAGE_MAP()
 };

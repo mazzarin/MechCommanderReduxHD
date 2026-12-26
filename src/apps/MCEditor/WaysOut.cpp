@@ -96,30 +96,29 @@ namespace
         int32_t _rows = 0;
         std::vector<bool> _isReached;
     };
+}
 
-    /// <summary>Whether <paramref name="unit"/> withdraws, by its own orders or those an event gives it.</summary>
-    bool withdraws(const EditorMap& map, const MoverObject& unit)
+bool withdraws(const EditorMap& map, const MoverObject& unit)
+{
+    if (unit.brain == nullptr || !unit.script.empty())
     {
-        if (unit.brain == nullptr || !unit.script.empty())
-        {
-            return false;
-        }
-
-        if (unit.brain->type == BRAIN_WITHDRAW ||
-            std::ranges::any_of(unit.brain->then, [](const auto& next) { return next->type == BRAIN_WITHDRAW; }))
-        {
-            return true;
-        }
-
-        const auto isTold = [&unit](const MCEventAction& act)
-        {
-            return act.Act == MCEventAct::Orders && !unit.name.empty() && std::ranges::contains(act.Units, unit.name) &&
-                   std::ranges::contains(act.Orders, MCUnitOrder::Withdraw, &MCMissionOrders::Do);
-        };
-
-        return std::ranges::any_of(map.events, [&isTold](const MCMissionEvent& event)
-                                   { return std::ranges::any_of(event.Do, isTold); });
+        return false;
     }
+
+    if (unit.brain->type == BRAIN_WITHDRAW ||
+        std::ranges::any_of(unit.brain->then, [](const auto& next) { return next->type == BRAIN_WITHDRAW; }))
+    {
+        return true;
+    }
+
+    const auto isTold = [&unit](const MCEventAction& act)
+    {
+        return act.Act == MCEventAct::Orders && !unit.name.empty() && std::ranges::contains(act.Units, unit.name) &&
+               std::ranges::contains(act.Orders, MCUnitOrder::Withdraw, &MCMissionOrders::Do);
+    };
+
+    return std::ranges::any_of(map.events, [&isTold](const MCMissionEvent& event)
+                               { return std::ranges::any_of(event.Do, isTold); });
 }
 
 bool isPastEdge(const EditorMap& map, int32_t col, int32_t row)

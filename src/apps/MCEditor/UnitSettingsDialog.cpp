@@ -525,6 +525,10 @@ bool UnitSettingsDialog::checkEquipment()
 
 void UnitSettingsDialog::giveEquipment()
 {
+    // With another variant picked since, it's what that one carries: the others keep theirs.
+    std::erase_if(equipped, [this, type = typeName()](const MoverObject* unit)
+                  { return unit != &mover && unitTypeNameOf(*unit) != type; });
+
     if (std::ranges::all_of(equipped, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
     {
         return;
@@ -607,6 +611,14 @@ void UnitSettingsDialog::OnOK()
     std::string script(static_cast<LPCTSTR>(typed));
     changed = changed || mover.rank != rank || mover.paintScheme != paintScheme || mover.side != side ||
               mover.entryTime != entry || mover.repairsAt != repairsAt || mover.script != script;
+
+    // EB-153 fixed: what refers to the unit goes with its side here, by the leave given as the button was clicked. The
+    // original takes it away then, so that Cancel doesn't bring it back, and only the first objective of several.
+    if (alignment != alignmentOf(mover.side, map.isMatchMap()))
+    {
+        map.loseReferences(map.referencesTo(mover));
+    }
+
     mover.rank = rank;
     mover.paintScheme = paintScheme;
     mover.side = side;
@@ -631,64 +643,44 @@ void UnitSettingsDialog::OnOK()
     CDialog::OnOK();
 }
 
-void UnitSettingsDialog::OnAlliedRange(UINT nID)
+bool UnitSettingsDialog::askToLose()
 {
-    int32_t answer = 1;
-    bool proceed = true;
+    const LostReferences lost = map.referencesTo(mover);
 
-    // An objective about the unit goes when it changes sides.
-    if (Objective* objective = map.objectiveFor(mover); objective != nullptr)
+    for (const Objective* objective : lost.objectives)
     {
         CString message;
         message.Format(IDS_THIS_S_IS_THE, static_cast<LPCTSTR>(title), static_cast<LPCTSTR>(objective->name));
-        proceed = askYesNo(*this, message);
 
-        if (proceed)
+        if (!askYesNo(*this, message))
         {
-            // EB-153 fixed: Cancel doesn't bring back the objective, nor the orders below. The original doesn't mark the
-            // mission changed for them, so closing it lost them without the question to save.
-            map.removeObjective(objective);
-            document.SetModifiedFlag(TRUE);
+            return false;
         }
-
-        answer = proceed ? 1 : 0;
     }
 
-    // So do the orders of the units that target it.
-    for (EditorObject* object : map.movers)
+    for (const MoverObject* unit : lost.units)
     {
-        auto& other = static_cast<MoverObject&>(*object);
+        const CString unitName = objectLibrary->moverName(unit->id);
+        CString message;
+        message.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(title), static_cast<LPCTSTR>(unitName),
+                       static_cast<LPCTSTR>(unitName));
 
-        if (other.brain->referencesObject(mover, map))
+        if (!askYesNo(*this, message))
         {
-            const CString otherName = objectLibrary->moverName(other.id);
-            CString message;
-            message.Format(IDS_THIS_S_IS_TARGETED, objectLibrary->moverName(mover.id), static_cast<LPCTSTR>(otherName),
-                           static_cast<LPCTSTR>(otherName));
-
-            if (askYesNo(*this, message))
-            {
-                other.resetBrain();
-                document.SetModifiedFlag(TRUE);
-            }
-            else
-            {
-                proceed = false;
-                answer = 0;
-            }
+            return false;
         }
     }
 
-    if (proceed)
-    {
-        for (size_t i = 0; i < std::size(ALIGNMENT_BUTTONS); i++)
-        {
-            if (nID == ALIGNMENT_BUTTONS[i])
-            {
-                answer = changeSide(ALIGNMENT_SIDES[i]);
-            }
-        }
-    }
+    return true;
+}
+
+void UnitSettingsDialog::OnAlliedRange(UINT nID)
+{
+    const auto choice = static_cast<int>(std::ranges::find(ALIGNMENT_BUTTONS, nID) - std::begin(ALIGNMENT_BUTTONS));
+    const int own = alignmentOf(mover.side, map.isMatchMap());
+    // What refers to the unit goes when it changes sides: asked about once, as its own side's button is left.
+    const bool isAsked = choice != own && checkedAlignment == ALIGNMENT_BUTTONS[own];
+    const int32_t answer = isAsked && !askToLose() ? REFUSED : changeSide(sideOfAlignment(choice));
 
     if (answer == RESET_ORDERS)
     {
@@ -699,6 +691,7 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
         orders.push_back(std::move(attack));
         shownOrder = 0;
         listOrders();
+        checkedAlignment = nID;
     }
     else if (answer == REFUSED)
     {

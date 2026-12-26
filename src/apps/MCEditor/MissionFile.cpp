@@ -280,7 +280,51 @@ namespace
             return std::move(_mission);
         }
 
+        /// <summary>The objectives <see cref="read"/> gives the mission.</summary>
+        NumberedObjectives numberedObjectives()
+        {
+            NumberedObjectives numbered;
+
+            for (const Objective* objective : _map.objectives)
+            {
+                if (std::vector<int32_t>& ofTeam = numbered[teamOf(*objective)];
+                    ofTeam.size() < MCMissionLimit::Objectives && isWhole(*objective))
+                {
+                    ofTeam.push_back(objective->identity);
+                }
+            }
+
+            return numbered;
+        }
+
     private:
+        /// <summary>The place of the team <paramref name="objective"/> is in the mission's lists.</summary>
+        size_t teamOf(const Objective& objective) const
+        {
+            return objective.side == TEAM_1_SIDE || !_map.isMatchMap() ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="objective"/> has what its kind is about: one without its place, or without its targets,
+        /// isn't in the mission a save writes either.
+        /// </summary>
+        bool isWhole(const Objective& objective)
+        {
+            if (objective.type < 0 || objective.type >= OBJECTIVE_COUNT)
+            {
+                return false;
+            }
+
+            if (objective.type == OBJECTIVE_MOVE_TO_AREA)
+            {
+                return objective.parameters[0]->isSet();
+            }
+
+            return !(objectiveTargetsUnits(objective.type) || objectiveTargetsBuildings(objective.type)) ||
+                   std::ranges::any_of(targetsOf(objective), [this](const TargetParameter* target)
+                                       { return targetObject(*target) != nullptr; });
+        }
+
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
         /// its own, a vehicle bay's, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
@@ -409,6 +453,8 @@ namespace
 
             std::ranges::for_each(_buildings, keep);
             std::ranges::for_each(_map.movers, keep);
+            // Nor one an event has for a thing that is gone: the event would be about this one then.
+            taken.insert_range(MCNamesInEvents(_map.events));
             std::map<std::string, int32_t> numbers;
 
             for (EditorObject* object : unnamed)
@@ -428,12 +474,18 @@ namespace
                                                       : nullptr;
         }
 
+        /// <summary>The building or unit a target is, if it's still there.</summary>
+        const EditorObject* targetObject(const TargetParameter& target)
+        {
+            return target.structure ? targetBuilding(target)
+                   : target.isSet() ? _map.moverAt(target.cellCol, target.cellRow)
+                                    : nullptr;
+        }
+
         /// <summary>The name of a target that is still there; empty for none.</summary>
         std::string targetName(const TargetParameter& target)
         {
-            const EditorObject* object = target.structure ? targetBuilding(target)
-                                         : target.isSet() ? _map.moverAt(target.cellCol, target.cellRow)
-                                                          : nullptr;
+            const EditorObject* object = targetObject(target);
             return object != nullptr ? object->name : std::string();
         }
 
@@ -480,10 +532,10 @@ namespace
         static MCMissionBriefing briefingOf(const MissionText& text)
         {
             return {.Title = std::nullopt,
-                    .Dispatch = briefingTextOf(text.dispatch),
-                    .FireSupport = briefingTextOf(text.fireSupport),
-                    .TacticalNotice = briefingTextOf(text.tacticalNotice),
-                    .Closing = briefingTextOf(text.closing)};
+                    .Objectives = briefingTextOf(text.dispatch),
+                    .Description = briefingTextOf(text.fireSupport),
+                    .TacticalWarnings = briefingTextOf(text.tacticalNotice),
+                    .TacticalNotices = briefingTextOf(text.closing)};
         }
 
         static constexpr int32_t SecondsAMinute = 60;
@@ -688,11 +740,9 @@ namespace
 
         void readObjective(const Objective& objective)
         {
-            const size_t team = objective.side == TEAM_1_SIDE || _mission.Kind == MCMissionKind::Solo ? 0 : 1;
-            std::vector<MCMissionObjective>& objectives = _mission.Objectives[team];
+            std::vector<MCMissionObjective>& objectives = _mission.Objectives[teamOf(objective)];
 
-            if (objective.type < 0 || objective.type >= OBJECTIVE_COUNT ||
-                objectives.size() >= MCMissionLimit::Objectives)
+            if (objectives.size() >= MCMissionLimit::Objectives || !isWhole(objective))
             {
                 return;
             }
@@ -733,13 +783,6 @@ namespace
             if (objective.type == OBJECTIVE_MOVE_TO_AREA)
             {
                 const auto& area = static_cast<const AreaParameter&>(*objective.parameters[0]);
-
-                // One without its place, or below without its targets, isn't in the mission a save writes either.
-                if (!area.isSet())
-                {
-                    return;
-                }
-
                 source.At = cellAt(_map, area);
                 source.Radius = within(area.radius, 1, MCMissionLimit::AreaRadius);
                 source.Who = area.who;
@@ -755,11 +798,6 @@ namespace
                     {
                         source.Targets.push_back(std::move(name));
                     }
-                }
-
-                if (source.Targets.empty())
-                {
-                    return;
                 }
 
                 // One may have gone from the map since.
@@ -889,7 +927,20 @@ namespace
 
         std::vector<MCTextMistake> run()
         {
-            if ((_mission.Kind == MCMissionKind::Match) != _map.isMatchMap())
+            std::vector<MCTextMistake> mistakes = runBesidesEvents();
+
+            if (isMapsKind())
+            {
+                std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(mistakes));
+            }
+
+            return mistakes;
+        }
+
+        /// <summary>All but what its events say that isn't so.</summary>
+        std::vector<MCTextMistake> runBesidesEvents()
+        {
+            if (!isMapsKind())
             {
                 note("kind", _map.isMatchMap() ? "the map is a match's: \"kind\" must be \"match\""
                                                : "the map is a solo mission's: \"kind\" must be \"solo\"");
@@ -904,7 +955,6 @@ namespace
             checkMarkers();
             std::ranges::for_each(mistakesInForces(_mission),
                                   [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
-            std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(_mistakes));
             return std::move(_mistakes);
         }
 
@@ -927,6 +977,8 @@ namespace
         }
 
     private:
+        bool isMapsKind() const { return (_mission.Kind == MCMissionKind::Match) == _map.isMatchMap(); }
+
         void note(std::string_view path, std::string what)
         {
             _mistakes.push_back({.At = _reading.PlaceOf(path), .What = std::move(what)});
@@ -1403,10 +1455,10 @@ namespace
         static void putBriefing(MissionText& text, const MCMissionBriefing& briefing, std::string_view title)
         {
             text.title = boxTextOf(briefing.Title.value_or(std::string(title)));
-            text.dispatch = boxTextOf(briefing.Dispatch);
-            text.fireSupport = boxTextOf(briefing.FireSupport);
-            text.tacticalNotice = boxTextOf(briefing.TacticalNotice);
-            text.closing = boxTextOf(briefing.Closing);
+            text.dispatch = boxTextOf(briefing.Objectives);
+            text.fireSupport = boxTextOf(briefing.Description);
+            text.tacticalNotice = boxTextOf(briefing.TacticalWarnings);
+            text.closing = boxTextOf(briefing.TacticalNotices);
         }
 
         void putSettings()
@@ -1537,16 +1589,7 @@ namespace
             }
         }
 
-        void putMarker(const MCMapCell& at)
-        {
-            auto marker = std::make_unique<StaticObject>(flagObjectId(), at.Col, at.Row, 0);
-
-            // Another's on the cell does for both.
-            if (_map.addObject(marker.get()))
-            {
-                static_cast<void>(marker.release());
-            }
-        }
+        void putMarker(const MCMapCell& at) { _map.addAreaFlag(at.Col, at.Row); }
 
         void putObjective(const MCMissionObjective& source, int32_t side)
         {
@@ -1612,6 +1655,60 @@ MCMissionSource missionOf(EditorMap& map)
     return MissionOfMap(map).read();
 }
 
+NumberedObjectives numberedObjectives(EditorMap& map)
+{
+    return MissionOfMap(map).numberedObjectives();
+}
+
+void renumberObjectives(EditorMap& map, const NumberedObjectives& before)
+{
+    const NumberedObjectives now = numberedObjectives(map);
+    const bool isMatch = map.isMatchMap();
+
+    const auto renumber = [&](int32_t& number, std::optional<int32_t> team)
+    {
+        // A match's without its team is about none, and so is one past the last: the events' checks say so.
+        const auto list = static_cast<size_t>(isMatch ? team.value_or(-1) : 0);
+
+        if (list >= now.size() || number == 0 || number > static_cast<int32_t>(before[list].size()))
+        {
+            return;
+        }
+
+        // One that is gone has its own number, less than 0 so that it's no other's.
+        const int32_t identity = number > 0 ? before[list][static_cast<size_t>(number) - 1] : -number;
+        const auto place = std::ranges::find(now[list], identity);
+        number = place != now[list].end() ? static_cast<int32_t>(place - now[list].begin()) + 1 : -identity;
+    };
+
+    const auto renumberIn = [&renumber](const auto& self, std::vector<MCEventCondition>& conditions) -> void
+    {
+        for (MCEventCondition& condition : conditions)
+        {
+            if (condition.Ask == MCEventAsk::Objective)
+            {
+                renumber(condition.Number, condition.Team);
+            }
+
+            self(self, condition.Among);
+        }
+    };
+
+    for (MCMissionEvent& event : map.events)
+    {
+        renumberIn(renumberIn, event.When);
+        renumberIn(renumberIn, event.OnlyIf);
+
+        for (MCEventAction& action : event.Do)
+        {
+            if (action.Act == MCEventAct::Objective || action.Act == MCEventAct::Marker)
+            {
+                renumber(action.Number, action.Team);
+            }
+        }
+    }
+}
+
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading)
 {
     return MissionOnMapChecks(map, reading).run();
@@ -1672,12 +1769,12 @@ EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
     return isBuilding ? object : nullptr;
 }
 
-std::string nameBuilding(EditorMap& map, EditorObject& building)
+std::string nameBuilding(EditorMap& map, EditorObject& building, const std::vector<std::string>& others)
 {
     const std::string type = typeNameOf(building);
-    const auto isTaken = [&map](const std::string& name)
+    const auto isTaken = [&map, &others](const std::string& name)
     {
-        return std::ranges::contains(map.objects, name, &EditorObject::name) ||
+        return std::ranges::contains(others, name) || std::ranges::contains(map.objects, name, &EditorObject::name) ||
                std::ranges::contains(map.movers, name, &EditorObject::name);
     };
 
@@ -1724,13 +1821,20 @@ bool putKeptMission(EditorMap& map, const std::string& text)
     }
 
     root->Value.erase(MCMissionFields::EventsKey);
-    const MCMissionReading others = MCReadMission(MCJsonText::Written(root->Value));
 
-    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    if (!MCReadUnfinishedMission(MCJsonText::Written(root->Value)).Mistakes.empty())
     {
         return false;
     }
 
-    putMission(map, MCReadMission(text).Mission);
+    // With its events here: a building can have a side only because one of them takes it.
+    const MCMissionReading reading = MCReadUnfinishedMission(text);
+
+    if (!MissionOnMapChecks(map, reading).runBesidesEvents().empty())
+    {
+        return false;
+    }
+
+    putMission(map, reading.Mission);
     return true;
 }
