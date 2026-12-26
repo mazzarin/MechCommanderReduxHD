@@ -204,6 +204,19 @@ namespace
         return units;
     }
 
+    /// <summary><paramref name="units"/> in the groups <paramref name="places"/> has them in, as the mission lists them.</summary>
+    std::vector<MCUnitSlot> slotsOf(const std::vector<MCUnitToGroup>& units, const std::vector<MCUnitPlace>& places)
+    {
+        std::vector<MCUnitSlot> slots;
+
+        for (size_t unit = 0; unit < units.size(); unit++)
+        {
+            slots.push_back({.Side = units[unit].Side, .Group = places[unit].Group, .Role = places[unit].Role});
+        }
+
+        return slots;
+    }
+
     /// <summary>
     /// The bytes of the files <paramref name="responseName"/> lists, a line each; none for a blank line or "<NULL>".
     /// Port: throws, naming it, on a file it can't read whole, or that's empty.
@@ -689,7 +702,16 @@ bool EditorMap::isMatchMap() const
 
 void EditorMap::assignForceGroups()
 {
-    const std::vector<MCUnitPlace> places = MCGroupUnits(unitsToGroup(*this), MCUnitGroups);
+    const std::vector<MCUnitToGroup> units = unitsToGroup(*this);
+    std::vector<MCUnitPlace> places = MCGroupUnits(units, MCUnitGroups);
+
+    // A match map's mission numbers them without the gaps this leaves, and an order that names a unit by its group and
+    // role is read by the mission's numbers. A single-player mission has them as they are.
+    if (isMatchMap())
+    {
+        places = MCMatchUnitPlaces(slotsOf(units, places));
+    }
+
     auto place = places.begin();
 
     for (EditorObject* object : movers)
@@ -720,15 +742,7 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
 
     const auto index = static_cast<size_t>(std::distance(movers.begin(), found));
     units[index].Side = side;
-    const std::vector<MCUnitPlace> places = MCGroupUnits(units, MCUnitGroups);
-    std::vector<MCUnitSlot> slots;
-
-    for (size_t unit = 0; unit < units.size(); unit++)
-    {
-        slots.push_back({.Side = units[unit].Side, .Group = places[unit].Group, .Role = places[unit].Role});
-    }
-
-    return MCUnitPartIds(slots, isMatchMap())[index];
+    return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
 bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)

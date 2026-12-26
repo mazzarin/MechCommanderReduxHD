@@ -618,6 +618,48 @@ TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after r
     CHECK(played.IsAt("holder", 120.0f, 140.0f));
 }
 
+namespace
+{
+    /// <summary>
+    /// A unit two objectives are about, which the editor puts in a group of its own: the mission numbers the groups after
+    /// it without the gap that leaves.
+    /// </summary>
+    constexpr std::string_view Regrouped = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Regrouped",
+  "description": "A unit two objectives are about.",
+  "time limit": 20,
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "mark": { "type": "Sedan", "at": [200, 230], "side": "team 2", "orders": { "do": "none" } },
+    "guard": {
+      "type": "Bulldog", "at": [200, 195], "side": "team 2",
+      "orders": { "do": "escort", "target": "mark", "direction": "right", "speed": "run" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy units", "targets": ["mark"] }],
+    "team 2": [{ "do": "guard units", "targets": ["mark"] }]
+  }
+}
+)";
+}
+
+TEST_CASE_ISOLATED("game: a match map's unit goes after the one its order names, whatever the objectives are about")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Regrouped);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(40);
+    CHECK(played.At("guard").Row > 215.0f);
+}
+
 /// <summary>
 /// A map in a package (logistics/MCAddedMaps.h), whose files are unpacked in no folder of the game's: it plays from
 /// there, its units on their own orders.

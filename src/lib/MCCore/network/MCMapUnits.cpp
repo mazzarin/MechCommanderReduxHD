@@ -288,6 +288,14 @@ std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool ma
     return ids;
 }
 
+std::vector<MCUnitPlace> MCMatchUnitPlaces(const std::vector<MCUnitSlot>& units)
+{
+    std::vector<MCUnitPlace> places;
+    std::ranges::transform(GroupSlots(units, true), std::back_inserter(places),
+                           [](const GroupSlot& slot) { return MCUnitPlace{.Group = slot.Group, .Role = slot.Slot}; });
+    return places;
+}
+
 std::string MCUnitNumberText(int32_t partId)
 {
     return partId < 0 ? std::string("Unit -") : std::format("Unit 0x{:x}", partId);

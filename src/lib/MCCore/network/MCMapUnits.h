@@ -131,6 +131,12 @@ struct MCUnitSlot
 /// </summary>
 std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool match);
 
+/// <summary>
+/// Each of <paramref name="units"/>' group and slot as a match map's mission numbers them (<see cref="MCUnitPartIds"/>):
+/// without the gaps <see cref="MCGroupUnits"/> may leave. The orders of its units name each other by these.
+/// </summary>
+std::vector<MCUnitPlace> MCMatchUnitPlaces(const std::vector<MCUnitSlot>& units);
+
 /// <summary>The part ids of the first tile's structures, a tile's, and the tiles of a map block (MCObjectBlockManager::NextPartId).</summary>
 inline constexpr int32_t MCFirstStructurePartId = 0x1000;
 inline constexpr int32_t MCStructurePartIdsPerTile = 8;
