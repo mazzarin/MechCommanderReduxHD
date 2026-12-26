@@ -43,7 +43,7 @@ namespace
       "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "northwest", "pilot": "elite", "color": "gray/blue",
       "orders": { "do": "patrol loop", "path": [[203, 300], [210, 296]], "engage": "long", "speed": "run" }
     },
-    "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00",
+    "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00", "repairs at": 40,
                   "orders": { "do": "destroy structure", "wall": [102, 69], "delay": 10 } },
     "shadow": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "orders": { "do": "escort", "target": "breacher", "direction": "behind left" } }
   },
@@ -699,6 +699,8 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(breacher->get().Entry, 180);
     CHECK((breacher->get().Orders.Wall == MCMapCell{.Col = 102, .Row = 69}));
     CHECK(!breacher->get().Pilot.has_value());
+    CHECK_EQ(breacher->get().RepairsAt, 40);
+    CHECK_EQ(mission.FindUnit("shadow")->get().RepairsAt, 0);
     CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 5);
     REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
     CHECK(mission.Objectives[0][0].Marker);
@@ -726,6 +728,8 @@ TEST_CASE("each mistake in a mission's text is named with its line")
     CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),
              "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
              "\"3:00\", up to \"99:59\", or \"asleep\" or \"never\"");
+    CHECK_EQ(MistakesWith("\"repairs at\": 40", "\"repairs at\": 100"),
+             "29: units, breacher: \"repairs at\" must be a whole number from 1 to 99");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20 min\""),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
@@ -988,9 +992,9 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
     };
 
     CHECK_EQ(warnings(std::string(Text)), "\"too late\" can't happen: the mission ends at 10:00\n"
-                                          "\"next\" can't happen: \"too late\" can't\n"
-                                          "\"a\" can't happen: \"b\" can't\n"
-                                          "\"b\" can't happen: \"a\" can't\n"
+                                          "\"next\" can't happen: it waits for \"too late\", which can't\n"
+                                          "\"a\" can't happen: it waits for \"b\", which can't\n"
+                                          "\"b\" can't happen: it waits for \"a\", which can't\n"
                                           "No event decides objective 1 of team 1\n");
 
     // Without a time limit any time comes.
@@ -999,10 +1003,10 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
     endless.replace(endless.find(Left), Left.size(), "\"after\": \"b\"");
     constexpr std::string_view Limit = "  \"time limit\": 10,\n";
     endless.erase(endless.find(Limit), Limit.size());
-    CHECK_EQ(warnings(endless), "\"a\" can't happen: \"b\" can't\n"
-                                "\"b\" can't happen: \"a\" can't\n"
-                                "\"either\" can't happen: \"b\" can't\n"
-                                "\"not then\" can't happen: \"either\" can't\n"
+    CHECK_EQ(warnings(endless), "\"a\" can't happen: it waits for \"b\", which can't\n"
+                                "\"b\" can't happen: it waits for \"a\", which can't\n"
+                                "\"either\" can't happen: it waits for \"b\", which can't\n"
+                                "\"not then\" can't happen: it waits for \"either\", which can't\n"
                                 "No event decides objective 1 of team 1\n");
 }
 

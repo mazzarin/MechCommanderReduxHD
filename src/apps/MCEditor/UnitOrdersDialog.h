@@ -91,10 +91,6 @@ protected:
     void showCommon();
     /// <summary>Shows what ends the order, and a patrol's rounds.</summary>
     void showEnd();
-    /// <summary>The number typed in <paramref name="control"/>, <paramref name="most"/> at most; 0 for none.</summary>
-    int32_t numberIn(int control, int32_t most);
-    /// <summary>Shows <paramref name="number"/> in <paramref name="control"/>, nothing for 0.</summary>
-    void showNumber(int control, int32_t number);
     /// <summary>The place of the field in column <paramref name="column"/> of the row <paramref name="control"/> is in.</summary>
     CRect fieldPlace(int control, int32_t column);
 

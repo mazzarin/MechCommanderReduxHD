@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "MapName.h"
 
+#include "main/MCGamePaths.h"
+
 namespace
 {
     /// <summary>The game's own maps and missions, which a map may not be saved as (any case) (0x0052f528).</summary>
@@ -54,5 +56,8 @@ namespace
 
 bool isGameMapName(const char* name)
 {
-    return std::ranges::any_of(RESERVED_NAMES, [name](const char* reserved) { return _stricmp(name, reserved) == 0; });
+    // Port-only (Redux HD): nor the name the game writes each mission's start by, whose map would be every mission, nor
+    // those of a campaign's state, which the results of a mission called so would go over.
+    return _stricmp(name, MissionStartFile.data()) == 0 || IsCampaignStateFile(CString(name).MakeLower().GetString()) ||
+           std::ranges::any_of(RESERVED_NAMES, [name](const char* reserved) { return _stricmp(name, reserved) == 0; });
 }

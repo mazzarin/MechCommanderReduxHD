@@ -38,6 +38,7 @@ without it.
 - [Save and Recover](#save-and-recover)
 - [Preview in Redux HD](#preview-in-redux-hd)
 - [Give a Map to Other Players](#give-a-map-to-other-players)
+- [Make a Campaign](#make-a-campaign)
 - [Limits and Compatibility](#limits-and-compatibility)
 - [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game)
 
@@ -65,6 +66,7 @@ without it.
 |---|---|---|
 | A match map | Two teams of players. You can add units that the computer controls. | **Multiplayer Mission Editor** |
 | A solo mission | One player against the computer | **Solo Mission Editor** |
+| A [campaign](#make-a-campaign) | One player against the computer, in many solo missions | A text file and the map command |
 
 A *map* is the ground and the things on it. A *mission* is the data for one battle: the units, the drop zones, the
 objectives and the settings. The editor usually saves the two together. The [glossary](#glossary) gives the other terms.
@@ -144,6 +146,8 @@ Only one editor can be open. If you start the editor again, Windows shows the ed
 | 8 | Status bar | It shows messages and values. |
 
 The **Problems** pane is closed when you start the editor for the first time. To open it, click **View > Problems**.
+
+To open this guide in your browser, push F1. To open the part about the tool that you use, push Shift+F1.
 
 ### The Toolbars
 
@@ -363,7 +367,8 @@ To set an exact height:
 3. Type a **Height** from 0 to 128.
 4. Click **OK**. To see the result before you close the box, click **Apply**.
 
-If a slope is too steep, the editor also moves the adjacent ground. If a building cannot stand on the new slope, the
+The height changes by a maximum of 2 between a tile and the next tile. If a slope is too steep, the editor also moves the
+adjacent ground. For example, a hill of 8 more than its ground has a slope of 4 tiles on each side. If a building cannot stand on the new slope, the
 editor removes it. If the building is a target, the editor asks you first.
 
 **Flatten** on one tile uses the lowest corner of the tile. **Flatten** on a selection uses the average height.
@@ -376,6 +381,9 @@ editor removes it. If the building is a target, the editor asks you first.
 
 The editor gives the tile and the ground around it one level. A lake can be at each height. You cannot put water on a
 tile that has a building.
+
+The adjacent tiles become the shore. Roads, walls and buildings cannot be on the shore. Keep a minimum of 2 tiles between
+the water that you paint and a road along it.
 
 ### Roads and Walls
 
@@ -393,9 +401,12 @@ change it to connect it to the adjacent pieces. If the automatic shape is not co
 **Overlays** has two pictures of a bridge, one for each direction.
 
 1. Click the picture with the correct direction.
-2. Click each tile that the bridge must cross.
+2. Click each tile that the bridge must cross. Start and end on the shore tiles, not on the first tile of water.
 
-The ends of a bridge connect to a road.
+The ends of a bridge connect to a road. Units can use a bridge only from its ends. If a bridge ends in the water,
+units go around it.
+
+For the [map command](#the-list-of-changes), `Bridge 1` goes along a column, and `Bridge 2` goes along a row.
 
 ### Forest, Trees and Rocks
 
@@ -489,6 +500,10 @@ To link buildings:
 A building can have only one control. A linked building goes to the side of its control. But a turret control keeps its
 side when you link it to a power station.
 
+During the battle, the linked buildings also go to the new side of their control. For example, a unit captures a turret
+control. Its turrets then fight for the team of that unit. An [event](#events) that changes the side of a control does
+the same.
+
 To remove a link:
 
 1. Click **Tools > Unlink Buildings** (U).
@@ -509,6 +524,9 @@ A unit is a 'Mech or a vehicle that the computer controls. The players bring the
 
 A new unit has the order **Attack**. A heavy 'Mech starts with a better pilot than a light 'Mech.
 
+A solo mission can also have Elementals. They are in the group **Infantry**. An Elemental always has the same weapons,
+and it cannot use a repair bay.
+
 ### Unit Settings
 
 ![The settings of a Mad Cat. Its order is to destroy a wall.](docs/editor/unit-settings.png)
@@ -524,6 +542,8 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Equipment** | The weapons and the sensors of the unit. Refer to [Equipment](#equipment). |
 | **In play from the start**, **Comes in at**, **Asleep until woken**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
 | **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| **Goes for repairs at (%)** | When the unit goes to a repair bay. Refer to [Repairs](#repairs). |
+| **Own script** | The name of a script that you wrote for the unit. Refer to [Write Scripts](#write-scripts). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
 The other fields show the order that you select in the list:
@@ -554,7 +574,7 @@ them. The editor asks you first.
 | **Ambush** | Sensors do not find it until the fight starts. |
 | **Escort** | It moves with a unit of its side. |
 | **None** | It does not move and it does not attack. |
-| **Withdraw** | It leaves the battle and the map. |
+| **Withdraw** | It moves to the nearest edge of the map, and leaves the battle there. It fires when it moves. |
 | **Start Over** | It does its orders again, from the first. |
 
 Some orders have more fields:
@@ -588,7 +608,8 @@ To give a path:
 4. If a point is wrong, push Backspace to remove it.
 5. Push Enter.
 
-A point cannot be on water, on a cliff or on a building.
+A unit cannot go to a point on water, on a cliff, on a building or in a [corner of the map](#positions-on-the-map). The
+[Problems pane](#the-problems-pane) shows such a point.
 
 ### A Sequence of Orders
 
@@ -640,6 +661,26 @@ For example, a unit has these three orders:
 3. **Destroy Structure**, with a building
 
 The unit goes to the gate and stays there for one minute. Then it goes to the building and attacks it.
+
+### Repairs
+
+A damaged unit can go to a repair bay. Without this setting, it continues to fight.
+
+1. Put a **Mech Repair Bay** for 'Mechs or a **Vehicle Repair Bay** for vehicles on the map.
+2. Right-click the bay. Then click the side of the unit.
+3. Open the settings of the unit.
+4. In **Goes for repairs at (%)**, type a number from 1 to 99. For example, type 40.
+
+When the unit has 40% of its strength or less, it stops its order. It goes to the nearest bay of its side. If a different
+unit is in the bay, the unit waits. After the repair, it continues with its order.
+
+- The unit fires when it moves to the bay.
+- A unit with the order **None** or **Withdraw** does not go to a bay.
+- If an enemy destroys or captures the bay, the unit goes to a different bay. If there is no other bay, it continues with
+  its order.
+- The bay does not replace weapons or arms that the unit lost.
+- Only the units of the map use this setting. The units of the players use a **Mech Repair Bay** as before. They cannot use
+  a **Vehicle Repair Bay**.
 
 ### Equipment
 
@@ -859,7 +900,8 @@ Settings**.
 
 A new mission has 100,000 resource points and a drop weight of 990 tons.
 
-**Mission > Description** is the text of a match map. It can have 360 characters.
+**Mission > Description** is the text of a match map. It can have 360 characters. In the [text
+file](#the-text-file-of-a-mission), it can have 1,000.
 
 ### Time of Day
 
@@ -1064,7 +1106,12 @@ Click a problem to select its cause on the map.
 | "A Turret Control isn't linked to a turret." | [Link](#links) the control. If it has no function, remove it. |
 | "...is no longer on the map." | Give the unit a new [target](#orders). |
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
+| "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
+| "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
+| "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
+| "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
@@ -1210,6 +1257,85 @@ The original game cannot open a `.mcgmap` file. For its players, select **MCX Di
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
 Redux HD also opens `.dpk` files. Put them in `Maps`.
+
+## Make a Campaign
+
+A campaign is a sequence of your solo missions. The player goes from one mission to the next with the same units, pilots
+and resource points. You write the sequence in a text file. Then [the map command](#the-map-command) makes one package of
+the campaign, which you send to other players.
+
+1. Make each [solo mission](#make-a-solo-mission). Save it.
+2. Open a text editor, such as Notepad.
+3. Write the name of the campaign, and the file names of the missions in their sequence:
+
+   ```json
+   { "format": 1, "name": "Frontier", "missions": ["patrol", "river"] }
+   ```
+
+4. Save the text as `Data\Missions\NAME.campaign.json` in the game folder. For example, `frontier.campaign.json`.
+5. Do the command `--map campaign NAME --build`. It writes the files of the missions that are not up to date. Then it
+   examines the campaign.
+6. Repair the mistakes that the command shows. Then do the command again.
+7. Do the command `--map pack NAME --author "your name"`. It writes `NAME.mcgmap` in the current folder.
+
+To play the campaign, put the package in the folder `Maps`, as you [add a map](#add-a-map-to-your-game). The campaign is
+in **CAMPAIGNS**, below the other campaigns. The player can save, load and continue it as the campaigns of the game.
+
+If you take the package out of `Maps`, the campaign is not in **CAMPAIGNS** after the next start. The game keeps the
+saves. If you put the package in again, the player can continue.
+
+### What the Player Has
+
+The first mission gives the units, the pilots, the parts, the shop, the resource points and the technology base. The
+game ignores these settings in the other missions. The command shows you which missions have a force or a shop that the
+game does not use.
+
+- The player keeps the units and the pilots that remain after each mission.
+- The [reward](#objectives) of each objective increases the resource points.
+- The drop weight that the player does not use also increases the resource points, by 200 for each ton. The
+  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission. The command
+  shows you which missions have the 990 tons.
+- The shop has the same things for all of the campaign. A mission does not add to it.
+- The music and the speed on roads agree with the ground of the first mission, Port Arthur or Cermak. In a new version of
+  the campaign, they do not change. This is also true if the first mission has the other ground.
+- After the last mission, the game goes to the main menu.
+
+### Operations
+
+The game puts the missions of a campaign in groups, the *operations*. To make an operation, put its missions in square
+brackets:
+
+```json
+{
+  "format": 1,
+  "name": "Frontier",
+  "summary": "Three days on the border, with one company.",
+  "missions": ["patrol", "river", ["relief", "convoy"]],
+  "operations": ["Border", "Relief"]
+}
+```
+
+This campaign has two operations. "Border" has the missions `patrol` and `river`. "Relief" has `relief` and `convoy`.
+
+| Part | Contents |
+|---|---|
+| `"format"` | Always 1 |
+| `"name"` | The name in **CAMPAIGNS**, with a maximum of 40 characters. The game cannot have a campaign with the same name. |
+| `"summary"` | One or two sentences for the page of the campaign, with a maximum of 300 characters. You can omit it. |
+| `"missions"` | The file names of 1 to 100 of your solo missions. A mission can be in the campaign only one time. |
+| `"operations"` | The names of the operations, with a maximum of 40 characters each. You can omit it. Then an operation has only its number. |
+
+### Mistakes in a Campaign
+
+The command shows each mistake with its line:
+
+```
+frontier: 2 mistakes.
+  frontier.campaign.json, line 5: There is no map called rivr; did you mean river?
+  frontier.campaign.json, line 6: yard is a match map, and a campaign has single-player missions
+```
+
+A campaign and a map cannot have the same file name.
 
 ## Limits and Compatibility
 
@@ -1381,6 +1507,9 @@ editor shows the numbers of the cell below the pointer.
 
 - `[0, 0]` is the top corner of the map in the editor. The column increases to the bottom right. The row increases to
   the bottom left.
+- For a line from left to right on the screen of the player, increase the column and decrease the row by the same number.
+  For a line from top to bottom, increase the two.
+- In a picture that the [map command](#the-map-command) makes, `[0, 0]` is at the top left.
 - One cell is approximately 8.5 m on each side, and one tile is approximately 26 m.
 
 Units cannot go into the four corners of the grid. The ground where they can go is a diamond. To make sure that a unit
@@ -1458,6 +1587,8 @@ You can set `"salvage"` only in this file. No box of the editor shows it.
 | `"color"` | A paint, such as `"gray/blue"`. Refer to [Names in the File](#names-in-the-file). | The editor selects it. |
 | `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
 | `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
+| `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
+| `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
 In `"equipment"`, `{}` removes all weapons. The unit keeps the sensor, the ECM and the probe of its variant if you do
@@ -1625,6 +1756,24 @@ the table shows a building, you can also write the position of a wall or a bridg
 If only events can make an objective a success, write `"do": "decided by events"` for the objective. Without a success
 before the end of the mission, it is a failure.
 
+A team must complete all its primary objectives to win. If one of two things must be sufficient, use one primary objective
+and an event. In this example, team 1 wins if it captures the headquarters, or if team 2 has no units left:
+
+```json
+"objectives": {
+  "team 1": [{ "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }],
+  "team 2": [{ "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }]
+},
+"events": {
+  "team 2 is out": {
+    "when": [{ "time": "1:00" }, { "units left": "team 2", "at most": 0 }],
+    "do": { "objective": 1, "of": "team 1", "is": "done" }
+  }
+}
+```
+
+Write the same event for team 1. The first minute gives the units of the players time to land.
+
 The command [`--map play`](#play-without-a-player) shows when each event occurred. If an event did not occur, it shows
 the condition that was not true.
 
@@ -1715,6 +1864,7 @@ Other vehicles:       Aerospace Spotter, Ambulance, Ammo Truck, Armed Farm Truck
                       Mine Layer, Mine Sweeper, Mobile Artillery, Mobile HQ, Old Car, Ordnance Truck, Pickup,
                       Racing Car, Refit Truck, Salvage Rig, Salvage Rig (Clan), Sedan, Semi Tractor, Sports Car,
                       Sports Coupe, Swiftwind, Twin-Nose Car, Van
+Infantry:             Elemental (solo missions only)
 ```
 
 These are the parts for `"equipment"`, `"force"`, `"shop"` and `"salvage"`. The Clan parts start with `C`.
@@ -1784,16 +1934,17 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 |---|---|
 | `check NAME` | Shows the mistakes in the [text file](#the-text-file-of-a-mission) with their lines. Then it shows the same problems as the [Problems pane](#the-problems-pane). |
 | `build NAME` | Does the work of `check`. If no problem stops a save, it writes all the files that the game uses. |
-| `show NAME` | Shows the buildings, the units, the drop zones and the objectives of the map. |
+| `show NAME` | Shows the buildings, the units, the drop zones, the objectives and the events of the map. It also shows the numbers that [scripts](#write-scripts) use. |
 | `show NAME --at 180,180 --size 60` | Shows one area, with its ground and its heights. |
-| `show NAME --types` | Shows the names of all the things that you can put on the map. |
+| `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
-| `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. |
-| `new NAME` | Makes a new map with an empty mission. |
+| `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
+| `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
-| `pack NAME` | Writes a [map package](#give-a-map-to-other-players), which you can send to other players. |
+| `pack NAME` | Writes a [package](#give-a-map-to-other-players) of a map or of a campaign, which you can send to other players. |
+| `campaign NAME` | Examines the text of a [campaign](#make-a-campaign) and each of its missions. |
 | `add FILE`, `remove NAME`, `list` | Puts a map package in the folder `Maps`, removes it, or shows the packages in the folder. |
 
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
@@ -1808,6 +1959,7 @@ name with spaces in quotation marks. You cannot change a map of the game. Make a
 | `--ground sand` | `new` | The first surface: `grass` or `dirt` for Port Arthur, `sand` or `ash` for Cermak |
 | `--water 10`, `--forest 20`, `--hills 30` | `new` | The coverage, as in [The New Map Box](#the-new-map-box). Without these options, the ground is flat and empty. |
 | `--seed 7` | `new` | A number from 1 to 1,000,000. A different number gives different positions to the water, the forest and the hills. |
+| `--check`, `--build` | `campaign` | `--check` examines the campaign, which the command does without an option also. `--build` first does the work of `build` for each mission that is not up to date. |
 | `--solo` | `new` | Makes a solo mission. Without this option, the map is a match map. |
 | `--data "C:\Games\MCG"` | All | The game folder |
 | `--json` | All | Gives the result as JSON, for a program or an AI assistant |
@@ -1901,7 +2053,7 @@ The list is JSON, and it can contain comments. Each change has one of these word
 | `"paint": "Grass"` | `"area"` | Paints the ground. |
 | `"lay": "Paved Road"` | `"path"` or `"area"` | Puts a road, a wall, a bridge or a different overlay along the path or in the area. |
 | `"trees": "Forest"` | `"area"` | Puts forest on the tiles. `"Spray Trees"` puts single trees there. |
-| `"height": 12` | `"area"` | Gives the ground a height from 0 to 60. |
+| `"height": 12` | `"area"` | Gives the ground a height from 0 to 60. The maximum in the editor is 128. |
 | `"raise": 3` | `"area"` | Raises the ground by this number. A negative number lowers it. |
 | `"flatten": [150, 150, 209, 209]` | None | Makes this area flat at its average height. |
 | `"place": "Hangar"` | `"at"`, and optionally `"look"` | Puts a building or a tree there. `"look"` is the number of its direction, from 1. |
@@ -1927,16 +2079,25 @@ The list does not put units, drop zones or sides on the map. These are in the te
 `play` starts the game with no person at the controls. The game has no window and no sound, and it is faster than a
 usual battle. The map must have the files that `build` writes. After each change, use `build` again.
 
-- On a match map, only the units and the turrets of the map fight. The teams have no units of players. If a team wins,
-  the battle continues to the end of the time.
+- On a match map, only the units and the turrets of the map fight. The teams have no units of players. As a result, an
+  objective can fail at the start. If a team wins, the battle continues to the end of the time.
 - In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`, they go to
   the nearest enemy and attack it.
 
-`--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes.
+To examine the events of a match map, make a copy. Add units that act as the teams:
+
+1. Type `MCRedux.exe --map new test --from NAME`.
+2. In `test.mission.json`, add units with the side `"team 1"` or `"team 2"`. Give them a path to the location of the
+   event.
+3. Use `build test`. Then use `play test`.
+
+`--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes. A battle of
+14 minutes takes approximately 2 minutes.
 
 The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
+- When a unit started the next of its orders, and the cause
 - Which units and buildings the weapons destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
@@ -1951,6 +2112,8 @@ The result shows these things:
 | Ctrl+O | Open |
 | Ctrl+S | Save |
 | Ctrl+Z, Alt+Backspace | Undo |
+| F1 | Open this guide |
+| Shift+F1 | Open the part of this guide about the tool |
 | Ctrl+Y | Redo |
 | Ctrl+X, Shift+Delete | Cut |
 | Ctrl+C, Ctrl+Insert | Copy |
@@ -2042,7 +2205,6 @@ To use `--data` each time, make a shortcut:
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
-| **Help > Help Topics** does not open | Windows 10 and Windows 11 cannot open the 1998 help file. Use this guide. |
 
 ## What Is New
 
@@ -2063,23 +2225,133 @@ These functions are not in the 1998 editor:
 - A sequence of 16 orders for a unit, with the conditions that end them
 - [Events](#events-in-the-file), such as reinforcements after the capture of a building, or an earthquake
 - Orders to destroy walls and bridges, to withdraw and to start again
+- [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
 - 8 objectives, with more types, a number, a time limit and a reward
 - The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather
 - Match options, and a menu command for the time limit
 - A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
-- 20 more buildings and objects, and 24 more vehicles
+- 20 more buildings and objects, 24 more vehicles, and Elementals for solo missions
 - [Map packages](#give-a-map-to-other-players), with an author and a version, that a player puts in one folder
+- [Campaigns](#make-a-campaign) of your solo missions, in one package
 - A preview in the game
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales
+
+## Write Scripts
+
+This section is for persons who know the script language of the game (ABL). [Orders](#orders) and [events](#events) do
+most tasks without a script. When they cannot do a task, write a script. A save does not change your scripts. A [map
+package](#give-a-map-to-other-players) contains them.
+
+NAME is the name of the map.
+
+### Your Part of the Script of a Mission
+
+1. Make the file `Data\Missions\NAME_OWN.abi`.
+2. Write one or two of these functions in it. You can also write other functions there, before these two.
+3. Save the map. The script of the mission then includes your file.
+4. [Play the map](#play-without-a-player).
+
+| Function | When the game does it |
+|---|---|
+| `OwnStart` | One time, at the start of the mission |
+| `OwnPass` | Again and again, until the mission ends |
+
+This example sets `Flag1` after 2 minutes, when a unit of the enemy is dead:
+
+```
+function OwnPass;
+
+    code
+
+        if ((gametime > 120.0) AND isDead(898)) then
+            Flag1 = TRUE;
+        endif;
+
+endfunction;
+```
+
+- To keep a value from one pass to the next, write `static` before the variable: `static integer Count;`.
+- `Flag1` to `Flag10` are for you. The scripts of the units can read them and set them.
+- `gametime` is the time in seconds from the start of the mission.
+- To find the number of a unit or a building, use the command [`show NAME`](#the-map-command). If you add or remove a
+  unit or a building, these numbers can change. Then examine them again.
+- In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after
+  `if (isServer) then`.
+
+### A Script for a Unit
+
+1. Write the script. The archive `MISSION.FST` contains the scripts of the 1998 units.
+2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Do not end its name with `Orders`.
+3. Open the [settings of the unit](#unit-settings).
+4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
+   `"script": "lookout"`.
+5. Save the map.
+
+The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
+(%)** have no function. More than one unit can use the same script.
+
+This script makes a unit wait for `Flag1`. The unit then goes to a position and stays there:
+
+```
+module Lookout : integer;
+
+const
+    #include_ "OConst.abi"
+    #include_ "UnitConst.abi"
+
+type
+
+var
+
+    integer Result;
+
+function Init;
+
+    code
+
+        Orders.defaultBrainInit;
+        Orders.initOrders;
+
+endfunction;
+
+code
+
+    initOrders;
+
+    if (Flag1) then
+        Result = MoveTo(-1685.0, 2325.0);
+    endif;
+
+    return(1);
+
+endmodule.
+```
+
+A script does not use the column and the row for a position. Calculate the two numbers from them:
+
+- The first number is (column + 0.5) × 42.67 − H.
+- The second number is H − (row + 0.5) × 42.67.
+
+H is 7,680 for a map of 120 tiles, 11,520 for 180 tiles and 15,360 for 240 tiles. The example uses the position
+`[140, 125]` on a map of 120 tiles.
+
+### Find a Mistake in a Script
+
+The editor does not examine your scripts. The game stops on a script that has a mistake. The command
+[`play`](#play-without-a-player) then shows the file, the line and the mistake:
+
+```
+SYNTAX ERROR data\missions\relief_OWN.abi [line 9] - (type 13) Undefined identifier
+```
 
 ## What the Editor Writes for Scripts
 
 This section is for persons who change the files of the game with a text editor. NAME is the name of the map. Each save
 in the editor replaces these files. To keep your changes to a mission, make them in its [text
-file](#the-text-file-of-a-mission).
+file](#the-text-file-of-a-mission) or in [the scripts that you write](#write-scripts).
 
 **Time of day and weather** are in `Data\Missions\NAME.fit`:
 

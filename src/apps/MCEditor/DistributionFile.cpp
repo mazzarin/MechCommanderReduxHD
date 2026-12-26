@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "DistributionFile.h"
 #include "DialogTheme.h"
+#include "OwnScript.h"
 #include "lib/file.h"
 #include "lib/lzcomp.h"
 #include "mission/MCOrdersScript.h"
@@ -69,6 +70,17 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
     }
 
     return lines;
+}
+
+CString copyOwnScriptToPack(const CString& name, const CString& copyName, const char* folder, CStringArray& lines)
+{
+    if (!copyMissionFile(name, copyName, folder, OWN_SCRIPT_SUFFIX))
+    {
+        return CString();
+    }
+
+    lines.Add("#include_ \"" + name + OWN_SCRIPT_SUFFIX + "\"");
+    return CString(folder) + copyName + OWN_SCRIPT_SUFFIX + "\n";
 }
 
 CString copyOrdersScript(const CString& name, const CString& copyName, const char* folder, size_t units,

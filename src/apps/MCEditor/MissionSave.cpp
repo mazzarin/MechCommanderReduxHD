@@ -19,6 +19,7 @@
 #include "ObjectiveMainRecord.h"
 #include "ObjectiveRecord.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "Parameter.h"
 #include "QuietSave.h"
 #include "SalvageRecord.h"
@@ -107,22 +108,17 @@ namespace
         return warriorsFolder() + scriptName + ".fit";
     }
 
-    /// <summary>Port-only (Redux HD): the brain of the units of mission <paramref name="name"/>'s own script.</summary>
-    CString ordersScriptOf(const CString& name)
-    {
-        return name + CString(MCOrdersScriptSuffix.data());
-    }
-
     /// <summary>
     /// Port-only (Redux HD): writes the script of <paramref name="units"/> as <paramref name="path"/>; without any, the
     /// one an earlier save wrote goes.
     /// </summary>
-    void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units)
+    void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units,
+                           const std::vector<MCScriptPlace>& waysOut)
     {
         if (!units.empty())
         {
             FileOut script(static_cast<LPCTSTR>(path));
-            script << MCOrdersScript(units);
+            script << MCOrdersScript(units, waysOut);
             script.close();
 
             if (!script)
@@ -384,7 +380,7 @@ std::vector<char> EditorMap::readTemplate(const CString& path)
 {
     CFile file;
 
-    if (!file.Open(path, CFile::modeRead))
+    if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone))
     {
         ThrowDaoException("Couldn't open " + path + ".");
     }
@@ -580,11 +576,16 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
 
         // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
-        // used. Port-only (Redux HD): orders no brain of 1998's can do, and those of a unit an event gives others, are
-        // in the mission's own script.
+        // used. Port-only (Redux HD): orders no brain of 1998's can do, and those of a unit an event gives others or that
+        // goes for repairs, are in the mission's own script.
         std::vector<MCScriptGivenOrders> given = ordersGivenTo(*this, mover);
 
-        if (mover.brain != nullptr && (mover.brain->isScripted() || !given.empty()))
+        if (!mover.script.empty())
+        {
+            unit.m_BrainFile = mover.script.c_str();
+            WriteScriptedWarrior(warriors, warrior);
+        }
+        else if (mover.brain != nullptr && (mover.brain->isScripted() || !given.empty() || mover.repairsAt > 0))
         {
             unit.m_BrainFile = ordersScriptOf(mission.m_MissionFileName);
             WriteScriptedWarrior(warriors, warrior);
@@ -623,7 +624,8 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     if (save == MissionSave::Full)
     {
-        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted);
+        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted,
+                          waysOut);
     }
 
     return true;

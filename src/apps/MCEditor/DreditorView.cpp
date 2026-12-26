@@ -39,6 +39,7 @@
 #include "X87Extended.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "EditorGuide.h"
 
 #include <bit>
 #include <mmsystem.h>
@@ -162,14 +163,6 @@ namespace
     /// </summary>
     inline constexpr int32_t GAMMA_STEPS = 9;
     const float GAMMA_PAST_TABLE = std::bit_cast<float>(0x005274fcu);
-    /// <summary>The help contexts: the view's own, and those of the tool kinds.</summary>
-    inline constexpr DWORD HELP_VIEW = 0x65;
-    inline constexpr DWORD HELP_SELECT = 0x6e;
-    inline constexpr DWORD HELP_OVERLAYS = 0x78;
-    inline constexpr DWORD HELP_OVERLAY_LAYOUTS = 0x82;
-    inline constexpr DWORD HELP_BUILDINGS = 0x8c;
-    inline constexpr DWORD HELP_UNITS = 0x96;
-    inline constexpr DWORD HELP_TOOLS = 0xaa;
     /// <summary>The ends of the command ranges the context help tells apart.</summary>
     inline constexpr int32_t TEXTURE_COMMANDS = 6000;
     inline constexpr int32_t LAST_TEXTURE_COMMAND = 0x17d3;
@@ -177,6 +170,24 @@ namespace
     inline constexpr int32_t OVERLAY_LAYOUT_COMMANDS_END = 0x2774;
     inline constexpr int32_t OBJECT_COMMANDS_END = 0x98;
     inline constexpr int32_t LAST_MOVER_HELP_COMMAND = 0xf9;
+
+    /// <summary>
+    /// Port-only (Redux HD): shows the guide's page of <paramref name="topic"/> in the browser, for a window of the
+    /// editor's; without one that opens it, its address.
+    /// </summary>
+    void openGuide(HWND window, GuideTopic topic)
+    {
+        // What ShellExecute answers up to this is an error.
+        constexpr INT_PTR LAST_SHELL_ERROR = 32;
+        const std::string address = guideAddress(topic);
+
+        if (const HINSTANCE opened = ShellExecute(window, _T("open"), address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            reinterpret_cast<INT_PTR>(opened) <= LAST_SHELL_ERROR)
+        {
+            AfxMessageBox(std::format("The guide couldn't be opened. It's at {}", address).c_str(),
+                          MB_OK | MB_ICONINFORMATION);
+        }
+    }
 
     /// <summary>A status format string (at most 31 characters, as the original's buffer holds).</summary>
     CString statusFormat(UINT id)
@@ -1906,9 +1917,9 @@ CMenu* DreditorView::loadPopupMenu(EditorObject* object, CMenu& menu, UINT missi
 
     EditorMap& editorMap = *map();
 
-    // The side can't change for an object an objective refers to, one whose class takes no links, or a structure
-    // linked to a control structure.
-    if (editorMap.objectiveFor(*object) == nullptr && !ObjectLibrary::isUnlinkedClass(objectIdClass(object->id)))
+    // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay,
+    // which 1998's list lacks), or a structure linked to a control structure.
+    if (editorMap.objectiveFor(*object) == nullptr && objectLibrary->canHaveSide(object->id))
     {
         if (editorMap.controlLinkWith(*object) == nullptr || editorMap.controlLinkFor(*object) != nullptr)
         {
@@ -2444,14 +2455,20 @@ void DreditorView::openUnitSettings(MoverObject& mover)
     openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
 }
 
+bool DreditorView::hasEventsOpen() const
+{
+    const auto* const events = dynamic_cast<const EventsDialog*>(pausingDialog);
+    return events != nullptr && !events->isClosed();
+}
+
 bool DreditorView::returnToEvents()
 {
-    auto* const events = dynamic_cast<EventsDialog*>(pausingDialog);
-
-    if (events == nullptr || events->isClosed())
+    if (!hasEventsOpen())
     {
         return false;
     }
+
+    auto* const events = static_cast<EventsDialog*>(pausingDialog);
 
     if (!events->IsWindowVisible())
     {
@@ -2648,47 +2665,44 @@ void DreditorView::OnContextHelp()
 {
     // The help of the current tool's kind.
     const int32_t command = toolCommand;
-    DWORD context = HELP_UNITS;
+    GuideTopic topic = GuideTopic::Units;
 
     if (command >= TEXTURE_COMMANDS && command <= LAST_TEXTURE_COMMAND)
     {
-        context = HELP_SELECT;
+        topic = GuideTopic::Terrain;
     }
-    else if (command >= static_cast<int32_t>(OVERLAY_COMMANDS) && command < OVERLAY_COMMANDS_END)
+    else if ((command >= static_cast<int32_t>(OVERLAY_COMMANDS) && command < OVERLAY_COMMANDS_END) ||
+             (command >= static_cast<int32_t>(OVERLAY_LAYOUT_COMMANDS) && command < OVERLAY_LAYOUT_COMMANDS_END))
     {
-        context = HELP_OVERLAYS;
-    }
-    else if (command >= static_cast<int32_t>(OVERLAY_LAYOUT_COMMANDS) && command < OVERLAY_LAYOUT_COMMANDS_END)
-    {
-        context = HELP_OVERLAY_LAYOUTS;
+        topic = GuideTopic::Roads;
     }
     else if (command >= OBJECT_COMMANDS && command < OBJECT_COMMANDS_END)
     {
-        context = HELP_BUILDINGS;
+        topic = GuideTopic::Buildings;
     }
     else if (command < MOVER_COMMANDS || command > LAST_MOVER_HELP_COMMAND)
     {
         // The select tools tell by the object of the last right click.
         if (command != ID_TOOLS_SELECT_AREA && command != ID_TOOLS_SELECT)
         {
-            context = HELP_TOOLS;
+            topic = GuideTopic::Ground;
         }
         else if (clickedObject == nullptr)
         {
-            context = HELP_SELECT;
+            topic = GuideTopic::Select;
         }
         else if (!isMoverClass(objectIdClass(clickedObject->id)))
         {
-            context = HELP_BUILDINGS;
+            topic = GuideTopic::Buildings;
         }
     }
 
-    AfxGetApp()->WinHelp(context, HELP_CONTEXT);
+    openGuide(GetSafeHwnd(), topic);
 }
 
 void DreditorView::OnHelp()
 {
-    WinHelp(HELP_VIEW, HELP_CONTEXT);
+    openGuide(GetSafeHwnd(), GuideTopic::All);
 }
 
 BOOL DreditorView::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)

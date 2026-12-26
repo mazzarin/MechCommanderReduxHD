@@ -543,6 +543,9 @@
     <ClCompile Include="logistics\MCCampaignClassic.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCampaignFiles.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -607,6 +610,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCDriverNotice.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCDueArtNotice.cpp">
@@ -877,6 +883,9 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCampaignSource.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCCoopIds.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2488,6 +2497,9 @@
     <ClInclude Include="logistics\MCCampaignClassic.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCampaignFiles.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2555,6 +2567,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCDriverNotice.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDueArtNotice.h">
@@ -2820,6 +2835,9 @@
     </ClInclude>
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCampaignSource.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCCoopIds.h">
       <Filter>mission</Filter>
     </ClInclude>

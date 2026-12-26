@@ -10,6 +10,7 @@ struct MCFoundFile;
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -37,6 +38,13 @@ namespace MCFanCampaign
 
     /// <summary>The command line's word naming the campaign a start plays.</summary>
     inline constexpr std::string_view Option = "--campaign";
+
+    /// <summary>
+    /// The campaigns the player added (logistics/MCAddedMaps.h), each by its id with the folder it's unpacked to, a
+    /// package's: known beside those of the game folder from now on, after them, and none of the updater's. One whose id
+    /// the game folder has a package by is left out, the log saying so. As the game starts, before <see cref="Choose"/>.
+    /// </summary>
+    void SetAdded(std::map<std::string, std::filesystem::path, std::less<>> added);
 
     /// <summary>The slots a campaign fills, as <c>campaign.json</c> names them: MechCommander's and Desperate Measures'.</summary>
     inline constexpr std::string_view OriginalSlot = "original";
@@ -267,7 +275,8 @@ namespace MCFanCampaign
     };
 
     /// <summary>
-    /// The packages in <paramref name="gameFolder"/>'s <c>Campaigns</c> folder that can play, by id: each a folder
+    /// The packages in <paramref name="gameFolder"/>'s <c>Campaigns</c> folder that can play, by id, then those the player
+    /// added (<see cref="SetAdded"/>), by name: each a folder
     /// holding a <c>campaign.json</c> that names it and a campaign, and every package its <c>"over"</c> names (as
     /// <see cref="Find"/> checks them); one that doesn't is left out, the log saying why (once each time the why
     /// changes). Each <c>campaign.json</c> read once, and again once it changes (its size or time). The game's thread's.

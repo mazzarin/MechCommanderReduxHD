@@ -7,6 +7,7 @@
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
+#include "OwnScript.h"
 #include "UnitRecord.h"
 
 void deleteMap(DaoDatabase& database, const CString& name)
@@ -31,6 +32,7 @@ void deleteMap(DaoDatabase& database, const CString& name)
     }
 
     DeleteFile(missionTextPath(name));
+    DeleteFile(ownScriptPath(name));
     DeleteFile(mapPackPath(name));
     deleteOwnFiles(name, {});
     DeleteFile(data + "SaveGame\\" + name + ".mpk");
@@ -54,7 +56,11 @@ void deleteMap(DaoDatabase& database, const CString& name)
 
         for (BOOL unit = units.FindFirst(ofUnits); unit; unit = units.FindNext(ofUnits))
         {
-            DeleteFile(scripts + units.m_BrainFile + ".abl");
+            // Port-only (Redux HD): not a script the map maker wrote, whatever its name: another map's units may run it too.
+            if (units.m_BrainFile.CompareNoCase(ordersScriptOf(name)) == 0)
+            {
+                DeleteFile(scripts + units.m_BrainFile + ".abl");
+            }
         }
 
         // (The schema ties the mission's other rows to its own.)

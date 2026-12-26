@@ -45,16 +45,25 @@ namespace
 
     std::string_view kindOf(const MCList& list)
     {
-        return list.Facts.Kind == MCKind::Match ? "match map" : "single-player mission";
+        return list.Facts.Kind == MCKind::Campaign ? "campaign"
+               : list.Facts.Kind == MCKind::Match  ? "match map"
+                                                   : "single-player mission";
     }
 
     /// <summary>A package's facts in the reports: what its map.json calls them.</summary>
     MCOrderedJson factsJson(const MCList& list)
     {
         const MCMapPackage::MCFacts& facts = list.Facts;
-        return {{"map", facts.File},        {"id", facts.Id},           {"name", facts.Name},
-                {"version", facts.Version}, {"authors", facts.Authors}, {"made", facts.Made},
-                {"kind", kindOf(list)},     {"needs", facts.Needs},     {"files", list.Files.size()}};
+        MCOrderedJson json = {{"map", facts.File},        {"id", facts.Id},           {"name", facts.Name},
+                              {"version", facts.Version}, {"authors", facts.Authors}, {"made", facts.Made},
+                              {"kind", kindOf(list)},     {"needs", facts.Needs},     {"files", list.Files.size()}};
+
+        if (facts.Kind == MCKind::Campaign)
+        {
+            json["missions"] = MCCampaignMissions(facts.Campaign.Operations);
+        }
+
+        return json;
     }
 
     /// <summary>"starfall 1.2, Night over Starfall by Ronin, a match map".</summary>
@@ -76,10 +85,118 @@ namespace
 
         return std::format("{}{}{}, a {}", text, authors.empty() ? "" : " by ", authors, kindOf(list));
     }
+
+    /// <summary>The menu an added package is in.</summary>
+    std::string_view menuOf(const MCList& list)
+    {
+        return list.Facts.Kind == MCKind::Campaign ? "CAMPAIGNS"
+               : list.Facts.Kind == MCKind::Match  ? "CHOOSE MAP"
+                                                   : "SOLO MISSIONS";
+    }
+
+    /// <summary>What a package is to say, and the file it goes to.</summary>
+    struct PackTo
+    {
+        MapPackAsked asked;
+        std::filesystem::path path;
+    };
+
+    /// <summary>
+    /// What <paramref name="options"/> ask of the package of <paramref name="name"/>, with what its last one said for the
+    /// rest; <paramref name="what"/> is a map or a campaign.
+    /// </summary>
+    CommandResult<PackTo> packToOf(const CommandOptions& options, const std::string& name, std::string_view what)
+    {
+        MapPackAsked asked = nextMapPack(name.c_str());
+        asked.version = options.version.empty() ? asked.version : options.version;
+        asked.author = options.author.empty() ? asked.author : options.author;
+
+        if (asked.author.empty())
+        {
+            return std::unexpected(
+                std::format("Say who made the {}: --author \"a name\". It's kept for its next packages.", what));
+        }
+
+        const std::filesystem::path path =
+            pathFrom(options, options.out.empty() ? name + std::string(MCMapPackage::Extension) : options.out);
+
+        if (!isSameName(pathText(path.extension()), MCMapPackage::Extension))
+        {
+            return std::unexpected(
+                std::format("--out must be a {} file, not {}.", MCMapPackage::Extension, options.out));
+        }
+
+        return PackTo{.asked = std::move(asked), .path = path};
+    }
+
+    void addPacked(CommandReport& report, const MCList& packed, const std::filesystem::path& path)
+    {
+        std::error_code error;
+        const uintmax_t bytes = std::filesystem::file_size(path, error);
+        report.json = factsJson(packed);
+        report.json["file"] = pathText(path);
+        report.json["bytes"] = error ? 0 : bytes;
+        report.text +=
+            std::format("{}\n  {}, {}, {} KB\n  Whoever gets it puts it in the {} folder of the game's folder.\n",
+                        pathText(path), factsText(packed), counted(packed.Files.size(), "file", "files"),
+                        error ? 0 : (bytes + KILOBYTE - 1) / KILOBYTE, MCAddedMaps::Folder);
+    }
+
+    CommandReport packCampaignCommand(const CommandOptions& options)
+    {
+        CommandResult<CommandCampaign> campaign = readCommandCampaign(options.name);
+
+        if (!campaign)
+        {
+            return CommandReport::notRun(campaign.error());
+        }
+
+        const CommandResult<PackTo> to = packToOf(options, campaign->name, "campaign");
+
+        if (!to)
+        {
+            return CommandReport::notRun(to.error());
+        }
+
+        CampaignPack pack;
+        openCampaignMissions(*campaign, false, [&pack](const CommandMap& mission, bool isFirst)
+                             { return pack.add(mission.map(), mission.name.c_str(), isFirst); });
+
+        if (!campaign->mistakes.empty())
+        {
+            CommandReport report = campaignReport(*campaign);
+            report.text += "Nothing was written.\n";
+            return report;
+        }
+
+        const std::expected<MCList, std::string> packed =
+            pack.write(campaign->source, campaign->expansion, campaign->name.c_str(), to->asked, to->path);
+
+        if (!packed)
+        {
+            return CommandReport::notRun(packed.error());
+        }
+
+        CommandReport report;
+        addPacked(report, *packed, to->path);
+
+        for (const std::string& note : campaign->notes)
+        {
+            report.json["notes"].push_back(note);
+            report.text += std::format("  {}\n", note);
+        }
+
+        return report;
+    }
 }
 
 CommandReport packCommand(const CommandOptions& options)
 {
+    if (isCommandCampaign(options.name))
+    {
+        return packCampaignCommand(options);
+    }
+
     const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name);
 
     if (!open)
@@ -99,40 +216,22 @@ CommandReport packCommand(const CommandOptions& options)
         return CommandReport::notRun(*why);
     }
 
-    MapPackAsked asked = nextMapPack(name);
-    asked.version = options.version.empty() ? asked.version : options.version;
-    asked.author = options.author.empty() ? asked.author : options.author;
+    const CommandResult<PackTo> to = packToOf(options, (*open)->name, "map");
 
-    if (asked.author.empty())
+    if (!to)
     {
-        return CommandReport::notRun("Say who made the map: --author \"a name\". It's kept for its next packages.");
+        return CommandReport::notRun(to.error());
     }
 
-    const std::filesystem::path path =
-        pathFrom(options, options.out.empty() ? (*open)->name + std::string(MCMapPackage::Extension) : options.out);
-
-    if (!isSameName(pathText(path.extension()), MCMapPackage::Extension))
-    {
-        return CommandReport::notRun(
-            std::format("--out must be a {} file, not {}.", MCMapPackage::Extension, options.out));
-    }
-
-    const std::expected<MCList, std::string> packed = packMap((*open)->map(), name, asked, path);
+    const std::expected<MCList, std::string> packed = packMap((*open)->map(), name, to->asked, to->path);
 
     if (!packed)
     {
         return CommandReport::notRun(packed.error());
     }
 
-    std::error_code error;
-    const uintmax_t bytes = std::filesystem::file_size(path, error);
     CommandReport report;
-    report.json = factsJson(*packed);
-    report.json["file"] = pathText(path);
-    report.json["bytes"] = error ? 0 : bytes;
-    report.text = std::format("{}\n  {}, {}, {} KB\n  Whoever gets it puts it in the {} folder of the game's folder.\n",
-                              pathText(path), factsText(*packed), counted(packed->Files.size(), "file", "files"),
-                              error ? 0 : (bytes + KILOBYTE - 1) / KILOBYTE, MCAddedMaps::Folder);
+    addPacked(report, *packed, to->path);
     return report;
 }
 
@@ -173,8 +272,7 @@ CommandReport addCommand(const CommandOptions& options)
 
     if (!added->WasThere)
     {
-        report.text += std::format("  It's in {} from the game's next start.\n",
-                                   added->List.Facts.Kind == MCKind::Match ? "CHOOSE MAP" : "SOLO MISSIONS");
+        report.text += std::format("  It's in {} from the game's next start.\n", menuOf(added->List));
     }
 
     return report;

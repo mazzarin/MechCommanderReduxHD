@@ -13,8 +13,10 @@
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "QuietSave.h"
 #include "TileLibrary.h"
+#include "WaysOut.h"
 #include "MapOverlay.h"
 #include "vfx/vfxtile.h"
 #include "ai/move.h"
@@ -258,6 +260,9 @@ std::string MapDocument::writtenText() const
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
 {
+    // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
+    const ScenarioMap* movement = movementNow();
+    map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
     // Port: the mission's rows in one transaction (DaoTransaction).
     DaoTransaction transaction(rows);
 
@@ -631,6 +636,14 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             writer.events = eventsScriptOf(*map);
             writer.capturable = partsToCapture(*map);
             writer.takenSides = sidesOfTaken(*map);
+
+            if (!copyOwnScript(missionName(), name))
+            {
+                reportOpenFailure(FILE_WRITE_FAILED, ownScriptPath(name));
+                return false;
+            }
+
+            writer.ownScript = ownScriptOf(name);
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))

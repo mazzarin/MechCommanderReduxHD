@@ -206,6 +206,9 @@ struct MCMissionEvent
 /// </summary>
 std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& events);
 
+/// <summary>The names of everything <paramref name="events"/> are about, buildings and units, each once.</summary>
+std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& events);
+
 /// <summary>
 /// The names of the buildings <paramref name="events"/> take from a side or give one, each once: those they wait to see
 /// captured, let be captured, or put on a side, and those the orders they give wait for.

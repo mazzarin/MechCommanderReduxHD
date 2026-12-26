@@ -957,6 +957,8 @@ namespace MCCampaignMenu
     std::optional<size_t> NumberAfter(std::string_view id, std::string_view prefix);
     /// <summary>The eyebrow over a campaign mission's title: its operation and its number in it.</summary>
     inline constexpr std::string_view EyebrowFormat = "{} · Mission {}";
+    /// <summary>Port-only (Redux HD): the same for an operation without a name, which some fan campaigns' haven't.</summary>
+    inline constexpr std::string_view NamelessEyebrowFormat = "Operation {} · Mission {}";
     /// <summary>Port-only (Redux HD, 4 Dec): the tag of a secondary objective, beside its words.</summary>
     inline constexpr std::string_view SecondaryTag = "Secondary";
     /// <summary>The operation's video's eyebrow: the operation's number and name.</summary>

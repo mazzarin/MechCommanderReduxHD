@@ -152,7 +152,7 @@ void MapFeaturesPane::fillCatalogue()
 
     for (int32_t page = 0; page < PAGE_COUNT; page++)
     {
-        std::vector<PieceKind> kinds = kindsOf(static_cast<PiecePage>(page));
+        std::vector<PieceKind> kinds = kindsOf(static_cast<PiecePage>(page), _multiplayer);
 
         // A page without kinds is one.
         if (kinds.empty())
@@ -506,7 +506,7 @@ void MapFeaturesPane::showPage(int32_t page, int32_t category)
         return;
     }
 
-    _categories = kindsOf(static_cast<PiecePage>(page));
+    _categories = kindsOf(static_cast<PiecePage>(page), _multiplayer);
 
     if (page == BUILDINGS_PAGE || page == UNITS_PAGE)
     {
@@ -634,8 +634,8 @@ void MapFeaturesPane::pickBuilding(const Tile& tile)
     }
 
     const uint32_t id = tile.piece.art.id;
-    // A kind that takes no part in links has no side.
-    _sidesEnabled = !ObjectLibrary::isUnlinkedClass(objectIdClass(id));
+    // A kind that takes no part in links has no side, but for a vehicle bay.
+    _sidesEnabled = objectLibrary->canHaveSide(id);
 
     if (!_sidesEnabled)
     {

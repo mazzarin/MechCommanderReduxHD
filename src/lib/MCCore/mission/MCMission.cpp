@@ -47,6 +47,7 @@
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCDriverNotice.h"
 #include "logistics/MCDueArtNotice.h"
 #include "logistics/MCReadAtResults.h"
 #include "logistics/MCReportsNotice.h"
@@ -864,6 +865,8 @@ auto MCMission::Run() -> int32_t
             // the notice that the game shows the old HD art until the new art is in, at a mission's briefing or in a
             // match's room (logistics/MCDueArtNotice.h).
             ShowReportsNotice();
+            // Port-only (Redux HD): after it, no driver for the graphics card, said once (logistics/MCDriverNotice.h).
+            MCDriverNotice::Frame();
             AskGivenWayKeys();
             MCLobbyUpdate::Frame();
             MCIdleCheck::Frame();
@@ -1373,7 +1376,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     if (GlobalGameSegment == 0)
     {
-        scenarioName = "bridge";
+        scenarioName = MissionStartFile;
     }
 
     // Port: the scenario's windows are made at the window's size.
@@ -2228,7 +2231,7 @@ auto MCMission::PrepareStart(const std::string& scenarioName) -> int32_t
         }
     }
 
-    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, "bridge");
+    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, MissionStartFile);
 
     if (written == 0 && _Launch != nullptr && !_Launch->TakeFiles())
     {
@@ -2653,7 +2656,7 @@ auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> int32_t
     logistics.CurrentMission = CurrentScenario;
     logistics.GetCurrentMission();
     const std::string startName =
-        std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
+        std::format("{}{}", CampaignStateFile, replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
     const MCFrameLog::Scope part("menus.campaign");
     return logistics.LoadCampaign(startName, StartFileExtension, replay, false);
 }

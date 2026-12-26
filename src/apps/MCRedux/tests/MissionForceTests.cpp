@@ -356,9 +356,10 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
         return LinesOf(mistakesOnMap(*document.map, reading));
     };
 
-    CHECK_EQ(mistakesWith("\"Mad Cat W\", \"number\"", "\"Mad Cat\", \"number\""),
-             "9: force: there is no \"Mad Cat\": a 'Mech's has its variant, \"Mad Cat A\", \"Mad Cat W\" or \"Mad Cat "
-             "J\"\n");
+    CHECK_EQ(
+        mistakesWith("\"Mad Cat W\", \"number\"", "\"Mad Cat\", \"number\""),
+        "9: force: there is no \"Mad Cat\": a 'Mech's type has its variant, \"Mad Cat A\", \"Mad Cat W\" or \"Mad Cat "
+        "J\"\n");
     CHECK_EQ(mistakesWith("\"Machine Gun\": 2", "\"Machine Gum\": 2"),
              "10: force, Commando A: there is no weapon or sensor \"Machine Gum\"; did you mean \"Machine Gun\"?\n");
     CHECK_EQ(mistakesWith("[\"Hawk\"", "[\"Hawx\""), "13: force: there is no pilot \"Hawx\"; did you mean \"HAWK\"?\n");
@@ -367,6 +368,8 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
              "14: force: there is no weapon or sensor \"Lasers\"; did you mean \"Laser\"?\n");
     CHECK_EQ(mistakesWith("\"Harasser\": \"no limit\"", "\"Harrasser\": \"no limit\""),
              "17: shop: there is no \"Harrasser\"; did you mean \"Harasser\"?\n");
+    CHECK_EQ(mistakesWith("\"Harasser\": \"no limit\"", "\"Elemental\": \"no limit\""),
+             "17: shop: the player can't have an Elemental\n");
     CHECK_EQ(mistakesWith("\"C ER PPC\": 1 }", "\"C ER PPC\": 9 }"),
              "24: second: 64.5 tons too heavy: it can carry 57 tons of weapons and sensors, and has 121.5 tons\n");
 

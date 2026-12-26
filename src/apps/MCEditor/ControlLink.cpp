@@ -126,6 +126,11 @@ bool ControlLink::isControllerClass(int32_t objectClass)
     return objectClass > OBJECT_CLASS_DROPZONE && objectClass < OBJECT_CLASS_PERIMETER_ALARM;
 }
 
+bool ControlLink::givesSide(int32_t controllerClass)
+{
+    return isControllerClass(controllerClass) && controllerClass != OBJECT_CLASS_POWER_STATION;
+}
+
 bool ControlLink::controls(int32_t controllerClass, int32_t targetClass)
 {
     switch (controllerClass)

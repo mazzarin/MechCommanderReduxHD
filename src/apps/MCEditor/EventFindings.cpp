@@ -105,13 +105,11 @@ namespace
 
                 if (act.Act == MCEventAct::Wake)
                 {
-                    addEntries({place, EventLine{EventList::Do, i}}, act.Units, MCUnitEntry::Asleep,
-                               "isn't asleep: choose Asleep until woken in its settings");
+                    addEntries({place, EventLine{EventList::Do, i}}, act.Units, MCUnitEntry::Asleep, NOT_ASLEEP);
                 }
                 else if (act.Act == MCEventAct::BringIn)
                 {
-                    addEntries({place, EventLine{EventList::Do, i}}, act.Units, MCUnitEntry::OutOfPlay,
-                               "is in play without it: choose Out of play in its settings");
+                    addEntries({place, EventLine{EventList::Do, i}}, act.Units, MCUnitEntry::OutOfPlay, IN_PLAY);
                 }
             }
         }

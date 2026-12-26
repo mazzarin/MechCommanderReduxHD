@@ -230,6 +230,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.SetSize(0);
     lines.Add("#include_ \"" + name + "_VAR.ABI\"");
     lines.Add("#include_ \"" + name + "_INIT.ABI\"");
+    const CString ownScript = copyOwnScriptToPack(name, guid, MISSIONS_FOLDER, lines);
     lines.Add("#include_ \"" + name + "_STR.ABI\"");
     lines.Add("#include_ \"" + name + "_LOP.ABI\"");
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".ABL", lines);
@@ -269,7 +270,9 @@ void SingleView::OnFileWriteDistributionFileDpk()
 
     response.WriteString(hdPictures);
     response.WriteString(ordersScript);
+    response.WriteString(ownScript);
     response.WriteString(ownProfilesToPack(*map(), name));
+    response.WriteString(unitScriptsToPack(*map()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");

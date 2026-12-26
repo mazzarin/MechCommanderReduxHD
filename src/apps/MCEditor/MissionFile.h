@@ -52,9 +52,10 @@ EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell);
 
 /// <summary>
 /// The name of <paramref name="building"/> in the mission's text; one without a name is given its type and a number, as
-/// <see cref="missionOf"/> gives those with a part in the mission.
+/// <see cref="missionOf"/> gives those with a part in the mission, and none of <paramref name="others"/>: the names that
+/// events a box is changing have.
 /// </summary>
-std::string nameBuilding(EditorMap& map, EditorObject& building);
+std::string nameBuilding(EditorMap& map, EditorObject& building, const std::vector<std::string>& others);
 
 /// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
 struct UnitProfiles

@@ -394,10 +394,57 @@ namespace
         return kept;
     }
 
+    /// <summary>The campaigns the player added (MCFanCampaign::SetAdded).</summary>
+    std::map<std::string, std::filesystem::path, std::less<>>& Added()
+    {
+        static std::map<std::string, std::filesystem::path, std::less<>> added;
+        return added;
+    }
+
+    /// <summary>
+    /// The package <paramref name="id"/> in <paramref name="folder"/>, holding a <c>campaign.json</c> naming it and a
+    /// campaign, read once and again once it changes (its size or time): <paramref name="kept"/> has those read before,
+    /// and <paramref name="seen"/> takes this one. None when it can't be, the log saying why the first time.
+    /// </summary>
+    std::optional<MCFanCampaign::MCPackage> PackageAt(const std::filesystem::path& folder, const std::string& id,
+                                                      std::map<std::filesystem::path, MCKeptManifest>& kept,
+                                                      std::map<std::filesystem::path, MCKeptManifest>& seen)
+    {
+        const std::filesystem::path manifest = folder / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
+        std::error_code error;
+        MCKeptManifest read;
+        read.Size = std::filesystem::file_size(manifest, error);
+        read.Written = error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(manifest, error);
+
+        if (const auto was = kept.find(manifest);
+            was != kept.end() && was->second.Size == read.Size && was->second.Written == read.Written)
+        {
+            read.Package = std::move(was->second.Package);
+        }
+        else
+        {
+            read.Package = ReadPackage(folder, id);
+
+            if (!read.Package)
+            {
+                SDL_Log("Campaign: the package in %s is left out: %s", MCFileSystem::ToUtf8(folder).c_str(),
+                        read.Package.error().c_str());
+            }
+        }
+
+        if (read.Package.has_value())
+        {
+            read.Package->Stamp.Size = read.Size;
+            read.Package->Stamp.Written = read.Written;
+        }
+
+        const auto& package = seen.insert_or_assign(manifest, std::move(read)).first->second.Package;
+        return package.has_value() ? std::optional(*package) : std::nullopt;
+    }
+
     /// <summary>
     /// The packages in <paramref name="folder"/> (a game folder's <c>Campaigns</c>, or a user folder's records), each a
-    /// folder holding a <c>campaign.json</c> naming it and a campaign, by id; each read once, and again once it changes
-    /// (its size or time), <paramref name="kept"/> keeping them.
+    /// folder by its id (<see cref="PackageAt"/>), <paramref name="kept"/> keeping them.
     /// </summary>
     std::vector<MCFanCampaign::MCPackage> PackagesIn(const std::filesystem::path& folder,
                                                      std::map<std::filesystem::path, MCKeptManifest>& kept)
@@ -417,41 +464,47 @@ namespace
                 continue;
             }
 
-            const std::filesystem::path manifest = entries->path() / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
-            MCKeptManifest read;
-            read.Size = std::filesystem::file_size(manifest, entryError);
-            read.Written =
-                entryError ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(manifest, entryError);
-
-            if (const auto was = kept.find(manifest);
-                was != kept.end() && was->second.Size == read.Size && was->second.Written == read.Written)
+            if (std::optional<MCFanCampaign::MCPackage> package = PackageAt(entries->path(), id, kept, seen);
+                package.has_value())
             {
-                read.Package = std::move(was->second.Package);
+                packages.push_back(std::move(*package));
             }
-            else
-            {
-                read.Package = ReadPackage(entries->path(), id);
-
-                if (!read.Package)
-                {
-                    SDL_Log("Campaign: the package in %s is left out: %s",
-                            MCFileSystem::ToUtf8(entries->path()).c_str(), read.Package.error().c_str());
-                }
-            }
-
-            if (read.Package.has_value())
-            {
-                read.Package->Stamp.Size = read.Size;
-                read.Package->Stamp.Written = read.Written;
-                packages.push_back(*read.Package);
-            }
-
-            seen.emplace(manifest, std::move(read));
         }
 
         kept = std::move(seen);
         std::ranges::sort(packages, {}, &MCFanCampaign::MCPackage::Id);
         return packages;
+    }
+
+    /// <summary>The campaigns the player added, by name (<see cref="PackageAt"/>).</summary>
+    std::vector<MCFanCampaign::MCPackage> AddedPackages()
+    {
+        static std::map<std::filesystem::path, MCKeptManifest> kept;
+        std::map<std::filesystem::path, MCKeptManifest> seen;
+        std::vector<MCFanCampaign::MCPackage> packages;
+
+        for (const auto& [id, folder] : Added())
+        {
+            if (std::optional<MCFanCampaign::MCPackage> package = PackageAt(folder, id, kept, seen);
+                package.has_value())
+            {
+                packages.push_back(std::move(*package));
+            }
+        }
+
+        kept = std::move(seen);
+        std::ranges::stable_sort(packages, {}, &MCFanCampaign::MCPackage::Name);
+        return packages;
+    }
+
+    /// <summary>The folder package <paramref name="id"/> is in: the game folder's by its id, else where it was added.</summary>
+    std::filesystem::path PackageFolder(const std::filesystem::path& gameFolder, std::string_view id)
+    {
+        std::filesystem::path folder =
+            gameFolder / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id);
+        const auto added = Added().find(id);
+        std::error_code error;
+        return added != Added().end() && !std::filesystem::is_directory(folder, error) ? added->second : folder;
     }
 
     /// <summary>The why each package of a game folder that can't play was left out (Playable's), by its folder.</summary>
@@ -604,7 +657,7 @@ auto MCFanCampaign::Find(const std::filesystem::path& gameFolder, const std::fil
         return std::unexpected(std::format("\"{}\" can't name a campaign", id));
     }
 
-    const std::filesystem::path package = gameFolder / MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(id);
+    const std::filesystem::path package = PackageFolder(gameFolder, id);
     std::error_code error;
 
     if (!std::filesystem::is_directory(package, error))
@@ -960,8 +1013,24 @@ void MCFanCampaign::Hold()
 auto MCFanCampaign::Installed(const std::filesystem::path& gameFolder) -> std::vector<MCPackage>
 {
     // No game folder (a test's files in memory): none, rather than a Campaigns folder where the game runs.
-    return gameFolder.empty() ? std::vector<MCPackage>{}
-                              : Playable(PackagesIn(gameFolder / MCFileSystem::FromUtf8(Folder), KeptManifests()));
+    std::vector<MCPackage> packages =
+        gameFolder.empty() ? std::vector<MCPackage>{}
+                           : Playable(PackagesIn(gameFolder / MCFileSystem::FromUtf8(Folder), KeptManifests()));
+
+    for (MCPackage& added : AddedPackages())
+    {
+        if (PackageFolder(gameFolder, added.Id) == added.Folder)
+        {
+            packages.push_back(std::move(added));
+        }
+    }
+
+    return packages;
+}
+
+void MCFanCampaign::SetAdded(std::map<std::string, std::filesystem::path, std::less<>> added)
+{
+    Added() = std::move(added);
 }
 
 auto MCFanCampaign::Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder)
@@ -1094,7 +1163,7 @@ MCFanCampaign::MCReader::MCReader(std::optional<std::string> id, const std::vect
         // The packages it sits on as the game folder has them (Installed checks them, its manifests read once): one it
         // can't play (removed, a base missing) is read over the game's data alone, as before there were bases.
         const auto package = std::ranges::find(installed, *_Id, &MCPackage::Id);
-        files.SetCampaignRoots(MCFileSystem::GameRoot() / folder, MCFileSystem::UserRoot() / folder,
+        files.SetCampaignRoots(PackageFolder(MCFileSystem::GameRoot(), *_Id), MCFileSystem::UserRoot() / folder,
                                package != installed.end() ? BaseFoldersOf(*package)
                                                           : std::vector<std::filesystem::path>());
     }

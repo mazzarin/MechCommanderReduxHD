@@ -36,6 +36,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorGuide.cpp" />
     <ClCompile Include="EditorHdArt.cpp" />
     <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorIcons.cpp" />
@@ -111,6 +112,7 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapCommand.cpp" />
+    <ClCompile Include="MapCommandCampaign.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
     <ClCompile Include="MapCommandPack.cpp" />
@@ -173,6 +175,7 @@
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
+    <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
@@ -264,6 +267,7 @@
       <Filter>vfx</Filter>
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
+    <ClCompile Include="WaysOut.cpp" />
     <ClCompile Include="X87Extended.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -288,6 +292,7 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorGuide.h" />
     <ClInclude Include="EditorHdArt.h" />
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
@@ -414,6 +419,7 @@
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OverlayTools.h" />
+    <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />
@@ -516,6 +522,7 @@
       <Filter>vfx</Filter>
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
+    <ClInclude Include="WaysOut.h" />
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
 </Project>

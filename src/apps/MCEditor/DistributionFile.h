@@ -23,6 +23,14 @@ bool copyMissionFile(const CString& name, const CString& copyName, const char* f
 CString copyHdPictures(const CString& name, const CString& copyName, const char* folder);
 
 /// <summary>
+/// Port-only (Redux HD): copies the map maker's own part of the mission's script (OwnScript.h) in
+/// <paramref name="folder"/>, where it has one, and adds to <paramref name="lines"/> the script's that includes it, after
+/// its _INIT's.
+/// </summary>
+/// <returns>The response file's line for the copy, ending a line; empty without one.</returns>
+CString copyOwnScriptToPack(const CString& name, const CString& copyName, const char* folder, CStringArray& lines);
+
+/// <summary>
 /// Port-only (Redux HD): copies the mission's own script of its units' orders (mission/MCOrdersScript.h) in
 /// <paramref name="folder"/>, where its save wrote one, and adds to <paramref name="lines"/> those of the mission FIT
 /// that name it: at most one for each of its <paramref name="units"/>, after all the others.

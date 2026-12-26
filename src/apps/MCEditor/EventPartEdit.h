@@ -237,6 +237,8 @@ private:
     /// <summary>What its list of buildings, or of units, has: the map's that fit, then those it has named itself.</summary>
     std::vector<MCEventThing> offeredThings() const;
     std::vector<std::string> offeredUnits() const;
+    /// <summary>Whether it can be about <paramref name="unit"/>: one asleep to wake, or one out of play to bring in.</summary>
+    bool isFit(const MCMissionUnitSource& unit) const;
     std::vector<std::string> offeredEvents() const;
     /// <summary>The numbers and teams of the mission's objectives.</summary>
     std::vector<std::pair<int32_t, int32_t>> offeredObjectives() const;

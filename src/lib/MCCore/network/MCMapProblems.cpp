@@ -163,9 +163,11 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::TeamObjectives:
         case MCMapProblemKind::TeamDropZones:
         case MCMapProblemKind::PastLimit:
+        case MCMapProblemKind::SoloUnit:
         case MCMapProblemKind::TooManyObjects:
         case MCMapProblemKind::TooManyPlayObjects:
         case MCMapProblemKind::EventMistake:
+        case MCMapProblemKind::UnscriptedUnit:
             return true;
         default:
             return false;
@@ -254,6 +256,28 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
         problems.push_back({MCMapProblemKind::StuckUnit, WithArticle(unit.Name) + " is where it can't move.", unit});
     }
 
+    for (const MCMapPiece& unit : map.SoloUnits)
+    {
+        problems.push_back({MCMapProblemKind::SoloUnit,
+                            std::format("{} can be only in a solo mission.", WithArticle(unit.Name)), unit});
+    }
+
+    for (const MCUnscriptedUnit& unit : map.UnscriptedUnits)
+    {
+        problems.push_back({MCMapProblemKind::UnscriptedUnit,
+                            std::format("{} runs the script \"{}\", which isn't in Data\\Missions\\Warriors.",
+                                        WithArticle(unit.Unit.Name), unit.Script),
+                            unit.Unit});
+    }
+
+    for (const MCUnmendedUnit& unit : map.UnmendedUnits)
+    {
+        problems.push_back(
+            {MCMapProblemKind::UnmendedUnit,
+             std::format("{} goes for repairs, but its side has no {}.", WithArticle(unit.Unit.Name), unit.Bay),
+             unit.Unit});
+    }
+
     for (const MCBlockedDropZone& zone : map.BlockedDropZones)
     {
         problems.push_back({MCMapProblemKind::BlockedDropZone,
@@ -261,6 +285,14 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
                                 ? std::string("A drop zone is where its units can't move.")
                                 : std::format("A Team {} drop zone is where its units can't move.", zone.Team),
                             zone.Zone});
+    }
+
+    for (const MCBlockedPoint& point : map.BlockedPoints)
+    {
+        problems.push_back({MCMapProblemKind::BlockedPoint,
+                            std::format("The path of {} has a point at [{}, {}], where units can't go.",
+                                        InSentence(point.Unit.Name), point.Col, point.Row),
+                            point.Unit});
     }
 
     if (map.MovementMissing)

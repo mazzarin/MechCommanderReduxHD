@@ -642,6 +642,12 @@ bool FitAbl::writeScript(short missionId)
     line = scriptName + "_VAR.ABI";
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
+
+    if (ownScript.starts)
+    {
+        script.Line("            static boolean      OwnStarted;");
+    }
+
     script.Line("            static integer      ScenarioResult;");
     script.Line("            eternal boolean     ExitTimerSet;");
     script.Line("            static integer      VictoryLevel;");
@@ -802,6 +808,12 @@ bool FitAbl::writeScript(short missionId)
     script.Line();
     script.Line("       code");
     script.Line();
+
+    if (ownScript.starts)
+    {
+        script.Line("            OwnStarted = FALSE;");
+    }
+
     script.Line("            ScenarioResult = PLAYING;");
     script.Line("            PlayerForceDead = FALSE;");
     script.Line("            ClanForceDead = FALSE;");
@@ -863,6 +875,17 @@ bool FitAbl::writeScript(short missionId)
         script.Text(events->Functions().c_str()).EndLine();
     }
 
+    // Port-only (Redux HD): the map maker's own functions, which its two are called from below.
+    if (ownScript.isThere)
+    {
+        line = scriptName + OWN_SCRIPT_SUFFIX;
+        script.Line("//****************************");
+        script.Line("// The map maker's own part");
+        script.Line("//****************************");
+        script.Line("#include_ " + quote + line + quote);
+        script.Line();
+    }
+
     if (multiplayer)
     {
         line = scriptName + "_MP.ABI";
@@ -917,6 +940,29 @@ bool FitAbl::writeScript(short missionId)
         script.Line("            // Events");
         script.Line("            //---------------------------------------");
         script.Text(events->Checks(messages).c_str()).EndLine();
+    }
+
+    // Port-only (Redux HD): in every game of a match too.
+    if (ownScript.starts || ownScript.passes)
+    {
+        script.Line("            //---------------------------------------");
+        script.Line("            // The map maker's own part");
+        script.Line("            //---------------------------------------");
+
+        if (ownScript.starts)
+        {
+            script.Line("            if (NOT OwnStarted) then");
+            script.Line("                  OwnStarted = TRUE;");
+            script.Line(CString("                  ") + OWN_START_FUNCTION + ";");
+            script.Line("            endif;");
+        }
+
+        if (ownScript.passes)
+        {
+            script.Line(CString("            ") + OWN_PASS_FUNCTION + ";");
+        }
+
+        script.Line();
     }
 
     if (multiplayer)

@@ -168,6 +168,14 @@ namespace MCMissionWords
     inline constexpr std::string_view Never = "never";
     /// <summary>Of a unit that stands on the map and does nothing until an event wakes it.</summary>
     inline constexpr std::string_view Asleep = "asleep";
+
+    /// <summary>When a unit comes in (MCUnitEntry), as the text says it.</summary>
+    inline std::string EntryText(int32_t entry)
+    {
+        return entry == MCUnitEntry::OutOfPlay ? std::string(Never)
+               : entry == MCUnitEntry::Asleep  ? std::string(Asleep)
+                                               : MCUnitEntryTimeText(entry);
+    }
 }
 
 /// <summary>What a mission's text may hold.</summary>
@@ -273,6 +281,16 @@ struct MCMissionUnitSource
     std::optional<std::vector<MCNamedCount>> Equipment;
     /// <summary>When it comes in (MCUnitEntry).</summary>
     int32_t Entry = MCUnitEntry::InPlay;
+    /// <summary>
+    /// The percentage of itself left at which it goes to a repair bay of its side, and then on with its orders; 0 for
+    /// never.
+    /// </summary>
+    int32_t RepairsAt = 0;
+    /// <summary>
+    /// The map maker's own script it runs in place of its orders, a file of data\missions\warriors without its ".abl"; none
+    /// for its orders.
+    /// </summary>
+    std::string Script;
     MCMissionOrders Orders;
     /// <summary>What it does next, one after the other; after the last it attacks from where it stands.</summary>
     std::vector<MCMissionOrders> Then;

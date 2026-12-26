@@ -22,7 +22,8 @@ namespace
     /// Port-only (Redux HD): the rows after the mines are what the game's files hold and no shipped map uses, each with
     /// art of its own in 1998's drawings and the HD pack's. The vehicles are those the mission database knows and
     /// TedIds.csv doesn't (EB-169), by its names; the cars, which it calls Car and Sports Car, by their bodies (a unit's
-    /// paint scheme changes their colours). The towed turret's art is broken, so it isn't among them.
+    /// paint scheme changes their colours). The towed turret's art is broken, so it isn't among them. The Elemental is the
+    /// campaigns' own; its kind stays the last, as a match map's palette leaves it out (kindsOf).
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -64,8 +65,8 @@ p,263,256,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,311,325,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
 p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
-p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
-b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
+b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
 p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
@@ -130,6 +131,7 @@ b,444,414,Pickup,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
 b,445,415,Van,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
 b,479,441,Refit Truck,Vehicles: Other,NULL,0,2,l,Vehicle,32300,1,1,0
 b,908,941,Ammo Truck,Vehicles: Other,NULL,0,2,l,Vehicle,33800,1,1,0
+b,400,368,Elemental,Infantry,NULL,0,2,l,Infantry,215102,0,1,0
 )";
 
     /// <summary>A line of TedIds.csv.</summary>
@@ -444,7 +446,7 @@ bool ObjectLibrary::loadIds(const char* fileName)
 {
     CFile file;
 
-    if (!file.Open(fileName, CFile::modeRead))
+    if (!file.Open(fileName, CFile::modeRead | CFile::shareDenyNone))
     {
         return false;
     }
@@ -602,12 +604,16 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
             groups = &moverGroups;
             objectClass = OBJECT_CLASS_MECH;
         }
-        else if (std::strcmp(field, "Vehicle") == 0)
+
+        const bool isInfantry = std::strcmp(field, "Infantry") == 0;
+
+        if (std::strcmp(field, "Vehicle") == 0 || isInfantry)
         {
             groups = &moverGroups;
             objectClass = OBJECT_CLASS_VEHICLE;
         }
 
+        const bool isVehicleBay = std::strcmp(field, "Vehicle Bay") == 0;
         next(field);
         const int32_t profile = std::atoi(field);
         next(field);
@@ -632,6 +638,8 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         type.capturable = capturable;
         type.destroyable = destroyable;
         type.showOnTacMap = showOnTacMap;
+        type.isVehicleBay = isVehicleBay;
+        type.isInfantry = isInfantry;
         // The ids are worked out after the frame was stored, so they only reach the next row's frame (and the spray
         // can list); loadShapes sets the real ones.
         const uint32_t frameIndex = static_cast<uint32_t>(type.frames.size()) - 1;
@@ -1543,6 +1551,26 @@ bool ObjectLibrary::isCapturable(uint32_t id)
 {
     std::vector<ObjectGroup>& groups = isMoverClass(objectIdClass(id)) ? moverGroups : objectGroups;
     return groups[objectIdGroup(id)].types[objectIdType(id)].capturable;
+}
+
+bool ObjectLibrary::isVehicleBay(uint32_t id)
+{
+    return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isVehicleBay;
+}
+
+bool ObjectLibrary::isInfantry(uint32_t id)
+{
+    return isMoverClass(objectIdClass(id)) && moverGroups[objectIdGroup(id)].types[objectIdType(id)].isInfantry;
+}
+
+bool ObjectLibrary::isRepairBayFor(uint32_t id, int32_t moverClass)
+{
+    return moverClass == OBJECT_CLASS_MECH ? objectIdClass(id) == OBJECT_CLASS_REPAIR_BAY : isVehicleBay(id);
+}
+
+bool ObjectLibrary::canHaveSide(uint32_t id)
+{
+    return !isUnlinkedClass(objectIdClass(id)) || isVehicleBay(id);
 }
 
 const char* ObjectLibrary::moverName(uint32_t id) const

@@ -7,7 +7,7 @@ struct MCHdMovieHold;
 
 /// <summary>
 /// Port-only (HD movies): how a frame's Y, U and V make its colours, as SDL's own conversion makes them
-/// (src/lib/SDL-release-3.4.12/src/video/yuv2rgb: yuv_rgb_internal.h's YUV2RGB, in 6-bit fixed point): red is
+/// (src/lib/SDL-release-3.4.22/src/video/yuv2rgb: yuv_rgb_internal.h's YUV2RGB, in 6-bit fixed point): red is
 /// <c>(Y - YShift) * YFactor + (V - 128) * VRed</c>, green adds <c>(U - 128) * UGreen + (V - 128) * VGreen</c> to the
 /// same Y part, blue <c>(U - 128) * UBlue</c>, each then made a byte as SDL's <c>clampU8</c> makes it.
 /// </summary>

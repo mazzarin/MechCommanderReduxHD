@@ -29,6 +29,7 @@ namespace
     constexpr const char* ID_KEY = "id";
     constexpr const char* AUTHOR_KEY = "author";
     constexpr const char* VERSION_KEY = "version";
+    constexpr const char* EXPANSION_KEY = "expansion";
     /// <summary>What a package is called until it's whole.</summary>
     constexpr const char* UNFINISHED_SUFFIX = ".new";
 
@@ -37,6 +38,8 @@ namespace
     {
         std::string id;
         MapPackAsked last;
+        /// <summary>A campaign's alone.</summary>
+        std::optional<bool> expansion;
     };
 
     KeptPack keptPackOf(const CString& name)
@@ -45,7 +48,10 @@ namespace
         const MCOrderedJson json = MCOrderedJson::parse(bytes, nullptr, false);
         const auto text = [&json](const char* key)
         { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : ""; };
-        return {.id = text(ID_KEY), .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)}};
+        const bool hasGround = json.is_object() && json.contains(EXPANSION_KEY) && json[EXPANSION_KEY].is_boolean();
+        return {.id = text(ID_KEY),
+                .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)},
+                .expansion = hasGround ? std::optional(json[EXPANSION_KEY].get<bool>()) : std::nullopt};
     }
 
     std::string_view trimmed(std::string_view text)
@@ -100,12 +106,12 @@ namespace
         return MCMapPackage::Lowered(name.substr(0, name.find('.')));
     }
 
-    /// <summary>The names of the files a save writes for the mission's own units and shop.</summary>
-    std::set<std::string, std::less<>> ownNamesOf(const EditorMap& map, const CString& name)
+    /// <summary>The names of the files a save writes for the mission's own units and shop (EditorMap::ownFiles).</summary>
+    std::set<std::string, std::less<>> ownNamesOf(const std::vector<OwnFile>& files)
     {
         std::set<std::string, std::less<>> names;
 
-        for (const OwnFile& file : map.ownFiles(name))
+        for (const OwnFile& file : files)
         {
             names.insert(stemOf(static_cast<LPCTSTR>(file.path)));
         }
@@ -136,6 +142,153 @@ namespace
     {
         return std::format("{:%F}", std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now()));
     }
+
+    /// <summary>
+    /// What a package of <paramref name="name"/>, of kind <paramref name="kind"/>, says by what it's asked and what's kept
+    /// from its last; or why it can't.
+    /// </summary>
+    std::expected<MCFacts, std::string> factsToPack(MCKind kind, const CString& name, const MapPackAsked& asked)
+    {
+        const KeptPack kept = keptPackOf(name);
+        const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
+        const std::vector<std::string> authors = authorsIn(asked.author);
+
+        if (!MCMapPackage::IsFileName(file))
+        {
+            return std::unexpected(
+                std::format("A map to pack is called with the letters a to z, 0 to 9, _ and - alone: save "
+                            "{} under another name first.",
+                            MCWindows1252::Utf8Of(file)));
+        }
+
+        if (authors.empty() || !std::ranges::all_of(authors, MCMapPackage::IsName))
+        {
+            return std::unexpected(std::format("Say who made the {}: a name, or several with commas between.",
+                                               kind == MCKind::Campaign ? "campaign" : "map"));
+        }
+
+        if (!MCMapPackage::IsVersion(asked.version))
+        {
+            return std::unexpected(std::format("A version is a number, as 1 or 1.2, not \"{}\".", asked.version));
+        }
+
+        if (MCMapPackage::IsVersion(kept.last.version) && MCMapPackage::IsEarlier(asked.version, kept.last.version))
+        {
+            return std::unexpected(
+                std::format("Version {} is packed already, and who has it couldn't add {}: {} is next.",
+                            kept.last.version, asked.version, MCMapPackage::NextVersion(kept.last.version)));
+        }
+
+        // A campaign and a map called the same, one after the other, are two: only a campaign's keeps its ground.
+        const bool isSame =
+            MCMapPackage::IsIdOf(kept.id, kind) && (kind == MCKind::Campaign) == kept.expansion.has_value();
+
+        return MCFacts{.Id = isSame ? kept.id : MCMapPackage::NewId(file, kind),
+                       .Version = asked.version,
+                       .Made = today(),
+                       .Kind = kind,
+                       .File = file,
+                       .Authors = authors};
+    }
+
+    /// <summary>
+    /// The files of map <paramref name="name"/> as its save wrote them, those of its units and shop called
+    /// <paramref name="own"/> among them; or why it can't be packed.
+    /// </summary>
+    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const CString& name, MCKind kind,
+                                                                   const std::set<std::string, std::less<>>& own)
+    {
+        const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
+        MCMapPackage::MCResult<std::vector<MCMapFile>> files =
+            MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, kind, own);
+
+        if (!files.has_value())
+        {
+            return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
+        }
+
+        for (const std::string& needed : own)
+        {
+            if (std::ranges::none_of(*files,
+                                     [&needed](const MCMapFile& packed) { return stemOf(packed.Path) == needed; }))
+            {
+                return std::unexpected(
+                    std::format("{} can't be packed: its save's {} is missing. Save it again.", file, needed));
+            }
+        }
+
+        // Written again they don't; changed here, they wouldn't be the map maker's own any more, which a match compares.
+        if (std::ranges::any_of(*files, namesFolder))
+        {
+            return std::unexpected(std::format("{} can't be packed: an older editor wrote a folder of this computer in "
+                                               "its files. Save it again, or --map build {}.",
+                                               file, file));
+        }
+
+        return std::move(*files);
+    }
+
+    /// <summary>Whether the file at <paramref name="path"/> is of a mission's start alone: its save game and its shop.</summary>
+    bool isStartsOwn(std::string_view path)
+    {
+        return path.starts_with("data/savegame/") || path.ends_with(".pur");
+    }
+
+    /// <summary>
+    /// Writes the package of <paramref name="facts"/> and <paramref name="files"/> to <paramref name="to"/>, and keeps
+    /// what it was asked for the next one of <paramref name="name"/>.
+    /// </summary>
+    std::expected<MCList, std::string> writePackage(const MCFacts& facts, std::vector<MCMapFile> files,
+                                                    const CString& name, const MapPackAsked& asked,
+                                                    const std::filesystem::path& to)
+    {
+        const MCMapPackage::MCResult<std::vector<uint8_t>> zip = MCMapPackage::Zip(facts, std::move(files));
+
+        if (!zip.has_value())
+        {
+            return std::unexpected(std::format("{} can't be packed. {}", facts.File, zip.error()));
+        }
+
+        std::filesystem::path unfinished = to;
+        unfinished += UNFINISHED_SUFFIX;
+        std::error_code error;
+
+        if (!MCMapPackage::WriteBytes(unfinished, *zip))
+        {
+            std::filesystem::remove(unfinished, error);
+            return std::unexpected(std::format("{} can't be written.", MCFileSystem::ToUtf8(to)));
+        }
+
+        // What's kept goes first: a package without it would be another map's at the next.
+        MCOrderedJson kept{{ID_KEY, facts.Id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}};
+
+        if (facts.Kind == MCKind::Campaign)
+        {
+            kept[EXPANSION_KEY] = facts.Campaign.Expansion;
+        }
+
+        const std::string text = kept.dump(1, ' ', false, MCOrderedJson::error_handler_t::replace) + "\n";
+
+        if (!WriteFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
+        {
+            std::filesystem::remove(unfinished, error);
+            return std::unexpected(
+                std::format("{} can't be written.", MCWindows1252::Utf8Of(static_cast<LPCTSTR>(mapPackPath(name)))));
+        }
+
+        std::filesystem::rename(unfinished, to, error);
+
+        if (error)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(unfinished, ignored);
+            return std::unexpected(std::format("{} can't be written: {}.", MCFileSystem::ToUtf8(to), error.message()));
+        }
+
+        MCMapPackage::MCResult<MCMapPackage::MCPackage> written = MCMapPackage::FromBytes(*zip);
+        return written.has_value() ? std::expected<MCList, std::string>(std::move(written->List))
+                                   : std::unexpected(written.error());
+    }
 }
 
 CString mapPackPath(const CString& name)
@@ -148,6 +301,11 @@ MapPackAsked nextMapPack(const CString& name)
     MapPackAsked next = keptPackOf(name).last;
     next.version = MCMapPackage::NextVersion(next.version);
     return next;
+}
+
+std::optional<bool> keptExpansion(const CString& name)
+{
+    return keptPackOf(name).expansion;
 }
 
 std::optional<std::string> whyMapNotBuilt(const CString& name)
@@ -176,117 +334,77 @@ MCAddedMaps::MCPlaces editorPlaces()
 std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& name, const MapPackAsked& asked,
                                            const std::filesystem::path& to)
 {
-    KeptPack kept = keptPackOf(name);
     const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
-    const std::vector<std::string> authors = authorsIn(asked.author);
+    const MCKind kind = map.isMatchMap() ? MCKind::Match : MCKind::Solo;
+    std::expected<MCFacts, std::string> facts = factsToPack(kind, name, asked);
 
-    if (!MCMapPackage::IsFileName(file))
+    if (!facts.has_value())
     {
-        return std::unexpected(
-            std::format("A map to pack is called with the letters a to z, 0 to 9, _ and - alone: save "
-                        "{} under another name first.",
-                        MCWindows1252::Utf8Of(file)));
+        return std::unexpected(facts.error());
     }
 
-    if (authors.empty() || !std::ranges::all_of(authors, MCMapPackage::IsName))
-    {
-        return std::unexpected("Say who made the map: a name, or several with commas between.");
-    }
-
-    if (!MCMapPackage::IsVersion(asked.version))
-    {
-        return std::unexpected(std::format("A version is a number, as 1 or 1.2, not \"{}\".", asked.version));
-    }
-
-    if (MCMapPackage::IsVersion(kept.last.version) && MCMapPackage::IsEarlier(asked.version, kept.last.version))
-    {
-        return std::unexpected(std::format("Version {} is packed already, and who has it couldn't add {}: {} is next.",
-                                           kept.last.version, asked.version,
-                                           MCMapPackage::NextVersion(kept.last.version)));
-    }
-
-    if (kept.id.empty())
-    {
-        kept.id = MCMapPackage::NewId(file);
-    }
-
-    kept.last = asked;
     const std::string title = MCWindows1252::Utf8Of(static_cast<LPCTSTR>(map.missionText.title));
     const std::string shown(trimmed(title));
-    const MCFacts facts{.Id = kept.id,
-                        .Version = asked.version,
-                        .Name = MCMapPackage::IsName(shown) ? shown : file,
-                        .Made = today(),
-                        .Kind = map.isMatchMap() ? MCKind::Match : MCKind::Solo,
-                        .File = file,
-                        .Authors = authors,
-                        .Needs = needsOf(map)};
-    const std::set<std::string, std::less<>> own = ownNamesOf(map, name);
-    MCMapPackage::MCResult<std::vector<MCMapFile>> files =
-        MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, facts.Kind, own);
+    facts->Name = MCMapPackage::IsName(shown) ? shown : file;
+    facts->Needs = needsOf(map);
+    std::expected<std::vector<MCMapFile>, std::string> files = filesToPack(name, kind, ownNamesOf(map.ownFiles(name)));
+    return files.has_value() ? writePackage(*facts, std::move(*files), name, asked, to)
+                             : std::unexpected(files.error());
+}
+
+std::expected<void, std::string> CampaignPack::add(const EditorMap& map, const CString& name, bool isFirst)
+{
+    const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
+    // The company it starts with is the first mission's: a later one's stays out, with the shop.
+    std::expected<std::vector<MCMapFile>, std::string> files =
+        filesToPack(name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
 
     if (!files.has_value())
     {
-        return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
+        return std::unexpected(files.error());
     }
 
-    for (const std::string& needed : own)
+    std::erase_if(*files, [isFirst](const MCMapFile& packed) { return isStartsOwn(packed.Path) && !isFirst; });
+
+    for (MCMapFile& packed : *files)
     {
-        if (std::ranges::none_of(*files, [&needed](const MCMapFile& packed) { return stemOf(packed.Path) == needed; }))
+        const auto same = std::ranges::find(_files, packed.Path, &MCMapFile::Path);
+
+        if (same == _files.end())
+        {
+            _files.push_back(std::move(packed));
+        }
+        else if (same->Bytes != packed.Bytes)
         {
             return std::unexpected(
-                std::format("{} can't be packed: its save's {} is missing. Save it again.", file, needed));
+                std::format("{} and a mission before it each have a {} of their own", file, packed.Path));
         }
     }
 
-    // Written again they don't; changed here, they wouldn't be the map maker's own any more, which a match compares.
-    if (std::ranges::any_of(*files, namesFolder))
+    for (std::string& need : needsOf(map))
     {
-        return std::unexpected(std::format("{} can't be packed: an older editor wrote a folder of this computer in its "
-                                           "files. Save it again, or --map build {}.",
-                                           file, file));
+        if (!std::ranges::contains(_needs, need))
+        {
+            _needs.push_back(std::move(need));
+        }
     }
 
-    const MCMapPackage::MCResult<std::vector<uint8_t>> zip = MCMapPackage::Zip(facts, std::move(*files));
+    return {};
+}
 
-    if (!zip.has_value())
+std::expected<MCList, std::string> CampaignPack::write(const MCCampaignSource& campaign, bool expansion,
+                                                       const CString& name, const MapPackAsked& asked,
+                                                       const std::filesystem::path& to) const
+{
+    std::expected<MCFacts, std::string> facts = factsToPack(MCKind::Campaign, name, asked);
+
+    if (!facts.has_value())
     {
-        return std::unexpected(std::format("{} can't be packed. {}", file, zip.error()));
+        return std::unexpected(facts.error());
     }
 
-    std::filesystem::path unfinished = to;
-    unfinished += UNFINISHED_SUFFIX;
-    std::error_code error;
-
-    if (!MCMapPackage::WriteBytes(unfinished, *zip))
-    {
-        std::filesystem::remove(unfinished, error);
-        return std::unexpected(std::format("{} can't be written.", MCFileSystem::ToUtf8(to)));
-    }
-
-    // What's kept goes first: a package without it would be another map's at the next.
-    const std::string text =
-        MCOrderedJson{{ID_KEY, kept.id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}}.dump(
-            1, ' ', false, MCOrderedJson::error_handler_t::replace) +
-        "\n";
-
-    if (!WriteFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
-    {
-        std::filesystem::remove(unfinished, error);
-        return std::unexpected(
-            std::format("{} can't be written.", MCWindows1252::Utf8Of(static_cast<LPCTSTR>(mapPackPath(name)))));
-    }
-
-    std::filesystem::rename(unfinished, to, error);
-
-    if (error)
-    {
-        std::error_code ignored;
-        std::filesystem::remove(unfinished, ignored);
-        return std::unexpected(std::format("{} can't be written: {}.", MCFileSystem::ToUtf8(to), error.message()));
-    }
-
-    MCMapPackage::MCResult<MCMapPackage::MCPackage> written = MCMapPackage::FromBytes(*zip);
-    return written.has_value() ? std::expected<MCList, std::string>(std::move(written->List))
-                               : std::unexpected(written.error());
+    facts->Name = campaign.Name;
+    facts->Needs = _needs;
+    facts->Campaign = {.Summary = campaign.Summary, .Expansion = expansion, .Operations = campaign.Operations};
+    return writePackage(*facts, _files, name, asked, to);
 }

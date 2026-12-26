@@ -28,6 +28,7 @@
 #include "main/MCSystemConfig.h"
 #include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCIntroNote.h"
 #include "network/MCMapNeeds.h"
@@ -71,7 +72,6 @@ namespace
     constexpr int32_t StatusDisabled = 1;
     constexpr int32_t StatusDestroyed = 2;
     constexpr int32_t StatusShutDown = 5;
-    constexpr int32_t StatusWithdrawn = 6;
 
     /// <summary>Where a trial is.</summary>
     enum class MCPhase : uint8_t
@@ -93,6 +93,8 @@ namespace
         std::string_view State;
         MCVector3D At;
         float Went = 0.0f;
+        /// <summary>The order it's on, of a unit with several (MCOrdersScriptOrder).</summary>
+        int32_t Order = 1;
     };
 
     /// <summary>One of the mission's events as the trial last saw it: how often it had happened and been stopped.</summary>
@@ -113,14 +115,17 @@ namespace
     /// <summary>The state a unit is in, as the report says it.</summary>
     std::string_view StateOf(MCMover& unit)
     {
+        if (unit.HasWithdrawn())
+        {
+            return MCTrialState::Withdrew;
+        }
+
         switch (unit.Status)
         {
             case StatusDisabled:
                 return MCTrialState::Disabled;
             case StatusDestroyed:
-                return unit.Withdrawing ? MCTrialState::Withdrew : MCTrialState::Destroyed;
-            case StatusWithdrawn:
-                return MCTrialState::Withdrew;
+                return MCTrialState::Destroyed;
             case StatusShutDown:
                 return MCTrialState::ShutDown;
             default:
@@ -170,6 +175,12 @@ namespace
     /// <summary>What the game calls a unit: its type, and a player's unit's MechWarrior.</summary>
     std::string NameOf(MCMover& unit, bool isPlayers)
     {
+        // The game has no name for one: it shows "No Name".
+        if (unit.ObjectClass == MCObjectClass::Elemental)
+        {
+            return "Elemental";
+        }
+
         const std::shared_ptr<MCMechWarrior> pilot = isPlayers ? unit.GetPilot() : nullptr;
         return pilot != nullptr && !pilot->Callsign.empty()
                    ? std::format("{} ({})", unit.GetIfaceName(), pilot->Callsign)
@@ -494,6 +505,37 @@ namespace
                 seen.State = state;
                 WriteUnit(event, part, seen);
             }
+
+            LookAtOrder(part, unit, seen);
+        }
+
+        /// <summary>The order a unit with the mission's own script is on, when it has gone on to another since.</summary>
+        void LookAtOrder(int32_t part, MCMover& unit, MCSeenUnit& seen)
+        {
+            const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
+
+            if (pilot == nullptr || pilot->Brain == nullptr)
+            {
+                return;
+            }
+
+            const std::optional<int32_t> cause = pilot->Brain->StaticInteger(MCOrdersScriptCause);
+            const std::optional<int32_t> order = pilot->Brain->StaticInteger(MCOrdersScriptOrder);
+
+            // None before the unit's first turn.
+            if (!cause.has_value() || order.value_or(0) < 1 || std::exchange(seen.Order, *order) == *order)
+            {
+                return;
+            }
+
+            Write({.Event = MCTrialEvent::NextOrder,
+                   .Part = part,
+                   .Name = seen.Name,
+                   .Side = seen.Side,
+                   .IsPlayers = seen.IsPlayers,
+                   .Cell = CellOf(seen.At),
+                   .Number = order,
+                   .Condition = cause});
         }
 
         void LookAtBuildings(bool isFirst)

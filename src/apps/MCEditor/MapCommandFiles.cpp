@@ -13,6 +13,7 @@
 #include "MissionFile.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "TileLibrary.h"
 
 #include <format>
@@ -226,7 +227,9 @@ namespace
             return std::format("{} is a map of the game's own. Choose another name.", name);
         }
 
-        return known != maps.end() ? std::optional(std::format("There is a map called {} already.", name))
+        return known != maps.end() ? std::optional(std::format("There is a map called {0} already: --map edit {0} "
+                                                               "changes it. A new map needs another name.",
+                                                               name))
                                    : std::nullopt;
     }
 
@@ -739,6 +742,11 @@ CommandReport newCommand(const CommandOptions& options)
     if (!writeMissionText(name, text))
     {
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
+    }
+
+    if (!copyOwnScript(CString(options.from.c_str()), name))
+    {
+        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(ownScriptPath(name))));
     }
 
     written->written.push_back(std::format("Data/Missions/{}", open.textName()));

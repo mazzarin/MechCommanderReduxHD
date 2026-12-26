@@ -7,7 +7,9 @@
 #include "MultiMap.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "UnitBrain.h"
+#include "WaysOut.h"
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
 
@@ -103,6 +105,48 @@ namespace
         return broken;
     }
 
+    /// <summary>
+    /// The points of the units' paths that <paramref name="movement"/> or the map's edge lets no unit go to, in the units'
+    /// order. A path of a finished map's is as its author drew it, and the game goes as near as it can.
+    /// </summary>
+    std::vector<MCBlockedPoint> blockedPoints(EditorMap& map, const ScenarioMap& movement)
+    {
+        std::vector<MCBlockedPoint> blocked;
+
+        for (const EditorObject* object : map.movers)
+        {
+            const auto* mover = static_cast<const MoverObject*>(object);
+
+            if (mover->brain == nullptr)
+            {
+                continue;
+            }
+
+            for (const OrderValue& value : mover->brain->values())
+            {
+                if (value.value.type != PARAMETER_PATH)
+                {
+                    continue;
+                }
+
+                for (const LocationParameter& point : static_cast<const PathParameter&>(value.value).points)
+                {
+                    int32_t col = 0;
+                    int32_t row = 0;
+                    map.worldToCell(point.x, point.y, &col, &row);
+
+                    if (isCellBlocked(movement, col, row) || isPastEdge(map, col, row))
+                    {
+                        blocked.push_back(
+                            {.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)), .Col = col, .Row = row});
+                    }
+                }
+            }
+        }
+
+        return blocked;
+    }
+
     /// <summary>What a control of <paramref name="objectClass"/> is for, or empty for one that does something without links.</summary>
     std::string controlledBy(int32_t objectClass)
     {
@@ -141,6 +185,68 @@ namespace
         }
 
         return unlinked;
+    }
+
+    /// <summary>
+    /// The units that go for repairs and have no bay to go to: none for their kind is on their side, nor does an event put
+    /// one on another side than it starts on.
+    /// </summary>
+    std::vector<MCUnmendedUnit> unmendedUnits(const EditorMap& map)
+    {
+        const std::vector<std::string> taken = MCBuildingsTaken(map.events);
+        std::vector<MCUnmendedUnit> unmended;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            const int32_t unitClass = objectIdClass(unit->id);
+            const auto mendsIt = [&](const EditorObject* object)
+            {
+                return objectLibrary->isRepairBayFor(object->id, unitClass) &&
+                       (object->side == unit->side || std::ranges::contains(taken, object->name));
+            };
+
+            if (static_cast<const MoverObject&>(*unit).repairsAt > 0 && std::ranges::none_of(map.objects, mendsIt))
+            {
+                unmended.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)),
+                                    .Bay = unitClass == OBJECT_CLASS_MECH ? "Mech Repair Bay" : "Vehicle Repair Bay"});
+            }
+        }
+
+        return unmended;
+    }
+
+    /// <summary>The Elementals on the map.</summary>
+    std::vector<MCMapPiece> infantry(const EditorMap& map)
+    {
+        std::vector<MCMapPiece> units;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            if (objectLibrary->isInfantry(unit->id))
+            {
+                units.push_back(pieceOf(*unit, objectLibrary->moverName(unit->id)));
+            }
+        }
+
+        return units;
+    }
+
+    /// <summary>The units whose own script isn't there.</summary>
+    std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
+    {
+        std::vector<MCUnscriptedUnit> unscripted;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            const std::string& script = static_cast<const MoverObject&>(*unit).script;
+
+            if (!script.empty() && !hasUnitScript(script))
+            {
+                unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)), .Script = script});
+            }
+        }
+
+        return unscripted;
     }
 
     /// <summary>
@@ -312,6 +418,14 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 
     facts.BrokenOrders = brokenOrders(map);
     facts.UnlinkedControls = unlinkedControls(map);
+    facts.UnmendedUnits = unmendedUnits(map);
+    facts.UnscriptedUnits = unscriptedUnits(map);
+
+    if (facts.IsMatch)
+    {
+        facts.SoloUnits = infantry(map);
+    }
+
     facts.HasLinks = !map.controlLinks.empty();
     facts.EventMistakes = eventMistakes(map);
     facts.EventWarnings = eventWarnings(map);
@@ -322,6 +436,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     }
 
     facts.StuckUnits = stuckUnits(map, *movement);
+    facts.BlockedPoints = blockedPoints(map, *movement);
 
     for (const EditorObject* zone : map.dropZones)
     {

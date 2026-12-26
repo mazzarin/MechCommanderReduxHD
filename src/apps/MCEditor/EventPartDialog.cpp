@@ -57,8 +57,9 @@ namespace
     constexpr UINT NO_ID = static_cast<UINT>(IDC_STATIC);
 
     constexpr DWORD CONTROL_STYLE = WS_CHILD | WS_VISIBLE;
+    // The check boxes are this box's: a list that didn't share them would take them with it when the settings change.
     constexpr DWORD LIST_STYLE = CONTROL_STYLE | WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOCOLUMNHEADER |
-                                 LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT;
+                                 LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | LVS_SHAREIMAGELISTS;
     constexpr SearchList::Column NAME_COLUMNS[] = {
         {.title = 0, .share = 5}, {.title = 0, .share = 4}, {.title = 0, .share = 2}};
     constexpr SearchList::Column AMONG_COLUMNS[] = {{.title = 0, .share = 1}};

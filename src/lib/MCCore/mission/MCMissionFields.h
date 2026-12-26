@@ -3,7 +3,7 @@
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): how the parts of a mission's text are read and written. A
 // structure has one description, a function that names its values; on an MCFieldReader it reads them, noting every
 // mistake, and on an MCFieldWriter it writes them. For the files that describe a mission's parts
-// (mission/MCMissionSource.cpp, MCMissionEvents.cpp) and nothing else.
+// (mission/MCMissionSource.cpp, MCMissionEvents.cpp) or a campaign of them (MCCampaignSource.cpp), and nothing else.
 
 #include "mission/MCMissionSource.h"
 #include "platform/MCWindows1252.h"
@@ -339,6 +339,15 @@ namespace MCMissionFields
                 }
 
                 names.push_back(name);
+            }
+        }
+
+        /// <summary>A value of a shape of its own, which <paramref name="read"/> is given when the text has it.</summary>
+        template <typename Reads> void Own(std::string_view key, MCNeed need, Reads&& read)
+        {
+            if (const MCNodeRef node = Member(key, need); node.has_value())
+            {
+                read(node->get());
             }
         }
 
@@ -958,10 +967,7 @@ namespace MCMissionFields
 
         void Entry(std::string_view key, int32_t value)
         {
-            const std::string text = value == MCUnitEntry::OutOfPlay ? std::string(MCMissionWords::Never)
-                                     : value == MCUnitEntry::Asleep  ? std::string(MCMissionWords::Asleep)
-                                                                     : MCUnitEntryTimeText(value);
-            Put(key, text, value != MCUnitEntry::InPlay);
+            Put(key, MCMissionWords::EntryText(value), value != MCUnitEntry::InPlay);
         }
 
         void Cell(std::string_view key, const MCMapCell& value) { Put(key, Json(value), true); }

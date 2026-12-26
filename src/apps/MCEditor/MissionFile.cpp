@@ -118,7 +118,7 @@ namespace
     /// </summary>
     bool givesItsSide(const EditorObject& control)
     {
-        return objectIdClass(control.id) != OBJECT_CLASS_POWER_STATION;
+        return ControlLink::givesSide(objectIdClass(control.id));
     }
 
     bool isMech(const EditorObject& unit)
@@ -283,7 +283,7 @@ namespace
     private:
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
-        /// its own, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
+        /// its own, a vehicle bay's, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
         /// puts on a side.
         /// </summary>
         bool canHaveSide(const EditorObject& building)
@@ -304,7 +304,8 @@ namespace
                                            { return targetBuilding(*target) == &building; });
             };
 
-            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures) ||
+            return isMissionStructure(objectIdClass(building.id)) || objectLibrary->isVehicleBay(building.id) ||
+                   std::ranges::any_of(_map.objectives, captures) ||
                    (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
                    std::ranges::any_of(_map.movers, waitsFor);
         }
@@ -408,6 +409,8 @@ namespace
 
             std::ranges::for_each(_buildings, keep);
             std::ranges::for_each(_map.movers, keep);
+            // Nor one an event has for a thing that is gone: the event would be about this one then.
+            taken.insert_range(MCNamesInEvents(_map.events));
             std::map<std::string, int32_t> numbers;
 
             for (EditorObject* object : unnamed)
@@ -616,6 +619,8 @@ namespace
             }
 
             source.Equipment = unit.equipment;
+            source.RepairsAt = unit.repairsAt;
+            source.Script = unit.script;
 
             return source;
         }
@@ -800,7 +805,7 @@ namespace
             mech != types.end())
         {
             const std::string& own = mech->type->name;
-            return std::format(": a 'Mech's has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
+            return std::format(": a 'Mech's type has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
         }
 
         return meantOf(name, names);
@@ -886,7 +891,20 @@ namespace
 
         std::vector<MCTextMistake> run()
         {
-            if ((_mission.Kind == MCMissionKind::Match) != _map.isMatchMap())
+            std::vector<MCTextMistake> mistakes = runBesidesEvents();
+
+            if (isMapsKind())
+            {
+                std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(mistakes));
+            }
+
+            return mistakes;
+        }
+
+        /// <summary>All but what its events say that isn't so.</summary>
+        std::vector<MCTextMistake> runBesidesEvents()
+        {
+            if (!isMapsKind())
             {
                 note("kind", _map.isMatchMap() ? "the map is a match's: \"kind\" must be \"match\""
                                                : "the map is a solo mission's: \"kind\" must be \"solo\"");
@@ -901,7 +919,6 @@ namespace
             checkMarkers();
             std::ranges::for_each(mistakesInForces(_mission),
                                   [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
-            std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(_mistakes));
             return std::move(_mistakes);
         }
 
@@ -924,6 +941,8 @@ namespace
         }
 
     private:
+        bool isMapsKind() const { return (_mission.Kind == MCMissionKind::Match) == _map.isMatchMap(); }
+
         void note(std::string_view path, std::string what)
         {
             _mistakes.push_back({.At = _reading.PlaceOf(path), .What = std::move(what)});
@@ -973,7 +992,12 @@ namespace
 
             const EditorObject* object = _names.findBuilding(building);
 
-            if (object == nullptr)
+            if (object == nullptr && isSameWord(building.Type, objectTypeName(flagObjectId())))
+            {
+                note(path + "/type", std::format("{}: an \"{}\" isn't a building; its cell goes in \"markers\"",
+                                                 building.Name, building.Type));
+            }
+            else if (object == nullptr)
             {
                 const EditorObject* there = _names.standingOn(building.At);
                 note(path + "/at",
@@ -987,8 +1011,8 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)) && !_mission.IsToCapture(building.Name) &&
-                     !_mission.IsTaken(building.Name))
+                     !isMissionStructure(objectIdClass(object->id)) && !objectLibrary->isVehicleBay(object->id) &&
+                     !_mission.IsToCapture(building.Name) && !_mission.IsTaken(building.Name))
             {
                 note(path + "/side",
                      std::format("{}: a \"{}\" can't have a side, unless an objective or an event takes it",
@@ -1056,10 +1080,14 @@ namespace
         {
             const std::string path = std::format("units/{}", unit.Name);
 
-            if (!_names.findType(unit.Type).has_value())
+            if (const std::optional<UnitType> type = _names.findType(unit.Type); !type.has_value())
             {
                 note(path + "/type",
                      std::format("{}: there is no \"{}\"{}", unit.Name, unit.Type, _names.meantType(unit.Type)));
+            }
+            else if (type->type->isInfantry)
+            {
+                checkInfantry(unit, path);
             }
 
             takeCell(path + "/at", unit.Name, unit.At);
@@ -1069,6 +1097,25 @@ namespace
             for (size_t i = 0; i < unit.Then.size(); i++)
             {
                 checkOrders(unit.Name, unit.Then[i], std::format("{}/orders/{}", path, i + 2));
+            }
+        }
+
+        /// <summary>What an Elemental can't have (ObjectLibrary::isInfantry).</summary>
+        void checkInfantry(const MCMissionUnitSource& unit, const std::string& path)
+        {
+            if (_map.isMatchMap())
+            {
+                note(path + "/type", std::format("{}: only a solo mission can have an {}", unit.Name, unit.Type));
+            }
+
+            if (unit.Equipment.has_value())
+            {
+                note(path + "/equipment", std::format("{}: an {} always has the same weapons", unit.Name, unit.Type));
+            }
+
+            if (unit.RepairsAt > 0)
+            {
+                note(path + "/repairs at", std::format("{}: no repair bay takes an {}", unit.Name, unit.Type));
             }
         }
 
@@ -1481,6 +1528,8 @@ namespace
                 unit->rank = source.Pilot.value_or(unit->rank);
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
+                unit->repairsAt = source.RepairsAt;
+                unit->script = source.Script;
 
                 if (_map.addMover(unit.get()))
                 {
@@ -1608,14 +1657,26 @@ std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type
         return std::unexpected(std::format("there is no \"{}\"{}", type, meantTypeOf(types, type)));
     }
 
+    if (found->type->isInfantry)
+    {
+        return std::unexpected(std::format("the player can't have an {}", type));
+    }
+
     return found->profiles();
 }
 
 std::vector<NamedUnitType> namedUnitTypes()
 {
     std::vector<NamedUnitType> named;
-    std::ranges::transform(unitTypes(), std::back_inserter(named), [](const UnitType& type)
-                           { return NamedUnitType{.name = type.name(), .profiles = type.profiles()}; });
+
+    for (const UnitType& type : unitTypes())
+    {
+        if (!type.type->isInfantry)
+        {
+            named.push_back({.name = type.name(), .profiles = type.profiles()});
+        }
+    }
+
     return named;
 }
 
@@ -1627,12 +1688,12 @@ EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
     return isBuilding ? object : nullptr;
 }
 
-std::string nameBuilding(EditorMap& map, EditorObject& building)
+std::string nameBuilding(EditorMap& map, EditorObject& building, const std::vector<std::string>& others)
 {
     const std::string type = typeNameOf(building);
-    const auto isTaken = [&map](const std::string& name)
+    const auto isTaken = [&map, &others](const std::string& name)
     {
-        return std::ranges::contains(map.objects, name, &EditorObject::name) ||
+        return std::ranges::contains(others, name) || std::ranges::contains(map.objects, name, &EditorObject::name) ||
                std::ranges::contains(map.movers, name, &EditorObject::name);
     };
 
@@ -1679,13 +1740,20 @@ bool putKeptMission(EditorMap& map, const std::string& text)
     }
 
     root->Value.erase(MCMissionFields::EventsKey);
-    const MCMissionReading others = MCReadMission(MCJsonText::Written(root->Value));
 
-    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    if (!MCReadMission(MCJsonText::Written(root->Value)).Mistakes.empty())
     {
         return false;
     }
 
-    putMission(map, MCReadMission(text).Mission);
+    // With its events here: a building can have a side only because one of them takes it.
+    const MCMissionReading reading = MCReadMission(text);
+
+    if (!MissionOnMapChecks(map, reading).runBesidesEvents().empty())
+    {
+        return false;
+    }
+
+    putMission(map, reading.Mission);
     return true;
 }

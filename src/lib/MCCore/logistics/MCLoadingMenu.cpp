@@ -73,9 +73,11 @@ void MCLoadingScreen::SetUp()
 {
     const MCCampaignMenu::MCMissionRead mission = MCCampaignMenu::ReadMission();
     _Title = mission.Title;
-    _Eyebrow = mission.Mission > 0 ? std::format(MCLoadingMenu::EyebrowFormat, mission.Operation, mission.OperationName,
-                                                 mission.Mission)
-                                   : mission.OperationName;
+    _Eyebrow =
+        mission.Mission <= 0 ? mission.OperationName
+        : mission.OperationName.empty()
+            ? std::format(MCCampaignMenu::NamelessEyebrowFormat, mission.Operation, mission.Mission)
+            : std::format(MCLoadingMenu::EyebrowFormat, mission.Operation, mission.OperationName, mission.Mission);
     _Objectives.clear();
 
     for (size_t at = 0; at < mission.Briefing.Objectives.size(); ++at)

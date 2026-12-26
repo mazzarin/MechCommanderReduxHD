@@ -215,6 +215,10 @@
     </ClCompile>
     <ClCompile Include="logistics\MCBriefingText.cpp" />
     <ClCompile Include="logistics\MCCampaignClassic.cpp" />
+    <ClCompile Include="logistics\MCCampaignFiles.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
     <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
@@ -237,6 +241,7 @@
     <ClCompile Include="logistics\MCCoopStates.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
+    <ClCompile Include="logistics\MCDriverNotice.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
     <ClCompile Include="logistics\MCGamesScreen.cpp" />
@@ -336,6 +341,10 @@
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCampaignSource.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCCoopIds.cpp" />
     <ClCompile Include="mission\MCCoopMission.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
@@ -588,7 +597,7 @@
     <ClCompile Include="platform\MCGpuCounted.cpp" />
     <ClCompile Include="platform\MCGpuLimits.cpp">
       <!-- Vulkan's types, from SDL's copy of Khronos' headers, for this file alone. -->
-      <AdditionalIncludeDirectories>$(MCLibDir)SDL-release-3.4.12\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)SDL-release-3.4.22\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="platform\MCIceLink.cpp">
       <!-- libdatachannel's headers include the system socket headers (winsock2.h drags in windows.h), which must
@@ -984,6 +993,7 @@
     <ClInclude Include="logistics\MCAddedMaps.h" />
     <ClInclude Include="logistics\MCBriefingText.h" />
     <ClInclude Include="logistics\MCCampaignClassic.h" />
+    <ClInclude Include="logistics\MCCampaignFiles.h" />
     <ClInclude Include="logistics\MCCampaignMenu.h" />
     <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
@@ -1007,6 +1017,7 @@
     <ClInclude Include="logistics\MCCoopStates.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
+    <ClInclude Include="logistics\MCDriverNotice.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />
     <ClInclude Include="logistics\MCGamesScreen.h" />
@@ -1096,6 +1107,7 @@
     <ClInclude Include="main\MCWeaponBans.h" />
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCampaignSource.h" />
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />

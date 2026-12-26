@@ -397,7 +397,7 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     // packet past the file's end makes its length negative; the port leaves the description empty.
     CFile packets;
 
-    if (packets.Open(savePath, CFile::modeRead))
+    if (packets.Open(savePath, CFile::modeRead | CFile::shareDenyNone))
     {
         packets.Seek(DESCRIPTION_OFFSET, CFile::begin);
         int32_t start = 0;

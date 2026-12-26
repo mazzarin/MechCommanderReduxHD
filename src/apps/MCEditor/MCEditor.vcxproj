@@ -94,6 +94,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorGuide.cpp" />
     <ClCompile Include="EditorHdArt.cpp" />
     <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorIcons.cpp" />
@@ -153,6 +154,7 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapCommand.cpp" />
+    <ClCompile Include="MapCommandCampaign.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
     <ClCompile Include="MapCommandPack.cpp" />
@@ -215,6 +217,7 @@
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
+    <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
@@ -311,6 +314,7 @@
     <ClCompile Include="vfx\vfxnshape.cpp" />
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
+    <ClCompile Include="WaysOut.cpp" />
     <ClCompile Include="X87Extended.cpp" />
     <ClInclude Include="AboutDialog.h" />
     <ClInclude Include="ai\move.h" />
@@ -331,6 +335,7 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorGuide.h" />
     <ClInclude Include="EditorHdArt.h" />
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
@@ -439,6 +444,7 @@
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OverlayTools.h" />
+    <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />
@@ -503,6 +509,7 @@
     <ClInclude Include="vfx\vfxnshape.h" />
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
+    <ClInclude Include="WaysOut.h" />
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
   <!-- SQLite (src\lib\sqlite-3.50.4, the public-domain amalgamation) compiles as one C unit. It lives outside the
@@ -867,7 +874,7 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
   </ItemGroup>
-  <!-- A mission's text (mission/MCMissionSource.h, lib/MCJsonText.h) and 1998's letters (platform/MCWindows1252.h),
+  <!-- A mission's and a campaign's text (mission/MCMissionSource.h, lib/MCJsonText.h) and 1998's letters (platform/MCWindows1252.h),
        shared from MCCore, which the editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCJsonText.cpp">
@@ -880,6 +887,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCCampaignSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCEventsScript.cpp">
@@ -902,6 +912,7 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionOrderFields.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionOrders.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionSource.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCCampaignSource.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCEventsScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCScriptPlace.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
@@ -912,6 +923,9 @@
        MCCore's own stdafx.h, and is libsodium's, below. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCMapPackage.cpp">
@@ -925,6 +939,7 @@
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCSafePath.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCSha256.h" />

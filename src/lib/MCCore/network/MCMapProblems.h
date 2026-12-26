@@ -58,12 +58,35 @@ struct MCUnlinkedControl
     std::string Controls;
 };
 
+/// <summary>A unit that goes for repairs, on a side without a bay that mends its kind.</summary>
+struct MCUnmendedUnit
+{
+    MCMapPiece Unit;
+    /// <summary>The building it needs ("Vehicle Repair Bay").</summary>
+    std::string Bay;
+};
+
+/// <summary>A unit with a script of the map maker's own that isn't there: the game stops as the mission loads.</summary>
+struct MCUnscriptedUnit
+{
+    MCMapPiece Unit;
+    std::string Script;
+};
+
 /// <summary>A drop zone on ground its units can't walk on.</summary>
 struct MCBlockedDropZone
 {
     MCMapPiece Zone;
     /// <summary>Whose it is on a match map, 1 or 2; 0 on a single-player map.</summary>
     int32_t Team = 0;
+};
+
+/// <summary>A point of a unit's path where no unit can go: in water, on a cliff or a building, or past the map's edge.</summary>
+struct MCBlockedPoint
+{
+    MCMapPiece Unit;
+    int32_t Col = 0;
+    int32_t Row = 0;
 };
 
 /// <summary>An objective about more units than its side of the map has: it can't be won, or is lost at once.</summary>
@@ -104,7 +127,12 @@ struct MCMapFacts
     bool HasLinks = false;
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
+    std::vector<MCUnmendedUnit> UnmendedUnits;
+    /// <summary>A match map's units that only a solo mission can have.</summary>
+    std::vector<MCMapPiece> SoloUnits;
+    std::vector<MCUnscriptedUnit> UnscriptedUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
+    std::vector<MCBlockedPoint> BlockedPoints;
     /// <summary>What stops its events from being played, a sentence each.</summary>
     std::vector<std::string> EventMistakes;
     /// <summary>What of its events will never come to anything, a sentence each.</summary>
@@ -126,6 +154,8 @@ enum class MCMapProblemKind
     TeamObjectives,
     TeamDropZones,
     PastLimit,
+    // A unit of a match map's that only a solo mission can have.
+    SoloUnit,
     // An order's target is gone, or it never had one.
     WallGone,
     TargetGone,
@@ -135,6 +165,7 @@ enum class MCMapProblemKind
     TooManyPlayObjects,
     // An event is about something that isn't there.
     EventMistake,
+    UnscriptedUnit,
     // An event can't happen, or none decides an objective that waits for one.
     EventWarning,
     // The time limit.
@@ -146,7 +177,9 @@ enum class MCMapProblemKind
     FirstUnitObjective,
     // Pieces that do nothing where they are.
     StuckUnit,
+    UnmendedUnit,
     BlockedDropZone,
+    BlockedPoint,
     MovementNotChecked,
     UnlinkedControl,
     // What a save changes of a mission read from a finished map's files.

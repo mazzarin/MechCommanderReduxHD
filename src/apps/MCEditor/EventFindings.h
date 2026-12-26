@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "mission/MCMissionSource.h"
@@ -42,6 +43,10 @@ struct EventFinding
     /// <summary>It will never come to anything, but is saved and played as it is; else it stops a save.</summary>
     bool isWarning = false;
 };
+
+/// <summary>What is wrong with a unit an event would wake, and with one it would bring in, after its name.</summary>
+inline constexpr std::string_view NOT_ASLEEP = "isn't asleep: choose Asleep until woken in its settings";
+inline constexpr std::string_view IN_PLAY = "is in play without it: choose Out of play in its settings";
 
 /// <summary>
 /// What is wrong with the events of <paramref name="mission"/>, read off <paramref name="map"/> (missionOf) with the events

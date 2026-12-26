@@ -67,7 +67,7 @@ void MissionText::read(const CString& path)
     CStdioFile file;
     CFileException error;
 
-    if (!file.Open(path, CFile::modeRead, &error))
+    if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone, &error))
     {
         CString format;
         format.LoadString(IDS_DISPATCH_NOT_OPENED);

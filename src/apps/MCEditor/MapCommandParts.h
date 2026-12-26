@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 #include "EditorHdPictures.h"
 #include "MapCommand.h"
 #include "MapDocument.h"
+#include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
 
 class EditorMap;
@@ -74,6 +76,8 @@ struct CommandOptions
     bool solo = false;
     bool types = false;
     bool attack = false;
+    /// <summary>campaign's: its missions that aren't as their texts say are built first.</summary>
+    bool build = false;
     /// <summary>How long play plays, in minutes of the mission's own time.</summary>
     int32_t minutes = MINUTES_PLAYED;
     std::optional<MCMapCell> at;
@@ -170,6 +174,36 @@ struct SavedFiles
 /// </summary>
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
 
+/// <summary>A campaign of the map maker's: its text, and what its missions are in the game's folder.</summary>
+struct CommandCampaign
+{
+    /// <summary>Its text's file's name without .campaign.json, in small letters, and its package's files'.</summary>
+    std::string name;
+    MCCampaignSource source;
+    /// <summary>Whether its first mission is on Cermak's ground, Desperate Measures'.</summary>
+    bool expansion = false;
+    /// <summary>What's wrong with it, by its text's lines.</summary>
+    std::vector<MCTextMistake> mistakes;
+    std::vector<MCTextPlace> missionPlaces;
+    /// <summary>The missions built on the way, and what else there is to tell.</summary>
+    std::vector<std::string> built;
+    std::vector<std::string> notes;
+};
+
+/// <summary>Whether <paramref name="name"/> is a campaign's: there's a text of one by it.</summary>
+bool isCommandCampaign(const std::string& name);
+/// <summary>Reads campaign <paramref name="name"/>'s text, and nothing of its missions.</summary>
+CommandResult<CommandCampaign> readCommandCampaign(const std::string& name);
+/// <summary>
+/// Opens each mission of <paramref name="campaign"/> in turn, built first with <paramref name="build"/> when it isn't as its
+/// text says, and gives it to <paramref name="visit"/>, if any, with whether it's the first. What's wrong is added to the
+/// campaign's mistakes.
+/// </summary>
+void openCampaignMissions(CommandCampaign& campaign, bool build,
+                          const std::function<CommandResult<void>(CommandMap&, bool)>& visit);
+/// <summary>What's to say of a campaign: its mistakes, or its missions in order.</summary>
+CommandReport campaignReport(const CommandCampaign& campaign);
+
 /// <summary>The cells of --at and --size on <paramref name="map"/>: all of it without them.</summary>
 CommandResult<CellArea> areaOf(const EditorMap& map, const CommandOptions& options);
 
@@ -227,6 +261,7 @@ CommandReport showCommand(const CommandOptions& options);
 CommandReport pictureCommand(const CommandOptions& options);
 CommandReport editCommand(const CommandOptions& options);
 CommandReport playCommand(const CommandOptions& options);
+CommandReport campaignCommand(const CommandOptions& options);
 CommandReport packCommand(const CommandOptions& options);
 CommandReport addCommand(const CommandOptions& options);
 CommandReport removeCommand(const CommandOptions& options);

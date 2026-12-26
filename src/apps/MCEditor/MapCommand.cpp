@@ -34,7 +34,10 @@ namespace
         "                   --from MAP: a copy of that map and its mission instead\n"
         "  read NAME        the mission's text of a finished map of your own that has none\n"
         "  edit NAME <file> changes from a list, or - for the standard input: all or none\n"
-        "  pack NAME        the built map as one file to send, NAME.mcgmap in this folder:\n"
+        "  campaign NAME    checks NAME.campaign.json, which puts your single-player missions\n"
+        "                   in order: --check, or --build to build those that need it first\n"
+        "  pack NAME        the built map or the campaign as one file to send, NAME.mcgmap in\n"
+        "                   this folder:\n"
         "                   --author \"a name\" the first time; [--version 1.2] or the next one;\n"
         "                   [--out file.mcgmap]\n"
         "  add <file>       puts a map someone sent (.mcgmap, .dpk, or its unpacked folder) in\n"
@@ -81,6 +84,10 @@ namespace
             {.name = "read", .run = readCommand, .options = {}},
             {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
             {.name = "edit", .run = editCommand, .options = {}, .takesList = true},
+            {.name = "campaign",
+             .run = campaignCommand,
+             .options = {"--check", "--build"},
+             .takes = "the name of a campaign's text, without .campaign.json"},
             {.name = "pack", .run = packCommand, .options = {"--author", "--version", "--out"}},
             {.name = "add", .run = addCommand, .options = {}, .takes = "a map's package: a .mcgmap or .dpk file"},
             {.name = "remove", .run = removeCommand, .options = {}},
@@ -260,6 +267,15 @@ namespace
             else if (word == "--attack")
             {
                 options.attack = true;
+            }
+            else if (word == "--build")
+            {
+                options.build = true;
+            }
+            else if (word == "--check")
+            {
+                // What campaign does in any case.
+                continue;
             }
             else if (i + 1 == arguments.size())
             {

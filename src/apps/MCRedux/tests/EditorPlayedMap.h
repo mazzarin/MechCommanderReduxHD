@@ -180,8 +180,10 @@ namespace MCEditorPlay
     /// <summary>
     /// Makes the map of <paramref name="text"/>'s mission (<see cref="MakeMap"/>), puts the mission on it, saves both, and
     /// gives them to the game in the tests' user folder; saved <paramref name="saves"/> times, as a map worked on is.
+    /// <paramref name="scripts"/> are the map maker's own, by their paths in Data\Missions, there before the first save.
     /// </summary>
-    inline PlayedMission GiveMap(std::string_view text, int32_t saves = 1)
+    inline PlayedMission GiveMap(std::string_view text, int32_t saves = 1,
+                                 const std::map<std::string, std::string>& scripts = {})
     {
         MCTestGame::OpenFastFiles();
         const MCEditorTestGame game("editor-play");
@@ -191,6 +193,13 @@ namespace MCEditorPlay
         MakeMap(document, reading.Mission);
         REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
         putMission(*document.map, reading.Mission);
+
+        for (const auto& [path, script] : scripts)
+        {
+            const std::filesystem::path file = game.DataFolder() / "Missions" / path;
+            std::filesystem::create_directories(file.parent_path());
+            std::ofstream(file, std::ios::binary) << script;
+        }
 
         for (int32_t save = 0; save < saves; save++)
         {
@@ -213,11 +222,7 @@ namespace MCEditorPlay
         {
             if (!object->name.empty())
             {
-                int32_t block = 0;
-                int32_t vertex = 0;
-                int32_t number = 0;
-                document.map->structureIndex(*object, &block, &vertex, &number);
-                played.Parts[object->name] = MCStructurePartId(block, vertex, number);
+                played.Parts[object->name] = document.map->objectPartId(*object);
             }
         }
 

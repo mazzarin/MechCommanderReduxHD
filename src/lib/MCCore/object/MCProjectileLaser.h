@@ -88,6 +88,12 @@ public:
 private:
     /// <summary>Where the gun it left is drawn now (the object position is its hot spot's).</summary>
     MCVector3D DrawnMuzzle() const;
+    /// <summary>
+    /// How far ahead of its flight the shot is drawn as it leaves. OB-318 (fixed): a shot with no length, a PPC's, is
+    /// seen by its trail alone, streaks each centred on where it was. The original laid the first a frame's flight out,
+    /// at 15 frames a second just clear of the gun; at more, half of it lay back over the 'Mech.
+    /// </summary>
+    float TrailLead() const;
     /// <summary>How far from its flight the shot is drawn now.</summary>
     MCVector3D DrawnShift() const { return Drawn.ShiftAt(HeadPosition, TargetPosition.value_or(HeadPosition)); }
 };

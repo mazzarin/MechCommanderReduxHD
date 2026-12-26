@@ -628,8 +628,10 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
     CHECK_EQ(mistakesWith("\"Armored Car\"", "\"Armoured Car\""),
              "25: walker: there is no \"Armoured Car\"; did you mean \"Armored Car\"?\n");
     CHECK_EQ(mistakesWith("\"Mad Cat W\"", "\"Mad Cat\""),
-             "21: warden: there is no \"Mad Cat\": a 'Mech's has its variant, \"Mad Cat A\", \"Mad Cat W\" or "
+             "21: warden: there is no \"Mad Cat\": a 'Mech's type has its variant, \"Mad Cat A\", \"Mad Cat W\" or "
              "\"Mad Cat J\"\n");
+    CHECK_EQ(mistakesWith("\"Armored Car\"", "\"Elemental\""),
+             "25: walker: only a solo mission can have an Elemental\n");
     CHECK_EQ(mistakesWith("[164, 122], \"side\"", "[164, 118], \"side\""),
              "25: walker: warden is at [164, 118] already\n");
     CHECK_EQ(mistakesWith("[166, 126]", "[166, 400]"),

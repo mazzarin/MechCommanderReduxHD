@@ -227,7 +227,7 @@ CString pageName(PiecePage page)
     return loadText(FIRST_PAGE_NAME + static_cast<UINT>(page));
 }
 
-std::vector<PieceKind> kindsOf(PiecePage page)
+std::vector<PieceKind> kindsOf(PiecePage page, bool forMatch)
 {
     std::vector<PieceKind> kinds;
 
@@ -248,6 +248,11 @@ std::vector<PieceKind> kindsOf(PiecePage page)
     {
         for (const ObjectGroup& group : groupsOf(page))
         {
+            if (forMatch && !group.types.empty() && group.types.front().isInfantry)
+            {
+                continue;
+            }
+
             kinds.push_back({group.name.c_str(), static_cast<int32_t>(kinds.size())});
         }
     }

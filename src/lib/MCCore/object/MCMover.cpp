@@ -1451,6 +1451,11 @@ auto MCMover::TakeStatusChunkTarget() -> void
 
 auto MCMover::PackStatusChunk(std::string_view badChunk) -> void
 {
+    if (HasWithdrawn() && IsMatchsComputer())
+    {
+        StatusChunk.BodyState = MCStatusChunk::WithdrawnBodyState;
+    }
+
     StatusChunk.Pack();
 
     // Checks the chunk unpacks to what was packed.
@@ -1470,7 +1475,7 @@ auto MCMover::TakeStatusChunk(uint32_t chunk) -> bool
     StatusChunk.Data = chunk;
     StatusChunk.Unpack();
 
-    if (StatusChunkUnpackErr != 0)
+    if (StatusChunkUnpackErr != 0 || TakeWithdrawal())
     {
         return false;
     }
@@ -1750,13 +1755,35 @@ auto MCMover::IsWithdrawing() -> int
     return Pilot.lock()->CurTacOrder.Code == MCTacticalOrderCode::Withdraw ? 1 : 0;
 }
 
+auto MCMover::IsMatchsComputer() -> bool
+{
+    return MultiPlayer() != nullptr && !MCCoopIds::InForce() && !MCForces::IsPlayerCommander(GetCommanderId());
+}
+
+auto MCMover::HasWithdrawn() const -> bool
+{
+    const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
+    return Withdrawing && pilot != nullptr && pilot->Status == MCMechWarrior::WithdrawnStatus;
+}
+
 auto MCMover::WithdrawalEnds(int visibleNow) -> bool
 {
-    // Original behaviour: a withdrawing unit left once off the player's screen. A match's still does, on each player's own;
-    // single player's and co-op's go by the battle (OB-294).
-    if (MultiPlayer() != nullptr && !MCCoopIds::InForce())
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // Original behaviour: a withdrawing unit left once off the player's screen. A match's players' still do, on each
+    // player's own; single player's and co-op's go by the battle (OB-294), and so do a match map's computer units, whose
+    // host alone knows they withdraw: by its screen, they left while other players watched them.
+    if (game != nullptr && !MCCoopIds::InForce())
     {
-        return visibleNow == 0;
+        if (!IsMatchsComputer())
+        {
+            return visibleNow == 0;
+        }
+
+        if (game->IsServer == 0)
+        {
+            return false;
+        }
     }
 
     const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
@@ -1781,23 +1808,42 @@ auto MCMover::WithdrawalEnds(int visibleNow) -> bool
 
 auto MCMover::SeenByPlayers() -> bool
 {
-    // The co-op host's team: every player's, on one side.
-    const std::shared_ptr<MCTeam> players = HomeTeam();
-
-    if (players == nullptr)
+    // Their own side's units are drawn on their screens wherever they are; another side's only in their sight.
+    const auto isSeenBy = [this](const std::shared_ptr<MCTeam>& players)
     {
-        return false;
+        return players != nullptr &&
+               (GetAlignment() == players->Alignment ||
+                static_cast<MCContactStatus>(GetContactType(players->Id)) == MCContactStatus::Visual);
+    };
+
+    if (IsMatchsComputer())
+    {
+        return isSeenBy(Forces().Team(MCForces::InnerSphereId)) || isSeenBy(Forces().Team(MCForces::ClanId));
     }
 
-    // Their own side's units are drawn on their screens wherever they are; another side's only in their sight.
-    return GetAlignment() == players->Alignment ||
-           static_cast<MCContactStatus>(GetContactType(players->Id)) == MCContactStatus::Visual;
+    // The co-op host's team: every player's, on one side.
+    return isSeenBy(HomeTeam());
 }
 
 auto MCMover::WithdrawAsHost() -> void
 {
     Withdrawing = true;
     ObjType->HandleDestruction(*this, 0);
+}
+
+auto MCMover::TakeWithdrawal() -> bool
+{
+    if (StatusChunk.BodyState != MCStatusChunk::WithdrawnBodyState || !IsMatchsComputer())
+    {
+        return false;
+    }
+
+    if (!HasWithdrawn())
+    {
+        WithdrawAsHost();
+    }
+
+    return true;
 }
 
 auto MCMover::GetGroupId() -> int32_t

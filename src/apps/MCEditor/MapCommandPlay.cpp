@@ -13,6 +13,7 @@
 #include "main/MCTrialReport.h"
 #include "mission/MCEventSentence.h"
 #include "mission/MCMissionEventFields.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 #include "platform/MCGameCopy.h"
 
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <set>
 #include <thread>
 
 // The map command's play: the game started on the map with no one at the controls (main/MCMapTrial.h), and its report
@@ -159,6 +161,73 @@ namespace
         return std::format("{:>4}:{:02}", whole / SECONDS_PER_MINUTE, whole % SECONDS_PER_MINUTE);
     }
 
+    /// <summary>Orders a unit has one after another: its own, or those that <c>event</c> gives it.</summary>
+    struct OrderList
+    {
+        std::vector<MCMissionOrders> orders;
+        std::string event;
+    };
+
+    /// <summary>
+    /// The orders of the unit at (<paramref name="col"/>, <paramref name="row"/>), in the order its script numbers them
+    /// (MCOrdersScriptOrder).
+    /// </summary>
+    std::vector<OrderList> orderListsOf(const MCMissionSource& mission, int32_t col, int32_t row)
+    {
+        const auto unit = std::ranges::find(mission.Units, MCMapCell{.Col = col, .Row = row}, &MCMissionUnitSource::At);
+
+        if (unit == mission.Units.end())
+        {
+            return {};
+        }
+
+        std::vector<OrderList> lists = {{.orders = {unit->Orders}}};
+        std::ranges::copy(unit->Then, std::back_inserter(lists.front().orders));
+
+        for (const MCMissionEvent& event : mission.Events)
+        {
+            for (const MCEventAction& act : event.Do)
+            {
+                if (act.Act == MCEventAct::Orders && std::ranges::contains(act.Units, unit->Name))
+                {
+                    lists.push_back({.orders = act.Orders, .event = event.Name});
+                }
+            }
+        }
+
+        return lists;
+    }
+
+    /// <summary>Why <paramref name="order"/> was over, after "as"; empty when it was done.</summary>
+    std::string causeText(MCOrderCause cause, const MCMissionOrders& order)
+    {
+        switch (cause)
+        {
+            case MCOrderCause::Seconds:
+                return std::format("its {} were up",
+                                   counted(static_cast<size_t>(order.Until.Seconds), "second", "seconds"));
+            case MCOrderCause::Hit:
+                return "it was hit";
+            case MCOrderCause::EnemyWithin:
+                return std::format("an enemy was within {} m", order.Until.EnemyWithin);
+            case MCOrderCause::DamagedTo:
+                return std::format("it was damaged to {} %", order.Until.DamagedTo);
+            case MCOrderCause::Destroyed:
+                return order.Until.WallDestroyed.has_value()
+                           ? std::string("the wall or bridge was destroyed")
+                           : std::format("\"{}\" was destroyed", order.Until.Destroyed);
+            case MCOrderCause::Captured:
+                return std::format("\"{}\" was captured", order.Until.Captured);
+            case MCOrderCause::Impossible:
+                return order.Path.empty() ? "that couldn't be done" : "it can't get there";
+            case MCOrderCause::Done:
+            case MCOrderCause::NewOrders:
+                break;
+        }
+
+        return {};
+    }
+
     /// <summary>A trial's report told by the mission's names.</summary>
     class TrialTeller
     {
@@ -174,11 +243,7 @@ namespace
 
             for (const EditorObject* object : _map.objects)
             {
-                int32_t block = 0;
-                int32_t vertex = 0;
-                int32_t number = 0;
-                _map.structureIndex(*object, &block, &vertex, &number);
-                _pieces[MCStructurePartId(block, vertex, number)] = object;
+                _pieces[_map.objectPartId(*object)] = object;
             }
         }
 
@@ -283,6 +348,9 @@ namespace
                 case MCTrialEvent::Result:
                     tellResult(line);
                     break;
+                case MCTrialEvent::NextOrder:
+                    tellNextOrder(line);
+                    break;
                 case MCTrialEvent::Note:
                     addEvent(line, line.Why, {{"note", line.Why}});
                     break;
@@ -340,6 +408,89 @@ namespace
 
             addEvent(line, std::format("{} {}{}{}", name, word, by, at), json);
         }
+
+        /// <summary>
+        /// A unit that went on to another of its orders, and why: each once, as one that starts over goes through them again
+        /// and again.
+        /// </summary>
+        void tellNextOrder(const MCTrialLine& line)
+        {
+            const auto piece = _pieces.find(line.Part);
+
+            if (piece == _pieces.end())
+            {
+                return;
+            }
+
+            const auto [found, isNew] = _orders.try_emplace(line.Part);
+            UnitOrders& unit = found->second;
+
+            if (isNew)
+            {
+                unit.lists = orderListsOf(_mission, piece->second->cellCol, piece->second->cellRow);
+            }
+
+            const std::optional<OrderPlace> from = unit.placeOf(unit.now);
+            const std::optional<OrderPlace> to = unit.placeOf(line.Number.value_or(0));
+            unit.now = line.Number.value_or(0);
+
+            // The game plays the mission as it was built, and its text may have changed since.
+            if (!from.has_value() || !to.has_value() || !unit.told.insert(unit.now).second)
+            {
+                return;
+            }
+
+            MCOrderedJson json = {{"what", "next order"}};
+            const std::string name = nameOf(line, json);
+            const OrderList& list = unit.lists[to->list];
+            const auto cause = static_cast<MCOrderCause>(line.Condition.value_or(0));
+            const bool isGiven = cause == MCOrderCause::NewOrders;
+            const std::string why = from->order < unit.lists[from->list].orders.size() && !isGiven
+                                        ? causeText(cause, unit.lists[from->list].orders[from->order])
+                                        : std::string();
+            const std::string because = why.empty() ? "" : ", as " + why;
+            std::string what;
+
+            if (to->order == list.orders.size())
+            {
+                what = std::format("has no order after its {}{}: it attacks from where it is", ordinal(from->order),
+                                   because);
+                json["order"] = nullptr;
+            }
+            else
+            {
+                const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(list.orders[to->order].Do)];
+                what = isGiven ? std::format("was given orders by event \"{}\": \"{}\"", list.event, word)
+                               : std::format("went on to its {}, \"{}\"{}", ordinal(to->order), word, because);
+                json["order"] = to->order + 1;
+                json["do"] = word;
+            }
+
+            if (!list.event.empty())
+            {
+                json["by event"] = list.event;
+            }
+
+            if (!why.empty())
+            {
+                json["as"] = why;
+            }
+
+            addEvent(line, std::format("{} {}", name, what), json);
+        }
+
+        /// <summary>
+        /// Whether both teams of a match map have units of the map's own. No one plays the teams, so one without is beaten as
+        /// the mission starts.
+        /// </summary>
+        bool hasEveryTeam() const
+        {
+            const auto has = [this](int32_t side)
+            { return std::ranges::contains(_mission.Units, side, &MCMissionUnitSource::Side); };
+            return has(MCMapSide::Team1) && has(MCMapSide::Team2);
+        }
+
+        static std::string ordinal(size_t place) { return std::format("order {}", place + 1); }
 
         void tellObjective(const MCTrialLine& line)
         {
@@ -409,9 +560,11 @@ namespace
                                           : result >= LOWEST_WON ? "the mission was won"
                                                                  : "the mission was lost";
             _report.json["result"] = what;
-            addEvent(line,
-                     std::format("The mission's script ended it: {}.{}", what,
-                                 _map.isMatchMap() ? " A match with players would be over; the trial plays on." : ""),
+            const std::string_view after =
+                !_map.isMatchMap() ? ""
+                : hasEveryTeam()   ? " A match with players would be over; the trial plays on."
+                                   : " A match with players, who have units, would go on, as the trial does.";
+            addEvent(line, std::format("The mission's script ended it: {}.{}", what, after),
                      {{"what", "result"}, {"result", what}});
         }
 
@@ -480,6 +633,13 @@ namespace
                 _report.text += std::format("{}  The mission began, with {}{}.\n", clockText(0.0),
                                             counted(_started, "unit", "units"),
                                             _waiting == 0 ? "" : std::format(" and {} to come", _waiting));
+
+                if (_map.isMatchMap() && !hasEveryTeam())
+                {
+                    _report.text +=
+                        "         No one plays the teams, and a team without units of the map's own is beaten "
+                        "at once.\n";
+                }
             }
 
             _report.text += _lines;
@@ -520,10 +680,45 @@ namespace
             }
         }
 
+        /// <summary>A place in a unit's lists of orders: the list, and the order in it; past its last, its end.</summary>
+        struct OrderPlace
+        {
+            size_t list = 0;
+            size_t order = 0;
+        };
+
+        /// <summary>A unit's orders, the number of the one it's on, and those told of.</summary>
+        struct UnitOrders
+        {
+            std::vector<OrderList> lists;
+            int32_t now = 1;
+            std::set<int32_t> told = {1};
+
+            /// <summary>Where order <paramref name="number"/> of the unit's script is, from 1.</summary>
+            std::optional<OrderPlace> placeOf(int32_t number) const
+            {
+                auto left = static_cast<size_t>((std::max)(number, 1) - 1);
+
+                for (size_t list = 0; list < lists.size(); list++)
+                {
+                    if (left <= lists[list].orders.size())
+                    {
+                        return OrderPlace{.list = list, .order = left};
+                    }
+
+                    left -= lists[list].orders.size() + 1;
+                }
+
+                return std::nullopt;
+            }
+        };
+
         CommandMap& _open;
         EditorMap& _map;
         int32_t _minutes;
         MCMissionSource _mission;
+        /// <summary>By their part numbers.</summary>
+        std::map<int32_t, UnitOrders> _orders;
         /// <summary>The map's units and things by their part numbers in play.</summary>
         std::map<int32_t, const EditorObject*> _pieces;
         CommandReport _report;
@@ -543,6 +738,35 @@ namespace
         std::optional<double> _endedAt;
         std::string _stopped;
     };
+
+    /// <summary>The map the options name, played with nobody at the controls.</summary>
+    CommandReport playMap(const CommandOptions& options)
+    {
+        CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo);
+
+        if (!open)
+        {
+            return CommandReport::notRun(open.error());
+        }
+
+        if ((*open)->own)
+        {
+            if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
+            {
+                return CommandReport::notRun(*why);
+            }
+        }
+
+        if (options.attack && (*open)->map().isMatchMap())
+        {
+            return CommandReport::notRun(std::format(
+                "{} is a match map: it plays with the map's own units alone, so no force is there to --attack.",
+                (*open)->name));
+        }
+
+        const CommandResult<Trial> trial = played(**open, options);
+        return trial ? TrialTeller(**open, options).tell(*trial) : CommandReport::notRun(trial.error());
+    }
 }
 
 void setMapCommandGame(const std::filesystem::path& program)
@@ -552,28 +776,29 @@ void setMapCommandGame(const std::filesystem::path& program)
 
 CommandReport playCommand(const CommandOptions& options)
 {
-    CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo);
-
-    if (!open)
+    // A campaign's first mission is where it starts.
+    if (isCommandCampaign(options.name))
     {
-        return CommandReport::notRun(open.error());
-    }
+        CommandResult<CommandCampaign> campaign = readCommandCampaign(options.name);
 
-    if ((*open)->own)
-    {
-        if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
+        if (!campaign)
         {
-            return CommandReport::notRun(*why);
+            return CommandReport::notRun(campaign.error());
         }
+
+        if (!campaign->mistakes.empty())
+        {
+            return campaignReport(*campaign);
+        }
+
+        // That mission alone looked at, as the campaign is: the others aren't played.
+        CommandOptions first = options;
+        first.name = MCCampaignMissions(campaign->source.Operations).front();
+        first.solo = true;
+        campaign->source.Operations = {{.Name = {}, .Missions = {first.name}}};
+        openCampaignMissions(*campaign, false, {});
+        return campaign->mistakes.empty() ? playMap(first) : campaignReport(*campaign);
     }
 
-    if (options.attack && (*open)->map().isMatchMap())
-    {
-        return CommandReport::notRun(
-            std::format("{} is a match map: it plays with the map's own units alone, so no force is there to --attack.",
-                        (*open)->name));
-    }
-
-    const CommandResult<Trial> trial = played(**open, options);
-    return trial ? TrialTeller(**open, options).tell(*trial) : CommandReport::notRun(trial.error());
+    return playMap(options);
 }

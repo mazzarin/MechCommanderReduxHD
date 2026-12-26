@@ -5,9 +5,12 @@
 #include "EditorTile.h"
 #include "MapOverlay.h"
 #include "MissionFile.h"
+#include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "PieceCatalog.h"
 #include "TileLibrary.h"
+#include "mission/MCEventSentence.h"
+#include "mission/MCMissionEventFields.h"
 
 #include <format>
 #include <set>
@@ -56,10 +59,11 @@ namespace
                 showZones();
             }
 
-            // An area has no objectives of its own.
+            // An area has no objectives or events of its own.
             if (_hasMission && !_isArea)
             {
                 showObjectives();
+                showEvents();
             }
 
             showOthers();
@@ -133,8 +137,9 @@ namespace
             {
                 const auto cells = static_cast<size_t>(_area.right - _area.left + 1) *
                                    static_cast<size_t>(_area.bottom - _area.top + 1);
-                line(std::format("Units can't go to {} of {} {} cells: they're in the map's corners.", count,
-                                 _isArea ? "these" : "its", cells));
+                line(std::format(
+                    "Units can't go to {} of {} {} cells: the map's corners, and water and cliffs that reach them.",
+                    count, _isArea ? "these" : "its", cells));
             }
         }
 
@@ -229,9 +234,16 @@ namespace
             line(std::format("\nThe ground, a letter a tile (3 cells), each named by its first cell: {}.", legend));
             line(columns);
             _report.text += grounds;
-            line("\nHeights, at each tile's top left corner (0 is water):");
+            line("\nHeights, at each tile's top left corner:");
             line(columns);
             _report.text += heights;
+        }
+
+        /// <summary>The number that the game's scripts call something by.</summary>
+        static void addNumber(MCOrderedJson& json, std::string& lines, int32_t part)
+        {
+            json["number"] = part;
+            lines += std::format(", number {}", part);
         }
 
         void showBuildings()
@@ -274,6 +286,11 @@ namespace
                     }
 
                     lines += std::format(", controls {}", names);
+                }
+
+                if (object != nullptr)
+                {
+                    addNumber(json, lines, _map.objectPartId(*object));
                 }
 
                 lines += "\n";
@@ -325,12 +342,74 @@ namespace
                     lines += " " + cellText(point.Col, point.Row);
                 }
 
+                for (const MCMissionOrders& next : unit.Then)
+                {
+                    const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(next.Do)];
+                    json["then"].push_back(word);
+                    lines += std::format(", then {}", word);
+                }
+
+                if (unit.Entry != MCUnitEntry::InPlay)
+                {
+                    const std::string entry = MCMissionWords::EntryText(unit.Entry);
+                    json["comes in at"] = entry;
+                    lines += std::format(", comes in at \"{}\"", entry);
+                }
+
+                if (unit.RepairsAt > 0)
+                {
+                    json["repairs at"] = unit.RepairsAt;
+                    lines += std::format(", repairs at {} %", unit.RepairsAt);
+                }
+
+                if (!unit.Script.empty())
+                {
+                    json["script"] = unit.Script;
+                    lines += std::format(", script \"{}\"", unit.Script);
+                }
+
+                if (const auto* const mover = static_cast<const MoverObject*>(_map.moverAt(unit.At.Col, unit.At.Row));
+                    mover != nullptr)
+                {
+                    addNumber(json, lines, _map.unitPartId(*mover, mover->side));
+                }
+
                 lines += "\n";
                 count++;
                 _report.json["units"].push_back(std::move(json));
             }
 
             heading(count, "unit", "units");
+            _report.text += lines;
+        }
+
+        /// <summary>The mission's events in words.</summary>
+        void showEvents()
+        {
+            _report.json["events"] = MCOrderedJson::array();
+            std::string lines;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                MCOrderedJson json = {{"name", event.Name}};
+                lines += std::format("  \"{}\"{}:\n", event.Name, event.Again ? ", again and again" : "");
+                const auto list = [&]<typename Part>(std::string_view key, const std::vector<Part>& parts)
+                {
+                    for (const Part& part : parts)
+                    {
+                        const std::string sentence = MCEventSentence(part, _mission);
+                        json[std::string(key)].push_back(sentence);
+                        lines += std::format("    {}: {}\n", key, sentence);
+                    }
+                };
+
+                list(MCMissionFields::WhenKey, event.When);
+                list(MCMissionFields::OnlyIfKey, event.OnlyIf);
+                list(MCMissionFields::DoKey, event.Do);
+                _report.json["events"].push_back(std::move(json));
+            }
+
+            heading(_mission.Events.size(), "event", "events");
             _report.text += lines;
         }
 
@@ -509,7 +588,7 @@ namespace
     };
 
     /// <summary>What can be painted, laid and placed on the open map, by the palette's pages.</summary>
-    CommandReport showTypes(const std::string& name)
+    CommandReport showTypes(const std::string& name, bool isMatch)
     {
         CommandReport report;
         report.json["map"] = name;
@@ -539,7 +618,7 @@ namespace
             const bool isBuildings = page == PiecePage::Buildings;
             report.text += isBuildings ? "\nTo place:\n" : "\nUnits, for the mission's text:\n";
 
-            for (const PieceKind& kind : kindsOf(page))
+            for (const PieceKind& kind : kindsOf(page, isMatch))
             {
                 addPage(isBuildings ? "place" : "units", utf8(kind.name), page, kind.value);
             }
@@ -560,7 +639,7 @@ CommandReport showCommand(const CommandOptions& options)
 
     if (options.types)
     {
-        return showTypes((*open)->name);
+        return showTypes((*open)->name, (*open)->map().isMatchMap());
     }
 
     const CommandResult<CellArea> area = areaOf((*open)->map(), options);

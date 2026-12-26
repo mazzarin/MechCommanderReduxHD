@@ -17,6 +17,7 @@
 #include "Objective.h"
 #include "ObjectiveMainRecord.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "StaticObject.h"
 #include "StructureLink.h"
 #include "StructureRecord.h"
@@ -96,12 +97,6 @@ namespace
                 X87Extended(viewY) * X87Extended(VIEW_MATRIX[1][column]) -
                 X87Extended(VIEW_MATRIX[2][column]) * X87Extended(VIEW_RAY_START))
             .toFloat();
-    }
-
-    /// <summary>Port-only (Redux HD): whether a unit's brain is its mission's own script (mission/MCOrdersScript.h).</summary>
-    bool isOrdersScript(const CString& brainFile)
-    {
-        return std::string_view(static_cast<LPCTSTR>(brainFile)).ends_with(MCOrdersScriptSuffix);
     }
 
     /// <summary>A neighbour's corner textures, water where its corner is at elevation 0.</summary>
@@ -1495,6 +1490,30 @@ void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32
             *number += takesNumber(*other) ? 1 : 0;
         }
     }
+}
+
+int32_t EditorMap::objectPartId(const EditorObject& object) const
+{
+    int32_t block = 0;
+    int32_t vertex = 0;
+    int32_t number = 0;
+    structureIndex(object, &block, &vertex, &number);
+    return MCStructurePartId(block, vertex, number);
+}
+
+std::vector<int32_t> EditorMap::repairBaysFor(int32_t moverClass) const
+{
+    std::vector<int32_t> bays;
+
+    for (const EditorObject* object : objects)
+    {
+        if (objectLibrary->isRepairBayFor(object->id, moverClass))
+        {
+            bays.push_back(objectPartId(*object));
+        }
+    }
+
+    return bays;
 }
 
 EditorObject* EditorMap::structureAt(long block, long vertex, long number) const

@@ -61,6 +61,11 @@ enum class MCTrialEvent : uint8_t
     ShutDown,
     StartedUp,
     Withdrew,
+    /// <summary>
+    /// A unit went on to the next of its orders: <see cref="MCTrialLine::Number"/> the one it's on (MCOrdersScriptOrder),
+    /// <see cref="MCTrialLine::Condition"/> why the one before was over (MCOrderCause).
+    /// </summary>
+    NextOrder,
     /// <summary>A building taken by a side.</summary>
     Captured,
     /// <summary>An objective met or failed (<see cref="MCTrialLine::State"/>).</summary>
@@ -120,7 +125,10 @@ struct MCTrialLine
     /// <summary>An objective's place in the mission's list, from 0; a result's number.</summary>
     std::optional<int32_t> Number;
     std::string State;
-    /// <summary>What wasn't so for a mission's event, of its "only if" or its "when", from 1; none when all was.</summary>
+    /// <summary>
+    /// What wasn't so for a mission's event, of its "only if" or its "when", from 1; none when all was. A next order's
+    /// cause.
+    /// </summary>
     std::optional<int32_t> Condition;
     /// <summary>How far a unit went, in cells.</summary>
     std::optional<int32_t> Went;

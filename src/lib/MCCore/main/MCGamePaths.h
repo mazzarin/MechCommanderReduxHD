@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <string_view>
+
 // The game's data folders, relative to the install (backslashes, ending in one). The start-up sets defaults
 // (MCGuiStartup) and system.cfg overrides them (ReadSystemConfig). The original held them as 80-byte buffers in
 // logistics\logmain.cpp, logistics\logbri.cpp, mission\mission.cpp, mission\scenario.cpp and object\objtype.cpp.
@@ -44,3 +47,27 @@ extern std::string MoviePath;
 /// when a file isn't in its usual folder.
 /// </summary>
 extern std::string SaveTempPath;
+
+// What a launch writes in SaveTempPath, for its mission to load. The load looks in the files' usual folders first, so a
+// map's file of one of these names there would be played in place of it in every mission.
+
+/// <summary>The mission's start: its own file with the player's units added (MCMission::PrepareStart).</summary>
+inline constexpr std::string_view MissionStartFile = "bridge";
+/// <summary>What the player's units' profiles are called before their number ("mech0000"); a match's, "part12".</summary>
+inline constexpr std::string_view LaunchedUnitFile = "mech";
+inline constexpr std::string_view LaunchedMatchUnitFile = "part";
+/// <summary>What their pilots' are called before theirs ("warr0000").</summary>
+inline constexpr std::string_view LaunchedPilotFile = "warr";
+
+/// <summary>
+/// What a campaign's state for each mission is called before its number ("start1" for the second), in the save folder,
+/// where a mission's results go by its own name.
+/// </summary>
+inline constexpr std::string_view CampaignStateFile = "start";
+
+/// <summary>Whether <paramref name="name"/>, in lower case, is one of those: a mission called so would write over it.</summary>
+inline bool IsCampaignStateFile(std::string_view name)
+{
+    return name.starts_with(CampaignStateFile) && name.size() > CampaignStateFile.size() &&
+           name.find_first_not_of("0123456789", CampaignStateFile.size()) == std::string_view::npos;
+}

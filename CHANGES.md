@@ -382,6 +382,40 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
   done in the status bar instead of a box to click away.
 - **Redux HD.** Right-clicking a building or unit selects it.
+- **Redux HD.** **File > New** asks for the map's size, 120, 180 or 240 tiles a side, and its ground, for a match or a
+  single-player mission.
+- **Redux HD.** **File > Open** lists your maps and the game's own by the names CHOOSE MAP shows, and opens a finished map
+  with its mission: the units and their orders, the objectives and the settings. The original opened only maps made in
+  it. A mission written by hand keeps what the editor can't read out of its script as a note.
+- **Redux HD.** A computer unit takes up to 16 orders, one after another (**Orders**, in its settings). Each ends by itself
+  or at what you choose: a time, a hit, damage, an enemy near, something destroyed or captured. A list can start over, and
+  there are new orders to patrol for a number of rounds and to withdraw from the map. The original gave a unit one order
+  for the whole mission.
+- **Redux HD.** A computer unit can go to a repair bay of its side once it is damaged so far, and come back mended.
+  Vehicles go to vehicle bays.
+- **Redux HD.** Set what a unit carries (**Equipment**, in its settings), and a single-player mission's starting 'Mechs,
+  vehicles and MechWarriors (**Mission > Starting Force**) and shop (**Mission > Shop**). The original needed the
+  mission's files changed by hand, and wrote over them at the next save.
+- **Redux HD.** A mission has up to eight objectives, each with its number, time limit, marker and reward, and more
+  kinds of them: hold buildings, guard or destroy so many units, or decided by events.
+- **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
+  unit comes near, a time is reached or an objective is done, the game shows a message, wakes or brings in units, gives
+  them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or decides an
+  objective. Each reads as a sentence, and places are picked on the map.
+- **Redux HD.** A mission is kept as a text file beside its map (`NAME.mission.json`), which you can read, change, compare
+  and share. The map editor's `--map` command makes, checks, changes, pictures and tries out a map without its window,
+  for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
+- **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
+  author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
+  first, and it can't replace the game's own files. Old `.dpk` files work there too.
+- **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
+  `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
+  the map is saved.
+- **Redux HD.** Elementals can be the computer's units in a single-player mission, and 24 civilian vehicles can be placed on
+  any map.
+- **Redux HD.** F1 and **Help > Help Topics** open the [map editor's guide](EDITOR.md) in the browser, and Shift+F1 its part
+  about the tool in use. Windows 10 and 11 can't show the original's help file.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
@@ -691,6 +725,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   a Hollander's arm, 310 billion units up, is put right too.
 - An aiming JagerMech's shots leave from its gun barrels (OB-306). The original raised its arms to aim but showed its shots
   coming from where they hang, at its knees. Only what you see moves: every shot still lands when and where it did.
+- A PPC's bolt leaves from the end of its gun at any frame rate (OB-318). It is drawn as a string of streaks, the first
+  after a frame's flight: clear of the gun at the original's 15 frames a second, half back over the 'Mech at 60 or 120.
+  Only what you see moves.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.
@@ -1255,6 +1292,23 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
+  numbers could end too soon or never. The game's own maps play as they did.
+- A 240-tile map gets a movement map of its own size. The original gave it a 180-tile map's.
+- The **Tactic** list says what a unit does. The original's names were those of other tactics, all but **Default** and
+  **Fire from Long**: "Attack Rear" made it jump now and then, and "Stop to Fire" kept it at medium range. Finished maps
+  play as they did.
+- An escort keeps to the side of its unit you choose. The original's **Direction** put it ahead, whichever you chose.
+- Objectives: "After Last Action" works for every kind, those about units can be used in a match, holding a building works,
+  a time limit and resource points of an objective's own are saved, and a second action about the allies looks at the
+  allies. The original's did nothing, or stopped the mission's script.
+- "Allow enemies" on an area to reach says what it does. It said the opposite.
+- A mission with a building to salvage can be saved.
+- A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
+  leaves open.
+- A distribution file no longer holds the name of a folder on your computer.
+- The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
+- A second editor can be opened beside the first. It had no tiles, and crashed when it saved.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
@@ -1396,7 +1450,6 @@ These are in the original Mission Editor.
 - Colours 233 to 245 ignore the gamma setting, and the brightest colours brighten to dark ones.
 - The hourglass cursor stays after a failed save.
 - The error message for a mission file missing while writing a distribution file is empty.
-- **Help > Help Topics** doesn't open: the help file is Windows Help (`.hlp`), which Windows 10 and 11 can't show.
 
 ### HD Lighting
 

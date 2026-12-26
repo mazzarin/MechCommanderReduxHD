@@ -202,6 +202,8 @@ void ReadPreferences(MCFitIniFile& file)
     GVSyncPreference = file.Read<bool>("VSync").value_or(MCPrefsDefaults::VSync);
     GVSync = GVSyncPreference && !GUnlimitedFrames;
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
+    GraphicsDriverNoticeSeen =
+        file.Read<bool>("GraphicsDriverNoticeSeen").value_or(MCPrefsDefaults::GraphicsDriverNoticeSeen);
     // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 

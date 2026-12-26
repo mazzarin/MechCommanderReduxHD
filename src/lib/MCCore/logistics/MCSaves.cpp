@@ -16,6 +16,7 @@
 #include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCRegistry.h"
+#include "platform/MCWindows1252.h"
 #include "save/MCMissionSave.h"
 #include "save/MCMissionSaveFile.h"
 #include "sound/MCSoundSystem.h"
@@ -758,6 +759,8 @@ auto MCSaves::OpenScenarios(std::string_view master, MCOptionalRef<MCFanCampaign
         {
             scenarios[index].Operation = file.Read<int32_t>(std::format("Scenario{}Operation", index)).value_or(0);
             scenarios[index].Mission = file.Read<int32_t>(std::format("Scenario{}Mission", index)).value_or(0);
+            scenarios[index].OperationName = MCWindows1252::Utf8Of(
+                file.Read<std::string>(std::format("Scenario{}OperationName", index)).value_or(std::string()));
         }
     }
 
@@ -1179,7 +1182,10 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
         if (!data.Removed)
         {
             const MCNamed& named = NamedOf(save.Scenario, data);
-            save.OperationName = named.Operation;
+            const auto listed = std::ranges::find(scenarios, Lowered(save.Scenario),
+                                                  [](const MCScenario& entry) { return Lowered(entry.File); });
+            save.OperationName =
+                listed != scenarios.end() && !listed->OperationName.empty() ? listed->OperationName : named.Operation;
             save.OpensMap = save.Map = named.Map;
         }
 
@@ -1281,7 +1287,7 @@ void MCSaves::NameMission(MCSave& save, const MCScenario& scenario, const MCLook
     save.Mission = scenario.Mission;
     save.Scenario = scenario.File;
     const MCNamed& named = NamedOf(scenario.File, data);
-    save.OperationName = named.Operation;
+    save.OperationName = !scenario.OperationName.empty() ? scenario.OperationName : named.Operation;
     save.MissionName = named.Mission;
     save.Map = named.Map;
 }

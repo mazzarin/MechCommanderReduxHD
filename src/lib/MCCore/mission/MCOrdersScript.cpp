@@ -19,6 +19,13 @@ namespace
     constexpr int32_t SoughtRating = 99999;
     /// <summary>How long a unit that withdraws goes on before it is told again, in seconds.</summary>
     constexpr int32_t WithdrawAgain = 10;
+    /// <summary>How near a repair bay a unit goes before it asks to be mended, in metres (a player's: 100).</summary>
+    constexpr int32_t BayReach = 50;
+    /// <summary>
+    /// How long one that a bay took waits before it asks how it stands, in seconds: each order to go in begins its walk
+    /// again.
+    /// </summary>
+    constexpr int32_t AskAgain = 3;
 
     /// <summary>
     /// What every unit of the script shares: starting an order as a unit fresh in the mission would, going on to the next,
@@ -44,9 +51,11 @@ var
     static boolean Again;           // it has started over from the first
     static boolean Asleep;          // it is shut down, in ambush
     static integer Told;            // how many times an event has given it orders
+    static integer Cause;           // why its order is over: 0 when it is done
+    static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-
+{WayOutVariables}{RepairVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -64,7 +73,9 @@ function Init;
         Again = FALSE;
         Asleep = FALSE;
         Told = 0;
-
+        Cause = 0;
+        LastCause = 0;
+{RepairInit}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -106,7 +117,9 @@ function NextOrder;
 
         Order = Order + 1;
         Stage = 0;
-
+        LastCause = Cause;
+        Cause = 0;
+{RepairOver}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -144,6 +157,251 @@ function GoAfter(integer Unit);
 endfunction;
 )";
 
+    // What Head has besides when a unit withdraws.
+
+    constexpr std::string_view WayOutVariables =
+        R"(    static real[{Ways}] WayX;          // the ways off the map
+    static real[{Ways}] WayY;
+    static integer WayCount;
+)";
+    constexpr std::string_view WayOutFunctions = R"(
+//----------------------------------------------------------------------------------------
+//  Chooses the nearest of the ways off the map that are left, the last in the list from now on.
+//----------------------------------------------------------------------------------------
+function NearestWay;
+
+    var
+
+        integer  Place;
+        integer  Chosen;
+        real     Nearest;
+        real     Far;
+        position Way;
+
+    code
+
+        Chosen = -1;
+
+        for Place = 0 to (WayCount - 1) do
+            Way[0] = WayX[Place];
+            Way[1] = WayY[Place];
+            Way[2] = 0.0;
+            Far = distanceToPosition(Me, Way);
+
+            if ((Chosen < 0) OR (Far < Nearest)) then
+                Chosen = Place;
+                Nearest = Far;
+            endif;
+        endfor;
+
+        if (Chosen >= 0) then
+            GoalX = WayX[Chosen];
+            GoalY = WayY[Chosen];
+            WayX[Chosen] = WayX[WayCount - 1];
+            WayY[Chosen] = WayY[WayCount - 1];
+            WayX[WayCount - 1] = GoalX;
+            WayY[WayCount - 1] = GoalY;
+        endif;
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  Runs off the map the nearest way, firing as it goes, and is gone. 1998's order to withdraw only runs from an enemy
+//  that is near.
+//----------------------------------------------------------------------------------------
+function Leave;
+
+    code
+
+        if (Stage == 1) then
+{WaysOut}
+            WayCount = {WayCount};
+            SetSpeed(TRUE);
+            MoveAndFireON;
+            NearestWay;
+            Stage = 2;
+        endif;
+
+        if ((Stage == 2) AND (WayCount > 0)) then
+            Result = MoveTo(GoalX, GoalY);
+
+            if (Result == FAILED) then
+                WayCount = WayCount - 1;
+                NearestWay;         // is there another?
+            endif;
+
+            if (Result == SUCCESS) then
+                WayCount = 0;
+            endif;
+        endif;
+
+        if (WayCount < 1) then
+            if ((Stage == 2) OR (gametime - GoalX > {WithdrawAgain}.0)) then
+                Result = Withdraw;
+                GoalX = gametime;   // when it was told
+                Stage = 3;
+            endif;
+        endif;
+
+endfunction;
+)";
+
+    // What it has besides when a unit goes for repairs.
+
+    constexpr std::string_view RepairVariables =
+        R"(    static integer[{Bays}] Bays;       // the repair bays for its kind
+    static integer BayCount;        // -1: not listed yet
+    static integer Bay;             // the one it goes to, by its place in the list; -1 for none
+    static real    Asked;           // when it last asked to be mended
+    static boolean Away;            // it left its place for one
+    static real    LeftX;
+    static real    LeftY;
+)";
+    constexpr std::string_view RepairInit = R"(        BayCount = -1;
+        Bay = -1;
+        Asked = 0.0;
+        Away = FALSE;
+)";
+    constexpr std::string_view RepairOver = R"(
+        if (Bay >= 0) then
+            orderPowerUp;           // it was being mended
+        endif;
+
+        Bay = -1;
+        Asked = 0.0;
+        Away = FALSE;
+)";
+    constexpr std::string_view RepairFunctions = R"(
+//----------------------------------------------------------------------------------------
+//  Walks, and fires as it does, whatever its order says.
+//----------------------------------------------------------------------------------------
+function WalkTo(real X, real Y) : integer;
+
+    var
+
+        boolean Fires;
+        integer Walked;
+
+    code
+
+        Fires = (getIntegerMemory(I_MOVE_AND_FIRE) <> NO);
+        MoveAndFireON;
+        Walked = MoveTo(X, Y);
+
+        if (NOT Fires) then
+            MoveAndFireOFF;
+        endif;
+
+        return(Walked);
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  Badly damaged, it goes to the nearest repair bay of its side and is mended there. Its order waits.
+//----------------------------------------------------------------------------------------
+function GoesForRepairs(real Share) : boolean;
+
+    var
+
+        integer  Place;
+        integer  Answer;
+        real     Nearest;
+        position Goal;
+
+    code
+
+        if (Bay < 0) then
+            if ((BayCount < 1) OR Asleep OR (getUnitStatus(Me) > Share)) then
+                return(FALSE);
+            endif;
+
+            for Place = 0 to (BayCount - 1) do
+                if (Bays[Place] <> 0) then
+                    if ((NOT isDead(Bays[Place])) AND (objectSide(Bays[Place]) == objectSide(Me))) then
+                        if ((Bay < 0) OR (distanceToObject(Me, Bays[Place]) < Nearest)) then
+                            Bay = Place;
+                            Nearest = distanceToObject(Me, Bays[Place]);
+                        endif;
+                    endif;
+                endif;
+            endfor;
+
+            if (Bay < 0) then
+                return(FALSE);
+            endif;
+
+            if (NOT Away) then
+                LeftX = CurrentX;
+                LeftY = CurrentY;
+                Away = TRUE;
+            endif;
+        endif;
+
+        if (isDead(Bays[Bay])) then
+            Bay = -1;               // is there another?
+            Asked = 0.0;
+            return(FALSE);
+        endif;
+
+        Answer = -1;
+
+        if (distanceToObject(Me, Bays[Bay]) <= {BayReach}) then
+            if ((Asked > 0.0) AND (gametime - Asked < {AskAgain}.0)) then
+                return(TRUE);       // it is on its way in
+            endif;
+
+            Answer = getFixed(Me, Bays[Bay], {MendsVehicles});
+        else
+            getObjectPosition(Bays[Bay], Goal);
+
+            if (WalkTo(Goal[0], Goal[1]) <> FAILED) then
+                return(TRUE);
+            endif;
+        endif;
+
+        if ((Answer == 0) OR (Answer == 3)) then
+            Asked = gametime;
+            return(TRUE);           // it goes in, or it is being mended
+        endif;
+
+        Asked = 0.0;
+
+        if ((Answer == 4) OR (Answer == 5)) then
+            FireAtWill;             // another is: it waits its turn
+            return(TRUE);
+        endif;
+
+        if (Answer == 6) then       // mended
+            if (getUnitStatus(Me) <= Share) then
+                BayCount = 0;       // what is left of it can't be
+            endif;
+        else
+            if (Answer <> 9) then   // it can't be mended there; at 9 it is another side's now
+                Bays[Bay] = 0;
+            endif;
+        endif;
+
+        Bay = -1;
+        return(FALSE);
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  Attacks from its place, where it goes back to once it is mended.
+//----------------------------------------------------------------------------------------
+function AttackFromPlace;
+
+    code
+
+        if (Away) then
+            Away = (WalkTo(LeftX, LeftY) == INCOMPLETE);
+        else
+            Result = Attack;
+        endif;
+
+endfunction;
+)";
+
     /// <summary>How the script's body begins: each unit's own function follows, by its number.</summary>
     constexpr std::string_view Body = R"(
 //----------------------------------------------------------------------------------------
@@ -156,6 +414,11 @@ code
     std::string Flag(bool value)
     {
         return value ? "TRUE" : "FALSE";
+    }
+
+    std::string CauseIs(MCOrderCause cause)
+    {
+        return std::format("Cause = {};", static_cast<int32_t>(cause));
     }
 
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
@@ -193,7 +456,7 @@ code
                                          : std::format("if ((gametime < {0}.0) OR (Again AND (gametime - Began < "
                                                        "{0}.0))) then",
                                                        order.Delay));
-                _text.Line(5, "Result = Attack;");
+                Attack(5);
                 _text.Line(4, "else");
                 Do(order, 5);
                 _text.Line(4, "endif;");
@@ -211,16 +474,31 @@ code
         void WriteEnd(size_t number)
         {
             _text.Line(3, std::format("case {}:", number));
-            _text.Line(4, "Result = Attack;        // after the last one");
+            WriteAfterLast(4);
             _text.Line(4, "endcase;");
         }
 
+        /// <summary>Writes what it does past the last order.</summary>
+        void WriteAfterLast(int32_t level) { Attack(level, "// after the last one"); }
+
     private:
+        /// <summary>It fights what comes near its place; <paramref name="note"/> is the line's comment.</summary>
+        void Attack(int32_t level, std::string_view note = "")
+        {
+            // Where the lines' comments begin, from the start of the call.
+            const int32_t column = note.empty() ? 0 : 40 - level * 4;
+            _text.Line(level, std::format("{:<{}}{}", _unit.RepairsAt > 0 ? "AttackFromPlace;" : "Result = Attack;",
+                                          column, note));
+        }
+
         /// <summary>Over once <paramref name="call"/> says the order is no longer under way.</summary>
         void OverAfter(int32_t level, std::string_view call)
         {
             _text.Line(level, std::format("Result = {};", call));
             _text.Line(level, "Over = (Result <> INCOMPLETE);");
+            _text.Line(level, "if (Result == FAILED) then");
+            _text.Line(level + 1, CauseIs(MCOrderCause::Impossible));
+            _text.Line(level, "endif;");
         }
 
         void Route(const std::vector<MCScriptPlace>& path, int32_t level)
@@ -300,15 +578,6 @@ code
             _text.Line(level, "endif;");
         }
 
-        void Withdraw(int32_t level)
-        {
-            _text.Line(level, std::format("if ((Stage == 1) OR (gametime - GoalX > {}.0)) then", WithdrawAgain));
-            _text.Line(level + 1, "Result = Withdraw;");
-            _text.Line(level + 1, "GoalX = gametime;       // when it was told");
-            _text.Line(level + 1, "Stage = 2;");
-            _text.Line(level, "endif;");
-        }
-
         void Do(const MCScriptOrder& order, int32_t level)
         {
             const bool isAboutOne = order.Do == MCUnitOrder::Guard || order.Do == MCUnitOrder::DestroyStructure ||
@@ -324,7 +593,7 @@ code
             switch (order.Do)
             {
                 case MCUnitOrder::Attack:
-                    _text.Line(level, "Result = Attack;");
+                    Attack(level);
                     break;
                 case MCUnitOrder::Sentry:
                     _text.Line(level, "Result = Sentry(MyX, MyY);");
@@ -359,7 +628,7 @@ code
                     Nothing(level);
                     break;
                 case MCUnitOrder::Withdraw:
-                    Withdraw(level);
+                    _text.Line(level, "Leave;");
                     break;
                 case MCUnitOrder::StartOver:
                     break;
@@ -368,41 +637,42 @@ code
 
         void Until(const MCScriptOrder& order)
         {
-            const auto over = [this](const std::string& when)
+            const auto over = [this](MCOrderCause cause, const std::string& when)
             {
                 _text.Line(4, std::format("if ({}) then", when));
                 _text.Line(5, "Over = TRUE;");
+                _text.Line(5, CauseIs(cause));
                 _text.Line(4, "endif;");
             };
 
             if (order.UntilSeconds > 0)
             {
-                over(std::format("gametime - Began >= {}.0", order.UntilSeconds));
+                over(MCOrderCause::Seconds, std::format("gametime - Began >= {}.0", order.UntilSeconds));
             }
 
             if (order.UntilHit)
             {
-                over("beenHit");
+                over(MCOrderCause::Hit, "beenHit");
             }
 
             if (order.UntilEnemyWithin > 0)
             {
-                over(EnemyWithin(order.UntilEnemyWithin));
+                over(MCOrderCause::EnemyWithin, EnemyWithin(order.UntilEnemyWithin));
             }
 
             if (order.UntilDamagedTo > 0)
             {
-                over(std::format("getUnitStatus(CUR_OBJECT_ID) <= {}.0", order.UntilDamagedTo));
+                over(MCOrderCause::DamagedTo, std::format("getUnitStatus(Me) <= {}.0", order.UntilDamagedTo));
             }
 
             if (order.UntilDestroyed != 0)
             {
-                over(std::format("isDeadOrFled({})", order.UntilDestroyed));
+                over(MCOrderCause::Destroyed, std::format("isDeadOrFled({})", order.UntilDestroyed));
             }
 
             if (order.UntilCaptured != 0)
             {
-                over(std::format("isCaptured({}) > 0", order.UntilCaptured));
+                over(MCOrderCause::Captured, std::format("isCaptured({}) > 0", order.UntilCaptured));
             }
         }
 
@@ -424,6 +694,7 @@ code
         const std::string told = MCTimesToldOf(unit.Number);
         text.Line(2, std::format("if (Told <> {}) then", told));
         text.Line(3, std::format("Told = {};", told));
+        text.Line(3, CauseIs(MCOrderCause::NewOrders));
         text.Line(3, "NextOrder;");
         text.Line(0, "");
         text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
@@ -439,6 +710,146 @@ code
         text.Line(2, "endif;");
         text.Line(0, "");
     }
+
+    /// <summary>
+    /// Has a unit that goes for repairs do so before its orders, which are <paramref name="lists"/> one after another; but
+    /// for those in which it doesn't move, or leaves.
+    /// </summary>
+    void WriteRepairs(MCScriptText& text, const MCScriptUnitOrders& unit,
+                      const std::vector<const std::vector<MCScriptOrder>*>& lists)
+    {
+        if (unit.RepairsAt == 0)
+        {
+            return;
+        }
+
+        text.Line(2, "if (BayCount < 0) then");
+
+        for (size_t i = 0; i < unit.Bays.size(); i++)
+        {
+            text.Line(3, std::format("Bays[{}] = {};", i, unit.Bays[i]));
+        }
+
+        text.Line(3, std::format("BayCount = {};", unit.Bays.size()));
+        text.Line(2, "endif;");
+        text.Line(0, "");
+
+        std::string others;
+        size_t number = 1;
+
+        for (const std::vector<MCScriptOrder>* list : lists)
+        {
+            for (const MCScriptOrder& order : *list)
+            {
+                if (order.Do == MCUnitOrder::None || order.Do == MCUnitOrder::Withdraw)
+                {
+                    others += std::format("(Order <> {}) AND ", number);
+                }
+
+                number++;
+            }
+
+            // The end between the lists.
+            number++;
+        }
+
+        int32_t level = 2;
+
+        if (!others.empty())
+        {
+            others.resize(others.size() - std::string_view(" AND ").size());
+            text.Line(level++, std::format("if ({}) then", others));
+        }
+
+        text.Line(level, std::format("if (GoesForRepairs({}.0)) then", unit.RepairsAt));
+        text.Line(level + 1, "return;");
+        text.Line(level, "endif;");
+
+        if (level > 2)
+        {
+            text.Line(2, "endif;");
+        }
+
+        text.Line(0, "");
+    }
+
+    /// <summary><paramref name="text"/> with <paramref name="value"/> in place of its <paramref name="name"/>.</summary>
+    void PutIn(std::string& text, std::string_view name, std::string_view value)
+    {
+        text.replace(text.find(name), name.size(), value);
+    }
+
+    /// <summary>Whether <paramref name="orders"/> have the unit withdraw.</summary>
+    bool Withdraws(const std::vector<MCScriptOrder>& orders)
+    {
+        return std::ranges::contains(orders, MCUnitOrder::Withdraw, &MCScriptOrder::Do);
+    }
+
+    /// <summary>The functions of a unit that withdraws, by <paramref name="waysOut"/>.</summary>
+    std::string WayOutFunctionsBy(const std::vector<MCScriptPlace>& waysOut)
+    {
+        MCScriptText ways;
+
+        for (size_t i = 0; i < waysOut.size(); i++)
+        {
+            ways.Line(3, std::format("WayX[{}] = {}.0; WayY[{}] = {}.0;", i, waysOut[i].X, i, waysOut[i].Y));
+        }
+
+        std::string functions(WayOutFunctions);
+        PutIn(functions, "{WaysOut}\n", std::move(ways).Text());
+        PutIn(functions, "{WayCount}", std::to_string(waysOut.size()));
+        PutIn(functions, "{WithdrawAgain}", std::to_string(WithdrawAgain));
+        return functions;
+    }
+
+    /// <summary>The part before the units' own functions.</summary>
+    std::string HeadOf(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
+    {
+        std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
+        const bool anyRepairs =
+            std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
+        const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
+        std::string wayOutVariables;
+
+        if (anyLeave)
+        {
+            wayOutVariables = WayOutVariables;
+            const std::string size = std::to_string(std::max<size_t>(waysOut.size(), 1));
+            PutIn(wayOutVariables, "{Ways}", size);
+            PutIn(wayOutVariables, "{Ways}", size);
+            head += WayOutFunctionsBy(waysOut);
+        }
+
+        if (anyRepairs)
+        {
+            head += RepairFunctions;
+        }
+
+        const auto orNone = [anyRepairs](std::string_view text) { return anyRepairs ? text : std::string_view(); };
+        PutIn(head, "{WayOutVariables}", wayOutVariables);
+        PutIn(head, "{RepairVariables}", orNone(RepairVariables));
+        PutIn(head, "{RepairInit}", orNone(RepairInit));
+        PutIn(head, "{RepairOver}", orNone(RepairOver));
+        PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
+        PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
+
+        if (anyRepairs)
+        {
+            size_t most = 1;
+
+            for (const MCScriptUnitOrders& unit : units)
+            {
+                most = (std::max)(most, unit.Bays.size());
+            }
+
+            PutIn(head, "{Bays}", std::to_string(most));
+            PutIn(head, "{BayReach}", std::format("{}.0", BayReach));
+            PutIn(head, "{AskAgain}", std::to_string(AskAgain));
+            PutIn(head, "{MendsVehicles}", std::to_string(MCMendsVehicles));
+        }
+
+        return head;
+    }
 }
 
 std::string MCGivenOrdersOf(int32_t unit)
@@ -451,19 +862,16 @@ std::string MCTimesToldOf(int32_t unit)
     return std::format("Unit{}Told", unit);
 }
 
-std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
+bool MCOrdersWithdraw(const MCScriptUnitOrders& unit)
+{
+    return Withdraws(unit.Orders) ||
+           std::ranges::any_of(unit.Given, [](const MCScriptGivenOrders& given) { return Withdraws(given.Orders); });
+}
+
+std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
 {
     MCScriptText text;
-    std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
-
-    for (const auto& [name, value] : {std::pair<std::string_view, int32_t>{"{DisengageRange}", DisengageRange},
-                                      std::pair<std::string_view, int32_t>{"{SoughtRating}", SoughtRating}})
-    {
-        const size_t at = head.find(name);
-        head.replace(at, name.size(), std::format("{}.0", value));
-    }
-
-    text.Line(0, head);
+    text.Line(0, HeadOf(units, waysOut));
 
     for (const MCScriptUnitOrders& unit : units)
     {
@@ -487,6 +895,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
         }
 
         WriteGiven(text, unit, firsts);
+        WriteRepairs(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);
 
@@ -510,7 +919,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
         text.Line(2, "endswitch;");
         text.Line(0, "");
         text.Line(2, std::format("if (Order >= {}) then", end));
-        text.Line(3, "Result = Attack;            // after the last one");
+        writer.WriteAfterLast(3);
         text.Line(2, "endif;");
         text.Line(0, "");
         text.Line(0, "endfunction;");
