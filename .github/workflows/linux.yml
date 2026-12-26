@@ -150,3 +150,61 @@ jobs:
             src/linux/build/.ninja_log
           include-hidden-files: true
           retention-days: 30
+
+      # The AppImage (src/linux/appimage.sh), and an older one that updates to it (src/linux/test_update.sh): once the
+      # programs link, whatever the tests say. Nothing is published: a release takes the AppImage this run keeps.
+      #
+      # Downloaded, from the AppImage project's release pages, each checked against its SHA-256 (in appimage.sh):
+      # appimagetool 1.9.1, which packs it, and type2-runtime 20251108, the starter at its front.
+      - name: Get what packing and updating need
+        id: packing
+        if: >-
+          ${{ !cancelled() && hashFiles('src/linux/build/MCRedux') != '' &&
+          hashFiles('src/linux/build/mc_tests') != '' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends fuse3 desktop-file-utils
+          fusermount3 --version
+          pwsh --version
+
+      # Under the release page's name, with no version in it, since the file updates itself.
+      - name: Pack the AppImage
+        id: pack
+        if: ${{ !cancelled() && steps.packing.outcome == 'success' }}
+        run: src/linux/appimage.sh src/linux/build dist/MechCommander-Redux-HD.AppImage
+
+      # The programs as built, of the same link as those packed: a crash's places are read with them (addr2line). Beside
+      # them, the version's header, which a release reads.
+      - name: Check the programs' symbols
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          mkdir -p dist/symbols
+          cp src/linux/build/generated/MCVersion.h src/linux/build/appimage/licences.txt dist/
+          programs=src/linux/build/appimage/MCRedux.AppDir/usr/bin
+
+          for name in MCRedux MCEditor; do
+            cp "src/linux/build/$name" dist/symbols/
+            id=$(readelf --notes "dist/symbols/$name" | sed -n 's/.*Build ID: //p')
+            packed=$(readelf --notes "$programs/$name" | sed -n 's/.*Build ID: //p')
+            place=$(nm "dist/symbols/$name" | awk '$3 == "main" { print "0x" $1 }')
+            line=$(addr2line -e "dist/symbols/$name" "$place")
+            echo "$name: build ID $id, main at $place is $line"
+            [ -n "$id" ] && [ "$id" = "$packed" ] && grep -qE '^src/apps/.*\.cpp:[0-9]+' <<< "$line"
+          done
+
+      - name: Update an older AppImage to it
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: >-
+          xvfb-run -a src/linux/test_update.sh dist/MechCommander-Redux-HD.AppImage src/linux/build/mc_tests
+          src/linux/build/appimage
+
+      # Only of a run with nothing wrong in it, the tests too: a release takes its AppImage from here.
+      - name: Keep the AppImage and the programs with their symbols
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
