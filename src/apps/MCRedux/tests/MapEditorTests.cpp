@@ -886,6 +886,15 @@ TEST_CASE("map editor: a match's units tell every game the order they begin, as 
     units.front().Given = {{.Number = 1, .Orders = unitOf(0, 4).Orders}};
     CHECK_EQ(MCOrdersTold::Of(units)->Orders, 8);
 
+    // One that goes for repairs tells of those an event gives it at once: it may be mended before it begins them.
+    units.front().RepairsAt = 50;
+    units.front().Bays = {7};
+    const std::string mended = MCOrdersScript(units, {}, MCOrdersTold::Of(units));
+    const size_t given = mended.find("if (Told <> ");
+    REQUIRE(given != std::string::npos);
+    CHECK(mended.find("sendMessage(1, UnitNumber * 8 + Order - 32000);", given) <
+          mended.find("GoesForRepairs(50.0)", given));
+
     // As many units as a match holds, each with its own sixteen and fifteen lists as long that events give.
     constexpr size_t OrdersMost = MCMissionLimit::Orders;
     const auto withGiven = [&](size_t lists)

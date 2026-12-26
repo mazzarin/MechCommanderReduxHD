@@ -513,7 +513,7 @@ endfunction;
 )";
     constexpr std::string_view ToldBegin = R"(
         if (Since < 0.0) then
-            sendMessage({Code}, UnitNumber * {Orders} + Order - {Limit});
+            {TellsOrder}
         else
             Began = Since;          // it was on it before this game was the host
             Since = -1.0;
@@ -534,6 +534,13 @@ code
     std::string Flag(bool value)
     {
         return value ? "TRUE" : "FALSE";
+    }
+
+    /// <summary>Has a unit tell the other games of <paramref name="told"/> which order it is on.</summary>
+    std::string TellsOrder(const MCOrdersTold& told)
+    {
+        return std::format("sendMessage({}, UnitNumber * {} + Order - {});", MCOrdersTold::Code, told.Orders,
+                           MCScriptEvents::ParamLimit);
     }
 
     std::string CauseIs(MCOrderCause cause)
@@ -855,9 +862,10 @@ code
     /// <summary>
     /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
     /// orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
-    /// (<paramref name="isTold"/>), one that goes on with an order in a new host's game has had those it was given.
+    /// (<paramref name="ordersTold"/>), one that goes on with an order in a new host's game has had those it was given.
     /// </summary>
-    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts, bool isTold)
+    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts,
+                    const std::optional<MCOrdersTold>& ordersTold)
     {
         if (unit.Given.empty())
         {
@@ -866,7 +874,7 @@ code
 
         const std::string told = MCTimesToldOf(unit.Number);
 
-        if (isTold)
+        if (ordersTold.has_value())
         {
             text.Line(2, "if (Told < 0) then");
             text.Line(3, std::format("Told = {};", told));
@@ -889,6 +897,13 @@ code
         }
 
         text.Line(3, "endswitch;");
+
+        // Told here too: it may be mended before it begins them.
+        if (ordersTold.has_value() && unit.RepairsAt > 0)
+        {
+            text.Line(3, TellsOrder(*ordersTold));
+        }
+
         text.Line(2, "endif;");
         text.Line(0, "");
     }
@@ -1016,9 +1031,7 @@ code
             PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
             PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
             PutIn(head, "{UnitsSince}", MCOrdersTold::SinceName);
-            PutIn(head, "{Code}", std::to_string(MCOrdersTold::Code));
-            PutIn(head, "{Orders}", std::to_string(told->Orders));
-            PutIn(head, "{Limit}", std::to_string(MCScriptEvents::ParamLimit));
+            PutIn(head, "{TellsOrder}", TellsOrder(*told));
         }
     }
 
@@ -1156,7 +1169,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
             firsts.push_back(firsts.back() + list->size() + 1);
         }
 
-        WriteGiven(text, unit, firsts, told.has_value());
+        WriteGiven(text, unit, firsts, told);
         WriteRepairs(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);

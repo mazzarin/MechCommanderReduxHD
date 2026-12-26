@@ -876,6 +876,7 @@ namespace
   "title": "Rollover",
   "description": "Units another game takes over.",
   "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "bay": { "type": "Mech Repair Bay", "at": [150, 150], "side": "team 1" } },
   "units": {
     "holder": {
       "type": "Bulldog", "at": [100, 110], "side": "team 1",
@@ -885,7 +886,9 @@ namespace
         { "do": "go to", "path": [[100, 125]], "speed": "run" }
       ]
     },
-    "sent": { "type": "Bulldog", "at": [100, 150], "side": "team 1", "orders": { "do": "sentry" } },
+    "sent": {
+      "type": "Bulldog", "at": [100, 150], "side": "team 1", "repairs at": 10, "orders": { "do": "sentry" }
+    },
     "starter": {
       "type": "Bulldog", "at": [100, 230], "side": "team 1",
       "orders": [{ "do": "none", "until": { "seconds": 40 } }, { "do": "go to", "path": [[115, 230]], "speed": "run" }]
