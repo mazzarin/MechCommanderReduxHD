@@ -22,6 +22,7 @@
 #include "main/MCBenchmark.h"
 #include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
+#include "main/MCPrefs.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPlanningActions.h"
@@ -116,16 +117,26 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: whether a mission is played now (not paused, nor behind the loading screen, where a match waits for its
+    /// players), <paramref name="display"/>'s window in front.
+    /// </summary>
+    bool PlaysInFront(const MCDisplay& display)
+    {
+        const bool played = InBattle() && !GamePaused && !LoadingScreenUp && !MCScreenChange::Dark();
+        return played && (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    }
+
+    /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
-    /// is played (not paused, nor behind the loading screen, where a match waits for its players), in front, with vsync
-    /// on, whose waits leave the cores to the rest: once the graphics device is lost for good nothing waits.
+    /// is played in front, its frames held by vsync or, without it, by the game (MCScreenPacing::Limit), so that one
+    /// done early leaves the cores to the rest. Frames that all outlast the game's hold took about 5% of the rate of a
+    /// program encoding video beside them, on a 2013 laptop. Once the graphics device is lost for good nothing waits.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        const bool played = InBattle() && !GamePaused && !LoadingScreenUp && !MCScreenChange::Dark();
-        return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
-               !display.Presenter().DeviceLost() &&
-               (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        const bool held = GVSync || !GUnlimitedFrames;
+        return held && display.Presenter().Kind() == MCRendererKind::Software && !display.Presenter().DeviceLost() &&
+               PlaysInFront(display);
     }
 
     /// <summary>
@@ -677,6 +688,13 @@ auto MCGuiSystem::Run() -> void
     UpdateDisplay(false, false, 0, false, 0);
     bool quit = false;
 
+    // Port-only (Redux HD): a benchmark, a map's trial or its preview leaves the player's settings alone.
+    if (_Display != nullptr && _Display->Presenter().IsDirect3D9() && !MCBenchmark::Running() &&
+        !MCMapTrial::Running() && !MCPreviewMap::Running())
+    {
+        TurnVSyncOffOnce();
+    }
+
     // Port-only: however the loop ends (a quit from inside a frame is thrown: MCGameQuit), the game's thread goes on as
     // it was.
     struct MCLowered
@@ -844,6 +862,19 @@ auto MCGuiSystem::Run() -> void
     // more: both are written before the game closes.
     MCQuickSave::Finish();
     MCFrameRecording::Stop();
+}
+
+auto MCGuiSystem::TurnVSyncOffOnce() -> void
+{
+    if (Direct3D9VSyncOff)
+    {
+        return;
+    }
+
+    Direct3D9VSyncOff = true;
+    SDL_Log("MCGuiSystem: Direct3D 9 shows the game: VSync goes off, once");
+    SetVSync(false);
+    SavePrefs();
 }
 
 auto MCGuiSystem::SetDrawingRaised(bool raised) -> void

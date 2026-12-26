@@ -420,6 +420,12 @@ public:
     /// </summary>
     virtual bool DeviceLost() const { return false; }
 
+    /// <summary>
+    /// Port-only (Redux HD): whether Direct3D 9 shows the frames, where vsync can hold a frame that just misses a refresh
+    /// for the whole of the next (MCGuiSystem::TurnVSyncOffOnce).
+    /// </summary>
+    virtual bool IsDirect3D9() const { return false; }
+
     /// <summary>A name for logs ("vulkan", "software (direct3d11)", ...).</summary>
     virtual std::string Name() const = 0;
 

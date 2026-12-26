@@ -72,6 +72,13 @@ public:
     /// </summary>
     void SetVSync(bool on);
     /// <summary>
+    /// Port-only (Redux HD): VSync goes off (<see cref="SetVSync"/>) and is saved so, once (<see cref="Direct3D9VSyncOff"/>):
+    /// for a game Direct3D 9 shows, as <see cref="Run"/> starts. There vsync can hold a frame that just misses a refresh
+    /// for the whole of the next, frame after frame: a player's PC (75 Hz) played 19 of its 41 battles at 37 frames a
+    /// second. It's the player's to turn on again.
+    /// </summary>
+    void TurnVSyncOffOnce();
+    /// <summary>
     /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than PREFS "UIResolution",
     /// <see cref="GUiResolution"/>, at the window's aspect, and that many times fewer lines for PREFS "InterfaceSize",
     /// <see cref="GInterfaceSize"/>) when the window or the settings have changed: the display's

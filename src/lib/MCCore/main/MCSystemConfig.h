@@ -72,6 +72,8 @@ namespace MCPrefsDefaults
     inline constexpr bool TouchpadNoticeSeen = false;
     /// <summary>"GraphicsDriverNoticeSeen": the graphics driver notice not shown yet.</summary>
     inline constexpr bool GraphicsDriverNoticeSeen = false;
+    /// <summary>"Direct3D9VSyncOff": VSync not turned off for Direct3D 9 yet.</summary>
+    inline constexpr bool Direct3D9VSyncOff = false;
     /// <summary>"UIResolution": native.</summary>
     inline constexpr int32_t UiResolution = 0;
     /// <summary>"BattleResolution": native.</summary>

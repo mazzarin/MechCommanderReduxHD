@@ -948,6 +948,59 @@ TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is p
 }
 
 /// <summary>
+/// Port-only (Redux HD): a game Direct3D 9 shows starts with VSync turned off, kept in PREFS as the player's own choice is;
+/// the player who turns it on again keeps it on at the next starts.
+/// </summary>
+TEST_CASE_ISOLATED("game: VSync goes off once for Direct3D 9, and the player's on stays on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    GVSync = GVSyncPreference = true;
+    GUnlimitedFrames = Direct3D9VSyncOff = false;
+    const auto kept = [](std::string_view key)
+    {
+        FinishPrefsWrites();
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+        REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
+        const MCFitResult<bool> value = prefs.Read<bool>(key);
+        return value.has_value() ? std::optional(*value) : std::nullopt;
+    };
+
+    GuiSystem().TurnVSyncOffOnce();
+    RunFrames(SettleFrames);
+    CHECK(!GVSync);
+    CHECK(!GVSyncPreference);
+    CHECK_EQ(kept("VSync"), std::optional(false));
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
+
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+    prefs->ShowSection(MCSection::Display);
+    RunFrames(SettleFrames);
+    Find(*prefs, "vsync").Focus();
+    CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 0);
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    RunFrames(SettleFrames);
+    ClickOn(Find(*prefs, "accept"));
+    CheckOnMainMenu();
+    CHECK(GVSync);
+
+    // The next starts.
+    GuiSystem().TurnVSyncOffOnce();
+    RunFrames(SettleFrames);
+    CHECK(GVSync);
+    CHECK(!kept("VSync").has_value());
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
+}
+
+/// <summary>
 /// Escape in a single player mission opens the pause over the battlefield (its interface size; nothing spilling, every
 /// text readable at the recorded windows), the mission waiting behind it; Escape and RESUME go back to the battle. ALL
 /// PREFERENCES opens Preferences over the battlefield with the rows a mission can't take held, saying why, and Escape
