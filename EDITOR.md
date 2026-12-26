@@ -1738,7 +1738,7 @@ the table shows a building, you can also write the position of a wall or a bridg
 | `"wait": "0:30"` | The actions after this one start 30 seconds later. |
 | `"wake": ["guard 1"]` | The units get power. They must have `"comes in at": "asleep"`. |
 | `"bring in": ["relief 1"]` | The units come into the battle. They must have `"comes in at": "never"`. |
-| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). |
+| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). An order that can have a `"target"` must have one here. `"destroy structure"` can have a `"wall"` instead. |
 | `"say": "The gate is open."` | A line of text shows in the chat. In a solo mission, it shows above the battle. |
 | `"voice": "objective complete"` | The computer speaks one of its lines. |
 | `"alarm": "on"` | The alarm of the base starts. `"off"` stops it. |
