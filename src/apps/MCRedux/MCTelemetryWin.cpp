@@ -21,6 +21,7 @@
 #include <cwchar>
 #include <format>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -36,6 +37,10 @@ namespace
     constexpr size_t MostStackCalls = 40;
     /// <summary>A request waits this long for each step (resolve, connect, send, receive).</summary>
     constexpr int RequestMilliseconds = 20000;
+    /// <summary>A report's bytes sent at a time.</summary>
+    constexpr size_t PieceBytes = 64 * 1024;
+    /// <summary>How often a request is sent, at most, where WinHTTP asks for it again.</summary>
+    constexpr int32_t MostSendings = 4;
     /// <summary>A reply's bytes kept, at most (the server's are a line).</summary>
     constexpr size_t MaxReplyBytes = 4096;
     constexpr double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
@@ -149,10 +154,59 @@ namespace
     }
 
     /// <summary>
+    /// Sends <paramref name="request"/> with <paramref name="headers"/> and <paramref name="body"/>, and waits for its
+    /// answer to begin. The body goes in pieces once the server is reached, and no more of it once
+    /// <paramref name="withdrawn"/>.
+    /// </summary>
+    /// <returns>Whether an answer came (GetLastError says why not).</returns>
+    bool Exchange(HINTERNET request, const wchar_t* headers, const std::string& body, DWORD_PTR context,
+                  const std::stop_token& withdrawn)
+    {
+        const auto goesOn = [&withdrawn]
+        {
+            if (withdrawn.stop_requested())
+            {
+                SetLastError(ERROR_WINHTTP_OPERATION_CANCELLED);
+                return false;
+            }
+
+            return true;
+        };
+
+        if (!goesOn() || !WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0,
+                                             static_cast<DWORD>(body.size()), context))
+        {
+            return false;
+        }
+
+        for (size_t at = 0; at < body.size();)
+        {
+            const auto piece = static_cast<DWORD>(std::min(body.size() - at, PieceBytes));
+            DWORD written = 0;
+
+            if (!goesOn() || !WinHttpWriteData(request, body.data() + at, piece, &written))
+            {
+                return false;
+            }
+
+            if (written == 0)
+            {
+                SetLastError(ERROR_WRITE_FAULT);
+                return false;
+            }
+
+            at += written;
+        }
+
+        return goesOn() && WinHttpReceiveResponse(request, nullptr);
+    }
+
+    /// <summary>
     /// Sends <paramref name="body"/> to <paramref name="url"/> (a POST of JSON, or a GET when empty), waiting for the
     /// answer: the HTTP status (0: none) and the reply.
     /// </summary>
-    std::pair<int32_t, std::string> Send(const std::wstring& url, const std::string& body)
+    std::pair<int32_t, std::string> Send(const std::wstring& url, const std::string& body,
+                                         const std::stop_token& withdrawn)
     {
         URL_COMPONENTS parts{};
         parts.dwStructSize = sizeof(parts);
@@ -180,7 +234,6 @@ namespace
                                                                    WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
                                               : nullptr);
         const wchar_t* headers = body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/json";
-        const auto size = static_cast<DWORD>(body.size());
         // Port-only (0.9.3): why a secure connection was refused, which WinHTTP tells only a callback (this thread's,
         // during the send). Without it (the callback refused), a refusal is logged with no reason given.
         DWORD secureFlags = 0;
@@ -192,10 +245,20 @@ namespace
                                      0);
         }
 
-        if (request == nullptr ||
-            !WinHttpSendRequest(request.get(), headers, static_cast<DWORD>(-1L), const_cast<char*>(body.data()), size,
-                                size, context) ||
-            !WinHttpReceiveResponse(request.get(), nullptr))
+        bool answered = false;
+
+        // A proxy that asks who's there wants the whole request again.
+        for (int32_t sending = 0; request != nullptr && !answered && sending < MostSendings; ++sending)
+        {
+            answered = Exchange(request.get(), headers, body, context, withdrawn);
+
+            if (!answered && GetLastError() != ERROR_WINHTTP_RESEND_REQUEST)
+            {
+                break;
+            }
+        }
+
+        if (!answered)
         {
             const DWORD error = GetLastError();
             MCWinHttp::LogSecureFailure(request.get(), host, error, secureFlags);
@@ -375,7 +438,7 @@ namespace
             return {};
         }
 
-        void Request(std::string path, std::string body,
+        void Request(std::string path, std::string body, std::stop_token withdrawn,
                      std::function<void(int32_t status, std::string reply)> done) override
         {
             // A thread of its own: WinHTTP's calls wait; the reply goes to the reports' inbox from there.
@@ -384,9 +447,10 @@ namespace
             try
             {
                 std::thread(
-                    [url = MCWinHttp::Wide(_Server + path), body = std::move(body), reply]
+                    [url = MCWinHttp::Wide(_Server + path), body = std::move(body), withdrawn = std::move(withdrawn),
+                     reply]
                     {
-                        auto [status, text] = Send(url, body);
+                        auto [status, text] = Send(url, body, withdrawn);
                         (*reply)(status, std::move(text));
                     })
                     .detach();

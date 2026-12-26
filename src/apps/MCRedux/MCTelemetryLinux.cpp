@@ -25,6 +25,7 @@
 #include <fstream>
 #include <mutex>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -301,7 +302,6 @@ namespace
         {
             MCCrashTrace::SetRecordPath({});
             _Sender.request_stop();
-            _Transfer->Cancel();
             _Sender.join();
 
             if (_Map != MAP_FAILED)
@@ -373,12 +373,12 @@ namespace
                     .Computer = std::nullopt};
         }
 
-        void Request(std::string path, std::string body,
+        void Request(std::string path, std::string body, std::stop_token withdrawn,
                      std::function<void(int32_t status, std::string reply)> done) override
         {
             {
                 const std::scoped_lock lock(_Lock);
-                _Requests.push_back({std::move(path), std::move(body), std::move(done)});
+                _Requests.push_back({std::move(path), std::move(body), std::move(withdrawn), std::move(done)});
             }
 
             _Asked.notify_one();
@@ -435,6 +435,7 @@ namespace
         {
             std::string Path;
             std::string Body;
+            std::stop_token Withdrawn;
             std::function<void(int32_t, std::string)> Done;
         };
 
@@ -464,11 +465,16 @@ namespace
         {
             const std::string url = std::format("{}/{}", _Server, request.Path);
             MCAnswer answer;
+            // One for each request: once cancelled it sends no more.
+            const std::unique_ptr<MCHttpSource::MCGet> transfer = MCMakeHttpGetWaiting(RequestStep);
+            const auto cancel = [&transfer] { transfer->Cancel(); };
+            const std::stop_callback withdrawn(request.Withdrawn, cancel);
+            const std::stop_callback ending(stop, cancel);
             const auto sent =
                 request.Body.empty()
-                    ? _Transfer->Get(url, 0, answer)
-                    : _Transfer->Post(url, {.ContentType = "application/json", .Body = request.Body, .UserAgent = {}},
-                                      answer);
+                    ? transfer->Get(url, 0, answer)
+                    : transfer->Post(url, {.ContentType = "application/json", .Body = request.Body, .UserAgent = {}},
+                                     answer);
 
             if (stop.stop_requested())
             {
@@ -476,7 +482,7 @@ namespace
                 return;
             }
 
-            if (!sent)
+            if (!sent && !request.Withdrawn.stop_requested())
             {
                 SDL_Log("Reports: %s wasn't answered: %s", request.Path.c_str(), sent.error().Reason.c_str());
             }
@@ -490,7 +496,6 @@ namespace
         int _File = -1;
         void* _Map = MAP_FAILED;
         size_t _MapSize = 0;
-        std::unique_ptr<MCHttpSource::MCGet> _Transfer = MCMakeHttpGetWaiting(RequestStep);
         std::mutex _Lock;
         std::condition_variable_any _Asked;
         std::deque<MCRequest> _Requests;

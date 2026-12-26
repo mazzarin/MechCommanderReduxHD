@@ -281,6 +281,7 @@ TEST_CASE("reports: a region reply after REPORTS was chosen in HD OPTIONS shows 
     MCTelemetry::Start();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     MCTelemetry::Chosen();
+    CHECK(reports.Log->Withdrawn.front().stop_requested());
     reports.Reply(0, HttpOk, R"({"country":"US","ask":false})");
     CHECK(MCTelemetry::Prompt() == MCPrompt::None);
     MCTelemetry::Answered(true);
@@ -616,6 +617,38 @@ TEST_CASE("reports: REPORTS turned on in Preferences sends nothing before ACCEPT
     {
         CHECK_EQ(IdOf(report), id);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): what hadn't gone yet as the player turned REPORTS off went after it all the same, a crash's report
+/// too: on Linux behind a report the server was slow to answer, on the others while the server was being reached. It's
+/// withdrawn as the no is accepted, not before (CANCEL takes it back), and what comes once REPORTS is on again goes.
+/// </summary>
+TEST_CASE("reports: what's still to go as REPORTS is turned off is withdrawn, a crash's report too")
+{
+    constexpr size_t Sent = 3;
+    const MCTelemetry::MCLink link = {.End = MCTelemetry::MCLinkEnd::GuestLeft};
+    MCFakeReports reports;
+    StartReporting(reports);
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    reports.Restart();
+    MCTelemetry::Start();
+    MCTelemetry::OpeningScreenShown();
+    MCTelemetry::LinkEnded(link);
+    REQUIRE_EQ(reports.Log->Requests.size(), Sent);
+    CHECK(Holds(reports.Log->Requests.front().second, R"("kind":"crash")"));
+    const auto withdrawn = [&reports]
+    { return std::ranges::count_if(reports.Log->Withdrawn, [](const auto& token) { return token.stop_requested(); }); };
+    GReports = 0;
+    CHECK_EQ(withdrawn(), 0);
+    MCTelemetry::Chosen();
+    CHECK_EQ(withdrawn(), static_cast<ptrdiff_t>(Sent));
+
+    GReports = 1;
+    MCTelemetry::Chosen();
+    MCTelemetry::LinkEnded(link);
+    REQUIRE_EQ(reports.Log->Requests.size(), Sent + 1);
+    CHECK(!reports.Log->Withdrawn.back().stop_requested());
 }
 
 /// <summary>

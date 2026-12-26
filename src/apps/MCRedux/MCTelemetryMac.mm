@@ -29,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -388,9 +389,15 @@ namespace
                     .Computer = std::nullopt};
         }
 
-        void Request(std::string path, std::string body,
+        void Request(std::string path, std::string body, std::stop_token withdrawn,
                      std::function<void(int32_t status, std::string reply)> done) override
         {
+            if (withdrawn.stop_requested())
+            {
+                done(0, {});
+                return;
+            }
+
             NSURL* url = [_Server URLByAppendingPathComponent:@(path.c_str())];
             NSMutableURLRequest* request =
                 [NSMutableURLRequest requestWithURL:url
@@ -406,9 +413,13 @@ namespace
             }
 
             auto reply = std::make_shared<std::function<void(int32_t, std::string)>>(std::move(done));
+            // Cancels the task once the request is withdrawn, which answers it with an error.
+            auto canceller = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
             NSURLSessionDataTask* task =
                 [_Session dataTaskWithRequest:request
                             completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+                              // It holds the task, which holds this block.
+                              canceller->reset();
                               int32_t status = 0;
 
                               if (error == nil && [response isKindOfClass:NSHTTPURLResponse.class])
@@ -426,6 +437,7 @@ namespace
 
                               (*reply)(status, std::move(text));
                             }];
+            canceller->emplace(std::move(withdrawn), [task] { [task cancel]; });
             [task resume];
         }
 

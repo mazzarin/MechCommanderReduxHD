@@ -550,6 +550,8 @@ namespace
     uint32_t Generation = 0;
     uint32_t NextRequest = 0;
     std::map<uint32_t, std::function<void(int32_t, const std::string&)>> Handlers;
+    /// <summary>What each request goes under: withdrawn as the player turns REPORTS off (<see cref="Withdraw"/>).</summary>
+    std::stop_source Leave;
     bool Started = false;
     enum class MCOpening
     {
@@ -877,7 +879,18 @@ namespace
     }
 
     /// <summary>
-    /// Gives this copy an ID while reports go (REPORTS on, and the player decided), and drops it when they don't.
+    /// Takes back every request not answered yet, a crash's report too: nothing more of them leaves the computer. The next
+    /// go under a leave of their own.
+    /// </summary>
+    void Withdraw()
+    {
+        Leave.request_stop();
+        Leave = {};
+    }
+
+    /// <summary>
+    /// Gives this copy an ID while reports go (REPORTS on, and the player decided), and drops it when they don't, with
+    /// what was still to go under it.
     /// </summary>
     /// <returns>Whether it changed (the caller writes reports.cfg).</returns>
     bool KeepId()
@@ -894,6 +907,8 @@ namespace
             State.Id = MCRandomId();
             return true;
         }
+
+        Withdraw();
 
         // Older builds could drop the ID while keeping its unreported missions and first-report flag.
         if (State.Id.empty() && !State.FirstSent && State.Missions.Count == 0 && State.Missions.MoviesBehind == 0 &&
@@ -1112,7 +1127,7 @@ namespace
         const uint32_t id = ++NextRequest;
         const uint32_t generation = Generation;
         Handlers.emplace(id, std::move(handler));
-        Backend->Request(std::string(path), std::move(body),
+        Backend->Request(std::string(path), std::move(body), Leave.get_token(),
                          [generation, id](int32_t status, std::string reply)
                          {
                              MCInbox& inbox = Inbox();
@@ -2076,15 +2091,15 @@ namespace
         Request(RegionPath, {},
                 [day](int32_t status, const std::string& reply)
                 {
-                    if (status != HttpOk)
-                    {
-                        SDL_Log("Reports: the region wasn't found (status %d): the next start asks again", status);
-                        return;
-                    }
-
                     // The player chose REPORTS in HD OPTIONS while the server was asked: nothing is due.
                     if (Decided())
                     {
+                        return;
+                    }
+
+                    if (status != HttpOk)
+                    {
+                        SDL_Log("Reports: the region wasn't found (status %d): the next start asks again", status);
                         return;
                     }
 

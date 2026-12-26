@@ -11,6 +11,7 @@
 #include <optional>
 #include <source_location>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -26,8 +27,8 @@ namespace MCInstalled
 // has the design. A backend the app sets before the game starts (the Mac app's, apps/MCRedux/MCTelemetryMac.mm;
 // Windows', MCTelemetryWin.cpp) reads the machine and sends; this keeps the player's consent, measures the play, keeps
 // the black box and makes the reports. Nothing is sent before the player has seen the notice or answered the question
-// (the main menu shows it: logistics/MCReportsNotice.h), nor while REPORTS (HD OPTIONS) is off; a build without a
-// backend (upstream, the tests) sends nothing.
+// (the main menu shows it: logistics/MCReportsNotice.h), nor while REPORTS (HD OPTIONS) is off, what waited to go as it
+// was turned off included; a build without a backend (upstream, the tests) sends nothing.
 //
 // Reports: a multiplayer match's at its end (port-only, Redux HD: with its network's part: the round trips to the host,
 // or to each guest, a guest's way to the host and how long its move orders took; never who, where or which room); an
@@ -166,8 +167,10 @@ namespace MCTelemetry
         /// <summary>
         /// Sends <paramref name="body"/> to the server's <paramref name="path"/> (a GET when empty, else a POST of
         /// JSON), and calls <paramref name="done"/> with the HTTP status (0: no answer) and the reply, from any thread.
+        /// Once <paramref name="withdrawn"/> (the player turned REPORTS off), no more of it leaves the computer, whether it
+        /// waits its turn, is connecting or is on its way: it's answered with 0.
         /// </summary>
-        virtual void Request(std::string path, std::string body,
+        virtual void Request(std::string path, std::string body, std::stop_token withdrawn,
                              std::function<void(int32_t status, std::string reply)> done) = 0;
 
         /// <summary>

@@ -9,6 +9,7 @@
 #include "MCTestTrust.h"
 #include "MCTestVersion.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCSocket.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <future>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 
 #ifdef __linux__
@@ -96,7 +98,7 @@ namespace
         // Shared: a late answer, after the wait gave up, still has somewhere to go.
         auto answer = std::make_shared<std::promise<std::pair<int32_t, std::string>>>();
         std::future<std::pair<int32_t, std::string>> answered = answer->get_future();
-        backend.Request(std::move(path), std::move(body),
+        backend.Request(std::move(path), std::move(body), {},
                         [answer](int32_t status, std::string reply) { answer->set_value({status, std::move(reply)}); });
 
         if (answered.wait_for(AnswerWait) != std::future_status::ready)
@@ -443,7 +445,7 @@ TEST_CASE("reports' backend: what's asked and reported goes to a server whose ce
 
         const MCTlsServer silent({.Alpn = std::string(Http), .Speaks = false});
         const auto start = std::chrono::steady_clock::now();
-        backendFor(silent)->Request("region", {}, [](int32_t, const std::string&) {});
+        backendFor(silent)->Request("region", {}, {}, [](int32_t, const std::string&) {});
         CHECK(std::chrono::steady_clock::now() - start < EndsWithin);
     }
 
@@ -452,6 +454,108 @@ TEST_CASE("reports' backend: what's asked and reported goes to a server whose ce
     const auto [status, reply] = Ask(*backendFor(server), "region", {});
     CHECK_EQ(status, 0);
     CHECK_EQ(reply, std::string());
+}
+#endif
+
+#ifndef _WIN32
+namespace
+{
+    /// <summary>A server on this computer that takes connections and never says a word.</summary>
+    class MCSilentServer
+    {
+    public:
+        MCSilentServer() : _Listener(_Sockets.ListenTcpOn(MCSocket::LoopbackIp, 0))
+        {
+            REQUIRE(_Listener != MCSocket::InvalidHandle);
+        }
+
+        ~MCSilentServer()
+        {
+            std::ranges::for_each(_Taken, [this](MCSocket::Handle socket) { _Sockets.Close(socket); });
+            _Sockets.Close(_Listener);
+        }
+
+        MCSilentServer(const MCSilentServer&) = delete;
+        MCSilentServer& operator=(const MCSilentServer&) = delete;
+
+        std::string Address() { return std::format("https://127.0.0.1:{}", _Sockets.LocalPort(_Listener)); }
+
+        /// <summary>
+        /// The connections made to it so far, as soon as they're <paramref name="count"/>, or after
+        /// <paramref name="most"/>.
+        /// </summary>
+        size_t Connections(size_t count, std::chrono::milliseconds most)
+        {
+            const auto until = std::chrono::steady_clock::now() + most;
+
+            while (_Taken.size() < count && std::chrono::steady_clock::now() < until)
+            {
+                std::array<MCSocketTransport::MCWaiting, 1> waiting{MCSocketTransport::MCWaiting{_Listener, false}};
+                MCSocketTransport::Wait(waiting, MCTestTls::ServerLoopMs);
+                MCSocket::Address from;
+
+                if (const MCSocket::Handle socket = _Sockets.AcceptTcp(_Listener, from);
+                    socket != MCSocket::InvalidHandle)
+                {
+                    _Taken.push_back(socket);
+                }
+            }
+
+            return _Taken.size();
+        }
+
+    private:
+        MCSocketTransport _Sockets;
+        MCSocket::Handle _Listener;
+        std::vector<MCSocket::Handle> _Taken;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): the player turns REPORTS off while the server is slow to answer: the reports on their way end at
+/// once, those behind them (Linux sends one at a time) never begin, and the next one goes. Not for Windows, whose requests
+/// are timed by the system's own calls: there nothing of a report's body is sent once it's withdrawn (MCTelemetryWin.cpp).
+/// </summary>
+TEST_CASE("reports' backend: nothing more goes of the requests withdrawn, on their way or waiting for their turn")
+{
+    constexpr size_t Reports = 3;
+    constexpr std::chrono::milliseconds Quiet{500};
+    constexpr std::chrono::seconds EndsWithin{5};
+    const MCScratchFolder folder(TestGroup, "withdrawn");
+    const MCTestTls::MCTrusting trusting(folder, MCTestTls::TestAuthorityPem);
+    MCSilentServer server;
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), server.Address());
+    REQUIRE(backend != nullptr);
+    std::vector<std::future<int32_t>> answers;
+    const auto report = [&](const std::stop_source& leave)
+    {
+        auto answer = std::make_shared<std::promise<int32_t>>();
+        answers.push_back(answer->get_future());
+        backend->Request("report", std::string(NotAReport), leave.get_token(),
+                         [answer](int32_t status, const std::string&) { answer->set_value(status); });
+    };
+
+    std::stop_source leave;
+
+    for (size_t at = 0; at < Reports; ++at)
+    {
+        report(leave);
+    }
+
+    REQUIRE(server.Connections(1, AnswerWait) > 0);
+    const size_t begun = server.Connections(Reports, Quiet);
+    leave.request_stop();
+
+    for (std::future<int32_t>& answer : answers)
+    {
+        REQUIRE(answer.wait_for(EndsWithin) == std::future_status::ready);
+        CHECK_EQ(answer.get(), 0);
+    }
+
+    CHECK_EQ(server.Connections(begun + 1, Quiet), begun);
+
+    report(std::stop_source());
+    CHECK_EQ(server.Connections(begun + 1, AnswerWait), begun + 1);
 }
 #endif
 
