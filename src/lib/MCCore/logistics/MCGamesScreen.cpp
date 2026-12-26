@@ -803,6 +803,7 @@ void MCGamesScreen::OnFrame()
 
         if (_List.TurnedAway())
         {
+            PutAwayAsks();
             CallOffMcoJoin();
         }
     }
@@ -1812,6 +1813,19 @@ void MCGamesScreen::AskFor(const MCListedGame& game, MCPasswordWindow::MCAsks as
     }
 
     window->OpenFor(game.Name);
+}
+
+void MCGamesScreen::PutAwayAsks()
+{
+    _Locked.reset();
+
+    for (const std::shared_ptr<MCPasswordWindow>& window : {_PasswordWindow.Lock(), _CodeWindow.Lock()})
+    {
+        if (window != nullptr && window->Shown())
+        {
+            window->Back();
+        }
+    }
 }
 
 void MCGamesScreen::AskPassword(const MCListedGame& game)

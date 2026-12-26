@@ -1007,6 +1007,8 @@ TEST_CASE_ISOLATED("game: INTERNET lists and joins no MechCommander Online room 
         CHECK(screen.List().Games().empty());
         CHECK(screen.Seen().PickName.empty());
         CHECK(!screen.Seen().CanJoin);
+        // Nor is its password asked for any longer.
+        CHECK(!screen.PasswordWindow()->Shown());
 
         // Typed all the same: MCO isn't asked.
         const size_t joins = standIns.Mco.Asked("register_peer");

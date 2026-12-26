@@ -354,6 +354,8 @@ private:
     void TendMco();
     /// <summary>The room's players and line, or the list again once out of it.</summary>
     void ShowMcoRoom(const MCMcoSeen& seen);
+    /// <summary>Port-only (Redux HD): a locked room's password or a private game's code no longer asked for.</summary>
+    void PutAwayAsks();
     /// <summary>A wait over the list (<paramref name="text"/>) whose CANCEL leaves MCO's room.</summary>
     void ShowMcoWait(std::string text);
     /// <summary>
