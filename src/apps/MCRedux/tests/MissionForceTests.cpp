@@ -284,7 +284,27 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK(refused.starts_with("not saved\n"));
     CHECK(refused.contains("was made by hand."));
     CHECK_EQ(Bytes(shopPath), handMade);
+
+    // One that starts as 1998's and changes nothing of it writes none, so the file stays and the save goes on.
+    const MCMissionShop sells = map.shop;
+    map.shop = {.Start = static_cast<int32_t>(MCShopStart::Clan), .Pilots = {{"Hawk", 1}}};
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    CHECK_EQ(Bytes(shopPath), handMade);
+    map.shop = sells;
     std::ofstream(shopPath, std::ios::binary) << ours;
+
+    // Nor is a profile, by its first lines: a save's says whose it is.
+    const std::filesystem::path profilePath =
+        game.DataFolder() / "Missions" / "Profiles" / std::format("{}.fit", parts[1]);
+    const std::string profile = Bytes(profilePath);
+    REQUIRE(!profile.empty());
+    std::ofstream(profilePath, std::ios::binary) << handMade;
+    const std::string keeps = Saved(document, game, RaidMap);
+    CHECK(keeps.starts_with("not saved\n"));
+    CHECK(keeps.contains(" was made by hand. This mission's own equipment would be written over it: "));
+    CHECK_EQ(Bytes(profilePath), handMade);
+    std::ofstream(profilePath, std::ios::binary) << profile;
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
 
     // Opened by its text it's the same mission, and with a unit's equipment and the shop gone so are their files.
     MapDocument again;

@@ -36,12 +36,6 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 CString forceRefusal(EditorMap& map);
 
 /// <summary>
-/// What a save of <paramref name="map"/> as <paramref name="name"/> says when its own shop would go over a purchase file
-/// made by hand; empty when it wouldn't.
-/// </summary>
-CString shopRefusal(const EditorMap& map, const CString& name);
-
-/// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
 /// none for a type there isn't.
 /// </summary>
@@ -56,6 +50,12 @@ struct OwnFile
     CString path;
     std::string text;
 };
+
+/// <summary>
+/// What a save that writes <paramref name="files"/> says when one would go over a file made by hand, which hasn't the line
+/// a save puts in its own; empty when none would.
+/// </summary>
+CString ownFilesRefusal(const std::vector<OwnFile>& files);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles
