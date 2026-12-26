@@ -96,7 +96,7 @@ std::string EventsEdit::freeName(std::string_view start, int32_t first) const
     {
         const std::string tail = std::format(" {}", number);
 
-        while (MCWindows1252::Utf8Of(letters).size() + tail.size() > MCMissionLimit::Name)
+        while (letters.size() + tail.size() > MCMissionLimit::Name)
         {
             letters.pop_back();
         }
@@ -151,7 +151,7 @@ std::string EventsEdit::nameMistake(size_t event, std::string_view name) const
         return "Give the event a name.";
     }
 
-    if (name.size() > MCMissionLimit::Name)
+    if (MCWindows1252::LengthOf(name) > MCMissionLimit::Name)
     {
         return "The name is too long.";
     }
