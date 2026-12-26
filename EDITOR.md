@@ -1192,7 +1192,7 @@ A name must obey these rules:
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
-If **Save As...** replaces a map of the other type, the editor deletes the files of the old type. For example, if a match map
+If **Save As...** replaces a map of the other type, the editor removes the files of the old type. For example, if a match map
 replaces a solo mission, it is only in the list of match maps.
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
