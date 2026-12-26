@@ -356,7 +356,9 @@ namespace
       "when": { "time": "0:02" },
       "do": [{ "strike": "shed" }, { "earthquake": "barn", "within": 200, "strength": 80 }, { "alarm": "on" }]
     },
-    "after it": { "when": { "after": "storm", "seconds": 9 }, "do": { "say": "It is over." } }
+    "after it": {
+      "when": { "after": "storm", "seconds": 9 }, "do": [{ "say": "It is over." }, { "capture": "apart", "is": "refused" }]
+    }
   },
   "objectives": {
     "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }]
@@ -683,6 +685,8 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
 
     const PlayedMission played = Start(Struck);
     CHECK(MCEarthquake::MayCome());
+    // Only refused, and later: till then it may be taken.
+    CHECK(played.Building("apart")->IsCaptureable() != 0);
     Play(3);
     CHECK(MCEarthquake::Shaking() > 0.0f);
     Play(11);
@@ -690,6 +694,7 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
     CHECK(played.Building("barn")->GetDamage() > 0.0f);
     CHECK_EQ(played.Building("apart")->GetDamage(), 0.0f);
     CHECK_EQ(Happened(2), "11");
+    CHECK(played.Building("apart")->IsCaptureable() == 0);
     // Its strike has a number of its own: in a game without the map's own, 1998's would be one of the player's.
     CHECK(Written("zzorders.ABL").contains(std::format("callStrikeEx({}, {}", MCMapStrike::Large, MCMapStrikeTarget)));
     CHECK(!std::ranges::contains(ArtilleryTypeTable, MCMapStrike::Large));
@@ -735,7 +740,7 @@ bool MCWavesMap::CanMake()
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
     // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
-    // a strike and an earthquake apart from each other.
+    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -743,6 +748,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
   "drop zones": {{ "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] }},
   "buildings": {{
     "depot": {{ "type": "Processing Plant", "at": [182, 80] }},
+    "mill": {{ "type": "Processing Plant", "at": [200, 80] }},
     "shed": {{ "type": "Farmhouse", "at": [150, 110] }},
     "barn": {{ "type": "Processing Plant", "at": [200, 150] }}
   }},
@@ -769,7 +775,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     }},
     "held": {{
       "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 24 }}],
-      "do": {{ "objective": 1, "of": "team 1", "is": "done" }}
+      "do": [{{ "capture": "mill", "is": "refused" }}, {{ "objective": 1, "of": "team 1", "is": "done" }}]
     }}
   }},
   "objectives": {{
@@ -782,6 +788,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     PlayedMission played = GiveMap(mission);
     return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
             .Depot = played.Parts.at("depot"),
+            .Mill = played.Parts.at("mill"),
             .First = played.Parts.at("first"),
             .Second = played.Parts.at("second"),
             .Leaver = played.Parts.at("leaver"),

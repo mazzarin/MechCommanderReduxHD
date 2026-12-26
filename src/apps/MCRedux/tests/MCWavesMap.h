@@ -29,6 +29,8 @@ namespace MCWavesMap
     {
         std::shared_ptr<void> Files;
         int32_t Depot = 0;
+        /// <summary>A building beside it that no event waits for; one refuses its capture at the end.</summary>
+        int32_t Mill = 0;
         int32_t First = 0;
         int32_t Second = 0;
         /// <summary>A unit that withdraws from the start.</summary>

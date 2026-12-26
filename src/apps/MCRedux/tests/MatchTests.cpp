@@ -4429,6 +4429,7 @@ namespace
         CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
         CHECK(!IsAwake(map.Second));
         CHECK(IsCaptured(map.Depot));
+        PlayTo("the mill taken", [&map] { return IsCaptured(map.Mill); });
         // The computer's unit that withdraws leaves BOB's game, and with it this one.
         PlayTo("the leaver gone", [&map] { return HasLeft(map.Leaver); });
         Say(WordOf(folder, HeardWord, name), "1");
@@ -4475,11 +4476,19 @@ namespace
         WaitForWord(folder, InBattleWord, GuestName, ended);
         WaitForWord(folder, InBattleWord, ThirdName, ended);
 
-        MCTacticalOrder order;
-        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
-        order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(map.Depot));
-        order.MoveParams.WayPath.Mode[0] = 1;
-        REQUIRE_EQ(CommandedBy(HostName).front()->HandleTacticalOrder(order, 1, 0), 0);
+        const auto take = [](const std::shared_ptr<MCMover>& taker, int32_t part)
+        {
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+            order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+            order.MoveParams.WayPath.Mode[0] = 1;
+            REQUIRE_EQ(taker->HandleTacticalOrder(order, 1, 0), 0);
+        };
+
+        const std::vector<std::shared_ptr<MCMover>> takers = CommandedBy(HostName);
+        REQUIRE(takers.size() > 1);
+        take(takers[0], map.Depot);
+        take(takers[1], map.Mill);
         WaitForWord(folder, HeardWord, GuestName, ended);
         WaitForWord(folder, HeardWord, ThirdName, ended);
         CHECK(!IsAwake(map.Second));

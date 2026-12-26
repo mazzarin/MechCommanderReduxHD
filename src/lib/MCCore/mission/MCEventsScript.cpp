@@ -48,15 +48,26 @@ namespace
         return std::format("Held{}", place + 1);
     }
 
-    /// <summary>Adds the buildings whose capture <paramref name="asks"/> ask about to <paramref name="held"/>, each once.</summary>
+    /// <summary>Adds the buildings among <paramref name="parts"/> to <paramref name="held"/>, each once.</summary>
+    void AddHeld(const std::vector<int32_t>& parts, std::vector<int32_t>& held)
+    {
+        for (const int32_t part : parts)
+        {
+            if (part != 0 && !std::ranges::contains(held, part))
+            {
+                held.push_back(part);
+            }
+        }
+    }
+
+    /// <summary>Adds the buildings whose capture <paramref name="asks"/> ask about to <paramref name="held"/>.</summary>
     void AddHeld(const std::vector<MCScriptAsk>& asks, std::vector<int32_t>& held)
     {
         for (const MCScriptAsk& ask : asks)
         {
-            if (ask.Ask == MCEventAsk::Captured && !ask.Parts.empty() && ask.Parts.front() != 0 &&
-                !std::ranges::contains(held, ask.Parts.front()))
+            if (ask.Ask == MCEventAsk::Captured)
             {
-                held.push_back(ask.Parts.front());
+                AddHeld(ask.Parts, held);
             }
 
             AddHeld(ask.Among, held);
@@ -753,6 +764,12 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
 
         for (const MCScriptAct& act : event.Do)
         {
+            // What refuses a capture has to know of the last one, in the game that becomes the host too.
+            if (_isMatch && act.Act == MCEventAct::Capture)
+            {
+                AddHeld(act.Parts, _held);
+            }
+
             if (const auto place = static_cast<size_t>(act.Number); act.Act == MCEventAct::Objective && act.IsOn &&
                                                                     WaitsForPrevious(_objectives, place) &&
                                                                     !std::ranges::contains(_waiting, place))
