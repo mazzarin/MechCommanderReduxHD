@@ -783,7 +783,7 @@ TEST_CASE_ISOLATED("Events box: the keys pick, open and take out, and a changed 
 }
 
 /// <summary>"Any of these" is changed in its box, but for another such list in it; what a kind has stays while it's another.</summary>
-TEST_CASE_ISOLATED("Events box: \"any of these\" is changed in a box of its own")
+TEST_CASE_ISOLATED("Events box: a condition of any of several is changed in a box of its own")
 {
     if (!MCEditorTestGame::HasEditor())
     {
