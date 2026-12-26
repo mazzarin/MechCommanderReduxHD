@@ -430,34 +430,6 @@ TEST_CASE_ISOLATED("Editor window: only one editor is open on a game's folder")
 }
 
 /// <summary>
-/// The editor's program finds the game's: beside it in the game's app, and from an app of its own in the app beside that
-/// one, whatever its name.
-/// </summary>
-TEST_CASE("Editor window: the game is found beside the editor's program and beside its app")
-{
-    const MCScratchFolder scratch("mc_editor", "window-game-program");
-    const std::filesystem::path& folder = scratch.Path();
-    const auto programOf = [&folder](std::string_view app, std::string_view name)
-    {
-        const std::filesystem::path program = folder / app / "Contents" / "MacOS" / name;
-        std::filesystem::create_directories(program.parent_path());
-        MCEditorTestFiles::WriteBytes(program, "");
-        return program;
-    };
-
-    const std::filesystem::path own = programOf("MechCommander Mission Editor.app", "MechCommander Mission Editor");
-    const std::filesystem::path none = own.parent_path() / "MechCommander Redux";
-    CHECK_EQ(gameProgramFor(own), none);
-    programOf("Another.app", "Another");
-    CHECK_EQ(gameProgramFor(own), none);
-
-    const std::filesystem::path games = programOf("The game.app", "MechCommander Redux");
-    CHECK_EQ(gameProgramFor(own), games);
-    CHECK_EQ(gameProgramFor(games.parent_path() / "MCEditor"), games);
-    CHECK_EQ(gameProgramFor(folder / "MCEditor"), games);
-}
-
-/// <summary>
 /// An editor opened by a double click that found no game tells the map maker what to do, and names no folder: it was
 /// told none.
 /// </summary>

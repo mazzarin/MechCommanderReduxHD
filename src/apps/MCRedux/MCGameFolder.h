@@ -49,6 +49,13 @@ namespace MCGameFolder
     std::vector<std::filesystem::path> FindInUsualPlaces();
 
     /// <summary>
+    /// macOS: the app this program runs from, the game's for the map editor inside it (MCEditorApp.h); empty when it isn't
+    /// in one or runs from a translocated copy (a downloaded app not yet moved runs from a private read-only folder, so
+    /// nothing is beside it), and on the other systems.
+    /// </summary>
+    std::filesystem::path AppBundle();
+
+    /// <summary>
     /// The folder an installer prepares for the game's content, which the game downloads at its first start: on
     /// Windows the program's own folder (the install folder is the game folder), on macOS the
     /// <c>MechCommander Gold</c> folder beside the app; empty when there's none (an app run from a translocated copy).

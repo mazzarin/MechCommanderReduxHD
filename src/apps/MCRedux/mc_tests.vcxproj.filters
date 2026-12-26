@@ -24,6 +24,7 @@
     <ClCompile Include="MCConsole.cpp" />
     <ClCompile Include="MCContentAtStart.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
+    <ClCompile Include="MCEditorApp.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
@@ -132,6 +133,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\EarthquakeTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorAppTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\EditorEventBoxTests.cpp">
@@ -628,6 +632,7 @@
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
+    <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />

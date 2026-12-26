@@ -100,11 +100,6 @@ namespace
         bool _isAnothers = false;
     };
 
-    /// <summary>The game's program, and where an app keeps its own, from the app's folder.</summary>
-    constexpr std::string_view GAME_PROGRAM = "MechCommander Redux";
-    constexpr std::string_view APP_EXTENSION = ".app";
-    constexpr std::string_view APP_PROGRAMS = "Contents/MacOS";
-
     constexpr char ALREADY_OPEN[] = "The map editor is already open.";
     constexpr char NO_GAME[] = "The map editor didn't find MechCommander Gold.\n\nStart the game first, then open the "
                                "editor again.";
@@ -195,36 +190,6 @@ std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::s
     }
 
     return options;
-}
-
-std::filesystem::path gameProgramFor(const std::filesystem::path& editor)
-{
-    const std::filesystem::path beside = editor.parent_path() / GAME_PROGRAM;
-    std::error_code error;
-
-    if (std::filesystem::exists(beside, error))
-    {
-        return beside;
-    }
-
-    // Up from <folder>/<app>/Contents/MacOS/<program>; a program in no app has the game's app beside it.
-    const std::filesystem::path app = editor.parent_path().parent_path().parent_path();
-    const std::filesystem::path folder = app.extension() == APP_EXTENSION ? app.parent_path() : editor.parent_path();
-    std::filesystem::path first;
-
-    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
-    {
-        const std::filesystem::path program = it->path() / APP_PROGRAMS / GAME_PROGRAM;
-        std::error_code unread;
-
-        if (it->path().extension() == APP_EXTENSION && std::filesystem::exists(program, unread) &&
-            (first.empty() || program < first))
-        {
-            first = program;
-        }
-    }
-
-    return first.empty() ? beside : first;
 }
 
 std::filesystem::path windowSettingsIn(const std::filesystem::path& player)

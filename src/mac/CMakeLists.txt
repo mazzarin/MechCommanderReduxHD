@@ -145,6 +145,7 @@ include(${MC_SRC}/cmake/editor.cmake)
 # The files Visual Studio builds without the precompiled header, because Windows.h (or here CoreGraphics) and MCCore's
 # Win32 stand-ins can't meet.
 set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MCCrashTrace.cpp
+                  ${MC_SRC}/apps/MCRedux/MCEditorApp.cpp
                   ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryWin.cpp
                   ${MC_SRC}/apps/MCRedux/MCHttpGetWin.cpp ${MC_SRC}/apps/MCRedux/MCRestart.cpp
                   ${MC_SRC}/apps/MCRedux/MCSetupRunWin.cpp ${MC_SRC}/apps/MCRedux/MCWebSocketWin.cpp
@@ -186,8 +187,10 @@ set(MC_TELEMETRY_BACKEND ${MC_SRC}/apps/MCRedux/MCTelemetryMac.mm ${MC_SRC}/apps
 set_source_files_properties(${MC_TELEMETRY_BACKEND} PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS -fobjc-arc)
 # Built as MCReduxApp; MCRedux finishes it on every build, once all of it is in (a link's POST_BUILD runs before the
 # resources' copies, or not at all when only they change): the Info.plist version.cmake wrote (configuring puts CMake's
-# own in, without the version, the identifier or Sparkle's key, and changes nothing that would relink), Sparkle, then
-# the signature.
+# own in, without the version, the identifier or Sparkle's key, and changes nothing that would relink), Sparkle, the map
+# editor's app (editor.cmake), signed already, in Contents/Helpers, where the game's MCEditorApp.h looks for it (an older
+# build had its program beside the game's), then the signature.
+set(MC_EDITOR_APP "MechCommander Mission Editor")
 add_executable(MCReduxApp MACOSX_BUNDLE ${MCREDUX_SOURCES} ${MC_SPARKLE_UPDATER} ${MC_TELEMETRY_BACKEND} ${MC_ICON}
                           ${MC_UI_FILES})
 set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
@@ -201,12 +204,13 @@ add_custom_target(MCRedux ALL
           $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Info.plist
   COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
   COMMAND ditto ${MC_SPARKLE}/Sparkle.framework $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:MCEditor> $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
-  COMMAND codesign --force --sign - $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
+  COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Helpers
+          $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
+  COMMAND ditto $<TARGET_BUNDLE_DIR:MCEditorApp> $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Helpers/${MC_EDITOR_APP}.app
   COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCReduxApp>
-  COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle inside"
+  COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle and the map editor inside"
   VERBATIM)
-add_dependencies(MCRedux MCReduxApp MCEditor mc_version)
+add_dependencies(MCRedux MCReduxApp MCEditor MCEditorMac mc_version)
 
 # Port-only: the Mac's shared installer, "Install MechCommander Redux HD.app" (SPEC-install-and-updates.md's The shared
 # installer): the files of MCCore's that MCInstaller.vcxproj lists (the signed files and the key list, nothing of the

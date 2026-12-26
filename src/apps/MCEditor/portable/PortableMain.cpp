@@ -1,5 +1,6 @@
 // Built without the precompiled header: MCGameFolder.h's macOS and the editor's Windows stand-ins can't meet.
 #include "../MapCommand.h"
+#include "../../MCRedux/MCEditorApp.h"
 #include "../../MCRedux/MCGameFolder.h"
 #include "../../MCRedux/MCRestart.h"
 #include "../window/WindowProgram.h"
@@ -11,9 +12,9 @@
 #include <system_error>
 #include <vector>
 
-// Port-only (Redux HD): the Mac's MCEditor, beside the game's program in its app and in an app of its own beside that one:
-// the map editor's window (window/MainWindow.h), and with --map the map command (MapCommand.h), as Windows' MCEditor.exe
-// has both.
+// Port-only (Redux HD): the Mac's map editor, in an app of its own inside the game's (../MCRedux/MCEditorApp.h), and MCEditor
+// in a developer's build: its window (window/MainWindow.h), and with --map the map command (MapCommand.h), as Windows'
+// MCEditor.exe has both.
 
 namespace
 {
@@ -52,7 +53,7 @@ int main(int argc, char* argv[])
     const std::filesystem::path folder = gameFolder(line.folder);
     setMapCommandFolder(folder);
     // It plays a map for the command and shows one for the window.
-    const std::filesystem::path game = gameProgramFor(MCProgramPath());
+    const std::filesystem::path game = MCEditorApp::GameFor(MCProgramPath());
     setMapCommandGame(game);
 
     const auto player = MCGameFolder::PlayerFolder();

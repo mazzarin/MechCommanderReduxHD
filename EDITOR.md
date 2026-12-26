@@ -132,8 +132,8 @@ Only one editor can be open. If you start the editor again, Windows shows the ed
 
 ### The Editor on a Mac
 
-The editor is the app **MechCommander Mission Editor**. It is in the same folder as the app of the game. The game folder
-must contain the folder `Teditor` from an [installed editor](#do-the-setup).
+The editor is the app **MechCommander Mission Editor**. The game puts it in the folder of the app of the game when you start
+the game for the first time. The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup).
 
 1. If you did not start the game before, start it one time. The editor uses the game folder that the game uses.
 2. Double-click **MechCommander Mission Editor**.
@@ -141,7 +141,7 @@ must contain the folder `Teditor` from an [installed editor](#do-the-setup).
 To use a different game folder, write this in a Terminal, with the path of that folder:
 
 ```
-open -a "MechCommander Mission Editor" --args --data "/Games/MechCommander Gold"
+open "/Applications/MechCommander Redux HD/MechCommander Mission Editor.app" --args --data "/Games/MechCommander Gold"
 ```
 
 The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel
@@ -1296,8 +1296,8 @@ The preview shows a match map in the game. It is not available for a solo missio
 3. Click RESUME to start the battle. The computer units then obey their orders.
 4. Click ABORT MISSION to close the game.
 
-On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the app of the game must be
-in the same folder as the app of the editor.
+On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the game
+that it came with.
 
 ## Give a Map to Other Players
 
@@ -2047,8 +2047,14 @@ start /wait MCRedux.exe --map build NAME
 
 `MCEditor.exe` has the same command. If you are not in the game folder, give the folder with `--data`.
 
-On a Mac, the command is in the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must
-contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
+On a Mac, give the command to the program in the app of the game. For example, write this in a Terminal:
+
+```
+"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MechCommander Redux" --map check NAME
+```
+
+The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the
+command.
 
 | Command | Function |
 |---|---|
