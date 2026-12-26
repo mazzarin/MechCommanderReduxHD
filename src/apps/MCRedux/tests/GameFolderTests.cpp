@@ -826,6 +826,28 @@ TEST_CASE("launcher: on Linux an environment variable asks for the game folder a
 }
 
 /// <summary>
+/// A Wayland desktop's message box is another program, zenity (SDL's Wayland_ShowMessageBox): where it isn't installed the
+/// question is asked all the same, in the game's own window.
+/// </summary>
+TEST_CASE_ISOLATED("launcher: on a Wayland desktop without zenity the question is in the game's own window")
+{
+    const ScratchFolder scratch("no-zenity");
+    const MCSdlVariable driver(SDL_HINT_VIDEO_DRIVER, "wayland");
+    // Where the system looks for zenity, and where SDL does.
+    const MCVariable path("PATH", scratch.Path().string());
+    const MCSdlVariable sdlPath("PATH", scratch.Path().string());
+    REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+    MCPlayedQuestion question{.Presses = {"DOWNLOAD"}};
+    MCGameFolder::MCAskOptions options = question.Options();
+    options.NoSystemWindows = false;
+    const std::filesystem::path install = scratch.Path() / "MechCommander Gold";
+    const auto asked = MCGameFolder::Ask({}, install, options);
+    REQUIRE(asked.has_value());
+    CHECK(*asked == install);
+    CHECK_EQ(question.Texts.size(), size_t{1});
+}
+
+/// <summary>
 /// In an AppImage the program's folder is the AppImage's, not the one it's opened at. Another program's AppImage, whose
 /// variables the game inherits when started from it, doesn't count.
 /// </summary>

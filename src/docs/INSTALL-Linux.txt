@@ -89,6 +89,9 @@ Good to know
 
        MCREDUX_CHOOSE_FOLDER=1 ./MechCommander-Redux-HD.AppImage
 
+  If the file is in the game's own folder (the one with SYSTEM.CFG), or you start it from
+  there, it always plays that copy.
+
 - To have it in your applications menu, open the file with AppImageLauncher or Gear Lever.
 
 - Your saved games and settings are in your home folder, in .local/share/MechCommander
