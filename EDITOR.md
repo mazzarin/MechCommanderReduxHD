@@ -389,6 +389,9 @@ tile that has a building.
 The adjacent tiles become the shore. Roads, walls and buildings cannot be on the shore. Keep a minimum of 2 tiles between
 the water that you paint and a road along it.
 
+A shore has one type of ground. If you paint dirt or grass adjacent to the water, the ground can change along the full
+shore. **Undo** puts all of it back.
+
 ### Roads and Walls
 
 1. Click the **Overlays** page.
