@@ -882,6 +882,7 @@ std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
     const auto showBoxes = [this](bool isShown)
     {
         _isPicking = !isShown;
+        part("status").SetClass("picking", _isPicking);
 
         for (const OpenedBox& opened : _boxes)
         {

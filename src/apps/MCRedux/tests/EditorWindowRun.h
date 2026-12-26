@@ -56,10 +56,9 @@ namespace MCEditorWindowRun
     /// <returns>What the script wrote: the editor's messages, a line each.</returns>
     inline std::string SaidBy(const MCEditorTestGame& game, const std::string& script, WindowOptions options = {})
     {
-        constexpr int32_t Width = 1200;
-        constexpr int32_t Height = 900;
+        constexpr std::pair<int32_t, int32_t> Size = {1200, 900};
         options.script = game.DataFolder() / "window.txt";
-        options.size = std::pair(Width, Height);
+        options.size = options.size.value_or(Size);
         options.scale = 1.0f;
         MCEditorTestFiles::WriteBytes(options.script, script);
         std::ostringstream said;

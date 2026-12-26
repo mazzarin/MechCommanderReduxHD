@@ -408,4 +408,33 @@ TEST_CASE_ISOLATED("Editor fields: a box steps aside while a value of its is pic
     CHECK(!isAccepted);
 }
 
+/// <summary>While a value is picked its prompt is whole in a small window too: the pointer's place gives way to it.</summary>
+TEST_CASE_ISOLATED("Editor fields: a pick's prompt is whole in a small window")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("field-prompt");
+    MakeOwnMap(game, Mission);
+    const auto openBox = [](MainWindow& window)
+    {
+        REQUIRE(window.mapDocument().openMission(CString(std::string(OwnMap).c_str()), true));
+        ValuesBox box(window.boxHost());
+        window.boxHost().runBox(box);
+    };
+
+    const std::string said = SaidBy(game,
+                                    std::format("click #path-box\n"
+                                                "move cell {},{}\n"
+                                                "expect status Click each point. Enter ends the path, Backspace\n"
+                                                "expect whole #status-text\n"
+                                                "key Esc\n"
+                                                "key Esc\n",
+                                                Plant.x, Plant.y),
+                                    {.size = std::pair(700, 600), .whenOpen = openBox});
+    CHECK_EQ(said, std::string());
+}
+
 #endif

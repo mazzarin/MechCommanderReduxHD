@@ -619,14 +619,21 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
     {
         shown = _lastMessage;
     }
-    else if (what == "text" || what == "value" || what == "class")
+    else if (what == "text" || what == "value" || what == "class" || what == "whole")
     {
         const std::string id = takeWord(text);
-        const Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
+        Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
 
         if (element == nullptr)
         {
             return std::unexpected(std::format("the window has no {}", id));
+        }
+
+        if (what == "whole")
+        {
+            return element->GetScrollWidth() <= element->GetClientWidth()
+                       ? Done()
+                       : std::unexpected(std::format("{} is cut: \"{}\"", id, element->GetInnerRML()));
         }
 
         shown = what == "text"    ? element->GetInnerRML()

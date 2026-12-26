@@ -26,6 +26,7 @@
 //     expect text #ID TEXT                      what an element has in it
 //     expect value #ID TEXT                     what a field has in it
 //     expect class #ID NAME                     a style class of an element, as "on"
+//     expect whole #ID                          that an element's text isn't cut
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
 //     picture FILE.png               writes the window as it shows
