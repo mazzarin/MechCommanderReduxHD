@@ -834,6 +834,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   answering.
 - **Redux HD.** When this version is too old to play online, INTERNET always says to update. Now and then it said the
   games list wasn't answering, and only a later try said to update.
+- **Redux HD.** When INTERNET says to update, or that this copy is blocked, MechCommander Online's rooms can't be joined
+  from it either. One picked just before could still be.
 - **Redux HD.** A match whose other team has left in its planning no longer starts a battle against no one, whose
   loading divided by its players. When everyone left presses BEGIN MISSION, they go back to the room, the host's picks
   kept.

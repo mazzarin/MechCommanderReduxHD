@@ -800,6 +800,11 @@ void MCGamesScreen::OnFrame()
     {
         ShowList();
         MoveIntoCarryingGame();
+
+        if (_List.TurnedAway())
+        {
+            CallOffMcoJoin();
+        }
     }
 
     // The maps looked at again, a changed one (a map added) naming the picked game's anew.
@@ -1853,7 +1858,8 @@ void MCGamesScreen::JoinPrivate(const MCListedGame& game, std::string typed)
 
 void MCGamesScreen::JoinMco(const MCListedGame& game, std::string password)
 {
-    if (!MCMcoRooms::Available())
+    // Turned away while the room's password was typed: the list says why.
+    if (!MCMcoRooms::Available() || _List.TurnedAway())
     {
         return;
     }
@@ -1895,6 +1901,20 @@ void MCGamesScreen::ShowMcoWait(std::string text)
                                                   games.PressLeave();
                                               }
                                           }});
+}
+
+void MCGamesScreen::CallOffMcoJoin()
+{
+    if (!_McoWaiting || !MCMcoRooms::Available() || MCMcoRooms::Now().Seen().Room.has_value())
+    {
+        return;
+    }
+
+    _McoWaiting = false;
+    MCRmlDialogs::Close();
+    PressLeave();
+    // Out of the room is into MCO's lobby, which the list has left already.
+    MCMcoRooms::Now().CloseLobby();
 }
 
 void MCGamesScreen::TendMco()
