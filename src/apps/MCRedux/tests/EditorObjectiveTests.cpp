@@ -516,6 +516,87 @@ TEST_CASE_ISOLATED("Editor: an objective about more units than a solo mission ha
 }
 
 /// <summary>
+/// The script asks a side for as many primary objectives as it has: for none of a side that has none, which then wins
+/// however it plays. That is told, and the save goes on.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a side without a primary objective is told of, as the mission's script counts them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-play");
+    MapDocument document;
+    const auto putOn = [&document](std::string_view text)
+    {
+        const MCMissionReading reading = MCReadMission(text);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        MakeMap(document, reading.Mission);
+        putMission(*document.map, reading.Mission);
+    };
+
+    const auto told = [&document]
+    {
+        std::string sentences;
+
+        for (const MCMapProblem& problem : MCMapProblemsOf(mapFactsOf(*document.map, nullptr)))
+        {
+            CHECK(problem.Kind != MCMapProblemKind::NoPrimary || !MCStopsSave(problem.Kind));
+            sentences += problem.Kind == MCMapProblemKind::NoPrimary ? problem.Sentence + "\n" : "";
+        }
+
+        return sentences;
+    };
+
+    const auto script = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(PlayedMap), true));
+        std::ifstream file(game.DataFolder() / "Missions" / std::format("{}.ABL", PlayedMap), std::ios::binary);
+        REQUIRE(file.is_open());
+        return std::string{std::istreambuf_iterator<char>(file), {}};
+    };
+
+    constexpr std::string_view Plant = R"("targets": ["plant"])";
+    constexpr std::string_view Depot = R"("targets": ["depot"])";
+    constexpr std::string_view All = R"("do": "destroy all enemies")";
+    const auto secondary = [](std::string_view objective) { return std::format("{}, \"primary\": false", objective); };
+    putOn(Turns);
+    CHECK_EQ(told(), "");
+    CHECK(script().contains("if ((VictoryLevel >= 2) AND (ClanVictoryLevel < 1)) then"));
+
+    // One primary objective is enough.
+    const std::string onePrimary = With(Turns, Plant, secondary(Plant));
+    putOn(onePrimary);
+    CHECK_EQ(told(), "");
+    const std::string noPrimary = With(onePrimary, Depot, secondary(Depot));
+    putOn(noPrimary);
+    CHECK_EQ(told(), "Team 1 has no primary objective, so it wins whatever happens.\n");
+    CHECK(script().contains("if ((VictoryLevel >= 0) AND (ClanVictoryLevel < 1)) then"));
+    putOn(With(noPrimary, All, secondary(All)));
+    CHECK_EQ(told(), "Team 1 has no primary objective, so it wins whatever happens.\n"
+                     "Team 2 has no primary objective, so it wins whatever happens.\n");
+
+    // One without its targets isn't in the script, so it isn't counted.
+    putOn(With(Turns, All, secondary(All)));
+    auto* const unset = new Objective(OBJECTIVE_DESTROY_UNITS);
+    unset->side = MCMapSide::Team2;
+    REQUIRE(document.map->addObjective(unset));
+    CHECK_EQ(told(), "Team 2 has no primary objective, so it wins whatever happens.\n");
+    CHECK(script().contains("if ((VictoryLevel >= 2) AND (ClanVictoryLevel < 0)) then"));
+
+    // One that an event decides counts as any other.
+    constexpr std::string_view Buildings = R"("targets": ["store"])";
+    constexpr std::string_view Area = R"("at": [150, 150])";
+    const std::string byEvents = With(With(With(Numbered, Buildings, secondary(Buildings)), Area, secondary(Area)),
+                                      R"("decided by events", "primary": false)", R"("decided by events")");
+    putOn(byEvents);
+    CHECK_EQ(told(), "");
+    putOn(With(byEvents, R"("decided by events")", R"("decided by events", "primary": false)"));
+    CHECK_EQ(told(), "This mission has no primary objective, so the player wins whatever happens.\n");
+}
+
+/// <summary>
 /// What the Objectives box shows of an objective under its row, in the words of the text, and what its More takes as a time
 /// limit. (The boxes are Windows' own.)
 /// </summary>

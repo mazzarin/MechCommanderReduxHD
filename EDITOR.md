@@ -1126,6 +1126,7 @@ Click a problem to select its cause on the map.
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
+| "...has no primary objective, so..." | Set the option **Primary** of one of the [objectives](#objectives) of that team or mission. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
 | "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
