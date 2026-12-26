@@ -63,6 +63,12 @@ namespace
                                   [up](int32_t from, int32_t to) { return to - from == up; });
     }
 
+    /// <summary>Whether <paramref name="kind"/> goes over water.</summary>
+    bool crossesWater(int32_t kind)
+    {
+        return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE || kind == OVERLAY_DOCK;
+    }
+
     /// <summary>Gives <paramref name="tile"/> of the map the ground <paramref name="ground"/>.</summary>
     /// <remarks>It keeps its look, and what is on it, as far as they still fit.</remarks>
     void changeGround(EditorTile& tile, const MCGroundTile& ground)
@@ -76,7 +82,12 @@ namespace
             tile.setTextures(ground.Textures.data());
         }
 
-        if (!sameShape)
+        // Port: also where the shore comes to it, as the water tool takes off what doesn't cross water.
+        const bool gainsWater =
+            !std::ranges::contains(before.Textures, TEXTURE_WATER) && tile.hasTexture(TEXTURE_WATER);
+
+        if (!sameShape ||
+            (gainsWater && tile.overlay != nullptr && !std::ranges::all_of(tile.overlay->kinds, crossesWater)))
         {
             tile.refitOverlay();
         }
@@ -102,12 +113,6 @@ namespace
         tile.cropIndex = copied.cropIndex;
         tile.overlay = overlayOf(copied);
         return tile;
-    }
-
-    /// <summary>Whether <paramref name="kind"/> goes over water.</summary>
-    bool crossesWater(int32_t kind)
-    {
-        return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE || kind == OVERLAY_DOCK;
     }
 }
 

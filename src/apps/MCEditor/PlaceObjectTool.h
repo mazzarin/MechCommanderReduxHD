@@ -3,6 +3,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "EditorAction.h"
@@ -229,6 +230,8 @@ protected:
     static bool groundTakes(const EditorTile& tile, uint32_t id);
     /// <summary><see cref="groundTakes"/> whatever is painted on the tile.</summary>
     static bool terrainTakes(const EditorTile& tile, uint32_t id);
+    /// <summary>Whether an overlay of <paramref name="kinds"/>, its corners', takes object <paramref name="id"/>.</summary>
+    static bool overlayTakes(std::span<const int32_t> kinds, uint32_t id);
     /// <summary>
     /// Whether every cell of <paramref name="id"/>'s footprint around cell (<paramref name="col"/>,
     /// <paramref name="row"/>) is free of objects (and of a mech or vehicle one cell down-right), but

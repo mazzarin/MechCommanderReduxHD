@@ -233,13 +233,18 @@ ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen)
 
 ObjectCopy::~ObjectCopy() = default;
 
+bool ObjectCopy::isOfSetLoaded() const
+{
+    return _gTiles == objectLibrary->gTiles;
+}
+
 uint32_t ObjectCopy::idNow(const CopiedObject& copied) const
 {
     const uint32_t id = copied.object->id;
     const int32_t objectClass = objectIdClass(id);
 
     // The units and drop zones are both terrain sets', so their ids are the same in each.
-    if (_gTiles == objectLibrary->gTiles || isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE)
+    if (isOfSetLoaded() || isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE)
     {
         return id;
     }
@@ -361,7 +366,7 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
         }
 
         // Another terrain set's ids say nothing of this map's objects: the target was another map's.
-        const EditorObject* there = _gTiles == objectLibrary->gTiles ? objectAimedAt(map, *target) : nullptr;
+        const EditorObject* there = isOfSetLoaded() ? objectAimedAt(map, *target) : nullptr;
 
         if (there == nullptr || std::ranges::contains(changes.stranded, there) ||
             !isSameObjectType(there->id, static_cast<uint32_t>(target->objectId)))

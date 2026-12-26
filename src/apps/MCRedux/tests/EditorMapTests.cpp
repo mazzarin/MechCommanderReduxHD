@@ -661,4 +661,142 @@ TEST_CASE("Editor tools: a turret linked after an undo is its control's")
     CHECK(map.controlLinkFor(control) == nullptr);
 }
 
+/// <summary>
+/// A lake pasted level with the ground beside a wall and a bridge: its shore takes the wall off, as the water tool does,
+/// and leaves the bridge, which crosses water.
+/// </summary>
+TEST_CASE("Editor tools: a pasted lake's shore takes a wall off, but no bridge")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Lake = {20, 20};
+    constexpr POINT There = {50, 60};
+    OpenedMap opened("tools-lake", Workshop);
+    EditorMap& map = opened.Map();
+    WaterTool water;
+    water.begin(map);
+    const POINT pressed = ViewOfTile(map, Lake);
+    CHECK(water.apply(map, pressed.x, pressed.y, 0));
+    const std::unique_ptr<EditorAction> flooded(water.end());
+    const auto wet = std::ranges::find_if(map.tiles, [](const EditorTile& tile)
+                                          { return std::ranges::count(tile.textures, uint8_t{TEXTURE_WATER}) == 4; });
+    REQUIRE(wet != map.tiles.end());
+    EditorTile& wall = *map.getTile(There.x - 1, There.y);
+    EditorTile& bridge = *map.getTile(There.x + 1, There.y);
+    REQUIRE_EQ(static_cast<int32_t>(wet->elevations[0]), static_cast<int32_t>(wall.elevations[0]));
+    Lay(wall, OVERLAY_HEAVY_WALL);
+    Lay(bridge, OVERLAY_BRIDGE);
+    wet->selected = true;
+    PasteTool paste(map, std::make_shared<ObjectCopy>(map, std::vector<EditorObject*>{}), "Paste", true);
+    paste.begin(map);
+    const POINT at = ViewOfTile(map, There);
+    CHECK(paste.canApply(map, at.x, at.y, 0));
+    CHECK(paste.apply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> action(paste.end());
+    REQUIRE(action != nullptr);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK(wall.hasTexture(TEXTURE_WATER));
+    CHECK(wall.overlay == nullptr);
+    CHECK(bridge.hasTexture(TEXTURE_WATER));
+    CHECK(bridge.overlay != nullptr);
+    CHECK(action->undo());
+    CHECK(wall.overlay != nullptr);
+}
+
+/// <summary>
+/// A unit copied on a dirt road: in Cermak's terrain the same road is a crack in the ground, where a click puts no unit, so
+/// a paste doesn't either, with the ground or without.
+/// </summary>
+TEST_CASE("Editor tools: a unit on a dirt road isn't pasted into a crack of the other terrain")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT There = {50, 60};
+
+    for (const int32_t road : {int32_t{OVERLAY_DIRT_ROAD}, int32_t{OVERLAY_PAVED_ROAD}})
+    {
+        std::shared_ptr<const ObjectCopy> copy;
+        const auto fits = [&copy, There](EditorMap& map, bool withGround)
+        {
+            PasteTool paste(map, copy, "Paste", withGround);
+            paste.begin(map);
+            const POINT at = ViewOfTile(map, There);
+            const bool canApply = paste.canApply(map, at.x, at.y, 0);
+            CHECK(paste.end() == nullptr);
+            return canApply;
+        };
+
+        {
+            OpenedMap opened("tools-road", Workshop);
+            EditorObject& unit = opened.Get("prey");
+            const POINT tile = TileOf(unit);
+            Lay(*opened.Map().getTile(tile.x, tile.y), road);
+            opened.Map().getTile(tile.x, tile.y)->selected = true;
+            copy = std::make_shared<ObjectCopy>(opened.Map(), std::vector<EditorObject*>{&unit});
+            CHECK(fits(opened.Map(), true));
+            CHECK(fits(opened.Map(), false));
+        }
+
+        useTileSet(true);
+        OpenedMap opened("tools-crack", Workshop);
+        CHECK(objectLibrary->gTiles);
+        CHECK_EQ(fits(opened.Map(), true), road == OVERLAY_PAVED_ROAD);
+        CHECK_EQ(fits(opened.Map(), false), road == OVERLAY_PAVED_ROAD);
+        useTileSet(false);
+    }
+
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
+/// <summary>Bare ground copied around a unit doesn't matter to a paste without the ground: it may be off the map.</summary>
+TEST_CASE("Editor tools: a paste without its ground fits where only bare ground would be off the map")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Around = 6;
+    constexpr POINT There = {4, 60};
+    OpenedMap opened("tools-edge", Workshop);
+    EditorMap& map = opened.Map();
+    EditorObject& unit = opened.Get("prey");
+    const POINT middle = TileOf(unit);
+
+    for (int32_t row = middle.y - Around; row <= middle.y + Around; row++)
+    {
+        for (int32_t col = middle.x - Around; col <= middle.x + Around; col++)
+        {
+            map.getTile(col, row)->selected = true;
+        }
+    }
+
+    const auto copy = std::make_shared<ObjectCopy>(map, std::vector<EditorObject*>{&unit});
+    const std::vector<std::string> ground = GroundOf(map);
+    const POINT at = ViewOfTile(map, There);
+    PasteTool whole(map, copy, "Paste", true);
+    whole.begin(map);
+    CHECK(!whole.canApply(map, at.x, at.y, 0));
+    CHECK(whole.end() == nullptr);
+    CHECK(!MCEditorTestGame::Said().empty());
+
+    PasteTool bare(map, copy, "Paste", false);
+    bare.begin(map);
+    REQUIRE(bare.canApply(map, at.x, at.y, 0));
+    CHECK(bare.apply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> action(bare.end());
+    REQUIRE(action != nullptr);
+    CHECK_EQ(map.movers.size(), size_t{2});
+    CheckSame("tile", ground, GroundOf(map));
+    CHECK(action->undo());
+    CHECK_EQ(map.movers.size(), size_t{1});
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
 #endif

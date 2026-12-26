@@ -645,12 +645,17 @@ bool PlaceObjectTool::terrainTakes(const EditorTile& tile, uint32_t id)
     return !(objectIdClass(id) == OBJECT_CLASS_SPRAY_CAN && paved) && terrainAllows(tile, objectFrame(id));
 }
 
-bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
+bool PlaceObjectTool::overlayTakes(std::span<const int32_t> kinds, uint32_t id)
 {
     // A gate goes into a wall.
     const bool gate = objectIdClass(id) == OBJECT_CLASS_GATE;
-    const auto blocks = [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); };
-    return terrainTakes(tile, id) && (tile.overlay == nullptr || std::ranges::none_of(tile.overlay->kinds, blocks));
+    return std::ranges::none_of(kinds,
+                                [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); });
+}
+
+bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
+{
+    return terrainTakes(tile, id) && (tile.overlay == nullptr || overlayTakes(tile.overlay->kinds, id));
 }
 
 bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
