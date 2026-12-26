@@ -1375,6 +1375,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
+- Undo takes back a new variant chosen in a 'Mech's settings.
 - Fixed several memory, file and handle leaks.
 
 ---

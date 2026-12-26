@@ -500,6 +500,19 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     CHECK(missionOf(map) == before);
     CHECK(action.redo());
     CHECK(missionOf(map) == after);
+
+    // Another variant alone is a step of its own, before the equipment it had already is undone.
+    constexpr int32_t VariantW = 1;
+    MoverObject& changed = *units[0];
+    CHECK(equipUnits("Variant", map, units, given.equipment(), changed, 0) == nullptr);
+    const std::unique_ptr<EquipmentAction> step = equipUnits("Variant", map, {}, given.equipment(), changed, VariantW);
+    REQUIRE(step != nullptr);
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
+    CHECK(changed.equipment == given.equipment());
+    CHECK(step->undo());
+    CHECK(missionOf(map) == after);
+    CHECK(step->redo());
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
 }
 
 TEST_CASE("Mission force: the box of the starting force keeps to a player's 50 units")
