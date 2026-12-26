@@ -127,6 +127,8 @@ struct MCScriptObjective
     int32_t Team = 0;
     bool IsPrimary = true;
     bool AfterPrevious = false;
+    /// <summary>The buildings it asks to capture or hold.</summary>
+    std::vector<int32_t> Captures;
 };
 
 /// <summary>A variable of the mission's script.</summary>
@@ -197,7 +199,9 @@ private:
     std::vector<MCScriptEvent> _events;
     std::vector<MCScriptObjective> _objectives;
     bool _isMatch = false;
-    /// <summary>In a match, the buildings whose capture an event asks about, allows or refuses, each once.</summary>
+    /// <summary>
+    /// In a match, the buildings whose capture an event asks about, allows or refuses, or an objective asks for, each once.
+    /// </summary>
     std::vector<int32_t> _held;
     /// <summary>
     /// The places, in order, of the objectives an event may win before the one above, which they wait for, is decided.

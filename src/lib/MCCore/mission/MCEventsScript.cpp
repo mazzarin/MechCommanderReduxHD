@@ -817,6 +817,15 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
         }
     }
 
+    // A match's objectives ask the host's game what was captured, and the next host's must say the same.
+    for (const MCScriptObjective& objective : _objectives)
+    {
+        if (_isMatch)
+        {
+            AddHeld(objective.Captures, _held);
+        }
+    }
+
     std::ranges::sort(_waiting);
 }
 

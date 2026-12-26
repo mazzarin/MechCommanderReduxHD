@@ -999,8 +999,9 @@ bool MCWavesMap::CanMake()
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
     // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
-    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about. The second
-    // objective is won before the first, which it waits for, and lost by an event as soon as the first is won.
+    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about, and the yard,
+    // which only an objective is. The second objective is won before the first, which it waits for, and lost by an event
+    // as soon as the first is won.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -1009,6 +1010,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
   "buildings": {{
     "depot": {{ "type": "Processing Plant", "at": [182, 80] }},
     "mill": {{ "type": "Processing Plant", "at": [200, 80] }},
+    "yard": {{ "type": "Processing Plant", "at": [164, 80] }},
     "shed": {{ "type": "Farmhouse", "at": [150, 110] }},
     "barn": {{ "type": "Processing Plant", "at": [200, 150] }}
   }},
@@ -1047,7 +1049,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     "team 1": [
       {{ "do": "capture buildings", "targets": ["depot"], "primary": false }},
       {{ "do": "decided by events", "primary": false, "complete previous": true }},
-      {{ "do": "decided by events" }}
+      {{ "do": "decided by events" }},
+      {{ "do": "capture buildings", "targets": ["yard"], "primary": false }}
     ],
     "team 2": [{{ "do": "destroy all enemies" }}]
   }}
@@ -1058,6 +1061,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
             .Depot = played.Parts.at("depot"),
             .Mill = played.Parts.at("mill"),
+            .Yard = played.Parts.at("yard"),
             .First = played.Parts.at("first"),
             .Second = played.Parts.at("second"),
             .Leaver = played.Parts.at("leaver"),

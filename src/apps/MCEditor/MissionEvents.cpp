@@ -154,9 +154,18 @@ namespace
             {
                 for (const MCMissionObjective& objective : _mission.Objectives[team])
                 {
-                    all.push_back({.Team = static_cast<int32_t>(team),
-                                   .IsPrimary = objective.Primary,
-                                   .AfterPrevious = objective.AfterPrevious});
+                    MCScriptObjective& made =
+                        all.emplace_back(MCScriptObjective{.Team = static_cast<int32_t>(team),
+                                                           .IsPrimary = objective.Primary,
+                                                           .AfterPrevious = objective.AfterPrevious});
+
+                    if (objective.Do == MCObjectiveKind::CaptureBuildings ||
+                        objective.Do == MCObjectiveKind::HoldBuildings)
+                    {
+                        std::ranges::transform(objective.Targets, std::back_inserter(made.Captures),
+                                               [this](const std::string& name)
+                                               { return partOf({.Name = name, .Cell = std::nullopt}); });
+                    }
                 }
             }
 
