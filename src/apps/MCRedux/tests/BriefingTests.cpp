@@ -1991,7 +1991,9 @@ TEST_CASE_ISOLATED(
     CHECK(campaigns.Campaigns[1].Latest.empty());
 
     // LOAD GAME: MechCommander's saves, the damaged ones too (they can't tell their campaign) by name alone; LOAD on one
-    // says it couldn't be loaded.
+    // says it couldn't be loaded. (The main menu's change goes by real time: ended first, however fast the frames ran.
+    // From Lukas-tek-no-logic's Linux build, pull request 7.)
+    REQUIRE(MCTestGuest::SettleUntil([] { return !MCScreenChange::Running(); }));
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
     Settle();
     REQUIRE(MCSavesMenu::Screen().has_value());
