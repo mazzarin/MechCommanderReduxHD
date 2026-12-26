@@ -156,7 +156,6 @@
     <ClCompile Include="lib\file.cpp" />
     <ClCompile Include="lib\lzcomp.cpp" />
     <ClCompile Include="lib\packet.cpp" />
-    <ClCompile Include="lib\pqueue.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
@@ -550,7 +549,6 @@
     <ClInclude Include="lib\file.h" />
     <ClInclude Include="lib\lzcomp.h" />
     <ClInclude Include="lib\packet.h" />
-    <ClInclude Include="lib\pqueue.h" />
     <ClInclude Include="LinkTool.h" />
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
@@ -999,7 +997,8 @@
   </ItemGroup>
   <!-- The HD art pack's pictures (sprite/MCHdPicture.h: the palette's lists), shared from MCCore, which
        the editor doesn't link, with what unpacks them: zstd's decompressor (its common files are above) and
-       libdeflate's. The MCCore files include MCCore's own stdafx.h. -->
+       libdeflate's; and the path finder's open list (lib/MCPriorityQueue.h). The MCCore files include MCCore's own
+       stdafx.h. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCFirstUse.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -1010,6 +1009,10 @@
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCLzDecompress.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCPriorityQueue.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1080,6 +1083,7 @@
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCPackArchive.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCInflate.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCLz.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCPriorityQueue.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCZstd.h" />
     <ClInclude Include="$(MCLibDir)MCCore\sprite\MCHdPicture.h" />
     <ClInclude Include="$(MCLibDir)MCCore\vfx\MCGroundArt.h" />

@@ -113,9 +113,6 @@
     <ClCompile Include="lib\packet.cpp">
       <Filter>lib</Filter>
     </ClCompile>
-    <ClCompile Include="lib\pqueue.cpp">
-      <Filter>lib</Filter>
-    </ClCompile>
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
@@ -487,9 +484,6 @@
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\packet.h">
-      <Filter>lib</Filter>
-    </ClInclude>
-    <ClInclude Include="lib\pqueue.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="LinkTool.h" />
