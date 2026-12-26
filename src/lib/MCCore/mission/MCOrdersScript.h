@@ -117,6 +117,11 @@ inline constexpr int32_t MCHasLeft = -2;
 /// 1998's have none for: an Elemental, and a 'Mech without weapons. An earlier game answers 0.
 /// </summary>
 inline constexpr int32_t MCOwnStrength = -2;
+/// <summary>
+/// getWeaponShots's weapon, beside the unit's own by their numbers: how many of them still work, those reloading too. An
+/// earlier game answers -1.
+/// </summary>
+inline constexpr int32_t MCWorkingWeapons = -2;
 
 // What the mission's own script tells this one of the unit numbered <paramref name="unit"/>, as 1998's scripts tell their
 // units of an alarm: variables both read by name, the mission's compiled first.

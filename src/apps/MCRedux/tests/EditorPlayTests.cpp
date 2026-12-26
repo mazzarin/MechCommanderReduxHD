@@ -680,6 +680,72 @@ TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after r
 
 namespace
 {
+    /// <summary>Two units told to destroy another, for one to run out of ammunition.</summary>
+    constexpr std::string_view Spent = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Spent",
+  "description": "A unit without ammunition.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "idle": { "type": "Sedan", "at": [178, 110], "side": "team 2", "orders": { "do": "none" } },
+    "spent": {
+      "type": "Mad Cat W", "at": [160, 110], "side": "team 1", "equipment": { "Machine Gun": 2 },
+      "orders": [
+        { "do": "destroy unit", "target": "idle", "speed": "run" },
+        { "do": "go to", "path": [[160, 125]], "speed": "run" }
+      ]
+    },
+    "rock": { "type": "Mad Cat W", "at": [178, 210], "side": "team 2", "orders": { "do": "none" } },
+    "picker": {
+      "type": "Mad Cat W", "at": [160, 210], "side": "team 1",
+      "orders": [
+        { "do": "destroy unit", "target": "rock", "speed": "run" },
+        { "do": "go to", "path": [[160, 225]], "speed": "run" }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>
+/// A unit that comes to its target with nothing left to fire goes on to its next order; one that can still fire stays with
+/// it until it is destroyed, though its weapons reload between shots.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's unit without ammunition goes on from the one it was to destroy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Spent);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+
+    for (MCAmmoTally& ammo : played.Unit("spent")->AmmoTypeTotal)
+    {
+        ammo.CurAmount = 0;
+    }
+
+    Play(45);
+    CHECK(played.IsAt("spent", 160.0f, 125.0f));
+    CHECK_EQ(played.Unit("idle")->IsDestroyed(), 0);
+
+    constexpr int32_t MostSeconds = 180;
+    const auto goesOn = [&]
+    { return played.Unit("picker")->GetPilot()->Brain->StaticInteger(MCOrdersScriptOrder) != 1; };
+    CHECK(PlayUntil(MostSeconds, goesOn));
+    CHECK(played.Unit("rock")->IsDestroyed() != 0);
+}
+
+namespace
+{
     /// <summary>
     /// A unit two objectives are about, which the editor puts in a group of its own: the mission numbers the groups after
     /// it without the gap that leaves.

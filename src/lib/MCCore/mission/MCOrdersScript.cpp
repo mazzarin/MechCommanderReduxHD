@@ -92,7 +92,8 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
         SetDisEngageRadius({DisengageRange});
         SetEngageRadius(Engage);    // the longer of the two holds for both
 
-        if (Fire) then
+        // One with nothing left to fire doesn't stop for an enemy: it would stand there for ever.
+        if (Fire OR (getWeaponShots({WorkingWeapons}) == 0)) then
             MoveAndFireON;
         else
             MoveAndFireOFF;
@@ -192,6 +193,11 @@ function GoAfter(integer Unit);
 
         if (Result <> INCOMPLETE) then
             Stage = 2;              // there: where is it now?
+        endif;
+
+        if ((getWeaponShots({WorkingWeapons}) == 0) AND ((Result <> INCOMPLETE) OR (getTarget(Me) == Unit))) then
+            Over = TRUE;            // it has come to it, with nothing left to fire
+            {Impossible}
         endif;
 
         if (Result == FAILED) then
@@ -1049,6 +1055,9 @@ code
         PutIn(head, "{HasLeft}", std::to_string(MCHasLeft));
         PutIn(head, "{OwnStrength}", std::to_string(MCOwnStrength));
         // Of a unit it goes after, and of a building.
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
 
