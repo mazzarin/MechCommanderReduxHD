@@ -22,13 +22,16 @@
 #include "logistics/MCMatchMaps.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "update/MCUpdateLock.h"
 
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -631,6 +634,79 @@ TEST_CASE("Map command: a file it can't read stays, and a new map that can't be 
     }
 
     CHECK_EQ(Bytes(game.TextPath("alone")), YardMission);
+
+    // Nor does a copy go on without the map maker's own script, or over one that is there.
+    constexpr std::string_view Theirs = "// theirs\n";
+    WriteBytes(missions / "yard_OWN.abi", "// ours\n");
+    WriteBytes(missions / "copy_OWN.abi", Theirs);
+
+    for (const std::string_view script : {"yard_OWN.abi", "copy_OWN.abi"})
+    {
+        const WithoutRights sealed(missions / script, perms::owner_read);
+        const Ran stopped = Run({"new", "copy", "--from", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, std::format("{} can't be read. Nothing was written.\n", script)));
+    }
+
+    CHECK_EQ(Bytes(missions / "copy_OWN.abi"), Theirs);
+    CHECK(!std::filesystem::exists(game.TerrainFolder() / "copy.elv"));
+}
+
+TEST_CASE("Map command: two commands that write one map take turns")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-turns");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    // Another command's hold on a map, whatever that one is doing.
+    const auto hold = [&game](std::string_view map)
+    {
+        std::unique_ptr<MCUpdateLock> other =
+            MCUpdateLock::Open(game.DatabasePath().parent_path(), std::format("{}.lock", map));
+        REQUIRE(other != nullptr);
+        REQUIRE(other->TryExclusive());
+        return other;
+    };
+
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    {
+        const std::unique_ptr<MCUpdateLock> other = hold(name);
+        const Ran stopped = Edit(game, YardList);
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK_EQ(stopped.Text, "Another command is writing yard. Nothing was changed: do this one again when that has "
+                               "finished.\n");
+        // One that only reads it goes on, and so does one for another map.
+        CHECK_EQ(Run({"show", name}).Code, Done);
+        CHECK_EQ(Run({"new", "other"}).Code, Done);
+    }
+
+    // A new map's name is held before it's looked for.
+    {
+        const std::unique_ptr<MCUpdateLock> other = hold("harbor");
+        CHECK_EQ(Run({"new", "Harbor"}).Code, NotRun);
+        CHECK(!std::filesystem::exists(game.TerrainFolder() / "harbor.elv"));
+    }
+
+    for (const auto& [file, bytes] : before)
+    {
+        CHECK(Bytes(game.DataFolder() / file) == bytes);
+    }
+
+    // It waits for one that finishes, and holds the map no longer than it runs.
+    std::unique_ptr<MCUpdateLock> other = hold(name);
+    std::jthread finishing(
+        [&other]
+        {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            other.reset();
+        });
+    CHECK_EQ(Edit(game, YardList).Code, Done);
+    finishing.join();
+    static_cast<void>(hold(name));
 }
 
 TEST_CASE("Map command: a new map isn't called as a mission that is there, whatever that mission's ground is called")

@@ -25,6 +25,10 @@ namespace
 {
     constexpr const char* TERRAIN_FOLDER = "Data\\Terrain\\";
     constexpr const char* MISSIONS_FOLDER = "Data\\Missions";
+    /// <summary>The editor's folder, which has the commands' locks, a file a map.</summary>
+    constexpr const char* EDITOR_FOLDER = "\\Teditor";
+    /// <summary>How long a command waits for another that writes the same map: longer than a big one takes to save.</summary>
+    constexpr std::chrono::seconds TURN_WAIT{10};
     /// <summary>The sizes a new map has, in tiles, by the New Map box's own numbers from 0.</summary>
     constexpr std::array<int32_t, 3> NEW_MAP_SIZES = {120, 180, 240};
 
@@ -580,7 +584,25 @@ CommandResult<std::unique_ptr<CommandMap>> startEditor()
     return open;
 }
 
-CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo)
+CommandResult<void> CommandMap::takeTurn(std::string_view mapName)
+{
+    // Nobody has checked a new map's name yet: it may have anything in it.
+    std::string file = MCMapPackage::Lowered(mapName);
+    std::ranges::replace_if(file, [](unsigned char c) { return std::isalnum(c) == 0 && c != '_'; }, '-');
+    turn = MCUpdateLock::Open(filePath(EditorDataPath() + EDITOR_FOLDER), file + ".lock");
+
+    // None in a folder this account can't write, where the save says so.
+    if (turn != nullptr && !turn->ExclusiveBy(std::chrono::steady_clock::now() + TURN_WAIT))
+    {
+        return std::unexpected(std::format("Another command is writing {}. Nothing was changed: do this one again when "
+                                           "that has finished.",
+                                           mapName));
+    }
+
+    return {};
+}
+
+CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo, bool toWrite)
 {
     CommandResult<std::unique_ptr<CommandMap>> open = startEditor();
 
@@ -598,6 +620,14 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
         return std::unexpected(listing.error());
     }
 
+    // The game's go by their room files: a ground may have several missions, and is often called something else.
+    command.name = listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
+
+    if (const CommandResult<void> turn = toWrite ? command.takeTurn(command.name) : CommandResult<void>(); !turn)
+    {
+        return std::unexpected(turn.error());
+    }
+
     if (!command.document.openMission(listing->name, listing->match.value_or(!solo), listing->room))
     {
         return std::unexpected(whyFailed(std::format("{} couldn't be opened.", name)));
@@ -605,8 +635,6 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
 
     // The editor's window says so once a map is open.
     command.document.tellOfHiddenObjects();
-    // The game's go by their room files: a ground may have several missions, and is often called something else.
-    command.name = listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
 
     if (listing->own && listing->name.CompareNoCase(command.name.c_str()) != 0)
     {
@@ -692,7 +720,8 @@ CommandReport checkCommand(const CommandOptions& options)
 
 CommandReport buildCommand(const CommandOptions& options)
 {
-    const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name);
+    const CommandResult<std::unique_ptr<CommandMap>> open =
+        openCommandMap(options.name, /*solo=*/false, /*toWrite=*/true);
 
     if (!open)
     {
@@ -741,7 +770,8 @@ CommandReport buildCommand(const CommandOptions& options)
 
 CommandReport readCommand(const CommandOptions& options)
 {
-    const CommandResult<std::unique_ptr<CommandMap>> opened = openCommandMap(options.name);
+    const CommandResult<std::unique_ptr<CommandMap>> opened =
+        openCommandMap(options.name, /*solo=*/false, /*toWrite=*/true);
 
     if (!opened)
     {
@@ -789,6 +819,12 @@ CommandReport newCommand(const CommandOptions& options)
         return CommandReport::notRun(editor.error());
     }
 
+    // Before its name is looked for: another command may be making a map called so.
+    if (const CommandResult<void> turn = (*editor)->takeTurn(options.name); !turn)
+    {
+        return CommandReport::notRun(turn.error());
+    }
+
     if (const std::optional<std::string> why = whyNotName(options.name, (*editor)->document.listMaps());
         why.has_value())
     {
@@ -806,6 +842,15 @@ CommandReport newCommand(const CommandOptions& options)
 
     // A copy brings the map maker's own script, which isn't to go over another.
     const CString from(options.from.c_str());
+
+    for (const CString& script : {ownScriptPath(from), ownScriptPath(name)})
+    {
+        if (!from.IsEmpty() && isThere(script) && !FileBytes(script).has_value())
+        {
+            return CommandReport::notRun(std::format("{} can't be read. Nothing was written.", utf8(script)));
+        }
+    }
+
     const std::optional<std::vector<uint8_t>> ownScript =
         from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
 

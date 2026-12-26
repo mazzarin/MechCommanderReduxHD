@@ -2010,6 +2010,9 @@ With `--json`, the result of `check` and `build` has `"stops a save"` and the li
 The editor can be open at the same time. If the command changes the map that is open, the editor [reads its files
 again](#change-the-file).
 
+Two commands do not change the same map at the same time. The second command waits for a maximum of 10 seconds. If the
+first command does not stop in that time, the second command changes nothing, and its text tells you this.
+
 ### Commands for a Full Map
 
 This procedure makes the map `cross` and the mission in [An Example](#an-example).
