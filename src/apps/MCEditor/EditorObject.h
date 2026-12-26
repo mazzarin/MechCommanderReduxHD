@@ -70,6 +70,11 @@ public:
     /// </summary>
     std::string name;
     /// <summary>
+    /// Port-only (Redux HD): the mission's text names the building though nothing in the mission is about it: the name is its
+    /// author's, and stays however like one of the editor's own it is ("Processing Plant 7").
+    /// </summary>
+    bool isNamedByAuthor = false;
+    /// <summary>
     /// Port-only (Redux HD): the parts a solo mission's player gets for capturing it, a building's, by the names
     /// MCPartNamed knows. In the mission's text alone: a save writes the database's rows from it.
     /// </summary>

@@ -7,6 +7,7 @@
 #include "EditorTestFiles.h"
 
 #include "engine/MCByteFlag.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "object/MCMechWarrior.h"
 #include "terrain/MCTerrain.h"
@@ -379,6 +380,130 @@ namespace
                                 "[Commander1Group:0]",
                                 added[1], added[0]));
     }
+}
+
+namespace
+{
+    /// <summary>
+    /// Two plants, one for the allies to take and one for the player, each with an event for either; and an enemy's two
+    /// trucks, which only orders wait to see captured: an ally's own, and those an event gives another.
+    /// </summary>
+    constexpr std::string_view Captors = R"text({
+  "format": 1,
+  "kind": "solo",
+  "title": "Captors",
+  "drop zones": [[135, 146]],
+  "buildings": {
+    "mill": { "type": "Processing Plant", "at": [160, 200] },
+    "depot": { "type": "Processing Plant", "at": [160, 240] }
+  },
+  "units": {
+    "friend": { "type": "Bulldog", "at": [150, 200], "side": "allied", "orders": { "do": "none" } },
+    "waiter": {
+      "type": "Bulldog", "at": [100, 200], "side": "allied",
+      "orders": [
+        { "do": "none", "until": { "captured": "truck" } },
+        { "do": "go to", "path": [[115, 200]], "speed": "run" }
+      ]
+    },
+    "told": { "type": "Bulldog", "at": [100, 230], "side": "allied", "orders": { "do": "none" } },
+    "truck": { "type": "Sedan", "at": [160, 270], "side": "enemy", "orders": { "do": "none" } },
+    "second truck": { "type": "Sedan", "at": [180, 270], "side": "enemy", "orders": { "do": "none" } },
+    "foe": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": {
+    "mill, player": { "when": { "captured": "mill", "by": "player" }, "do": { "alarm": "on" } },
+    "mill, allies": { "when": { "captured": "mill", "by": "allied" }, "do": { "alarm": "on" } },
+    "depot, player": { "when": { "captured": "depot", "by": "player" }, "do": { "alarm": "on" } },
+    "depot, allies": { "when": { "captured": "depot", "by": "allied" }, "do": { "alarm": "on" } },
+    "wait": {
+      "when": { "time": "0:01" },
+      "do": {
+        "orders": [
+          { "do": "none", "until": { "captured": "second truck" } },
+          { "do": "go to", "path": [[115, 230]], "speed": "run" }
+        ],
+        "for": ["told"]
+      }
+    }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)text";
+    constexpr size_t CaptorsEvents = 4;
+
+    /// <summary>How many times each of the mission's events has happened, in its order.</summary>
+    std::string Happened()
+    {
+        std::string times;
+
+        for (size_t place = 0; place < CaptorsEvents; place++)
+        {
+            const std::optional<int32_t> count =
+                Scenario()->ScenarioBrain->StaticInteger(MCEventsScript::VariableOf(place, MCEventCount::Times));
+            REQUIRE(count.has_value());
+            times += std::to_string(*count);
+        }
+
+        return times;
+    }
+}
+
+/// <summary>
+/// The player and the allies are of one side in a solo mission: an event about the captures of one isn't about the other's.
+/// </summary>
+TEST_CASE_ISOLATED("Map editor: a solo mission's events tell the player's captures from the allies'")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    PlayedMission played = GiveMap(Captors);
+    const MCScratchFolder campaign("mc_editor", "captors");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+    Play(1);
+
+    // The player's one unit stands by the plant it takes.
+    constexpr std::string_view Players = "player's";
+
+    for (int32_t number = MCMover::FirstPartId; number < MCMover::EndPartId; number++)
+    {
+        if (const std::shared_ptr<MCMover> unit = GetMoverFromPartId(number);
+            unit != nullptr && unit->GetCommanderId() == 0 && !unit->IsMarine())
+        {
+            played.Parts.emplace(Players, number);
+        }
+    }
+
+    MCVector3D besideDepot = MiddleOf({.Col = 150, .Row = 240});
+    played.Unit(Players)->SetPosition(besideDepot);
+    CHECK_EQ(Happened(), "0000");
+    Capture(played, "friend", "mill");
+    Play(10);
+    CHECK_EQ(Happened(), "0100");
+    Capture(played, Players, "depot");
+    Play(15);
+    CHECK_EQ(Happened(), "0110");
+
+    // A vehicle is captured too, and the orders that wait for it go on.
+    CHECK(played.IsAt("waiter", 100.0f, 200.0f));
+    CHECK(played.IsAt("told", 100.0f, 230.0f));
+
+    for (const std::string_view truck : {"truck", "second truck"})
+    {
+        CHECK_EQ(played.Unit(truck)->IsCaptured(), 0);
+        Capture(played, Players, truck);
+        Play(25);
+        CHECK(played.Unit(truck)->IsCaptured() != 0);
+    }
+
+    CHECK(played.IsAt("waiter", 115.0f, 200.0f));
+    CHECK(played.IsAt("told", 115.0f, 230.0f));
 }
 
 /// <summary>What the events are held to: 1998's own script.</summary>

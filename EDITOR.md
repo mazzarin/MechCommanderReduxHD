@@ -389,6 +389,9 @@ tile that has a building.
 The adjacent tiles become the shore. Roads, walls and buildings cannot be on the shore. Keep a minimum of 2 tiles between
 the water that you paint and a road along it.
 
+A shore has one type of ground. If you paint dirt or grass adjacent to the water, the ground can change along the full
+shore. **Undo** puts all of it back.
+
 ### Roads and Walls
 
 1. Click the **Overlays** page.
@@ -1121,12 +1124,14 @@ Click a problem to select its cause on the map.
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
+| "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
+| "...has no primary objective, so..." | Set the option **Primary** of one of the [objectives](#objectives) of that team or mission. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
 | "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
@@ -1180,7 +1185,7 @@ To delete a map:
 3. Click **Delete**.
 4. Click **Yes**.
 
-If the editor cannot remove a file of the map, it shows the name of the file and removes nothing. The map stays in the
+If the editor cannot remove a file of the map, it shows the name of the file and keeps the full map. The map stays in the
 list. Make sure that the file is not read-only and that no other program uses it. Then delete the map again.
 
 ### Save
@@ -1220,6 +1225,9 @@ start shows a question about the copy.
 
 If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
 opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
+
+If the editor stops during a save, the files of the map can be incomplete. The next start restores the files from before
+the save, and a message tells you this. A recovery copy can have your last changes.
 
 ## Preview in Redux HD
 
@@ -1286,7 +1294,9 @@ the editor. As an alternative, do `--map build NAME`.
 The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
-Redux HD also opens `.dpk` files. Put them in `Maps`.
+Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**. A `.dpk`
+file of a match map opens with its mission. A `.dpk` file of a single-player mission opens without its mission: the
+editor opens only its ground.
 
 ## Make a Campaign
 
@@ -1662,7 +1672,7 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 | `"damaged to"` | 1 to 99, the part of its health in percent |
 | `"destroyed"` | The name of a building or a unit |
 | `"wall destroyed"` | The position of a wall or a bridge |
-| `"captured"` | The name of a building |
+| `"captured"` | The name of a building or a vehicle |
 
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
@@ -1732,8 +1742,13 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
 
-A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
-The computer units start their list of orders again from its first order.
+A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
+computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
+counts its **Rounds** again from the first round.
+
+In a map with 232 computer units, each unit can have approximately 250 orders, with the orders that events give to it. If
+one unit has more, all the units start again from their first order in the game of the next host. A map with fewer units
+has room for more orders.
 
 #### Conditions
 
@@ -2028,7 +2043,11 @@ The editor can be open at the same time. If the command changes the map that is 
 again](#change-the-file).
 
 Two commands do not change the same map at the same time. The second command waits for a maximum of 10 seconds. If the
-first command does not stop in that time, the second command changes nothing, and its text tells you this.
+first command does not stop in that time, the second command changes nothing, and its text tells you this. The editor also
+does not open, save or delete a map while a command changes it.
+
+If you stop a command while it writes a map, the files of the map can be incomplete. The next command restores them, and
+its text tells you this.
 
 ### Commands for a Full Map
 
@@ -2249,7 +2268,7 @@ To use `--data` each time, make a shortcut:
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |
-| "Couldn't write..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
+| "Couldn't write..." or "Couldn't copy..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
 | "The game is putting an update in place..." | Wait until the game starts. Then open the editor again. |
 | "The game's last update stopped partway..." | Start the game. Then open the editor again. |
 | "The editor doesn't know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
@@ -2267,6 +2286,9 @@ To use `--data` each time, make a shortcut:
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. If there is a recovery copy, open it. If there is none, make your last changes again. |
+| "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
+| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then do it again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
@@ -2353,7 +2375,8 @@ endfunction;
 ### A Script for a Unit
 
 1. Write the script. The archive `MISSION.FST` contains the scripts of the 1998 units.
-2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Do not end its name with `Orders`.
+2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Its name can have only the letters A to Z,
+   numbers, spaces, `-`, `.` and `_`. Do not end the name with `Orders`.
 3. Open the [settings of the unit](#unit-settings).
 4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
    `"script": "lookout"`.

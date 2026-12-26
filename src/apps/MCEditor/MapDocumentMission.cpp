@@ -11,12 +11,14 @@
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "OwnScript.h"
+#include "QuietSave.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <iterator>
 #include <map>
@@ -60,10 +62,29 @@ namespace
     constexpr const char* TAKEN_ORDERS_SCRIPT =
         "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
         "another name.";
+    /// <summary>Said of a map that isn't opened, as the map command writes it.</summary>
+    constexpr const char* MAP_WRITTEN_BY_ANOTHER =
+        "Another program is writing %s. Open it again when that has finished.";
+    /// <summary>Said of a save that isn't made, as what it would write over is newer than its questions.</summary>
+    constexpr const char* CHANGED_MEANWHILE = "Another program changed %s while the save waited. Nothing was saved: "
+                                              "save again to choose whose changes stay.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
     constexpr UINT IDS_COULDNT_OPEN_FILE = AFX_IDS_APP_ID;
+
+    /// <summary>"A", "A and B", "A, B and C".</summary>
+    CString listOf(const std::vector<CString>& names)
+    {
+        CString all = names.front();
+
+        for (size_t i = 1; i < names.size(); i++)
+        {
+            all += (i + 1 < names.size() ? ", " : " and ") + names[i];
+        }
+
+        return all;
+    }
 
     /// <summary>A mission the database keeps.</summary>
     struct MissionRow
@@ -120,13 +141,19 @@ namespace
         return static_cast<int32_t>(std::sqrt(static_cast<double>(size.value_or(0)) / TILE_BYTES));
     }
 
+    /// <summary>Where the text of the mission <paramref name="name"/> is in the game's folder.</summary>
+    std::string missionTextOf(const std::string& name)
+    {
+        return "data\\missions\\" + name + MISSION_TEXT_SUFFIX;
+    }
+
     /// <summary>
     /// The mission's text that the map <paramref name="name"/> in the game's Maps folder came with; none when it has none,
     /// as a .dpk's, or has mistakes: its finished files then have its mission, as those of the game's maps do.
     /// </summary>
     std::optional<std::string> addedText(const GameFiles& files, const CString& name)
     {
-        const std::string path = std::string("data\\missions\\") + name.GetString() + MISSION_TEXT_SUFFIX;
+        const std::string path = missionTextOf(name.GetString());
         const auto bytes = files.isAdded(path) ? files.read(path) : std::nullopt;
 
         if (!bytes.has_value())
@@ -237,16 +264,24 @@ std::vector<MapListing> MapDocument::listMaps()
     }
 
     // Each by its package's own name, as the game's lists show it.
-    for (const MCMapPackage::MCFacts& added : files.addedMaps())
+    for (const AddedMap& added : files.addedMaps())
     {
-        if (!isListed(added.File))
+        const std::string& file = added.facts.File;
+
+        if (isListed(file) || isListed(added.ground))
         {
-            maps.push_back({.name = added.File.c_str(),
-                            .title = MCWindows1252::BytesOf(added.Name).value_or(std::string()),
-                            .added = true,
-                            .match = added.Kind == MCMapPackage::MCKind::Match,
-                            .tiles = tilesOf(files, added.File)});
+            continue;
         }
+
+        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
+        // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
+        const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
+        maps.push_back({.name = added.ground.c_str(),
+                        .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
+                        .room = added.ground == file ? std::string() : file,
+                        .added = true,
+                        .match = hasMission ? std::optional(isMatch) : std::nullopt,
+                        .tiles = tilesOf(files, added.ground)});
     }
 
     std::map<std::string, size_t> titles;
@@ -277,6 +312,14 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 {
     try
     {
+        // Its text is read before its ground: both of one save.
+        const std::optional<MapTurn> turn = turnToRead(name);
+
+        if (!turn.has_value())
+        {
+            return false;
+        }
+
         CString key = name;
         key.MakeLower();
         const std::map<CString, MissionRow> rows = missionRows(database);
@@ -286,8 +329,23 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // The name as it was saved.
         const CString mission = hasRow ? row->second.name : name;
         const GameFiles files(dataPath);
-        const std::optional<std::string> text =
-            room.empty() ? readMissionText(mission).or_else([&] { return addedText(files, mission); }) : std::nullopt;
+        const CString textPath = missionTextPath(mission);
+        std::optional<std::string> text = room.empty() ? readMissionText(mission) : std::nullopt;
+
+        // The rows alone have no events: opened from them, the next save would leave the events out of the text.
+        if (room.empty() && !text.has_value() && isFileUnread(textPath))
+        {
+            CString message;
+            message.Format(IDS_COULDNT_OPEN_FILE, static_cast<LPCTSTR>(textPath));
+            ask(message, MB_OK);
+            return false;
+        }
+
+        if (room.empty() && !text.has_value())
+        {
+            text = addedText(files, mission);
+        }
+
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
         const bool read = text.has_value() && reading.Mistakes.empty();
 
@@ -305,6 +363,22 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
         match = match || finished.has_value();
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
+        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
+        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
+        const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
+        // An added map's own script is in its package, as the map is: without it, a save under another name would leave it
+        // out of the mission.
+        const std::string scriptPath = ("Data\\Missions\\" + mission + OWN_SCRIPT_SUFFIX).GetString();
+        const bool isPacked = !isAnothers && !hasFiles && files.sizeOf(scriptPath).has_value();
+        std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
+
+        if (isPacked && !script.has_value())
+        {
+            CString message;
+            message.Format(IDS_COULDNT_OPEN_FILE, static_cast<LPCTSTR>(dataPath + scriptPath.c_str()));
+            ask(message, MB_OK);
+            return false;
+        }
 
         if (!openMap(fitPath, match))
         {
@@ -313,11 +387,10 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing the
         // mission still open was saved over the one chosen.
-        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
-        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         SetTitle(isAnothers ? CString(room.c_str()) : mission);
+        _scriptAsOpened = std::move(script);
 
-        if (!isAnothers && FileStamp::of(fitPath) != FileStamp{})
+        if (hasFiles)
         {
             nameDocument(fitPath);
         }
@@ -359,7 +432,9 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
 bool MapDocument::openMapAlone(const CString& name, bool match)
 {
-    if (!openMap(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION, match))
+    const std::optional<MapTurn> turn = turnToRead(name);
+
+    if (!turn.has_value() || !openMap(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION, match))
     {
         return false;
     }
@@ -370,6 +445,33 @@ bool MapDocument::openMapAlone(const CString& name, bool match)
     forgetRecoveryCopies();
     showEditor(match);
     return true;
+}
+
+std::optional<MapTurn> MapDocument::turnToRead(const CString& name)
+{
+    // Nobody writes the game's own.
+    if (isGameMapName(name))
+    {
+        return MapTurn();
+    }
+
+    const std::optional<MapTurn> turn =
+        takeMapTurn(name, isOnlyRead ? std::chrono::milliseconds::zero() : std::chrono::milliseconds(WINDOW_TURN_WAIT));
+
+    if (!turn.has_value() && isOnlyRead)
+    {
+        return MapTurn();
+    }
+
+    if (!turn.has_value())
+    {
+        CString message;
+        message.Format(MAP_WRITTEN_BY_ANOTHER, static_cast<LPCTSTR>(name));
+        ask(message, MB_OK | MB_ICONWARNING);
+        return std::nullopt;
+    }
+
+    return putBackCutShort(name) ? turn : std::nullopt;
 }
 
 bool MapDocument::putText(const MCMissionReading& reading)
@@ -417,12 +519,11 @@ bool MapDocument::mayReplaceText(const CString& name)
 
 std::array<FileStamp, 3> MapDocument::fileStamps() const
 {
-    if (m_strPathName.IsEmpty())
-    {
-        return {};
-    }
+    return m_strPathName.IsEmpty() ? std::array<FileStamp, 3>() : stampsOf(withoutExtension(m_strPathName));
+}
 
-    const CString base = withoutExtension(m_strPathName);
+std::array<FileStamp, 3> MapDocument::stampsOf(const CString& base)
+{
     return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + OBJECTS_EXTENSION),
             FileStamp::of(missionTextPath(mapNameOf(base)))};
 }
@@ -453,16 +554,34 @@ bool MapDocument::mayReplaceFiles(bool withMission)
         return true;
     }
 
-    CString names = changed.front();
+    CString question;
+    question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(listOf(changed)));
+    return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+}
 
-    for (size_t i = 1; i < changed.size(); i++)
+bool MapDocument::isAsAsked(const CString& base, const std::array<FileStamp, 3>& asked, bool withMission)
+{
+    constexpr const char* ENDINGS[] = {ELEVATIONS_EXTENSION.data(), OBJECTS_EXTENSION, MISSION_TEXT_SUFFIX};
+    const std::array<FileStamp, 3> now = stampsOf(base);
+    std::vector<CString> changed;
+
+    for (size_t i = 0; i < (withMission ? now.size() : now.size() - 1); i++)
     {
-        names += (i + 1 < changed.size() ? ", " : " and ") + changed[i];
+        // One that's gone is written again.
+        if (now[i] != asked[i] && now[i] != FileStamp{})
+        {
+            changed.push_back(mapNameOf(base) + ENDINGS[i]);
+        }
     }
 
-    CString question;
-    question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(names));
-    return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+    if (!changed.empty())
+    {
+        CString message;
+        message.Format(CHANGED_MEANWHILE, static_cast<LPCTSTR>(listOf(changed)));
+        SayOfSave(message);
+    }
+
+    return changed.empty();
 }
 
 bool MapDocument::mayTakeBriefings(const CString& name)
@@ -480,23 +599,44 @@ bool MapDocument::mayTakeBriefings(const CString& name)
     return !other.has_value();
 }
 
+std::expected<std::optional<std::vector<uint8_t>>, CString> MapDocument::ownScript() const
+{
+    if (missionName().IsEmpty())
+    {
+        return _scriptAsOpened;
+    }
+
+    const CString path = ownScriptPath(missionName());
+    std::optional<std::vector<uint8_t>> script = FileBytes(path);
+
+    if (!script.has_value() && isFileUnread(path))
+    {
+        return std::unexpected(path);
+    }
+
+    // Save Map Only names the map without writing its script, which its mission's next save then does.
+    return _scriptAsOpened.has_value() ? _scriptAsOpened : script;
+}
+
 bool MapDocument::mayTakeOwnScript(const CString& name)
 {
     const CString from = missionName();
     const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
 
-    if (from.CompareNoCase(name) == 0 || !there.has_value())
+    if ((from.CompareNoCase(name) == 0 && !_scriptAsOpened.has_value()) || !there.has_value())
     {
         return true;
     }
 
-    const std::optional<std::vector<uint8_t>> own = from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
+    // One that can't be read stops the save as it's written.
+    const std::optional<std::vector<uint8_t>> own = ownScript().value_or(std::nullopt);
     const CString file = name + OWN_SCRIPT_SUFFIX;
     CString question;
 
     if (own.has_value())
     {
-        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file), static_cast<LPCTSTR>(from + OWN_SCRIPT_SUFFIX));
+        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file),
+                        static_cast<LPCTSTR>((from.IsEmpty() ? GetTitle() : from) + OWN_SCRIPT_SUFFIX));
         return own == there || ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
     }
 
@@ -545,6 +685,12 @@ bool MapDocument::changedOnDisk()
         return false;
     }
 
+    // Opened again now, it could be half written, and taken for whole.
+    if (!takeMapTurn(missionName(), std::chrono::milliseconds::zero()).has_value())
+    {
+        return false;
+    }
+
     // A file that's gone is written again by the next save.
     for (size_t i = 0; i + 1 < now.size(); i++)
     {
@@ -571,7 +717,24 @@ bool MapDocument::changedOnDisk()
 bool MapDocument::takeFromDisk()
 {
     const CString name = missionName();
+    const std::optional<MapTurn> turn = takeMapTurn(name, WINDOW_TURN_WAIT);
+
+    // It is written once more: the next look finds the change again.
+    if (!turn.has_value())
+    {
+        return false;
+    }
+
+    const bool isWhole = putBackCutShort(name);
     const std::array<FileStamp, 3> now = fileStamps();
+
+    // The change was a save cut short, and is gone; or it can't be, which is said once.
+    if (!isWhole || now == _stamps)
+    {
+        _stamps = now;
+        return false;
+    }
+
     const std::optional<std::string> text = readMissionText(name);
 
     if (now[0] == _stamps[0] && now[1] == _stamps[1] && text.has_value())

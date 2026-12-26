@@ -454,7 +454,7 @@ namespace
             {
                 const MCToRead next = std::move(_ToRead.front());
                 _ToRead.pop_front();
-                ReadFile(next.Path, next.ModuleFolder, next.Versions);
+                ReadFile(next);
 
                 if (!_ToRead.empty() && Late(until))
                 {
@@ -585,15 +585,18 @@ namespace
             std::string Path;
             std::string ModuleFolder;
             uint8_t Versions = AllVersions;
+            /// <summary>Whether a script includes it: ABL reads it as a source, whatever its ending.</summary>
+            bool Included = false;
         };
 
-        /// <summary>
-        /// Reads <paramref name="gamePath"/>, a source of the module whose file is in <paramref name="moduleFolder"/>, in
-        /// the hash at <paramref name="versions"/>.
-        /// </summary>
-        void ReadFile(std::string_view gamePath, std::string_view moduleFolder, uint8_t versions)
+        /// <summary>Reads <paramref name="toRead"/> into the hash at its versions.</summary>
+        void ReadFile(const MCToRead& toRead)
         {
+            const std::string& gamePath = toRead.Path;
+            const std::string& moduleFolder = toRead.ModuleFolder;
+            const uint8_t versions = toRead.Versions;
             const std::string key = Key(gamePath);
+            const bool isSource = toRead.Included || OfKind(key, ScriptKinds);
 
             if (OfKind(key, BackupKinds))
             {
@@ -602,8 +605,7 @@ namespace
 
             // A source is read for its includes once for each module folder it is a part of (#include_ follows it), and
             // the versions that reach it (its includes count in each).
-            if (OfKind(key, ScriptKinds) &&
-                !_Scanned.insert(std::format("{}|{}|{}", key, Key(moduleFolder), versions)).second)
+            if (isSource && !_Scanned.insert(std::format("{}|{}|{}", key, Key(moduleFolder), versions)).second)
             {
                 return;
             }
@@ -611,7 +613,7 @@ namespace
             auto [file, added] = _Files.try_emplace(key, MCDataFile{.Path = std::string(gamePath)});
             file->second.Versions |= versions;
 
-            if (!added && !OfKind(key, ScriptKinds))
+            if (!added && !isSource)
             {
                 return;
             }
@@ -634,7 +636,7 @@ namespace
 
             // Read next, in order, each with what it includes before the one after it (the order a file is first
             // found in names it in Paths).
-            if (OfKind(key, ScriptKinds))
+            if (isSource)
             {
                 std::vector<MCToRead> includes;
 
@@ -642,8 +644,10 @@ namespace
 
                 for (std::string& included : MCAblIncludes(source, moduleFolder))
                 {
-                    includes.push_back(
-                        {.Path = std::move(included), .ModuleFolder = std::string(moduleFolder), .Versions = versions});
+                    includes.push_back({.Path = std::move(included),
+                                        .ModuleFolder = moduleFolder,
+                                        .Versions = versions,
+                                        .Included = true});
                 }
 
                 _ToRead.insert(_ToRead.begin(), std::make_move_iterator(includes.begin()),

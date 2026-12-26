@@ -97,7 +97,7 @@ protected:
     afx_msg void OnEquipment();
     /// <summary>Whether the unit can have its own equipment with the variant checked; says what's wrong when it can't.</summary>
     bool checkEquipment();
-    /// <summary>Gives the units the equipment the box set, one step to undo.</summary>
+    /// <summary>Gives the units the equipment the box set, and this one its variant, one step to undo.</summary>
     void giveEquipment();
     /// <summary>
     /// The unit's new side <paramref name="side"/>; with orders whose targets depend on it (guard, destroy, kill, escort)

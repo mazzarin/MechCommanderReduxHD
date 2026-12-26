@@ -102,7 +102,9 @@ CString QuickOrdersPath(const CString& scriptName);
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
 
-/// <summary>Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
+/// <summary>
+/// Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read whole.
+/// </summary>
 std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
 /// <summary>
 /// Port-only (Redux HD): writes <paramref name="bytes"/> to the file at <paramref name="path"/>, over what is there.
@@ -117,24 +119,6 @@ bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
 bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes);
 /// <summary>Port-only (Redux HD): whether the file at <paramref name="path"/> is there and can't be read.</summary>
 bool isFileUnread(const CString& path);
-
-/// <summary>Port-only (Redux HD): files as they were before a save, to be put back when it stops part way.</summary>
-class FilesBefore
-{
-public:
-    explicit FilesBefore(const std::vector<CString>& files);
-
-    /// <summary>A file that is there and couldn't be read, which nothing could put back.</summary>
-    const std::optional<CString>& unread() const { return _unread; }
-
-    /// <summary>Puts back those that aren't as they were; one that wasn't there goes.</summary>
-    /// <returns>Those that couldn't be.</returns>
-    std::vector<CString> putBack() const;
-
-private:
-    std::vector<std::pair<CString, std::optional<std::vector<uint8_t>>>> _files;
-    std::optional<CString> _unread;
-};
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);

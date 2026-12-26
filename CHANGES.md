@@ -415,8 +415,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
-  first, and it can't replace the game's own files. Old `.dpk` files work there too, and the map editor opens what's
-  there.
+  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there:
+  of a `.dpk`'s single-player mission, its map alone.
 - **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
@@ -828,6 +828,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
   and plays. On the release's own maps, a leftover file in the map's folder that the game never reads doesn't count.
+  Every file that a script's includes lead to does, whatever its ending.
   When both games have the same release, the session screen names the files that differ instead of saying to update.
 - **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
   (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
@@ -1386,6 +1387,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The drop zone and objective marks are drawn on the logistics map picture. On Windows NT and later the original drew
   garbage pixels instead.
 - More than six objectives no longer draw garbage marks, and marks near the picture's edges are clipped.
+- A `.dpk` is written under the whole name you choose. The editor took each `.dpk` out of the name first: `YARD.DPK`
+  became `YARD.DPK.DPK`, and `yard.dpk.v2.dpk` replaced `yard.v2.dpk` without asking.
 - Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
   (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
 - Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a
@@ -1397,11 +1400,19 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
-- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
-  a mission script or a `.dpk` cut short passed for a whole one.
+- A save that fails partway leaves the map and its mission as they were. It left some of it new and some old. One that is
+  cut short, as by a crash or a power cut, is put back when the editor or the map command next starts. A full disk is said
+  too: a mission script or a `.dpk` cut short passed for a whole one.
+- A save that can't work out where units can move, as `Teditor\template.fit` is missing, fails. It wrote a map with nothing
+  in the way.
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
-- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
-  could still show it.
+- Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
+  still show it.
+- A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
+  orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
+- A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
+- Undo takes back a new variant chosen in a 'Mech's settings.
+- A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
 - Fixed several memory, file and handle leaks.
 
 ---

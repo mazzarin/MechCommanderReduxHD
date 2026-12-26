@@ -122,9 +122,23 @@ bool DreditorDoc::keepRecoveryCopy()
         DaoDatabase rows;
         rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
 
-        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name) ||
-            !writeMission(rows, copy.name, MissionSave::Quick) ||
-            !writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) || !folder.complete(copy))
+        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name))
+        {
+            return false;
+        }
+
+        // In one transaction, as a save's.
+        DaoTransaction transaction(rows);
+
+        if (!writeMission(rows, copy.name, MissionSave::Quick))
+        {
+            return false;
+        }
+
+        transaction.Commit();
+        map->keepOrders(MissionSave::Quick);
+
+        if (!writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) || !folder.complete(copy))
         {
             return false;
         }

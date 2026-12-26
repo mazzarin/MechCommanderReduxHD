@@ -36,12 +36,6 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 CString forceRefusal(EditorMap& map);
 
 /// <summary>
-/// What a save of <paramref name="map"/> as <paramref name="name"/> says when its own shop would go over a purchase file
-/// made by hand; empty when it wouldn't.
-/// </summary>
-CString shopRefusal(const EditorMap& map, const CString& name);
-
-/// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
 /// none for a type there isn't.
 /// </summary>
@@ -56,6 +50,12 @@ struct OwnFile
     CString path;
     std::string text;
 };
+
+/// <summary>
+/// What a save that writes <paramref name="files"/> says when one would go over a file made by hand, which hasn't the line
+/// a save puts in its own; empty when none would.
+/// </summary>
+CString ownFilesRefusal(const std::vector<OwnFile>& files);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles
@@ -108,6 +108,12 @@ CString ownProfilesToPack(const EditorMap& map, const CString& name);
 
 /// <summary>Writes <paramref name="files"/>; throws, naming it, on one it can't write.</summary>
 void writeOwnFiles(const std::vector<OwnFile>& files);
+
+/// <summary>
+/// The files in the game's folder that a save wrote for the mission <paramref name="name"/> alone: its units' profiles and
+/// its purchase file, by the line that tells them from a map maker's. One that can't be read may be, and is among them.
+/// </summary>
+std::vector<CString> ownFilesThere(const CString& name);
 
 /// <summary>
 /// Deletes the profiles of the mission <paramref name="name"/>'s own that aren't one of <paramref name="kept"/>, and its

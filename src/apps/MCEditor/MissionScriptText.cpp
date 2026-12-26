@@ -56,36 +56,6 @@ namespace
         return line;
     }
 
-    /// <summary>
-    /// <paramref name="text"/>, a script's, with blanks for its comments: from "//" to the line's end, and "/* ... */",
-    /// which may go on over lines, or on to the end. In quotes too, as the game reads them (MCAblScanner::NextChar).
-    /// </summary>
-    std::string withoutComments(std::string text)
-    {
-        constexpr std::string_view Line = "//";
-        constexpr std::string_view Start = "/*";
-        constexpr std::string_view End = "*/";
-
-        for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
-        {
-            const bool isLine = text.compare(at, Line.size(), Line) == 0;
-
-            if (!isLine && text.compare(at, Start.size(), Start) != 0)
-            {
-                continue;
-            }
-
-            const size_t close = isLine ? text.find('\n', at) : text.find(End, at + Start.size());
-            const size_t end = close == std::string::npos ? text.size() : isLine ? close : close + End.size();
-            std::replace_if(
-                text.begin() + static_cast<ptrdiff_t>(at), text.begin() + static_cast<ptrdiff_t>(end),
-                [](char letter) { return letter != '\n'; }, ' ');
-            at = end - 1;
-        }
-
-        return text;
-    }
-
     /// <summary>Calls <paramref name="use"/> with each line of <paramref name="text"/>, its comment and its blanks off.</summary>
     template <typename Use> void forEachLine(std::string_view text, Use&& use)
     {
@@ -140,6 +110,32 @@ namespace
                    ? std::format("setobjectivestatus({},{})", parts->front(), Outcomes[static_cast<size_t>(outcome)])
                    : text;
     }
+}
+
+std::string withoutComments(std::string text)
+{
+    constexpr std::string_view Line = "//";
+    constexpr std::string_view Start = "/*";
+    constexpr std::string_view End = "*/";
+
+    for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
+    {
+        const bool isLine = text.compare(at, Line.size(), Line) == 0;
+
+        if (!isLine && text.compare(at, Start.size(), Start) != 0)
+        {
+            continue;
+        }
+
+        const size_t close = isLine ? text.find('\n', at) : text.find(End, at + Start.size());
+        const size_t end = close == std::string::npos ? text.size() : isLine ? close : close + End.size();
+        std::replace_if(
+            text.begin() + static_cast<ptrdiff_t>(at), text.begin() + static_cast<ptrdiff_t>(end),
+            [](char letter) { return letter != '\n'; }, ' ');
+        at = end - 1;
+    }
+
+    return text;
 }
 
 std::string_view trimmed(std::string_view text)

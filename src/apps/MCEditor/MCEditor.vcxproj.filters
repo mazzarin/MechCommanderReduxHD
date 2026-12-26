@@ -226,6 +226,7 @@
     <ClCompile Include="QuietSave.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SalvageRecord.cpp" />
+    <ClCompile Include="SaveBackup.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
@@ -482,6 +483,7 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SalvageRecord.h" />
+    <ClInclude Include="SaveBackup.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />

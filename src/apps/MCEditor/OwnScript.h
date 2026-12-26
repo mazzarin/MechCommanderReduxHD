@@ -2,6 +2,7 @@
 
 #include "GameFiles.h"
 
+#include <cstdint>
 #include <expected>
 #include <map>
 #include <optional>
@@ -41,11 +42,17 @@ OwnScript ownScriptOf(const CString& name);
 OwnScript ownScriptIn(const CString& name);
 
 /// <summary>
-/// Gives mission <paramref name="name"/> a copy of <paramref name="from"/>'s, if that has one: a mission saved under
-/// another name. Whether it may take the place of another there is the caller's to know.
+/// Gives mission <paramref name="name"/> the script <paramref name="script"/> of the one saved under that name
+/// (MapDocument::ownScript); nothing without one. Whether it may take the place of another there is the caller's to know.
 /// </summary>
 /// <returns>False when it couldn't be written.</returns>
-bool copyOwnScript(const CString& from, const CString& name);
+bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CString& name);
+
+/// <summary>
+/// Whether <paramref name="script"/> can be the name of a unit's script: plain letters, as a map package's names are
+/// (MCMapPackage).
+/// </summary>
+bool isUnitScriptName(std::string_view script);
 
 /// <summary>
 /// The scripts units can run, as they are while it lives: each is looked for once, and the game's archives are read once,
@@ -70,12 +77,6 @@ private:
 /// once one is added, taken away or named.
 /// </summary>
 std::vector<std::string> looseUnitScripts(const EditorMap& map);
-
-/// <summary>
-/// Why the scripts of <paramref name="map"/>'s units can't go to another player with it, a sentence: one is neither in the
-/// game's folder nor its archives, as one that came with another map. None when they can.
-/// </summary>
-std::optional<std::string> whyUnitScriptsStay(const EditorMap& map);
 
 /// <summary>
 /// The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's, and

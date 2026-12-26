@@ -5695,6 +5695,21 @@ TEST_CASE("network: the game data's hash changes with a gameplay file's loose ov
     constexpr std::string_view IncludesNew = "#include_ \"MP7_3NEW.ABI\"\n";
     CHECK(DataGameHash({{Script, IncludesNew}}) != DataGameHash({{Script, IncludesNew}, {NewInclude, "var\n"}}));
 
+    // What a script includes is read as a script, whatever its ending, so what that includes counts too: here one of the
+    // mission's, which includes itself as well, and one that is in the pilots' folder on its own account.
+    constexpr std::string_view Deeper = "data\\missions\\deeper.inc";
+    constexpr std::string_view IncludesDeeper = "#include \"data\\missions\\deeper.inc\"\n#include_ \"rules.fit\"\n";
+    constexpr std::string_view IncludesRules = "#include_ \"rules.fit\"\n";
+
+    for (const auto& [script, rules] :
+         {std::pair(Script, "data\\missions\\rules.fit"),
+          std::pair(std::string_view("data\\missions\\warriors\\pbrain.abl"), "data\\missions\\warriors\\rules.fit")})
+    {
+        MCTest::Scope included(rules);
+        CHECK(DataGameHash({{script, IncludesRules}, {rules, IncludesDeeper}, {Deeper, "a = 1;\n"}}) !=
+              DataGameHash({{script, IncludesRules}, {rules, IncludesDeeper}, {Deeper, "a = 2;\n"}}));
+    }
+
     MCTestContextScope scope;
     scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
     scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());

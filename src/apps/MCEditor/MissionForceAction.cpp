@@ -6,6 +6,7 @@
 #include "ObjectLibrary.h"
 #include "lib/MCOptionalRef.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace
@@ -75,4 +76,36 @@ bool EquipmentAction::redo()
 bool EquipmentAction::undo()
 {
     return redo();
+}
+
+std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& map,
+                                            const std::vector<MoverObject*>& units,
+                                            const std::optional<std::vector<MCNamedCount>>& equipment,
+                                            MoverObject& unit, std::optional<int32_t> variant)
+{
+    const MCOptionalRef<int32_t> before = variantOf(unit);
+    const bool isOtherVariant = before.has_value() && variant.has_value() && before->get() != *variant;
+
+    if (!isOtherVariant &&
+        std::ranges::all_of(units, [&equipment](const MoverObject* one) { return one->equipment == equipment; }))
+    {
+        return nullptr;
+    }
+
+    std::vector<MoverObject*> changed = units;
+
+    if (!std::ranges::contains(changed, &unit))
+    {
+        changed.push_back(&unit);
+    }
+
+    auto action = std::make_unique<EquipmentAction>(name, map, changed);
+    std::ranges::for_each(units, [&equipment](MoverObject* one) { one->equipment = equipment; });
+
+    if (isOtherVariant)
+    {
+        before->get() = *variant;
+    }
+
+    return action;
 }

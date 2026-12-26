@@ -447,7 +447,8 @@ namespace
 
             readTimeLimit(mission, room);
             readEnvironment(mission);
-            mission.ThirdSide = MCThirdSideNameOf(_fit.find(TEAMS_BLOCK, MCThirdSideKey).value_or(mission.ThirdSide));
+            mission.ThirdSide = MCWindows1252::Utf8Of(
+                MCThirdSideNameOf(_fit.find(TEAMS_BLOCK, MCThirdSideKey).value_or(mission.ThirdSide)));
 
             if (const std::optional<std::string> ally = _fit.find(TEAMS_BLOCK, MCThirdSideAllyKey); ally.has_value())
             {

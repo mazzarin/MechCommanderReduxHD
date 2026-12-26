@@ -75,6 +75,31 @@ TEST_CASE("a mission's text is read with its comments, and each value knows its 
     CHECK((MCJsonText::PlaceOf("a\nbc\n", 5) == MCTextPlace{.Line = 3, .Column = 1}));
     // A column counts letters, not bytes.
     CHECK((MCJsonText::PlaceOf("\"\xC3\xA9\" x", 5) == MCTextPlace{.Line = 1, .Column = 5}));
+
+    // Every place of a text on one line, as many programs write it, and of one with lines, by the letters gone by.
+    for (const std::string_view text :
+         {"{\"\xC3\xA9t\xC3\xA9\":[1,\"\xE2\x82\xAC\"],\"b\":2}", "\xC3\xA9\n\n\xE2\x82\xAC \xC3\xA9\r\nb\n"})
+    {
+        const MCTextPlaces places(text);
+        MCTextPlace expected;
+
+        for (size_t at = 0; at <= text.size(); at++)
+        {
+            CHECK((places.Of(at) == expected));
+
+            if (at < text.size() && text[at] == '\n')
+            {
+                expected = {.Line = expected.Line + 1, .Column = 1};
+            }
+            else if (at < text.size() && (static_cast<uint8_t>(text[at]) & 0xc0) != 0x80)
+            {
+                expected.Column++;
+            }
+        }
+
+        // One past the text is its end.
+        CHECK((places.Of(text.size() + 1) == expected));
+    }
 }
 
 TEST_CASE("a mission's text with a mistake says what and where")

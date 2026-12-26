@@ -6,7 +6,6 @@
 #include "LookOutPtRecord.h"
 #include "MoverObject.h"
 #include "ObjectiveRecord.h"
-#include "QuietSave.h"
 #include "ScriptWords.h"
 #include "UnitRecord.h"
 #include "resource.h"
@@ -48,15 +47,18 @@ namespace
         lookout.Close();
     }
 
-    /// <summary>Reports a database error while writing an objective (string 0xe010) and deletes it.</summary>
-    void reportObjectiveError(DaoException* e)
+    /// <summary>
+    /// Throws a database error while writing an objective again, as string 0xe010 says it. Port: the save says it and stops;
+    /// the original said it and went on without the objective.
+    /// </summary>
+    [[noreturn]] void throwObjectiveError(DaoException* e)
     {
         CString format;
         format.LoadString(IDS_COULDNT_ADD_AN_OBJECTIVE);
         CString text;
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
-        SayOfSave(text);
         e->Delete();
+        ThrowDaoException(text);
     }
 }
 
@@ -176,7 +178,7 @@ bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, Objec
         }
         catch (DaoException* e)
         {
-            reportObjectiveError(e);
+            throwObjectiveError(e);
         }
     }
     else if (index == 0)
@@ -258,7 +260,7 @@ void TargetParameter::markCaptureable(DaoDatabase& database, long missionId, Edi
         }
         catch (DaoException* e)
         {
-            reportObjectiveError(e);
+            throwObjectiveError(e);
         }
     }
 }

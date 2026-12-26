@@ -4,11 +4,13 @@
 #include "EditorFiles.h"
 #include "MapState.h"
 #include "MissionTextFile.h"
+#include "SaveBackup.h"
 #include "UndoList.h"
 #include "network/MCMapProblems.h"
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +22,7 @@ class ScenarioMap;
 enum class MissionSave; // EditorMap.h
 struct MCMissionReading;
 class MoverObject;
+class UnitBrain;
 
 /// <summary>Port-only (Redux HD): a map there is to open.</summary>
 struct MapListing
@@ -28,7 +31,8 @@ struct MapListing
     CString name;
     /// <summary>
     /// What the game calls its mission, "Starbase", and that mission's room file, "starbase", when the mission is read from
-    /// the game's files (FinishedMaps.h); empty for another. A campaign's ground has the name of its mission alone.
+    /// the game's files (FinishedMaps.h); empty for another. A campaign's ground has the name of its mission alone, and an
+    /// added map whose ground is called something else, as 1998's .dpk does, has its own name for its room file's.
     /// </summary>
     std::string title;
     std::string room;
@@ -144,6 +148,10 @@ public:
     /// </remarks>
     bool openMission(const CString& name, bool match, const std::string& room = {});
     /// <summary>
+    /// Whether what it opens is only looked at, not saved: that needn't wait for a program that writes the map.
+    /// </summary>
+    bool isOnlyRead = false;
+    /// <summary>
     /// Opens the map <paramref name="name"/> without its mission, for a match when <paramref name="match"/>, and shows its
     /// editor's view. It has no name yet: a save asks for one.
     /// </summary>
@@ -152,7 +160,8 @@ public:
     CString missionName() const;
     /// <summary>
     /// Port-only (Redux HD): whether another program wrote the open map's files or its mission's text since the editor
-    /// last read or wrote them, and they're as they were when this was last asked: it has finished with them.
+    /// last read or wrote them, and they're as they were when this was last asked and the map's turn is free: it has finished
+    /// with them.
     /// </summary>
     bool changedOnDisk();
     /// <summary>
@@ -252,8 +261,8 @@ public:
     bool canWriteSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Port-only (Redux HD): a save of kind <paramref name="save"/> to <paramref name="path"/>, with
-    /// <paramref name="withMission"/> the mission's too, whole or not at all: one that stops part way puts the files back
-    /// as they were. The database's rows stay as written, and the mission's text goes before them.
+    /// <paramref name="withMission"/> the mission's too, whole or not at all: one that stops part way, or is cut short,
+    /// leaves the files, the database's rows and the open mission as they were (SaveBackup.h).
     /// </summary>
     /// <returns>Whether all of it was written; what couldn't be is said.</returns>
     bool saveWhole(const CString& path, bool withMission, MissionSave save);
@@ -262,7 +271,7 @@ public:
     /// <paramref name="withMission"/> the mission's too, and those of the one it takes the place of that go with it, but for
     /// the database and Redux HD's own pictures.
     /// </summary>
-    std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
+    virtual std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
@@ -281,7 +290,8 @@ public:
     /// and the global map from it, or keeps those it has when nothing the units move by has changed: the global map is
     /// slow to build.
     /// </summary>
-    void updatePathMaps(const CString& elvName);
+    /// <returns>Whether they were made; without them, which is said, the map keeps those it has.</returns>
+    bool updatePathMaps(const CString& elvName);
     /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
     /// them (.dat and .gmm) beside.
@@ -299,13 +309,19 @@ public:
     bool writeMovement(const CString& datName);
     /// <summary>
     /// Port-only (Redux HD): writes the mission <paramref name="name"/>'s rows into <paramref name="rows"/> and its files,
-    /// for a save of kind <paramref name="save"/>.
+    /// for a save of kind <paramref name="save"/>, whose transaction the rows are in.
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
     /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
     /// <returns>Whether it was written; one that wasn't is said.</returns>
     bool saveText(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): writes <paramref name="text"/> as the mission <paramref name="name"/>'s, for the save being
+    /// made.
+    /// </summary>
+    /// <returns>Whether it was written; one that wasn't is said.</returns>
+    bool writeText(const CString& name, const std::string& text);
     /// <summary>
     /// Port-only (Redux HD): the open mission's text, over the one it had, whose layout and comments stay. The first text
     /// of one read from a finished map's files begins with what is changed of it, in comments.
@@ -337,7 +353,7 @@ public:
     /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
     /// the scenario and global maps rebuilt (.dat, .gmm), the tiles to preload (.pre) and the tactical map pictures
     /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
-    /// mission's .fit and ABL scripts (FitAbl) into Data\Missions.
+    /// mission's .fit and ABL scripts (FitAbl) into Data\Missions. Port: it warns once all of it is written.
     /// </summary>
     /// <returns>Whether all of it was written; then the status bar says so.</returns>
     /// <remarks>
@@ -388,6 +404,19 @@ public:
     /// (MissionReadBack::Notes), as Problems lists it; none for another mission, and once it's saved.
     /// </summary>
     std::optional<std::vector<std::string>> readBackNotes;
+    /// <summary>
+    /// Port-only (Redux HD): whether the last save that failed left the files as they were; one it couldn't put back is
+    /// said.
+    /// </summary>
+    bool isPutBack = true;
+
+    /// <summary>
+    /// Port-only (Redux HD): the map maker's own script (OwnScript.h) of the open mission, for a save under another name:
+    /// its file as it is now, or for a map without files of its own, as an added one, what it was as the map opened, until
+    /// a save writes it, whatever has the file's name by then. None without one; the path of one that is there and can't
+    /// be read.
+    /// </summary>
+    std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript() const;
 
 protected:
     /// <summary>
@@ -440,6 +469,8 @@ protected:
     virtual void showEditor(bool multiplayer);
     /// <summary>The files of the map <paramref name="base"/> (its path without an extension) were written by a full save.</summary>
     virtual void drawHdPictures(const CString& base);
+    /// <summary>Port-only (Redux HD): writes a save's files, for <see cref="saveWhole"/>.</summary>
+    virtual bool writeSave(const CString& path, bool withMission, MissionSave save);
 
     /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
     int32_t _edits = 0;
@@ -448,25 +479,60 @@ protected:
     MapState _movementState;
 
 private:
+    /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
+    std::optional<std::vector<uint8_t>> _scriptAsOpened;
+
     /// <summary>
     /// Port-only (Redux HD): what a save to <paramref name="path"/> asks and refuses before it writes anything, with
     /// <paramref name="withMission"/> of the mission too.
     /// </summary>
     /// <returns>Whether the save goes on.</returns>
     bool mayBeSaved(const CString& path, bool withMission, MissionSave save);
-    /// <summary>Port-only (Redux HD): writes a save's files, for <see cref="saveWhole"/>.</summary>
-    bool writeSave(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="saveWhole"/> once every question is answered: with the map's turn, a copy of what
+    /// was there, and the rows in one transaction. Files that aren't as they were when it asked, <paramref name="asked"/>,
+    /// are another program's since, and stay.
+    /// </summary>
+    bool writeWhole(const CString& path, bool withMission, MissionSave save, const std::array<FileStamp, 3>& asked);
+    /// <summary>
+    /// Port-only (Redux HD): whether the files of the map <paramref name="base"/> (its path without an extension) that a save
+    /// asks about are as they were, <paramref name="asked"/>; the mission's text only <paramref name="withMission"/>. Those
+    /// that aren't are said.
+    /// </summary>
+    bool isAsAsked(const CString& base, const std::array<FileStamp, 3>& asked, bool withMission);
+    /// <summary>
+    /// Port-only (Redux HD): the turn of the map <paramref name="name"/>, for all of it to be read by one: a save of it that
+    /// was cut short is put back first.
+    /// </summary>
+    /// <returns>None, which is said, when another program writes it, or it can't be put back.</returns>
+    std::optional<MapTurn> turnToRead(const CString& name);
+    /// <summary>Port-only (Redux HD): writes <see cref="ownScript"/> for the mission <paramref name="name"/>.</summary>
+    bool writeOwnScript(const CString& name);
     /// <summary>What a full save writes after <see cref="saveMap"/>.</summary>
     bool writeRest(const CString& path, bool withMission);
+    /// <summary>A unit's orders that a save cleared.</summary>
+    struct ClearedOrders
+    {
+        MoverObject* unit;
+        std::unique_ptr<UnitBrain> orders;
+    };
+
     /// <summary>Port-only (Redux HD): clears the orders the map maker let a save clear.</summary>
-    void clearOrders();
+    /// <returns>Those they were, for a save that isn't made after all.</returns>
+    std::vector<ClearedOrders> clearOrders();
+    /// <summary>Loads the libraries (<see cref="loadLibraries"/>), up to the first that doesn't.</summary>
+    bool loadEachLibrary();
 
     /// <summary>Port-only (Redux HD): the units whose orders the save being made may clear.</summary>
     std::vector<MoverObject*> _ordersToClear;
+    /// <summary>Port-only (Redux HD): the files as they were before the save being made.</summary>
+    std::optional<SaveBackup> _backup;
     /// <summary>
-    /// Port-only (Redux HD): the open map's elevations and objects and its mission's text, as they were on the disk when
-    /// last read or written.
+    /// Port-only (Redux HD): the elevations and objects of the map <paramref name="base"/> (its path without an extension)
+    /// and its mission's text, as they are on the disk.
     /// </summary>
+    static std::array<FileStamp, 3> stampsOf(const CString& base);
+    /// <summary>Port-only (Redux HD): those of the open map, and as they were when last read or written.</summary>
     std::array<FileStamp, 3> fileStamps() const;
     std::array<FileStamp, 3> _stamps;
     /// <summary>Port-only (Redux HD): those last seen of files another program wrote.</summary>
