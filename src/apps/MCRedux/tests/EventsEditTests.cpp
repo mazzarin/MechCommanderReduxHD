@@ -851,6 +851,31 @@ TEST_CASE("Events box: a column typed without a row stays while its box is away 
     CHECK(!SettingOf(near, EventSettingId::PlaceCell).col.has_value());
 }
 
+TEST_CASE("Events box: a mistake is said of its own event, whatever the events are called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-paths");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    const MCEventCondition gone{.Ask = MCEventAsk::After, .Event = "gone"};
+    const MCEventCondition start{.Ask = MCEventAsk::Time};
+    const MCEventAction alarm{.Act = MCEventAct::Alarm};
+
+    for (const bool isFirst : {true, false})
+    {
+        const MCMissionEvent waits{.Name = "A", .When = {gone}, .Do = {alarm}};
+        const MCMissionEvent other{.Name = "A/when/1", .When = {start}, .Do = {alarm}};
+        edited.events = isFirst ? std::vector{waits, other} : std::vector{other, waits};
+        const EventsEdit edit(edited);
+        CHECK_EQ(edit.findingsOf(isFirst ? 0 : 1, EventLine{EventList::When, 0}).size(), 1U);
+        CHECK(edit.findingsOf(isFirst ? 1 : 0).empty());
+    }
+}
+
 TEST_CASE("Events box: back from a pick, it says what the map is like by then")
 {
     if (!MCEditorTestGame::HasEditor())
