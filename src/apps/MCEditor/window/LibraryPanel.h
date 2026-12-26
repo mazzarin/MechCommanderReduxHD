@@ -16,6 +16,8 @@ public:
     /// <summary>Takes an event of the pane.</summary>
     /// <returns>Whether it was one.</returns>
     bool act(const UiAct& act);
+    /// <summary>Empties the search, as Escape does: another map's things may be others.</summary>
+    void endSearch();
     /// <summary>To call before each drawing: asks the map what can be picked, and shows what changed.</summary>
     void update();
     /// <summary>The pane's picture <paramref name="name"/> ("piece:" and its number); none for another's.</summary>
@@ -43,7 +45,6 @@ private:
     };
 
     const std::vector<MapFeaturesModel::Tile>& shown() const;
-    void endSearch();
     void leaveSearch() const;
     /// <summary>Marks the match a row under the marked one, or over it, and so on for <paramref name="rows"/>.</summary>
     void markRows(bool isDown, int32_t rows);

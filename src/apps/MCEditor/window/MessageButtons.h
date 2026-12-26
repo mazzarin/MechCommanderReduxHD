@@ -19,7 +19,8 @@ struct MessageButton
 
 /// <summary>
 /// The buttons of a box of <paramref name="style"/> (MB_OK, MB_OKCANCEL, MB_YESNO or MB_YESNOCANCEL), the first by the
-/// right. As on Windows, Escape answers no question of yes or no: No may lose something, as the recovery copies.
+/// right. As on Windows, Escape answers no question of yes or no: No may lose something, as the recovery copies. Return is
+/// Yes, or No where the style has MB_DEFBUTTON2: there Yes loses something.
 /// </summary>
 inline std::vector<MessageButton> messageButtonsOf(UINT style)
 {
@@ -28,8 +29,9 @@ inline std::vector<MessageButton> messageButtonsOf(UINT style)
 
     if (kind == MB_YESNO || kind == MB_YESNOCANCEL)
     {
-        buttons.push_back({.answer = IDYES, .text = "Yes", .isEnter = true});
-        buttons.push_back({.answer = IDNO, .text = "No"});
+        const bool isNoFirst = (style & MB_DEFBUTTON2) != 0;
+        buttons.push_back({.answer = IDYES, .text = "Yes", .isEnter = !isNoFirst});
+        buttons.push_back({.answer = IDNO, .text = "No", .isEnter = isNoFirst});
     }
     else
     {

@@ -542,6 +542,12 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
         return;
     }
 
+    // As on Windows, a press on what is off in a box leaves the keys with the field that has them.
+    if (isBoxShown() && _ui->isTyping() && isOff(hovered))
+    {
+        return;
+    }
+
     if (const int number = MCRmlInput::ButtonOf(button.button); number >= 0)
     {
         _ui->context().ProcessMouseButtonDown(number, MCRmlInput::ModifiersOf(SDL_GetModState()));
@@ -746,7 +752,8 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     }
     else if (!box.key(key.key))
     {
-        giveKey(key);
+        // It may paste.
+        _ui->typeInField([&] { giveKey(key); });
 
         // What's typed in the field that Tab went to replaces its text.
         if (Rml::Element* const next = _ui->context().GetFocusElement(); key.key == SDLK_TAB && next != nullptr)
@@ -1448,6 +1455,7 @@ void MainWindow::mapGoes()
 void MainWindow::mapOpened(bool isMatch)
 {
     _isMatch = isMatch;
+    _library->endSearch();
     _pieces.start(isMatch);
     _map->start();
     _tactical->refresh();

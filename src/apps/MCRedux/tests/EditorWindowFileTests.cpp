@@ -310,6 +310,22 @@ TEST_CASE("Editor window: Escape doesn't answer a question of yes or no")
     CHECK_EQ(messageButtonsOf(MB_YESNO).front().answer, IDYES);
 }
 
+/// <summary>Return is the first button's, or the second's where a question asks for that: a No that keeps what was changed.</summary>
+TEST_CASE("Editor window: Return answers with the button the question says")
+{
+    const auto returnOf = [](UINT style)
+    {
+        const std::vector<MessageButton> buttons = messageButtonsOf(style);
+        CHECK_EQ(std::ranges::count_if(buttons, &MessageButton::isEnter), 1);
+        return std::ranges::find_if(buttons, &MessageButton::isEnter)->answer;
+    };
+
+    CHECK_EQ(returnOf(MB_OK), IDOK);
+    CHECK_EQ(returnOf(MB_YESNOCANCEL), IDYES);
+    CHECK_EQ(returnOf(MB_YESNO | MB_ICONQUESTION), IDYES);
+    CHECK_EQ(returnOf(MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2), IDNO);
+}
+
 /// <summary>
 /// Only No forgets the copies: a question that got no answer, as from a script without one, leaves them for the next start.
 /// </summary>

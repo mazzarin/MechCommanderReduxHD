@@ -684,6 +684,25 @@ TEST_CASE_ISOLATED("Editor window: a match of Map Features' search is marked and
     RunWindow(game, script);
 }
 
+/// <summary>Another map starts Map Features without the last one's search, and the arrows then have no match to go to.</summary>
+TEST_CASE_ISOLATED("Editor window: a map opened ends Map Features' search")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-search-map");
+    MakeOwnMap(game);
+    const std::string open = std::format("menu File > Open...\ntype {}\nkey Enter\n", OwnMap);
+    RunWindow(game, open + "key Cmd+Shift+F\ntype guard house\nkey Down Arrow\nexpect tile marked Guard House\n" +
+                        open +
+                        "expect class #library-clear hidden\nkey Cmd+Shift+F\nkey Right Arrow\nkey Down Arrow\n"
+                        "key PageDown\nkey Up Arrow\nexpect tile marked\n"
+                        // What's typed now is all there is in the field.
+                        "type guard house\nkey Down Arrow\nexpect tile marked Guard House\n");
+}
+
 /// <summary>
 /// A map with changes isn't closed or replaced before its map maker has said what becomes of them; a name the Save box
 /// can't take is refused, and the box stays.

@@ -174,6 +174,26 @@ std::vector<UiAct> UiListener::take()
     return std::exchange(_acts, {});
 }
 
+namespace
+{
+    /// <summary><paramref name="element"/> or the nearest it's in that has an event's name; null without one.</summary>
+    template <typename ElementType> ElementType* actingOf(ElementType* element)
+    {
+        while (element != nullptr && !element->HasAttribute(ACT))
+        {
+            element = element->GetParentNode();
+        }
+
+        return element;
+    }
+}
+
+bool isOff(const Rml::Element* element)
+{
+    const Rml::Element* const acting = actingOf(element);
+    return acting != nullptr && acting->IsClassSet(OFF_CLASS);
+}
+
 void UiListener::ProcessEvent(Rml::Event& event)
 {
     if (auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(event.GetTargetElement());
@@ -183,21 +203,14 @@ void UiListener::ProcessEvent(Rml::Event& event)
         return;
     }
 
-    for (Rml::Element* element = event.GetTargetElement(); element != nullptr; element = element->GetParentNode())
+    if (const Rml::Element* const acting = actingOf(event.GetTargetElement());
+        acting != nullptr && !acting->IsClassSet(OFF_CLASS))
     {
-        if (element->HasAttribute(ACT))
-        {
-            if (!element->IsClassSet(OFF_CLASS))
-            {
-                _acts.push_back({.name = element->GetAttribute<Rml::String>(ACT, ""),
-                                 .value = element->GetAttribute<Rml::String>(VALUE, ""),
-                                 .kind = event.GetId(),
-                                 .typed = event.GetParameter<Rml::String>("value", ""),
-                                 .button = event.GetParameter<int>("button", UiAct::LEFT_BUTTON)});
-            }
-
-            return;
-        }
+        _acts.push_back({.name = acting->GetAttribute<Rml::String>(ACT, ""),
+                         .value = acting->GetAttribute<Rml::String>(VALUE, ""),
+                         .kind = event.GetId(),
+                         .typed = event.GetParameter<Rml::String>("value", ""),
+                         .button = event.GetParameter<int>("button", UiAct::LEFT_BUTTON)});
     }
 }
 

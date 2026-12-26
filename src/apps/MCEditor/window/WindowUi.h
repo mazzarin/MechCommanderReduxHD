@@ -74,6 +74,9 @@ private:
     Rml::ObserverPtr<Rml::Element> _openList;
 };
 
+/// <summary>Whether <paramref name="element"/>, or what it's in, is something to press that is off now; null is not.</summary>
+bool isOff(const Rml::Element* element);
+
 class WindowUi
 {
 public:

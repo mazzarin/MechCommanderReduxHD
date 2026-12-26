@@ -841,4 +841,36 @@ TEST_CASE_ISOLATED("Events box: a condition of any of several is changed in a bo
                                 OwnMap));
 }
 
+/// <summary>A press on what is off does nothing, as on Windows: the name typed stays, and the box with it.</summary>
+TEST_CASE_ISOLATED("Events box: a press on OK while it's off keeps the name typed and the box")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("event-box-off");
+    MakeOwnMap(game, MissionWith(ThreeEvents));
+    RunWindow(game, std::format("menu File > Open...\n"
+                                "type {0}\n"
+                                "key Enter\n"
+                                "menu Mission > Events...\n"
+                                "click #name-box\n"
+                                "key Cmd+A\n"
+                                "type last\n"
+                                "expect class #ok off\n"
+                                "click #ok\n"
+                                "expect class #ok off\n"
+                                "expect value #name-box last\n"
+                                "expect text #finding Another event has this name.\n"
+                                // The keys are still the field's.
+                                "type er\n"
+                                "expect value #name-box laster\n"
+                                "click #ok\n"
+                                "menu Mission > Events...\n"
+                                "expect text #events laster\n"
+                                "key Esc\n",
+                                OwnMap));
+}
+
 #endif
