@@ -83,7 +83,9 @@ namespace MCEditorPlay
             {
                 if (entry.is_regular_file() && !entry.is_symlink())
                 {
-                    _Files.push_back(to / entry.path().lexically_relative(from));
+                    // In the folders that are there, however they're spelled: an earlier test's data/savegame is the one
+                    // the game reads on Linux.
+                    _Files.push_back(MCEditorTestGame::Found(to / entry.path().lexically_relative(from)));
                     std::filesystem::create_directories(_Files.back().parent_path());
                     std::filesystem::copy_file(entry.path(), _Files.back(),
                                                std::filesystem::copy_options::overwrite_existing);
