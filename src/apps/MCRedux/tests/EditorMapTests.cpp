@@ -1206,7 +1206,8 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
   "objectives": [{ "do": "destroy all enemies" }]
 }
 )";
-    constexpr double NoSuchVehicle = 999;
+    // The second is the Sedan's number but for the digit that is a 'Mech's variant.
+    constexpr double NoSuchVehicles[] = {999, 31590};
     const MCEditorTestGame game("wrong-unit");
     {
         const MCMissionReading reading = MCReadMission(Text);
@@ -1228,9 +1229,10 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
         return document.map;
     };
 
+    for (const double vehicle : NoSuchVehicles)
     {
         MapDocument document;
-        CHECK_EQ(opened(document)->movers.size(), size_t{3});
+        CHECK_EQ(opened(document)->movers.size(), vehicle == NoSuchVehicles[0] ? size_t{3} : size_t{2});
         CHECK(std::ranges::any_of(document.map->movers, [](const EditorObject* unit)
                                   { return std::string_view(objectTypeName(unit->id)) == "Elemental"; }));
 
@@ -1250,18 +1252,19 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
         rows.Open(dbOpenDynaset, stranger, 0);
         REQUIRE(!rows.IsEOF());
         rows.Edit();
-        rows.m_VehicleID = NoSuchVehicle;
+        rows.m_VehicleID = vehicle;
         rows.Update();
-    }
+        rows.Close();
 
-    MapDocument document;
-    const EditorMap& map = *opened(document);
-    CHECK_EQ(map.movers.size(), size_t{2});
-    CHECK_EQ(map.unlistedUnits, 1);
+        MapDocument again;
+        const EditorMap& map = *opened(again);
+        CHECK_EQ(map.movers.size(), size_t{2});
+        CHECK_EQ(map.unlistedUnits, 1);
 
-    for (const EditorObject* unit : map.movers)
-    {
-        CHECK_EQ(static_cast<const MoverObject*>(unit)->brain->type, int32_t{BRAIN_NULL});
+        for (const EditorObject* unit : map.movers)
+        {
+            CHECK_EQ(static_cast<const MoverObject*>(unit)->brain->type, int32_t{BRAIN_NULL});
+        }
     }
 }
 
