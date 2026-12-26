@@ -547,7 +547,9 @@ std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
 
         if (!script.empty() && !scripts.has(script))
         {
-            unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)), .Script = script});
+            unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)),
+                                  .Script = script,
+                                  .IsMisnamed = !isUnitScriptName(script)});
         }
     }
 

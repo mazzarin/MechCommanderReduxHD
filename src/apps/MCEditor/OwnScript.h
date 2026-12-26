@@ -49,6 +49,12 @@ OwnScript ownScriptIn(const CString& name);
 bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CString& name);
 
 /// <summary>
+/// Whether <paramref name="script"/> can be the name of a unit's script: plain letters, as a map package's names are
+/// (MCMapPackage).
+/// </summary>
+bool isUnitScriptName(std::string_view script);
+
+/// <summary>
 /// The scripts units can run, as they are while it lives: each is looked for once, and the game's archives are read once,
 /// for the first that isn't loose.
 /// </summary>

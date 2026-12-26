@@ -1121,6 +1121,7 @@ Click a problem to select its cause on the map.
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
+| "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
@@ -2355,7 +2356,8 @@ endfunction;
 ### A Script for a Unit
 
 1. Write the script. The archive `MISSION.FST` contains the scripts of the 1998 units.
-2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Do not end its name with `Orders`.
+2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Its name can have only the letters A to Z,
+   numbers, spaces, `-`, `.` and `_`. Do not end the name with `Orders`.
 3. Open the [settings of the unit](#unit-settings).
 4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
    `"script": "lookout"`.
