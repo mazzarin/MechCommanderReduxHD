@@ -19,6 +19,13 @@ template <std::integral Number = int32_t> std::optional<Number> wholeNumberOf(st
     return error == std::errc() && stop == end ? std::optional(number) : std::nullopt;
 }
 
+/// <summary>The digits of <paramref name="text"/> alone, as a number's field takes them.</summary>
+inline std::string digitsOf(std::string text)
+{
+    std::erase_if(text, [](char letter) { return letter < '0' || letter > '9'; });
+    return text;
+}
+
 /// <summary>The number <paramref name="text"/> is; none for anything else.</summary>
 inline std::optional<float> numberOf(const std::string& text)
 {

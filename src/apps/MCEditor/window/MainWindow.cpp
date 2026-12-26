@@ -592,7 +592,14 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     }
     else if (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER)
     {
-        isOnButton ? focus->Click() : box.accept();
+        if (_ui->isTypingLines())
+        {
+            giveKey(key);
+        }
+        else
+        {
+            isOnButton ? focus->Click() : box.enter();
+        }
     }
     else if (key.key == SDLK_SPACE && isOnButton)
     {

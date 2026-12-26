@@ -37,7 +37,9 @@ struct UiAct
 class UiListener final : public Rml::EventListener
 {
 public:
-    /// <summary>Listens to clicks, double clicks, presses and changed fields in <paramref name="document"/>.</summary>
+    /// <summary>
+    /// Listens to clicks, double clicks, presses, and fields changed and left by the keys, in <paramref name="document"/>.
+    /// </summary>
     void listenTo(Rml::ElementDocument& document);
     void ProcessEvent(Rml::Event& event) override;
     /// <summary>The events since the last call.</summary>
@@ -87,6 +89,8 @@ public:
     Rml::Context& context() { return *_context; }
     /// <summary>Whether what is typed goes to a text field.</summary>
     bool isTyping() const;
+    /// <summary>Whether to one of several lines, where Enter starts another.</summary>
+    bool isTypingLines() const;
     /// <summary>Lays the documents out and moves what moves in them.</summary>
     void update();
     std::expected<void, std::string> draw();
@@ -95,8 +99,8 @@ private:
     WindowUi(SDL_Window& window, SDL_Renderer& renderer, PictureSource pictures);
     std::expected<void, std::string> start();
     std::expected<void, std::string> drawWithoutChip(const MCUiDraws& draws);
-    /// <summary>Reads the font file <paramref name="file"/> as the family the sheets name.</summary>
-    bool loadFace(const std::filesystem::path& file, Rml::Style::FontWeight weight);
+    /// <summary>Reads the font file <paramref name="file"/> as the sheets' <paramref name="family"/>.</summary>
+    bool loadFace(const std::filesystem::path& file, Rml::Style::FontWeight weight, const char* family);
 
     SDL_Renderer& _renderer;
     PictureSource _pictures;
