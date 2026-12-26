@@ -11428,16 +11428,18 @@ namespace
     /// <summary>
     /// The sweep's force for a drop of <paramref name="weight"/> tons with <paramref name="slots"/> places: as many units
     /// as the weight gives a light 'Mech each (one at least, four at most), each the heaviest of the ladder whose store
-    /// row weighs its share or less, vehicles where there aren't MechWarriors for as many 'Mechs. Their MechWarriors are
-    /// picked as they're bought.
+    /// row weighs its share or less, vehicles where there aren't MechWarriors for as many 'Mechs, or as many 'Mechs as
+    /// there are MechWarriors where the store sells no vehicle. Their MechWarriors are picked as they're bought.
     /// </summary>
     std::vector<MCSweepUnit> ChooseForce(MCCampaignScreen& screen, int32_t weight, size_t slots)
     {
+        const size_t crews = MechWarriorsAtHand(screen);
+        const size_t most =
+            GlobalLog()->PurVehicleList->Vehicles.empty() ? std::min(SweepMostUnits, crews) : SweepMostUnits;
         const size_t units = std::clamp<size_t>(
-            std::min({SweepMostUnits, slots, static_cast<size_t>(std::max(weight, 0) / SweepLightestMech)}), 1,
-            SweepMostUnits);
+            std::min({most, slots, static_cast<size_t>(std::max(weight, 0) / SweepLightestMech)}), 1, SweepMostUnits);
         const int32_t share = weight / static_cast<int32_t>(units);
-        const bool crewed = MechWarriorsAtHand(screen) >= units;
+        const bool crewed = crews >= units;
 
         for (const MCSweepChassis& chassis : SweepLadder)
         {
