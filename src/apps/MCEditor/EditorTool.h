@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 class EditorAction;
 class EditorMap;
 
@@ -73,8 +75,8 @@ public:
     /// Port-only (Redux HD): draws what the tool shows with the cursor at view position <paramref name="position"/>,
     /// where that is more than one image.
     /// </summary>
-    /// <returns>Whether it did; else the view draws the tool's cursor image.</returns>
-    virtual bool drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas);
+    /// <returns>Whether anything shows; none when the view draws the tool's cursor image instead.</returns>
+    virtual std::optional<bool> drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas);
     /// <summary>
     /// Follows the cursor at view position (<paramref name="x"/>, <paramref name="y"/>) between uses (the link tools'
     /// line); nothing here.

@@ -562,7 +562,8 @@ TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a los
     std::filesystem::remove(game.TextPath(YardMap));
     MapDocument document;
     open(document);
-    CHECK(MCEditorTestGame::Said().starts_with("The orders of 1 units are only in the mission's text file"));
+    CHECK(
+        MCEditorTestGame::Said().starts_with("Units whose orders the editor cannot find: 1. Their orders are only in"));
 }
 
 namespace

@@ -67,18 +67,23 @@ namespace
     inline constexpr const char* UNLISTED_UNITS = "The editor does not know %d of this mission's units, so it does not "
                                                   "show them. If you save the mission, it removes them.";
     /// <summary>Port-only (Redux HD): and of a mission read from a finished map's files that a save changes.</summary>
+    inline constexpr const char* EDIT_A_COPY =
+        "You can edit this map and save it with a new name. The original does not change.";
+    /// <summary>The same for a map with files of its own, which Save writes over.</summary>
+    inline constexpr const char* EDIT_THE_MAP =
+        "You can edit this map. To keep the original, select File > Save As and use a new name.";
     inline constexpr const char* SCRIPT_LOST =
-        "You can edit this map and save it with a new name. The original does not change.\n\n"
-        "The editor cannot read all of the map's script. Your copy will not have some of its events or objectives.";
+        "\n\nThe editor cannot read all of the map's script. When you save the map, some events, objectives or unit "
+        "orders can be lost.";
     /// <summary>Port-only (Redux HD): and when that leaves a team without an objective, which no save takes.</summary>
     inline constexpr const char* OBJECTIVES_LOST =
-        "\n\nBefore you save your copy, give each team an objective: select Mission > Objectives - Team 1 and "
+        "\n\nBefore you save, give each team an objective: select Mission > Objectives - Team 1 and "
         "Objectives - Team 2.";
-    inline constexpr const char* WHERE_LISTED = "\n\nFor the full list, select View > Problems.";
+    inline constexpr const char* WHERE_LISTED = "\n\nThe Problems list (View > Problems) shows each difference.";
     /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
     inline constexpr const char* UNREAD_ORDERS =
-        "The orders of %d units are only in the mission's text file, and that file is missing or has mistakes. If you "
-        "save the mission, these units attack from where they stand.";
+        "Units whose orders the editor cannot find: %d. Their orders are only in the mission's text file, and that "
+        "file is missing or has mistakes. If you save the mission, these units attack from where they stand.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -376,7 +381,8 @@ void MapDocument::tellOfHiddenObjects()
     {
         const bool lacksObjectives =
             std::ranges::contains(findProblems().list, MCMapProblemKind::TeamObjectives, &MCMapProblem::Kind);
-        AfxMessageBox(CString(SCRIPT_LOST) + (lacksObjectives ? OBJECTIVES_LOST : "") + WHERE_LISTED,
+        AfxMessageBox(CString(m_strPathName.IsEmpty() ? EDIT_A_COPY : EDIT_THE_MAP) + SCRIPT_LOST +
+                          (lacksObjectives ? OBJECTIVES_LOST : "") + WHERE_LISTED,
                       MB_OK | MB_ICONINFORMATION);
     }
 

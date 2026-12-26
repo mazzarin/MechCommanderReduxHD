@@ -36,6 +36,7 @@ bool MapDocument::keepRecoveryCopy()
     copy.path = m_strPathName;
     copy.multiplayer = map->isMatchMap();
     copy.notes = readBackNotes.value_or(std::vector<std::string>());
+    copy.isScriptLost = isScriptLost;
     const QuietSave quiet;
     RecoveryFolder folder(copy.slot);
 
@@ -166,6 +167,8 @@ bool MapDocument::openRecoveryCopy(const RecoveryCopy& copy)
     {
         readBackNotes = copy.notes;
     }
+
+    isScriptLost = copy.isScriptLost;
 
     // Under the name it was open by, with its changes not saved yet.
     if (copy.path.IsEmpty())

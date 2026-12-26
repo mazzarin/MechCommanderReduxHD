@@ -37,8 +37,8 @@ public:
     /// </summary>
     bool canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
     /// <summary>Draws each piece where it would go, green or red.</summary>
-    /// <returns>true.</returns>
-    bool drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas) override;
+    /// <returns>Whether any shows: none does off the map.</returns>
+    std::optional<bool> drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas) override;
 
     /// <summary>What the map maker is told of the units put down whose orders were cleared; empty for none.</summary>
     CString clearedOrdersText() const;

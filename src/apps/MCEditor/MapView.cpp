@@ -497,6 +497,13 @@ void MapView::zoomCommand(bool zoomIn)
     }
 
     zoomer.end();
+
+    // EB-207 fixed: in the original the Zoom Out tool doesn't hear of a zoom made another way: its next click takes the
+    // tiles' size from its own, which is then not the view's.
+    if (toolCommand == ID_TOOLS_ZOOM_IN || toolCommand == ID_TOOLS_ZOOM_OUT)
+    {
+        static_cast<ZoomTool*>(tool)->follow(viewZoom);
+    }
 }
 
 void MapView::viewToolCommand(int32_t command, EditorTool* (*make)())
@@ -520,23 +527,25 @@ void MapView::viewToolCommand(int32_t command, EditorTool* (*make)())
     redraw();
 }
 
-void MapView::drawToolCursor()
+bool MapView::drawToolCursor()
 {
     EditorTool* cursorTool = tool != nullptr ? tool : &defaultCursor;
     POINT cursor;
 
     if (!cursorOnMap(cursor))
     {
-        return;
+        return false;
     }
 
     const int32_t zoom = zoomLevel();
 
     const POINT position = {origin.x + cursor.x, origin.y + cursor.y};
 
-    if (cursorTool->drawOnMap(*map(), position, {bits, bitsWidth, bitsHeight, origin, zoom}))
+    if (const std::optional<bool> shows =
+            cursorTool->drawOnMap(*map(), position, {bits, bitsWidth, bitsHeight, origin, zoom});
+        shows.has_value())
     {
-        return;
+        return *shows;
     }
 
     POINT topLeft = {};
@@ -550,7 +559,7 @@ void MapView::drawToolCursor()
 
     if (image == nullptr || centreX <= 0 || centreX >= bitsWidth || centreY <= 0 || centreY >= bitsHeight)
     {
-        return;
+        return false;
     }
 
     int32_t left = centreX - (size.cx >> 1);
@@ -588,6 +597,8 @@ void MapView::drawToolCursor()
         destination += bitsWidth;
         image += size.cx;
     }
+
+    return true;
 }
 
 void MapView::selectTool(bool area, int32_t command)
@@ -1444,10 +1455,7 @@ void MapView::drawMap(HDC dc)
         std::swap(_drawn, _now);
     }
 
-    if (cursorInView)
-    {
-        drawToolCursor();
-    }
+    cursorShows = cursorInView && drawToolCursor();
 }
 
 void MapView::drawPicture(HDC dc, bool links)

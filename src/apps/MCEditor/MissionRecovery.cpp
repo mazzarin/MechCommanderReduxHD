@@ -22,6 +22,8 @@ namespace
     /// <summary>What the copy file calls a match map and a single-player one.</summary>
     const char* const MATCH_MAP = "match";
     const char* const SOLO_MAP = "solo";
+    /// <summary>After the kind, of a map a save of which loses something its script does.</summary>
+    constexpr std::string_view SCRIPT_LOST_MARK = " script-lost";
     /// <summary>The mission database.</summary>
     const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
     /// <summary>What SQLite adds to a database's name for the file it undoes an unfinished change from.</summary>
@@ -55,8 +57,19 @@ namespace
         std::string kind;
 
         if (GetFileAttributesExA(path, GetFileExInfoStandard, &attributes) == FALSE || !std::getline(file, name) ||
-            !std::getline(file, map) || !std::getline(file, kind) || name.empty() ||
-            (kind != MATCH_MAP && kind != SOLO_MAP))
+            !std::getline(file, map) || !std::getline(file, kind) || name.empty())
+        {
+            return std::nullopt;
+        }
+
+        const bool isScriptLost = kind.ends_with(SCRIPT_LOST_MARK);
+
+        if (isScriptLost)
+        {
+            kind.resize(kind.size() - SCRIPT_LOST_MARK.size());
+        }
+
+        if (kind != MATCH_MAP && kind != SOLO_MAP)
         {
             return std::nullopt;
         }
@@ -73,7 +86,8 @@ namespace
                             .path = map.c_str(),
                             .multiplayer = kind == MATCH_MAP,
                             .written = attributes.ftLastWriteTime,
-                            .notes = std::move(notes)};
+                            .notes = std::move(notes),
+                            .isScriptLost = isScriptLost};
     }
 
     /// <summary>Deletes the file that says the copy in the folder <paramref name="folder"/> is whole.</summary>
@@ -198,7 +212,8 @@ bool RecoveryFolder::complete(const RecoveryCopy& copy)
     FileOut file(path);
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
-         << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';
+         << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << (copy.isScriptLost ? SCRIPT_LOST_MARK : std::string_view())
+         << '\n';
     std::ranges::copy(copy.notes, std::ostream_iterator<std::string>(file, "\n"));
     file.close();
 

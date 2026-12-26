@@ -636,6 +636,7 @@ void MainWindow::openPopup(const PopupMenu& popup, SDL_FPoint point)
     menu.SetInnerRML(rml);
     menu.SetClass(HIDDEN, false);
     _isPopupOpen = true;
+    _map->pointerLeft();
     _ui->update();
     // Beside the pointer, or on its other side where there's no room.
     const Rml::Vector2f size = menu.GetBox().GetSize(Rml::BoxArea::Border);

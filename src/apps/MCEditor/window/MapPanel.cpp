@@ -240,6 +240,8 @@ void MapPanel::pointerMoved(SDL_FPoint point, SDL_Keymod held)
         return;
     }
 
+    // Back where it left, the map has no pointer in it until it's drawn again.
+    _isStale = _isStale || !cursorInView;
     cursorInView = true;
 
     if (const CPoint at = toMap(point); hasMoved(at))

@@ -144,7 +144,9 @@ private:
     void takeWheel(const SDL_MouseWheelEvent& wheel);
     /// <summary>Two fingers on a trackpad moved apart or together: the map zooms where the pointer is.</summary>
     void takePinch(const SDL_PinchFingerEvent& pinch);
-    void zoomAtPointer(bool zoomIn);
+    /// <summary>Zooms with what is under the pointer staying there.</summary>
+    /// <returns>Whether it did: not past the last step, nor in the middle of a drag.</returns>
+    bool zoomAtPointer(bool zoomIn);
     /// <summary>Shows one pointer: the system's, or over the map the tool's, which is drawn into it.</summary>
     void showOnePointer();
     void takeKey(const SDL_KeyboardEvent& key);

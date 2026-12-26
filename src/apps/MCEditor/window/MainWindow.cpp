@@ -352,8 +352,9 @@ void MainWindow::round()
             }
         });
     update();
-    showOnePointer();
     draw();
+    // By what the map has just drawn.
+    showOnePointer();
 
     if (!(_options.isHidden ? SDL_FlushRenderer(_renderer.get()) : SDL_RenderPresent(_renderer.get())))
     {
@@ -695,24 +696,27 @@ void MainWindow::takePinch(const SDL_PinchFingerEvent& pinch)
 
     _pinch *= pinch.scale;
 
+    // Past the last step it counts from there, or the fingers' first move back would zoom the other way.
     if (_pinch >= PINCH_STEP)
     {
-        zoomAtPointer(true);
-        _pinch /= ZOOM_STEP;
+        _pinch = zoomAtPointer(true) ? _pinch / ZOOM_STEP : 1.0f;
     }
     else if (_pinch <= 1.0f / PINCH_STEP)
     {
-        zoomAtPointer(false);
-        _pinch *= ZOOM_STEP;
+        _pinch = zoomAtPointer(false) ? _pinch * ZOOM_STEP : 1.0f;
     }
 }
 
-void MainWindow::zoomAtPointer(bool zoomIn)
+bool MainWindow::zoomAtPointer(bool zoomIn)
 {
-    if (stateOf(zoomIn ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT).isEnabled)
+    // Not in the middle of a drag: a selection has where it began in the view's pixels.
+    if (_map->isDragging() || !stateOf(zoomIn ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT).isEnabled)
     {
-        _map->zoomAt(_pointer, zoomIn);
+        return false;
     }
+
+    _map->zoomAt(_pointer, zoomIn);
+    return true;
 }
 
 void MainWindow::showOnePointer()

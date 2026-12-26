@@ -77,9 +77,10 @@ public:
     /// </summary>
     void zoomAt(SDL_FPoint point, bool zoomIn);
     /// <summary>
-    /// Whether the map draws the tool's pointer, in the place of the system's: that one is hidden for as long.
+    /// Whether the map as it was last drawn has the tool's pointer, in the place of the system's: that one is hidden for as
+    /// long.
     /// </summary>
-    bool showsPointer() const { return map() != nullptr && cursorInView && contains(_pointer); }
+    bool showsPointer() const { return map() != nullptr && cursorInView && cursorShows && contains(_pointer); }
     /// <summary>A scroll bar's thumb: where it starts and how long it is, as parts of its track.</summary>
     struct Bar
     {

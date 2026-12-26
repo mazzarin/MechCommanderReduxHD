@@ -18,7 +18,8 @@
 //     release PLACE                  lets go there
 //     choose #ID TEXT                chooses the line TEXT of a drop-down list
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
-//     pinch PLACE NUMBER             moves two fingers on a trackpad there, that many times as far apart
+//     pinch PLACE NUMBER[,NUMBER...]  moves two fingers on a trackpad there, that many times as far apart, then as many
+//                                    times that for each number more
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
 //     file FILE                      the file chosen in the system's box that comes next, "none" to cancel it
 //     start                          asks what the editor asks as it starts, which a script's window doesn't

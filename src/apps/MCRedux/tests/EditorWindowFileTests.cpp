@@ -242,6 +242,28 @@ TEST_CASE_ISOLATED("Editor window: a mission the editor closed on is offered at 
     CHECK_EQ(Different(recovered, MCEditorWindowRun::FilesOf(other)), "");
 }
 
+/// <summary>A finished map recovered after a crash still says what a save of it can lose.</summary>
+TEST_CASE_ISOLATED("Editor window: a finished map recovered after a crash says what a copy of it will not have")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-recovery-finished");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    game.TakeRoomFiles();
+    constexpr std::string_view Lost = "The editor cannot read all of the map's script.";
+    const std::string opened =
+        SaidBy(game, "menu File > Open...\ntype arena\nanswer ok\nkey Enter\n" + std::string(PlaceHangar) +
+                         std::string(PassTwoMinutes) +
+                         std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
+    CHECK(opened.contains(Lost));
+    std::filesystem::copy_file(Folder(game) / "copy.txt", Folder(game) / FirstCopy);
+    CHECK(SaidBy(game, "answer yes\nanswer ok\nstart\n").contains(Lost));
+}
+
 /// <summary>
 /// The copy refused is gone, and the start goes on to its boxes; those cancelled close the editor. A copy that can't be kept
 /// says so, and the map stays as it is.

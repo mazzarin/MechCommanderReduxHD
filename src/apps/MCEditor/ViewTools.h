@@ -58,6 +58,8 @@ private:
 class ZoomTool : public CursorTool
 {
 public:
+    /// <summary>Port-only (Redux HD): the view was zoomed to <paramref name="now"/> in another way (EB-207).</summary>
+    void follow(float now) { zoom = now; }
     /// <summary>The Zoom In tool with <paramref name="zoomIn"/>, else the Zoom Out tool, starting at <paramref name="zoom"/>.</summary>
     /// <remarks>Built inline by the view's commands (0x004200d0, 0x00420390).</remarks>
     ZoomTool(bool zoomIn, float zoom);

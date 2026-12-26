@@ -2348,7 +2348,7 @@ To use `--data` each time, make a shortcut:
 | The incorrect team wins a match | Open the map. Then save it again. This corrects a map on which the two teams have different numbers of primary objectives. |
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
-| "You can edit this map and save it with a new name..." | You can continue. The editor cannot read all of the map's script. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "You can edit this map..." | You can continue. The editor cannot read all of the map's script. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 | "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
 | "The last save of this map stopped before its end..." | The last save of the map stopped before its end. Some buildings and trees are not on the map. Put them on the map again. If you have a copy of the file, use the copy. |
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |

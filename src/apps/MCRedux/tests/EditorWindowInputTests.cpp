@@ -586,8 +586,8 @@ TEST_CASE_ISOLATED("Editor window: a finished map says what a copy of it will no
               "key Enter\n"
               "menu File > Exit\n",
               "message: You can edit this map and save it with a new name. The original does not change.\n\nThe editor "
-              "cannot read all of the map's script. Your copy will not have some of its events or objectives.\n\nFor "
-              "the full list, select View > Problems.\n");
+              "cannot read all of the map's script. When you save the map, some events, objectives or unit orders can "
+              "be lost.\n\nThe Problems list (View > Problems) shows each difference.\n");
 }
 
 /// <summary>
@@ -620,11 +620,28 @@ TEST_CASE_ISOLATED("Editor window: one pointer shows at a time")
                     "expect pointer system\n"
                     "move 500,400\n"
                     "expect pointer map\n"
+                    // Back at the same place.
+                    "move #tactical-view\n"
+                    "expect pointer system\n"
+                    "move 500,400\n"
+                    "expect pointer map\n"
                     "click 500,400 right\n"
                     "expect pointer system\n"
                     "key Esc\n"
                     "move 510,400\n"
                     "expect pointer map\n"
+                    // A building picked shows on the ground alone: past the map's top corner there is the system's.
+                    "menu View > Zoom Out\n"
+                    "menu View > Zoom Out\n"
+                    "key Cmd+Shift+F\n"
+                    "type hangar\n"
+                    "click piece Hangar\n"
+                    "move cell 180,180\n"
+                    "expect pointer map\n"
+                    "move cell 0,0\n"
+                    "move 20,80\n"
+                    "expect pointer system\n"
+                    "key Esc\n"
                     "menu File > Exit\n");
 }
 
@@ -660,6 +677,24 @@ TEST_CASE_ISOLATED("Editor window: a pinch zooms the map where the pointer is")
                     "expect text #place-cell Cell 169, 162\n"
                     "move 500,400\n"
                     "expect text #place-cell Cell 163, 167\n"
+                    // The fingers further apart than the last step, and a little back: it stays.
+                    "pinch 500,400 1.6\n"
+                    "pinch 500,400 1.6\n"
+                    "pinch 500,400 1.5,0.88\n"
+                    "expect menu off View > Zoom In\n"
+                    // Not in the middle of a drag.
+                    "menu Tools > Select Area\n"
+                    "press 500,400\n"
+                    "pinch 500,400 0.5\n"
+                    "release 500,400\n"
+                    "expect menu off View > Zoom In\n"
+                    // The Zoom Out tool knows of a zoom made another way.
+                    "menu Tools > Zoom Out\n"
+                    "pinch 500,400 0.5\n"
+                    "pinch 500,400 1.6\n"
+                    "click 500,400\n"
+                    "expect menu on View > Zoom In\n"
+                    "expect menu on View > Zoom Out\n"
                     "menu File > Exit\n");
 }
 

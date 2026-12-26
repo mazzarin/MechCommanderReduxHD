@@ -933,7 +933,7 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "The text of team 1's objective 1 has 41 letters. Your copy keeps the first 40."},
          {"a long briefing", briefing, "Take it.", longText, "Team 1's briefing has 30001 letters"},
          {"more files than are read", script, "function init;", includes + "function init;",
-          "The script has too many files"},
+          "The script has too many files. The editor read 1 of them."},
          {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
           "The script has too many lines"},
          {"a time limit no text says to the second", fit, "l TimeLeft =1200", "l TimeLeft =7000",
@@ -999,7 +999,8 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
          {"an action that is done only sometimes", start, "Obj_0_Action_2_Success = TRUE;",
           "if (gametime > 9.0) then\nObj_0_Action_2_Success = TRUE;\nendif;", ": \"Obj_0_Action_2_Success = TRUE\""},
          {"a name given to another building", start, "objectChangeSides(35768,3);",
-          "objectChangeSides(35768,3);\nTurret_Control_009358000 = 34160;", ": \"Turret_Control_009358000 = 34160\""},
+          "objectChangeSides(35768,3);\nTurret_Control_009358000 = 34160;",
+          ": \"Turret_Control_009358000 = 34160\". Your copy will not have it."},
          {"a side asked for before it is changed", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
           "Mech_Bay_009158000Alignment = CLAN;\nAlarmed = Mech_Bay_009158000Alignment;\n"
           "Mech_Bay_009158000Alignment = NEUTRAL;",

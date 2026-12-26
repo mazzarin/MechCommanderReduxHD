@@ -4,6 +4,8 @@
 #include <charconv>
 #include <expected>
 #include <format>
+#include <functional>
+#include <numeric>
 #include <set>
 #include <span>
 #include <sstream>
@@ -380,8 +382,7 @@ namespace
 
             if (_script.hasMoreFiles)
             {
-                note("The script has too many files. The editor read {} of them.",
-                     _script.files.size() + _script.missing.size());
+                note("The script has too many files. The editor read {} of them.", _script.files.size());
             }
 
             if (_script.hasMoreLines)
@@ -629,7 +630,8 @@ namespace
 
             if (!isEditors)
             {
-                note("The 'Mechs in the drop zones have special positions. Your copy has the standard positions.");
+                note("The 'Mechs in the drop zones have special positions or directions. Your copy has the standard "
+                     "ones.");
             }
 
             if (const int32_t tune = _fit.whole(MUSIC_BLOCK, "scenarioTuneNum"); tune != 0)
@@ -2327,6 +2329,7 @@ namespace
             if (!written.has_value())
             {
                 note("The editor cannot compare your copy with the original: {}.", written.error());
+                _result.IsScriptLost = true;
                 return;
             }
 
@@ -2431,6 +2434,7 @@ namespace
             if (!own.isWhole() || !saved.isWhole())
             {
                 note("The script is too large to compare with your copy.");
+                _result.IsScriptLost = true;
                 return;
             }
 
@@ -2660,6 +2664,7 @@ namespace
         void noteMoved(const std::vector<ScriptDifference>& moved)
         {
             const size_t shown = moved.size() <= LINES_QUOTED ? moved.size() : 1;
+            _result.IsScriptLost = _result.IsScriptLost || !moved.empty();
 
             for (const ScriptDifference& difference : std::span(moved).first(shown))
             {
@@ -2723,11 +2728,20 @@ namespace
                                    explained(difference.deed->text), whereOf(difference, written));
             };
 
+            // Of many, those that meet or fail an objective or bring a unit in are each said, and the rest together.
             if (differences.size() > LINES_QUOTED)
             {
-                note("Your copy adds {} lines to the script. The first is {}.", differences.size(),
-                     quoted(*added.front().first));
-                return;
+                const auto isPlain = [](const Added& one) { return explained(one.first->deed->text).empty(); };
+                const auto plain = std::ranges::stable_partition(added, std::not_fn(isPlain));
+
+                if (plain.size() > 1)
+                {
+                    const size_t lines = std::transform_reduce(plain.begin(), plain.end(), size_t{0}, std::plus{},
+                                                               [](const Added& one) { return one.count; });
+                    note("Your copy adds {} lines to the script. The first is {}.", lines,
+                         quoted(*plain.front().first));
+                    added.erase(plain.begin(), plain.end());
+                }
             }
 
             for (const auto& [first, count] : added)

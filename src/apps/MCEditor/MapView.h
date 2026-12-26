@@ -219,7 +219,8 @@ protected:
     /// Draws the tool's cursor image at the cursor into the bitmap, or its "not allowed" one where it can't be applied.
     /// </summary>
     /// <remarks>0x0041be50.</remarks>
-    void drawToolCursor();
+    /// <returns>Port-only (Redux HD): whether it shows: nothing does off the map with some tools, and at its edges.</returns>
+    bool drawToolCursor();
 
     // The mouse on the map. Points are the window's, keys as the tools get them.
 
@@ -347,6 +348,8 @@ protected:
 
     /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>
     bool cursorInView = false;
+    /// <summary>Port-only (Redux HD): whether the bitmap has the tool's cursor in it.</summary>
+    bool cursorShows = false;
     /// <summary>The pixels of the bitmap the map is drawn into (+0x48).</summary>
     uint8_t* bits = nullptr;
     /// <summary>Its size: the window's rounded up to a multiple of 4 (+0x4c, +0x50).</summary>

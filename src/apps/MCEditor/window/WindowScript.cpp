@@ -656,18 +656,36 @@ WindowScript::Done WindowScript::wheel(MainWindow& window, const std::string& re
 
 WindowScript::Done WindowScript::pinch(MainWindow& window, const std::string& rest)
 {
-    const auto asked = placeAndTurn(window, rest);
+    // The first move is given with the place, the ones after it by commas.
+    const size_t last = (std::min)(rest.rfind(' '), rest.size());
+    const size_t more = (std::min)(rest.find(',', last), rest.size());
+    const auto asked = placeAndTurn(window, rest.substr(0, more));
 
     if (!asked)
     {
         return std::unexpected(asked.error());
     }
 
-    const auto& [point, scale] = *asked;
-    moveTo(point);
+    std::vector<std::pair<SDL_EventType, float>> moves = {{SDL_EVENT_PINCH_BEGIN, 0.0f},
+                                                          {SDL_EVENT_PINCH_UPDATE, asked->second}};
 
-    for (const auto& [type, by] : {std::pair(SDL_EVENT_PINCH_BEGIN, 0.0f), std::pair(SDL_EVENT_PINCH_UPDATE, scale),
-                                   std::pair(SDL_EVENT_PINCH_END, 0.0f)})
+    for (size_t at = more; at < rest.size(); at = (std::min)(rest.find(',', at + 1), rest.size()))
+    {
+        const size_t end = rest.find(',', at + 1);
+        const auto by = numberOf(trimmed(std::string_view(rest).substr(at + 1, end - at - 1)));
+
+        if (!by.has_value())
+        {
+            return std::unexpected("a pinch's moves are numbers");
+        }
+
+        moves.emplace_back(SDL_EVENT_PINCH_UPDATE, *by);
+    }
+
+    moves.emplace_back(SDL_EVENT_PINCH_END, 0.0f);
+    moveTo(asked->first);
+
+    for (const auto& [type, by] : moves)
     {
         SDL_Event event{};
         event.pinch = {.type = type, .scale = by};

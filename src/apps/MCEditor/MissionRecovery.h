@@ -33,6 +33,8 @@ struct RecoveryCopy
     FILETIME written = {};
     /// <summary>What a save of it changes, for a finished map read back (MapDocument::readBackNotes).</summary>
     std::vector<std::string> notes;
+    /// <summary>And whether it loses something the map's script does (MapDocument::isScriptLost).</summary>
+    bool isScriptLost = false;
 };
 
 /// <summary>The copies kept whole, the newest first.</summary>

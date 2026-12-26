@@ -53,8 +53,8 @@ struct MissionReadBack
     /// </summary>
     std::vector<std::string> Notes;
     /// <summary>
-    /// Whether a save loses something the script does, an objective or an event, and not only where a unit stands or how
-    /// a briefing is laid out.
+    /// Whether a save's script may do something else than the map's, or that can't be told, and it isn't only where a unit
+    /// stands or how a briefing is laid out.
     /// </summary>
     bool IsScriptLost = false;
 };
