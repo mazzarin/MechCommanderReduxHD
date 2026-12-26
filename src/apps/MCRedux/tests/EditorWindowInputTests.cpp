@@ -208,6 +208,61 @@ TEST_CASE_ISOLATED("Editor window: a stroke under way isn't lost as the window c
     CHECK_EQ(DifferentFiles(quit, FilesOf(game)), "");
 }
 
+/// <summary>A stroke is where the pointer went, however many of its moves come in a round.</summary>
+TEST_CASE_ISOLATED("Editor window: a fast stroke takes all that the pointer went over")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Row = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Mine",
+  "description": "The row.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "first": { "type": "Hangar", "at": [165, 180] },
+    "second": { "type": "Hangar", "at": [180, 180] },
+    "third": { "type": "Hangar", "at": [195, 180] }
+  },
+  "objectives": { "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }] }
+}
+)";
+    const MCEditorTestGame game("window-fast");
+    MakeOwnMap(game, Row);
+    size_t left = 0;
+    CHECK_EQ(SaidWith(game,
+                      std::string(Open) +
+                          "menu Tools > Erase\n"
+                          "press cell 165,180\n" +
+                          std::string(Trigger) +
+                          "release cell 195,180\n"
+                          "key Cmd+S\n",
+                      SDLK_KP_ENTER,
+                      [&left](MainWindow& window)
+                      {
+                          left = window.mapDocument().map->objects.size();
+
+                          for (const int32_t column : {180, 195})
+                          {
+                              const SDL_FPoint pixel = window.mapPanel().pointOfCell(column, 180);
+                              SDL_Event event{};
+                              event.motion = {.type = SDL_EVENT_MOUSE_MOTION,
+                                              .x = pixel.x / window.density(),
+                                              .y = pixel.y / window.density()};
+                              SDL_PushEvent(&event);
+                          }
+                      }),
+             "");
+    CHECK_EQ(left, size_t{2});
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), true));
+    CHECK(document.map->objects.empty());
+}
+
 /// <summary>
 /// The arrows go through an open list and change nothing: a kind passed over would take the settings of the one before with
 /// it. Enter, a click and leaving the list choose; Escape doesn't.

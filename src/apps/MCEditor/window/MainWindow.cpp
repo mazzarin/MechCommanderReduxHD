@@ -368,11 +368,17 @@ void MainWindow::takeEvents()
     {
         do
         {
-            // Of many movements the last is enough: each has the map drawn.
+            // Of many movements the last is enough, but for a stroke: its tool works on what the pointer went over.
             if (event.type == SDL_EVENT_MOUSE_MOTION)
             {
                 _pointer = {event.motion.x * density(), event.motion.y * density()};
                 _isPointerMoved = true;
+
+                if (_map->needsEveryMove())
+                {
+                    takeMotion();
+                }
+
                 continue;
             }
 
