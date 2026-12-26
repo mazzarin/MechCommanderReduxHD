@@ -697,7 +697,23 @@ std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
 {
     if (const MCMissionReading before = MCReadMission(old); before.Mistakes.empty())
     {
-        return MCJsonText::Changed(old, JsonOf(before.Mission), JsonOf(InOldWords(mission, before.Mission)));
+        // The events are looked at in their order. The map has its units and its buildings by their places, whatever the
+        // text's order.
+        const MCOrderedJson was = JsonOf(before.Mission);
+        const MCOrderedJson now = JsonOf(InOldWords(mission, before.Mission));
+        std::string text = MCJsonText::Changed(old, was, now, {.Ordered = EventsKey});
+
+        if (text == old)
+        {
+            return text;
+        }
+
+        // A thing that is another kind now mayn't have what the text spelled out of the old one, as "delay": 0 of an order
+        // to stay, or reads it as another value than its own.
+        const MCMissionReading after = MCReadMission(text);
+        return after.Mistakes.empty() && MCJsonText::Same(JsonOf(after.Mission), now)
+                   ? text
+                   : MCJsonText::Changed(old, was, now, {.Ordered = EventsKey, .DropsSpelledOut = true});
     }
 
     return MCJsonText::Written(JsonOf(mission));

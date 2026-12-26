@@ -1024,6 +1024,195 @@ TEST_CASE("a mission's text written again changes only what changed")
     wanted.erase(wanted.find(", \"delay\": 10"), 13);
     wanted.insert(wanted.find("\n  },\n  \"third side\""), ",\n    \"team 2\": { \"drop weight\": 700 }");
     CHECK_EQ(MCMissionText(mission, Hold), wanted);
+
+    // The map has its units and buildings by their places, whatever the text's order.
+    mission = MCReadMission(Hold).Mission;
+    std::swap(mission.Units[0], mission.Units[1]);
+    std::swap(mission.Buildings[0], mission.Buildings[2]);
+    CHECK_EQ(MCMissionText(mission, Hold), std::string(Hold));
+}
+
+TEST_CASE("a mission's events moved are written in their new order, which is the order they happen in")
+{
+    std::string text(Hold);
+    constexpr std::string_view Units = "  \"units\": {";
+    text.insert(text.find(Units), R"(  "events": {
+    // The horn.
+    "loud": { "when": { "time": "1:00" }, "do": { "say": "Alarm.", "to": "team 1" } },
+    "quiet": { "when": { "time": "1:00" }, "do": { "say": "All clear.", "to": "team 1" } }
+  },
+)");
+    MCMissionSource mission = MCReadMission(text).Mission;
+    REQUIRE_EQ(mission.Events.size(), 2);
+    std::swap(mission.Events[0], mission.Events[1]);
+    const std::string moved = MCMissionText(mission, text);
+    CHECK(MCReadMission(moved).Mission.Events == mission.Events);
+    CHECK(moved.contains(R"(  "events": {
+    "quiet": { "when": { "time": "1:00" }, "do": { "say": "All clear.", "to": "team 1" } },
+    // The horn.
+    "loud": { "when": { "time": "1:00" }, "do": { "say": "Alarm.", "to": "team 1" } }
+  },
+)"));
+}
+
+TEST_CASE(
+    "a thing changed to any other kind takes along nothing its text spelled out that the new kind reads otherwise")
+{
+    /// <summary>A place in the text below, and what may stand there of each kind.</summary>
+    struct MCKinds
+    {
+        std::string_view Place;
+        std::vector<std::string_view> Each;
+    };
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "match",
+  "time limit": 20,
+  "buildings": {
+    "tower": { "type": "Air Control Tower", "at": [207, 305] },
+    "south gate": { "type": "Gate", "at": [201, 318] }
+  },
+  "events": {
+    "first": { "when": { "time": "1:00" }, "do": { "alarm": "on" } },
+    "second": { "when": { @when }, "do": { @do } }
+  },
+  "units": {
+    "guard": { "type": "Bulldog", "at": [203, 300], "side": "team 1", "orders": { @orders } },
+    "other": { "type": "Bulldog", "at": [31, 341], "side": "team 2" },
+    "sleeper": { "type": "Bulldog", "at": [40, 341], "side": "team 2", "comes in at": "asleep" },
+    "late": { "type": "Bulldog", "at": [50, 341], "side": "team 2", "comes in at": "never" }
+  },
+  "objectives": { "team 1": [{ @objective }] }
+}
+)";
+    const std::array<MCKinds, 4> places = {{
+        {"@orders",
+         {R"("do": "attack")", R"("do": "sentry")", R"("do": "guard", "target": "tower")",
+          R"("do": "go to", "path": [[90, 90]])", R"("do": "patrol loop", "path": [[90, 90]])",
+          R"("do": "patrol linear", "path": [[90, 90]])", R"("do": "destroy structure", "target": "tower")",
+          R"("do": "destroy unit", "target": "other")", R"("do": "ambush")", R"("do": "escort", "target": "other")",
+          R"("do": "none")", R"("do": "withdraw")"}},
+        {"@when",
+         {R"("time": "2:00")", R"("time left": "2:00")", R"("captured": "tower")", R"("destroyed": "tower")",
+          R"("damaged": "tower", "to": 50)", R"("near": "tower", "who": "team 2")", R"("units left": "team 1")",
+          R"("after": "first")", R"("objective": 1, "of": "team 1", "is": "done")", R"("any of": [{ "time": "2:00" }])",
+          R"("not": { "captured": "tower" })"}},
+        {"@do",
+         {R"("wait": "0:10")", R"("wake": "sleeper")", R"("bring in": "late")", R"("say": "Now.")",
+          R"("voice": "objective complete")", R"("alarm": "on")", R"("destroy": "tower")",
+          R"("damage": "tower", "to": 50)", R"("side": "tower", "is": "team 1")",
+          R"("capture": "tower", "is": "allowed")", R"("objective": 1, "of": "team 1", "is": "done")",
+          R"("reveal": "tower")", R"("gate": "south gate", "is": "open")",
+          R"("marker": 1, "of": "team 1", "at": [90, 90])", R"("strike": "tower")", R"("earthquake": "tower")",
+          R"("orders": { "do": "sentry" }, "for": "other")"}},
+        {"@objective",
+         {R"("do": "destroy all enemies")", R"("do": "destroy units", "targets": ["other"])",
+          R"("do": "destroy buildings", "targets": ["tower"])", R"("do": "guard units", "targets": ["guard"])",
+          R"("do": "move to area", "at": [90, 90])", R"("do": "destroy enemies", "number": 2)",
+          R"("do": "let no enemy leave")", R"("do": "guard force", "number": 1)", R"("do": "decided by events")"}},
+    }};
+    // What the text may leave out, as it may be spelled out: some of it wrong for a kind, or another value than its own.
+    constexpr std::array<std::string_view, 24> Defaults = {R"("rounds": 0)",
+                                                           R"("engage": "short")",
+                                                           R"("tactic": "default")",
+                                                           R"("speed": "walk")",
+                                                           R"("move and fire": false)",
+                                                           R"("delay": 0)",
+                                                           R"("direction": "ahead")",
+                                                           R"("wall": [102, 69])",
+                                                           R"("at least": 1)",
+                                                           R"("within": 100)",
+                                                           R"("within": 500)",
+                                                           R"("strength": 100)",
+                                                           R"("to": "team 1")",
+                                                           R"("seconds": 5)",
+                                                           R"("with": "large artillery")",
+                                                           R"("radius": 75)",
+                                                           R"("enemies allowed": false)",
+                                                           R"("who": "all units")",
+                                                           R"("clear of enemies": false)",
+                                                           R"("force": "own")",
+                                                           R"("reward": 0)",
+                                                           R"("primary": true)",
+                                                           R"("marker": false)",
+                                                           R"("withdrawn count": false)"};
+
+    // The text with <what> at <place>, and each other place's first kind.
+    const auto textWith = [&](std::string_view place, std::string_view what)
+    {
+        std::string text(Text);
+
+        for (const MCKinds& kinds : places)
+        {
+            text.replace(text.find(kinds.Place), kinds.Place.size(), kinds.Place == place ? what : kinds.Each.front());
+        }
+
+        return text;
+    };
+
+    int32_t spelled = 0;
+
+    for (const MCKinds& kinds : places)
+    {
+        for (const std::string_view from : kinds.Each)
+        {
+            std::string what(from);
+
+            for (const std::string_view unsaid : Defaults)
+            {
+                const std::string more = std::format("{}, {}", what, unsaid);
+
+                if (MCReadMission(textWith(kinds.Place, more)).Mistakes.empty())
+                {
+                    what = more;
+                    spelled++;
+                }
+            }
+
+            const std::string old = textWith(kinds.Place, what);
+
+            for (const std::string_view to : kinds.Each)
+            {
+                const MCMissionReading wanted = MCReadMission(textWith(kinds.Place, to));
+                REQUIRE_EQ(wanted.Mistakes.empty() ? "" : wanted.Mistakes.front().What, "");
+                const std::string written = MCMissionText(wanted.Mission, old);
+                const MCMissionReading reading = MCReadMission(written);
+
+                if (!reading.Mistakes.empty() || !(reading.Mission == wanted.Mission))
+                {
+                    FAIL(std::format("{} to {}: {}\n{}", what, to,
+                                     reading.Mistakes.empty() ? "another mission" : reading.Mistakes.front().What,
+                                     written));
+                }
+            }
+        }
+    }
+
+    CHECK(spelled > 0);
+    // What the thing's kind still has stays spelled out, with its comments.
+    std::string text =
+        textWith("@orders", R"("do": "go to", /* the pad */ "path": [[90, 90]], "delay": 0 /* at once */)");
+    MCMissionSource mission = MCReadMission(text).Mission;
+    mission.Units[0].Orders.Path[0].Row = 91;
+    const std::string moved = MCMissionText(mission, text);
+    text.replace(text.find("[[90, 90]]"), 10, "[[90, 91]]");
+    CHECK_EQ(moved, text);
+}
+
+TEST_CASE("a match option written in capitals changes and goes as any other")
+{
+    std::string text(Hold);
+    constexpr std::string_view Sensors = "\"sensors\"";
+    text.replace(text.find(Sensors), Sensors.size(), "\"Sensors\"");
+    MCMissionSource mission = MCReadMission(text).Mission;
+    CHECK_EQ(MCMissionText(mission, text), text);
+    mission.MatchOptions[0].Value = "on";
+    CHECK(MCReadMission(MCMissionText(mission, text)).Mission == mission);
+    mission.MatchOptions.erase(mission.MatchOptions.begin());
+    CHECK(MCReadMission(MCMissionText(mission, text)).Mission == mission);
+    CHECK_EQ(MistakesWith(R"({ "sensors": "off", "most skilled pilot": "veteran" })", "false"),
+             "14: \"match options\" must be { \"name\": \"value\" }");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

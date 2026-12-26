@@ -79,12 +79,31 @@ namespace MCJsonText
     /// </summary>
     std::string Written(const MCOrderedJson& value);
 
+    /// <summary>Whether two values say the same, an object's members in any order.</summary>
+    bool Same(const MCOrderedJson& a, const MCOrderedJson& b);
+
+    /// <summary>How <see cref="Changed"/> treats a text whose members mean more than their values.</summary>
+    struct MCChange
+    {
+        /// <summary>
+        /// The member of the outermost object whose own members' order says something: they're put in the new order, each
+        /// with its comments. None: empty.
+        /// </summary>
+        std::string_view Ordered = {};
+        /// <summary>
+        /// Whether an object loses the members only the text has when it may be another kind of thing: one of its other
+        /// members came or went, or a value in it that is no object nor list changed.
+        /// </summary>
+        bool DropsSpelledOut = false;
+    };
+
     /// <summary>
     /// <paramref name="text"/> changed to say <paramref name="after"/> where it said <paramref name="before"/>: a value
     /// that is the same in both keeps its bytes, and so does a member that is in neither (one the text spells out though
     /// it needn't). A member taken away goes with the comments above it and on its line; a new one follows the member
-    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Without a text that reads, or one of
-    /// another kind of value, <see cref="Written"/>.
+    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Members stay in the text's order. Without
+    /// a text that reads, or one of another kind of value, <see cref="Written"/>.
     /// </summary>
-    std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after);
+    std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after,
+                        const MCChange& how = {});
 }
