@@ -58,11 +58,12 @@ namespace
         return isInFolder ? path.substr(folder.size()) : std::string();
     }
 
-    /// <summary>Whether <paramref name="place"/>, from a list, is in the game's folder: a list can come with a copied one.</summary>
-    bool isPlace(const fs::path& place)
+    /// <summary>
+    /// Whether a list's copy called <paramref name="number"/> is one a backup makes: a list can come with a copied folder.
+    /// </summary>
+    bool isCopy(const std::string& number)
     {
-        return !place.empty() && !place.has_root_path() &&
-               std::none_of(place.begin(), place.end(), [](const fs::path& part) { return part == ".."; });
+        return number == NO_COPY || std::ranges::all_of(number, [](unsigned char c) { return std::isdigit(c) != 0; });
     }
 
     bool isMissionText(const CString& file)
@@ -240,10 +241,10 @@ std::optional<std::string> SaveBackup::takeUp()
 
     for (std::string number, place; list >> number && std::getline(list >> std::ws, place);)
     {
-        if (isPlace(place))
+        // One that isn't in the game's folder, as the system reads it, isn't a save's.
+        if (const CString file = EditorDataPath() + "\\" + place.c_str(); isCopy(number) && !placeOf(file).empty())
         {
-            _files.push_back({.file = EditorDataPath() + "\\" + place.c_str(),
-                              .copy = number == NO_COPY ? CString() : _folder + "\\" + number.c_str()});
+            _files.push_back({.file = file, .copy = number == NO_COPY ? CString() : _folder + "\\" + number.c_str()});
         }
     }
 
