@@ -199,6 +199,13 @@ bool UnitSettingsEdit::askToLose(const Ask& ask) const
 
 bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
+    // Port-only (Redux HD): the side it has already, whose button Windows tells of too: the original asked, and a Yes took
+    // the orders away.
+    if (choice == _alignment)
+    {
+        return true;
+    }
+
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
 
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.

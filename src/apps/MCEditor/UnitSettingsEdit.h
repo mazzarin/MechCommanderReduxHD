@@ -42,9 +42,10 @@ public:
     int32_t alignment() const { return _alignment; }
     /// <summary>
     /// Chooses the side <paramref name="choice"/>, asking first about what refers to the unit, which goes with its side as it's
-    /// accepted, and about orders whose targets depend on the side, which are all reset.
+    /// accepted, and about orders whose targets depend on the side, which are all reset. The side it's on already changes
+    /// nothing.
     /// </summary>
-    /// <returns>Whether it was changed; false after a No.</returns>
+    /// <returns>Whether that is its side now; false after a No.</returns>
     /// <remarks>0x004379a0 and 0x00419670.</remarks>
     bool changeAlignment(int32_t choice, const Ask& ask);
     /// <summary>The unit's number in play on the side chosen ("Unit 0x2a4").</summary>

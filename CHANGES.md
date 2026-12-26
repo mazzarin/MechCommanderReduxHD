@@ -1300,6 +1300,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
   to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
   several.
+- Clicking the side a unit is on already, in its settings, does nothing. The original asked to reset the orders that name a
+  unit, and on Yes did.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The

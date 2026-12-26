@@ -394,6 +394,11 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     CHECK(!hunting.changeAlignment(Team1, std::ref(no)));
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
+    // The side it's on already asks about nothing, and takes nothing away.
+    REQUIRE_EQ(hunting.alignment(), Team2);
+    CHECK(hunting.changeAlignment(Team2, std::ref(no)));
+    CHECK_EQ(no.questions.size(), size_t{1});
+    CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
     CHECK(hunting.changeAlignment(Team1, std::ref(yes)));
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }
