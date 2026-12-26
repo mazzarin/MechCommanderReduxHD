@@ -487,7 +487,14 @@ void EventPartDialog::placeSettings()
         kept = _settings[settingOf(focusedId)].id;
     }
 
-    SetRedraw(FALSE);
+    // A box that isn't shown yet would be by its drawing going on again.
+    const bool isShown = IsWindowVisible() != FALSE;
+
+    if (isShown)
+    {
+        SetRedraw(FALSE);
+    }
+
     _isPlacing = true;
     _controls.clear();
     _settings = _draft.edit.settings();
@@ -507,8 +514,12 @@ void EventPartDialog::placeSettings()
 
     fitTo(height);
     _isPlacing = false;
-    SetRedraw(TRUE);
-    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+
+    if (isShown)
+    {
+        SetRedraw(TRUE);
+        RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
 
     if (kept.has_value())
     {

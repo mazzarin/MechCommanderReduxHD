@@ -134,6 +134,13 @@ BOOL EventsDialog::OnInitDialog()
 
 BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
 {
+    // A name typed, what sets the event off is next.
+    if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN && pMsg->hwnd == _name.m_hWnd)
+    {
+        listOf(EventList::When).SetFocus();
+        return TRUE;
+    }
+
     // Enter does what a double-click does, rather than closing the box.
     if (_events.isEnter(*pMsg))
     {
