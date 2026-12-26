@@ -86,7 +86,7 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
 
     code
 
-        Orders.defaultBrainInit;
+{BeginAsNew}
         SetSpeed(Run);
         SetTactic(Tactic);
         SetDisEngageRadius({DisengageRange});
@@ -335,6 +335,27 @@ function Leave;
 endfunction;
 )";
 
+    // What it has besides when an event gives a unit the order it is on, to do in another way.
+
+    constexpr std::string_view BeginAsNew = "        Orders.defaultBrainInit;";
+    constexpr std::string_view BeginOrGoOn = R"(        if (Stage == 0) then
+            Orders.defaultBrainInit;
+        endif;                      // else it goes on from where it is on its way, with its target)";
+    constexpr std::string_view GoOnFunction = R"(
+//----------------------------------------------------------------------------------------
+//  Its new orders begin with the one it is on, done in another way: it neither stops nor starts over.
+//----------------------------------------------------------------------------------------
+function GoOn;
+
+    code
+
+        Stage = -1;
+        LastCause = Cause;
+        Cause = 0;
+{ToldOver}
+endfunction;
+)";
+
     // What it has besides when a unit goes for repairs.
 
     constexpr std::string_view RepairVariables =
@@ -570,6 +591,20 @@ code
     }
 
     /// <summary>
+    /// Whether a unit on <paramref name="now"/> that is given <paramref name="given"/> goes on with it: they are one, but
+    /// for how it moves and fights and what ends it. Not one it does in steps of its own, nor one it does later.
+    /// </summary>
+    bool GoesOnWith(const MCScriptOrder& now, const MCScriptOrder& given)
+    {
+        constexpr std::array<MCUnitOrder, 7> Going = {
+            MCUnitOrder::Attack,     MCUnitOrder::Sentry,       MCUnitOrder::Guard, MCUnitOrder::GoTo,
+            MCUnitOrder::PatrolLoop, MCUnitOrder::PatrolLinear, MCUnitOrder::Escort};
+        return std::ranges::contains(Going, given.Do) && given.Delay == 0 && now.Do == given.Do &&
+               now.Path == given.Path && now.Rounds == given.Rounds && now.Target == given.Target &&
+               now.Direction == given.Direction;
+    }
+
+    /// <summary>
     /// Has <paramref name="use"/> take each order of <paramref name="lists"/>, which are a unit's one after another with an
     /// end after each, with its number.
     /// </summary>
@@ -589,11 +624,49 @@ code
         }
     }
 
+    /// <summary>
+    /// The unit's orders, by their numbers, that it goes on with when an event gives it <paramref name="given"/>
+    /// (<see cref="GoesOnWith"/>).
+    /// </summary>
+    std::vector<size_t> GoesOnFrom(const std::vector<const std::vector<MCScriptOrder>*>& lists,
+                                   const MCScriptGivenOrders& given)
+    {
+        std::vector<size_t> numbers;
+        ForEachOrder(lists,
+                     [&](const MCScriptOrder& order, size_t number)
+                     {
+                         if (GoesOnWith(order, given.Orders.front()))
+                         {
+                             numbers.push_back(number);
+                         }
+                     });
+        return numbers;
+    }
+
+    /// <summary>A unit's lists of orders, one after another: its own, and each an event gives it.</summary>
+    std::vector<const std::vector<MCScriptOrder>*> ListsOf(const MCScriptUnitOrders& unit)
+    {
+        std::vector<const std::vector<MCScriptOrder>*> lists = {&unit.Orders};
+        std::ranges::transform(unit.Given, std::back_inserter(lists),
+                               [](const MCScriptGivenOrders& given) { return &given.Orders; });
+        return lists;
+    }
+
+    /// <summary>Whether an event gives <paramref name="unit"/> orders that it may go on with.</summary>
+    bool MayGoOn(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(unit.Given, [lists = ListsOf(unit)](const MCScriptGivenOrders& given)
+                                   { return !GoesOnFrom(lists, given).empty(); });
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
     public:
-        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit) : _text(text), _unit(unit) {}
+        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit)
+            : _text(text), _unit(unit), _mayGoOn(MayGoOn(unit))
+        {
+        }
 
         /// <summary>
         /// Writes <paramref name="order"/>, the unit's order <paramref name="number"/>, of a list that begins with its
@@ -661,7 +734,7 @@ code
         /// <summary>Begins <paramref name="order"/> the first time the unit comes to it.</summary>
         void BeginOrder(int32_t level, const MCScriptOrder& order)
         {
-            _text.Line(level, "if (Stage == 0) then");
+            _text.Line(level, _mayGoOn ? "if (Stage <= 0) then" : "if (Stage == 0) then");
             _text.Line(level + 1, std::format("Begin({}, {}, {}.0, {});", Flag(order.Run), order.Tactic, order.Engage,
                                               Flag(order.MoveAndFire)));
             _text.Line(level, "endif;");
@@ -863,11 +936,38 @@ code
 
         MCScriptText& _text;
         const MCScriptUnitOrders& _unit;
+        const bool _mayGoOn;
     };
 
     /// <summary>
-    /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
-    /// orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
+    /// Has a unit go on with what it is doing if that is one of its orders <paramref name="goesOnFrom"/> and has begun, or
+    /// let go of it.
+    /// </summary>
+    void WriteNextOrGoOn(MCScriptText& text, const std::vector<size_t>& goesOnFrom)
+    {
+        if (goesOnFrom.empty())
+        {
+            text.Line(5, "NextOrder;");
+            return;
+        }
+
+        std::string isOnOne;
+
+        for (const size_t number : goesOnFrom)
+        {
+            isOnOne += std::format("{}(Order == {})", isOnOne.empty() ? "" : " OR ", number);
+        }
+
+        text.Line(5, std::format("if ((Stage <> 0) AND ({})) then", isOnOne));
+        text.Line(6, "GoOn;");
+        text.Line(5, "else");
+        text.Line(6, "NextOrder;");
+        text.Line(5, "endif;");
+    }
+
+    /// <summary>
+    /// Has a unit an event has just given orders let go of what it is doing and begin them, or go on with it when they begin
+    /// with it; each of its lists' first orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
     /// (<paramref name="isTold"/>), one that goes on with an order in a new host's game begins those it was given last if
     /// that order isn't of them: the host before left first.
     /// </summary>
@@ -904,13 +1004,25 @@ code
         text.Line(2, std::format("if (Told <> {}) then", told));
         text.Line(3, std::format("Told = {};", told));
         text.Line(3, CauseIs(MCOrderCause::NewOrders));
-        text.Line(3, "NextOrder;");
+        const bool mayGoOn = MayGoOn(unit);
+
+        if (!mayGoOn)
+        {
+            text.Line(3, "NextOrder;");
+        }
+
         text.Line(0, "");
         text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
 
         for (size_t i = 0; i < unit.Given.size(); i++)
         {
             text.Line(4, std::format("case {}:", unit.Given[i].Number));
+
+            if (mayGoOn)
+            {
+                WriteNextOrGoOn(text, GoesOnFrom(ListsOf(unit), unit.Given[i]));
+            }
+
             text.Line(5, std::format("Order = {};", firsts[i + 1]));
             text.Line(5, "endcase;");
         }
@@ -1038,6 +1150,12 @@ code
         PutIn(head, "{ToldBegin}", orNone(ToldBegin));
         PutIn(head, "{ToldOver}", orNone(ToldOver));
 
+        // GoOn's.
+        if (head.contains("{ToldOver}"))
+        {
+            PutIn(head, "{ToldOver}", orNone(ToldOver));
+        }
+
         if (told.has_value())
         {
             PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
@@ -1055,6 +1173,9 @@ code
         const bool anyRepairs =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
+        const bool anyGoOn = std::ranges::any_of(units, MayGoOn);
+        PutIn(head, "{BeginAsNew}", anyGoOn ? BeginOrGoOn : BeginAsNew);
+        head += anyGoOn ? GoOnFunction : std::string_view();
         std::string wayOutVariables;
 
         if (anyLeave)
@@ -1173,9 +1294,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
         text.Line(0, "");
 
         // Its own orders and each list an event gives it, one after another, with an end between them.
-        std::vector<const std::vector<MCScriptOrder>*> lists = {&unit.Orders};
-        std::ranges::transform(unit.Given, std::back_inserter(lists),
-                               [](const MCScriptGivenOrders& given) { return &given.Orders; });
+        const std::vector<const std::vector<MCScriptOrder>*> lists = ListsOf(unit);
         std::vector<size_t> firsts = {1};
 
         for (const std::vector<MCScriptOrder>* list : lists)

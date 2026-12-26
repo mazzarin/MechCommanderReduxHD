@@ -1848,7 +1848,7 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"wait": "0:30"` | The actions after this one start 30 seconds later. |
 | `"wake": ["guard 1"]` | The units get power. They must have `"comes in at": "asleep"`. |
 | `"bring in": ["relief 1"]` | The units come into the battle. They must have `"comes in at": "never"`. |
-| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). An order that can have a `"target"` must have one here. `"destroy structure"` must have a `"target"` or a `"wall"`. |
+| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. A unit that is on the first of these orders continues it from its position, with the new speed, tactic and distance to engage. Refer to [Orders in the File](#orders-in-the-file). An order that can have a `"target"` must have one here. `"destroy structure"` must have a `"target"` or a `"wall"`. |
 | `"say": "The gate is open."` | A line of text shows in the chat. In a solo mission, it shows above the battle. |
 | `"voice": "objective complete"` | The computer speaks one of its lines. |
 | `"alarm": "on"` | The alarm of the base starts. `"off"` stops it. |

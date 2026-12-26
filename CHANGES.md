@@ -419,7 +419,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
   unit comes near or fights, a time is reached or an objective is done, the game shows a message, wakes or brings in
   units, gives them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or
-  decides an objective. Each reads as a sentence, and places are picked on the map.
+  decides an objective. Each reads as a sentence, and places are picked on the map. A unit given the order it is on, to
+  run or to fight from further away, goes on from where it is.
 - **Redux HD.** A mission is kept as a text file beside its map (`NAME.mission.json`), which you can read, change, compare
   and share. The map editor's `--map` command makes, checks, changes, pictures and tries out a map without its window,
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
