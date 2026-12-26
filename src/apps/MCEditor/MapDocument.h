@@ -392,8 +392,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): the map maker's own script (OwnScript.h) of the open mission, for a save under another name:
-    /// its file as it is now, or for a map without files of its own, as an added one, what it was as the map opened. None
-    /// without one; the path of one that is there and can't be read.
+    /// its file as it is now, or for a map without files of its own, as an added one, what it was as the map opened, until
+    /// a save writes it. None without one; the path of one that is there and can't be read.
     /// </summary>
     std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript() const;
 
@@ -456,7 +456,7 @@ protected:
     MapState _movementState;
 
 private:
-    /// <summary>The <see cref="ownScript"/> of a map without files of its own.</summary>
+    /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;
 
     /// <summary>

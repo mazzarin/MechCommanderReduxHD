@@ -541,9 +541,30 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
             REQUIRE(document.saveAll(game.MapPath("saved"), true));
         }
 
-        for (const std::string_view copy : {"mycopy", "saved"})
+        const std::filesystem::path missions = game.DataFolder() / "Missions";
+
+        // Nor is it lost to Save Map Only, which names the map and leaves its mission to the next save.
         {
-            const std::filesystem::path missions = game.DataFolder() / "Missions";
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+
+            for (const bool withMission : {false, true})
+            {
+                REQUIRE(document.saveAll(game.MapPath("ground"), withMission));
+                document.nameDocument(game.MapPath("ground"));
+                CHECK_EQ(std::filesystem::exists(missions / "ground_OWN.abi"), withMission);
+            }
+
+            // From then on it's the file's: one deleted isn't brought back.
+            std::filesystem::rename(missions / "ground_OWN.abi", missions / "ground_OWN.old");
+            const auto script = document.ownScript();
+            CHECK(script.has_value() && !script->has_value());
+            std::filesystem::rename(missions / "ground_OWN.old", missions / "ground_OWN.abi");
+        }
+
+        for (const std::string_view copy : {"mycopy", "saved", "ground"})
+        {
             CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
             CHECK(Bytes(missions / std::format("{}.ABL", copy)).contains(" OwnPass;"));
         }

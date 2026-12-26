@@ -13,6 +13,7 @@
 #include "MultiMap.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
+#include "OwnScript.h"
 #include "TileLibrary.h"
 #include "VertexTool.h"
 #include "ai/move.h"
@@ -255,6 +256,12 @@ void MapDocument::nameDocument(const CString& path)
     if (!isNamed)
     {
         noteFiles();
+    }
+
+    // Its script is its own file's from here on: one deleted later isn't brought back.
+    if (FileBytes(ownScriptPath(missionName())).has_value())
+    {
+        _scriptAsOpened.reset();
     }
 }
 
