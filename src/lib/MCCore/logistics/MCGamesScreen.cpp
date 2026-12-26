@@ -1927,8 +1927,6 @@ void MCGamesScreen::CallOffMcoJoin()
     _McoWaiting = false;
     MCRmlDialogs::Close();
     PressLeave();
-    // Out of the room is into MCO's lobby, which the list has left already.
-    MCMcoRooms::Now().CloseLobby();
 }
 
 void MCGamesScreen::TendMco()

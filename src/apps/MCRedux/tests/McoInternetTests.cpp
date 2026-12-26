@@ -1144,6 +1144,36 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port-only (Redux HD): the service turning this game away while its player waits in MCO's room, which it stays in: LEAVE
+/// then takes it out of MCO's lobby too, not back into it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player who leaves a MechCommander Online room after the service has turned this game away "
+                   "isn't put back in its lobby")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    PickNamed(screen, "Solaris Night");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
+    standIns.List.Send(Json{{"t", "update"}});
+    REQUIRE(SettleUntil([&] { return screen.List().TurnedAway(); }));
+    Settle();
+    CHECK(screen.Seen().InRoom);
+
+    const size_t left = standIns.Mco.Asked("unregister_peer");
+    screen.Back();
+    REQUIRE(SettleUntil([&] { return !screen.Seen().InRoom; }));
+    CHECK(SettleUntil([&] { return standIns.Mco.Asked("unregister_peer") > left; }));
+    CHECK_EQ(screen.Seen().Empty, std::string("Update to play online."));
+}
+
+/// <summary>
 /// Port-only (Redux HD): the service turning this game away for good on a game's own socket (JOIN GAME), the list's still
 /// open: INTERNET lists nothing and leaves MCO's lobby, and stays so left and come back to with the list slow to come.
 /// A list on a socket opened since says an update is no longer asked for; of a block it says nothing.

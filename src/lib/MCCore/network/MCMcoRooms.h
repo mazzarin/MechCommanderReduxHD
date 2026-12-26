@@ -654,6 +654,8 @@ private:
     bool CalledOff() const { return _LeavesAsked > 0; }
     /// <summary>Port-only (Redux HD): a join over with nothing to say of it; busy still while another waits its turn.</summary>
     void EndJoinUnsaid();
+    /// <summary>Out of MCO's lobby, its rooms no longer listed; a player in a room stays in it.</summary>
+    void LeaveLobby();
     /// <summary>Port-only (Redux HD): <paramref name="seat"/> given back to MCO; whether that put the player in its lobby.</summary>
     bool GiveBack(const MCMcoApi::MCSeat& seat);
     /// <summary>Whether the model is closing (the game quitting): a wait under way ends.</summary>

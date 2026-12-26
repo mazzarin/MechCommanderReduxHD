@@ -937,26 +937,30 @@ void MCMcoRooms::CloseLobby()
         [this]
         {
             _LobbyWanted = false;
+            LeaveLobby();
+        });
+}
 
-            // A room the player is in (a match under way) stays: only the lobby's list is let go.
-            if (_Seat || !_InLobby)
-            {
-                return;
-            }
+void MCMcoRooms::LeaveLobby()
+{
+    // A room the player is in (a match under way) stays: only the lobby's list is let go.
+    if (_Seat || !_InLobby)
+    {
+        return;
+    }
 
-            if (const auto out = _Service->Unregister(_Peer); !out)
-            {
-                SDL_Log("MechCommander Online: leaving the lobby: %s", MCMcoApi::Describe(out.error()).c_str());
-            }
+    if (const auto out = _Service->Unregister(_Peer); !out)
+    {
+        SDL_Log("MechCommander Online: leaving the lobby: %s", MCMcoApi::Describe(out.error()).c_str());
+    }
 
-            _InLobby = false;
-            Show(
-                [](MCMcoSeen& seen)
-                {
-                    seen.Listed = false;
-                    seen.Rooms.clear();
-                    seen.LobbyRevision++;
-                });
+    _InLobby = false;
+    Show(
+        [](MCMcoSeen& seen)
+        {
+            seen.Listed = false;
+            seen.Rooms.clear();
+            seen.LobbyRevision++;
         });
 }
 
@@ -2283,6 +2287,14 @@ void MCMcoRooms::Leave()
         [this]
         {
             DoLeave();
+
+            // Port-only (Redux HD): out of the room is into MCO's lobby, which INTERNET may have left meanwhile (closed,
+            // MCO's rooms switched off, or the service turning this game away).
+            if (!_LobbyWanted)
+            {
+                LeaveLobby();
+            }
+
             --_LeavesAsked;
         });
 }
