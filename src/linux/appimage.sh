@@ -22,6 +22,9 @@ TOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 STARTER_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 STARTER_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
+# The oldest C library it's to start with, by which INSTALL-Linux.txt names the systems.
+GLIBC=2.38
+
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
   echo "Usage: $0 <build folder> <output.AppImage> [work folder]" >&2
   exit 2
@@ -77,8 +80,12 @@ for name in MCRedux MCEditor; do
     fail "$name holds the path of the folder it was built in"
   fi
 
-  echo "$name needs glibc $(LC_ALL=C readelf --version-info "$program" | grep -o 'GLIBC_[0-9.]*' | sort -Vu |
-    sed -n '$s/GLIBC_//p') or later"
+  glibc=$(LC_ALL=C readelf --version-info "$program" | sed -n 's/.*GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -V | tail -1)
+  echo "$name needs glibc $glibc or later"
+
+  if [ "$(printf '%s\n' "$glibc" "$GLIBC" | sort -V | tail -1)" != "$GLIBC" ]; then
+    fail "$name needs glibc $glibc: src/docs/INSTALL-Linux.txt promises that $GLIBC will do"
+  fi
 done
 
 cp -R "$build/ui" "$packed/usr/bin/ui"

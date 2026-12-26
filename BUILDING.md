@@ -65,7 +65,8 @@ The output goes to `src/linux/build/`: `MCRedux` (the game), `MCEditor` (the map
 SDL leaves out, without an error, the window and sound systems whose packages are missing.
 
 `src/linux/appimage.sh src/linux/build <output>.AppImage` packs the game as one file. It downloads the AppImage
-project's packing tool and starter, and checks them. It needs PowerShell too.
+project's packing tool and starter, and checks them. It needs PowerShell too. Built on Ubuntu 24.04, the file starts
+with glibc 2.38 or later; the script stops at a build that needs a newer one.
 [INSTALL-Linux.txt](src/docs/INSTALL-Linux.txt) says how to play from that file.
 
 ## Version Numbers

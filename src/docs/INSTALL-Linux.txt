@@ -7,7 +7,8 @@ or downloads the game for you.
 
 You need:
 - a 64-bit PC with an Intel or AMD processor,
-- a Linux from 2024 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40,
+- a Linux with glibc 2.38 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40 (typing
+  ldd --version in a terminal shows yours),
 - a graphics driver with Vulkan, which most desktops already have,
 - 10 GB of free disk space with the HD art, or 2 GB without it.
 
@@ -42,11 +43,36 @@ UPDATE on the main menu gets new versions. Choose INSTALL, then RESTART: the new
 takes the old file's place, under the same name.
 
 
+Playing from Steam
+------------------
+
+1. In Steam, open the Games menu and choose Add a Non-Steam Game to My Library. Choose
+   Browse, find MechCommander-Redux-HD.AppImage and add it. On a Steam Deck, do this in
+   Desktop Mode.
+
+2. Start the game from Steam once, and answer its questions. On a Steam Deck, do this in
+   Desktop Mode too. From then on it's in your library in Gaming Mode as well.
+
+3. If PLAY does nothing, right-click the game in Steam, choose Properties, and type this
+   under Launch Options:
+
+       %command% --appimage-extract-and-run
+
+   The game then opens without FUSE, which Steam's own environment and some Steam Decks
+   don't have.
+
+The game is played with a mouse and keyboard. On a Steam Deck, choose a controller layout
+that has both.
+
+UPDATE works from Steam too: the file keeps its name, and RESTART stays in Steam.
+
+
 If it doesn't start
 -------------------
 
 - If nothing happens, or a message names FUSE, install the package fuse3 and try again. Or
-  start it this way, which needs no FUSE but is slower to open:
+  start it this way, which needs no FUSE. It opens more slowly, as it unpacks 100 MB into
+  the temporary folder while you play:
 
        ./MechCommander-Redux-HD.AppImage --appimage-extract-and-run
 
@@ -64,7 +90,6 @@ Good to know
        MCREDUX_CHOOSE_FOLDER=1 ./MechCommander-Redux-HD.AppImage
 
 - To have it in your applications menu, open the file with AppImageLauncher or Gear Lever.
-  In Steam, use Add a Non-Steam Game.
 
 - Your saved games and settings are in your home folder, in .local/share/MechCommander
   Redux. The game that Download gets is there too. Games you saved in your MechCommander
