@@ -531,6 +531,44 @@ TEST_CASE("Editor tools: a No to losing an objective keeps its unit and the grou
     CheckSame("undo: line", before, opened.Contents());
 }
 
+/// <summary>
+/// Concrete is laid at one height. A No to what the change takes off, here a unit an old map has in the water, leaves the
+/// ground as it was and nothing to undo.
+/// </summary>
+TEST_CASE("Editor tools: a No as concrete is laid takes its heights back")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Slope = {30, 20};
+    constexpr int32_t Flooded[4] = {0, 0, 0, 0};
+    OpenedMap opened("tools-no-concrete", Workshop);
+    EditorMap& map = opened.Map();
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    heights.moveVertex(map, Slope.x + 1, Slope.y + 1, RaiseStep);
+    const std::unique_ptr<EditorAction> raised(heights.end());
+    const POINT wet = TileOf(opened.Get("prey"));
+    map.getTile(wet.x, wet.y)->setElevations(Flooded);
+    map.getTile(Slope.x, Slope.y)->selected = true;
+    SelectCorners(map, Slope);
+    const std::vector<std::string> before = opened.Contents();
+
+    for (const uint8_t texture : {uint8_t{TEXTURE_CONC}, uint8_t{TEXTURE_CROP}})
+    {
+        ConcreteTool concrete(texture, 1);
+        concrete.begin(map);
+        answerNextEditorMessage(IDNO);
+        CHECK(!concrete.applyToSelection(map, 0));
+        CHECK(concrete.end() == nullptr);
+        CheckSame("line", before, opened.Contents());
+    }
+
+    CHECK(!MCEditorTestGame::Said().empty());
+}
+
 /// <summary>The height box's Apply twice on the whole map is one step, which an undo takes back to before the first.</summary>
 TEST_CASE("Editor tools: the whole map's height set twice is undone to what it was")
 {

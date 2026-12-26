@@ -1089,9 +1089,9 @@ bool ConcreteTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t ste
 
     vertex.setSelectedElevation(map, sum);
 
-    if (std::exchange(vertex.isRefused, false))
+    // The use's end, which the caller comes to next, takes the heights back.
+    if (vertex.isRefused)
     {
-        abandonUse(*this, false);
         return false;
     }
 
