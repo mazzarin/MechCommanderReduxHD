@@ -1983,8 +1983,8 @@ start /wait MCRedux.exe --map build NAME
 
 `MCEditor.exe` has the same command. If you are not in the game folder, give the folder with `--data`.
 
-On a Mac, the command is in the program in `Contents/MacOS` of the app of the game. The game folder must contain the
-folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
+On a Mac, the command is in the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must
+contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
 
 | Command | Function |
 |---|---|

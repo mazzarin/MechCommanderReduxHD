@@ -440,18 +440,25 @@ set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
 target_include_directories(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux)
 target_precompile_headers(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 target_link_options(MCReduxApp PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
-# The map command (--map, apps/MCEditor/MapCommand.h) is the map editor's core.
-target_link_libraries(MCReduxApp PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+target_link_libraries(MCReduxApp PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security" "-framework Sparkle")
+# Port-only: the map editor's program beside the game's in the app, as MCEditor.exe is on Windows: its core, and so the
+# map command (--map, apps/MCEditor/MapCommand.h), without its windows.
+add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
+                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
+target_link_libraries(MCEditor PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+                      "-framework Metal" "-framework Security")
 add_custom_target(MCRedux ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/Info.plist
           $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Info.plist
   COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
   COMMAND ditto ${MC_SPARKLE}/Sparkle.framework $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Frameworks/Sparkle.framework
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:MCEditor> $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
+  COMMAND codesign --force --sign - $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/MacOS/MCEditor
   COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCReduxApp>
   COMMENT "Signing MechCommander Redux.app (ad hoc), Sparkle inside"
   VERBATIM)
-add_dependencies(MCRedux MCReduxApp mc_version)
+add_dependencies(MCRedux MCReduxApp MCEditor mc_version)
 
 # Port-only: the Mac's shared installer, "Install MechCommander Redux HD.app" (SPEC-install-and-updates.md's The shared
 # installer): the files of MCCore's that MCInstaller.vcxproj lists (the signed files and the key list, nothing of the

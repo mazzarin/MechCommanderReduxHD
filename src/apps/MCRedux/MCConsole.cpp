@@ -127,8 +127,15 @@ std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& 
 
 #else
 
+#include <cerrno>
 #include <cstring>
 #include <readpassphrase.h>
+#include <vector>
+
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <unistd.h>
+#endif
 
 void MCConsole::AttachParent()
 {
@@ -172,5 +179,26 @@ std::optional<std::string> MCConsole::ReadLine(std::string_view prompt, bool hid
 
     return line;
 }
+
+#ifdef __APPLE__
+
+std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& program)
+{
+    std::string name = program.string();
+    std::vector<char*> words(*_NSGetArgv(), *_NSGetArgv() + *_NSGetArgc());
+
+    if (words.empty())
+    {
+        words.push_back(nullptr);
+    }
+
+    words.front() = name.data();
+    words.push_back(nullptr);
+    execv(name.c_str(), words.data());
+    // Only a program that couldn't be started comes back.
+    return std::unexpected(static_cast<uint32_t>(errno));
+}
+
+#endif
 
 #endif
