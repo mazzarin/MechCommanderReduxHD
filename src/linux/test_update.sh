@@ -47,6 +47,9 @@ held_moment=1000
 held_long=6000
 # How long a version that never answers is waited for, in milliseconds.
 hung_answer=4000
+# How a starter that can't start its program ends, and the map command when it isn't told what to do (MapCommand.h).
+not_started=127
+map_not_told=2
 
 fail() {
   echo "FAILED: $case: $1" >&2
@@ -57,6 +60,21 @@ fail() {
   echo "--- mounts" >&2
   grep -F "$work" /proc/mounts >&2 || true
   exit 1
+}
+
+# says_build <command>...: the build the AppImage that command starts says, once it has ended well.
+says_build() {
+  said=$("$@" --starts) || fail "it ended with $?, not well: $*"
+  printf '%s\n' "$said" | tail -1
+}
+
+# refuses <command>...: the AppImage that command starts says that nothing can mount it, and ends. One that hangs until
+# it's stopped (timeout's 124) doesn't.
+refuses() {
+  code=0
+  said=$("$@" --starts 2>&1) || code=$?
+  [ "$code" -eq "$not_started" ] || fail "it ended with $code where nothing can mount it: $said"
+  printf '%s\n' "$said" | grep -qF "Cannot mount AppImage" || fail "it doesn't say that it can't be mounted: $said"
 }
 
 # Whatever a case that failed left running.
@@ -251,7 +269,7 @@ ends() {
 }
 
 # After a new version that never answered: it's gone with what it started and unpacked, and the older version is as it
-# was.
+# was. From Steam, it was tried with Steam's overlay and libraries, which RESTART would have started it with.
 refused() {
   grep -qF "update: The update failed: Version 0.2.2 doesn't run on this Linux. You can still play 0.2.1." "$log" ||
     fail "the update didn't say so"
@@ -263,6 +281,12 @@ refused() {
     within "$end_time" gone "$hung" || fail "process $hung, the new version's, still runs"
     within "$end_time" gone "$helper" || fail "process $helper, which the new version started, still runs"
   done < "$folder/hung"
+
+  if [ -n "$steam" ]; then
+    given LD_PRELOAD "$overlay" "$folder/hung.variables" || fail "the new version was tried without Steam's overlay"
+    given LD_LIBRARY_PATH "$libraries" "$folder/hung.variables" ||
+      fail "the new version was tried without Steam's libraries"
+  fi
 
   # While it plays on, the older version's own mount or unpacked copy is all there is.
   within "$end_time" same_mounts || fail "the new version's mount is still there"
@@ -342,29 +366,22 @@ libraries=$runtime/pinned_libs_64:/opt/mine:$runtime/lib/x86_64-linux-gnu:$runti
 
 echo "== the AppImage: $new"
 # With limits: a start that fails where no terminal is shows a box, which waits to be answered.
-build=$(timeout "$start_time" "$new" --starts | tail -1)
-unpacked=$(timeout "$start_time" "$new" --appimage-extract-and-run --starts | tail -1)
+build=$(says_build timeout "$start_time" "$new")
+unpacked=$(says_build timeout "$start_time" "$new" --appimage-extract-and-run)
 echo "build $build, mounted; $unpacked, unpacked"
 [ -n "$build" ] && [ "$build" = "$unpacked" ] || fail "it doesn't say its build"
-said=$(timeout "$start_time" "$new" --map) || true
+code=0
+said=$(timeout "$start_time" "$new" --map) || code=$?
+[ "$code" -eq "$map_not_told" ] || fail "the map editor's program ended with $code: $said"
 echo "$said" | grep -q "Say what to do with the map." || fail "the map editor's program doesn't start"
 
 # Where nothing can mount it, it says so and ends.
-if said=$(PATH=/nowhere /usr/bin/timeout "$start_time" "$new" --starts 2>&1); then
-  fail "it started with no way to mount it: $said"
-fi
-
-[ -n "$said" ] || fail "it doesn't say that it can't be mounted"
+refuses env PATH=/nowhere /usr/bin/timeout "$start_time" "$new"
 echo "without fusermount3 it says: $said"
-
-if said=$(without_fuse timeout "$start_time" "$new" --starts 2>&1); then
-  fail "it started with no FUSE: $said"
-fi
-
+refuses without_fuse timeout "$start_time" "$new"
 echo "without /dev/fuse it says: $said"
 mkdir "$work/tmp"
-unpacked=$(without_fuse env TMPDIR="$work/tmp" timeout "$start_time" "$new" --appimage-extract-and-run --starts |
-  tail -1)
+unpacked=$(says_build without_fuse env TMPDIR="$work/tmp" timeout "$start_time" "$new" --appimage-extract-and-run)
 [ "$build" = "$unpacked" ] || fail "it doesn't start unpacked, without /dev/fuse"
 [ -z "$(ls -A "$work/tmp")" ] || fail "an unpacked start left $(ls -A "$work/tmp")"
 
@@ -375,6 +392,7 @@ cat > "$work/hangs" <<'EOF'
 #!/bin/sh
 # A version that never says its build and doesn't end when told to, nor does what it starts.
 trap '' TERM
+env > "$MC_TEST_HUNG.variables"
 sleep 1000 &
 echo "$$ $!" > "$MC_TEST_HUNG"
 
@@ -419,8 +437,10 @@ begin no-fuse by-variable "$new"
 restarts
 fuse=yes
 
+steam=yes
 begin hangs mounted "$work/hangs.AppImage" --update-answer "$hung_answer"
 refused
+steam=
 
 begin hangs-unpacked unpacked "$work/hangs.AppImage" --update-answer "$hung_answer"
 refused

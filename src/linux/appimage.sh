@@ -64,8 +64,12 @@ for name in MCRedux MCEditor; do
   strip --strip-all -o "$program" "$build/$name"
   chmod 755 "$program"
 
+  # Asked by themselves, not in a pipe, which would hide a readelf that stopped partway.
+  dynamic=$(LC_ALL=C readelf --dynamic "$program") || fail "what $name needs can't be read"
+  versions=$(LC_ALL=C readelf --version-info "$program") || fail "the glibc $name needs can't be read"
+
   # No libraries are packed: the C++ library is linked in, and SDL loads the desktop's own when the game runs.
-  needed=$(LC_ALL=C readelf --dynamic "$program" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+  needed=$(printf '%s\n' "$dynamic" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
   [ -n "$needed" ] || fail "what $name needs can't be read"
 
   for library in $needed; do
@@ -80,7 +84,8 @@ for name in MCRedux MCEditor; do
     fail "$name holds the path of the folder it was built in"
   fi
 
-  glibc=$(LC_ALL=C readelf --version-info "$program" | sed -n 's/.*GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -V | tail -1)
+  glibc=$(printf '%s\n' "$versions" | sed -n 's/.*GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -V | tail -1)
+  [ -n "$glibc" ] || fail "the glibc $name needs can't be read"
   echo "$name needs glibc $glibc or later"
 
   if [ "$(printf '%s\n' "$glibc" "$GLIBC" | sort -V | tail -1)" != "$GLIBC" ]; then
@@ -131,5 +136,6 @@ ln -s MCRedux.png "$packed/.DirIcon"
 ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --no-appstream --runtime-file "$work/starter" \
   "$packed" "$output"
 chmod 755 "$output"
-[ -z "$("$output" --appimage-updateinformation)" ] || fail "the AppImage names an address for updates"
+information=$("$output" --appimage-updateinformation) || fail "the AppImage doesn't say where its updates are"
+[ -z "$information" ] || fail "the AppImage names an address for updates"
 echo "$output: $(stat -c %s "$output") bytes, $(sha256sum "$output" | cut -d ' ' -f 1)"
