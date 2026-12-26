@@ -179,6 +179,8 @@ private:
     MCBusiestHours _Busiest;
     std::optional<MCMcoSwitchSaid> _McoSwitch;
     std::optional<MCServiceRefusal> _Refusal;
+    /// <summary>Port-only (Redux HD): MCServiceTurnedAway::Times as its socket opened.</summary>
+    uint64_t _TurnedAwayTimes = 0;
     std::optional<std::string> _Trouble;
     Clock::time_point _LastPing;
     /// <summary>When the socket comes back after a drop (none while it's up), and the tries at it since it was last in.</summary>

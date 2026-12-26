@@ -7,6 +7,7 @@
 // screens (the LAN screen, and the INTERNET screen in its layout) as they were remade. Every message from the service
 // is checked before it's used (network/MCInternetLobby).
 
+#include "lib/MCOptionalRef.h"
 #include "network/MCInternetLobby.h"
 
 class MCSessionManager;
@@ -172,8 +173,9 @@ public:
 
     MCGamesState State() const;
     /// <summary>
-    /// INTERNET: the service has turned this game away for good (it must update, or its copy is blocked): nothing is
-    /// played from here, so no room of MCO's is listed or joined either.
+    /// INTERNET: the service has turned this game away for good (it must update, or its copy is blocked), this list or
+    /// another of its sockets (MCServiceTurnedAway): nothing is played from here, so no room of MCO's is listed or
+    /// joined either.
     /// </summary>
     bool TurnedAway() const;
     /// <summary>The games, open ones first; none while <see cref="State"/> isn't Listed.</summary>
@@ -191,6 +193,10 @@ public:
     std::optional<std::pair<int32_t, int32_t>> Counts() const;
 
 private:
+    /// <summary>INTERNET: why the service has turned this game away (<see cref="TurnedAway"/>), if it has.</summary>
+    std::optional<MCServiceRefusal> RefusedFor() const;
+    /// <summary>The service's list, while its socket is in and the service hasn't turned this game away.</summary>
+    MCOptionalRef<const MCInternetListing> Listing() const;
     /// <summary>This network's games read again from the session manager (each with its players).</summary>
     bool ReadLanGames();
     /// <summary>The service's games as the list shows them, with MCO's rooms.</summary>
@@ -234,6 +240,8 @@ private:
     /// </summary>
     bool _ReadDue = true;
     bool _McoWaitWasOver = false;
+    /// <summary>Port-only (Redux HD): INTERNET: <see cref="TurnedAway"/> at the last update.</summary>
+    bool _WasTurnedAway = false;
     /// <summary>LAN: whether this network has been asked and its answers read once (Looking until then).</summary>
     bool _LanListed = false;
     /// <summary>LAN: the next time this network's games are read (its answers come in between).</summary>

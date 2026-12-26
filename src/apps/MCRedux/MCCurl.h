@@ -127,6 +127,12 @@ private:
     /// <summary>An option's number is its kind's plus its own, the kinds this far apart.</summary>
     static constexpr int KindStep = CURLOPTTYPE_OBJECTPOINT;
 
+    /// <summary>
+    /// The other <see cref="Wait"/>, and in <paramref name="ready"/> how many sockets were, the transfer's own included (a
+    /// wake isn't one).
+    /// </summary>
+    CURLMcode Wait(std::span<curl_waitfd> sockets, std::chrono::milliseconds most, int& ready);
+
     /// <summary>Keeps the first refusal, for <see cref="Run"/>.</summary>
     void Keep(CURLoption option, CURLcode code);
     void Fail(CURLcode code, std::string why);

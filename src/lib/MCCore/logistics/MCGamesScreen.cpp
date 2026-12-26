@@ -803,6 +803,7 @@ void MCGamesScreen::OnFrame()
 
         if (_List.TurnedAway())
         {
+            PutAwayAsks();
             CallOffMcoJoin();
         }
     }
@@ -1814,6 +1815,19 @@ void MCGamesScreen::AskFor(const MCListedGame& game, MCPasswordWindow::MCAsks as
     window->OpenFor(game.Name);
 }
 
+void MCGamesScreen::PutAwayAsks()
+{
+    _Locked.reset();
+
+    for (const std::shared_ptr<MCPasswordWindow>& window : {_PasswordWindow.Lock(), _CodeWindow.Lock()})
+    {
+        if (window != nullptr && window->Shown())
+        {
+            window->Back();
+        }
+    }
+}
+
 void MCGamesScreen::AskPassword(const MCListedGame& game)
 {
     AskFor(game, MCPasswordWindow::MCAsks::Password, _PasswordWindow, &MCGamesScreen::JoinMco);
@@ -1913,8 +1927,6 @@ void MCGamesScreen::CallOffMcoJoin()
     _McoWaiting = false;
     MCRmlDialogs::Close();
     PressLeave();
-    // Out of the room is into MCO's lobby, which the list has left already.
-    MCMcoRooms::Now().CloseLobby();
 }
 
 void MCGamesScreen::TendMco()

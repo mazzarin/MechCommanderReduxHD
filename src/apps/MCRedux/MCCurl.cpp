@@ -42,14 +42,14 @@ namespace
     }
 
     /// <summary>
-    /// What shows a transfer moved on: its steps' times, each 0 until it's done, the bytes both ways, and the headers',
-    /// which those leave out. None when curl won't say.
+    /// What curl counts of a transfer as it moves on: its steps' times, each 0 until it's done, and the bytes both ways,
+    /// but no headers. None when curl won't say.
     /// </summary>
     constexpr std::array ProgressInfos = {CURLINFO_NAMELOOKUP_TIME_T,    CURLINFO_CONNECT_TIME_T,
                                           CURLINFO_APPCONNECT_TIME_T,    CURLINFO_PRETRANSFER_TIME_T,
                                           CURLINFO_STARTTRANSFER_TIME_T, CURLINFO_REDIRECT_TIME_T,
                                           CURLINFO_SIZE_UPLOAD_T,        CURLINFO_SIZE_DOWNLOAD_T};
-    using MCProgress = std::array<curl_off_t, ProgressInfos.size() + 1>;
+    using MCProgress = std::array<curl_off_t, ProgressInfos.size()>;
 
     std::optional<MCProgress> Progress(CURL* easy)
     {
@@ -63,14 +63,6 @@ namespace
             }
         }
 
-        long headers = 0;
-
-        if (curl_easy_getinfo(easy, CURLINFO_HEADER_SIZE, &headers) != CURLE_OK)
-        {
-            return std::nullopt;
-        }
-
-        progress.back() = headers;
         return progress;
     }
 
@@ -185,6 +177,9 @@ MCCurlRunner::MCEnd MCCurlRunner::Run(std::chrono::milliseconds step)
     _Added = true;
     std::optional<MCProgress> last = Progress(_Easy);
     auto moved = std::chrono::steady_clock::now();
+    // Whether the last wait ended with something come, or room for more to go. It counts as moving on too: curl keeps a
+    // header's first bytes to itself until the line is whole, and a handshake's.
+    int ready = 0;
 
     while (!_Cancelled)
     {
@@ -223,7 +218,7 @@ MCCurlRunner::MCEnd MCCurlRunner::Run(std::chrono::milliseconds step)
             return {.Code = CURLE_FAILED_INIT, .Why = "curl doesn't say how far the transfer is"};
         }
 
-        if (progress != last)
+        if (ready > 0 || progress != last)
         {
             last = progress;
             moved = now;
@@ -236,7 +231,7 @@ MCCurlRunner::MCEnd MCCurlRunner::Run(std::chrono::milliseconds step)
             return {.Code = CURLE_OPERATION_TIMEDOUT, .Why = std::format("nothing came in {}", step)};
         }
 
-        if (const CURLMcode code = Wait({}, remaining); code != CURLM_OK)
+        if (const CURLMcode code = Wait({}, remaining, ready); code != CURLM_OK)
         {
             return Broken("waiting for the host", code);
         }
@@ -253,9 +248,15 @@ void MCCurlRunner::Cancel()
 
 CURLMcode MCCurlRunner::Wait(std::span<curl_waitfd> sockets, std::chrono::milliseconds most)
 {
+    int ready = 0;
+    return Wait(sockets, most, ready);
+}
+
+CURLMcode MCCurlRunner::Wait(std::span<curl_waitfd> sockets, std::chrono::milliseconds most, int& ready)
+{
     const auto longest = std::clamp<int64_t>(most.count(), 0, std::numeric_limits<int>::max());
     return curl_multi_poll(_Multi, sockets.data(), static_cast<unsigned int>(sockets.size()), static_cast<int>(longest),
-                           nullptr);
+                           &ready);
 }
 
 void MCCurlRunner::Wake()

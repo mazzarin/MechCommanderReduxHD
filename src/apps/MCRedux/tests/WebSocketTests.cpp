@@ -1152,8 +1152,8 @@ TEST_CASE("websocket over curl: a message over 1 MB, in one frame or several, or
     }
 }
 
-TEST_CASE("websocket over curl: a close goes right after the message under way, those waiting behind it dropped, to a "
-          "service that reads a little at a time")
+TEST_CASE("websocket over curl: a close goes right after the message under way and any text, a link's bytes waiting "
+          "behind it dropped, to a service that reads a little at a time")
 {
     // (No power of two either, nor the socket's own pieces.)
     constexpr size_t ReadAtOnce = 5000;
@@ -1165,6 +1165,9 @@ TEST_CASE("websocket over curl: a close goes right after the message under way, 
         const auto socket = MCOpenCurlWebSocket(service.Url(), Patient);
         OpenTo(service, *socket);
         FillNetwork(service, *socket);
+        // A link's end is said in text: it goes, though the links' bytes waiting before it don't.
+        constexpr std::string_view LinkEnd = "the link's end";
+        socket->SendText(LinkEnd);
 
         away ? socket->CloseAway() : socket->Close();
         // The first close's code stands, and nothing is sent after it.
@@ -1176,17 +1179,19 @@ TEST_CASE("websocket over curl: a close goes right after the message under way, 
         CHECK(!socket->Finished());
 
         CHECK(WaitUntil(0ms, [&] { return service.Read(ReadAtOnce); }));
-        // Those that had started, each whole, then the close at once.
+        // Those that had started, each whole, then the text and the close at once.
+        constexpr size_t Last = 2;
         const size_t got = service.Frames().size();
-        REQUIRE(got > 1);
-        CHECK(got - 1 < PastBuffers);
+        REQUIRE(got > Last);
+        CHECK(got - Last < PastBuffers);
         std::vector<MCFrame> expected;
 
-        for (size_t i = 0; i + 1 < got; i++)
+        for (size_t i = 0; i + Last < got; i++)
         {
             expected.push_back(Whole(BinaryKind, Pattern(MostMessage, i)));
         }
 
+        expected.push_back(Whole(TextKind, std::string(LinkEnd)));
         expected.push_back(Whole(CloseKind, CloseData(away ? MCWebSocketAwayCode : LeaveCode)));
         CheckLeaves(service, *socket, expected);
     }
@@ -1327,6 +1332,16 @@ TEST_CASE("websocket: a name not found is told as offline, as INTERNET says it")
         const MCTest::Scope scope(std::format("{}: {}", kind.Name, socket->WhyClosed()));
         CHECK(MCSocketOffline(socket->WhyClosed()));
     }
+}
+
+TEST_CASE("websocket over curl: a proxy's name not found is told as offline too")
+{
+    const MCVariable proxy("https_proxy", "http://redux-proxy.invalid:8080");
+    const MCVariable forAll("no_proxy", "redux-none.invalid");
+    const auto socket = MCOpenCurlWebSocket("wss://redux-test.invalid/", Patient);
+    CHECK(WaitUntil(Step, [&] { return Closed(*socket); }));
+    const MCTest::Scope scope(socket->WhyClosed());
+    CHECK(MCSocketOffline(socket->WhyClosed()));
 }
 
 TEST_CASE("websocket over curl: why the service refused is told though it ended the connection while the game was "

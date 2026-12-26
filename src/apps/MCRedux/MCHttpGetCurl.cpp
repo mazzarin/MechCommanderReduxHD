@@ -22,6 +22,7 @@ namespace
     constexpr std::string_view ContentRangeField = "content-range:";
     constexpr std::string_view StatusLine = "HTTP/";
     constexpr std::string_view Spaces = " \t\r\n";
+    constexpr std::string_view SecureAddress = "https:";
     constexpr int64_t FirstFinal = 200;
     constexpr int64_t FirstRedirect = 300;
     constexpr int64_t FirstError = 400;
@@ -292,14 +293,15 @@ namespace
                 return std::unexpected(Failed(std::format("\"{}\" isn't an address", url)));
             }
 
-            return std::unexpected(Unreached(end, answer.Began));
+            return std::unexpected(Unreached(end, answer.Began, url));
         }
 
         /// <summary>
-        /// What curl's error says: whether the host was out of reach, and why. A proxy that had <paramref name="began"/>
-        /// to pass on an answer isn't to blame, as on Windows, nor one that had made the way through to the host.
+        /// What curl's error says of <paramref name="url"/>: whether the host was out of reach, and why. A proxy that had
+        /// <paramref name="began"/> to pass on an answer isn't to blame, as on Windows, nor one that had made the way
+        /// through to the host.
         /// </summary>
-        MCHttpSource::MCGetError Unreached(const MCCurlRunner::MCEnd& end, bool began) const
+        MCHttpSource::MCGetError Unreached(const MCCurlRunner::MCEnd& end, bool began, std::string_view url) const
         {
             // A certificate out of date or not yet valid: a computer's clock wrong is likelier than a firewall.
             const bool clock = end.Code == CURLE_PEER_FAILED_VERIFICATION && RefusedForItsDate(end.Why);
@@ -320,7 +322,11 @@ namespace
             const int64_t system = _Runner.Number(CURLINFO_OS_ERRNO);
             const bool connecting = end.Code == CURLE_COULDNT_CONNECT || end.Code == CURLE_OPERATION_TIMEDOUT;
             const int64_t tunnel = _Runner.Number(CURLINFO_HTTP_CONNECTCODE);
-            const bool passedOn = began || (tunnel >= FirstFinal && tunnel < FirstRedirect);
+            // The code is there only as the way is made, by a proxy that speaks HTTP. A secure request goes to the host
+            // itself, so one sent shows a way made for an earlier one, or by another kind of proxy.
+            const bool through = (tunnel >= FirstFinal && tunnel < FirstRedirect) ||
+                                 (url.starts_with(SecureAddress) && _Runner.Number(CURLINFO_REQUEST_SIZE) > 0);
+            const bool passedOn = began || through;
 
             // Offline first, as on Windows: with no network nothing answers, a proxy or a firewall no more than the host.
             if (!OnNetwork())

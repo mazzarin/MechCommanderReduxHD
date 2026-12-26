@@ -286,15 +286,15 @@ TEST_CASE("curl: a POST that may be sent twice goes on the connection kept from 
     CHECK_EQ(server.Connections(), size_t{3});
 }
 
-TEST_CASE("curl: a host whose headers come slowly isn't given up on while they come")
+TEST_CASE("curl: a host whose headers come slowly, a few bytes at a time, isn't given up on while they come")
 {
-    // Longer in all than the wait for each step, each line a tenth of it.
+    // One header longer in all than the wait for each step, each piece a tenth of it.
     constexpr auto HeadStep = 3000ms;
-    constexpr auto LineWait = 300ms;
-    constexpr int Lines = 12;
+    constexpr auto PieceWait = 300ms;
+    constexpr int Pieces = 12;
     const std::string file = Bytes(FileBytes);
     MCTestHost host({{std::string(FileName), file}});
-    host.SlowHead(Lines, LineWait);
+    host.SlowHead(Pieces, PieceWait);
     const auto transfer = MCMakeCurlGet(HeadStep);
     const MCFetched slow = Fetch(*transfer, FileAt(host));
     CHECK_EQ(slow.Reason(), std::string());
@@ -575,6 +575,25 @@ TEST_CASE("curl: a server is trusted only with a certificate of a trusted author
             CHECK(fetched.Reason().ends_with("(libcurl error 60)"));
         }
     }
+}
+
+TEST_CASE("curl: a proxy isn't to blame for a host that says nothing on the connection through it kept from before")
+{
+    const MCScratchFolder folder(TestGroup, "tunnel");
+    const MCTrusting trusting(folder, MCTestTls::TestAuthorityPem);
+    const MCTestTls::MCTlsServer server({.Alpn = "http/1.1",
+                                         .Reads = false,
+                                         .Proxy = true,
+                                         .Answer = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"});
+    const MCVariable proxy(HttpsProxyVariable, std::format("http://127.0.0.1:{}", server.Port()));
+    const MCVariable forAll(NoProxyVariable, NoHost);
+    const auto transfer = MCMakeCurlGet(TunnelStep);
+    const std::string address = SecureAddress(MCTestTls::ServerName, server);
+    CHECK_EQ(Fetch(*transfer, address).Reason(), std::string());
+    // (The server takes one connection: this is the same one.)
+    const MCFetched silent = Fetch(*transfer, address);
+    CHECK(silent.Reason().ends_with("(libcurl error 28)"));
+    CHECK(silent.Unreached(MCUnreached::Network));
 }
 
 TEST_CASE("curl: the runner fails with the first option curl refuses, before it connects, and its next transfer is "
