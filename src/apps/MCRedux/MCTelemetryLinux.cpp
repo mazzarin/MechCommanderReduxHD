@@ -284,6 +284,23 @@ namespace
         return value;
     }
 
+    /// <summary>
+    /// Has the disk keep room for <paramref name="file"/>'s first <paramref name="size"/> bytes, what's in them staying: a
+    /// write to the mapping of one with none, on a full disk, ends the game (SIGBUS).
+    /// </summary>
+    /// <returns>0, or why it can't (an errno).</returns>
+    int Reserve(int file, size_t size)
+    {
+        int error = 0;
+
+        do
+        {
+            error = posix_fallocate(file, 0, static_cast<off_t>(size));
+        } while (error == EINTR);
+
+        return error;
+    }
+
     /// <summary>The server's answer to a request: its status, and its reply cut at <see cref="MaxReplyBytes"/>.</summary>
     class MCAnswer final : public MCHttpSource::MCReply
     {
@@ -411,6 +428,7 @@ namespace
             // Another size is another layout: the box starts again (ftruncate zeroes what it adds).
             if (_File < 0 || fstat(_File, &status) != 0 ||
                 (static_cast<size_t>(status.st_size) != size && ftruncate(_File, static_cast<off_t>(size)) != 0) ||
+                (errno = Reserve(_File, size)) != 0 ||
                 (_Map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, _File, 0)) == MAP_FAILED)
             {
                 SDL_Log("Reports: can't map the black box %s (%s): it lives in memory", path.c_str(),

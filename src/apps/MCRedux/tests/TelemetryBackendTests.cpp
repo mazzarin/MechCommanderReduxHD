@@ -24,6 +24,7 @@
 
 #ifdef __linux__
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #endif
 
 // Port-only (the personal build): this platform's real reports backend (MCTelemetryMac.mm, MCTelemetryWin.cpp,
@@ -393,6 +394,27 @@ TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user fo
                                   [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
         CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('/'); }));
     }
+}
+
+/// <summary>
+/// The black box's file has its room on the disk before it's written: on a full one, a box with holes in it (made as the
+/// disk filled, or never written) ended every start of the game as it was first written.
+/// </summary>
+TEST_CASE("reports' backend: the black box has its room on the disk as it's mapped")
+{
+    constexpr std::string_view BlackBoxName = "blackbox.bin";
+    // What stat counts a file's room in, whatever the disk's own blocks are.
+    constexpr size_t StatBlock = 512;
+    const MCScratchFolder folder(TestGroup, "room");
+    const std::filesystem::path path = folder.Path() / BlackBoxName;
+    REQUIRE(std::ofstream(path).good());
+    std::filesystem::resize_file(path, BoxBytes);
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    REQUIRE(backend != nullptr);
+    CHECK_EQ(backend->MapBlackBox(BoxBytes).size(), BoxBytes);
+    struct stat status{};
+    REQUIRE_EQ(stat(path.c_str(), &status), 0);
+    CHECK(static_cast<size_t>(status.st_blocks) * StatBlock >= BoxBytes);
 }
 
 /// <summary>
