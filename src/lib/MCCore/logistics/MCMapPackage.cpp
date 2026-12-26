@@ -93,7 +93,7 @@ namespace
     constexpr std::array<std::span<const std::string_view>, MapFolders.size()> FolderTypes = {
         SaveTypes, MissionTypes, WarriorTypes, ProfileTypes, TerrainTypes};
 
-    /// <summary>A mission's briefing, which a campaign shows before each.</summary>
+    /// <summary>A mission's briefing, which the game shows before each of a campaign's or a single-player one.</summary>
     constexpr std::string_view BriefingType = ".txt";
     /// <summary>What a single-player mission's campaign of one is called before its name (MCSaves::ReadSolo).</summary>
     constexpr std::string_view SoloMaster = "campaign";
@@ -224,21 +224,27 @@ namespace
         return std::nullopt;
     }
 
-    /// <summary>The paths of what the game stops on without: a map's, or those of every mission of a campaign.</summary>
-    std::vector<std::string> NeededBy(const MCFacts& facts)
+    /// <summary>
+    /// The paths of what the game stops on without: a map's, or those of every mission of a campaign. Of a .dpk's
+    /// (<paramref name="isOld"/>), those that go by its map's name: the others have one made up for them.
+    /// </summary>
+    std::vector<std::string> NeededBy(const MCFacts& facts, bool isOld)
     {
         const bool isCampaign = facts.Kind == MCKind::Campaign;
         std::vector<std::string> needed = {
             isCampaign ? StartOf(facts)
                        : std::format("{}{}{}", SaveFolder, facts.File, SaveTypes[static_cast<size_t>(facts.Kind)])};
+        const std::vector<std::string> maps = isOld        ? std::vector<std::string>()
+                                              : isCampaign ? MCCampaignMissions(facts.Campaign.Operations)
+                                                           : std::vector<std::string>{facts.File};
 
-        for (const std::string& map :
-             isCampaign ? MCCampaignMissions(facts.Campaign.Operations) : std::vector<std::string>{facts.File})
+        for (const std::string& map : maps)
         {
             std::ranges::transform(EveryMaps, std::back_inserter(needed), [&map](const auto& every)
                                    { return std::format("{}{}{}", every.first, map, every.second); });
 
-            if (isCampaign)
+            // A match plays without its briefings.
+            if (facts.Kind != MCKind::Match)
             {
                 needed.push_back(std::format("{}{}{}", MissionFolder, map, BriefingType));
             }
@@ -364,9 +370,7 @@ namespace
             return "It has no mission.";
         }
 
-        // Of a .dpk's names only its start's is known.
-        std::vector<std::string> needed = NeededBy(list.Facts);
-        needed.resize(list.Old ? 1 : needed.size());
+        const std::vector<std::string> needed = NeededBy(list.Facts, list.Old);
         const auto lacking =
             std::ranges::find_if(needed, [&paths](const std::string& path) { return !paths.contains(path); });
         return lacking == needed.end() ? std::nullopt

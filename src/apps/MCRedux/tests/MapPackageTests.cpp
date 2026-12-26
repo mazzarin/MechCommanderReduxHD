@@ -61,6 +61,11 @@ namespace
         return std::format("data/missions/campaign{}.fit", file);
     }
 
+    std::string BriefingOf(std::string_view mission)
+    {
+        return std::format("data/missions/{}.txt", mission);
+    }
+
     /// <summary>The files a map called <paramref name="file"/> can't be without, each holding its path and <paramref name="salt"/>.</summary>
     std::vector<MCMapFile> FilesFor(std::string_view file, std::string_view salt = "", MCKind kind = MCKind::Match)
     {
@@ -79,8 +84,10 @@ namespace
 
         if (kind == MCKind::Solo)
         {
-            const std::string master = SoloMasterOf(file);
-            files.push_back({.Path = master, .Bytes = BytesOf(master + std::string(salt))});
+            for (const std::string& path : {SoloMasterOf(file), BriefingOf(file)})
+            {
+                files.push_back({.Path = path, .Bytes = BytesOf(path + std::string(salt))});
+            }
         }
 
         return files;
@@ -130,7 +137,6 @@ namespace
             std::ranges::copy_if(FilesFor(mission, "", MCKind::Solo), std::back_inserter(files),
                                  [&](const MCMapFile& file)
                                  { return !file.Path.ends_with(".sol") || file.Path == StartOf(facts); });
-            files.push_back({.Path = std::format("data/missions/{}.txt", mission), .Bytes = BytesOf("Orders")});
         }
 
         return files;
@@ -530,6 +536,21 @@ TEST_CASE("Map package: 1998's distribution file is read, whole or not at all")
               "no .mpk or .sol"));
     CHECK(
         Has(FromBytes(BuildFastFile({{.Name = "data\\savegame\\a.sol", .Data = BytesOf("x")}})).error(), "no mission"));
+
+    // The game finds a solo mission's campaign of one by the name of its .sol, whatever the .dpk is called.
+    const auto solo = [](std::string_view campaign)
+    {
+        const std::vector<FastEntry> inner = {
+            {.Name = "data\\missions\\3f25.fit", .Data = BytesOf("[Header]")},
+            {.Name = std::format("data\\missions\\campaign{}.FIT", campaign), .Data = BytesOf("[Campaign]")}};
+        return FromBytes(BuildFastFile({{.Name = "data\\savegame\\Ridge.sol", .Data = BytesOf("a mission")},
+                                        {.Name = "Ridge.FST", .Data = BuildFastFile(inner)}}));
+    };
+
+    const MCResult<MCPackage> gift = solo("gift");
+    REQUIRE(!gift.has_value());
+    CHECK_EQ(gift.error(), "It lacks data/missions/campaignridge.fit, which the game needs.");
+    CHECK_EQ(solo("Ridge").has_value() ? "" : solo("Ridge").error(), "");
     // Two archives in it of the same bytes, which could go on for as many as it lists; and more files than a map's in all.
     const FastEntry room = {.Name = "data\\savegame\\OLDMAP.MPK", .Data = BytesOf("the room's")};
     const FastEntry archive = {.Name = "OLDMAP.FST", .Data = BuildFastFile({{.Name = "data\\missions\\a.fit"}})};
@@ -966,11 +987,15 @@ TEST_CASE("Map package: a single-player mission has its campaign of one and its 
 {
     MCFacts facts = FactsFor("ridge");
     facts.Kind = MCKind::Solo;
-    std::vector<MCMapFile> files = FilesFor("ridge", "", MCKind::Solo);
-    std::erase_if(files, [](const MCMapFile& file) { return file.Path == SoloMasterOf("ridge"); });
-    const MCResult<std::vector<uint8_t>> without = Zip(facts, files);
-    REQUIRE(!without.has_value());
-    CHECK_EQ(without.error(), "It lacks data/missions/campaignridge.fit, which the game needs.");
+
+    for (const std::string& needed : {SoloMasterOf("ridge"), BriefingOf("ridge")})
+    {
+        std::vector<MCMapFile> files = FilesFor("ridge", "", MCKind::Solo);
+        std::erase_if(files, [&needed](const MCMapFile& file) { return file.Path == needed; });
+        const MCResult<std::vector<uint8_t>> without = Zip(facts, files);
+        REQUIRE(!without.has_value());
+        CHECK_EQ(without.error(), std::format("It lacks {}, which the game needs.", needed));
+    }
 
     // Two missions whose names differ by the letter a match's second briefing starts with.
     const MCGameToAddTo maker("briefings");
@@ -982,15 +1007,13 @@ TEST_CASE("Map package: a single-player mission has its campaign of one and its 
         {
             Write(maker.Places.Game / file.Path, Text(file.Bytes));
         }
-
-        Write(maker.Places.Game / std::format("data/missions/{}.txt", name), "Orders");
     }
 
     for (const std::string_view name : {"ridge", "cridge"})
     {
         MCResult<std::vector<MCMapFile>> own = MCAddedMaps::MCMapsThere(maker.Places).FilesOf(name, MCKind::Solo, {});
         REQUIRE(own.has_value());
-        CHECK(std::ranges::contains(*own, std::format("data/missions/{}.txt", name), &MCMapFile::Path));
+        CHECK(std::ranges::contains(*own, BriefingOf(name), &MCMapFile::Path));
         facts = FactsFor(name);
         facts.Kind = MCKind::Solo;
         Write(game.Maps() / std::format("{}.mcgmap", name), Text(Packed(facts, std::move(*own))));
@@ -1175,11 +1198,12 @@ TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")
     }
 
     Write(folder / "my notes.txt", "a player's");
-    Write(
-        game.Maps() / "old.dpk",
-        Text(BuildFastFile({{.Name = "data\\savegame\\OLD.SOL", .Data = BytesOf("a mission")},
-                            {.Name = "OLD.FST",
-                             .Data = BuildFastFile({{.Name = "data\\missions\\3f25.fit", .Data = BytesOf("[]")}})}})));
+    Write(game.Maps() / "old.dpk",
+          Text(BuildFastFile(
+              {{.Name = "data\\savegame\\OLD.SOL", .Data = BytesOf("a mission")},
+               {.Name = "OLD.FST",
+                .Data = BuildFastFile({{.Name = "data\\missions\\3f25.fit", .Data = BytesOf("[]")},
+                                       {.Name = "data\\missions\\campaignold.fit", .Data = BytesOf("[]")}})}})));
     MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
     CHECK_EQ(Played(game, started, "data\\savegame\\old.sol"), "a mission");
     CHECK_EQ(Played(game, started, "data\\terrain\\starfall.elv"), "data/terrain/starfall.elv");
