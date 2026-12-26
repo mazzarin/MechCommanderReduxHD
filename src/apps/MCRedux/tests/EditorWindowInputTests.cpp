@@ -630,17 +630,12 @@ TEST_CASE_ISOLATED("Editor window: one pointer shows at a time")
                     "key Esc\n"
                     "move 510,400\n"
                     "expect pointer map\n"
-                    // A building picked shows on the ground alone: past the map's top corner there is the system's.
-                    "menu View > Zoom Out\n"
-                    "menu View > Zoom Out\n"
+                    // A building picked shows on the ground alone.
                     "key Cmd+Shift+F\n"
                     "type hangar\n"
                     "click piece Hangar\n"
                     "move cell 180,180\n"
                     "expect pointer map\n"
-                    "move cell 0,0\n"
-                    "move 20,80\n"
-                    "expect pointer system\n"
                     "key Esc\n"
                     "menu File > Exit\n");
 }

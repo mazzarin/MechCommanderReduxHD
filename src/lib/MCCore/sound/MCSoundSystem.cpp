@@ -239,6 +239,12 @@ MCSoundSystem::MCSoundSystem() : _Renderer(MCSoundRenderer::Install(NUM_SOUND_CH
 
 MCSoundSystem::MCSoundSystem(std::string_view soundFileName) : MCSoundSystem()
 {
+    // Port fix: with the sound off too, as a save of the settings writes them.
+    MusicLevel = static_cast<uint8_t>(MusicVolume);
+    RadioLevel = static_cast<uint8_t>(RadioVolume);
+    DigitalMasterVolume = static_cast<uint8_t>(SfxVolume);
+    InterfaceLevel = static_cast<uint8_t>(InterfaceVolume);
+
     if (UseSound != 0)
     {
         Load(soundFileName);
@@ -273,10 +279,6 @@ void MCSoundSystem::Load(std::string_view soundFileName)
     ReadSetting(soundFile, "channels", ignored, " Couldn't find channels in .SND file ");
     ReadSetting(soundFile, "DirectSound", ignored, " Couldn't find DirectSound in .SND file ");
     ReadSetting(soundFile, "soundHeapSize", ignored, " Couldn't find soundHeapSize in .SND file ");
-    MusicLevel = static_cast<uint8_t>(MusicVolume);
-    RadioLevel = static_cast<uint8_t>(RadioVolume);
-    DigitalMasterVolume = static_cast<uint8_t>(SfxVolume);
-    InterfaceLevel = static_cast<uint8_t>(InterfaceVolume);
     ReadSetting(soundFile, "MaxSoundDistance", MaxSoundDistance, " Couldn't find maxSoundDistance in .SND file ");
     ReadSetting(soundFile, "wcSampleRate", ignored, " Couldn't find a variable in .SND file ");
     ReadSetting(soundFile, "wcBitDepth", ignored, " Couldn't find a variable in .SND file ");

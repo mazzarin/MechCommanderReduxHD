@@ -247,7 +247,7 @@ std::vector<TileAction::TileRecord> TilePaste::changesAt(EditorMap& map, const P
     return changes;
 }
 
-void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
+bool TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
                      const uint8_t* fits, const uint8_t* doesNotFit)
 {
     const std::vector<CopiedTile>& tiles = _copy->tiles();
@@ -268,6 +268,7 @@ void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canv
     }
 
     const int32_t lift = liftAt(map, offset);
+    bool isShown = false;
 
     for (size_t i = 0; i < tiles.size(); i++)
     {
@@ -290,13 +291,17 @@ void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canv
 
         if (_withGround)
         {
-            tile.drawArt(canvas.bits, canvas.width, canvas.height, viewX, viewY, tint, VFX_NO_OUTLINE, canvas.zoom);
+            isShown |= tile.drawArt(canvas.bits, canvas.width, canvas.height, viewX, viewY, tint, VFX_NO_OUTLINE,
+                                    canvas.zoom) != VFX_TILE_OUTSIDE;
         }
 
         if (tile.overlay != nullptr)
         {
             tile.overlay->draw(canvas.bits, canvas.width, canvas.height, viewX + OVERLAY_SHIFT, viewY - OVERLAY_SHIFT,
                                tint, canvas.zoom);
+            isShown |= viewX > 0 && viewX < canvas.width && viewY > 0 && viewY < canvas.height;
         }
     }
+
+    return isShown;
 }

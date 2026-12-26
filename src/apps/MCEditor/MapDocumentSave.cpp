@@ -344,6 +344,7 @@ bool MapDocument::saveText(const CString& name)
 
     missionText = {.text = std::move(text)};
     readBackNotes.reset();
+    isScriptLost = false;
     return true;
 }
 
@@ -759,6 +760,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
 
     const OpenMissionText text = missionText;
     const std::optional<std::vector<std::string>> notes = readBackNotes;
+    const bool wasScriptLost = isScriptLost;
     const std::array<FileStamp, 3> stamps = _stamps;
     std::vector<ClearedOrders> cleared = clearOrders();
     const auto putBack = [&]
@@ -767,6 +769,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
         _backup.reset();
         missionText = text;
         readBackNotes = notes;
+        isScriptLost = wasScriptLost;
         // The files have the times they had: only another program's change is one.
         _stamps = stamps;
 

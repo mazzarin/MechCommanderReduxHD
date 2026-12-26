@@ -818,6 +818,7 @@ namespace
                 readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
             REQUIRE(back.has_value());
             const std::string notes = LinesOf(back->Notes);
+            CHECK(!change.Note.empty() || !back->IsScriptLost);
             const bool isNoted = change.Note.empty() ? notes.empty() : notes.contains(change.Note);
             CHECK_EQ(std::format("{}: {}", change.What, isNoted ? "noted" : notes),
                      std::format("{}: noted", change.What));
@@ -933,7 +934,7 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "The text of team 1's objective 1 has 41 letters. Your copy keeps the first 40."},
          {"a long briefing", briefing, "Take it.", longText, "Team 1's briefing has 30001 letters"},
          {"more files than are read", script, "function init;", includes + "function init;",
-          "The script has too many files. The editor read 1 of them."},
+          "The script has too many files. The editor read 2 of them."},
          {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
           "The script has too many lines"},
          {"a time limit no text says to the second", fit, "l TimeLeft =1200", "l TimeLeft =7000",
@@ -1049,6 +1050,52 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
           "PlayPASound = FALSE;\nsendMessage(MSG_PERIMETER_ALARM_OFF,0);\nhandleMessage;", ""},
          {"a message that sends itself", messages, "SetObjectiveStatus(0,FAILED)",
           "sendMessage(8,0);\nhandleMessage;\nSetObjectiveStatus(0,FAILED)", "The script is too large to compare"}});
+}
+
+/// <summary>
+/// What a save adds to a map's script is warned of as the map opens where it decides an objective, on its own or in a check
+/// the script hasn't got; the end of an objective that only it settles is said by itself.
+/// </summary>
+TEST_CASE("Mission read back: an objective that a save alone decides is warned of")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_added");
+    MapDocument document;
+    SaveYard(game, document);
+    const GameFileReader read = SavedReader(game);
+    const std::string file = YardFile("", ".abl");
+    const std::string script = LinesOf(read(file).value_or(std::vector<uint8_t>()));
+    // From the check of the third side's end to the end of it, which the next part's heading comes after.
+    const size_t from = script.find("            if (ClanForceDead) then");
+    const size_t to = script.find("            //---", from);
+    REQUIRE(from != std::string::npos);
+    REQUIRE(to != std::string::npos);
+    const ChangedFile whole{.What = "a check",
+                            .File = file,
+                            .From = script.substr(from, to - from),
+                            .To = {},
+                            .Note =
+                                "which fails team 2's objective 1, under \"if (checkObjectiveStatus(3) == INCOMPLETE)"};
+    const ChangedFile line{.What = "a line",
+                           .File = YardFile("", "_mp.abi"),
+                           .From = "SetObjectiveStatus(0,FAILED);",
+                           .To = {},
+                           .Note = "Your copy adds \"SetObjectiveStatus(0,FAILED)\", which fails team 1's objective 1"};
+
+    for (const ChangedFile& change : {whole, line})
+    {
+        MCTest::Scope named(change.What);
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
+        REQUIRE(back.has_value());
+        CHECK(back->IsScriptLost);
+        const std::string notes = LinesOf(back->Notes);
+        CHECK_EQ(notes.contains(change.Note) ? "noted" : notes, "noted");
+    }
 }
 
 /// <summary>A briefing changed by hand keeps all its lines: in the dispatch when they aren't in the map editor's places.</summary>

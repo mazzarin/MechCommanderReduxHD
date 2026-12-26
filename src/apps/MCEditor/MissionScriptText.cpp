@@ -6,6 +6,7 @@
 #include <format>
 #include <limits>
 
+#include "OwnScript.h"
 #include "network/MCMapPacket.h"
 
 namespace
@@ -24,6 +25,9 @@ namespace
     constexpr std::string_view CHECK_START = "if(";
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
+    /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
+    constexpr std::array<std::string_view, 4> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
+                                                                "ownpass"};
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -268,7 +272,8 @@ std::optional<int32_t> wholeNumberOf(std::string_view text)
     return error == std::errc() && end == text.data() + text.size() ? std::optional(number) : std::nullopt;
 }
 
-MissionScript::MissionScript(const GameFileReader& read, const std::string& name) : _read(read)
+MissionScript::MissionScript(const GameFileReader& read, const std::string& name)
+    : _read(read), _ownPart(lowerOf(name + OWN_SCRIPT_SUFFIX))
 {
     addFile(name, ".abl");
 }
@@ -375,11 +380,16 @@ void MissionScript::addLine(ScriptLine line)
     {
         const std::string name = line.text.substr(INCLUDE.size(), line.text.size() - INCLUDE.size() - 1);
 
-        if (name != GAME_NAMES)
+        if (name != GAME_NAMES && (name != _ownPart || !gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value()))
         {
             addFile(name, {});
         }
 
+        return;
+    }
+
+    if (std::ranges::contains(OWN_PART_LINES, line.text))
+    {
         return;
     }
 

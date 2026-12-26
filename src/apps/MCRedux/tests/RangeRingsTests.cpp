@@ -18,6 +18,7 @@
 #include "logistics/MCSettingsModel.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCHdSettings.h"
+#include "main/MCSystemConfig.h"
 #include "object/MCBattleMech.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
@@ -857,13 +858,88 @@ namespace
     }
 
     /// <summary>
+    /// How much of <paramref name="unit"/>'s <paramref name="ring"/> changes the window's picture at PREFS
+    /// "BattleResolution"'s <paramref name="battleLines"/>, of what the interface doesn't cover: less than all of it, as
+    /// trees stand over some. Leaves the rings off.
+    /// </summary>
+    float ShareShown(const MCMover& unit, const MCRing& ring, int battleLines)
+    {
+        GBattleResolution = battleLines;
+        constexpr int32_t Samples = 720;
+        // How far off its worked out place its line may be, in the window's pixels: less than an even stretch of it is long.
+        constexpr int32_t Near = 2;
+        const auto shown = [](int rings)
+        {
+            GRangeRings = rings;
+            MCTestGame::RunFrame(0.0f);
+            return MCInput::Display()->ReadWindow();
+        };
+
+        const bool wasPaused = GamePaused;
+        GamePaused = true;
+        const auto without = shown(RangeRingsOff);
+        const auto with = shown(RangeRingsHold);
+        REQUIRE(without.has_value());
+        REQUIRE(with.has_value());
+        const float toWindow = static_cast<float>(with->Width) / static_cast<float>(ScreenWindow()->Width());
+        const std::shared_ptr<MCViewWindow> view = MCMainView();
+        const auto changes = [&](int32_t x, int32_t y)
+        {
+            if (x < 0 || x >= with->Width || y < 0 || y >= with->Height)
+            {
+                return false;
+            }
+
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(with->Width) + static_cast<size_t>(x);
+            const SDL_Color& one = without->Pixels[at];
+            const SDL_Color& other = with->Pixels[at];
+            return one.r != other.r || one.g != other.g || one.b != other.b;
+        };
+
+        int32_t looked = 0;
+        int32_t showing = 0;
+
+        for (int32_t sample = 0; sample < Samples; sample++)
+        {
+            MCVector3D point = RoundPoint(unit.Position, ring.Radius, SampleAngle(sample, Samples));
+            point.Z = MCTerrain::GetTerrainElevation(point);
+            const MCVector2D at = view->WorldToScreen(Eye()->Project(point));
+
+            if (ScreenWindow()->FindObject(static_cast<int32_t>(at.X), static_cast<int32_t>(at.Y)) != view)
+            {
+                continue;
+            }
+
+            looked++;
+            bool isThere = false;
+
+            for (int32_t dy = -Near; dy <= Near && !isThere; dy++)
+            {
+                for (int32_t dx = -Near; dx <= Near && !isThere; dx++)
+                {
+                    isThere =
+                        changes(static_cast<int32_t>(at.X * toWindow) + dx, static_cast<int32_t>(at.Y * toWindow) + dy);
+                }
+            }
+
+            showing += isThere ? 1 : 0;
+        }
+
+        REQUIRE(looked > 0);
+        GRangeRings = RangeRingsOff;
+        GamePaused = wasPaused;
+        return static_cast<float>(showing) / static_cast<float>(looked);
+    }
+
+    /// <summary>
     /// In a 1080-line window, drawn as <paramref name="drawing"/> says: the selected 'Mech's ring without HD art, and its jump
     /// ring with it (<paramref name="hdArt"/>) or without, at each zoom, at the original's interface size and the one AUTO
     /// picks for the window (twice that), about two of the window's pixels thick all round, however many of them a pixel of
     /// the world's picture takes. The jump ring's lines are smooth where HD art's are and the picture is shown larger than
     /// it is, and whole pixels of it elsewhere. With --shots, the window at the furthest and the closest.
+    /// With PREFS "BattleResolution" at <paramref name="battleLines"/> the weapons' ring shows all round with HD art too.
     /// </summary>
-    void RingsShowThick(MCGpuDrawing drawing, bool hdArt = false)
+    void RingsShowThick(MCGpuDrawing drawing, bool hdArt = false, int battleLines = 0)
     {
         if (!MCTestGame::Available())
         {
@@ -922,6 +998,8 @@ namespace
         const MCRing ring = MCRangeRings::RingsOf(*lead).front();
         const uint8_t color = MCRangeRings::ColorOf(ring.Band);
 
+        GBattleResolution = battleLines;
+
         for (const int size : {OriginalInterfaceSize, AutoInterfaceSize})
         {
             MCTest::Scope sizeScope(std::format("interface size {}", size == AutoInterfaceSize ? "AUTO" : "100%"));
@@ -949,12 +1027,27 @@ namespace
                     CHECK(jump.Showing * 5 >= jump.Looked * 4);
                     CHECK(jump.Thickness >= Thinnest);
                     CHECK(jump.Thickness <= Thickest);
-                    CHECK_EQ(jump.Between >= SmoothSides, hdArt && zoom < static_cast<float>(WindowHeight));
+
+                    // A smaller picture made larger has soft sides everywhere.
+                    if (battleLines == 0)
+                    {
+                        CHECK_EQ(jump.Between >= SmoothSides, hdArt && zoom < static_cast<float>(WindowHeight));
+                    }
                 }
 
                 // The weapons' are a pixel thick with HD art.
                 if (hdArt)
                 {
+                    if (battleLines > 0)
+                    {
+                        // Of a line that shows whole at full size, nearly all does.
+                        constexpr float Nearly = 0.95f;
+                        const float whole = ShareShown(*lead, ring, 0);
+                        const float fewer = ShareShown(*lead, ring, battleLines);
+                        MCTest::Scope found(std::format("{:.3f} of it shows, {:.3f} at full size", fewer, whole));
+                        CHECK(fewer >= whole * Nearly);
+                    }
+
                     continue;
                 }
 
@@ -1017,6 +1110,7 @@ namespace
         GRangeRings = RangeRingsOff;
         GJumpRing = 0;
         GHdArt = 0;
+        GBattleResolution = MCPrefsDefaults::BattleResolution;
         MCHdArt::SetPackFolder({});
     }
 }
@@ -1046,6 +1140,15 @@ TEST_CASE_ISOLATED(
     "jump ring: with HD art it's about two pixels thick at every zoom too, smooth where the picture is enlarged")
 {
     RingsShowThick(MCGpuDrawing::On, true);
+}
+
+/// <summary>
+/// With PREFS "BattleResolution" the battlefield's picture is drawn smaller than it is and made larger: a line a pixel of it
+/// thick fell between the pixels drawn, and whole stretches of a weapon's ring were gone.
+/// </summary>
+TEST_CASE_ISOLATED("range rings: with HD art they show all round at a lower battle resolution")
+{
+    RingsShowThick(MCGpuDrawing::On, true, 720);
 }
 
 /// <summary>

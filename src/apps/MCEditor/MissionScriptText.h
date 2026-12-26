@@ -101,7 +101,10 @@ struct ScriptCheck
 class MissionScript
 {
 public:
-    /// <summary>The script <paramref name="name"/> ("data\missions\NAME.abl").</summary>
+    /// <summary>
+    /// The script <paramref name="name"/> ("data\missions\NAME.abl"), without the map maker's own part of it
+    /// (OwnScript.h), which every copy keeps as it is.
+    /// </summary>
     MissionScript(const GameFileReader& read, const std::string& name);
 
     /// <summary>Its lines as checks, one in another.</summary>
@@ -126,6 +129,8 @@ private:
     std::vector<ScriptCheck> checksFrom(size_t& at, int32_t depth) const;
 
     const GameFileReader& _read;
+    /// <summary>The map maker's own part's file.</summary>
+    std::string _ownPart;
 };
 
 /// <summary>

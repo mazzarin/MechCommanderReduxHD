@@ -31,9 +31,9 @@ namespace MCTestGuest
     uint32_t Settle();
 
     /// <summary>
-    /// Runs frames until <paramref name="done"/> says so, for <see cref="AnswerWait"/> at most; whether it did.
+    /// Runs frames until <paramref name="done"/> says so, for <paramref name="longest"/> at most; whether it did.
     /// </summary>
-    bool SettleUntil(const std::function<bool()>& done);
+    bool SettleUntil(const std::function<bool()>& done, std::chrono::seconds longest = AnswerWait);
 
     /// <summary>The least a frame by the clock on the wall takes (<see cref="ClockFrame"/>).</summary>
     inline constexpr std::chrono::milliseconds LeastClockFrame{16};

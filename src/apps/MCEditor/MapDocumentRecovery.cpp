@@ -5,10 +5,13 @@
 #include "EditorMap.h"
 #include "MissionFile.h"
 #include "MissionRecovery.h"
+#include "OwnScript.h"
 #include "QuietSave.h"
 #include "resource.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 // Port-only (Redux HD): the document's recovery copies (MissionRecovery.h): the mission kept as it is while it changes, and
@@ -21,6 +24,17 @@ namespace
     /// <summary>Said of a recovery copy whose text didn't read, so its rows alone were taken.</summary>
     const char* const RECOVERED_FROM_ROWS =
         "Not all of the copy of %s could be read, so its events are missing. Look it over before you save it.";
+
+    /// <summary>
+    /// Writes <paramref name="bytes"/> as the file <paramref name="path"/> of a recovery folder, or leaves none there of an
+    /// earlier copy.
+    /// </summary>
+    /// <returns>Whether the file is as it should be.</returns>
+    bool keepFile(const CString& path, const std::optional<std::vector<uint8_t>>& bytes)
+    {
+        return bytes.has_value() ? ReplaceFileBytes(path, *bytes)
+                                 : DeleteFileA(path) != FALSE || GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES;
+    }
 }
 
 bool MapDocument::changedSinceRecoveryCopy() const
@@ -67,7 +81,9 @@ bool MapDocument::keepRecoveryCopy()
         transaction.Commit();
         map->keepOrders(MissionSave::Quick);
 
-        if (!writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) || !folder.complete(copy))
+        // The script that came with a map and that no save has written yet is nowhere else.
+        if (!writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) ||
+            !keepFile(ownScriptPath(copy.name), _scriptAsOpened) || !folder.complete(copy))
         {
             return false;
         }
@@ -152,6 +168,8 @@ bool MapDocument::openRecoveryCopy(const RecoveryCopy& copy)
             {
                 return false;
             }
+
+            _scriptAsOpened = FileBytes(ownScriptPath(copy.name));
         }
         catch (CException* exception)
         {

@@ -619,6 +619,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
         return;
     }
 
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     constexpr std::string_view GroundName = "3f2504e0_4f89_11d3_9a0c_0305e82c3301";
     constexpr std::string_view Terrain = "terrain/";
     std::vector<FastEntry> packed;
@@ -628,6 +629,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     {
         const MCEditorTestGame game("finished-dpk-made");
         TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
 
         for (auto& [file, bytes] : MakeOwnMap(game))
         {
@@ -666,7 +668,10 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCEditorTestGame game("finished-dpk");
     game.TakeUnitArchive();
     const std::filesystem::path maps = game.DataFolder().parent_path() / "Maps";
+    // With the heights of another map, which its mission doesn't name.
+    packed.push_back({.Name = "data\\terrain\\extra.elv", .Data = {'x'}});
     WriteBytes(maps / "sent.dpk", dpk(room));
+    packed.pop_back();
 
     {
         MapDocument document;
@@ -682,6 +687,11 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
         REQUIRE(document.openMission(map->name, true, map->room));
         CHECK_EQ(document.GetTitle(), CString(OwnMap));
         CHECK(document.GetPathName().IsEmpty());
+        // The map maker's own part of the script, which a copy keeps, is no difference.
+        REQUIRE(document.readBackNotes.has_value());
+        CHECK_EQ(std::ranges::count_if(*document.readBackNotes, [](const std::string& note)
+                                       { return note.contains("Own") || note.contains("Flag1"); }),
+                 0);
     }
 
     CHECK_EQ(Run({"check", OwnMap}).Code, Done);
@@ -690,6 +700,10 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
     CHECK(is.Mistakes.empty());
     CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+    // Its script comes too, under the mission's name and not the ground's.
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "mycopy_OWN.abi"), OwnPart);
+    CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+    CHECK(Bytes(game.DataFolder() / "Missions" / "mycopy.ABL").contains(" OwnPass;"));
 
     // A single-player one is a ground to the editor, which reads only the match maps' finished missions.
     const MCEditorTestGame other("finished-dpk-solo");

@@ -160,6 +160,8 @@ protected:
     virtual CSize mapArea() const = 0;
     /// <summary>Where the pointer is in the window; false when the system doesn't say.</summary>
     virtual bool cursorOnMap(POINT& cursor) const = 0;
+    /// <summary>Whether the tool's pointer is drawn into the map now.</summary>
+    virtual bool drawsCursor() const { return cursorInView; }
     /// <summary>Puts the pointer in the window's middle, where the zoom was.</summary>
     virtual void centreCursor() = 0;
     /// <summary>The window is to be drawn again: soon, or before this returns.</summary>

@@ -2688,6 +2688,30 @@ namespace
             return _noted.contains({in, deed}) || _noted.contains({in, deed.substr(0, deed.find('='))});
         }
 
+        /// <summary>
+        /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
+        /// brings a unit in, and counts the rest in <paramref name="plain"/>.
+        /// </summary>
+        static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain)
+        {
+            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+            {
+                for (const ScriptDeed& one : *inside)
+                {
+                    if (explained(one.text).empty())
+                    {
+                        plain++;
+                    }
+                    else
+                    {
+                        deciding.push_back({.deed = &one, .in = &deed});
+                    }
+
+                    addInside(one, deciding, plain);
+                }
+            }
+        }
+
         /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
         void noteAdded(std::vector<ScriptDifference> differences, const MissionScript& written)
         {
@@ -2698,6 +2722,20 @@ namespace
                               const ScriptDeed& deed = *difference.deed;
                               return deed.isPartial || isNoted(difference) || isOfUnnamed(deed);
                           });
+            // A check only the save's has is one difference, whatever is in it.
+            const bool isQuotedWhole = differences.size() <= LINES_QUOTED;
+            std::vector<ScriptDifference> deciding;
+            size_t plainInside = 0;
+
+            for (const ScriptDifference& difference : differences)
+            {
+                addInside(*difference.deed, deciding, plainInside);
+            }
+
+            differences.insert(differences.end(), deciding.begin(), deciding.end());
+            _result.IsScriptLost =
+                _result.IsScriptLost || std::ranges::any_of(differences, [](const ScriptDifference& difference)
+                                                            { return !explained(difference.deed->text).empty(); });
             // The same line for several buildings is said for the first.
             struct Added
             {
@@ -2729,14 +2767,14 @@ namespace
             };
 
             // Of many, those that meet or fail an objective or bring a unit in are each said, and the rest together.
-            if (differences.size() > LINES_QUOTED)
+            if (!isQuotedWhole)
             {
                 const auto isPlain = [](const Added& one) { return explained(one.first->deed->text).empty(); };
                 const auto plain = std::ranges::stable_partition(added, std::not_fn(isPlain));
 
                 if (plain.size() > 1)
                 {
-                    const size_t lines = std::transform_reduce(plain.begin(), plain.end(), size_t{0}, std::plus{},
+                    const size_t lines = std::transform_reduce(plain.begin(), plain.end(), plainInside, std::plus{},
                                                                [](const Added& one) { return one.count; });
                     note("Your copy adds {} lines to the script. The first is {}.", lines,
                          quoted(*plain.front().first));

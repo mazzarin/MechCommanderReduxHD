@@ -22,8 +22,11 @@ namespace
     /// <summary>What the copy file calls a match map and a single-player one.</summary>
     const char* const MATCH_MAP = "match";
     const char* const SOLO_MAP = "solo";
-    /// <summary>After the kind, of a map a save of which loses something its script does.</summary>
-    constexpr std::string_view SCRIPT_LOST_MARK = " script-lost";
+    /// <summary>
+    /// There beside it for a map a save of which loses something its script does: a line in the copy's own file would have
+    /// an earlier editor pass over the copy.
+    /// </summary>
+    const char* const SCRIPT_LOST_FILE = "\\script-lost.txt";
     /// <summary>The mission database.</summary>
     const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
     /// <summary>What SQLite adds to a database's name for the file it undoes an unfinished change from.</summary>
@@ -62,13 +65,6 @@ namespace
             return std::nullopt;
         }
 
-        const bool isScriptLost = kind.ends_with(SCRIPT_LOST_MARK);
-
-        if (isScriptLost)
-        {
-            kind.resize(kind.size() - SCRIPT_LOST_MARK.size());
-        }
-
         if (kind != MATCH_MAP && kind != SOLO_MAP)
         {
             return std::nullopt;
@@ -87,7 +83,22 @@ namespace
                             .multiplayer = kind == MATCH_MAP,
                             .written = attributes.ftLastWriteTime,
                             .notes = std::move(notes),
-                            .isScriptLost = isScriptLost};
+                            .isScriptLost = GetFileAttributesA(slotFolder(EditorDataPath(), slot) + SCRIPT_LOST_FILE) !=
+                                            INVALID_FILE_ATTRIBUTES};
+    }
+
+    /// <summary>Makes the file <paramref name="path"/>, empty, or leaves none there.</summary>
+    /// <returns>Whether it is there or not as <paramref name="isThere"/> says.</returns>
+    bool mark(const CString& path, bool isThere)
+    {
+        if (isThere)
+        {
+            FileOut file(path);
+            file.close();
+            return static_cast<bool>(file);
+        }
+
+        return DeleteFileA(path) != FALSE || GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES;
     }
 
     /// <summary>Deletes the file that says the copy in the folder <paramref name="folder"/> is whole.</summary>
@@ -208,12 +219,16 @@ bool RecoveryFolder::prepare()
 
 bool RecoveryFolder::complete(const RecoveryCopy& copy)
 {
+    if (!mark(EditorDataPath() + SCRIPT_LOST_FILE, copy.isScriptLost))
+    {
+        return false;
+    }
+
     const CString path = EditorDataPath() + COPY_FILE;
     FileOut file(path);
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
-         << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << (copy.isScriptLost ? SCRIPT_LOST_MARK : std::string_view())
-         << '\n';
+         << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';
     std::ranges::copy(copy.notes, std::ostream_iterator<std::string>(file, "\n"));
     file.close();
 

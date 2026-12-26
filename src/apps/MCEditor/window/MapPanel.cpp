@@ -126,6 +126,11 @@ bool MapPanel::cursorOnMap(POINT& cursor) const
     return true;
 }
 
+bool MapPanel::drawsCursor() const
+{
+    return cursorInView && contains(_pointer);
+}
+
 void MapPanel::start()
 {
     showCells = false;
@@ -232,6 +237,8 @@ std::expected<void, std::string> MapPanel::draw()
 
 void MapPanel::pointerMoved(SDL_FPoint point, SDL_Keymod held)
 {
+    // A drag goes on outside the map, where the pointer is the system's.
+    _isStale = _isStale || contains(point) != contains(_pointer);
     _pointer = point;
     _held = held;
 

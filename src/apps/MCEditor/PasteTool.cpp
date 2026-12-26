@@ -266,14 +266,14 @@ std::optional<bool> PasteTool::drawOnMap(EditorMap& map, const POINT& position, 
         return false;
     }
 
-    bool isShown = !_tiles.isEmpty();
+    bool isShown = false;
 
-    if (isShown)
+    if (!_tiles.isEmpty())
     {
         std::vector<bool> refused;
         std::ranges::transform(tileRefusalsAt(map, offset), std::back_inserter(refused),
                                [](Refusal refusal) { return refusal != Refusal::None; });
-        _tiles.draw(map, inTiles(offset), canvas, refused, editorPalette->greenTint, editorPalette->redTint);
+        isShown = _tiles.draw(map, inTiles(offset), canvas, refused, editorPalette->greenTint, editorPalette->redTint);
     }
 
     const std::vector<Refusal> refusals = refusalsAt(map, offset);

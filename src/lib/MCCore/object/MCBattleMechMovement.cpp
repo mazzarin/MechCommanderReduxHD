@@ -1519,7 +1519,7 @@ auto MCBattleMech::StepMargin(int32_t step, int32_t numSteps) const -> float
 
     // Port-only (MechBraking): a mech braking to a halt at the step its stop ends at counts as there within the slack
     // its stop ends in.
-    if (step == StopStep.value_or(numSteps - 1) && Appearance != nullptr &&
+    if (MCMechBrakingInForce() && step == StopStep.value_or(numSteps - 1) && Appearance != nullptr &&
         static_cast<const MCMechActor&>(*Appearance).PlannedStop)
     {
         return margin + BrakeArrivalSlack;

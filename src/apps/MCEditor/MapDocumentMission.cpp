@@ -122,6 +122,31 @@ namespace
     }
 
     /// <summary>
+    /// The ground of the added map <paramref name="added"/>: the one its mission names, as a .dpk may have another's heights
+    /// too; its package's where that can't be told.
+    /// </summary>
+    std::string groundOf(const GameFiles& files, const AddedMap& added)
+    {
+        const std::string& file = added.facts.File;
+
+        if (added.facts.Kind != MCMapPackage::MCKind::Match || added.ground == file)
+        {
+            return added.ground;
+        }
+
+        const std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
+
+        if (!finished.has_value())
+        {
+            return added.ground;
+        }
+
+        CString ground = finished->Terrain.c_str();
+        ground.MakeLower();
+        return ground.GetString();
+    }
+
+    /// <summary>
     /// Whether the ground <paramref name="name"/>, which has no mission, is what an earlier editor wrote of a map without a
     /// name as it showed its cells: a full save of a map alone writes the buildings' file too.
     /// </summary>
@@ -267,8 +292,9 @@ std::vector<MapListing> MapDocument::listMaps()
     for (const AddedMap& added : files.addedMaps())
     {
         const std::string& file = added.facts.File;
+        const std::string ground = groundOf(files, added);
 
-        if (isListed(file) || isListed(added.ground))
+        if (isListed(file) || isListed(ground))
         {
             continue;
         }
@@ -276,12 +302,12 @@ std::vector<MapListing> MapDocument::listMaps()
         const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
         // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
         const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
-        maps.push_back({.name = added.ground.c_str(),
+        maps.push_back({.name = ground.c_str(),
                         .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
-                        .room = added.ground == file ? std::string() : file,
+                        .room = ground == file ? std::string() : file,
                         .added = true,
                         .match = hasMission ? std::optional(isMatch) : std::nullopt,
-                        .tiles = tilesOf(files, added.ground)});
+                        .tiles = tilesOf(files, ground)});
     }
 
     std::map<std::string, size_t> titles;
@@ -366,10 +392,11 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
-        // An added map's own script is in its package, as the map is: without it, a save under another name would leave it
-        // out of the mission.
-        const std::string scriptPath = ("Data\\Missions\\" + mission + OWN_SCRIPT_SUFFIX).GetString();
-        const bool isPacked = !isAnothers && !hasFiles && files.sizeOf(scriptPath).has_value();
+        // An added map's own script is in its package, as the map is, under its mission's name: without it, a save under
+        // another name would leave it out of the mission.
+        const std::string played = finished.has_value() ? finished->Mission : std::string(mission.GetString());
+        const std::string scriptPath = std::format("Data\\Missions\\{}{}", played, OWN_SCRIPT_SUFFIX);
+        const bool isPacked = !hasFiles && files.sizeOf(scriptPath).has_value();
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
 
         if (isPacked && !script.has_value())

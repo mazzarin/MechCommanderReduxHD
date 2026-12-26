@@ -503,6 +503,7 @@ void MapView::zoomCommand(bool zoomIn)
     if (toolCommand == ID_TOOLS_ZOOM_IN || toolCommand == ID_TOOLS_ZOOM_OUT)
     {
         static_cast<ZoomTool*>(tool)->follow(viewZoom);
+        canApply = tool->canApply(editorMap, x, y, 0);
     }
 }
 
@@ -1455,7 +1456,7 @@ void MapView::drawMap(HDC dc)
         std::swap(_drawn, _now);
     }
 
-    cursorShows = cursorInView && drawToolCursor();
+    cursorShows = drawsCursor() && drawToolCursor();
 }
 
 void MapView::drawPicture(HDC dc, bool links)

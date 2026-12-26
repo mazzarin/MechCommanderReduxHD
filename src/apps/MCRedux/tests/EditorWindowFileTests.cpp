@@ -256,7 +256,9 @@ TEST_CASE_ISOLATED("Editor window: a finished map recovered after a crash says w
     game.TakeRoomFiles();
     constexpr std::string_view Lost = "The editor cannot read all of the map's script.";
     const std::string opened =
-        SaidBy(game, "menu File > Open...\ntype arena\nanswer ok\nkey Enter\n" + std::string(PlaceHangar) +
+        SaidBy(game, "menu File > Open...\ntype arena\nanswer ok\nkey Enter\n"
+                     "key Cmd+Shift+F\ntype hangar\nclick piece Hangar\nclick cell 174,174\nkey Esc\n"
+                     "menu Tools > Select\n" +
                          std::string(PassTwoMinutes) +
                          std::format("copy {} to copy.txt\nanswer no\nmenu File > Exit\n", FirstCopy));
     CHECK(opened.contains(Lost));
