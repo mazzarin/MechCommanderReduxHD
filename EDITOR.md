@@ -1243,8 +1243,8 @@ A match map is in **CHOOSE MAP**. A solo mission is in **SOLO MISSIONS**, below 
 To remove the map, take the package out of `Maps`. The game changes no other file.
 
 - **A new version**: put it in `Maps`. The game uses the highest version. You can delete the old package.
-- **You have the files of the map already**: if they are the same, there is no problem. If they are different, the game
-  uses the files in its folder and ignores the package.
+- **You have the files of the map already**, in the folder of the game or in the saves folder: if they are the same,
+  there is no problem. If they are different, the game uses your files and ignores the package.
 - **The map is not in the list**: two maps cannot have the same file name. Also, the game ignores a package with damage. The
   command `--map list` shows the cause. The log of the game also shows it.
 

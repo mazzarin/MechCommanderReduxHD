@@ -1080,6 +1080,24 @@ TEST_CASE("Added maps: an older version left beside the new one isn't read again
     CHECK_EQ(std::ranges::distance(std::filesystem::directory_iterator(game.Unpacked())), 1);
 }
 
+TEST_CASE("Added maps: a file in the player's own folder, which plays first, is looked at as the game folder's are")
+{
+    const MCGameToAddTo game("players-own");
+    const std::filesystem::path sent = game.Sent("sent.mcgmap", Packed(FactsFor(MapFile), FilesFor(MapFile)));
+    const std::filesystem::path own = game.Places.User / "data" / "Terrain" / "Starfall.elv";
+    Write(own, "the player's own");
+    CHECK_EQ(MCAddedMaps::Add(game.Places, sent).error(),
+             "The saves folder has another data/terrain/starfall.elv already.");
+    Write(game.Maps() / "starfall.mcgmap", Read(sent));
+    CHECK(MCAddedMaps::Start(game.Places).Files.empty());
+
+    // The same file is the player's still, as every match counts it.
+    Write(own, std::string(Ground));
+    const MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
+    CHECK_EQ(started.Files.size(), FilesFor(MapFile).size() - 1);
+    CHECK(!started.Files.contains("data\\terrain\\starfall.elv"));
+}
+
 #ifndef _WIN32
 // A folder Windows doesn't let be written to is still written in, and a link there needs a right of its own.
 TEST_CASE("Added maps: a version that can't be unpacked leaves the one before it in the game")

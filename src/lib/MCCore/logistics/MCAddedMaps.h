@@ -50,7 +50,7 @@ namespace MCAddedMaps
         std::string FileName() const;
     };
 
-    /// <summary>The maps' files the game's folder has besides the packages': loose ones and the archives'.</summary>
+    /// <summary>The maps' files the game has besides the packages': loose ones and the archives'.</summary>
     class MCMapsThere
     {
     public:
@@ -62,7 +62,7 @@ namespace MCAddedMaps
         /// </summary>
         std::optional<std::string> WhyNot(const MCMapPackage::MCList& list) const;
 
-        /// <summary>Whether the game's folder has a loose file in <paramref name="file"/>'s place.</summary>
+        /// <summary>Whether there is a loose file in <paramref name="file"/>'s place, which is the one that plays.</summary>
         bool HasLoose(const MCMapPackage::MCListedFile& file) const;
 
         /// <summary>
@@ -74,14 +74,19 @@ namespace MCAddedMaps
             std::string_view file, MCMapPackage::MCKind kind, std::set<std::string, std::less<>> named) const;
 
     private:
+        /// <summary>Loose files, by their paths as a list has them.</summary>
+        using MCLooseFiles = std::map<std::string, std::filesystem::path, std::less<>>;
+
+        static MCLooseFiles LooseIn(const std::filesystem::path& folder);
         void AddArchives(const std::filesystem::path& folder);
         /// <summary>
         /// Adds to <paramref name="files"/> what its scripts include that isn't the game's own; or why that can't go along.
         /// </summary>
         std::optional<std::string> AddIncluded(std::vector<MCMapPackage::MCMapFile>& files) const;
 
-        /// <summary>The loose files, by their paths as a list has them.</summary>
-        std::map<std::string, std::filesystem::path, std::less<>> _Loose;
+        /// <summary>The game folder's, and those of the player's own folder, which play in place of any other.</summary>
+        MCLooseFiles _Loose;
+        MCLooseFiles _Players;
         /// <summary>The archives' files, and the names they go by in each folder: "data/terrain/swamp".</summary>
         std::set<std::string, std::less<>> _Archived;
         std::set<std::string, std::less<>> _Names;

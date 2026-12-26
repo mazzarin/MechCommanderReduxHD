@@ -547,15 +547,8 @@ std::string MCMap::FileName() const
 }
 
 MCMapsThere::MCMapsThere(const MCPlaces& places)
+    : _Loose(LooseIn(places.Game)), _Players(places.User.empty() ? MCLooseFiles() : LooseIn(places.User))
 {
-    for (const std::string_view folder : MCMapPackage::Folders())
-    {
-        for (const std::filesystem::path& file : EntriesIn(places.Game, folder))
-        {
-            _Loose.emplace(std::string(folder) + MCMapPackage::Lowered(NameOf(file)), file);
-        }
-    }
-
     AddArchives(places.Game);
 
     for (const std::filesystem::path& campaign : EntriesOf(places.Game / CampaignsFolder))
@@ -573,6 +566,21 @@ MCMapsThere::MCMapsThere(const MCPlaces& places)
             _Names.insert(PlaceOf(std::string(SaveFolder) + MCMapPackage::Lowered(NameOf(file))));
         }
     }
+}
+
+MCMapsThere::MCLooseFiles MCMapsThere::LooseIn(const std::filesystem::path& folder)
+{
+    MCLooseFiles files;
+
+    for (const std::string_view path : MCMapPackage::Folders())
+    {
+        for (const std::filesystem::path& file : EntriesIn(folder, path))
+        {
+            files.emplace(std::string(path) + MCMapPackage::Lowered(NameOf(file)), file);
+        }
+    }
+
+    return files;
 }
 
 void MCMapsThere::AddArchives(const std::filesystem::path& folder)
@@ -634,6 +642,11 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
         {
             return std::format("The game's folder has another {} already.", file.Path);
         }
+
+        if (const auto loose = _Players.find(file.Path); loose != _Players.end() && !IsSame(loose->second, file))
+        {
+            return std::format("The saves folder has another {} already.", file.Path);
+        }
     }
 
     return std::nullopt;
@@ -641,7 +654,7 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
 
 bool MCMapsThere::HasLoose(const MCListedFile& file) const
 {
-    return _Loose.contains(file.Path);
+    return _Loose.contains(file.Path) || _Players.contains(file.Path);
 }
 
 std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files) const
