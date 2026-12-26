@@ -45,6 +45,21 @@ namespace
         CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(window.SendMessage(WM_GETFONT, 0, 0)));
         return font != nullptr ? reinterpret_cast<WPARAM>(font->m_hObject) : 0;
     }
+
+    /// <summary>
+    /// Lays the box <paramref name="text"/> and the button <paramref name="pick"/> after it over the width of their
+    /// <paramref name="field"/>: placed by its template, the button can end a pixel past it, cut off.
+    /// </summary>
+    void fillWidth(CWnd& field, int text, int pick)
+    {
+        CRect box;
+        field.GetClientRect(box);
+        CRect button = box;
+        button.left = button.right - DialogLayout::across(field, DialogLayout::PICK_BUTTON_WIDTH);
+        box.right = button.left - DialogLayout::across(field, DialogLayout::CLOSE_GAP);
+        field.GetDlgItem(text)->MoveWindow(box);
+        field.GetDlgItem(pick)->MoveWindow(button);
+    }
 }
 
 BEGIN_MESSAGE_MAP(ParameterField, CWnd)
@@ -115,6 +130,7 @@ BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
 {
     CreateDlg(MAKEINTRESOURCE(IDD_OBJECTIVE_AREA_DIALOG), parent);
     SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    fillWidth(*this, IDC_OBJECTIVE_AREA_TEXT, IDC_OBJECTIVE_AREA_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
     return createLabel(rect, parent);
@@ -253,15 +269,9 @@ PathField::PathField(PathParameter& path) : ParameterField(path), path(path)
 BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd* parent, [[maybe_unused]] UINT id)
 {
     CreateDlg(MAKEINTRESOURCE(IDD_BROWSE_FIELD_DIALOG), parent);
-    CRect field(rect);
+    const CRect field(rect);
     SetWindowPos(nullptr, field.left, field.top, field.Width(), field.Height(), SWP_NOZORDER);
-    // The box and its button fill the field's width.
-    field.OffsetRect(-field.TopLeft());
-    CRect pick = field;
-    pick.left = pick.right - DialogLayout::across(*this, DialogLayout::PICK_BUTTON_WIDTH);
-    field.right = pick.left - DialogLayout::across(*this, DialogLayout::CLOSE_GAP);
-    GetDlgItem(IDC_BROWSE_FIELD_TEXT)->MoveWindow(field);
-    GetDlgItem(IDC_BROWSE_FIELD_PICK)->MoveWindow(pick);
+    fillWidth(*this, IDC_BROWSE_FIELD_TEXT, IDC_BROWSE_FIELD_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
     return createLabel(rect, parent);

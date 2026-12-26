@@ -1759,6 +1759,12 @@ std::vector<MCTextMistake> givenOrdersMistakesOnMap(EditorMap& map, const MCMiss
 
 std::vector<MCScriptOrder> scriptOrdersOf(EditorMap& map, const std::vector<MCMissionOrders>& orders)
 {
+    // Every event's action asks, and most give none: the names of a whole map aren't gathered for those.
+    if (orders.empty())
+    {
+        return {};
+    }
+
     const OrdersMaker maker = OrdersMaker::ofNamed(map);
     std::vector<MCScriptOrder> script;
     std::ranges::transform(orders, std::back_inserter(script),

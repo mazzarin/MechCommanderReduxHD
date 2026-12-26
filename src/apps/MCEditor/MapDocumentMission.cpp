@@ -315,8 +315,23 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // The name as it was saved.
         const CString mission = hasRow ? row->second.name : name;
         const GameFiles files(dataPath);
-        const std::optional<std::string> text =
-            room.empty() ? readMissionText(mission).or_else([&] { return addedText(files, mission); }) : std::nullopt;
+        const CString textPath = missionTextPath(mission);
+        std::optional<std::string> text = room.empty() ? readMissionText(mission) : std::nullopt;
+
+        // The rows alone have no events: opened from them, the next save would leave the events out of the text.
+        if (room.empty() && !text.has_value() && isFileUnread(textPath))
+        {
+            CString message;
+            message.Format(IDS_COULDNT_OPEN_FILE, static_cast<LPCTSTR>(textPath));
+            ask(message, MB_OK);
+            return false;
+        }
+
+        if (room.empty() && !text.has_value())
+        {
+            text = addedText(files, mission);
+        }
+
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
         const bool read = text.has_value() && reading.Mistakes.empty();
 

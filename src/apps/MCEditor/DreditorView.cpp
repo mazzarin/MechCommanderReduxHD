@@ -69,6 +69,8 @@ namespace
     inline constexpr int PANE_DELTA = 8;
     inline constexpr int PANE_RANGE = 9;
     inline constexpr int PANE_AREA = 10;
+    /// <summary>Colours of the map's picture.</summary>
+    inline constexpr UINT PALETTE_ENTRIES = 0x100;
     /// <summary>The messages whose handlers work on the map, and the cursor's, which the map's drawing puts there.</summary>
     inline constexpr UINT MAP_MESSAGES[] = {
         WM_LBUTTONDOWN, WM_LBUTTONDBLCLK,        WM_RBUTTONUP,           WM_MOUSEMOVE,
@@ -240,6 +242,10 @@ void DreditorView::OnDraw(CDC* pDC)
 
     drawGround();
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
+
+    // EB-205 (fixed): the bitmap keeps the colours it was made with. The match and solo editors have a view each, so one
+    // shown again after a map with the other set of tiles drew its map in that one's colours.
+    SetDIBColorTable(memoryDC->m_hDC, 0, PALETTE_ENTRIES, info->bmiColors);
     drawOverGround(memoryDC->m_hDC);
     const int scale = EditorTheme::get().mapScale();
     pDC->SetStretchBltMode(COLORONCOLOR);

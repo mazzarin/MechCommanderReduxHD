@@ -632,10 +632,24 @@ TEST_CASE("Map command: a file it can't read stays, and a new map that can't be 
     // A text that can't be read is there all the same: neither read nor new writes one in its place.
     {
         const WithoutRights sealed(game.TextPath(name), perms::owner_all);
-        CHECK_EQ(Run({"read", name}).Text, "yard's mission has its text already: Data/Missions/yard.mission.json.\n");
+        const Ran stopped = Run({"read", name});
+        CHECK_EQ(stopped.Code, NotRun);
+        CHECK(Has(stopped.Text, "yard.mission.json file."));
     }
 
     CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+
+    // Nor is its mission opened without it: the rows have no events, so a copy or the next save would lose them.
+    {
+        const WithoutRights sealed(game.TextPath(name), perms::owner_read);
+        const Ran copied = Run({"new", "copy", "--from", name});
+        CHECK_EQ(copied.Code, NotRun);
+        CHECK(Has(copied.Text, "yard.mission.json"));
+        CHECK_EQ(Edit(game, YardList).Code, NotRun);
+    }
+
+    CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+    CHECK(!std::filesystem::exists(game.TerrainFolder() / "copy.elv"));
     WriteBytes(game.TextPath("alone"), YardMission);
     {
         const WithoutRights sealed(game.TextPath("alone"), perms::owner_all);
