@@ -67,7 +67,7 @@ void EventsBoxEdit::pickEvent(size_t event)
 
 size_t EventsBoxEdit::lineCount(EventList list) const
 {
-    return _event.has_value() ? _edit.sentences(*_event, list).size() : 0;
+    return _event.has_value() ? _edit.lineCount(*_event, list) : 0;
 }
 
 std::vector<EventListLine> EventsBoxEdit::events() const
