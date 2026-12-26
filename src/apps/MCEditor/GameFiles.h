@@ -10,6 +10,17 @@
 
 #include "logistics/MCMapPackage.h"
 
+/// <summary>Port-only (Redux HD): a map in the game's Maps folder.</summary>
+struct AddedMap
+{
+    MCMapPackage::MCFacts facts;
+    /// <summary>
+    /// What its ground's files are called: as its others are, but for those of 1998's .dpk, which have a name of their own
+    /// ("3f2504e0_4f89_11d3_9a0c_0305e82c3301").
+    /// </summary>
+    std::string ground;
+};
+
 /// <summary>
 /// Port-only (Redux HD): the game's files as the game finds them: loose in its folder, or else in an archive beside
 /// SYSTEM.CFG (*.FST), where the game's own maps and missions are, or in a package of its Maps folder
@@ -45,8 +56,8 @@ public:
     std::vector<std::string> looseNames(std::string_view folder, std::string_view extension) const;
     std::vector<std::string> archivedNames(std::string_view folder, std::string_view extension) const;
     std::vector<std::string> addedNames(std::string_view folder, std::string_view extension) const;
-    /// <summary>The added maps, as their packages tell of them.</summary>
-    const std::vector<MCMapPackage::MCFacts>& addedMaps() const { return _addedMaps; }
+    /// <summary>The maps in the game's Maps folder.</summary>
+    const std::vector<AddedMap>& addedMaps() const { return _addedMaps; }
 
 private:
     /// <summary>Where an archived file is.</summary>
@@ -76,7 +87,7 @@ private:
     /// <summary>The archives' files by their paths in lower case; the first archive's, of two with one path.</summary>
     std::map<std::string, Entry, std::less<>> _entries;
     std::vector<std::filesystem::path> _packages;
-    std::vector<MCMapPackage::MCFacts> _addedMaps;
+    std::vector<AddedMap> _addedMaps;
     /// <summary>The added maps' files by their paths in lower case.</summary>
     std::map<std::string, AddedEntry, std::less<>> _added;
     /// <summary>The package last read, and which it is: a map's files are read one after another.</summary>
