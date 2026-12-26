@@ -955,6 +955,31 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }
 
+TEST_CASE("a unit named as a force stays that unit in a mission's text")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "units": {
+    "Enemy": { "type": "Bulldog", "at": [31, 341], "side": "enemy" },
+    "scout": { "type": "Bulldog", "at": [41, 341], "side": "enemy" }
+  },
+  "events": {
+    "near": { "when": { "near": [100, 100], "who": ["Enemy"] }, "do": { "alarm": "on" } },
+    "left": { "when": { "units left": ["Enemy"], "at most": 0 }, "do": { "alarm": "off" } },
+    "scouted": { "when": { "near": [100, 100], "who": ["scout"] }, "do": { "alarm": "on" } },
+    "force": { "when": { "near": [100, 100], "who": "enemy" }, "do": { "alarm": "on" } }
+  }
+}
+)";
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(reading.Mission.Events.size(), 4);
+    const std::string written = MCMissionText(reading.Mission);
+    CHECK(MCReadMission(written).Mission.Events == reading.Mission.Events);
+    // One no force is named as is written without its list, as before.
+    CHECK(written.contains("\"who\": \"scout\""));
+}
+
 TEST_CASE("a mission's events that can't happen are told of, and an objective no event decides")
 {
     constexpr std::string_view Text = R"({
