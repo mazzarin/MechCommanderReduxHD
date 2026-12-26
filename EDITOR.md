@@ -1732,8 +1732,9 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
 
-A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
-The computer units start their list of orders again from its first order.
+A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
+computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
+counts its **Rounds** again from the first round.
 
 #### Conditions
 

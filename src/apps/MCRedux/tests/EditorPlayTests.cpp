@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorPlayedMap.h"
+#include "MCTestGuest.h"
 
 #include "../../MCEditor/UnitBrain.h"
 
@@ -11,15 +12,25 @@
 #include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
+#include "network/MCWorldStateChunk.h"
+#include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <format>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 namespace
 {
@@ -276,6 +287,24 @@ namespace
 }
 )";
 
+    /// <summary>A unit at a bay's way in, where one that comes to be mended stops.</summary>
+    constexpr std::string_view AtTheDoor = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "At the Door",
+  "description": "A unit that has no way to go to its bay.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "mech bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 1" } },
+  "units": {
+    "cat": { "type": "Mad Cat W", "at": [160, 125], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
     /// <summary>Takes half of its armor.</summary>
     void Hurt(MCMover& unit)
     {
@@ -357,6 +386,37 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     {
         CheckRepairs(true);
     }
+}
+
+/// <summary>One that stands at the bay's way in already is mended as one that comes there is.</summary>
+TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair bay's way in is mended")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(AtTheDoor);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    // Where a repair order sends a unit (MCTacticalOrder::Execute).
+    int32_t row = 0;
+    int32_t col = 0;
+    WorldCoordToMapTile(played.Building("mech bay")->GetPosition(), row, col);
+    MCVector3D wayIn = MapTileCellToWorldPos(row, col, 2, 1);
+    const std::shared_ptr<MCMover> cat = played.Unit("cat");
+    cat->SetPosition(wayIn);
+    REQUIRE(static_cast<float>(cat->DistanceFrom(wayIn)) < MoveMarginOfError[1]);
+    Hurt(*cat);
+
+    constexpr int32_t MostSeconds = 90;
+
+    for (int32_t second = 0; second < MostSeconds && !IsWhole(*cat); second++)
+    {
+        Play(1);
+    }
+
+    CHECK(IsWhole(*cat));
 }
 
 namespace
@@ -620,6 +680,150 @@ TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after r
 
 namespace
 {
+    /// <summary>Two units told to destroy another, for one to run out of ammunition.</summary>
+    constexpr std::string_view Spent = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Spent",
+  "description": "A unit without ammunition.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "idle": { "type": "Sedan", "at": [178, 110], "side": "team 2", "orders": { "do": "none" } },
+    "spent": {
+      "type": "Mad Cat W", "at": [160, 110], "side": "team 1", "equipment": { "Machine Gun": 2 },
+      "orders": [
+        { "do": "destroy unit", "target": "idle", "speed": "run" },
+        { "do": "go to", "path": [[160, 125]], "speed": "run" }
+      ]
+    },
+    "rock": { "type": "Mad Cat W", "at": [178, 210], "side": "team 2", "orders": { "do": "none" } },
+    "picker": {
+      "type": "Mad Cat W", "at": [160, 210], "side": "team 1",
+      "orders": [
+        { "do": "destroy unit", "target": "rock", "speed": "run" },
+        { "do": "go to", "path": [[160, 225]], "speed": "run" }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>
+/// A unit that comes to its target with nothing left to fire goes on to its next order; one that can still fire stays with
+/// it until it is destroyed, though its weapons reload between shots.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's unit without ammunition goes on from the one it was to destroy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Spent);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+
+    for (MCAmmoTally& ammo : played.Unit("spent")->AmmoTypeTotal)
+    {
+        ammo.CurAmount = 0;
+    }
+
+    Play(45);
+    CHECK(played.IsAt("spent", 160.0f, 125.0f));
+    CHECK_EQ(played.Unit("idle")->IsDestroyed(), 0);
+
+    constexpr int32_t MostSeconds = 180;
+    const auto goesOn = [&]
+    { return played.Unit("picker")->GetPilot()->Brain->StaticInteger(MCOrdersScriptOrder) != 1; };
+    CHECK(PlayUntil(MostSeconds, goesOn));
+    CHECK(played.Unit("rock")->IsDestroyed() != 0);
+}
+
+namespace
+{
+    /// <summary>A unit with two bays to go to, both lost while it is in them.</summary>
+    constexpr std::string_view LostBays = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Lost Bays",
+  "description": "Repair bays lost while they mend.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "near bay": { "type": "Mech Repair Bay", "at": [100, 120], "side": "team 1" },
+    "other bay": { "type": "Mech Repair Bay", "at": [150, 120], "side": "team 1" }
+  },
+  "units": {
+    "cat": {
+      "type": "Mad Cat W", "at": [100, 140], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry", "speed": "run" }
+    },
+    "taker": { "type": "Bulldog", "at": [170, 270], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>
+/// A unit whose bay the enemy takes, or destroys, while it is mended there powers up: it goes to another of its side's
+/// with what was mended, or without one back to its order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's unit whose repair bay is lost while it is mended powers up and goes on")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t MostSeconds = 120;
+    constexpr uint8_t MendingStage = 3;
+    constexpr int8_t ShutDown = 5;
+    const PlayedMission played = GiveMap(LostBays);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    const std::shared_ptr<MCMover> cat = played.Unit("cat");
+    Hurt(*cat);
+    const auto isMendedAt = [&](std::string_view bay)
+    {
+        const MCTacticalOrder& order = cat->GetPilot()->CurTacOrder;
+        return order.Code == MCTacticalOrderCode::GetFixed && order.Stage == MendingStage &&
+               LockObject(cat->RefitBuddy) == played.Building(bay);
+    };
+
+    const auto armor = [&cat]
+    {
+        float sum = 0.0f;
+
+        for (int32_t location = 0; location < cat->NumArmorLocations(); location++)
+        {
+            sum += cat->Armor[location].CurArmor;
+        }
+
+        return sum;
+    };
+
+    const float hurt = armor();
+    REQUIRE(PlayUntil(MostSeconds, [&] { return isMendedAt("near bay") && armor() > hurt; }));
+    const float mended = armor();
+    played.Building("near bay")->SetAlignment(played.Unit("taker")->GetAlignment());
+    CHECK(PlayUntil(MostSeconds, [&] { return isMendedAt("other bay"); }));
+    CHECK(armor() >= mended);
+
+    Destroy(played.Building("other bay"));
+    CHECK(PlayUntil(MostSeconds, [&] { return played.IsAt("cat", 100.0f, 140.0f); }));
+    CHECK(static_cast<int8_t>(cat->Status) != ShutDown);
+    CHECK(!IsWhole(*cat));
+}
+
+namespace
+{
     /// <summary>
     /// A unit two objectives are about, which the editor puts in a group of its own: the mission numbers the groups after
     /// it without the gap that leaves.
@@ -658,6 +862,186 @@ TEST_CASE_ISOLATED("game: a match map's unit goes after the one its order names,
     GamePaused = false;
     Play(40);
     CHECK(played.At("guard").Row > 215.0f);
+}
+
+namespace
+{
+    /// <summary>
+    /// Units a new host takes over in the middle of their orders: of their own, of an event's, on the first yet, and one
+    /// still to come in.
+    /// </summary>
+    constexpr std::string_view Rollover = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Rollover",
+  "description": "Units another game takes over.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "bay": { "type": "Mech Repair Bay", "at": [150, 150], "side": "team 1" } },
+  "units": {
+    "holder": {
+      "type": "Bulldog", "at": [100, 110], "side": "team 1",
+      "orders": [
+        { "do": "go to", "path": [[115, 110]], "speed": "run" },
+        { "do": "none", "until": { "seconds": 30 } },
+        { "do": "go to", "path": [[100, 125]], "speed": "run" }
+      ]
+    },
+    "sent": {
+      "type": "Bulldog", "at": [100, 150], "side": "team 1", "repairs at": 10, "orders": { "do": "sentry" }
+    },
+    "starter": {
+      "type": "Bulldog", "at": [100, 230], "side": "team 1",
+      "orders": [{ "do": "none", "until": { "seconds": 40 } }, { "do": "go to", "path": [[115, 230]], "speed": "run" }]
+    },
+    "late": {
+      "type": "Bulldog", "at": [100, 190], "side": "team 1", "comes in at": "0:45",
+      "orders": [{ "do": "none", "until": { "seconds": 15 } }, { "do": "go to", "path": [[115, 190]], "speed": "run" }]
+    },
+    "foe": { "type": "Bulldog", "at": [240, 260], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "called": {
+      "when": { "time": "0:05" },
+      "do": [
+        {
+          "orders": [
+            { "do": "go to", "path": [[115, 150]], "speed": "run" },
+            { "do": "none", "until": { "seconds": 30 } },
+            { "do": "go to", "path": [[100, 165]], "speed": "run" }
+          ],
+          "for": ["sent"]
+        }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>Gives this game, a match's guest, the host's word of the mission's script: a message of that code and value.</summary>
+    void HearFromHost(const MCMultiPlayer& game, int32_t code, int32_t value)
+    {
+        // The header, how many there are, a byte that isn't read, and each.
+        constexpr size_t CountAt = 8;
+        constexpr size_t ChunksAt = 10;
+        MCWorldStateChunk chunk;
+        chunk.BuildMissionScriptMessage(code, value);
+        chunk.Pack();
+        std::vector<uint8_t> message(ChunksAt);
+        message[CountAt] = 1;
+        const auto bytes = std::bit_cast<std::array<uint8_t, sizeof(chunk.Data)>>(chunk.Data);
+        message.insert(message.end(), bytes.begin(), bytes.end());
+        HandleAppWorldStateUpdate(game.ServerID, message);
+    }
+}
+
+/// <summary>
+/// A game that becomes the host has the computer units go on with the orders they are on, the time each has had counted:
+/// the host before told every game which one each began. A unit still to come in begins its orders as it comes.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders they are on")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Rollover);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    // A guest: another game's units, which do nothing here that the host doesn't say.
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29040", "ANN", "ROLLOVER", 2);
+    NumLanPlayers = 2;
+    game->InMission = true;
+    game->IsServer = false;
+    // A guest's unit's control (MCMover::SetControl), until its game is the host.
+    constexpr uint32_t NetworkControl = 3;
+    constexpr uint32_t OwnControlData = 0xffffffff;
+    std::map<std::string_view, int32_t> numbers;
+
+    for (const std::string_view name : {"holder", "sent", "starter", "late"})
+    {
+        const std::shared_ptr<MCMover> unit = played.Unit(name);
+        game->AddToMoverRoster(unit);
+        // The preview, its own host, ran their script as the mission began; in a guest's game it never ran.
+        MCMechWarrior& pilot = *unit->GetPilot();
+        const std::optional<int32_t> number = pilot.Brain->StaticInteger(MCOrdersScriptUnit);
+        REQUIRE(number.has_value());
+        numbers[name] = *number;
+        pilot.SetBrain(pilot.Brain->Handle());
+        pilot.Brain->SetStaticInteger(MCOrdersScriptUnit, *number);
+        pilot.ClearMoveOrders();
+        REQUIRE_EQ(unit->SetControl(NetworkControl, OwnControlData, -1), 0);
+    }
+
+    // The value a unit's message has: its number, and its order's.
+    const std::string script = Written(std::format("Warriors/{}Orders.abl", PlayedMap));
+    constexpr std::string_view Factor = "UnitNumber * ";
+    const size_t factor = script.find(Factor);
+    REQUIRE(factor != std::string::npos);
+    const int32_t orders = std::stoi(script.substr(factor + Factor.size()));
+    const auto valueOf = [&](std::string_view name, int32_t order)
+    {
+        constexpr int32_t Least = -32000;
+        return numbers.at(name) * orders + order + Least;
+    };
+
+    GamePaused = false;
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("starter", 1));
+    Play(8);
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("holder", 2));
+    // The event's own message is the next; its orders come after the unit's one and the end of that list.
+    constexpr int32_t EventCode = MCOrdersTold::Code + 1;
+    HearFromHost(*game, EventCode, 1);
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("sent", 4));
+    Play(15);
+
+    // The host is gone, and this game is it. What it says from now on stays with it, to be looked at.
+    game->SetServer(game->SessionManager->MyPlayer()->Id);
+    REQUIRE(game->IsServer);
+    game->WorldStateChunks.clear();
+    constexpr float Never = 1.0e6f;
+    game->NextWorldStateUpdateTime = Never;
+    Play(10);
+    CHECK(played.IsAt("holder", 100.0f, 110.0f));
+    CHECK(played.IsAt("sent", 100.0f, 150.0f));
+    CHECK(played.IsAt("starter", 100.0f, 230.0f));
+
+    Play(23);
+    CHECK(played.IsAt("holder", 100.0f, 125.0f));
+    CHECK(played.IsAt("sent", 100.0f, 165.0f));
+    CHECK(played.IsAt("starter", 115.0f, 230.0f));
+    CHECK(played.IsAt("late", 100.0f, 190.0f));
+
+    Play(24);
+    CHECK(played.IsAt("late", 115.0f, 190.0f));
+
+    // What each began since, told in its turn to the games left; nothing of those that went on.
+    std::vector<int32_t> told;
+
+    for (const uint32_t data : game->WorldStateChunks)
+    {
+        MCWorldStateChunk chunk;
+        chunk.Data = data;
+        REQUIRE(chunk.Unpack());
+
+        if (chunk.Type == MCWorldStateChunk::MissionScriptMessage && chunk.Param1 == MCOrdersTold::Code)
+        {
+            told.push_back(chunk.Param2);
+        }
+    }
+
+    for (const auto& [name, order] : {std::pair("holder", 3), std::pair("sent", 5), std::pair("starter", 2),
+                                      std::pair("late", 1), std::pair("late", 2)})
+    {
+        CHECK_EQ(std::ranges::count(told, valueOf(name, order)), 1);
+    }
+
+    CHECK_EQ(std::ranges::count(told, valueOf("holder", 2)), 0);
+    CHECK_EQ(std::ranges::count(told, valueOf("sent", 4)), 0);
+    NumLanPlayers = 1;
 }
 
 /// <summary>

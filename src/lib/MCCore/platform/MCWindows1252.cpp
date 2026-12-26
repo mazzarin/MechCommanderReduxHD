@@ -86,3 +86,9 @@ std::optional<std::string> MCWindows1252::BytesOf(std::string_view text)
 
     return bytes;
 }
+
+size_t MCWindows1252::LengthOf(std::string_view text)
+{
+    const std::optional<std::string> bytes = BytesOf(text);
+    return bytes.has_value() ? bytes->size() : text.size();
+}

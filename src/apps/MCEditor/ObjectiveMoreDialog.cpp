@@ -20,10 +20,10 @@ namespace
     /// <summary>The type list's first line, and what it is there.</summary>
     const char* const ANY_TYPE = "Any";
     inline constexpr int ANY_TYPE_LINE = 0;
-    /// <summary>The number's, the radius's, the time's ("99:59") and the reward's lengths.</summary>
+    /// <summary>The number's, the radius's, the time's ("998:59") and the reward's lengths.</summary>
     inline constexpr UINT NUMBER_DIGITS = 3;
     inline constexpr UINT RADIUS_DIGITS = 4;
-    inline constexpr UINT TIME_LETTERS = 5;
+    inline constexpr UINT TIME_LETTERS = 6;
     inline constexpr UINT REWARD_DIGITS = 7;
 
     /// <summary>

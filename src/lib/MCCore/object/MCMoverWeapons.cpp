@@ -592,6 +592,18 @@ auto MCMover::IsWeaponWorking(int32_t weaponIndex) -> int
     return GetWeaponShots(weaponIndex) != 0 ? 1 : 0;
 }
 
+auto MCMover::NumWorkingWeapons() -> int32_t
+{
+    int32_t working = 0;
+
+    for (int32_t i = NumOther; i < NumOther + NumWeapons; i++)
+    {
+        working += IsWeaponWorking(i) != 0 ? 1 : 0;
+    }
+
+    return working;
+}
+
 auto MCMover::StartWeaponRecycle(int32_t weaponIndex) -> void
 {
     Inventory[weaponIndex].ReadyTime = MasterComponentList[Inventory[weaponIndex].MasterID].RecycleTime + ScenarioTime;

@@ -423,10 +423,8 @@ namespace MCMissionFields
 
             for (const MCJsonNode& item : node->get().Items)
             {
-                // In the game's letters, a byte each, as a text's.
-                const size_t letters = MCWindows1252::BytesOf(item.Key).value_or(item.Key).size();
-
-                if (letters == 0 || letters > MCMissionLimit::Name)
+                if (const size_t letters = MCWindows1252::LengthOf(item.Key);
+                    letters == 0 || letters > MCMissionLimit::Name)
                 {
                     Mistake(item.KeyStart,
                             std::format("a name in {} has 1 to {} characters", Quoted(key), MCMissionLimit::Name));

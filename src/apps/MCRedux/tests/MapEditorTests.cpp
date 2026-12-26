@@ -10,6 +10,8 @@
 #include "main/MCGamePaths.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCWeaponBans.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapProblems.h"
@@ -35,10 +37,12 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <random>
 #include <set>
 #include <sstream>
 #include <unordered_map>
+#include <vector>
 
 // Port-only (Redux HD; the workspace's SPEC-editor.md): the map editor's plain C++ (network/MCMapNeeds.h,
 // network/MCMapPacket.h's MCRoomPacketWithKeys), which the editor builds on Windows, tested here on every platform: what
@@ -850,6 +854,59 @@ TEST_CASE("map editor: a single-player mission's units numbered as its load numb
     const std::vector<int32_t> expected = {MCUnitPartId(2, 0, 0), MCUnitPartId(1, 1, 0), MCUnitPartId(2, 0, 1), -1};
     CHECK(MCUnitPartIds(units, false) == expected);
     CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
+}
+
+TEST_CASE("map editor: a match's units tell every game the order they begin, as far as one number goes")
+{
+    const auto unitOf = [](int32_t number, size_t orders)
+    {
+        return MCScriptUnitOrders{
+            .Number = number, .Name = "Guard", .Orders = std::vector(orders, MCScriptOrder{.Do = MCUnitOrder::Attack})};
+    };
+
+    // A solo mission's says nothing.
+    std::vector<MCScriptUnitOrders> units = {unitOf(2, 1), unitOf(5, 3)};
+    const std::string solo = MCOrdersScript(units, {});
+    CHECK(!solo.contains("sendMessage"));
+    CHECK(!solo.contains(MCOrdersTold::OrderName));
+    CHECK(!solo.contains("{"));
+
+    // Units 0 to 5, whose orders are numbered to 4: the end of a list has a number too.
+    const std::optional<MCOrdersTold> told = MCOrdersTold::Of(units);
+    REQUIRE(told.has_value());
+    CHECK_EQ(told->Units, 6);
+    CHECK_EQ(told->Orders, 5);
+    const std::string match = MCOrdersScript(units, {}, told);
+    CHECK(match.contains("sendMessage(1, UnitNumber * 5 + Order - 32000);"));
+    CHECK(!match.contains("{"));
+    CHECK_EQ(told->Message(), "MsgCode = (MsgParams + 32000) / 5; UnitsOrder[MsgCode] = (MsgParams + 32000) MOD 5; "
+                              "UnitsOrderSince[MsgCode] = gettime;");
+
+    // An event's come after the unit's own.
+    units.front().Given = {{.Number = 1, .Orders = unitOf(0, 4).Orders}};
+    CHECK_EQ(MCOrdersTold::Of(units)->Orders, 8);
+
+    // One that goes for repairs tells of those an event gives it at once: it may be mended before it begins them.
+    units.front().RepairsAt = 50;
+    units.front().Bays = {7};
+    const std::string mended = MCOrdersScript(units, {}, MCOrdersTold::Of(units));
+    const size_t given = mended.find("if (Told <> ");
+    REQUIRE(given != std::string::npos);
+    CHECK(mended.find("sendMessage(1, UnitNumber * 8 + Order - 32000);", given) <
+          mended.find("GoesForRepairs(50.0)", given));
+
+    // As many units as a match holds, each with its own sixteen and fifteen lists as long that events give.
+    constexpr size_t OrdersMost = MCMissionLimit::Orders;
+    const auto withGiven = [&](size_t lists)
+    {
+        MCScriptUnitOrders unit = unitOf(232, OrdersMost);
+        unit.Given.assign(lists, {.Number = 1, .Orders = unit.Orders});
+        return MCOrdersTold::Of({unit});
+    };
+
+    CHECK(withGiven(15).has_value());
+    CHECK(!withGiven(16).has_value());
+    CHECK(!MCOrdersTold::Of({}).has_value());
 }
 
 TEST_CASE("map editor: a match script's events past code 239 share the last ten codes, the parameter carrying which")
