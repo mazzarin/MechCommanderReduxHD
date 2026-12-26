@@ -1584,6 +1584,13 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
     CHECK_EQ(
         mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"plant\" },"),
         "");
+    // Of the units, the game lets vehicles be captured.
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"taxi\" },"),
+        "");
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"warden\" },"),
+        "26: walker: a \"Mad Cat W\" can't be captured\n");
 
     // An event's.
     const auto mistakesOfEvent = [&mistakesWith](std::string_view when, std::string_view act)
@@ -1657,7 +1664,14 @@ TEST_CASE("Mission file: the third side's name keeps its accents, and so does a 
     text = MCMissionText(missionOf(*document.map));
     CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), text), "the same");
 
-    // There is no script of that name, which stops a save.
+    // No script can have that name, there or not: a map package's names are plain letters.
+    const std::filesystem::path warriors = game.DataFolder() / "Missions" / "Warriors";
+    std::filesystem::create_directories(warriors);
+    WriteBytes(warriors / std::filesystem::path(u8"\u00e9t\u00e9.abl"), "module Summer : integer;\n");
+    CHECK_EQ(
+        SavedAndSaid(document, game.MapPath(YardMap)),
+        "not saved\nA Sedan runs the script \"\xe9t\xe9\". A script's name can have only the letters A to Z, numbers, "
+        "spaces, \"-\", \".\" and \"_\".\n");
     static_cast<MoverObject&>(*document.map->movers.back()).script.clear();
     text = MCMissionText(missionOf(*document.map));
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");

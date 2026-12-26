@@ -177,10 +177,9 @@ namespace MCMissionFields
 
             const std::string until = std::format("{}/{}", path, UntilKey);
             Thing(std::format("{}/{}", until, DestroyedKey), orders.Until.Destroyed);
-            // Nothing makes a unit one that can be captured for an order's sake.
-            Building(std::format("{}/{}", until, CapturedKey), orders.Until.Captured);
+            Thing(std::format("{}/{}", until, CapturedKey), orders.Until.Captured);
 
-            if (isOneOfThem(orders.Until.Destroyed))
+            if (isOneOfThem(orders.Until.Destroyed) || isOneOfThem(orders.Until.Captured))
             {
                 Note(until, std::format("{}a unit's orders can't wait for its own end", who));
             }
