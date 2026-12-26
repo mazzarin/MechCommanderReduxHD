@@ -2,18 +2,26 @@
 // mc_editor): the game's own maps and a new one, saved and opened again. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
-#include "EditorTestGame.h"
+#include "EditorPlayedMap.h"
+#include "EditorTestFiles.h"
+#include "MCFileSizeLimit.h"
 
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorTile.h"
+#include "../../MCEditor/EditorPalette.h"
 #include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapFind.h"
 #include "../../MCEditor/MapOverlay.h"
+#include "../../MCEditor/MissionText.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/MultiMap.h"
+#include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/StaticObject.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -100,6 +108,54 @@ namespace
         {
             FAIL_CHECK(std::format("{} {} was \"{}\", is \"{}\"", what, was - before.begin(), *was, *is));
         }
+    }
+
+    /// <summary>The smallest new map, flat and empty.</summary>
+    constexpr NewMapSettings EmptyGround = {.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0};
+
+    /// <summary>Makes <paramref name="document"/> a new match or solo map.</summary>
+    void MakeEmptyMap(MapDocument& document, bool match)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.makeMap(match, EmptyGround).value_or(false));
+    }
+
+    /// <summary>A 'Mech put on <paramref name="map"/>.</summary>
+    MoverObject& AddMech(EditorMap& map, int32_t col, int32_t row, int32_t side)
+    {
+        auto* const mech = new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), col, row, side, 0);
+        REQUIRE(map.addMover(mech));
+        return *mech;
+    }
+
+    /// <summary>The problems of <paramref name="kind"/> in <paramref name="document"/>'s map, a line each.</summary>
+    std::string ProblemsOf(MapDocument& document, MCMapProblemKind kind)
+    {
+        std::string lines;
+
+        for (const MCMapProblem& problem : document.findProblems().list)
+        {
+            lines += problem.Kind == kind ? problem.Sentence + "\n" : "";
+        }
+
+        return lines;
+    }
+
+    /// <summary>What <paramref name="call"/> threw of a file's (CFileException's cause); none when it threw nothing.</summary>
+    template <typename Call> int32_t ThrownBy(const Call& call)
+    {
+        try
+        {
+            call();
+        }
+        catch (CFileException* exception)
+        {
+            const int32_t cause = exception->m_cause;
+            exception->Delete();
+            return cause;
+        }
+
+        return CFileException::none;
     }
 }
 
@@ -252,5 +308,99 @@ TEST_CASE("Editor core: a new map of each size is saved with its own collision g
         CHECK_EQ(again.map->maxRow, document.map->maxRow);
         CheckSame(name, GroundOf(*document.map), GroundOf(*again.map));
     }
+}
+
+TEST_CASE("Editor core: a new map isn't told what a mission needs until it has something of one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("begun");
+    constexpr int32_t TimeLimit = 60;
+
+    for (const bool match : {false, true})
+    {
+        MapDocument document;
+        MakeEmptyMap(document, match);
+        const MapProblems fresh = document.findProblems();
+        CHECK(!fresh.hasMission);
+        CHECK(fresh.list.empty());
+
+        // An objective set, before anything is on the map.
+        Objective& objective = *document.map->objectives.front();
+        objective.timeLimit = TimeLimit;
+        const MapProblems begun = document.findProblems();
+        CHECK(begun.hasMission);
+        CHECK(!begun.list.empty());
+        objective.timeLimit = 0;
+        CHECK(!document.findProblems().hasMission);
+
+        // One taken away, and an event.
+        std::list<Objective*> taken;
+        taken.splice(taken.begin(), document.map->objectives, document.map->objectives.begin());
+        CHECK(document.findProblems().hasMission);
+        document.map->objectives.splice(document.map->objectives.begin(), taken);
+        document.map->events.push_back({.Name = "Reinforce"});
+        CHECK(document.findProblems().hasMission);
+        document.map->events.clear();
+
+        // A mission's text that says little yet.
+        document.missionText.text = "{}";
+        CHECK(document.findProblems().hasMission);
+    }
+}
+
+TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("event-path");
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    unit.name = "warden";
+    MCMissionOrders orders;
+    orders.Path = {{110, 100}, {0, 0}};
+    MCEventAction act{.Act = MCEventAct::Orders, .Units = {"warden"}, .Orders = {orders}};
+    document.map->events.push_back({.Name = "Reinforce", .Do = {act}});
+    const std::string found = ProblemsOf(document, MCMapProblemKind::BlockedPoint);
+    CHECK(found.starts_with("The path \"Reinforce\" gives "));
+    CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
+    CHECK_EQ(std::ranges::count(found, '\n'), 1);
+}
+
+TEST_CASE("Editor core: a third side that fights alongside a team is mended at that team's bays")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("mended");
+    constexpr int32_t RepairsAt = 40;
+    MapDocument document;
+    MakeEmptyMap(document, true);
+    MCEditorPlay::PutBuilding(*document.map, "Mech Repair Bay", 150, 150);
+    document.map->objects.back()->side = MCMapSide::Team1;
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Third);
+    unit.repairsAt = RepairsAt;
+    auto& match = static_cast<MultiMap&>(*document.map);
+    const auto unmended = [&document] { return ProblemsOf(document, MCMapProblemKind::UnmendedUnit); };
+
+    match.thirdSide.Ally = 0;
+    CHECK_EQ(unmended(), "");
+    match.thirdSide.Ally = 1;
+    CHECK(unmended().contains("has no Mech Repair Bay."));
+    match.thirdSide.Ally.reset();
+    CHECK(unmended().contains("has no Mech Repair Bay."));
+
+    // Its own script says what it does, not its settings.
+    unit.script = "lookout";
+    CHECK_EQ(unmended(), "");
 }
 #endif

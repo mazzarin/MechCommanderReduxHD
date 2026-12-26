@@ -68,7 +68,9 @@ struct MapListing
 struct MapProblems
 {
     std::vector<MCMapProblem> list;
-    /// <summary>The map has something of a mission (MCHasMission); without, what a mission needs isn't listed.</summary>
+    /// <summary>
+    /// The map has something of a mission (MCHasMission), or its mission's text; without, what a mission needs isn't listed.
+    /// </summary>
     bool hasMission = false;
 };
 

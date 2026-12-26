@@ -12,6 +12,7 @@
 #include "WaysOut.h"
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
+#include "platform/MCWindows1252.h"
 
 namespace
 {
@@ -106,12 +107,27 @@ namespace
     }
 
     /// <summary>
+    /// The first unit of <paramref name="map"/> that <paramref name="act"/> gives orders to; null for another act.
+    /// </summary>
+    const EditorObject* firstOrderedBy(const EditorMap& map, const MCEventAction& act)
+    {
+        const auto isOrdered = [&act](const EditorObject* unit)
+        { return !unit->name.empty() && std::ranges::contains(act.Units, unit->name); };
+        const auto found =
+            act.Act == MCEventAct::Orders ? std::ranges::find_if(map.movers, isOrdered) : map.movers.end();
+        return found != map.movers.end() ? *found : nullptr;
+    }
+
+    /// <summary>
     /// The points of the units' paths that <paramref name="movement"/> or the map's edge lets no unit go to, in the units'
-    /// order. A path of a finished map's is as its author drew it, and the game goes as near as it can.
+    /// order, and then those of the paths the events give. A path of a finished map's is as its author drew it, and the
+    /// game goes as near as it can.
     /// </summary>
     std::vector<MCBlockedPoint> blockedPoints(EditorMap& map, const ScenarioMap& movement)
     {
         std::vector<MCBlockedPoint> blocked;
+        const auto isBlocked = [&](int32_t col, int32_t row)
+        { return isCellBlocked(movement, col, row) || isPastEdge(map, col, row); };
 
         for (const EditorObject* object : map.movers)
         {
@@ -135,10 +151,39 @@ namespace
                     int32_t row = 0;
                     map.worldToCell(point.x, point.y, &col, &row);
 
-                    if (isCellBlocked(movement, col, row) || isPastEdge(map, col, row))
+                    if (isBlocked(col, row))
                     {
-                        blocked.push_back(
-                            {.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)), .Col = col, .Row = row});
+                        blocked.push_back({.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)),
+                                           .Col = col,
+                                           .Row = row,
+                                           .Event = {}});
+                    }
+                }
+            }
+        }
+
+        for (const MCMissionEvent& event : map.events)
+        {
+            for (const MCEventAction& act : event.Do)
+            {
+                const EditorObject* const unit = firstOrderedBy(map, act);
+
+                if (unit == nullptr)
+                {
+                    continue;
+                }
+
+                for (const MCMissionOrders& orders : act.Orders)
+                {
+                    for (const MCMapCell& point : orders.Path)
+                    {
+                        if (isBlocked(point.Col, point.Row))
+                        {
+                            blocked.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)),
+                                               .Col = point.Col,
+                                               .Row = point.Row,
+                                               .Event = MCWindows1252::BytesOf(event.Name).value_or(event.Name)});
+                        }
                     }
                 }
             }
@@ -188,8 +233,24 @@ namespace
     }
 
     /// <summary>
+    /// The side that what is on <paramref name="side"/> of <paramref name="map"/> fights on: for a match map's third side
+    /// that fights alongside a team, the team's.
+    /// </summary>
+    int32_t foughtFor(const EditorMap& map, int32_t side)
+    {
+        const auto* const match = side == MCMapSide::Third ? dynamic_cast<const MultiMap*>(&map) : nullptr;
+
+        if (match == nullptr || !match->thirdSide.Ally.has_value())
+        {
+            return side;
+        }
+
+        return *match->thirdSide.Ally == 0 ? MCMapSide::Team1 : MCMapSide::Team2;
+    }
+
+    /// <summary>
     /// The units that go for repairs and have no bay to go to: none for their kind is on their side, nor does an event put
-    /// one on another side than it starts on.
+    /// one on another side than it starts on. A script of a unit's own takes its repairs' place too.
     /// </summary>
     std::vector<MCUnmendedUnit> unmendedUnits(const EditorMap& map)
     {
@@ -198,14 +259,16 @@ namespace
 
         for (const EditorObject* unit : map.movers)
         {
+            const auto& mover = static_cast<const MoverObject&>(*unit);
             const int32_t unitClass = objectIdClass(unit->id);
+            const int32_t side = foughtFor(map, unit->side);
             const auto mendsIt = [&](const EditorObject* object)
             {
                 return objectLibrary->isRepairBayFor(object->id, unitClass) &&
-                       (object->side == unit->side || std::ranges::contains(taken, object->name));
+                       (foughtFor(map, object->side) == side || std::ranges::contains(taken, object->name));
             };
 
-            if (static_cast<const MoverObject&>(*unit).repairsAt > 0 && std::ranges::none_of(map.objects, mendsIt))
+            if (mover.repairsAt > 0 && mover.script.empty() && std::ranges::none_of(map.objects, mendsIt))
             {
                 unmended.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)),
                                     .Bay = unitClass == OBJECT_CLASS_MECH ? "Mech Repair Bay" : "Vehicle Repair Bay"});
@@ -247,6 +310,16 @@ namespace
         }
 
         return unscripted;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="map"/>'s objectives are those a new map has: a side's one, to destroy all enemies.
+    /// </summary>
+    bool hasNewObjectives(const EditorMap& map)
+    {
+        const size_t sides = map.isMatchMap() ? MULTI_TEAMS : 1;
+        return map.objectives.size() == sides && std::ranges::all_of(map.objectives, &Objective::isAsNew) &&
+               (sides == 1 || map.objectives.front()->side != map.objectives.back()->side);
     }
 
     /// <summary>
@@ -364,6 +437,7 @@ bool isCellBlocked(const ScenarioMap& movement, int32_t col, int32_t row)
 MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 {
     MCMapFacts facts;
+    facts.IsBegun = !map.events.empty() || !hasNewObjectives(map);
     facts.Units = static_cast<int32_t>(map.movers.size());
 
     for (const Objective* objective : map.objectives)

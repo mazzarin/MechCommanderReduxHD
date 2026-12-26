@@ -410,18 +410,7 @@ std::string whyMapStays(const CommandMap& open)
 
 std::vector<MCMapProblem> CommandMap::problems()
 {
-    MapProblems found = document.findProblems();
-
-    if (found.hasMission || !hasText)
-    {
-        return std::move(found.list);
-    }
-
-    // Problems says nothing of what a map without a mission lacks for one; this one's text says it's to have one.
-    const ScenarioMap* movement = document.movementNow();
-    MCMapFacts facts = mapFactsOf(map(), movement);
-    facts.MovementMissing = movement == nullptr;
-    return MCProblemsToShow(MCMapProblemsOf(facts), true);
+    return document.findProblems().list;
 }
 
 bool CommandMap::hasMission()

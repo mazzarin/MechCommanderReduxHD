@@ -427,7 +427,8 @@ MapProblems MapDocument::findProblems()
     const ScenarioMap* movement = movementNow();
     MCMapFacts facts = mapFactsOf(*map, movement);
     facts.MovementMissing = movement == nullptr;
-    const bool hasMission = MCHasMission(facts);
+    // A text that says little yet is a mission's all the same. One with mistakes isn't on the map, whatever that lacks.
+    const bool hasMission = MCHasMission(facts) || (!missionText.text.empty() && missionText.mistakes.empty());
     std::vector<MCMapProblem> problems = MCProblemsToShow(MCMapProblemsOf(facts), hasMission);
     // The text's mistakes come first: the map isn't what it says until they're mended.
     std::vector<MCMapProblem> mistakes;
