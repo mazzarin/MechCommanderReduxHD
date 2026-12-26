@@ -4,12 +4,15 @@
 
 #include "EditorWindowRun.h"
 
+#include "../../MCEditor/EditorHdPictures.h"
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorPath.h"
 #include "../../MCEditor/HdTacticalMap.h"
 #include "../../MCEditor/HeightEdit.h"
 #include "../../MCEditor/TacticalMapShape.h"
 #include "../../MCEditor/TypedNumber.h"
 #include "../../MCEditor/window/EditorSettings.h"
+#include "terrain/MCMapPictureParts.h"
 
 #include <atomic>
 #include <chrono>
@@ -459,5 +462,165 @@ TEST_CASE_ISOLATED("Editor window: the tactical map is drawn as Redux HD shows i
     CHECK(!map.take());
     CHECK(!map.isDrawn());
     CHECK(map.isStale());
+}
+
+namespace
+{
+    /// <summary>What the tactical map shows of a kind of ground: its mean colour, over the middles of its tiles.</summary>
+    struct GroundColour
+    {
+        double red = 0.0;
+        double green = 0.0;
+        double blue = 0.0;
+        /// <summary>How many tiles it's of.</summary>
+        int32_t tiles = 0;
+
+        void add(uint32_t pixel)
+        {
+            constexpr uint32_t Channel = 0xff;
+            red += pixel >> 16 & Channel;
+            green += pixel >> 8 & Channel;
+            blue += pixel & Channel;
+            ++tiles;
+        }
+
+        GroundColour mean() const { return {red / tiles, green / tiles, blue / tiles, tiles}; }
+        double brightness() const { return red + green + blue; }
+    };
+
+    /// <summary>The colours of a map's plain ground, water, woods and roads.</summary>
+    struct GroundColours
+    {
+        GroundColour plain;
+        GroundColour water;
+        GroundColour woods;
+        GroundColour roads;
+    };
+
+    /// <summary>The colours <paramref name="picture"/> has where <paramref name="map"/> has each kind of ground.</summary>
+    GroundColours ColoursIn(const HdMap& picture, const MCMapPictures::MCMapData& map)
+    {
+        using Ground = MCMapPictures::MCTileTable::MCGround;
+        using Overlay = MCMapPictures::MCTileTable::MCOverlay;
+        // Read here by the file's own name, whatever the editor makes of it.
+        const std::string csv = MCEditorTestFiles::Bytes(MCFileSystem::GameRoot() / "teditor" / "Tiles.csv");
+        const MCMapPictures::MCTileTable table = MCMapPictures::MCTileTable::Read(csv);
+        REQUIRE(!table.Empty());
+        const MCMapPictureParts::MCFrame frame = MCMapPictureParts::Framed(
+            map, {picture.size.cx / MCMapPictures::Scale, picture.size.cy / MCMapPictures::Scale});
+        GroundColours colours;
+
+        for (int32_t tile = 0; tile < map.Tiles * map.Tiles; tile++)
+        {
+            const auto at = static_cast<size_t>(tile);
+            const auto corners = table.Texture(map.Textures[at]).Corners;
+            const auto sides = table.Overlay(map.Overlays[at]).Sides;
+            const MCMapPictureParts::MCPoint point =
+                frame.OutputPoint(tile % map.Tiles + 0.5, static_cast<double>(tile / map.Tiles) + 0.5);
+            const auto x = static_cast<int32_t>(point.X);
+            const auto y = static_cast<int32_t>(point.Y);
+
+            if (x < 0 || y < 0 || x >= picture.size.cx || y >= picture.size.cy)
+            {
+                continue;
+            }
+
+            const auto isAll = [](const auto& among, auto kind)
+            { return std::ranges::all_of(among, [kind](auto one) { return one == kind; }); };
+            const auto isRoad = [&sides](size_t side)
+            { return sides[side] == Overlay::PavedRoad && sides[side + 2] == Overlay::PavedRoad; };
+            const uint32_t pixel =
+                picture.pixels[static_cast<size_t>(y) * static_cast<size_t>(picture.size.cx) + static_cast<size_t>(x)];
+
+            if (isAll(sides, Overlay::Forest))
+            {
+                colours.woods.add(pixel);
+            }
+            else if (isRoad(0) || isRoad(1))
+            {
+                colours.roads.add(pixel);
+            }
+            else if (isAll(sides, Overlay::None) && isAll(corners, Ground::Water))
+            {
+                colours.water.add(pixel);
+            }
+            else if (isAll(sides, Overlay::None) && isAll(corners, Ground::Other))
+            {
+                colours.plain.add(pixel);
+            }
+        }
+
+        return {colours.plain.mean(), colours.water.mean(), colours.woods.mean(), colours.roads.mean()};
+    }
+}
+
+/// <summary>
+/// The tactical map of a map with a lake, woods and roads shows them. Without the table that says which tiles they are, or
+/// with an empty one, there's no HD map, rather than one of plain grass.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: the tactical map shows the map's water, woods and roads")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Name = "bakwoods";
+    constexpr int32_t LeastTiles = 20;
+    constexpr double DarkerThanGrass = 0.8;
+    const MCEditorTestGame game("window-tactical-ground");
+    game.TakeStockMap(Name);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath(Name), true));
+    const SIZE size = tacticalMapSize(*document.map);
+    HdTacticalMap map;
+    REQUIRE(map.start(document, size, [] {}));
+    REQUIRE(map.take());
+    REQUIRE(map.isDrawn());
+    const auto data = document.mapNow();
+    REQUIRE(data.has_value());
+    const GroundColours colours = ColoursIn(map.picture(), *data);
+
+    for (const GroundColour& colour : {colours.plain, colours.water, colours.woods, colours.roads})
+    {
+        CHECK(colour.tiles >= LeastTiles);
+    }
+
+    // Grass is green, a lake is blue, woods are darker than grass, and a road is nearly grey.
+    CHECK(colours.plain.blue < colours.plain.red);
+    CHECK(colours.water.blue > colours.water.green);
+    CHECK(colours.water.blue > colours.water.red);
+    CHECK(colours.woods.brightness() < colours.plain.brightness() * DarkerThanGrass);
+    CHECK(colours.roads.green - colours.roads.blue < (colours.plain.green - colours.plain.blue) / 2.0);
+
+    const CString table = document.tileTablePath();
+    CHECK(readTileTable(table).has_value());
+    const std::filesystem::path file = filePath(table);
+    REQUIRE(std::filesystem::is_regular_file(file));
+
+    for (const char* wrong : {"can't be read", "lists no tiles"})
+    {
+        MCTest::Scope named(wrong);
+
+        // Missing first, then empty.
+        if (std::filesystem::exists(file))
+        {
+            std::filesystem::remove(file);
+        }
+        else
+        {
+            MCEditorTestFiles::WriteBytes(file, "");
+        }
+
+        const auto read = readTileTable(table);
+        REQUIRE(!read.has_value());
+        CHECK_EQ(read.error(), std::format("{} {}", table.GetString(), wrong));
+        map.mapChanged();
+        CHECK(!map.start(document, size, [] {}));
+        CHECK(!map.isBusy());
+        CHECK(!map.isDrawn());
+        CHECK(!map.isStale());
+    }
 }
 #endif

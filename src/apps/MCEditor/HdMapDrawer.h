@@ -31,18 +31,18 @@ public:
     /// <summary>One is done and not taken yet.</summary>
     bool isDone() const { return _isDone; }
     /// <summary>
-    /// Starts drawing <paramref name="map"/>, with the tiles of table <paramref name="tilesFile"/>, over a tactical
+    /// Starts drawing <paramref name="map"/>, whose tiles are <paramref name="tiles"/>' (readTileTable), over a tactical
     /// picture of <paramref name="size"/>; its thread calls <paramref name="whenDone"/> once it is done. Not while one is
     /// under way.
     /// </summary>
-    void start(MCMapPictures::MCMapData map, std::string tilesFile, MCMapPictures::MCPictureSize size,
+    void start(MCMapPictures::MCMapData map, MCMapPictures::MCTileTable tiles, MCMapPictures::MCPictureSize size,
                std::function<void()> whenDone);
     /// <summary>Waits for the drawing under way, if any, and takes it.</summary>
     HdMap take();
 
 private:
     /// <summary>Draws the map: the thread's work.</summary>
-    static HdMap draw(const MCMapPictures::MCMapData& map, const std::string& tilesFile,
+    static HdMap draw(const MCMapPictures::MCMapData& map, const MCMapPictures::MCTileTable& tiles,
                       MCMapPictures::MCPictureSize size);
 
     std::thread _thread;

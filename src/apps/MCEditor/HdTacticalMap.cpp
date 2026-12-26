@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "HdTacticalMap.h"
+#include "EditorHdPictures.h"
 #include "MapDocument.h"
 
 #include <utility>
@@ -20,16 +21,28 @@ void HdTacticalMap::drop()
 bool HdTacticalMap::start(MapDocument& document, const SIZE& size, std::function<void()> whenDone)
 {
     _isStale = false;
+    const auto fail = [this](const std::string& why)
+    {
+        TRACE("The HD tactical map: %s\n", why.c_str());
+        _picture = {};
+        return false;
+    };
+
+    std::expected<MCMapPictures::MCTileTable, std::string> tiles = readTileTable(document.tileTablePath());
+
+    if (!tiles.has_value())
+    {
+        return fail(tiles.error());
+    }
+
     std::expected<MCMapPictures::MCMapData, std::string> map = document.mapNow();
 
     if (!map.has_value())
     {
-        TRACE("The HD tactical map: %s\n", map.error().c_str());
-        _picture = {};
-        return false;
+        return fail(map.error());
     }
 
-    _drawer.start(std::move(*map), static_cast<LPCTSTR>(document.tileTablePath()),
+    _drawer.start(std::move(*map), std::move(*tiles),
                   {static_cast<int32_t>(size.cx) * HD_PIXELS, static_cast<int32_t>(size.cy) * HD_PIXELS},
                   std::move(whenDone));
     return true;
