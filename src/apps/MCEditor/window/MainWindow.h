@@ -97,6 +97,8 @@ private:
     // The loop.
 
     void round();
+    /// <summary>Does what the events, the shortcuts and the menus since the last round ask.</summary>
+    void takeEvents();
     int32_t waitTime() const;
     void take(const SDL_Event& event);
     void takeMotion();

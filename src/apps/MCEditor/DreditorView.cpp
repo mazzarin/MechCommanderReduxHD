@@ -874,7 +874,11 @@ void DreditorView::OnUpdateEditPaste(CCmdUI* pCmdUI)
 
 void DreditorView::OnEditPasteWithoutGround()
 {
-    pasteCommand(false);
+    // The accelerator comes here whatever the menu shows.
+    if (focusedTextBox() == nullptr && canPasteWithoutGround())
+    {
+        pasteCommand(false);
+    }
 }
 
 void DreditorView::OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI)

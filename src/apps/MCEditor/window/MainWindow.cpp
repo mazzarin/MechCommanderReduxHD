@@ -244,6 +244,49 @@ int32_t MainWindow::waitTime() const
 
 void MainWindow::round()
 {
+    // One that nothing took ends what was being done, not the program and the map's changes with it, as MFC has it.
+    try
+    {
+        takeEvents();
+    }
+    catch (CException* exception)
+    {
+        constexpr UINT TEXT_SIZE = 512;
+        char text[TEXT_SIZE] = {};
+        exception->GetErrorMessage(text, TEXT_SIZE);
+        exception->Delete();
+        showMessageBox(text, resourceText(IDS_MCEDITOR), MB_OK | MB_ICONWARNING);
+    }
+    catch (const std::exception& exception)
+    {
+        showMessageBox(exception.what(), resourceText(IDS_MCEDITOR), MB_OK | MB_ICONWARNING);
+    }
+
+    if (_isClosed)
+    {
+        return;
+    }
+
+    _document.tick();
+    update();
+    draw();
+
+    if (!(_options.isHidden ? SDL_FlushRenderer(_renderer.get()) : SDL_RenderPresent(_renderer.get())))
+    {
+        fail(std::format("The window can't be shown: {}", SDL_GetError()));
+    }
+
+    // A box that's done goes first.
+    const bool isBoxDone = !_boxes.empty() && _boxes.back().box.get().isDone();
+
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isBoxDone)
+    {
+        _options.whenIdle();
+    }
+}
+
+void MainWindow::takeEvents()
+{
     SDL_Event event;
 
     if (SDL_WaitEventTimeout(&event, waitTime()))
@@ -281,25 +324,7 @@ void MainWindow::round()
         {
             _document.finishPictures();
             _isClosed = true;
-            return;
         }
-    }
-
-    _document.tick();
-    update();
-    draw();
-
-    if (!(_options.isHidden ? SDL_FlushRenderer(_renderer.get()) : SDL_RenderPresent(_renderer.get())))
-    {
-        fail(std::format("The window can't be shown: {}", SDL_GetError()));
-    }
-
-    // A box that's done goes first.
-    const bool isBoxDone = !_boxes.empty() && _boxes.back().box.get().isDone();
-
-    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isBoxDone)
-    {
-        _options.whenIdle();
     }
 }
 
@@ -704,6 +729,16 @@ bool MainWindow::runBox(WindowBox& box)
     _listener.listenTo(*document);
     document->get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::None);
     _boxes.push_back({box, *document});
+    const auto close = [this](Rml::ElementDocument* shown)
+    {
+        _boxes.pop_back();
+        shown->Close();
+        // What's left of its events goes with it.
+        _listener.take();
+    };
+
+    // Closed whatever happens in it: the window waits for the boxes there are.
+    const std::unique_ptr<Rml::ElementDocument, decltype(close)> shown(&document->get(), close);
     box.opened(*document);
 
     while (!box.isDone() && !_failure.has_value() && !_isClosed)
@@ -711,10 +746,6 @@ bool MainWindow::runBox(WindowBox& box)
         round();
     }
 
-    _boxes.pop_back();
-    document->get().Close();
-    // What's left of its events goes with it.
-    _listener.take();
     return box.isAccepted() && !_failure.has_value();
 }
 

@@ -11,6 +11,7 @@
 #include "EditorMessage.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
+#include "GameUpdate.h"
 #include "MainFrame.h"
 #include "MapCommand.h"
 #include "MultiView.h"
@@ -18,7 +19,6 @@
 #include "SplashDialog.h"
 #include "resource.h"
 #include "../MCRedux/MCCrashTrace.h"
-#include "update/MCContentSwap.h"
 #include "update/MCUpdateLock.h"
 
 #include <algorithm>
