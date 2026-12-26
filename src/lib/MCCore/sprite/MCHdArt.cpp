@@ -1712,7 +1712,7 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
     // past the working set, then the hold.
     //
     // While the system says memory is low (SPEC-memory.md's "When the system says memory is short"), the hold's fill stops
-    // first, the GPU's with it; then the room itself falls a step at a time (MCMemoryRoom::ArtRoom), so the frames kept
+    // first, the GPU's with it; then the room itself falls (MCMemoryRoom::ArtRoom), so the frames kept
     // go first and then, when they've no more to give, the hold, whatever -hdhold says. With room again, the hold reads on.
     if (memoryShort)
     {

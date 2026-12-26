@@ -198,8 +198,9 @@ namespace
     /// by how the system's memory stands at <paramref name="now"/>, the art taking <paramref name="art"/> bytes: with
     /// plenty, as much more as the system says it has to spare (<paramref name="spare"/>; where it can't say, a step more
     /// each PlentyStepInterval, up to <paramref name="ceiling"/>); between plenty and low, what it takes, or what there is
-    /// to spare past it; and low, what the system is short of less, a step at the least, each LowStepInterval, and no more
-    /// than that for SettleInterval after; never less than <paramref name="least"/>. Call with the state's lock held.
+    /// to spare past it; and low, what the system is short of less (a step where it can't say), again each LowStepInterval,
+    /// and left at that for SettleInterval after where the system can say; never less than <paramref name="least"/>. Call
+    /// with the state's lock held.
     /// </summary>
     void FollowMemory(MCRoomState& state, MCMemoryRoom::MCStanding standing, std::optional<int64_t> spare, uint64_t art,
                       uint64_t least, uint64_t ceiling, std::chrono::steady_clock::time_point now)
@@ -209,22 +210,19 @@ namespace
         const uint64_t taken = std::min(state.ArtMost.value_or(art), art);
         const uint64_t more = static_cast<uint64_t>(std::max<int64_t>(spare.value_or(0), 0));
         const uint64_t missing = static_cast<uint64_t>(std::max<int64_t>(-spare.value_or(0), 0));
-        const bool settles = state.SettlesUntil.has_value() && now < *state.SettlesUntil;
+        const bool settles = spare.has_value() && state.SettlesUntil.has_value() && now < *state.SettlesUntil;
         state.Stood = standing;
+
+        if (settles && standing != MCStanding::Low)
+        {
+            return;
+        }
 
         switch (standing)
         {
             case MCStanding::Plenty:
             {
-                if (spare.has_value() && settles)
-                {
-                    // Held still, as between plenty and low.
-                    if (changed)
-                    {
-                        state.ArtMost = std::max(taken, least);
-                    }
-                }
-                else if (spare.has_value())
+                if (spare.has_value())
                 {
                     state.ArtMost = std::max(art + more, least);
                 }
@@ -249,7 +247,7 @@ namespace
                     state.ArtMost = std::max(taken, least);
                 }
 
-                if (more > 0 && !settles)
+                if (more > 0)
                 {
                     state.ArtMost = std::max(state.ArtMost.value_or(0), art + more);
                 }
@@ -263,10 +261,10 @@ namespace
 
                 if (changed || now >= state.NextStep)
                 {
-                    // Of what the art takes now, as the system counts what it's short of now: what a fall before this one
-                    // has yet to let go of is still in both.
-                    const uint64_t left =
-                        std::min(taken - std::min(taken, MCMemoryRoom::LowStepBytes), art - std::min(art, missing));
+                    // What the system is short of now, off what the art takes now: what a fall before this one has yet to
+                    // let go of is still in both, and isn't taken off twice.
+                    const uint64_t left = missing > 0 ? std::min(taken, art - std::min(art, missing))
+                                                      : taken - std::min(taken, MCMemoryRoom::LowStepBytes);
                     state.ArtMost = std::max(left, least);
                     state.NextStep = now + MCMemoryRoom::LowStepInterval;
                 }

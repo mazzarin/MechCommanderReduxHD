@@ -301,8 +301,9 @@ TEST_CASE("hd caches: the card is asked every two seconds, a shared one short is
 /// <summary>
 /// Port-only (SPEC-memory.md's "When the system says memory is short"): the art's room follows how the system's memory
 /// stands. With plenty it's the plan's, or what the art takes and the system has to spare where that's less; between
-/// plenty and low it stays at what the art takes; low, it falls by what the system is short of, a step at the least, each
-/// LowStepInterval, never below an eighth of the machine's memory; then it takes no more for SettleInterval; and with
+/// plenty and low it stays at what the art takes; low, it falls by what the system is short of (a step where that's
+/// nothing), again each LowStepInterval, never below an eighth of the machine's memory; then it takes no more for
+/// SettleInterval; and with
 /// plenty again it's back at once where the system says what it has to spare, a step a second where it can't.
 /// </summary>
 TEST_CASE(
@@ -363,23 +364,23 @@ TEST_CASE(
 
     // Between again: where it stopped.
     system->Stands = Standing::Between;
-    clock.Now += MCMemoryRoom::LowStepInterval;
     CHECK_EQ(room().Bytes, art - 2 * Step);
 
-    // Some to spare, between or with plenty, so soon after low: other programs' own, and the art takes none of it.
+    // Some to spare, between or with plenty, so soon after low: other programs' own, and the art takes none of it; nor
+    // does it lose the room it has by taking less for a moment, however memory stands.
     system->Spare = static_cast<int64_t>(Step);
     CHECK_EQ(room().Bytes, art - 2 * Step);
+    holds(Held - 4 * static_cast<int64_t>(Step));
     system->Stands = Standing::Plenty;
     CHECK_EQ(room().Bytes, art - 2 * Step);
-    // Nor does it lose what it had by taking less for a moment.
-    holds(Held - 4 * static_cast<int64_t>(Step));
+    system->Stands = Standing::Between;
     CHECK_EQ(room().Bytes, art - 2 * Step);
     holds(Held);
-    system->Stands = Standing::Between;
+    clock.Now += MCMemoryRoom::SettleInterval - std::chrono::milliseconds(1);
     CHECK_EQ(room().Bytes, art - 2 * Step);
 
     // Once memory has settled: that much more.
-    clock.Now += MCMemoryRoom::SettleInterval;
+    clock.Now += std::chrono::milliseconds(1);
     CHECK_EQ(room().Bytes, art + Step);
     CHECK(MCMemoryRoom::ArtRoom().Scarce);
 
@@ -393,7 +394,12 @@ TEST_CASE(
     holds(Held - 2 * static_cast<int64_t>(Step));
     system->Spare = -2 * static_cast<int64_t>(Step);
     clock.Now += MCMemoryRoom::LowStepInterval;
-    CHECK_EQ(room().Bytes, art - 5 * Step);
+    CHECK_EQ(room().Bytes, art - 4 * Step);
+
+    // Short of less by then than the fall leaves: it isn't undone.
+    system->Spare = -static_cast<int64_t>(Step);
+    clock.Now += MCMemoryRoom::LowStepInterval;
+    CHECK_EQ(room().Bytes, art - 4 * Step);
     holds(Held);
     system->Spare = 0;
 
