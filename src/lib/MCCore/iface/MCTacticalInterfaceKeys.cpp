@@ -31,6 +31,12 @@
 namespace
 {
     /// <summary>
+    /// Port-only (Redux HD): alt+C, the chat page in a co-op mission, as in a match, where it is the salvage page's key
+    /// (MCTacticalInterface::TakePlayerKeys): co-op has both pages. A player's own use of it comes first.
+    /// </summary>
+    constexpr uint32_t CoopChatPageKey = 0x2e | KeyAlt;
+
+    /// <summary>
     /// <paramref name="key"/> (a scan code) with the modifiers <paramref name="event"/> carries, in a binding's form.
     /// </summary>
     uint32_t WithModifiers(uint32_t key, const MCGuiEvent& event)
@@ -350,7 +356,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
             if (BattleOpen())
             {
-                ShowPage(MCTacmapPage::Salvage);
+                ShowPage(MCBattleModel::SalvageKeyPage());
             }
         }
         else if (MultiPlayer() != nullptr && is(MCKeyCommand::Chat))
@@ -360,7 +366,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
 
             if (tacMap != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
             {
-                ShowPage(MCTacmapPage::Salvage);
+                ShowPage(MCTacmapPage::Chat);
                 const std::shared_ptr<MCGuiObject> chatInput = tacMap->ChatWindow->ChatInput.Lock();
 
                 if (GuiSystem().TextObject() != chatInput)
@@ -374,12 +380,22 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
             else if (const std::shared_ptr<MCBattleDeck> deck = _Deck.Lock();
                      deck != nullptr && Scenario() != nullptr && EventsToMissionResultsScreen == 0 && GameAsked == 0)
             {
-                if (_Battle->Page != MCTacmapPage::Salvage)
+                if (_Battle->Page != MCTacmapPage::Chat)
                 {
-                    ShowPage(MCTacmapPage::Salvage);
+                    ShowPage(MCTacmapPage::Chat);
                 }
 
                 deck->FocusChat();
+            }
+        }
+        else if (key == CoopChatPageKey && MCBattleModel::HasChatPage() && MCBattleModel::HasSalvagePage() &&
+                 !std::ranges::contains(Keys, key))
+        {
+            TacMapShown = false;
+
+            if (BattleOpen())
+            {
+                ShowPage(MCTacmapPage::Chat);
             }
         }
         else if (is(MCKeyCommand::Mark) && MCCoopMission::CanMark())

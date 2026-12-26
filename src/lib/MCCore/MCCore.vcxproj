@@ -767,6 +767,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="terrain\MCMinimap.cpp" />
+    <ClCompile Include="terrain\MCTabStrip.cpp" />
     <ClCompile Include="terrain\MCTacticalMap.cpp" />
     <ClCompile Include="terrain\MCTacticalMapPages.cpp" />
     <ClCompile Include="terrain\MCTerrain.cpp" />
@@ -1434,6 +1435,7 @@
     <ClInclude Include="terrain\MCMapPictureRaster.h" />
     <ClInclude Include="terrain\MCMapPictures.h" />
     <ClInclude Include="terrain\MCMinimap.h" />
+    <ClInclude Include="terrain\MCTabStrip.h" />
     <ClInclude Include="terrain\MCTacticalMap.h" />
     <ClInclude Include="terrain\MCTacticalMapLayout.h" />
     <ClInclude Include="terrain\MCTerrain.h" />

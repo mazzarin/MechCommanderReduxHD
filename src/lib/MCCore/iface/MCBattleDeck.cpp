@@ -125,8 +125,29 @@ namespace
     constexpr int ZoomButton = static_cast<int>(OrderModes.size());
     constexpr int LightsButton = ZoomButton + 1;
 
-    /// <summary>The pages' tabs, the pages they open (a match's third is CHAT).</summary>
-    constexpr std::array<MCTacmapPage, 3> TabPages = {MCTacmapPage::Info, MCTacmapPage::Mission, MCTacmapPage::Salvage};
+    /// <summary>A page with a tab: its word, and battle_deck.rml's name for it.</summary>
+    struct MCDeckPage
+    {
+        MCTacmapPage Page;
+        std::string_view Word;
+        std::string_view Name;
+    };
+
+    /// <summary>
+    /// The pages with tabs, this battle having the last two or not (MCBattleModel's HasSalvagePage and HasChatPage).
+    /// </summary>
+    constexpr std::array<MCDeckPage, 4> DeckPages = {
+        {{.Page = MCTacmapPage::Info, .Word = "Data", .Name = "data"},
+         {.Page = MCTacmapPage::Mission, .Word = "Briefing", .Name = "briefing"},
+         {.Page = MCTacmapPage::Salvage, .Word = "Salvage", .Name = "salvage"},
+         {.Page = MCTacmapPage::Chat, .Word = "Chat", .Name = "chat"}}};
+
+    bool HasPage(MCTacmapPage page)
+    {
+        return page == MCTacmapPage::Salvage ? MCBattleModel::HasSalvagePage()
+               : page == MCTacmapPage::Chat  ? MCBattleModel::HasChatPage()
+                                             : true;
+    }
 
     /// <summary>1998's palette's sounds: a mode picked, a mode let go, the zoom toggled.</summary>
     constexpr int32_t ModePickedSample = 0x35;
@@ -555,13 +576,13 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
 
                     const int index = arguments[0].Get<int>();
 
-                    if (index < 0 || std::cmp_greater_equal(index, TabPages.size()))
+                    if (index < 0 || std::cmp_greater_equal(index, DeckPages.size()))
                     {
                         return;
                     }
 
                     MCTacticalInterface& iface = *TacticalInterface();
-                    const MCTacmapPage page = TabPages[static_cast<size_t>(index)];
+                    const MCTacmapPage page = DeckPages[static_cast<size_t>(index)].Page;
                     iface.ShowPage(iface.Battle().Page == page ? MCTacmapPage::Map : page);
                 });
     // The map's zoom.
@@ -1093,41 +1114,32 @@ auto MCBattleDeck::FillPages() -> void
 {
     MCTacticalInterface& iface = *TacticalInterface();
     MCBattleModel& battle = iface.Battle();
-    const bool match = MultiPlayer() != nullptr;
-    const std::array<std::string_view, 3> words = {"Data", "Briefing", match ? "Chat" : "Salvage"};
     std::vector<MCTab> tabs;
+    std::string page;
 
-    for (size_t t = 0; t < TabPages.size(); ++t)
+    for (size_t t = 0; t < DeckPages.size(); ++t)
     {
-        const bool now = battle.Page == TabPages[t];
-        const bool news = match && TabPages[t] == MCTacmapPage::Salvage && battle.ChatUnread;
+        if (!HasPage(DeckPages[t].Page))
+        {
+            continue;
+        }
+
+        const bool now = battle.Page == DeckPages[t].Page;
+        const bool news = DeckPages[t].Page == MCTacmapPage::Chat && battle.ChatUnread;
         tabs.push_back(MCTab{.Index = static_cast<int>(t),
                              .Cls = std::string("tab") + (now ? " now" : "") + (news ? " news" : ""),
-                             .Word = std::string(words[t])});
+                             .Word = std::string(DeckPages[t].Word)});
+
+        if (now)
+        {
+            page = DeckPages[t].Name;
+        }
     }
 
     Keep(*_Model, "tabs", _Tabs, std::move(tabs));
-
-    std::string page;
-
-    switch (battle.Page)
-    {
-        case MCTacmapPage::Info:
-            page = "data";
-            break;
-        case MCTacmapPage::Mission:
-            page = "briefing";
-            break;
-        case MCTacmapPage::Salvage:
-            page = match ? "chat" : "salvage";
-            break;
-        default:
-            break;
-    }
-
     Keep(*_Model, "page", _Page, std::move(page));
 
-    if (battle.Page != MCTacmapPage::Salvage)
+    if (battle.Page != MCTacmapPage::Chat)
     {
         _ChatEnd.reset();
     }
@@ -1143,17 +1155,11 @@ auto MCBattleDeck::FillPages() -> void
             FillObjectives();
             break;
         case MCTacmapPage::Salvage:
-        {
-            if (match)
-            {
-                FillChat(battle);
-            }
-            else
-            {
-                FillSalvage(battle);
-            }
+            FillSalvage(battle);
             break;
-        }
+        case MCTacmapPage::Chat:
+            FillChat(battle);
+            break;
         default:
             break;
     }
