@@ -14,7 +14,9 @@
 #include <windows.h>
 #else
 #include <cstring>
+#ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 
 extern char** environ;
@@ -49,7 +51,7 @@ std::filesystem::path MCProgramPath()
 
     program.resize(length);
     return std::filesystem::path(program);
-#else
+#elifdef __APPLE__
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     std::string path(size, '\0');
@@ -65,6 +67,11 @@ std::filesystem::path MCProgramPath()
     std::error_code unresolved;
     const std::filesystem::path real = std::filesystem::canonical(path, unresolved);
     return unresolved ? std::filesystem::path(path) : real;
+#else
+    // The file itself, whatever link it was started by; empty where /proc can't be read.
+    // (From Lukas-tek-no-logic's Linux build, pull request 7.)
+    std::error_code error;
+    return std::filesystem::read_symlink("/proc/self/exe", error);
 #endif
 }
 
