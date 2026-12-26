@@ -282,10 +282,41 @@ bool Objective::countsTargets(EditorMap& map) const
     if (objectiveTargetsUnits(type))
     {
         // EB-175 fixed: a match's units have part ids of their own: the lances the original's rows check are the players'.
-        return count > 0 || map.isMatchMap();
+        // Port: a unit is in one lance, so one that two objectives name is missing from the first's. The original's row
+        // asks for that lance all the same, and is won without the unit. (guardsFirstOnly has the units to guard.)
+        return count > 0 || map.isMatchMap() || (type != OBJECTIVE_GUARD_UNITS && !isOneLance(map));
     }
 
     return objectiveTargetsBuildings(type) && (count > 0 || type == OBJECTIVE_HOLD_BUILDINGS);
+}
+
+bool Objective::isOneLance(EditorMap& map) const
+{
+    std::vector<const MoverObject*> named;
+
+    for (const Parameter* parameter : parameters)
+    {
+        if (parameter != nullptr && parameter->isSet())
+        {
+            const auto& target = static_cast<const TargetParameter&>(*parameter);
+
+            if (const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
+                unit != nullptr)
+            {
+                named.push_back(unit);
+            }
+        }
+    }
+
+    return named.empty() || std::ranges::all_of(map.movers,
+                                                [&named](const EditorObject* object)
+                                                {
+                                                    const auto* unit = static_cast<const MoverObject*>(object);
+                                                    const bool isInLance =
+                                                        unit->side == named.front()->side &&
+                                                        unit->forceGroup == named.front()->forceGroup;
+                                                    return isInLance == std::ranges::contains(named, unit);
+                                                });
 }
 
 std::vector<int32_t> Objective::targetIds(EditorMap& map) const

@@ -1325,6 +1325,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
   removed. Cancel then leaves all of them as they were, and OK with nothing changed doesn't mark the mission as changed.
+- Two objectives of a solo mission that name the same unit each count all of their units. The original left it out of the
+  first, which was then won with the unit alive. Saving such a mission again cures it.
 - Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
   values, they did nothing.
 - The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.

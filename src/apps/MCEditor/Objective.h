@@ -146,8 +146,9 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): whether the script counts the objective's targets by their part ids
-    /// (<see cref="targetIds"/>): so many of them, or a match's units, which aren't in the lances 1998's checks ask.
+    /// (<see cref="targetIds"/>): so many of them, or units that aren't the lance 1998's checks ask, as a match's never are.
     /// </summary>
+    /// <remarks>Once the units have their force groups.</remarks>
     bool countsTargets(EditorMap& map) const;
     /// <summary>
     /// Port-only (Redux HD): the part ids of its targets for the script to count, none when it doesn't

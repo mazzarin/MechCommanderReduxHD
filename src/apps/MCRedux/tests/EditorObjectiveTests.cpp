@@ -680,4 +680,32 @@ TEST_CASE("Editor: the objectives box's rows keep the events about their objecti
                               [](const std::string& mistake) { return mistake.contains("its objective is gone"); }));
 }
 
+/// <summary>
+/// Two objectives that name one unit: 1998's row for the first asks for a lance the unit isn't in, so it was won with the
+/// unit alive. Both ask for their units now; one that shares none has its lance as ever.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: solo objectives that name the same unit each ask for all of theirs")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view First = R"("do": "destroy enemies", "type": "Mad Cat", "number": 1, "reward": 700)";
+    constexpr std::string_view Third = R"("do": "destroy enemies", "type": "Harasser", "primary": false)";
+    constexpr std::string_view Lance = "ClanStar(";
+    const auto script = [&](std::string_view second)
+    {
+        const std::string text =
+            With(With(SoloKinds, First, R"("do": "destroy units", "targets": ["mech", "truck"])"), Third, second);
+        const PlayedMission given = GiveMap(text);
+        return Written("zzorders.ABL");
+    };
+
+    const std::string shared = script(R"("do": "destroy units", "targets": ["truck"], "number": 1, "primary": false)");
+    CHECK(!shared.contains(Lance));
+    CHECK(shared.contains("if (x >= 2) then"));
+    CHECK(shared.contains("if (x >= 1) then"));
+    CHECK(script(R"("do": "destroy enemies", "number": 1, "primary": false)").contains(Lance));
+}
 #endif
