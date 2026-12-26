@@ -1180,7 +1180,7 @@ To delete a map:
 3. Click **Delete**.
 4. Click **Yes**.
 
-If the editor cannot remove a file of the map, it shows the name of the file and removes nothing. The map stays in the
+If the editor cannot remove a file of the map, it shows the name of the file and keeps the full map. The map stays in the
 list. Make sure that the file is not read-only and that no other program uses it. Then delete the map again.
 
 ### Save

@@ -16,6 +16,7 @@
 #include "../../MCEditor/MultiMap.h"
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
+#include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/SaveBackup.h"
 #include "../../MCEditor/StaticObject.h"
@@ -1313,9 +1314,56 @@ TEST_CASE("Mission file: a map with a file that can't be deleted stays whole, an
     CHECK(said.ends_with("mine.mpk. The map is still in the list.\n"));
     CHECK(FilesIn(game.DataFolder()) == before);
     CHECK(isListed());
+
+    // The files went, and the rows couldn't.
+    const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
+    const std::string rows = RowsOf(document);
+    document.database.Execute(
+        "CREATE TRIGGER kept BEFORE DELETE ON NewMissions BEGIN SELECT RAISE(ABORT, 'Kept'); END");
+    CHECK(!deleteMap(document.database, "mine"));
+    CHECK_EQ(MCEditorTestGame::Said(), "Couldn't delete mine ([NewMissions]: Kept). The map is still in the list.\n");
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(TimesIn(game.DataFolder()) == written);
+    CHECK(RowsOf(document) == rows);
+    document.database.Execute("DROP TRIGGER kept");
     CHECK(deleteMap(document.database, "mine"));
     CHECK_EQ(MCEditorTestGame::Said(), "");
     CHECK(!isListed());
+}
+
+/// <summary>
+/// A script by hand can have the name a save gives a mission's orders, with units that run it: the map's delete took it.
+/// </summary>
+TEST_CASE("Mission file: a map's delete leaves a script written by hand, whatever its name")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("delete-script");
+    game.TakeStockMap(YardMap);
+    const std::filesystem::path script =
+        game.DataFolder() / "Missions" / "Warriors" / std::format("{}.abl", ordersScriptOf("mine").GetString());
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    static_cast<MoverObject*>(document.map->movers.front())->script = ordersScriptOf("mine");
+    constexpr std::string_view Own = "module Lookout : integer;\n";
+    WriteBytes(script, Own);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK_EQ(Bytes(script), Own);
+
+    // One that a save wrote goes with it.
+    static_cast<MoverObject*>(document.map->movers.front())->script.clear();
+    static_cast<MoverObject*>(document.map->movers.front())->repairsAt = 40;
+    std::filesystem::remove(script);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    REQUIRE(std::filesystem::exists(script));
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK(!std::filesystem::exists(script));
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
