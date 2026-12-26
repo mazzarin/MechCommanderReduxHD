@@ -1,0 +1,408 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md, "The check"): 1998's first mission beside the same one
+// with its triggers made of the map editor's events: both change the same things, in the same order, within a second.
+// Built as MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorPlayedMap.h"
+#include "EditorTestFiles.h"
+
+#include "engine/MCByteFlag.h"
+#include "mission/MCMission.h"
+#include "object/MCMechWarrior.h"
+#include "terrain/MCTerrain.h"
+
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+    using namespace MCEditorPlay;
+    using namespace MCEditorTestFiles;
+
+    /// <summary>1998's first mission: its place among the campaign's scenarios, from 1, and its file.</summary>
+    constexpr int32_t FirstMission = 1;
+    constexpr std::string_view FirstMissionFile = "mis0101.fit";
+
+    /// <summary>
+    /// Mission 1-1's buildings on their own cells, the unit an objective is about, and each trigger of 1998's script as an
+    /// event. Left out, as no event says them: the shown names of two buildings, and the gas tower's animation.
+    /// </summary>
+    constexpr std::string_view InTheBeginning = R"text({
+  "format": 1,
+  "kind": "solo",
+  "title": "In the Beginning",
+  "drop zones": [[135, 146]],
+  "buildings": {
+    "gas tower": { "type": "Natural Gas Tower", "at": [190, 148] },
+    "camp alpha": { "type": "Support Building", "at": [186, 145] },
+    "garrison 1": { "type": "Command Station", "at": [241, 193] },
+    "garrison 2": { "type": "Field Office", "at": [248, 196] },
+    "garrison 3": { "type": "Field Storage", "at": [235, 193] },
+    "camp beta": { "type": "Support Building", "at": [232, 109] },
+    "rack store": { "type": "Container Stack", "at": [163, 77], "salvage": { "LRM Rack": 2 } },
+    "bunker": { "type": "Resource Bunker (Full)", "at": [127, 214], "salvage": { "Laser": 2 } }
+  },
+  "units": {
+    "uller": { "type": "Uller W", "at": [246, 114], "side": "enemy", "orders": { "do": "none" } },
+    "car": { "type": "Armored Car", "at": [178, 160], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": {
+    "the clans' buildings": {
+      "when": { "time": "0:00" },
+      "do": {
+        "side": [
+          "gas tower", "camp alpha", "garrison 1", "garrison 2", "garrison 3", "camp beta", "rack store", "bunker"
+        ],
+        "is": "enemy"
+      }
+    },
+    "the markers": {
+      "when": { "time": "0:00" },
+      "do": [{ "marker": 1, "at": [190, 148] }, { "marker": 2, "at": [235, 193] }, { "marker": 3, "at": [232, 109] }]
+    },
+    "the lookout point": {
+      "when": { "near": [173, 142], "within": 25, "who": "player" },
+      "do": { "reveal": [173, 142], "within": 200 }
+    },
+    "camp alpha falls": {
+      "when": { "destroyed": ["gas tower", "camp alpha"] }, "do": { "objective": 1, "is": "done" }
+    },
+    "the garrisons fall": {
+      "when": { "destroyed": ["garrison 1", "garrison 2", "garrison 3"] }, "do": { "objective": 2, "is": "done" }
+    },
+    "camp beta falls": {
+      "when": [{ "destroyed": "camp beta" }, { "units left": ["uller"], "at most": 0 }],
+      "do": { "objective": 3, "is": "done" }
+    }
+  },
+  "objectives": [
+    { "do": "decided by events", "description": "Destroy Camp Alpha HQ and the gas tower" },
+    { "do": "decided by events", "description": "Destroy all three garrison buildings" },
+    { "do": "decided by events", "description": "Destroy Camp Beta HQ and its guard" }
+  ]
+}
+)text";
+
+    /// <summary>What 1998's own mission starts with, and what it changes and when (in seconds), by the steps below.</summary>
+    constexpr std::string_view AtTheStart = "bunker's side: -1\n"
+                                            "camp alpha's side: -1\n"
+                                            "camp beta's side: -1\n"
+                                            "garrison 1's side: -1\n"
+                                            "garrison 2's side: -1\n"
+                                            "garrison 3's side: -1\n"
+                                            "gas tower's side: -1\n"
+                                            "lookout seen: 0\n"
+                                            "marker 1: 190, 148\n"
+                                            "marker 2: 235, 193\n"
+                                            "marker 3: 232, 109\n"
+                                            "objectives: ...\n"
+                                            "rack store's side: -1\n"
+                                            "result: 0\n";
+
+    struct Change
+    {
+        float At;
+        std::string_view What;
+    };
+
+    constexpr std::array Changes = {Change{4.1f, "lookout seen: 1"}, Change{6.1f, "objectives: W.."},
+                                    Change{9.1f, "objectives: WW."}, Change{11.1f, "objectives: WWW"},
+                                    Change{13.1f, "result: 5"}};
+
+    MCVector3D MiddleOf(MCMapCell cell)
+    {
+        constexpr float Middle = 0.5f;
+        const float half = WorldUnitsMapSide / 2.0f;
+        return {(static_cast<float>(cell.Col) + Middle) * CellSize - half,
+                half - (static_cast<float>(cell.Row) + Middle) * CellSize, 0.0f};
+    }
+
+    std::string CellText(const MCVector3D& at)
+    {
+        const float half = WorldUnitsMapSide / 2.0f;
+        return std::format("{}, {}", static_cast<int32_t>((at.X + half) / CellSize),
+                           static_cast<int32_t>((half - at.Y) / CellSize));
+    }
+
+    float Apart(const MCVector3D& from, const MCVector3D& to)
+    {
+        return std::hypot(from.X - to.X, from.Y - to.Y);
+    }
+
+    /// <summary>Mission 1-1 in play, 1998's own or the rebuilt one: their things found by where they stand.</summary>
+    class PlayedCampaign
+    {
+    public:
+        PlayedCampaign()
+        {
+            const MCMissionReading reading = MCReadMission(InTheBeginning);
+            REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+            REQUIRE(MCTestGame::StartMission(FirstMission));
+            GamePaused = false;
+
+            for (const MCMissionBuilding& building : reading.Mission.Buildings)
+            {
+                _Buildings[building.Name] = BuildingAt(MiddleOf(building.At));
+            }
+
+            const MCVector3D uller = MiddleOf(reading.Mission.FindUnit("uller")->get().At);
+
+            for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+            {
+                const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+
+                if (unit == nullptr || unit->IsMarine())
+                {
+                    continue;
+                }
+
+                // Only what the mission's script does counts: no unit moves or fires of itself.
+                if (const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot(); pilot != nullptr)
+                {
+                    pilot->Brain = nullptr;
+                }
+
+                if (Apart(unit->Position, uller) <= CellSize)
+                {
+                    _Uller = unit;
+                }
+                else if (unit->GetAlignment() != ClansSide && _Lead == nullptr)
+                {
+                    _Lead = unit;
+                }
+            }
+
+            REQUIRE(_Lead != nullptr);
+            REQUIRE(_Uller != nullptr);
+            _Start = ActualTime;
+            _Now = State();
+
+            for (const auto& [what, value] : _Now)
+            {
+                Before += std::format("{}: {}\n", what, value);
+            }
+        }
+
+        /// <summary>
+        /// Plays until <paramref name="seconds"/> after the start, noting each change, or until the mission has its result,
+        /// where its clock stops.
+        /// </summary>
+        void Until(float seconds)
+        {
+            while (ActualTime - _Start < seconds && Scenario()->ScenarioBrain->ReturnValue() == 0)
+            {
+                MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+                std::map<std::string, std::string> now = State();
+
+                for (const auto& [what, value] : now)
+                {
+                    if (_Now[what] != value)
+                    {
+                        Seen.emplace_back(ActualTime - _Start, std::format("{}: {}", what, value));
+                    }
+                }
+
+                _Now = std::move(now);
+            }
+        }
+
+        void DestroyBuilding(const std::string& name) { Destroy(_Buildings.at(name)); }
+        void DestroyUller() { Destroy(_Uller); }
+
+        /// <summary>Puts the player's first unit so many meters west of the lookout point.</summary>
+        void StandWestOfLookout(float meters)
+        {
+            MCVector3D place = MiddleOf(Lookout);
+            place.X -= meters / MetersPerWorldUnit;
+            _Lead->SetPosition(place);
+        }
+
+        std::string Before;
+        std::vector<std::pair<float, std::string>> Seen;
+
+    private:
+        static constexpr int32_t ClansSide = -1;
+        static constexpr MCMapCell Lookout{.Col = 173, .Row = 142};
+
+        static std::shared_ptr<MCGameObject> BuildingAt(const MCVector3D& at)
+        {
+            std::shared_ptr<MCGameObject> nearest;
+            float best = CellSize * 1.5f;
+
+            for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+            {
+                for (const std::shared_ptr<MCBaseObject> object : *list)
+                {
+                    if (object->ObjectClass != MCObjectClass::Building &&
+                        object->ObjectClass != MCObjectClass::TreeBuilding)
+                    {
+                        continue;
+                    }
+
+                    const auto building = std::static_pointer_cast<MCGameObject>(object);
+
+                    if (const float apart = Apart(building->PlacedPosition(), at); apart < best)
+                    {
+                        best = apart;
+                        nearest = building;
+                    }
+                }
+            }
+
+            REQUIRE(nearest != nullptr);
+            return nearest;
+        }
+
+        std::map<std::string, std::string> State() const
+        {
+            std::map<std::string, std::string> state = {
+                {"objectives", Stand()},
+                {"result", std::to_string(static_cast<int32_t>(Scenario()->ScenarioBrain->ReturnValue()))}};
+
+            for (const auto& [name, building] : _Buildings)
+            {
+                state[name + "'s side"] = std::to_string(building->GetAlignment());
+            }
+
+            for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+            {
+                const auto& marker = Scenario()->Objectives[i].Position;
+                state[std::format("marker {}", i + 1)] = CellText({marker[0], marker[1], 0.0f});
+            }
+
+            // A tile the reveal shows and the unit beside it doesn't see of itself.
+            constexpr int32_t PlayersSight = 1;
+            constexpr MCMapCell Shown{.Col = 173, .Row = 122};
+            const MCByteFlag* seen = Terrain()->SideVisibleBits(PlayersSight);
+            REQUIRE(seen != nullptr);
+            state["lookout seen"] = std::to_string(static_cast<int32_t>(seen->GetFlag(
+                static_cast<uint32_t>(Shown.Row / CellsPerTile), static_cast<uint32_t>(Shown.Col / CellsPerTile))));
+            return state;
+        }
+
+        static constexpr int32_t CellsPerTile = 3;
+
+        std::map<std::string, std::shared_ptr<MCGameObject>> _Buildings;
+        std::shared_ptr<MCMover> _Lead;
+        std::shared_ptr<MCMover> _Uller;
+        std::map<std::string, std::string> _Now;
+        float _Start = 0.0f;
+    };
+
+    /// <summary>The same steps in both missions, and the same changes from them.</summary>
+    void PlaysAsIn1998()
+    {
+        constexpr float FarOff = 40.0f;
+        constexpr float InSight = 15.0f;
+        constexpr float MostApart = 1.0f;
+        PlayedCampaign played;
+        CHECK_EQ(played.Before, AtTheStart);
+
+        // Not near enough to the lookout point, then near enough.
+        played.Until(2.0f);
+        played.StandWestOfLookout(FarOff);
+        played.Until(4.0f);
+        played.StandWestOfLookout(InSight);
+        played.Until(5.0f);
+        played.DestroyBuilding("gas tower");
+        played.Until(6.0f);
+        played.DestroyBuilding("camp alpha");
+        played.Until(7.0f);
+        played.DestroyBuilding("garrison 1");
+        played.Until(8.0f);
+        played.DestroyBuilding("garrison 2");
+        played.Until(9.0f);
+        played.DestroyBuilding("garrison 3");
+        played.Until(10.0f);
+        played.DestroyBuilding("camp beta");
+        played.Until(11.0f);
+        played.DestroyUller();
+        played.Until(14.0f);
+        std::string seen;
+        std::string expected;
+
+        for (const auto& [at, what] : played.Seen)
+        {
+            seen += what + "\n";
+        }
+
+        for (const Change& change : Changes)
+        {
+            expected += std::format("{}\n", change.What);
+        }
+
+        REQUIRE_EQ(seen, expected);
+
+        for (size_t i = 0; i < Changes.size(); i++)
+        {
+            CHECK(std::fabs(played.Seen[i].first - Changes[i].At) <= MostApart);
+        }
+    }
+
+    /// <summary>
+    /// The mission <paramref name="fit"/> with a Commando of the player's at its drop zone: a campaign's mission has the
+    /// player's units in its file, where a single-player map's come from the force the player buys.
+    /// </summary>
+    std::string WithPlayersUnit(std::string fit)
+    {
+        constexpr std::string_view Counts[] = {"ul NumWarriors = ", "ul NumParts = "};
+        std::array<int32_t, 2> added{};
+
+        for (size_t i = 0; i < added.size(); i++)
+        {
+            const size_t found = fit.find(Counts[i]);
+            REQUIRE(found != std::string::npos);
+            const size_t at = found + Counts[i].size();
+            size_t digits = 0;
+            added[i] = std::stoi(fit.substr(at), &digits) + 1;
+            fit.replace(at, digits, std::to_string(added[i]));
+        }
+
+        fit = With(
+            fit, "[Parts]",
+            std::format("[Warrior{}]\r\nst Profile = \"PMW00072\"\r\nst Brain = \"pbrain\"\r\n\r\n[Parts]", added[0]));
+        return With(fit, "[Commander1Group:0]",
+                    std::format("[Part{0}]\r\nul ObjectNumber = 44\r\nul ControlType = 2\r\nb PlayerPart = True\r\n"
+                                "ul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = 0\r\nc CommanderID = 0\r\n"
+                                "st ObjectProfile = \"PM100100\"\r\nul Pilot = {1}\r\nf PositionX = -1900\r\n"
+                                "f PositionY = 1410\r\nf PositionZ = -1.0\r\nf Rotation = 45\r\nul Gesture = 2\r\n"
+                                "f Velocity = 0.0\r\nl Active = 1\r\nl Exists = 1\r\n\r\n"
+                                "[Commander0Group:0]\r\nl[12] Mates = {0}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\n\r\n"
+                                "[Commander1Group:0]",
+                                added[1], added[0]));
+    }
+}
+
+/// <summary>What the events are held to: 1998's own script.</summary>
+TEST_CASE_ISOLATED("Map editor: 1998's first mission changes what it did, when it did")
+{
+    if (MCTestGame::Available())
+    {
+        PlaysAsIn1998();
+    }
+}
+
+/// <summary>The first mission's triggers as events change the same things, in the same order, within a second.</summary>
+TEST_CASE_ISOLATED("Map editor: the first mission's triggers as events do as 1998's script")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const PlayedMission rebuilt = GiveMap(InTheBeginning);
+    const MCScratchFolder campaign("mc_editor", "campaign");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    PlaysAsIn1998();
+}
+#endif
