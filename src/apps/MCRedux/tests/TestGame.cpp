@@ -60,6 +60,7 @@
 #include "object/MCMechWarrior.h"
 #include "platform/MCDisplay.h"
 #include "mission/MCStagedBattle.h"
+#include "network/MCIntroNote.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 
@@ -901,6 +902,9 @@ namespace MCTestGame
         // The screen wipes draw frames until a quarter of a second has passed.
         clockFollowsPresents = true;
         menusBoot = true;
+        // The released game has its intro movies, though a test folder may not: they took each test over a minute, then
+        // failed it. Skipped, as at a restart.
+        MCIntroNote::SkipIntro = true;
 
         if (!Boot(""))
         {
@@ -912,7 +916,7 @@ namespace MCTestGame
             afterBoot();
         }
 
-        // The intro movie (if any) and the main menu's entrance.
+        // The main menu's entrance.
         for (int32_t frame = 0; frame < 3000; frame++)
         {
             RunFrame(1.0f / 15.0f);
