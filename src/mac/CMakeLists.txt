@@ -348,7 +348,8 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LookOutPtRecord
-             MapCommand MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay MapCommandShow MapDelete MapDocument
+             MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
+             MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
              MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
@@ -493,6 +494,7 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/CampaignPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp

@@ -552,6 +552,26 @@ void setMapCommandGame(const std::filesystem::path& program)
 
 CommandReport playCommand(const CommandOptions& options)
 {
+    // A campaign's first mission is where it starts.
+    if (isCommandCampaign(options.name))
+    {
+        const CommandResult<CommandCampaign> campaign = readCommandCampaign(options.name);
+
+        if (!campaign)
+        {
+            return CommandReport::notRun(campaign.error());
+        }
+
+        if (!campaign->mistakes.empty())
+        {
+            return campaignReport(*campaign);
+        }
+
+        CommandOptions first = options;
+        first.name = MCCampaignMissions(campaign->source.Operations).front();
+        return playCommand(first);
+    }
+
     CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo);
 
     if (!open)
