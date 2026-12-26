@@ -1329,6 +1329,16 @@ TEST_CASE("websocket: a name not found is told as offline, as INTERNET says it")
     }
 }
 
+TEST_CASE("websocket over curl: a proxy's name not found is told as offline too")
+{
+    const MCVariable proxy("https_proxy", "http://redux-proxy.invalid:8080");
+    const MCVariable forAll("no_proxy", "redux-none.invalid");
+    const auto socket = MCOpenCurlWebSocket("wss://redux-test.invalid/", Patient);
+    CHECK(WaitUntil(Step, [&] { return Closed(*socket); }));
+    const MCTest::Scope scope(socket->WhyClosed());
+    CHECK(MCSocketOffline(socket->WhyClosed()));
+}
+
 TEST_CASE("websocket over curl: why the service refused is told though it ended the connection while the game was "
           "sending")
 {

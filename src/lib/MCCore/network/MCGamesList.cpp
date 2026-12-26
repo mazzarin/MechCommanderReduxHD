@@ -98,11 +98,13 @@ namespace
     /// <summary>
     /// How the platforms' sockets say there's no way to the internet (MCWebSocket::WhyClosed): each system's own error.
     /// </summary>
-    constexpr std::array<std::string_view, 4> OfflineMarks = {
+    constexpr std::array<std::string_view, 5> OfflineMarks = {
         "NSURLErrorDomain error -1009", // NSURLErrorNotConnectedToInternet
         "NSURLErrorDomain error -1003", // NSURLErrorCannotFindHost: the service's name not looked up
         "WinHTTP error 12007",          // ERROR_WINHTTP_NAME_NOT_RESOLVED
-        "libcurl error 6)", // CURLE_COULDNT_RESOLVE_HOST, on Linux (its bracket tells it from 60, an untrusted one)
+        // On Linux (the brackets tell them from 60, an untrusted one, and the 50s):
+        "libcurl error 6)", // CURLE_COULDNT_RESOLVE_HOST
+        "libcurl error 5)", // CURLE_COULDNT_RESOLVE_PROXY: the same, where there's a proxy to go through
     };
 
     /// <summary>The continents Cloudflare names a host's location by, as the list says them.</summary>
