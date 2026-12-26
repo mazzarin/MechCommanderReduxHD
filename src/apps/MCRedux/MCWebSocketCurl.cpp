@@ -70,9 +70,11 @@ namespace
     /// the socket's lock, and wake it. Shared by the socket and its thread, which finishes the close after the socket is
     /// destroyed.
     ///
-    /// A close takes the place of what's queued and hasn't started to go, as Windows' socket drops it: behind a link's
-    /// long queue it wouldn't go in the time it has, and the service would keep the player's place. The message under way
-    /// is finished first, as a frame can't be left partway. The thread looks at the queue and at whether the socket is
+    /// A close takes the place of the links' bytes (binary messages) queued and not started to go: behind a link's long
+    /// queue it wouldn't go in the time it has, and the service would keep the player's place. Text goes before it, a
+    /// little at most, the end of a link the service carries among it: the other player's game hears of that only from
+    /// here, and would wait out the link's silence. The message under way is finished first, as a frame can't be left
+    /// partway. The thread looks at the queue and at whether the socket is
     /// closed together, under the one lock (<see cref="SendQueued"/>): closed with nothing queued, its close has gone. So
     /// a player's leave can't fall between the two.
     /// </summary>
@@ -535,14 +537,14 @@ namespace
         }
 
         /// <summary>
-        /// Closes it, under the lock, with <paramref name="close"/> (its code and reason) to go in place of all that waits,
-        /// if it's open: once, with the first reason given.
+        /// Closes it, under the lock, with <paramref name="close"/> (its code and reason) to go in place of the links' bytes
+        /// that wait, after any text, if it's open: once, with the first reason given.
         /// </summary>
         void Close(std::string close, std::string why)
         {
             if (_State == State::Open)
             {
-                _Outbox.clear();
+                std::erase_if(_Outbox, [](const MCOutgoing& each) { return each.Type == CURLWS_BINARY; });
                 _Outbox.push_back({.Type = CURLWS_CLOSE, .Data = std::move(close)});
             }
 
