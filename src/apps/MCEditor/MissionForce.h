@@ -68,6 +68,20 @@ struct OwnProfiles
 /// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>
 OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
 
+/// <summary>A unit as a profile of a mission's own says it.</summary>
+struct UnitOfProfile
+{
+    /// <summary>Its variant's profile, "PM207100".</summary>
+    std::string stock;
+    std::vector<MCNamedCount> equipment;
+};
+
+/// <summary>
+/// The unit a save wrote the text <paramref name="profile"/> for (<see cref="unitProfilesOf"/>); none for a file no save
+/// writes.
+/// </summary>
+std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile);
+
 /// <summary>A solo mission's force and shop in the game's files.</summary>
 struct SoloStartFiles
 {
