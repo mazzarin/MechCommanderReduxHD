@@ -174,7 +174,6 @@ void MainWindow::update()
     }
 
     layOut();
-    _pieces.update();
     _library->update();
     _find->update();
     updateProblems();
