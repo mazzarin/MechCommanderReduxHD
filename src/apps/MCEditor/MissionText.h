@@ -33,13 +33,13 @@ public:
 
     /// <summary>The title.</summary>
     CString title;
-    /// <summary>The dispatch's body.</summary>
+    /// <summary>The dispatch's body: the Player Briefing box's Objectives.</summary>
     CString dispatch;
-    /// <summary>The fire support section.</summary>
+    /// <summary>The text after the fire support's counts: the box's Description.</summary>
     CString fireSupport;
-    /// <summary>The tactical notice.</summary>
+    /// <summary>What's under TACTICAL WARNING, whatever 1998's editor called it.</summary>
     CString tacticalNotice;
-    /// <summary>The closing section, up to "END DISPATCH".</summary>
+    /// <summary>What's under TACTICAL NOTICE, up to "END DISPATCH".</summary>
     CString closing;
 };
 

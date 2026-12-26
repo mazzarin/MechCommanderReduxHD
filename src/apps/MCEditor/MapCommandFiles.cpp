@@ -222,9 +222,13 @@ namespace
         const auto known = std::ranges::find_if(maps, [&name](const MapListing& map)
                                                 { return isSameName(static_cast<LPCTSTR>(map.name), name); });
 
-        if (isGamesMap(GameFiles(EditorDataPath() + "\\"), name) || (known != maps.end() && !known->own))
+        const GameFiles files(EditorDataPath() + "\\");
+
+        if (isGamesMap(files, name) || (known != maps.end() && !known->own))
         {
-            return std::format("{} is a map of the game's own. Choose another name.", name);
+            return std::format("{} is {}. Choose another name.", name,
+                               isAddedMap(files, name) ? "an added map, in the Maps folder"
+                                                       : "a map of the game's own");
         }
 
         return known != maps.end() ? std::optional(std::format("There is a map called {0} already: --map edit {0} "
@@ -397,8 +401,9 @@ void addWritten(CommandReport& report, const SavedFiles& saved)
 
 std::string whyMapStays(const CommandMap& open)
 {
-    const std::string what = open.ground.empty() ? std::string("is a map of the game's own")
-                                                 : std::format("is on the ground of {}", open.ground);
+    const std::string what = !open.ground.empty() ? std::format("is on the ground of {}", open.ground)
+                             : open.added         ? std::string("is an added map, in the Maps folder")
+                                                  : std::string("is a map of the game's own");
     return std::format("{} {}, which stays as it is. Make a copy to change: --map new NAME --from {}", open.name, what,
                        open.name);
 }
@@ -541,6 +546,7 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
     }
 
     command.own = listing->own && command.ground.empty();
+    command.added = listing->added;
     command.hasText = !command.document.missionText.text.empty();
     return open;
 }

@@ -1140,9 +1140,11 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 3. Select the map. The picture shows it.
 4. Click **Open**.
 
-The list has your maps first, and then the maps of the game. Each line shows the name of the map, its type, and "Yours"
-or "The game's". The type is "Match", "Solo mission" or "Ground only". A map that you got from a different person is
-also "Yours". The size of the map is below its picture.
+The list has your maps first, and then the other maps. Each line shows the name of the map, its type, and "Yours",
+"Added" or "The game's". The type is "Match", "Solo mission" or "Ground only". The size of the map is below its picture.
+
+"Added" is a map from the folder `Maps` ([Add a Map to Your Game](#add-a-map-to-your-game)). You can open it with its
+mission. When you save it, the editor asks you for a new name, and the map in `Maps` does not change.
 
 The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
 also shows the names of their files.
@@ -1561,7 +1563,7 @@ Each team in `"teams"` can have these parts:
 | `"resource points"` | 0 to 9,999,999. Write the number without commas. | `100000` |
 | `"drop weight"` | 5 to 990 tons | `990` |
 | `"small artillery"`, `"large artillery"`, `"sensor probes"` | 0 to 5 | `0` |
-| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"`. Team 2 can also have a `"title"`. | Empty |
+| `"briefing"` | The texts `"objectives"`, `"description"`, `"tactical warnings"` and `"tactical notices"`. Team 2 can also have a `"title"`. | Empty |
 
 The parts of `"match options"` have the value `"on"` or `"off"`. They are `"artillery"`, `"probes"`, `"sensors"`,
 `"mines"`, `"lrms"`, `"srms"`, `"thunderbolts"`, `"ppcs"`, `"lasers"`, `"pulse lasers"`, `"flamers"`, `"autocannons"`,
@@ -1797,8 +1799,8 @@ This is the full text of a solo mission:
   "title": "The Patrol",
   "technology base": "inner sphere",
   "briefing": {
-    "dispatch": "A Clan patrol is near the headquarters. Destroy it before it leaves.",
-    "closing": "Good luck."
+    "objectives": "Destroy the Clan patrol before it leaves.",
+    "description": "A Clan patrol is near the headquarters."
   },
   "settings": { "resource points": 50000, "drop weight": 300, "camera drones": 1 },
   "force": {
@@ -1838,7 +1840,7 @@ This is the full text of a solo mission:
 | Part | Value | Start value |
 |---|---|---|
 | `"technology base"` | `"inner sphere"` or `"clan"` | `"inner sphere"` |
-| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"` | Empty |
+| `"briefing"` | The texts `"objectives"`, `"description"`, `"tactical warnings"` and `"tactical notices"` | Empty |
 | `"settings"` | The parts of a team, and `"camera drones"` from 0 to 5. The maximum of `"drop weight"` is 1,200 tons. | The start values of a team |
 | `"force"` | The `"units"`, `"pilots"` and `"parts"` that the player starts with | None |
 | `"shop"` | The changes to the shop | The shop of the technology base |

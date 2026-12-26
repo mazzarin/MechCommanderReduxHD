@@ -33,6 +33,8 @@ struct MapListing
     std::string room;
     /// <summary>Whether it's loose in Data\Terrain, as a map maker's are, not in the game's archives.</summary>
     bool own = false;
+    /// <summary>Whether it's in a package of the game's Maps folder: one the player added, which stays as it is too.</summary>
+    bool added = false;
     /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
     std::optional<bool> match;
 
@@ -58,7 +60,7 @@ struct MapListing
     /// <summary>Whether its mission is on the ground of another map, whose files the ground's are.</summary>
     bool isOnAnothers() const { return !room.empty() && name.CompareNoCase(room.c_str()) != 0; }
 
-    /// <summary>The game's own stay, and a ground that has another mission.</summary>
+    /// <summary>The game's own stay, those added to it, and a ground that has another mission.</summary>
     bool mayBeDeleted() const { return own && !isOnAnothers(); }
 };
 

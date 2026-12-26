@@ -43,10 +43,10 @@ namespace
 
     constexpr auto DescribeBriefing = [](auto& io, auto& briefing)
     {
-        io.Text("dispatch", briefing.Dispatch, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("fire support", briefing.FireSupport, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("tactical notice", briefing.TacticalNotice, MCNeed::May, MCMissionLimit::Briefing);
-        io.Text("closing", briefing.Closing, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("objectives", briefing.Objectives, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("description", briefing.Description, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("tactical warnings", briefing.TacticalWarnings, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("tactical notices", briefing.TacticalNotices, MCNeed::May, MCMissionLimit::Briefing);
     };
 
     template <typename TIo, typename T> void DescribeTeam(TIo& io, T& team, MCMissionKind kind)

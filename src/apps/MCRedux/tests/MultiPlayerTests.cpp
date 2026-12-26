@@ -58,6 +58,7 @@
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMiscTerrainObjectType.h"
+#include "object/MCObjectBlockManager.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
@@ -7574,6 +7575,91 @@ TEST_CASE("network: a match map whose computer units have orders needs UnitOrder
     CHECK_EQ(MCNeedsWords(UnitOrders), std::string("UnitOrders"));
     CHECK_EQ(MCFeaturesShown(UnitOrders), std::string("UNITS"));
     CHECK((MapNeeds & UnitOrders) != 0u);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a map made with 1998's editor has no word for its many turrets, so its match stopped as it
+/// loaded ("Too many turrets for multiplay"): the game counts them itself, by their types' class.
+/// </summary>
+TEST_CASE("network: a map with more turrets than 1998's messages number needs the wide ones, whatever its file says")
+{
+    constexpr std::string_view Mission = "canyon";
+    constexpr std::string_view Types = "types";
+    // Types' numbers in the test's file, and their classes in the game's (MCObjectTypeManager's).
+    constexpr int16_t Building = 1;
+    constexpr int16_t Turret = 3;
+    constexpr int16_t Gate = 4;
+    constexpr int16_t Broken = 5;
+    // One the game passes over on a map (MCIsPassedOverOnMap).
+    constexpr int16_t TeamsMine = 0x3c;
+    MCTestContextScope scope;
+    HoldFile(scope, GamePath(MissionPath, Mission, ".fit"),
+             std::format("FITini\r\n[ObjectSystem]\r\nst ObjectFileName = \"{}\"\r\n[TerrainSystem]\r\n"
+                         "st TerrainFileName = \"{}\"\r\nFITend\r\n",
+                         Types, Mission));
+
+    const auto write = [](const std::string& path, const std::vector<std::vector<uint8_t>>& packets)
+    {
+        MCPacketFile file;
+        REQUIRE_EQ(file.Create(path), 0);
+        file.Reserve(static_cast<int32_t>(packets.size()));
+
+        for (size_t i = 0; i < packets.size(); ++i)
+        {
+            file.WritePacket(static_cast<int32_t>(i), packets[i], MCPacketStorage::Raw);
+        }
+    };
+
+    const auto typeOf = [](int32_t objectClass)
+    {
+        const std::string text =
+            std::format("FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = {}\r\nFITend\r\n", objectClass);
+        return std::vector<uint8_t>(text.begin(), text.end());
+    };
+
+    const auto objects = [](std::initializer_list<std::pair<int16_t, int32_t>> placed)
+    {
+        std::vector<uint8_t> packet;
+
+        for (const auto& [type, count] : placed)
+        {
+            const auto record = std::bit_cast<std::array<uint8_t, sizeof(MCObjData)>>(MCObjData{.ObjTypeNum = type});
+
+            for (int32_t i = 0; i < count; ++i)
+            {
+                packet.insert(packet.end(), record.begin(), record.end());
+            }
+        }
+
+        return packet;
+    };
+
+    const std::string map = GamePath(TerrainPath, Mission, ".obj");
+    const auto turrets = [&]
+    {
+        MCFitIniFile mission;
+        REQUIRE_EQ(mission.Open(GamePath(MissionPath, Mission, ".fit")), 0);
+        return MCTurretsOnMap(mission);
+    };
+
+    // Its map's files gone, it has none to count.
+    CHECK_EQ(turrets(), 0);
+    write(map, {objects({{Turret, 65}})});
+    CHECK_EQ(turrets(), 0);
+    write(GamePath(ObjectPath, Types, ".pak"), {{}, typeOf(1), {}, typeOf(0x15), typeOf(0x16), {'?'}});
+    CHECK_EQ(turrets(), 65);
+    CHECK_EQ(MCTurretNeedsOf(Mission, MCMatchFeature::WeatherPlay), MCMatchFeature::ManyTurrets);
+    // One that says so has it already, and a mission that can't be read has none.
+    CHECK_EQ(MCTurretNeedsOf(Mission, MCMatchFeature::ManyTurrets), 0u);
+    CHECK_EQ(MCTurretNeedsOf("zzgone", 0), 0u);
+    CHECK_EQ(MCTurretNeedsOf("", 0), 0u);
+
+    // Over two blocks, among others: 1998's 64 need nothing.
+    write(map, {objects({{Building, 90}, {Turret, 40}, {TeamsMine, 9}}),
+                {},
+                objects({{Turret, 24}, {Gate, 30}, {Broken, 2}, {-1, 1}, {99, 1}})});
+    CHECK_EQ(turrets(), MCMultiPlayer::MaxTurrets1998);
+    CHECK_EQ(MCTurretNeedsOf(Mission, 0), 0u);
 }
 
 /// <summary>

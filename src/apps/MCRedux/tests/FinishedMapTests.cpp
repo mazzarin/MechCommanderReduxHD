@@ -15,6 +15,7 @@
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/TileLibrary.h"
+#include "logistics/MCMapPackage.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -367,6 +368,85 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(is.Mission.Title, was.Mission.Title);
     CHECK_EQ(Run({"read", OwnMap}).Text, "mybase's mission has its text already: Data/Missions/mybase.mission.json.\n");
     CHECK_EQ(Run({"build", OwnMap}).Code, Done);
+}
+
+TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission, and stays as it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view TextEnd = ".mission.json";
+    std::string packed;
+    std::string text;
+
+    {
+        const MCEditorTestGame game("finished-packed");
+        TakeMissions(game);
+        static_cast<void>(MakeOwnMap(game));
+        const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
+        const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        packed = Bytes(package);
+        text = Bytes(game.TextPath(OwnMap));
+    }
+
+    const MCMissionReading was = MCReadMission(text);
+    MCMapPackage::MCResult<MCMapPackage::MCPackage> sent =
+        MCMapPackage::FromBytes(std::vector<uint8_t>(packed.begin(), packed.end()));
+    REQUIRE(sent.has_value());
+    // Without its text, as 1998's .dpk has none: its mission is then in its finished files alone.
+    std::erase_if(sent->Files, [](const MCMapPackage::MCMapFile& file) { return file.Path.ends_with(TextEnd); });
+    const MCMapPackage::MCResult<std::vector<uint8_t>> bare =
+        MCMapPackage::Zip(sent->List.Facts, std::move(sent->Files));
+    REQUIRE(bare.has_value());
+
+    for (const bool hasText : {true, false})
+    {
+        MCTest::Scope named(hasText ? "with its text" : "without it");
+        const MCEditorTestGame game(hasText ? "finished-added" : "finished-added-bare");
+        game.TakeUnitArchive();
+        const std::string bytes = hasText ? packed : std::string(bare->begin(), bare->end());
+        WriteBytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap", bytes);
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            const std::vector<MapListing> maps = document.listMaps();
+            const auto listed = std::ranges::find(maps, CString(OwnMap), &MapListing::name);
+            REQUIRE(listed != maps.end());
+            CHECK(listed->added);
+            CHECK(!listed->own);
+            CHECK(!listed->mayBeDeleted());
+            CHECK_EQ(listed->shown(), was.Mission.Title);
+            CHECK(listed->match == std::optional(true));
+            CHECK_EQ(listed->tiles, 120);
+        }
+
+        const Ran shown = Run({"show", OwnMap});
+        CHECK_EQ(shown.Code, Done);
+        CHECK(shown.Text.contains(", an added map.\n"));
+        CHECK_EQ(Run({"check", OwnMap}).Code, Done);
+        CHECK_EQ(Run({"build", OwnMap}).Text,
+                 "mybase is an added map, in the Maps folder, which stays as it is. Make a "
+                 "copy to change: --map new NAME --from mybase\n");
+        CHECK_EQ(Run({"new", OwnMap}).Text, "mybase is an added map, in the Maps folder. Choose another name.\n");
+
+        for (const auto& [file, contents] : FilesIn(game.DataFolder()))
+        {
+            CHECK(!file.contains(OwnMap));
+        }
+
+        const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+        CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+        const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
+        CHECK(is.Mistakes.empty());
+        CHECK_EQ(is.Mission.Title, was.Mission.Title);
+        CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+        CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+        CHECK_EQ(Bytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap"), bytes);
+    }
 }
 
 TEST_CASE("Finished map: a mission on another map's ground is never saved as that map's own")

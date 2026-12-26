@@ -35,7 +35,7 @@ namespace
 
     CString ownerOf(const MapListing& map)
     {
-        return resourceText(map.own ? IDS_MAP_YOURS : IDS_MAP_OF_GAME);
+        return resourceText(map.own ? IDS_MAP_YOURS : map.added ? IDS_MAP_ADDED : IDS_MAP_OF_GAME);
     }
 }
 

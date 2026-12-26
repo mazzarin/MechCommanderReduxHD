@@ -89,6 +89,24 @@ namespace
         return static_cast<int32_t>(std::sqrt(static_cast<double>(size.value_or(0)) / TILE_BYTES));
     }
 
+    /// <summary>
+    /// The mission's text that the map <paramref name="name"/> in the game's Maps folder came with; none when it has none,
+    /// as a .dpk's, or has mistakes: its finished files then have its mission, as those of the game's maps do.
+    /// </summary>
+    std::optional<std::string> addedText(const GameFiles& files, const CString& name)
+    {
+        const std::string path = std::string("data\\missions\\") + name.GetString() + MISSION_TEXT_SUFFIX;
+        const auto bytes = files.isAdded(path) ? files.read(path) : std::nullopt;
+
+        if (!bytes.has_value())
+        {
+            return std::nullopt;
+        }
+
+        std::string text(bytes->begin(), bytes->end());
+        return MCReadMission(text).Mistakes.empty() ? std::optional(std::move(text)) : std::nullopt;
+    }
+
     /// <summary>Adds to <paramref name="maps"/> the ground <paramref name="ground"/> with each of its finished missions.</summary>
     void addFinished(std::vector<MapListing>& maps, const MapListing& ground, auto&& missions)
     {
@@ -156,9 +174,12 @@ std::vector<MapListing> MapDocument::listMaps()
         maps.push_back(std::move(listing));
     }
 
+    const auto isListed = [&maps](const std::string& name)
+    { return std::ranges::contains(maps, CString(name.c_str()), &MapListing::name); };
+
     for (const std::string& name : files.archivedNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
     {
-        if (std::ranges::contains(maps, CString(name.c_str()), &MapListing::name))
+        if (isListed(name))
         {
             continue;
         }
@@ -177,6 +198,19 @@ std::vector<MapListing> MapDocument::listMaps()
             }
 
             maps.push_back(std::move(listing));
+        }
+    }
+
+    // Each by its package's own name, as the game's lists show it.
+    for (const MCMapPackage::MCFacts& added : files.addedMaps())
+    {
+        if (!isListed(added.File))
+        {
+            maps.push_back({.name = added.File.c_str(),
+                            .title = MCWindows1252::BytesOf(added.Name).value_or(std::string()),
+                            .added = true,
+                            .match = added.Kind == MCMapPackage::MCKind::Match,
+                            .tiles = tilesOf(files, added.File)});
         }
     }
 
@@ -216,7 +250,9 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         const bool hasRow = room.empty() && row != rows.end();
         // The name as it was saved.
         const CString mission = hasRow ? row->second.name : name;
-        const std::optional<std::string> text = room.empty() ? readMissionText(mission) : std::nullopt;
+        const GameFiles files(dataPath);
+        const std::optional<std::string> text =
+            room.empty() ? readMissionText(mission).or_else([&] { return addedText(files, mission); }) : std::nullopt;
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
         const bool read = text.has_value() && reading.Mistakes.empty();
 
@@ -230,7 +266,6 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         }
 
         // A finished map has its mission in the files the game plays.
-        const GameFiles files(dataPath);
         const std::optional<FinishedMap> finished =
             text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
         match = match || finished.has_value();

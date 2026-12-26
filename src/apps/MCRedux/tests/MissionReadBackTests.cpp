@@ -262,7 +262,7 @@ namespace
   "weather": "rain",
   "time limit": 20,
   "teams": {
-    "team 1": { "drop weight": 300, "sensor probes": 2, "briefing": { "dispatch": "Take it.", "tactical notice": "Rain." } },
+    "team 1": { "drop weight": 300, "sensor probes": 2, "briefing": { "objectives": "Take it.", "tactical warnings": "Rain." } },
     "team 2": { "resource points": 50000, "drop weight": 300, "small artillery": 1 }
   },
   "third side": { "name": "Wardens", "fights": "alongside team 2" },
@@ -760,9 +760,10 @@ TEST_CASE("Mission read back: a briefing changed by hand loses no line")
             readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
         REQUIRE(back.has_value());
         const MCMissionBriefing& briefing = back->Mission.Teams[0].Briefing;
-        CHECK_EQ(std::format("{}: {}", mark,
-                             (briefing.Dispatch + briefing.FireSupport + briefing.TacticalNotice + briefing.Closing)
-                                 .contains(Added)),
+        CHECK_EQ(std::format(
+                     "{}: {}", mark,
+                     (briefing.Objectives + briefing.Description + briefing.TacticalWarnings + briefing.TacticalNotices)
+                         .contains(Added)),
                  std::format("{}: true", mark));
         CHECK(LinesOf(back->Notes).contains("isn't laid out as the map editor's"));
     }

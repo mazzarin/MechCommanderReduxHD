@@ -1,14 +1,20 @@
 #include "stdafx.h"
 #include "network/MCMapSettings.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
+#include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
+#include "network/MCMapUnits.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCObjectBlockManager.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
 
+#include <cstring>
 #include <format>
+#include <map>
 
 namespace
 {
@@ -31,6 +37,70 @@ namespace
     constexpr std::string_view BrainParameterFileKey = "BrainParameterFile";
     constexpr std::string_view WarriorSectionFormat = "Warrior{}";
     constexpr std::string_view FitExtension = ".fit";
+    /// <summary>
+    /// The mission's blocks and keys of its map and its object types' file, those files' extensions, and a type's class
+    /// there (MCObjectTypeManager::LoadType's), a turret's.
+    /// </summary>
+    constexpr std::string_view TerrainBlock = "TerrainSystem";
+    constexpr std::string_view TerrainKey = "TerrainFileName";
+    constexpr std::string_view ObjectsBlock = "ObjectSystem";
+    constexpr std::string_view ObjectsKey = "ObjectFileName";
+    constexpr std::string_view MapObjectsExtension = ".obj";
+    constexpr std::string_view TypesExtension = ".pak";
+    constexpr std::string_view ClassBlock = "ObjectClass";
+    constexpr std::string_view ClassKey = "ObjectTypeNum";
+    constexpr int32_t TurretClass = 0x15;
+
+    /// <summary>The text of <paramref name="mission"/>'s <paramref name="key"/> in <paramref name="block"/>; empty without one.</summary>
+    std::string TextIn(MCFitIniFile& mission, std::string_view block, std::string_view key)
+    {
+        return mission.SeekBlock(block) == 0 ? mission.Read<std::string>(key).value_or("") : std::string();
+    }
+
+    /// <summary>How many objects of each type the map file <paramref name="path"/> places (MCObjectBlockManager's).</summary>
+    std::map<int16_t, int32_t> ObjectsPlaced(const std::string& path)
+    {
+        std::map<int16_t, int32_t> placed;
+        MCPacketFile blocks;
+
+        if (blocks.Open(path) != 0)
+        {
+            return placed;
+        }
+
+        for (int32_t block = 0; block < blocks.GetNumPackets(); block++)
+        {
+            if (blocks.SeekPacket(block) != 0)
+            {
+                continue;
+            }
+
+            std::vector<uint8_t> packet(static_cast<size_t>(blocks.GetPacketSize()));
+            blocks.ReadPacket(block, packet);
+
+            for (size_t offset = 0; offset + sizeof(MCObjData) <= packet.size(); offset += sizeof(MCObjData))
+            {
+                MCObjData record;
+                std::memcpy(&record, packet.data() + offset, sizeof(MCObjData));
+
+                if (!MCIsPassedOverOnMap(record.ObjTypeNum))
+                {
+                    placed[record.ObjTypeNum]++;
+                }
+            }
+        }
+
+        return placed;
+    }
+
+    /// <summary>Whether type <paramref name="type"/> of the object types' file <paramref name="types"/> is a turret's.</summary>
+    bool IsTurretType(MCPacketFile& types, int16_t type)
+    {
+        MCFitIniFile file;
+        return type > 0 && types.SeekPacket(type) == 0 &&
+               file.Open(types, static_cast<uint32_t>(types.GetPacketSize())) == 0 && file.SeekBlock(ClassBlock) == 0 &&
+               file.Read<int32_t>(ClassKey).value_or(-1) == TurretClass;
+    }
 
     /// <summary>Opens <paramref name="path"/> into <paramref name="file"/> as <paramref name="open"/> does (none: MCFile::Open).</summary>
     int32_t OpenBy(const MCMissionFileOpener& open, MCFitIniFile& file, const std::string& path)
@@ -145,6 +215,34 @@ bool MCMissionHasUnitOrders(MCFitIniFile& mission, const MCMissionFileOpener& op
     return any;
 }
 
+int32_t MCTurretsOnMap(MCFitIniFile& mission)
+{
+    const std::string map = TextIn(mission, TerrainBlock, TerrainKey);
+    const std::string typesFile = TextIn(mission, ObjectsBlock, ObjectsKey);
+
+    if (map.empty() || typesFile.empty())
+    {
+        return 0;
+    }
+
+    const std::map<int16_t, int32_t> placed = ObjectsPlaced(GamePath(TerrainPath, map, MapObjectsExtension));
+    MCPacketFile types;
+
+    if (placed.empty() || types.Open(GamePath(ObjectPath, typesFile, TypesExtension)) != 0)
+    {
+        return 0;
+    }
+
+    int32_t turrets = 0;
+
+    for (const auto& [type, count] : placed)
+    {
+        turrets += IsTurretType(types, type) ? count : 0;
+    }
+
+    return turrets;
+}
+
 MCMissionSettings MCMissionSettingsOf(MCFitIniFile& mission, const MCMissionFileOpener& open)
 {
     MCMissionSettings own{.Weather = MCWeather::Read(mission),
@@ -188,6 +286,21 @@ uint32_t MCNeedsOf(const MCMissionSettings& own, uint32_t packetNeeds)
                          (packetNeeds & MCMatchFeature::Coop) == 0;
     return MCEnvironmentNeeds(own.Weather == MCWeatherKind::Clear, own.TimeOfDay == MCTimeOfDay::Night) |
            (ordered ? MCMatchFeature::UnitOrders : 0);
+}
+
+uint32_t MCTurretNeedsOf(std::string_view mission, uint32_t packetNeeds)
+{
+    MCFitIniFile file;
+
+    if ((packetNeeds & MCMatchFeature::ManyTurrets) != 0 || mission.empty() ||
+        file.Open(GamePath(MissionPath, mission, FitExtension)) != 0)
+    {
+        return 0;
+    }
+
+    const int32_t turrets = MCTurretsOnMap(file);
+    file.Close();
+    return turrets > MCMapLimit::Turrets1998 ? MCMatchFeature::ManyTurrets : 0;
 }
 
 MCMatchOptions MCMapOptionsOver(const MCMatchOptions& own, const MCMapOptions& map, uint32_t keep)

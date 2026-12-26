@@ -445,8 +445,10 @@ namespace
         }
         else
         {
-            mission.Teams[0].Briefing = {
-                .Dispatch = text("Go"), .FireSupport = text("Fire"), .TacticalNotice = "", .Closing = text("Out")};
+            mission.Teams[0].Briefing = {.Objectives = text("Go"),
+                                         .Description = text("Fire"),
+                                         .TacticalWarnings = "",
+                                         .TacticalNotices = text("Out")};
             mission.TechnologyBase = pick(MCMissionWords::TechnologyBases.size());
             mission.Teams[0].CameraDrones = pick(6);
             constexpr std::array<int32_t, 2> ForceCounts = {1, MCForceLimit::Copies};
@@ -576,7 +578,7 @@ namespace
             mission.Teams[team].ResourcePoints = pick(3) * 50'000;
             mission.Teams[team].DropWeight = 5 + pick(900);
             mission.Teams[team].LargeArtillery = pick(6);
-            mission.Teams[team].Briefing.Closing = text("Out");
+            mission.Teams[team].Briefing.TacticalNotices = text("Out");
 
             if (team == 1)
             {

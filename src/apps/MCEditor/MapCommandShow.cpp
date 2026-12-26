@@ -89,12 +89,15 @@ namespace
             const std::string_view kindText = !_hasMission        ? "a map"
                                               : _map.isMatchMap() ? "a match map"
                                                                   : "a single-player map";
-            _report.json = {{"map", _open.name},       {"own", _open.own},      {"kind", kind},
-                            {"title", _mission.Title}, {"tile set", set},       {"tiles", _map.maxRow + 1},
-                            {"cells", cells},          {"mission", _hasMission}};
+            _report.json = {{"map", _open.name},       {"own", _open.own},       {"kind", kind},
+                            {"title", _mission.Title}, {"tile set", set},        {"tiles", _map.maxRow + 1},
+                            {"cells", cells},          {"mission", _hasMission}, {"added", _open.added}};
             line(std::format("{}: {}{}, {}, {} tiles, cells 0 to {} each way{}.", _open.name,
                              _mission.Title.empty() ? "" : std::format("\"{}\", ", _mission.Title), kindText, set,
-                             _map.maxRow + 1, cells - 1, _open.own ? "" : ", one of the game's own"));
+                             _map.maxRow + 1, cells - 1,
+                             _open.own     ? ""
+                             : _open.added ? ", an added map"
+                                           : ", one of the game's own"));
 
             if (const size_t mistakes = _open.document.missionText.mistakes.size(); mistakes > 0)
             {
@@ -105,7 +108,12 @@ namespace
             else if (!_hasMission)
             {
                 line(_open.own ? std::format("It has no mission yet: {} would be its text.", _open.textName())
-                               : "Its mission isn't shown: of the game's own, the editor reads the match maps' alone.");
+                     : _open.added
+                         ? std::string(
+                               "Its mission isn't shown: it came without its text, and the editor reads the match "
+                               "maps' files alone.")
+                         : std::string("Its mission isn't shown: of the game's own, the editor reads the match maps' "
+                                       "alone."));
             }
 
             if (_isArea)

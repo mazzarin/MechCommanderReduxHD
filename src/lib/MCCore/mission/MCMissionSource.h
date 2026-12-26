@@ -220,15 +220,15 @@ namespace MCMissionLimit
     inline constexpr int32_t AreaRadius = 5000;
 }
 
-/// <summary>What the player reads before the mission.</summary>
+/// <summary>What the player reads before the mission, by the names the map editor's Player Briefing box gives it.</summary>
 struct MCMissionBriefing
 {
     /// <summary>A match's team's own title; none for the mission's.</summary>
     std::optional<std::string> Title;
-    std::string Dispatch;
-    std::string FireSupport;
-    std::string TacticalNotice;
-    std::string Closing;
+    std::string Objectives;
+    std::string Description;
+    std::string TacticalWarnings;
+    std::string TacticalNotices;
 
     bool operator==(const MCMissionBriefing&) const = default;
 };

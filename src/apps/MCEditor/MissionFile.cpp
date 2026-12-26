@@ -482,10 +482,10 @@ namespace
         static MCMissionBriefing briefingOf(const MissionText& text)
         {
             return {.Title = std::nullopt,
-                    .Dispatch = briefingTextOf(text.dispatch),
-                    .FireSupport = briefingTextOf(text.fireSupport),
-                    .TacticalNotice = briefingTextOf(text.tacticalNotice),
-                    .Closing = briefingTextOf(text.closing)};
+                    .Objectives = briefingTextOf(text.dispatch),
+                    .Description = briefingTextOf(text.fireSupport),
+                    .TacticalWarnings = briefingTextOf(text.tacticalNotice),
+                    .TacticalNotices = briefingTextOf(text.closing)};
         }
 
         static constexpr int32_t SecondsAMinute = 60;
@@ -1419,10 +1419,10 @@ namespace
         static void putBriefing(MissionText& text, const MCMissionBriefing& briefing, std::string_view title)
         {
             text.title = boxTextOf(briefing.Title.value_or(std::string(title)));
-            text.dispatch = boxTextOf(briefing.Dispatch);
-            text.fireSupport = boxTextOf(briefing.FireSupport);
-            text.tacticalNotice = boxTextOf(briefing.TacticalNotice);
-            text.closing = boxTextOf(briefing.Closing);
+            text.dispatch = boxTextOf(briefing.Objectives);
+            text.fireSupport = boxTextOf(briefing.Description);
+            text.tacticalNotice = boxTextOf(briefing.TacticalWarnings);
+            text.closing = boxTextOf(briefing.TacticalNotices);
         }
 
         void putSettings()

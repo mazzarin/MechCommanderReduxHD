@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <mutex>
 #include <random>
 #include <system_error>
 #include <tuple>
@@ -697,6 +698,54 @@ namespace
         return before;
     }
 
+    /// <summary>A package as it was last read, and the file it was read from.</summary>
+    struct MCReadPackage
+    {
+        std::filesystem::file_time_type Written;
+        uintmax_t Bytes = 0;
+        MCMap Map;
+    };
+
+    /// <summary>The package at <paramref name="path"/> read and checked: its list, or why it can't be read.</summary>
+    MCMap MapAt(const std::filesystem::path& path)
+    {
+        MCResult<MCPackage> package = MCMapPackage::Read(path);
+        return {.From = path,
+                .List = package.has_value() ? std::move(package->List) : MCList(),
+                .Why = package.has_value() ? std::string() : package.error()};
+    }
+
+    /// <summary>
+    /// <see cref="MapAt"/>, kept while the file stays as it is: the map editor asks for the added maps with every map it
+    /// opens or shows, and each takes a few hundredths of a second to check. A folder is read each time: its files change
+    /// without it.
+    /// </summary>
+    MCMap KeptMapAt(const std::filesystem::path& path)
+    {
+        static std::mutex lock;
+        static std::map<std::filesystem::path, MCReadPackage> kept;
+        std::error_code error;
+        const uintmax_t bytes =
+            std::filesystem::is_directory(path, error) ? 0 : std::filesystem::file_size(path, error);
+        const std::filesystem::file_time_type written = WrittenAt(path);
+
+        if (error || bytes == 0)
+        {
+            return MapAt(path);
+        }
+
+        const std::scoped_lock held(lock);
+        const auto found = kept.find(path);
+
+        if (found != kept.end() && found->second.Written == written && found->second.Bytes == bytes)
+        {
+            return found->second.Map;
+        }
+
+        return kept.insert_or_assign(path, MCReadPackage{.Written = written, .Bytes = bytes, .Map = MapAt(path)})
+            .first->second.Map;
+    }
+
     bool WasUnpacked(const std::vector<MCUnpacked>& before, const MCMap& map)
     {
         return std::ranges::contains(before, map.List, &MCUnpacked::List);
@@ -717,17 +766,12 @@ std::vector<MCMap> MCAddedMaps::In(const MCPlaces& places)
 {
     std::vector<MCMap> maps;
 
-    for (std::filesystem::path& entry : EntriesOf(places.Game / Folder))
+    for (const std::filesystem::path& entry : EntriesOf(places.Game / Folder))
     {
-        if (!MCMapPackage::IsPackage(entry))
+        if (MCMapPackage::IsPackage(entry))
         {
-            continue;
+            maps.push_back(KeptMapAt(entry));
         }
-
-        MCResult<MCPackage> package = MCMapPackage::Read(entry);
-        maps.push_back({.From = std::move(entry),
-                        .List = package.has_value() ? std::move(package->List) : MCList(),
-                        .Why = package.has_value() ? std::string() : package.error()});
     }
 
     if (!maps.empty())

@@ -108,7 +108,7 @@ bool hasUnitScript(const std::string& script)
 
     const GameFiles files(EditorDataPath() + "\\");
     const std::string path = unitScriptPath(script);
-    return files.isLoose(path) || files.isArchived(path);
+    return files.isLoose(path) || files.isArchived(path) || files.isAdded(path);
 }
 
 CString unitScriptsToPack(const EditorMap& map)

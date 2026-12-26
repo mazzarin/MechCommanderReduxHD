@@ -3,6 +3,7 @@
 #include "EditorPath.h"
 #include "lib/ffile.h"
 #include "lib/MCLz.h"
+#include "logistics/MCAddedMaps.h"
 
 #include <algorithm>
 #include <cstring>
@@ -59,6 +60,27 @@ namespace
 
         return whole.substr(0, whole.size() - extension.size());
     }
+
+    /// <summary>The names in <paramref name="folder"/> with <paramref name="extension"/> of <paramref name="files"/>, by path.</summary>
+    template <typename Entries>
+    std::vector<std::string> namesIn(const Entries& files, std::string_view folder, std::string_view extension)
+    {
+        std::vector<std::string> names;
+        const std::string start = lower(folder) + SEPARATOR;
+
+        for (auto entry = files.lower_bound(start); entry != files.end() && entry->first.starts_with(start); ++entry)
+        {
+            const std::string_view rest = std::string_view(entry->first).substr(start.size());
+
+            if (std::optional<std::string> name = nameWithout(rest, extension);
+                name.has_value() && rest.find(SEPARATOR) == std::string_view::npos)
+            {
+                names.push_back(std::move(*name));
+            }
+        }
+
+        return names;
+    }
 }
 
 GameFiles::GameFiles(const CString& folder) : _folder(folder)
@@ -83,6 +105,29 @@ GameFiles::GameFiles(const CString& folder) : _folder(folder)
     // In name order, as the game takes them: the first with a path has it.
     std::ranges::sort(archives, {}, [](const fs::path& archive) { return lower(archive.filename().string()); });
     std::ranges::for_each(archives, [this](const fs::path& archive) { readDirectory(archive); });
+    readAddedMaps();
+}
+
+void GameFiles::readAddedMaps()
+{
+    for (MCAddedMaps::MCMap& map : MCAddedMaps::In({.Game = filePath(_folder)}))
+    {
+        if (!map.Why.empty() || map.List.Facts.Kind == MCMapPackage::MCKind::Campaign)
+        {
+            continue;
+        }
+
+        for (const MCMapPackage::MCListedFile& file : map.List.Files)
+        {
+            std::string path = file.Path;
+            std::ranges::replace(path, '/', SEPARATOR);
+            _added.try_emplace(std::move(path),
+                               AddedEntry{.package = _packages.size(), .size = static_cast<size_t>(file.Bytes)});
+        }
+
+        _packages.push_back(std::move(map.From));
+        _addedMaps.push_back(std::move(map.List.Facts));
+    }
 }
 
 void GameFiles::readDirectory(const fs::path& archive)
@@ -140,6 +185,11 @@ bool GameFiles::isArchived(std::string_view gamePath) const
     return _entries.contains(lower(gamePath));
 }
 
+bool GameFiles::isAdded(std::string_view gamePath) const
+{
+    return _added.contains(lower(gamePath));
+}
+
 std::optional<size_t> GameFiles::sizeOf(std::string_view gamePath) const
 {
     std::error_code error;
@@ -149,8 +199,15 @@ std::optional<size_t> GameFiles::sizeOf(std::string_view gamePath) const
         return static_cast<size_t>(size);
     }
 
-    const auto entry = _entries.find(lower(gamePath));
-    return entry != _entries.end() ? std::optional(entry->second.unpacked) : std::nullopt;
+    const std::string path = lower(gamePath);
+
+    if (const auto entry = _entries.find(path); entry != _entries.end())
+    {
+        return entry->second.unpacked;
+    }
+
+    const auto added = _added.find(path);
+    return added != _added.end() ? std::optional(added->second.size) : std::nullopt;
 }
 
 std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) const
@@ -177,11 +234,12 @@ std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) c
         return error || size > LARGEST_FILE ? std::nullopt : readFrom(path, 0, static_cast<size_t>(size));
     }
 
-    const auto found = _entries.find(lower(gamePath));
+    const std::string path = lower(gamePath);
+    const auto found = _entries.find(path);
 
     if (found == _entries.end())
     {
-        return std::nullopt;
+        return readAdded(path);
     }
 
     const Entry& entry = found->second;
@@ -196,6 +254,37 @@ std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) c
     const int32_t unpacked = LZDecomp(std::span<uint8_t>(bytes), std::span<const uint8_t>(*stored));
     return unpacked >= 0 && static_cast<size_t>(unpacked) == entry.unpacked ? std::optional(std::move(bytes))
                                                                             : std::nullopt;
+}
+
+std::optional<std::vector<uint8_t>> GameFiles::readAdded(const std::string& path) const
+{
+    const auto found = _added.find(path);
+
+    if (found == _added.end())
+    {
+        return std::nullopt;
+    }
+
+    const size_t number = found->second.package;
+
+    if (!_lastPackage.has_value() || _lastPackage->first != number)
+    {
+        // Read again, checked again: one changed since its list was read isn't taken.
+        MCMapPackage::MCResult<MCMapPackage::MCPackage> package = MCMapPackage::Read(_packages[number]);
+
+        if (!package.has_value())
+        {
+            return std::nullopt;
+        }
+
+        _lastPackage.emplace(number, std::move(*package));
+    }
+
+    std::string listed = path;
+    std::ranges::replace(listed, SEPARATOR, '/');
+    const std::vector<MCMapPackage::MCMapFile>& files = _lastPackage->second.Files;
+    const auto file = std::ranges::find(files, listed, &MCMapPackage::MCMapFile::Path);
+    return file != files.end() ? std::optional(file->Bytes) : std::nullopt;
 }
 
 std::vector<std::string> GameFiles::looseNames(std::string_view folder, std::string_view extension) const
@@ -220,19 +309,10 @@ std::vector<std::string> GameFiles::looseNames(std::string_view folder, std::str
 
 std::vector<std::string> GameFiles::archivedNames(std::string_view folder, std::string_view extension) const
 {
-    std::vector<std::string> names;
-    const std::string start = lower(folder) + SEPARATOR;
+    return namesIn(_entries, folder, extension);
+}
 
-    for (auto entry = _entries.lower_bound(start); entry != _entries.end() && entry->first.starts_with(start); ++entry)
-    {
-        const std::string_view rest = std::string_view(entry->first).substr(start.size());
-
-        if (std::optional<std::string> name = nameWithout(rest, extension);
-            name.has_value() && rest.find(SEPARATOR) == std::string_view::npos)
-        {
-            names.push_back(std::move(*name));
-        }
-    }
-
-    return names;
+std::vector<std::string> GameFiles::addedNames(std::string_view folder, std::string_view extension) const
+{
+    return namesIn(_added, folder, extension);
 }
