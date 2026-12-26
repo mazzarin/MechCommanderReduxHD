@@ -15,6 +15,7 @@
 #include "../../MCEditor/EditorWindow.h"
 #include "../../MCEditor/GroundTools.h"
 #include "../../MCEditor/GroupAction.h"
+#include "../../MCEditor/HillTool.h"
 #include "../../MCEditor/LinkTool.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapFind.h"
@@ -254,6 +255,19 @@ namespace
             for (const int32_t across : {0, 1})
             {
                 map.setVertexSelected(tile.x + across, tile.y + down, true);
+            }
+        }
+    }
+
+    void SelectAllCorners(EditorMap& map)
+    {
+        map.selectedVertices.clear();
+
+        for (int32_t row = 0; row <= map.maxCol; row++)
+        {
+            for (int32_t col = 0; col <= map.maxRow; col++)
+            {
+                map.setVertexSelected(col, row, true);
             }
         }
     }
@@ -569,6 +583,189 @@ TEST_CASE("Editor tools: a No as concrete is laid takes its heights back")
     CHECK(!MCEditorTestGame::Said().empty());
 }
 
+/// <summary>
+/// The whole map set under water asks about the units and buildings there, as a part of it does: a No keeps the ground, a
+/// Yes takes them off, and an undo brings all of it back.
+/// </summary>
+TEST_CASE("Editor tools: the whole map flooded asks about what stands on it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-flood", Workshop);
+    EditorMap& map = opened.Map();
+    const std::vector<std::string> before = opened.Contents();
+    SelectAllCorners(map);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    answerNextEditorMessage(IDNO);
+    heights.setSelectedElevation(map, 0);
+    CHECK(heights.isRefused);
+    CHECK(heights.end() == nullptr);
+    CheckSame("refused: line", before, opened.Contents());
+
+    heights.begin(map);
+    heights.setSelectedElevation(map, 0);
+    CHECK(!heights.isRefused);
+    const std::unique_ptr<EditorAction> action(heights.end());
+    REQUIRE(action != nullptr);
+    CHECK(!MCEditorTestGame::Said().empty());
+    CHECK(map.movers.empty());
+    CHECK(map.objects.empty());
+    CHECK(map.objectives.empty());
+    CHECK(action->undo());
+    CheckSame("undone: line", before, opened.Contents());
+}
+
+/// <summary>Make Hilly on low ground asks about the unit it would put in the water, and a No ends the drag.</summary>
+TEST_CASE("Editor tools: hills made on low ground ask about the unit they flood")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr uint32_t Seeds = 20;
+    OpenedMap opened("tools-hills", Workshop);
+    EditorMap& map = opened.Map();
+    const POINT at = TileOf(opened.Get("prey"));
+    EditorTile& tile = *map.getTile(at.x, at.y);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectCorners(map, at);
+    heights.setSelectedElevation(map, 1);
+    map.selectedVertices.clear();
+    const std::unique_ptr<EditorAction> lowered(heights.end());
+    REQUIRE(lowered != nullptr);
+    static_cast<void>(takeDragEnded());
+    const POINT pressed = ViewOfTile(map, at);
+    HillTool hills(false);
+    bool isFlooded = false;
+
+    for (uint32_t seed = 1; !isFlooded && seed <= Seeds; seed++)
+    {
+        seedRandom(seed);
+        hills.begin(map);
+        answerNextEditorMessage(IDNO);
+        const bool isDone = hills.apply(map, pressed.x, pressed.y, 0);
+        isFlooded = tile.hasTexture(TEXTURE_WATER);
+        CHECK_EQ(isDone, !isFlooded);
+
+        if (const std::unique_ptr<EditorAction> made(hills.end()); made != nullptr)
+        {
+            CHECK(!isFlooded);
+            CHECK(made->undo());
+        }
+
+        CHECK(!tile.hasTexture(TEXTURE_WATER));
+    }
+
+    CHECK(isFlooded);
+    CHECK(takeDragEnded());
+    CHECK(opened.Find("prey") != nullptr);
+    CHECK_EQ(map.objectives.size(), size_t{2});
+    CHECK(!MCEditorTestGame::Said().empty());
+}
+
+/// <summary>
+/// A height set where the ground has it already leaves a lake's bridge, and small hills undone bring back the concrete they
+/// were made on, whichever corners moved.
+/// </summary>
+TEST_CASE("Editor tools: a corner that stays leaves its tiles' bridge and concrete")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Lake = {20, 20};
+    constexpr POINT Yard = {50, 60};
+    constexpr uint32_t Seeds = 12;
+    OpenedMap opened("tools-stay", Workshop);
+    EditorMap& map = opened.Map();
+    WaterTool water;
+    water.begin(map);
+    const POINT pressed = ViewOfTile(map, Lake);
+    CHECK(water.apply(map, pressed.x, pressed.y, 0));
+    const std::unique_ptr<EditorAction> flooded(water.end());
+    EditorTile& bridge = *map.getTile(Lake.x, Lake.y);
+    REQUIRE(bridge.hasTexture(TEXTURE_WATER));
+    Lay(bridge, OVERLAY_BRIDGE);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectCorners(map, Lake);
+    heights.setSelectedElevation(map, bridge.elevations[0]);
+    CHECK(heights.end() == nullptr);
+    CHECK(bridge.overlay != nullptr);
+
+    ConcreteTool concrete(TEXTURE_CONC, 1);
+    concrete.begin(map);
+    const POINT laid = ViewOfTile(map, Yard);
+    CHECK(concrete.apply(map, laid.x, laid.y, 0));
+    const std::unique_ptr<EditorAction> paved(concrete.end());
+    const EditorTile& yard = *map.getTile(Yard.x, Yard.y);
+    const int32_t look = yard.concIndex;
+    REQUIRE(look != -1);
+
+    for (uint32_t seed = 1; seed <= Seeds; seed++)
+    {
+        seedRandom(seed);
+        heights.begin(map);
+        SelectCorners(map, Yard);
+        heights.makeHilly(map);
+
+        if (const std::unique_ptr<EditorAction> made(heights.end()); made != nullptr)
+        {
+            CHECK(made->undo());
+        }
+
+        CHECK_EQ(std::format("{}: {}", seed, yard.concIndex), std::format("{}: {}", seed, look));
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+/// <summary>Concrete and crops lowered to height 0 are water, which takes the unit on them.</summary>
+TEST_CASE("Editor tools: concrete and crops lowered under water are gone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    for (const uint8_t texture : {uint8_t{TEXTURE_CONC}, uint8_t{TEXTURE_CROP}})
+    {
+        OpenedMap opened("tools-sunk", Workshop);
+        EditorMap& map = opened.Map();
+        const POINT at = TileOf(opened.Get("prey"));
+        const POINT pressed = ViewOfTile(map, at);
+        const EditorTile& tile = *map.getTile(at.x, at.y);
+        ConcreteTool concrete(texture, 1);
+        concrete.begin(map);
+        CHECK(concrete.apply(map, pressed.x, pressed.y, 0));
+        const std::unique_ptr<EditorAction> laid(concrete.end());
+        const std::vector<std::string> before = opened.Contents();
+        VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+        heights.begin(map);
+        SelectCorners(map, at);
+        heights.setSelectedElevation(map, 1);
+        CHECK(tile.hasTexture(texture));
+        heights.setSelectedElevation(map, 0);
+        CHECK(!tile.hasTexture(texture));
+        CHECK(tile.hasTexture(TEXTURE_WATER));
+        CHECK(opened.Find("prey") == nullptr);
+        const std::unique_ptr<EditorAction> action(heights.end());
+        REQUIRE(action != nullptr);
+        CHECK(action->undo());
+        CHECK(tile.hasTexture(texture));
+        CheckSame("line", before, opened.Contents());
+    }
+
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
 /// <summary>The height box's Apply twice on the whole map is one step, which an undo takes back to before the first.</summary>
 TEST_CASE("Editor tools: the whole map's height set twice is undone to what it was")
 {
@@ -582,14 +779,7 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
     const std::vector<std::string> before = GroundOf(map);
     VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
     heights.begin(map);
-
-    for (int32_t row = 0; row <= map.maxCol; row++)
-    {
-        for (int32_t col = 0; col <= map.maxRow; col++)
-        {
-            map.setVertexSelected(col, row, true);
-        }
-    }
+    SelectAllCorners(map);
 
     for (const int32_t height : {9, 7})
     {

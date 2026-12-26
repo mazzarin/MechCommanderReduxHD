@@ -1298,6 +1298,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
   changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
 - **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
+  order names it, as every other change of height does. The original left units and buildings under water.
+- A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
+  off the water there, and Undo didn't bring it back.
+- Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
 - Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
   changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
