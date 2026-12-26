@@ -65,13 +65,16 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     ScreenToClient(&rect);
     const int32_t gap = DialogLayout::down(*this, DialogLayout::APART_GAP);
     const int top = rect.bottom + gap;
+    // Port-only (Redux HD): Tab goes through the rows in turn, then to the buttons.
+    const CWnd* before = &headingLine;
 
     for (size_t i = 0; i < rows.size(); i++)
     {
         ObjectiveRowDialog* const row = rows[i];
         rect.top = i % ROWS_SHOWN == 0 ? top : rect.bottom + gap;
         row->Create(ObjectiveRowDialog::IDD, this);
-        row->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        row->SetWindowPos(before, rect.left, rect.top, 0, 0, SWP_NOSIZE);
+        before = row;
         row->GetWindowRect(&rect);
         ScreenToClient(&rect);
     }
@@ -79,7 +82,9 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     showRowsWith(0);
     ShowWindow(SW_SHOW);
     CenterWindow();
-    return TRUE;
+    // Not the button for the other rows, which Enter would then press rather than OK.
+    rows.front()->GetDlgItem(IDC_OBJECTIVE_KIND)->SetFocus();
+    return FALSE;
 }
 
 void ObjectivesTeamDialog::OnOtherRows()

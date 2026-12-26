@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "EditorTile.h"
 #include "EditorUtil.h"
 #include "LinkTool.h"
@@ -37,6 +38,30 @@ namespace
 MapPickTool::MapPickTool(int32_t mode, CWnd* window)
     : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window)
 {
+    showStatus(prompt());
+}
+
+MapPickTool::~MapPickTool()
+{
+    showIdleStatus();
+}
+
+const char* MapPickTool::prompt() const
+{
+    switch (kind())
+    {
+        case PICK_STRUCTURE:
+            return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 ? "Click a building, a wall or a bridge. Escape goes back."
+                                                            : "Click a building. Escape goes back.";
+        case PICK_UNIT:
+            return "Click a unit. Escape goes back.";
+        case PICK_UNIT_OR_STRUCTURE:
+            return "Click a unit or a building. Escape goes back.";
+        case PICK_PATH:
+            return "Click each point of the path in turn. Enter ends the path, and Delete takes its last point off.";
+        default:
+            return "Click a place. Escape goes back.";
+    }
 }
 
 int32_t MapPickTool::kind() const

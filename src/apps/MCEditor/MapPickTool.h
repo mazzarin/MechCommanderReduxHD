@@ -84,8 +84,11 @@ public:
     /// <summary>A tool picking by <paramref name="mode"/> (kind and filter) for <paramref name="window"/>.</summary>
     /// <remarks>0x0046f700.</remarks>
     MapPickTool(int32_t mode, CWnd* window);
-    /// <remarks>0x0046f7d0. Original behaviour: the line marker stays on the map.</remarks>
-    ~MapPickTool() override = default;
+    /// <remarks>
+    /// 0x0046f7d0. Original behaviour: the line marker stays on the map. Port-only (Redux HD): the status bar's prompt
+    /// goes.
+    /// </remarks>
+    ~MapPickTool() override;
 
     /// <summary>Starts a click: nothing picked yet.</summary>
     /// <returns>true.</returns>
@@ -135,6 +138,11 @@ public:
 private:
     /// <summary>The low word of <see cref="mode"/>.</summary>
     int32_t kind() const;
+    /// <summary>
+    /// Port-only (Redux HD): what the status bar says while it picks: the box that asked is hidden meanwhile, so nothing
+    /// else says what to click.
+    /// </summary>
+    const char* prompt() const;
     /// <summary>Port-only (Redux HD): what it picks on a cell: a unit or a structure, for one that picks either.</summary>
     int32_t kindOn(EditorMap& map, int32_t col, int32_t row) const;
     /// <summary>

@@ -50,6 +50,12 @@ public:
     /// <remarks>0x0042cea0.</remarks>
     int32_t save(Objective*& result, bool& added, bool& removed, EditorMap& map);
 
+    /// <summary>
+    /// Port-only (Redux HD): leaves the keys to the dialog this is a row of, so that Tab goes through every row. The
+    /// original's went round in one.
+    /// </summary>
+    BOOL PreTranslateMessage(MSG* pMsg) override;
+
 protected:
     /// <remarks>0x0042c6e0.</remarks>
     void DoDataExchange(CDataExchange* pDX) override;
