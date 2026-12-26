@@ -379,10 +379,12 @@ TEST_CASE(
         REQUIRE_EQ(Run({"new", "frontier", "--solo"}).Code, Done);
         WriteBytes(maker.TextPath("frontier"), Patrol);
         REQUIRE_EQ(Run({"build", "frontier"}).Code, Done);
-        const Ran map =
-            Run({"pack", "frontier", "--author", "Ronin", "--version", "4", "--out", third.string(), "--json"});
-        REQUIRE_EQ(map.Code, Done);
-        CHECK(map.Json()["id"] != version->List.Facts.Id);
+        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Ronin", "--version", "4", "--out", third.string()}).Code,
+                   Done);
+        const MCMapPackage::MCResult<MCMapPackage::MCPackage> map = MCMapPackage::Read(third);
+        REQUIRE(map.has_value());
+        CHECK(map->List.Facts.Kind == MCMapPackage::MCKind::Solo);
+        CHECK(map->List.Facts.Id != version->List.Facts.Id);
 
         // Nor is a map called as the game's own files are.
         CHECK_EQ(Run({"new", "start12", "--solo"}).Code, NotRun);

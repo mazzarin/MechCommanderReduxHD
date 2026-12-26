@@ -1146,15 +1146,16 @@ TEST_CASE("Added campaigns: one is unpacked for the game to play, beside maps wi
     std::filesystem::remove(game.Places.Game / "Campaigns" / facts.Id);
 
     // A map by its id isn't a version of it: both are in, and each goes by itself.
-    MCFacts twin = FactsFor("frontier", "9", facts.Id);
+    MCFacts twin = FactsFor("outpost", "9", facts.Id);
     twin.Kind = MCKind::Solo;
-    const std::filesystem::path twins = game.Sent("twin.mcgmap", Packed(twin, FilesFor("frontier", "", MCKind::Solo)));
+    const std::filesystem::path twins = game.Sent("twin.mcgmap", Packed(twin, FilesFor("outpost", "", MCKind::Solo)));
     const MCResult<MCAddedMaps::MCAdded> beside = MCAddedMaps::Add(game.Places, twins);
+    CHECK_EQ(beside.has_value() ? "" : beside.error(), "");
     REQUIRE(beside.has_value());
     CHECK(!beside->Replaced.has_value());
     started = MCAddedMaps::Start(game.Places);
     CHECK_EQ(started.Campaigns.size(), 1);
-    CHECK_EQ(Played(game, started, "data\\terrain\\frontier.elv"), "data/terrain/frontier.elv");
+    CHECK_EQ(Played(game, started, "data\\terrain\\outpost.elv"), "data/terrain/outpost.elv");
     REQUIRE(MCAddedMaps::Remove(game.Places, beside->At.filename().string()).has_value());
 
     // One with a mission by the name of a map of the game's is refused.
