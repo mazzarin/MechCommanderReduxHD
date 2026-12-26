@@ -1661,6 +1661,12 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(MCMapProblemsOf(mission)[0].Sentence ==
           "A Mad Cat is ordered to destroy a wall that is no longer on the map.");
 
+    // An order that ends when something is destroyed or captured never would.
+    mission = SoundMission();
+    mission.BrokenOrders = {{atlas, MCMapOrderKind::WaitFor, "Oil Derrick", false}};
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"An Atlas is ordered to wait for an Oil Derrick that is no longer on the map."}));
+
     // A time limit ends the guarding, but not one the editor's own boxes refuse.
     mission = SoundMission();
     mission.HasGuardObjective = true;

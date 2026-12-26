@@ -251,9 +251,19 @@ namespace
     /// group by its unit list number (CLAN_STAR1, 166) where getVehicleID takes the group's (1), so asked after units
     /// that no mission has and never passed: an escort whose rig was taken stayed by it, never going on to the next rig
     /// and off the map as its orders say.
+    /// OB-319 (fixed): the original's Operation 3, mission 2 (MIS0301, and RIZZ0301, a fan mission made from it): its
+    /// turrets' outage and its ambush's countdown were one timer by two names (SCENARIO_TIMER_1 and TIMER1, both 7). A
+    /// timer set while another of its number runs is a second one, and checktimer finds the first: a bay taken soon after
+    /// the turrets' power went brought the ambush within seconds, not two minutes, and the turrets stayed off until its
+    /// countdown ended. The turrets' is one of its own now; the ambush's keeps its number, so a battle saved in its
+    /// countdown goes on with it.
     /// </summary>
     constexpr auto Slips = std::to_array<MCAblSlip>({
         {"mx0202escort", "getVehicleID(CLAN_FORCE,CLAN_STAR1,", "getVehicleID(CLAN_FORCE,1,"},
+        {"mis0301", "settimer(scenario_timer_1,", "settimer(scenario_timer_2,"},
+        {"mis0301", "CheckTimer(scenario_timer_1)", "CheckTimer(scenario_timer_2)"},
+        {"rizz0301", "settimer(scenario_timer_1,", "settimer(scenario_timer_2,"},
+        {"rizz0301", "CheckTimer(scenario_timer_1)", "CheckTimer(scenario_timer_2)"},
     });
 
     /// <summary><paramref name="text"/>, the source of <paramref name="fileName"/>, with its slips put right (Slips).</summary>

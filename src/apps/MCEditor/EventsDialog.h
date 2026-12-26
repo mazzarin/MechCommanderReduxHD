@@ -76,6 +76,9 @@ protected:
 
     /// <summary>What was picked on the map (<see cref="WM_EDITOR_PICKED"/>).</summary>
     afx_msg LRESULT OnPicked(WPARAM wParam, LPARAM lParam);
+
+    /// <summary>Another tool took the pick's place (<see cref="WM_EDITOR_PICK_LEFT"/>): the box comes back.</summary>
+    afx_msg LRESULT OnPickLeft(WPARAM wParam, LPARAM lParam);
     /// <summary>Opens the box of the draft, asked by a message: a pick's tool is done by then.</summary>
     afx_msg LRESULT OnOpenDraft(WPARAM wParam, LPARAM lParam);
 

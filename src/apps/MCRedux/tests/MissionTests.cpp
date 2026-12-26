@@ -1790,3 +1790,110 @@ TEST_CASE_ISOLATED("game: a match's repair bay gives a guest's unit what the hos
     round(0, 0, 8.0f, 0.25f);
     bay->SetDamage(wholeDamage);
 }
+
+/// <summary>
+/// OB-319 (fixed): Operation 3's second mission (MIS0301) keeps two countdowns: its turrets come on again 70 seconds after
+/// their power went, and its ambush, set off by a repair bay taken, comes from 119 seconds after (the first of its five as
+/// 16 of its 135 seconds are left, the last at 4). Red before: both were timer 7, so a bay taken soon after the power
+/// brought the ambush as the turrets' 70 ran out, and the turrets waited for the ambush's.
+/// </summary>
+TEST_CASE_ISOLATED("game: Piotrev's ambush and its base's turrets each keep their own time")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // MIS0301's place in the campaign, from 1.
+    constexpr int32_t Segment = 14;
+    // The turrets' power, one of the turrets it runs and a repair bay, as the script's getterrainobjectpartid has them.
+    constexpr std::pair<int32_t, int32_t> Power{42, 215};
+    constexpr std::pair<int32_t, int32_t> Turret{49, 325};
+    constexpr std::pair<int32_t, int32_t> Bay{49, 298};
+    // The scripts' CLAN_VEHICLE0_STAR0.
+    constexpr int32_t FirstOfAmbush = 896;
+    constexpr int32_t AmbushUnits = 5;
+    constexpr float Outage = 70.0f;
+    constexpr float FirstComes = 119.0f;
+    constexpr float LastComes = 131.0f;
+    constexpr float BayAfterPower = 5.0f;
+    constexpr float Slack = 1.0f;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr float MoreThanItTakes = 10000.0f;
+    REQUIRE(MCTestGame::StartMission(Segment));
+    const auto building = [](std::pair<int32_t, int32_t> place)
+    {
+        constexpr int32_t BlockPlaces = 400;
+        constexpr int32_t PartsAPlace = 8;
+        constexpr int32_t FirstTerrainPart = 0x1000;
+        return std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(
+            (place.first * BlockPlaces + place.second) * PartsAPlace + FirstTerrainPart));
+    };
+
+    const std::shared_ptr<MCGameObject> power = building(Power);
+    const std::shared_ptr<MCGameObject> turret = building(Turret);
+    const std::shared_ptr<MCGameObject> bay = building(Bay);
+    REQUIRE(power != nullptr);
+    REQUIRE(turret != nullptr);
+    REQUIRE(bay != nullptr);
+    CHECK(turret->GetAwake() != 0);
+    const auto come = []
+    {
+        return static_cast<int32_t>(std::ranges::count_if(
+            Scenario()->CreatedParts, [](const MCCreatedPart& part)
+            { return part.PartId >= FirstOfAmbush && part.PartId < FirstOfAmbush + AmbushUnits && part.Created; }));
+    };
+
+    const float powerGone = ScenarioTime;
+    MCWeaponShotInfo shot;
+    shot.Damage = MoreThanItTakes;
+    power->HandleWeaponHit(shot, 0);
+    float bayTaken = 0.0f;
+    float turretsOff = 0.0f;
+    float turretsOn = 0.0f;
+    float firstCame = 0.0f;
+    float lastCame = 0.0f;
+    const float ends = powerGone + BayAfterPower + LastComes + 2.0f * Slack;
+
+    while (ScenarioTime < ends && lastCame == 0.0f)
+    {
+        if (bayTaken == 0.0f && ScenarioTime >= powerGone + BayAfterPower)
+        {
+            bayTaken = ScenarioTime;
+            bay->SetCaptured();
+        }
+
+        MCTestGame::RunFrame(FrameSeconds);
+
+        if (turretsOff == 0.0f && turret->GetAwake() == 0)
+        {
+            turretsOff = ScenarioTime;
+        }
+
+        if (turretsOff != 0.0f && turretsOn == 0.0f && turret->GetAwake() != 0)
+        {
+            turretsOn = ScenarioTime;
+        }
+
+        const int32_t units = come();
+
+        if (firstCame == 0.0f && units > 0)
+        {
+            firstCame = ScenarioTime;
+        }
+
+        if (units == AmbushUnits)
+        {
+            lastCame = ScenarioTime;
+        }
+    }
+
+    std::cout << std::format(
+        "  the power gone, turrets off {:.1f} s after and on {:.1f} s after; the bay taken {:.1f} s after, "
+        "the ambush {:.1f} to {:.1f} s after it\n",
+        turretsOff - powerGone, turretsOn - powerGone, bayTaken - powerGone, firstCame - bayTaken, lastCame - bayTaken);
+    CHECK(turretsOff - powerGone < Slack);
+    CHECK(std::abs(turretsOn - powerGone - Outage) < Slack);
+    CHECK(std::abs(firstCame - bayTaken - FirstComes) < Slack);
+    CHECK(std::abs(lastCame - bayTaken - LastComes) < Slack);
+}

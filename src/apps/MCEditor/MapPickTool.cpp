@@ -64,8 +64,7 @@ const char* MapPickTool::prompt() const
         case PICK_UNIT_OR_STRUCTURE:
             return "Click a unit or a building. Escape goes back.";
         case PICK_PATH:
-            return "Click each point of the path in turn. Enter ends the path, Backspace takes its last point off, and "
-                   "Escape goes back.";
+            return "Click each point. Enter ends the path, Backspace takes a point off, Escape goes back.";
         default:
             return "Click a place. Escape goes back.";
     }
