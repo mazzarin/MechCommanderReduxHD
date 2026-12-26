@@ -447,8 +447,12 @@ TEST_CASE("launcher: a new download needs an empty folder of its own; one begun 
     std::filesystem::permissions(kept, std::filesystem::perms::owner_all);
 #endif
 
+    // An HD choice alone, as HD OPTIONS keeps in a copy of the player's own, makes it no download's.
+    REQUIRE(MCContentUpdater::Choose(*disk, install, {"game", "hd"}));
+    refused(install, "MechCommander Gold has other files in it.");
+
     // Begun: what it holds is the download's.
-    REQUIRE(MCContentUpdater::Choose(*disk, install, {}));
+    REQUIRE(MCContentUpdater::BeginInstall(*disk, install));
     CHECK(MCGameFolder::DownloadReady(*disk, install).has_value());
 
     // Installed, its game lost since; and with a record that can't be read, which nothing can be planned from.
@@ -461,11 +465,12 @@ TEST_CASE("launcher: a new download needs an empty folder of its own; one begun 
 }
 
 /// <summary>
-/// Linux's --get-content on a folder no download is known in: one that's fit for a new one then awaits it, as a first
-/// start's does; the player's own copy that has lost its SYSTEM.CFG is refused, nothing written into it. One with a game,
-/// or with content installed before, stays as it is.
+/// Linux's download, the question's or --get-content's, in a folder no download is known in: one that's fit for a new one
+/// then awaits it, as a first start's does. The player's own copy has nothing to get, an HD choice kept in it or not, and
+/// one that has lost its SYSTEM.CFG is refused: nothing is written into either. One with content installed before stays
+/// as it is.
 /// </summary>
-TEST_CASE("launcher: --get-content begins a download only in a folder of its own, never in the player's own copy")
+TEST_CASE("launcher: Linux's download begins only in a folder of its own, never in the player's own copy")
 {
     const ScratchFolder scratch("begin-download");
     const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
@@ -474,8 +479,31 @@ TEST_CASE("launcher: --get-content begins a download only in a folder of its own
     const std::filesystem::path own = MakeInstall(scratch.Path() / "own");
     WriteIn(own, "data/mine.fit", "the player's own");
     const auto whole = Contents(own);
-    CHECK(MCGameFolder::BeginDownload(*disk, own).has_value());
+    CHECK(MCGameFolder::BeginDownload(*disk, own) == false);
     CHECK(Contents(own) == whole);
+
+    // Put where the download was offered while the question stood, and picked there: it's played, not downloaded over.
+    MCPlayedQuestion question;
+    MCGameFolder::MCAskOptions options = question.Options();
+    options.Picked = own;
+    question.Presses = {"CHOOSE FOLDER..."};
+    const auto picked = MCGameFolder::Ask({}, own, options);
+    REQUIRE(picked.has_value());
+    REQUIRE(*picked == own);
+    CHECK(MCGameFolder::BeginDownload(*disk, *picked) == false);
+    CHECK(Contents(own) == whole);
+
+    REQUIRE(MCContentUpdater::Choose(*disk, own, {"game", "hd"}));
+    const auto withHd = Contents(own);
+    CHECK(MCGameFolder::BeginDownload(*disk, own) == false);
+    CHECK(!MCContentUpdater::InstallBegun(*disk, own));
+    CHECK(Contents(own) == withHd);
+
+    // An update waiting in it is still to go in.
+    const std::filesystem::path waits = MakeInstall(scratch.Path() / "waits");
+    WriteIn(waits, MCContentSwap::ReadyFile, "{}");
+    CHECK(MCGameFolder::BeginDownload(*disk, waits) == true);
+    CHECK(!MCContentUpdater::InstallBegun(*disk, waits));
 
     std::filesystem::remove(own / "SYSTEM.CFG");
     const auto lost = Contents(own);
@@ -483,18 +511,21 @@ TEST_CASE("launcher: --get-content begins a download only in a folder of its own
     REQUIRE(!refused.has_value());
     CHECK(refused.error().contains("own has other files in it."));
     CHECK(Contents(own) == lost);
-    CHECK(!MCContentUpdater::AwaitsInstall(*disk, own));
+    CHECK(!MCContentUpdater::InstallBegun(*disk, own));
 
+    // Begun, it stays so whatever HD is chosen since (PLAY WITHOUT HD, where the disk is too small for it).
     const std::filesystem::path fresh = scratch.Path() / "fresh";
-    REQUIRE(MCGameFolder::BeginDownload(*disk, fresh).has_value());
+    REQUIRE(MCGameFolder::BeginDownload(*disk, fresh) == true);
     CHECK(MCContentUpdater::AwaitsInstall(*disk, fresh));
+    REQUIRE(MCContentUpdater::Choose(*disk, fresh, {"game", "hd"}));
+    CHECK(MCContentUpdater::InstallBegun(*disk, fresh));
 
     const std::filesystem::path installed = scratch.Path() / "installed";
     MCInstalled::MCRecord record;
     record.Release = 1;
     WriteIn(installed, MCInstalled::RecordPath, MCInstalled::Text(record));
     const auto before = Contents(installed);
-    CHECK(MCGameFolder::BeginDownload(*disk, installed).has_value());
+    CHECK(MCGameFolder::BeginDownload(*disk, installed) == true);
     CHECK(Contents(installed) == before);
 }
 
@@ -567,13 +598,14 @@ TEST_CASE("launcher: an unfinished download is gone on with in the folder picked
 {
     const ScratchFolder scratch("unfinished");
     const std::filesystem::path begun = scratch.Path() / "Games" / "MCG";
-    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), begun, {}));
+    REQUIRE(MCContentUpdater::BeginInstall(*MakeDisk(), begun));
     const std::filesystem::path staged =
         MakeInstall(begun / std::filesystem::path(MCContentSwap::StagedFolder).make_preferred());
     MakeInstall(begun / std::filesystem::path(MCContentList::BackupFolder) / "old");
     constexpr int Depth = 4;
     MCGameFolder::MCSearchAllowance allowance;
     CHECK(MCGameFolder::FindInstalls(scratch.Path(), Depth, allowance).empty());
+    CHECK(MCGameFolder::FindInstalls(staged.parent_path(), Depth, allowance).empty());
     CHECK(!allowance.RanOut());
     // (The Mac's own search is as it was.)
     CHECK(std::ranges::contains(MCGameFolder::FindInstalls(scratch.Path(), Depth), staged));
@@ -588,7 +620,20 @@ TEST_CASE("launcher: an unfinished download is gone on with in the folder picked
     REQUIRE(goesOn.has_value());
     CHECK_EQ(MCFileSystem::ToUtf8(*goesOn), MCFileSystem::ToUtf8(begun));
 
+    // Those staged files picked themselves, or the folder they're in, are no copy either.
+    for (const std::filesystem::path& updaters : {staged, staged.parent_path()})
+    {
+        options.Picked = updaters;
+        question.Presses = {"CHOOSE FOLDER..."};
+        const auto refused = MCGameFolder::Ask({}, std::nullopt, options);
+        REQUIRE(refused.has_value());
+        CHECK(refused->empty());
+        CHECK(question.Texts.back().starts_with(
+            std::format("There's no MechCommander Gold in {}.", MCFileSystem::ToUtf8(updaters))));
+    }
+
     // In a build that gets no content there's nothing to go on with, nor a game.
+    options.Picked = begun;
     options.Unfinished = nullptr;
     question.Presses = {"CHOOSE FOLDER..."};
     const auto none = MCGameFolder::Ask({}, std::nullopt, options);
@@ -628,6 +673,25 @@ TEST_CASE("launcher: the one copy found in a folder too large to search whole is
     CHECK(*asked == first);
     REQUIRE_EQ(question.Texts.size(), size_t{2});
     CHECK(question.Texts.back().starts_with("Which copy of MechCommander Gold"));
+}
+
+/// <summary>
+/// Once the allowance has run out a Wine wrapper isn't looked into at all, which its drives' folders, looked for before
+/// one is read, would be: it counts as unread, whatever is in it.
+/// </summary>
+TEST_CASE("launcher: a search whose allowance has run out leaves a Wine wrapper unread")
+{
+    const ScratchFolder scratch("wrappers");
+    std::filesystem::create_directories(scratch.Path() / "a");
+    std::filesystem::create_directories(scratch.Path() / "b.app");
+    MCGameFolder::MCSearchAllowance three(3);
+    CHECK(MCGameFolder::FindInstalls(scratch.Path(), 1, three).empty());
+    CHECK(!three.RanOut());
+
+    // The folder and "a": nothing's left for the wrapper.
+    MCGameFolder::MCSearchAllowance two(2);
+    CHECK(MCGameFolder::FindInstalls(scratch.Path(), 1, two).empty());
+    CHECK(two.RanOut());
 }
 
 // Linux's search of the home folder (MCHomeSearch.h) and what else its start does to find the game, the first tests from
@@ -906,29 +970,23 @@ TEST_CASE("launcher: the chosen game folder is remembered for the next start")
 
 /// <summary>
 /// A folder the start came to by itself is remembered only while nothing else has been: not over the choice another start
-/// made as this one ran, nor (an unfinished download gone on with) over a copy chosen before, whose disk may be away.
+/// made as this one ran, nor over a copy chosen before, whose disk may be away.
 /// </summary>
 TEST_CASE("launcher: a game folder the start came to by itself never takes a choice's place")
 {
     const ScratchFolder scratch("remember-found");
     const std::filesystem::path user = scratch.Path() / "user";
     const std::filesystem::path found = scratch.Path() / "found";
-    const std::filesystem::path choice = scratch.Path() / "choice";
+    // (Never made: its disk is away.)
+    const std::filesystem::path choice = scratch.Path() / "disk" / "choice";
 
     // Nothing remembered: it is.
-    CHECK(MCGameFolder::RememberFound(user, found, {}).empty());
+    CHECK(MCGameFolder::RememberFound(user, found).empty());
     CHECK(MCGameFolder::Remembered(user) == found);
 
-    // Chosen since the start looked, or before a download went on.
     CHECK(MCGameFolder::Remember(user, choice).empty());
-    CHECK(MCGameFolder::RememberFound(user, found, found).empty());
+    CHECK(MCGameFolder::RememberFound(user, found).empty());
     CHECK(MCGameFolder::Remembered(user) == choice);
-    CHECK(MCGameFolder::RememberFound(user, found, {}).empty());
-    CHECK(MCGameFolder::Remembered(user) == choice);
-
-    // Still the one remembered as the start looked, its game gone: the one found takes its place.
-    CHECK(MCGameFolder::RememberFound(user, found, choice).empty());
-    CHECK(MCGameFolder::Remembered(user) == found);
 }
 
 /// <summary>

@@ -288,7 +288,13 @@ namespace
     /// </summary>
     bool AwaitsInstall(const std::filesystem::path& folder, bool contentUpdates)
     {
-        return contentUpdates && !folder.empty() && MCContentUpdater::AwaitsInstall(*MakeDisk(), folder);
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        return contentUpdates && !folder.empty() &&
+#ifdef __linux__
+               // (An HD choice alone, in a copy of the player's own, awaits nothing.)
+               MCContentUpdater::InstallBegun(*disk, folder) &&
+#endif
+               MCContentUpdater::AwaitsInstall(*disk, folder);
     }
 
 #ifdef __linux__
@@ -329,10 +335,9 @@ namespace
         std::filesystem::path Folder;
         /// <summary>
         /// Linux: the search found it, and it's to be remembered once the game has read its SYSTEM.CFG: a copy the game
-        /// can't play isn't kept to. What was remembered as it searched (empty: nothing): a choice made in another start
-        /// since stays (MCGameFolder::RememberFound).
+        /// can't play isn't kept to. A choice made before, or in another start since, stays (MCGameFolder::RememberFound).
         /// </summary>
-        std::optional<std::filesystem::path> RememberedBefore;
+        bool RememberOnceRead = false;
     };
 
     /// <summary>
@@ -385,8 +390,9 @@ namespace
 
         for (const std::filesystem::path& folder : candidates)
         {
-            if (!folder.empty() && (MCGameFolder::HasGameData(folder) || (AwaitsInstall(folder, contentUpdates) &&
-                                                                          (!dataArgument.empty() || installFirst()))))
+            // A first install takes its turn even once it's downloaded and only has to go in.
+            if (!folder.empty() && (AwaitsInstall(folder, contentUpdates) ? !dataArgument.empty() || installFirst()
+                                                                          : MCGameFolder::HasGameData(folder)))
             {
                 return MCGameFound{.Folder = folder};
             }
@@ -406,7 +412,7 @@ namespace
         {
 #ifdef __linux__
             // Gone on with by itself, it's no new choice: a copy chosen before stays remembered, its disk perhaps away.
-            const std::string error = MCGameFolder::RememberFound(userFolder, installed, {});
+            const std::string error = MCGameFolder::RememberFound(userFolder, installed);
 #else
             const std::string error = MCGameFolder::Remember(userFolder, installed);
 #endif
@@ -430,7 +436,7 @@ namespace
 #ifdef __linux__
         if (!chosen.empty())
         {
-            return MCGameFound{.Folder = std::move(chosen), .RememberedBefore = remembered};
+            return MCGameFound{.Folder = std::move(chosen), .RememberOnceRead = true};
         }
 #endif
 
@@ -446,7 +452,8 @@ namespace
 #elif defined(__linux__)
             // There's no setup to own the folder, nor to run again: it's the game's own, kept for the download, which goes
             // on where one stopped and gets what an install there has lost.
-            const bool offersDownload = contentUpdates && !install.empty() && !MCGameFolder::HasGameData(install);
+            const bool offersDownload = contentUpdates && !install.empty() &&
+                                        (!MCGameFolder::HasGameData(install) || AwaitsInstall(install, contentUpdates));
             question = LinuxQuestion(install, offersDownload, contentUpdates);
 #else
             const bool offersDownload = false;
@@ -466,11 +473,21 @@ namespace
             }
 
             // The download chosen: the game's data, the setup's answer without HD (HD OPTIONS gets it), which the
-            // start then downloads as a first start does. (Linux: one begun or installed before keeps its answers.)
-            if (offersDownload && *asked == install &&
-                MCContentUpdater::SetupInstallOf(*MakeDisk(), install) != MCContentUpdater::MCSetupInstall::Kept)
+            // start then downloads as a first start does. (Linux: one begun or installed before keeps its answers, and a
+            // game put in the folder since, and picked, is played as it is.)
+            if (offersDownload && *asked == install)
             {
-                if (const auto answered = MCContentUpdater::Choose(*MakeDisk(), install, {}); !answered)
+                const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+#ifdef __linux__
+                const auto answered = MCGameFolder::BeginDownload(*disk, install);
+#else
+                const auto answered =
+                    MCContentUpdater::SetupInstallOf(*disk, install) != MCContentUpdater::MCSetupInstall::Kept
+                        ? MCContentUpdater::Choose(*disk, install, {})
+                        : std::expected<void, std::string>();
+#endif
+
+                if (!answered)
                 {
                     return std::unexpected(std::format("The game's download can't start: {}", answered.error()));
                 }
@@ -792,7 +809,7 @@ namespace
                 .LowestContentRelease = LowestContentRelease,
 #ifdef __linux__
                 // Linux's question offers it: there's no setup to run again.
-                .GetsLostGame = true,
+                .NoSetup = true,
 #endif
                 .Window = {.Log = log}};
     }
@@ -824,10 +841,19 @@ namespace
         // in it.
         if (!rootKeys.empty())
         {
-            if (const auto begun = MCGameFolder::BeginDownload(*MakeDisk(), options.DataFolder); !begun)
+            const auto begun = MCGameFolder::BeginDownload(*MakeDisk(), options.DataFolder);
+
+            if (!begun)
             {
                 SDL_Log("Getting the content: %s", begun.error().c_str());
                 return 1;
+            }
+
+            if (!*begun)
+            {
+                SDL_Log("Getting the content: %s is a copy of the player's own, which gets none",
+                        MCFileSystem::ToUtf8(options.DataFolder).c_str());
+                return 0;
             }
         }
 #endif
@@ -1412,13 +1438,11 @@ int main(int argc, char** argv)
     MCInternetGame::Setup({.Open = MCOpenWebSocket, .Get = MCMakeHttpGet, .Version = MC_VERSION_SHOWN});
     SetupMco(*options);
 
-    if (gameFound->RememberedBefore)
+    if (gameFound->RememberOnceRead)
     {
         MCSystemConfigRead = [&]
         {
-            if (const std::string error =
-                    MCGameFolder::RememberFound(options->UserFolder, dataFolder, *gameFound->RememberedBefore);
-                !error.empty())
+            if (const std::string error = MCGameFolder::RememberFound(options->UserFolder, dataFolder); !error.empty())
             {
                 SDL_Log("Game folder not remembered: %s", error.c_str());
             }

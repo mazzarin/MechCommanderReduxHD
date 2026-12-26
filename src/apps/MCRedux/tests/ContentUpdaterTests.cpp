@@ -5321,6 +5321,14 @@ namespace
     /// <summary>The SYSTEM.CFG of the release's game (<see cref="HostConfig"/>).</summary>
     constexpr std::string_view HostedConfig = "FITini\nFITend\n";
 
+    /// <summary>A first start's copy, as Linux's question or its --get-content begins the download, HD chosen too.</summary>
+    void PrepareDownload(const MCHostedRelease& release)
+    {
+        PrepareFirstStart(release);
+        REQUIRE(MCContentUpdater::BeginInstall(*MakeDisk(), release.Game.Path()).has_value());
+        REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithHd).has_value());
+    }
+
     /// <summary>The release's list has a SYSTEM.CFG too, in a zip of its own.</summary>
     void HostConfig(MCHostedRelease& release)
     {
@@ -5359,9 +5367,9 @@ TEST_CASE_ISOLATED(
                                         made.emplace_back(release.Host.Path());
                                         return std::make_unique<MCBorrowedSource>(made.back());
                                     },
-                                    .GetsLostGame = true,
+                                    .NoSetup = true,
                                     .Window = TestWindow(1)};
-    PrepareFirstStart(release);
+    PrepareDownload(release);
     REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
     REQUIRE_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
     made.clear();
@@ -5376,11 +5384,11 @@ TEST_CASE_ISOLATED(
     // Lost, with another file: a start that doesn't get it (Windows', the Mac's) leaves the copy as its record says.
     std::filesystem::remove(game / "SYSTEM.CFG");
     std::filesystem::remove(game / "data" / "same.fit");
-    start.GetsLostGame = false;
+    start.NoSetup = false;
     CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
     CHECK(made.empty());
 
-    start.GetsLostGame = true;
+    start.NoSetup = true;
     CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
     CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
     CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
@@ -5423,10 +5431,10 @@ TEST_CASE_ISOLATED(
                                               made.emplace_back(release.Host.Path());
                                               return std::make_unique<MCBorrowedSource>(made.back());
                                           },
-                                          .GetsLostGame = true,
+                                          .NoSetup = true,
                                           .Window = TestWindow(1),
                                           .LobbyTime = {}};
-    PrepareFirstStart(release);
+    PrepareDownload(release);
     REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
     std::filesystem::remove(game / "SYSTEM.CFG");
     auto record = MCInstalled::Read(game);
@@ -5449,11 +5457,127 @@ TEST_CASE_ISOLATED(
         CHECK(!std::filesystem::exists(game / "SYSTEM.CFG"));
     }
 
+    // The question can't be shown (a renderer the machine doesn't have): the start failed, the player quit nothing.
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "none such", SDL_HINT_OVERRIDE));
+    CHECK(MCContentAtStart::BeforeOpening(start, AtOnce, *own, *record) == MCContentAtStart::MCOutcome::Failed);
+    REQUIRE(SDL_ResetHint(SDL_HINT_RENDER_DRIVER));
+
     // It closes: they go in.
     other.reset();
     CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 0);
     CHECK(made.empty());
     CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: with no setup (Linux) the player's own copy gets nothing for an HD choice kept in it, "
+                   "nor a REPAIR for one left over in it; a download begun there gets both")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("own-copy");
+    const std::filesystem::path& game = release.Game.Path();
+    HostConfig(release);
+    std::deque<MCFolderSource> made;
+    // The window's second answer: QUIT, or REPAIR where the recovery screen offers it.
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    {
+                                        made.emplace_back(release.Host.Path());
+                                        return std::make_unique<MCBorrowedSource>(made.back());
+                                    },
+                                    .NoSetup = true,
+                                    .Window = TestWindow(1)};
+    const std::filesystem::path repair = game / MCFileSystem::FromUtf8(MCContentSwap::RepairFile);
+
+    // HD OPTIONS' GET keeps its choice, then can't get it: the copy has no release.
+    std::filesystem::remove_all(game);
+    Write(game / "SYSTEM.CFG", "the player's own");
+    Write(game / "data" / "same.fit", "the player's own");
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, WithHd).has_value());
+    std::map<std::string, std::string> own = FolderContents(game);
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+
+    // A repair left over, as a copy made of another copy may hold: QUIT is all there is after TRY AGAIN.
+    std::filesystem::remove(game / MCFileSystem::FromUtf8(MCContentUpdater::ChosenFile));
+    Write(repair, "not a journal");
+    own = FolderContents(game);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+
+    // A download begun, its repair not done: REPAIR gets the game.
+    PrepareDownload(release);
+    Write(repair, "not a journal");
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    CHECK(!std::filesystem::exists(repair));
+
+    // Where a setup leaves the answers (Windows, the Mac), they're enough.
+    PrepareFirstStart(release);
+    start.NoSetup = false;
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: with no setup (Linux) --get-content answers for the art its program came for: kept out "
+    "by another copy of the game it isn't in, and once that copy closes it goes in, not downloaded again")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("get-content-due");
+    const std::filesystem::path& game = release.Game.Path();
+    Write(game / "SYSTEM.CFG", "the game's");
+    NoteRelease2Due(release);
+    std::deque<MCFolderSource> made;
+    const MCContentAtStart::MCStart start{.GameFolder = game,
+                                          .RunningBuild = RunningBuild,
+                                          .Content = release.Setup(),
+                                          .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                          {
+                                              made.emplace_back(release.Host.Path());
+                                              return std::make_unique<MCBorrowedSource>(made.back());
+                                          },
+                                          .NoSetup = true,
+                                          .Window = TestWindow(1)};
+    const std::unique_ptr<MCUpdateLock> own = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(own != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(other->TryShared());
+
+    // Downloaded, then kept out; QUIT. Again, that copy still open: the network isn't asked.
+    for (const size_t downloads : {size_t{1}, size_t{0}})
+    {
+        made.clear();
+        MCFirstStart::MCStartLog log;
+        CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 1);
+        CHECK(log.Text().contains("another copy of the game holds the folder"));
+        CHECK_EQ(made.size(), downloads);
+        CHECK(release.Armed());
+    }
+
+    other.reset();
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 0);
+    CHECK(made.empty());
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->Release, uint64_t{2});
     SDL_Quit();
 }
 

@@ -43,6 +43,7 @@ namespace
     constexpr std::string_view SetsKey = "sets";
     constexpr std::string_view PickedKey = "picked";
     constexpr std::string_view RemovedKey = "removed";
+    constexpr std::string_view BegunKey = "begun";
     constexpr std::string_view MachinePicked = "machine";
     constexpr std::string_view PlayerPicked = "player";
     constexpr uint64_t ChosenFormat = 1;
@@ -1303,6 +1304,8 @@ std::optional<MCContentUpdater::MCChoice> MCContentUpdater::Choice(MCUpdateDisk&
                                               read.Removed = MCPackageIds(removed.begin(), removed.end());
                                           }
 
+                                          const auto begun = json.find(BegunKey);
+                                          read.Begun = begun != json.end() && *begun == true;
                                           return read;
                                       });
         });
@@ -1323,32 +1326,48 @@ std::optional<MCContentUpdater::MCSets> MCContentUpdater::Chosen(MCUpdateDisk& d
     return choice ? std::optional(std::move(choice->Sets)) : std::nullopt;
 }
 
+namespace
+{
+    /// <summary>Writes <paramref name="choice"/>, the game's data added, as the copy's (MCContentUpdater::ChosenFile).</summary>
+    std::expected<void, std::string> KeepChoice(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
+                                                MCChoice choice)
+    {
+        choice.Sets.emplace(MCContentList::GameSet);
+        const std::filesystem::path path = ChosenPath(gameFolder);
+        MCUpdateJson::MCJson json{{FormatKey, ChosenFormat},
+                                  {SetsKey, choice.Sets},
+                                  {PickedKey, choice.Picked == MCPicked::Player ? PlayerPicked : MachinePicked}};
+
+        // Port-only (Redux HD): written only when the player took a package out (a game before reads past it).
+        if (!choice.Removed.empty())
+        {
+            json[std::string(RemovedKey)] = choice.Removed;
+        }
+
+        if (choice.Begun)
+        {
+            json[std::string(BegunKey)] = true;
+        }
+
+        const std::string text = json.dump();
+
+        if (!WriteDurably(disk, gameFolder, path, text))
+        {
+            return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
+        }
+
+        return {};
+    }
+}
+
 std::expected<void, std::string> MCContentUpdater::Choose(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                                           const MCSets& sets, MCPicked picked,
                                                           MCOptionalRef<const MCPackageIds> removed)
 {
-    MCSets kept = sets;
-    kept.emplace(MCContentList::GameSet);
-    const std::filesystem::path path = ChosenPath(gameFolder);
-    MCUpdateJson::MCJson json{{FormatKey, ChosenFormat},
-                              {SetsKey, kept},
-                              {PickedKey, picked == MCPicked::Player ? PlayerPicked : MachinePicked}};
-    // Port-only (Redux HD): written only when the player took a package out (a game before reads past it).
-    const MCPackageIds keptRemoved = removed ? removed->get() : Choice(disk, gameFolder).value_or(MCChoice{}).Removed;
-
-    if (!keptRemoved.empty())
-    {
-        json[std::string(RemovedKey)] = keptRemoved;
-    }
-
-    const std::string text = json.dump();
-
-    if (!WriteDurably(disk, gameFolder, path, text))
-    {
-        return std::unexpected(std::format("{} can't be written", MCFileSystem::ToUtf8(path)));
-    }
-
-    return {};
+    const MCChoice kept = Choice(disk, gameFolder).value_or(MCChoice{});
+    return KeepChoice(
+        disk, gameFolder,
+        {.Sets = sets, .Picked = picked, .Removed = removed ? removed->get() : kept.Removed, .Begun = kept.Begun});
 }
 
 bool MCContentUpdater::Takes2x(const MCMachine& machine)
@@ -1465,6 +1484,17 @@ bool MCContentUpdater::AwaitsInstall(MCUpdateDisk& disk, const std::filesystem::
     }
 
     return installed->Release == 0;
+}
+
+std::expected<void, std::string> MCContentUpdater::BeginInstall(MCUpdateDisk& disk,
+                                                                const std::filesystem::path& gameFolder)
+{
+    return KeepChoice(disk, gameFolder, {.Begun = true});
+}
+
+bool MCContentUpdater::InstallBegun(MCUpdateDisk& disk, const std::filesystem::path& gameFolder)
+{
+    return Choice(disk, gameFolder).value_or(MCChoice{}).Begun;
 }
 
 MCContentUpdater::MCSetupInstall MCContentUpdater::SetupInstallOf(MCUpdateDisk& disk,
