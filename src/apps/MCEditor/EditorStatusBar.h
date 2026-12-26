@@ -36,3 +36,8 @@ private:
     /// <summary>The widest text each pane has shown, in pixels.</summary>
     std::vector<int> _textWidths;
 };
+
+/// <summary>Shows <paramref name="text"/> in the main window's status bar; nothing without one.</summary>
+void showStatus(const char* text);
+/// <summary>Shows what the status bar says when nothing goes on.</summary>
+void showIdleStatus();

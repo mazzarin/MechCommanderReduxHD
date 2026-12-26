@@ -184,6 +184,11 @@ BOOL ObjectiveRowDialog::OnInitDialog()
     return TRUE;
 }
 
+BOOL ObjectiveRowDialog::PreTranslateMessage(MSG* pMsg)
+{
+    return CWnd::PreTranslateMessage(pMsg);
+}
+
 void ObjectiveRowDialog::OnOK()
 {
     // EB-156 fixed: the original does nothing, so Enter was dead once a box in here had the keys. The box this is a part of

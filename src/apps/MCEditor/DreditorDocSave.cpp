@@ -7,6 +7,7 @@
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "MissionFile.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
@@ -34,24 +35,6 @@ namespace
     const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
                                           "overlap or pass the map's edge can't "
                                           "be drawn.\n%s";
-
-    /// <summary>Shows <paramref name="text"/> in the status bar.</summary>
-    void showStatus(const char* text)
-    {
-        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-        {
-            frame->SetMessageText(text);
-        }
-    }
-
-    /// <summary>Shows what the status bar says when nothing goes on.</summary>
-    void showIdleStatus()
-    {
-        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-        {
-            frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
-        }
-    }
 
     /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
     std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)

@@ -791,7 +791,8 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK_EQ(json["units"].size(), 2U);
 }
 
-/// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one that fights.</summary>
+/// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one beside the map's
+/// edge that leaves over it, one that fights.</summary>
 TEST_CASE("Map command: a single-player mission's Elementals follow their orders, fight and withdraw")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -814,6 +815,7 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     "walker": { "type": "Elemental", "at": [180, 150], "side": "enemy",
                 "orders": [{ "do": "go to", "path": [[186, 150]] }, { "do": "sentry" }] },
     "leaver": { "type": "Elemental", "at": [280, 135], "side": "enemy", "orders": { "do": "withdraw" } },
+    "over": { "type": "Elemental", "at": [250, 258], "side": "enemy", "orders": { "do": "withdraw" } },
     "hunter": { "type": "Elemental", "at": [180, 220], "side": "enemy", "orders": { "do": "attack" } },
     "prey": { "type": "Harasser", "at": [186, 220], "side": "allied", "orders": { "do": "sentry" } }
   },
@@ -828,7 +830,15 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     REQUIRE_EQ(ran.Code, Done);
     const nlohmann::json json = ran.Json();
     CHECK(EventOf(json, "next order")["name"] == "walker");
-    CHECK(EventOf(json, "withdrew")["name"] == "leaver");
+    const auto withdrew = [&json](std::string_view name)
+    {
+        return std::ranges::any_of(
+            json["events"], [name](const nlohmann::json& event)
+            { return event.value("what", "") == "withdrew" && event.value("name", "") == name; });
+    };
+
+    CHECK(withdrew("leaver"));
+    CHECK(withdrew("over"));
     // One of the two that meet is lost.
     CHECK((EventOf(json, "was destroyed")["name"] == "hunter" || EventOf(json, "was destroyed")["name"] == "prey"));
     // What a unit can be is told by the kind of map.
