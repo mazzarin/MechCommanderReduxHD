@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -603,6 +604,309 @@ TEST_CASE("Mission file: a map of the game opens out of its archives, and a save
     MissionRecordSet missions(&document.database);
     missions.Open(dbOpenDynaset, nullptr, 0);
     CHECK(!missions.FindFirst("[MissionName] = 'myyard'"));
+}
+
+namespace
+{
+    /// <summary>
+    /// A new single-player mission in <paramref name="document"/>, as small as one can be saved: a drop zone and an enemy.
+    /// </summary>
+    void MakeSolo(MapDocument& document)
+    {
+        constexpr int32_t ZoneCell = 100;
+        constexpr int32_t EnemyCell = 200;
+        constexpr int32_t EnemySide = 2;
+        const std::optional<bool> made =
+            document.makeMap(false, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+        REQUIRE(made.has_value() && *made);
+        REQUIRE(document.map->addObject(
+            new StaticObject(makeObjectId(0, 0, 0, OBJECT_CLASS_DROPZONE), ZoneCell, ZoneCell, EnemySide)));
+        REQUIRE(document.map->addMover(
+            new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), EnemyCell, EnemyCell, EnemySide, 0)));
+        document.map->missionText.title = "The Patrol";
+    }
+
+    /// <summary>Whether another program's change of the open map's files shows, once they have stayed as they are.</summary>
+    bool ShowsChange(MapDocument& document)
+    {
+        static_cast<void>(document.changedOnDisk());
+        return document.changedOnDisk();
+    }
+
+    /// <summary>As <see cref="ShowsChange"/> has it: a byte more in the file, for a map's objects one that isn't read.</summary>
+    void ChangeAsAnother(const std::filesystem::path& path)
+    {
+        WriteBytes(path, Bytes(path) + ' ');
+    }
+}
+
+/// <summary>
+/// A save that can't write one of its files stops before the first: a file the text goes through on its way was looked at by
+/// none, and the map saved over then had another's ground and rows with its own mission.
+/// </summary>
+TEST_CASE("Mission file: a save over another map writes all of it or nothing")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-over");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+
+    std::filesystem::path beside = game.TextPath("other");
+    beside += ".new";
+    WriteBytes(beside, "");
+    std::filesystem::permissions(beside, std::filesystem::perms::owner_read);
+    MakeSolo(document);
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    CHECK(SavedAndSaid(document, game.MapPath("other")).starts_with("not saved\nCouldn't write "));
+    CHECK(FilesIn(game.DataFolder()) == before);
+    std::filesystem::permissions(beside, std::filesystem::perms::owner_all);
+}
+
+/// <summary>
+/// The editor's own watch sleeps while a box is open, and Save Map Only didn't look: what another program did to the ground
+/// is asked about by the save itself. Only what a save wrote is noted as the editor's own.
+/// </summary>
+TEST_CASE(
+    "Mission file: a save asks before it writes over another program's ground, and leaves its other changes noticed")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-ground");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    document.nameDocument(path);
+    const auto question = [](std::string_view file)
+    {
+        return std::format(
+            "saved\nAnother program changed {} after you opened it.\n\nReplace its changes with yours?\n", file);
+    };
+
+    for (const std::string_view extension : {".elv", ".obj"})
+    {
+        const std::string file = std::format("mine{}", extension);
+        ChangeAsAnother(game.TerrainFolder() / file);
+        CHECK_EQ(SavedAndSaid(document, path), question(file));
+        CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+        CHECK(!ShowsChange(document));
+    }
+
+    // Save Map Only: it asks too, and a change of the mission's text, which it doesn't write, is still one.
+    ChangeAsAnother(game.TerrainFolder() / "mine.elv");
+    ChangeAsAnother(game.TextPath("mine"));
+    CHECK(document.saveAll(path, false));
+    document.nameDocument(path);
+    CHECK_EQ("saved\n" + MCEditorTestGame::Said(), question("mine.elv"));
+    CHECK(ShowsChange(document));
+    CHECK_EQ(SavedAndSaid(document, path), question("mine.mission.json"));
+
+    // The cell display's working files are beside the map's: what they are written for isn't its change.
+    ChangeAsAnother(game.TerrainFolder() / "mine.obj");
+    document.buildPathMaps();
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK(ShowsChange(document));
+
+    // Nor is a save under another name.
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
+    CHECK(ShowsChange(document));
+}
+
+/// <summary>
+/// A recovery copy is kept over the files it was made beside, but not over what another program wrote of them since: that
+/// is asked about as any other change.
+/// </summary>
+TEST_CASE("Mission file: a recovery copy isn't saved over what was changed after it without a question")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-recovered");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    document.nameDocument(path);
+
+    // The copy is made after the last save, and is of the map as the editor had it.
+    const std::filesystem::path copy = game.DataFolder() / "copy.elv";
+    WriteBytes(copy, "a copy");
+    const FileStamp copied = FileStamp::of(CString(copy.string().c_str()));
+    document.keepOverDiskAsOf(copied);
+    CHECK(!ShowsChange(document));
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+
+    for (const std::filesystem::path& changed : {game.TextPath("mine"), game.TerrainFolder() / "mine.obj"})
+    {
+        for (const std::filesystem::path& file : {game.TextPath("mine"), game.TerrainFolder() / "mine.obj",
+                                                  game.TerrainFolder() / "mine.elv", game.TerrainFolder() / "mine.fit"})
+        {
+            std::filesystem::last_write_time(file, copied.written);
+        }
+
+        ChangeAsAnother(changed);
+        std::filesystem::last_write_time(changed, copied.written + std::chrono::seconds(1));
+        document.keepOverDiskAsOf(copied);
+        CHECK(ShowsChange(document));
+        CHECK_EQ(
+            SavedAndSaid(document, path),
+            std::format("saved\nAnother program changed {} after you opened it.\n\nReplace its changes with yours?\n",
+                        changed.filename().string()));
+        CHECK(!ShowsChange(document));
+    }
+}
+
+/// <summary>
+/// The letters 1998's editor puts before a match map's name make its briefings another mission's files: cross.txt is team
+/// 2's of ross. And a mission saved over one of the other kind left that one's start, which the game went on listing.
+/// </summary>
+TEST_CASE("Mission file: a save keeps another mission's briefing, and takes the old kind's files away")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-kinds");
+    game.TakeStockMap(YardMap);
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    const std::filesystem::path saves = game.DataFolder() / "SaveGame";
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    MakeSolo(document);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("cross")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("isoss")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    // By its row alone, as a mission of 1998's editor is known.
+    std::filesystem::remove(game.TextPath("cross"));
+    REQUIRE(std::filesystem::exists(saves / "plain.sol"));
+    REQUIRE(std::filesystem::exists(missions / "campaignplain.fit"));
+
+    const std::string yard(Yard);
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(yard).Mission);
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("ross")),
+             "not saved\ncross.txt is the briefing of cross. Save ross under another name.\n");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("oss")),
+             "not saved\nisoss.txt is the briefing of isoss. Save oss under another name.\n");
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // A match map in a single-player mission's place, and the other way round.
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "plain.mpk"));
+    CHECK(std::filesystem::exists(missions / "cplain.txt"));
+    CHECK(!std::filesystem::exists(saves / "plain.sol"));
+    CHECK(!std::filesystem::exists(missions / "campaignplain.fit"));
+    CHECK(!std::filesystem::exists(missions / "plain.txt"));
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("ark")), "saved\n");
+    MakeSolo(document);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("cark")),
+             "not saved\ncark.txt is the briefing of ark. Save cark under another name.\n");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "plain.sol"));
+    CHECK(!std::filesystem::exists(saves / "plain.mpk"));
+    CHECK(!std::filesystem::exists(missions / "isplain.txt"));
+    CHECK(!std::filesystem::exists(missions / "cplain.txt"));
+
+    // Two single-player missions called so are two: deleting one takes nothing of the other's.
+    const std::string briefing = Bytes(missions / "cross.txt");
+    CHECK(!briefing.empty());
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("ross")), "saved\n");
+    deleteMap(document.database, "ross");
+    CHECK(!std::filesystem::exists(missions / "ross.txt"));
+    CHECK(Bytes(missions / "cross.txt") == briefing);
+    // One whose files are gone has its row alone, as a delete by the original's Save box left it: it has no briefing.
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("cgone")), "saved\n");
+
+    for (const auto& [file, bytes] : FilesIn(game.DataFolder()))
+    {
+        if (std::filesystem::path(file).stem() == "cgone")
+        {
+            std::filesystem::remove(game.DataFolder() / file);
+        }
+    }
+
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(yard).Mission);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("gone")), "saved\n");
+
+    // A match map's two go with it.
+    deleteMap(document.database, "ark");
+    CHECK(!std::filesystem::exists(missions / "isark.txt"));
+    CHECK(!std::filesystem::exists(missions / "cark.txt"));
+}
+
+/// <summary>
+/// The map maker's own script is written by hand: a mission saved over another asks before its own goes over that one's,
+/// and before that one's runs in it.
+/// </summary>
+TEST_CASE("Mission file: a save over another map asks about the scripts written by hand")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-scripts");
+    game.TakeStockMap(YardMap);
+    const auto script = [&game](std::string_view name)
+    { return game.DataFolder() / "Missions" / std::format("{}_OWN.abi", name); };
+    constexpr std::string_view Mine = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+    constexpr std::string_view Others = "function OwnStart;\ncode\n    Flag2 = TRUE;\nendfunction;\n";
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
+    // One written before its map is for the mission first saved under its name.
+    WriteBytes(script("mine"), Mine);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const auto calls = [&game](std::string_view name)
+    {
+        const std::string text = Bytes(game.DataFolder() / "Missions" / std::format("{}.ABL", name));
+        return std::pair(text.contains(" OwnStart;"), text.contains(" OwnPass;"));
+    };
+
+    CHECK(calls("mine") == std::pair(false, true));
+
+    WriteBytes(script("other"), Others);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("other")),
+             "saved\nother_OWN.abi is there already, with another script.\n\nReplace it with mine_OWN.abi?\n");
+    CHECK(Bytes(script("other")) == Mine);
+    CHECK(calls("other") == std::pair(false, true));
+    // The same one isn't asked about.
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
+
+    std::filesystem::remove(script("mine"));
+    WriteBytes(script("other"), Others);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("other")),
+             "saved\nother_OWN.abi, the script of the map you replace, will run in this mission too.\n");
+    CHECK(Bytes(script("other")) == Others);
+    CHECK(calls("other") == std::pair(true, false));
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")

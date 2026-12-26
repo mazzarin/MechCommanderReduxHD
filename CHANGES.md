@@ -1338,6 +1338,17 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The drop zone and objective marks are drawn on the logistics map picture. On Windows NT and later the original drew
   garbage pixels instead.
 - More than six objectives no longer draw garbage marks, and marks near the picture's edges are clipped.
+- Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
+  (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
+- Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a
+  letter before its name, so deleting `ross` deleted `cross.txt`, the briefing of `cross`. The editor asks for another name
+  when a save would write over one.
+- A mission saved over one of the other kind, a match map over a single-player one or the other way round, takes the old
+  one's place in the game too. The original left the old one's start, which the game went on listing.
+- A map whose save was stopped halfway says that some of its buildings are missing as it opens. It opened without a word,
+  and the next save lost them for good.
+- A new map of 240 tiles has hills and water all over. Its lower part had none.
+- A map can be called Working. The editor wrote its own files over it.
 - Fixed several memory, file and handle leaks.
 
 ---

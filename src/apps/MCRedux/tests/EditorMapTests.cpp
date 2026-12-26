@@ -2,10 +2,12 @@
 // mc_editor): the game's own maps and a new one, saved and opened again. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorTile.h"
+#include "../../MCEditor/EditorUtil.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapOverlay.h"
 #include "../../MCEditor/MissionRecordSet.h"
@@ -14,6 +16,7 @@
 #include "../../MCEditor/StaticObject.h"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -22,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -252,5 +256,120 @@ TEST_CASE("Editor core: a new map of each size is saved with its own collision g
         CHECK_EQ(again.map->maxRow, document.map->maxRow);
         CheckSame(name, GroundOf(*document.map), GroundOf(*again.map));
     }
+}
+
+/// <summary>
+/// Hills and water come up all over a new map of 240 tiles: one number of rand's isn't enough for its vertices, and none
+/// began in its last 103 rows. A smaller map is the one its seed always made.
+/// </summary>
+TEST_CASE("Editor core: a new map's hills are all over it, and a seed's map stays the same")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr uint32_t Seed = 7;
+    constexpr int32_t LargestStep = 2;
+    const MCEditorTestGame game("hills");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const auto make = [&document](int32_t step)
+    {
+        seedRandom(Seed);
+        const std::optional<bool> made =
+            document.makeMap(false, NewMapSettings{.size = step, .texture = 0, .water = 10, .forest = 0, .hill = 30});
+        REQUIRE(made.has_value() && *made);
+    };
+
+    // The vertices of a row that aren't as high as most of the map.
+    const auto uneven = [&document](int32_t row)
+    {
+        constexpr int32_t Level = 4;
+        int32_t count = 0;
+
+        for (int32_t col = 0; col < document.map->maxRow; col++)
+        {
+            count += document.map->vertexElevation(col, row) != Level ? 1 : 0;
+        }
+
+        return count;
+    };
+
+    make(LargestStep);
+    constexpr int32_t LastRows = 60;
+
+    for (int32_t row = document.map->maxCol - LastRows; row < document.map->maxCol; row++)
+    {
+        CHECK_EQ(std::format("row {}: {}", row, uneven(row) > 0), std::format("row {}: true", row));
+    }
+
+    // FNV-1a of every vertex's height, as made before the larger maps were mended.
+    for (const auto& [step, heights] : {std::pair(0, 3337375033U), std::pair(1, 3807469522U)})
+    {
+        make(step);
+        constexpr uint32_t Prime = 16777619;
+        uint32_t hash = 2166136261;
+
+        for (int32_t row = 0; row <= document.map->maxCol; row++)
+        {
+            for (int32_t col = 0; col <= document.map->maxRow; col++)
+            {
+                hash = (hash ^ static_cast<uint32_t>(document.map->vertexElevation(col, row))) * Prime;
+            }
+        }
+
+        CHECK_EQ(hash, heights);
+    }
+}
+
+/// <summary>
+/// A save stopped among a map's objects leaves the file without where its blocks begin, or cut short: the map opens with
+/// those there are, and says so.
+/// </summary>
+TEST_CASE("Editor core: a map whose objects weren't all written says so as it opens")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "achilles";
+    constexpr size_t TableStart = 8;
+    constexpr size_t RecordSize = 11;
+    const MCEditorTestGame game("cut-short");
+    game.TakeStockMap(Name);
+    const std::filesystem::path path = game.TerrainFolder() / std::format("{}.obj", Name);
+    const std::string whole = MCEditorTestFiles::Bytes(path);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    // How many objects it opens with, and what it says.
+    const auto opened = [&](const std::string& bytes)
+    {
+        MCEditorTestFiles::WriteBytes(path, bytes);
+        REQUIRE(document.openMap(game.MapPath(Name), true));
+        return std::pair(document.map->objects.size() + document.map->keptObjects.size(), MCEditorTestGame::Said());
+    };
+
+    const auto [all, nothing] = opened(whole);
+    CHECK_EQ(nothing, "");
+    constexpr std::string_view CutShort =
+        "achilles.obj is cut short, as its save was stopped. The map is open with the "
+        "objects that are in it: the others are missing.\n";
+    uint32_t first = 0;
+    std::memcpy(&first, whole.data() + sizeof(uint32_t), sizeof(first));
+    REQUIRE(first > TableStart);
+
+    // Stopped before its end: no table yet, and half of the last record.
+    std::string stopped = whole.substr(0, first + RecordSize * 20 + RecordSize / 2);
+    std::fill(stopped.begin() + TableStart, stopped.begin() + first, '\0');
+    const auto [some, said] = opened(stopped);
+    CHECK_EQ(said, CutShort);
+    CHECK(some < all);
+    CHECK_EQ(some, size_t{20});
+
+    // A copy of the whole file cut in the middle, and one short of a few bytes.
+    CHECK_EQ(opened(whole.substr(0, first + (whole.size() - first) / RecordSize / 2 * RecordSize)).second, CutShort);
+    CHECK_EQ(opened(whole.substr(0, whole.size() - 2)).second, CutShort);
 }
 #endif

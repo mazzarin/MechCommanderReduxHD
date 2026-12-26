@@ -276,7 +276,10 @@ void SingleView::OnFileWriteDistributionFileDpk()
     response.WriteString(unitScriptsToPack(*map()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, name + ".fst");
+    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
+    const CString archive = guid + ".FST";
+    const CString archiveName = distributionArchiveName(name);
+    buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the terrain, missions and warriors folders.
     const CString copies = "*" + guid + "*.*";
@@ -304,11 +307,12 @@ void SingleView::OnFileWriteDistributionFileDpk()
     // The .dpk: the mission's save and the FastFile of its files.
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
     response.WriteString("data\\savegame\\" + name + ".sol\n");
-    response.WriteString(name + ".FST\n\n");
+    response.WriteString(archiveName + "\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, folder + dpkName + DPK_EXTENSION);
+    buildFastFile(RESPONSE_FILE, folder + dpkName + DPK_EXTENSION,
+                  ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
-    DeleteFileA(name + ".FST");
+    DeleteFileA(archive);
 
     playDistributionSound();
     EndWaitCursor();

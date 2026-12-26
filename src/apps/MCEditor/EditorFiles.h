@@ -39,6 +39,13 @@ inline constexpr const char* EDITOR_MAP_FILE_EXTENSIONS[] = {".elv",
 inline constexpr const char* EDITOR_MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
                                                                "_INIT.abi", "_STR.abi", "_Var.abi"};
 
+/// <summary>
+/// Port-only (Redux HD): what a file that replaces another is called until it does: a mission's text and a save game until
+/// they're whole, a Quick Save's orders until the save's rows are kept. One left by a save that failed is never read, and
+/// the next writes over it.
+/// </summary>
+inline constexpr const char* NEW_FILE_SUFFIX = ".new";
+
 /// <summary>Port-only (Redux HD): how a save writes a file, so whether another program having it open stops it.</summary>
 enum class EditorFileWrite
 {
@@ -102,6 +109,12 @@ std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
 /// </summary>
 /// <returns>Whether they were all written.</returns>
 bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
+/// <summary>
+/// Port-only (Redux HD): writes <paramref name="bytes"/> beside the file at <paramref name="path"/> (NEW_FILE_SUFFIX) and
+/// moves them into its place, so that one that can't be written whole, as on a full disk, leaves it as it was.
+/// </summary>
+/// <returns>Whether it holds them.</returns>
+bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes);
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);

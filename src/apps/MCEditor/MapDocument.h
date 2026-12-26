@@ -105,6 +105,9 @@ public:
     /// An empty document of the game folder (<see cref="EditorDataPath"/>; the original's settings, Paths\DataPath).
     /// </summary>
     MapDocument();
+    ~MapDocument() override;
+    MapDocument(const MapDocument&) = delete;
+    MapDocument& operator=(const MapDocument&) = delete;
 
     /// <summary>
     /// Goes to the game folder, opens the mission database if it isn't open, and its missions; says so in a message box when
@@ -159,6 +162,11 @@ public:
     /// Port-only (Redux HD): keeps the map as it is over what another program wrote, which the next save replaces.
     /// </summary>
     void keepOverDisk();
+    /// <summary>
+    /// Port-only (Redux HD): keeps the map, a copy of it whose file was <paramref name="copied"/>, over what was on the
+    /// disk then. What another program wrote since is a change still to be asked about: the copy hasn't it.
+    /// </summary>
+    void keepOverDiskAsOf(const FileStamp& copied);
     /// <summary>
     /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
     /// and what a save of a mission read from the game's files changes.
@@ -229,7 +237,7 @@ public:
 
     /// <summary>
     /// The path of the working files the cell display writes: the document's path without its
-    /// extension and "~1" added; with no path, the current folder's data\terrain\Working (making data\terrain).
+    /// extension and "~1" added; with no path, the current folder's data\terrain\Working~1 (making data\terrain).
     /// </summary>
     /// <remarks>0x0044a880.</remarks>
     CString workingPath();
@@ -241,7 +249,8 @@ public:
     bool canWriteSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Port-only (Redux HD): the files a save of kind <paramref name="save"/> to <paramref name="path"/> writes, with
-    /// <paramref name="withMission"/> the mission's too, but for the database and Redux HD's own pictures.
+    /// <paramref name="withMission"/> the mission's too, and those of the one it takes the place of that go with it, but for
+    /// the database and Redux HD's own pictures.
     /// </summary>
     std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
@@ -337,7 +346,7 @@ public:
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
-    /// <summary>The map being edited, or null.</summary>
+    /// <summary>The map being edited, or null. It goes with the document.</summary>
     EditorMap* map = nullptr;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
     char* templateText = nullptr;
@@ -379,6 +388,22 @@ protected:
     /// program changed it, or when it has mistakes and the map isn't what it says.
     /// </summary>
     bool mayReplaceText(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a save may replace the open map's ground and buildings: asks when another program
+    /// changed them.
+    /// </summary>
+    bool mayReplaceGround();
+    /// <summary>
+    /// Port-only (Redux HD): whether a save as <paramref name="name"/> writes no briefing over another mission's
+    /// (MissionKind.h); one it would is said.
+    /// </summary>
+    bool mayTakeBriefings(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a save as <paramref name="name"/>, another name than the map has, may go on with the
+    /// map maker's own script (OwnScript.h) there: asks before the map's own replaces another, and before one of the map
+    /// saved over runs in this mission.
+    /// </summary>
+    bool mayTakeOwnScript(const CString& name);
     /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
     void noteFiles();
     /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>

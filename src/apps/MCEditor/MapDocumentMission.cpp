@@ -8,7 +8,9 @@
 #include "GameFiles.h"
 #include "MapName.h"
 #include "MissionFile.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "OwnScript.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
@@ -16,12 +18,14 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 // A map opened with its mission: from the mission's text (Port-only, Redux HD: MissionTextFile.h), or from the database
 // as 1998's editor did (0x0044ca30, 0x0044d3d0); the maps there are to open; and what another program wrote of the open
@@ -32,13 +36,26 @@ namespace
     /// <summary>The maps' folder in the game folder, and the file every map has.</summary>
     constexpr std::string_view TERRAIN_FOLDER = "data\\terrain";
     constexpr std::string_view ELEVATIONS_EXTENSION = ".elv";
-    /// <summary>The working files of the cell display (MapDocument::workingPath), which aren't maps.</summary>
-    constexpr std::string_view WORKING_FILE = "working";
+    constexpr const char* OBJECTS_EXTENSION = ".obj";
+    constexpr const char* BUILDINGS_EXTENSION = ".bdg";
+    /// <summary>
+    /// In the names of the working files of the cell display (MapDocument::workingPath), which aren't maps; and what those
+    /// of a map without a name were called up to 0.9.5, as a map can be.
+    /// </summary>
     constexpr char WORKING_MARK = '~';
+    constexpr std::string_view OLD_WORKING_FILE = "working";
     /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
     constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
     /// <summary>Asked before Save As writes over a mission's text that has no map yet.</summary>
     constexpr const char* TEXT_WITHOUT_MAP = "%s is there already, without a map.\n\nReplace it with this mission's?";
+    /// <summary>Said of a save whose briefing would go over another mission's.</summary>
+    constexpr const char* ANOTHERS_BRIEFING = "%s is the briefing of %s. Save %s under another name.";
+    /// <summary>
+    /// Asked before Save As replaces the map maker's own script of another mission with this one's, and before the script of
+    /// the map it saves over runs in a mission that has none.
+    /// </summary>
+    constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
+    constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -77,6 +94,16 @@ namespace
         const std::string file = room.empty() ? std::string(ground.GetString()) : room;
         std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
         return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
+    }
+
+    /// <summary>
+    /// Whether the ground <paramref name="name"/>, which has no mission, is what an earlier editor wrote of a map without a
+    /// name as it showed its cells: a full save of a map alone writes the buildings' file too.
+    /// </summary>
+    bool isOldWorkingFile(const GameFiles& files, const std::string& name)
+    {
+        return name == OLD_WORKING_FILE &&
+               !files.isLoose(std::format("{}\\{}{}", TERRAIN_FOLDER, name, BUILDINGS_EXTENSION));
     }
 
     /// <summary>The tiles of a side of the ground <paramref name="name"/>, by how long the file of its heights is.</summary>
@@ -149,7 +176,7 @@ std::vector<MapListing> MapDocument::listMaps()
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
     {
-        if (name == WORKING_FILE || name.find(WORKING_MARK) != std::string::npos)
+        if (name.contains(WORKING_MARK))
         {
             continue;
         }
@@ -168,6 +195,10 @@ std::vector<MapListing> MapDocument::listMaps()
         else if (const auto [first, last] = finished.equal_range(name); first != last)
         {
             addFinished(maps, listing, std::ranges::subrange(first, last) | std::views::values);
+            continue;
+        }
+        else if (isOldWorkingFile(files, name))
+        {
             continue;
         }
 
@@ -390,8 +421,68 @@ std::array<FileStamp, 3> MapDocument::fileStamps() const
     }
 
     const CString base = withoutExtension(m_strPathName);
-    return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + ".obj"),
+    return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + OBJECTS_EXTENSION),
             FileStamp::of(missionTextPath(mapNameOf(base)))};
+}
+
+bool MapDocument::mayReplaceGround()
+{
+    constexpr const char* EXTENSIONS[] = {ELEVATIONS_EXTENSION.data(), OBJECTS_EXTENSION};
+    const std::array<FileStamp, 3> now = fileStamps();
+
+    for (size_t i = 0; i < std::size(EXTENSIONS); i++)
+    {
+        // One that's gone is written again.
+        if (now[i] != _stamps[i] && now[i] != FileStamp{})
+        {
+            CString question;
+            question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(missionName() + EXTENSIONS[i]));
+            return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+        }
+    }
+
+    return true;
+}
+
+bool MapDocument::mayTakeBriefings(const CString& name)
+{
+    const std::optional<BriefingOwner> other = briefingOfAnother(database, name, map->isMatchMap());
+
+    if (other.has_value())
+    {
+        CString message;
+        message.Format(ANOTHERS_BRIEFING, static_cast<LPCTSTR>(other->file), static_cast<LPCTSTR>(other->mission),
+                       static_cast<LPCTSTR>(name));
+        ask(message, MB_OK | MB_ICONWARNING);
+    }
+
+    return !other.has_value();
+}
+
+bool MapDocument::mayTakeOwnScript(const CString& name)
+{
+    const CString from = missionName();
+    const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
+
+    if (from.CompareNoCase(name) == 0 || !there.has_value())
+    {
+        return true;
+    }
+
+    const std::optional<std::vector<uint8_t>> own = from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
+    const CString file = name + OWN_SCRIPT_SUFFIX;
+    CString question;
+
+    if (own.has_value())
+    {
+        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file), static_cast<LPCTSTR>(from + OWN_SCRIPT_SUFFIX));
+        return own == there || ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+    }
+
+    // One without a map was written for this mission.
+    question.Format(SCRIPT_OF_REPLACED, static_cast<LPCTSTR>(file));
+    return FileStamp::of(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION) == FileStamp{} ||
+           ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
 }
 
 void MapDocument::noteFiles()
@@ -484,4 +575,22 @@ void MapDocument::keepOverDisk()
     }
 
     noteFiles();
+}
+
+void MapDocument::keepOverDiskAsOf(const FileStamp& copied)
+{
+    keepOverDisk();
+
+    for (FileStamp& stamp : _stamps)
+    {
+        if (copied != FileStamp{} && stamp != FileStamp{} && stamp.written > copied.written)
+        {
+            stamp = {};
+        }
+    }
+
+    if (_stamps.back() == FileStamp{})
+    {
+        missionText = {};
+    }
 }

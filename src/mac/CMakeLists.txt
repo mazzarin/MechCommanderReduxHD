@@ -353,7 +353,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
              MapPack MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
-             OwnScript MissionForceEdit MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
+             OwnScript MissionForceEdit MissionKind MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PictureCanvas PictureFont

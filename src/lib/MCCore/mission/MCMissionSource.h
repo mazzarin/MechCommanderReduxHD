@@ -408,6 +408,11 @@ struct MCMissionReading
 
 /// <summary>Reads a mission's <paramref name="text"/>.</summary>
 MCMissionReading MCReadMission(std::string_view text);
+/// <summary>
+/// Reads the <paramref name="text"/> of a mission the editor kept as it was being made: its values are looked at, but not
+/// whether they go together, as orders whose target is gone yet, or an objective without one.
+/// </summary>
+MCMissionReading MCReadUnfinishedMission(std::string_view text);
 
 /// <summary>
 /// <paramref name="mission"/>'s text, written over <paramref name="old"/>, the text it had: only what changed is

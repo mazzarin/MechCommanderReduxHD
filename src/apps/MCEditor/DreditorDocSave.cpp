@@ -27,6 +27,9 @@ namespace
 {
     /// <summary>Port-only (Redux HD): what the recovery copy of a mission never saved is called.</summary>
     const char* const UNTITLED_MISSION = "Untitled";
+    /// <summary>Port-only (Redux HD): said of a recovery copy whose text didn't read, so its rows alone were taken.</summary>
+    const char* const RECOVERED_FROM_ROWS =
+        "Not all of the copy of %s could be read, so its events are missing. Look it over before you save it.";
     /// <summary>
     /// Port-only (Redux HD): what the status bar and a message say of a saved map's Redux HD pictures.
     /// </summary>
@@ -179,6 +182,8 @@ bool DreditorDoc::offerRecoveryCopy()
 bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
 {
     const CWaitCursor wait;
+    FileStamp copied;
+    bool isPutWhole = true;
 
     {
         const RecoveryFolder folder(copy.slot);
@@ -196,8 +201,11 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             // The text says all of the mission; a copy an earlier version kept has the rows alone. EB-180 fixed: one
             // mistaken event had the rows taken, which have no events, so all of them were lost.
             const std::optional<std::string> text = readMissionText(copy.name);
+            copied = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + ".elv");
+            const bool isPut = text.has_value() && putKeptMission(*map, *text);
+            isPutWhole = isPut || !text.has_value();
 
-            if ((!text.has_value() || !putKeptMission(*map, *text)) && !map->loadMission(rows, copy.name))
+            if (!isPut && !map->loadMission(rows, copy.name))
             {
                 return false;
             }
@@ -232,9 +240,16 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
         if (const CString game = EditorDataPath() + "\\"; copy.path.Left(game.GetLength()).CompareNoCase(game) == 0)
         {
             nameDocument(copy.path);
-            // A save writes over the mission's text as it is now.
-            keepOverDisk();
+            // A save writes over the mission's text as it was when the copy was made, and asks about a later one.
+            keepOverDiskAsOf(copied);
         }
+    }
+
+    if (!isPutWhole)
+    {
+        CString message;
+        message.Format(RECOVERED_FROM_ROWS, static_cast<LPCTSTR>(copy.name));
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 
     SetModifiedFlag(TRUE);

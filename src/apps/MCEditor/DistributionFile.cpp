@@ -7,6 +7,7 @@
 #include "mission/MCOrdersScript.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -22,6 +23,10 @@ namespace
     inline constexpr int32_t RESPONSE_LINE_SIZE = 0xf9;
     /// <summary>A FastFile entry's name field.</summary>
     inline constexpr size_t ENTRY_NAME_SIZE = 250;
+
+    /// <summary>The game's own archives, in its folder, and what a map called as one adds to its archive's name.</summary>
+    constexpr const char* GAME_ARCHIVES[] = {"ART", "MISC", "MISSION", "SHAPES", "TERRAIN"};
+    constexpr const char* MAP_ARCHIVE_SUFFIX = "_MAP";
 
 #pragma pack(push, 1)
     /// <summary>A FastFile's directory entry.</summary>
@@ -174,8 +179,17 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
     return true;
 }
 
-void buildFastFile(const char* responseName, const char* fastFileName)
+CString distributionArchiveName(const CString& name)
 {
+    const bool isGames =
+        std::ranges::any_of(GAME_ARCHIVES, [&name](const char* archive) { return name.CompareNoCase(archive) == 0; });
+    return name + (isGames ? MAP_ARCHIVE_SUFFIX : "") + ".FST";
+}
+
+void buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+{
+    const auto pathOf = [&elsewhere](const char* name) -> CString
+    { return elsewhere.has_value() && elsewhere->name == name ? elsewhere->path : CString(name); };
     File response;
 
     if (response.open(responseName, READ, 50) != 0)
@@ -205,7 +219,7 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         strcpy_s(entry.name, line);
         File source;
 
-        if (source.open(line, READ, 50) != 0)
+        if (source.open(pathOf(line), READ, 50) != 0)
         {
             return;
         }
@@ -218,7 +232,7 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         {
             File data;
 
-            if (data.open(entry.name, READ, 50) != 0)
+            if (data.open(pathOf(entry.name), READ, 50) != 0)
             {
                 return;
             }
@@ -244,7 +258,7 @@ void buildFastFile(const char* responseName, const char* fastFileName)
     {
         File source;
 
-        if (source.open(entry.name, READ, 50) != 0)
+        if (source.open(pathOf(entry.name), READ, 50) != 0)
         {
             return;
         }

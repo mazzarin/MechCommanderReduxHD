@@ -21,16 +21,22 @@ struct OwnScript
     /// <summary>Whether it has each of the functions the script calls.</summary>
     bool starts = false;
     bool passes = false;
+
+    bool operator==(const OwnScript&) const = default;
 };
 
 /// <summary>The path of mission <paramref name="name"/>'s, there or not.</summary>
 CString ownScriptPath(const CString& name);
 
 OwnScript ownScriptOf(const CString& name);
+/// <summary>
+/// The one the script of mission <paramref name="name"/> was made with at its last full save: what it includes and calls.
+/// </summary>
+OwnScript ownScriptIn(const CString& name);
 
 /// <summary>
-/// Gives mission <paramref name="name"/> a copy of <paramref name="from"/>'s, unless it has one: a mission saved under
-/// another name.
+/// Gives mission <paramref name="name"/> a copy of <paramref name="from"/>'s, if that has one: a mission saved under
+/// another name. Whether it may take the place of another there is the caller's to know.
 /// </summary>
 /// <returns>False when it couldn't be written.</returns>
 bool copyOwnScript(const CString& from, const CString& name);

@@ -82,5 +82,7 @@ void drawShapeRemapped(uint8_t* buffer, int32_t width, int32_t height, const uin
 /// sequence is made here, from the same start, so a map made or painted by the same steps gets the same tiles.
 /// </summary>
 int32_t nextRandom();
+/// <summary>Port-only (Redux HD): how many numbers <see cref="nextRandom"/> has.</summary>
+inline constexpr int32_t RANDOM_NUMBERS = 0x8000;
 /// <summary>Port-only (Redux HD): starts <see cref="nextRandom"/> from <paramref name="seed"/>: the editor starts from 1.</summary>
 void seedRandom(uint32_t seed);
