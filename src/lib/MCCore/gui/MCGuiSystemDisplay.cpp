@@ -9,7 +9,6 @@
 #include "lib/MCFatal.h"
 #include "lib/MCKeptReads.h"
 #include "main/MCGamePaths.h"
-#include "main/MCPrefs.h"
 #include "vfx/MCVfxFunctions.h"
 #include "platform/MCCursor.h"
 #include "platform/MCDisplay.h"
@@ -129,7 +128,6 @@ auto MCGuiSystem::OpenDisplay() -> void
     }
 
     _Display = std::move(*display);
-    TakeSavedUiResolution();
     _Display->SetBrightening(GammaColorTranslation);
     GWidth = _Display->Width();
     GHeight = _Display->Height();
@@ -303,18 +301,6 @@ auto MCGuiSystem::AutoInterfaceSizeNow() const -> int
     const float scale =
         _Display != nullptr ? _Display->AutoInterfaceScaleNow(MaxScreenHeight(), GUiResolution == 0) : 1.0f;
     return static_cast<int>(std::lround(scale * static_cast<float>(OriginalInterfaceSize)));
-}
-
-auto MCGuiSystem::TakeSavedUiResolution() -> void
-{
-    const int saved = std::exchange(GSavedUiResolution, 0);
-
-    if (saved > 0 && _Display != nullptr)
-    {
-        // The earlier version held the lines whatever the screen's scale.
-        GInterfaceSize = InterfaceSizeKept(GInterfaceSize, _Display->UnscaledLinesNow(saved, false),
-                                           _Display->UnscaledLinesNow(MaxScreenHeight(), GUiResolution == 0));
-    }
 }
 
 auto MCFollowWindowSize() -> bool

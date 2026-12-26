@@ -252,17 +252,6 @@ namespace
     }
 }
 
-int InterfaceSizeKept(int size, int was, int now)
-{
-    if (size == AutoInterfaceSize || was <= 0 || was == now)
-    {
-        return size;
-    }
-
-    const int same = size * now / was;
-    return *std::ranges::min_element(InterfaceSizes, {}, [same](int each) { return std::abs(each - same); });
-}
-
 int SteppedInterfaceSize(int size, int steps)
 {
     return SteppedAmong(InterfaceSizes, size, steps);

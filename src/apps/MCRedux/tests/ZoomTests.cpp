@@ -116,7 +116,7 @@ namespace
 
     /// <summary>
     /// Boots mission 1 with the zoom free in a 1600x1200 window, the screen at most <paramref name="uiResolution"/>
-    /// lines (PREFS "UIResolution"), so it is shown scaled up. Then, as the display showed when the mission's views
+    /// lines (GUiResolution), so it is shown scaled up. Then, as the display showed when the mission's views
     /// started, only the menus' 640x480 corner is shown: a view starting now starts at one world pixel per window pixel,
     /// as tall as the window, whatever the screen's lines. (It read the corner's scale, 1, and started at the screen's
     /// lines; the mission start's zoom toggle then zooms out, which hid it, except for a camera starting zoomed out.)

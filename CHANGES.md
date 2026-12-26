@@ -92,7 +92,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The in-mission UI follows the screen's scale: on a Retina screen or a scaled Windows desktop, it is the size it is
   on a standard screen instead of half that.
 - **Redux HD.** INTERFACE SIZE alone sets how big the interface is. UI RESOLUTION, which did nearly the same, is gone
-  from Preferences, and a size set with it is kept as the nearest INTERFACE SIZE.
+  from Preferences, and one set before is ignored.
 - **Redux HD.** Preferences' DISPLAY groups its settings: the picture, the interface, the battlefield, and the frame log.
 - Alt+= and Alt+- during a mission make the interface (tactical map, command palette, mech bar, unit overlays) bigger
   or smaller, from 100% to 200% in steps of 25%, without changing how much of the battlefield shows. It starts at AUTO,

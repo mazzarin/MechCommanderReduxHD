@@ -95,11 +95,6 @@ public:
     /// </summary>
     int AutoInterfaceSizeNow() const;
     /// <summary>
-    /// Port-only (Redux HD): an earlier version's UI RESOLUTION (<see cref="GSavedUiResolution"/>), once the display's open
-    /// and the window's lines are known: the interface size that looks the same (<see cref="InterfaceSizeKept"/>).
-    /// </summary>
-    void TakeSavedUiResolution();
-    /// <summary>
     /// Port-only (Redux HD): the size in pixels a battlefield of <paramref name="lines"/> lines is drawn at in the window
     /// as it is now, or the window's own for 0 (<see cref="GBattleResolution"/>); none for lines the window hasn't more
     /// of, which play as native does.

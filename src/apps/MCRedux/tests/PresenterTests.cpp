@@ -271,7 +271,7 @@ TEST_CASE("presenter: the view is letterboxed, integer-scaled or stretched into 
 }
 
 /// <summary>
-/// A screen shown scaled up keeps its underlay at the output's resolution (PREFS "UIResolution" under the window's
+/// A screen shown scaled up keeps its underlay at the output's resolution (GUiResolution under the window's
 /// height): each output pixel shows the screen pixel under its centre, and where that is the key over the underlay,
 /// the world pixel under the output pixel's own centre. A 4x2 screen at 8x4 with a 6x4 world under its right three
 /// columns: the UI's pixels are doubled, the world's shown one for one, and a key outside the underlay stays the key.
@@ -1791,7 +1791,7 @@ TEST_CASE("presenter: over a world's drawn grid, a point on the screen's edge pi
 namespace
 {
     /// <summary>
-    /// Boots mission 1, picks <paramref name="uiResolution"/> (PREFS "UIResolution") and makes the window 1600x1200:
+    /// Boots mission 1, picks <paramref name="uiResolution"/> (GUiResolution) and makes the window 1600x1200:
     /// the screen is then <paramref name="lines"/> tall at the window's aspect, and the world view is composited at
     /// the window's pixels (the display's underlay scale is the window's lines per screen line).
     /// </summary>
@@ -2560,16 +2560,6 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
         CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), std::format("{}%", size));
     }
 
-    // An earlier version's UI RESOLUTION of 720 lines, at the original's size on this window's 1080: 150%, once.
-    GInterfaceSize = OriginalInterfaceSize;
-    GSavedUiResolution = 720;
-    GuiSystem().TakeSavedUiResolution();
-    CHECK_EQ(GInterfaceSize, 150);
-    GuiSystem().TakeSavedUiResolution();
-    CHECK_EQ(GInterfaceSize, 150);
-    CHECK_EQ(GSavedUiResolution, 0);
-    GInterfaceSize = InterfaceSizes.back();
-
     // The size chosen, then CANCEL: as it was.
     REQUIRE(MCRemadeTest::KeyOn(*prefs, sizeId, SDL_SCANCODE_LEFT, sizeSteps));
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, sizeId), autoLabel(largeAutoSize));
@@ -2659,28 +2649,6 @@ TEST_CASE_ISOLATED("game: BATTLE RESOLUTION offers the sizes below the window's 
     CHECK_EQ(MCRemadeTest::StepWords(*prefs, id), "Native (1280x960)");
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(GBattleResolution, Offered[0].first);
-}
-
-/// <summary>
-/// An earlier version's UI RESOLUTION as an interface size: the choice that draws the interface nearest as big from the
-/// lines it has now; AUTO, and a UI RESOLUTION that changed nothing (as many lines as now), leave it.
-/// </summary>
-TEST_CASE("prefs: an earlier version's UI RESOLUTION becomes the INTERFACE SIZE it made")
-{
-    CHECK_EQ(InterfaceSizeKept(100, 900, 1080), 125);
-    CHECK_EQ(InterfaceSizeKept(100, 720, 1080), 150);
-    CHECK_EQ(InterfaceSizeKept(100, 600, 1080), 175);
-    CHECK_EQ(InterfaceSizeKept(100, 480, 1080), 200);
-    CHECK_EQ(InterfaceSizeKept(125, 720, 1080), 175);
-    CHECK_EQ(InterfaceSizeKept(200, 480, 1080), 200);
-    // A 1080-line screen Windows scales to 150%: 720 lines then and now. A 768-line one: held to 720 of its lines.
-    CHECK_EQ(InterfaceSizeKept(125, 720, 720), 125);
-    CHECK_EQ(InterfaceSizeKept(100, 720, 768), 100);
-    // 1080 lines on that scaled screen: smaller than it can be now, so the smallest.
-    CHECK_EQ(InterfaceSizeKept(100, 1080, 720), 100);
-    CHECK_EQ(InterfaceSizeKept(150, 1080, 720), 100);
-    CHECK_EQ(InterfaceSizeKept(AutoInterfaceSize, 480, 1080), AutoInterfaceSize);
-    CHECK_EQ(InterfaceSizeKept(150, 0, 1080), 150);
 }
 
 /// <summary>The renderer's name in PREFS "Renderer" and on the command line (-renderer), any case.</summary>

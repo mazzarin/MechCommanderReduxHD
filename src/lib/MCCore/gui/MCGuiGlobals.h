@@ -83,15 +83,8 @@ extern int GRendererPreference;
 /// still drawn at the window's pixels (<see cref="MCGuiSystem::FollowWindowSize"/>).
 /// </summary>
 extern int GUiResolution;
-/// <summary>
-/// Port-only (Redux HD): the lines a PREFS of 0.9.5 or before held the in-mission UI to ("UIResolution", its Preferences'
-/// UI RESOLUTION), or 0, until <see cref="MCGuiSystem::TakeSavedUiResolution"/> makes an INTERFACE SIZE of it.
-/// </summary>
-extern int GSavedUiResolution;
 /// <summary>Port-only: the tallest the in-mission UI is drawn, native included.</summary>
 inline constexpr int MaxUiResolution = 1080;
-/// <summary>Port-only: the choices of <see cref="GUiResolution"/> other than native.</summary>
-inline constexpr std::array<int, 5> UiResolutions = {480, 600, 720, 900, 1080};
 /// <summary>
 /// Port-only (Redux HD): the lines the battlefield is drawn at by the graphics card (PREFS "BattleResolution", the
 /// preferences screen's Battle resolution): one of <see cref="BattleResolutions"/>, or 0 for native (the window's
