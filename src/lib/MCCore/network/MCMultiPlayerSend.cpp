@@ -1757,6 +1757,19 @@ bool MCMultiPlayer::HoldsShots() const
     return false;
 }
 
+bool MCMultiPlayer::HoldsStrikes() const
+{
+    for (int8_t type = 0; type < MCWorldStateChunk::NumTypes; type++)
+    {
+        if (WorldStateChunkTally[static_cast<size_t>(type)] > 0 && MCWorldStateChunk::ArtilleryCommander(type) >= 0)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void MCMultiPlayer::SendHeldUpdates()
 {
     NextEarlyShotsTime = ScenarioTime + EarlyShotsSeconds;

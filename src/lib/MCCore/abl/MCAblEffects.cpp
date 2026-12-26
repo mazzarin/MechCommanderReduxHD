@@ -657,10 +657,19 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
 
 auto MCAblEffects::Tell(const MCAblEffect& effect) -> void
 {
-    if (KeepsEffects())
+    if (!KeepsEffects())
     {
-        KeepForGuests(effect);
+        return;
     }
+
+    // What's held goes with the effects first (MCMultiPlayer::SendHeldUpdates): a guest would set the count, then spend
+    // the strike called before it, or find none left to call.
+    if (effect.Routine == Key::SetStrikes && MultiPlayer()->HoldsStrikes())
+    {
+        MultiPlayer()->SendHeldUpdates();
+    }
+
+    KeepForGuests(effect);
 }
 
 auto MCAblEffects::Make(const MCAblEffect& effect) -> int32_t

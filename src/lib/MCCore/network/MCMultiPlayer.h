@@ -1317,6 +1317,9 @@ public:
     /// <summary>The server's per-frame sends: world state and weapons, movers and turrets, each on its timer.</summary>
     int32_t UpdateClients();
 
+    /// <summary>Port-only (Redux HD): whether a commander's strike called since the last world-state update is still held.</summary>
+    bool HoldsStrikes() const;
+
     /// <summary>
     /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
     /// state, and the fire, hits and critical hits it holds. Port-only (Redux HD): or as shots and hits happen
