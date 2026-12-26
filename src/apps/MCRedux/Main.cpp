@@ -2,6 +2,7 @@
 #ifdef __linux__
 #include "MCAppImage.h"
 #include "MCAppImageBackend.h"
+#include "MCSteamVariables.h"
 #endif
 #include "MCConsole.h"
 #include "MCContentAtStart.h"
@@ -665,12 +666,12 @@ namespace
     /// RESTART, the last thing the game does: this process becomes <paramref name="appImage"/>, the file it started from
     /// (the new version, where an update put it there), or its own program where it runs from none (a developer's build),
     /// with this start's <paramref name="arguments"/> and <paramref name="added"/>. The copy this one was
-    /// <paramref name="unpacked"/> into goes first. It returns only when that couldn't be started, why in the log and
-    /// the player told.
+    /// <paramref name="unpacked"/> into goes first, and <paramref name="steam"/>'s variables come back. It returns only
+    /// when that couldn't be started, why in the log and the player told.
     /// </summary>
     void StartAgain(const std::expected<MCAppImage::MCFile, std::string>& appImage,
-                    MCAppImage::MCUnpackedCopy& unpacked, std::span<const std::string> arguments,
-                    std::span<const std::string> added)
+                    MCAppImage::MCUnpackedCopy& unpacked, const MCSteamVariables::MCTakenOut& steam,
+                    std::span<const std::string> arguments, std::span<const std::string> added)
     {
         // Asked first: starting again closes everything open.
         const MCUpdater::MCStatus& update = MCUpdater::Status();
@@ -679,6 +680,7 @@ namespace
         // What's written to a file standing in for the terminal would be lost with this program.
         std::fflush(nullptr);
         unpacked.Clear();
+        steam.PutBack();
         static_cast<void>(MCAppImage::StartAgain(appImage ? appImage->Path : MCProgramPath(),
                                                  appImage && appImage->Unpacked, arguments, added));
         ReportStop(newVersion ? std::format(MCAppImage::NotStartedFormat, ReleaseOf(update.Version))
@@ -868,6 +870,8 @@ int main(int argc, char** argv)
     }
 
 #ifdef __linux__
+    // Before a thread, or SDL, reads the variables.
+    const MCSteamVariables::MCTakenOut steam;
     // An AppImage that was unpacked to start leaves nothing in the temporary folder, however main ends.
     MCAppImage::MCUnpackedCopy unpacked(MCProgramPath());
 
@@ -1326,7 +1330,7 @@ int main(int argc, char** argv)
 
     if (again)
     {
-        StartAgain(appImage, unpacked, utf8Arguments, runsWords);
+        StartAgain(appImage, unpacked, steam, utf8Arguments, runsWords);
     }
 #else
     // RESTART into an update with no program: the new copy waits for this one's lock, which the system lets go once

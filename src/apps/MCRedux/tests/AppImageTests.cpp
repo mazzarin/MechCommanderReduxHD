@@ -9,6 +9,7 @@
 #include "../MCAppImage.h"
 #include "../MCAppImageBackend.h"
 #include "../MCHttpGet.h"
+#include "../MCSteamVariables.h"
 #include "MCContentFixture.h"
 #include "MCCrashDisk.h"
 #include "MCFakeUpdaterBackend.h"
@@ -1223,6 +1224,58 @@ TEST_CASE("AppImage: RESTART makes the game's own process the new file: the same
     CHECK_EQ(startAgain(install.Folder.Path() / "gone.AppImage").second, NotStarted);
 }
 
+TEST_CASE("AppImage: Steam's overlay and libraries are taken out of their lists, and nothing else is")
+{
+    using MCSteamVariables::WithoutOverlay;
+    using MCSteamVariables::WithoutRuntime;
+    // As Steam writes them: an empty name first, and the overlay for both kinds of program.
+    CHECK_EQ(WithoutOverlay(":/home/a/Steam/ubuntu12_32/gameoverlayrenderer.so:/home/a/Steam/ubuntu12_64/"
+                            "gameoverlayrenderer.so"),
+             std::string());
+    CHECK_EQ(WithoutOverlay("libgamemodeauto.so.0 /s/gameoverlayrenderer.so:/opt/mine.so"),
+             std::string("libgamemodeauto.so.0:/opt/mine.so"));
+    CHECK_EQ(WithoutOverlay("/opt/mygameoverlayrenderer.so /opt/b.so"),
+             std::string("/opt/mygameoverlayrenderer.so /opt/b.so"));
+    CHECK_EQ(WithoutOverlay(""), std::string());
+
+    constexpr std::string_view Runtime = "/home/a/Steam/ubuntu12_32/steam-runtime";
+    CHECK_EQ(WithoutRuntime(std::format("{0}/pinned_libs_64:/usr/lib:{0}/lib/x86_64-linux-gnu:{0}", Runtime), Runtime),
+             std::string("/usr/lib"));
+    CHECK_EQ(WithoutRuntime(std::format("{0}-mine/lib:/usr/lib:{0}/lib", Runtime), std::format("{}/", Runtime)),
+             std::format("{}-mine/lib:/usr/lib", Runtime));
+    // Steam's libraries turned off, or a container's: what's in the list isn't Steam's folder's.
+    CHECK_EQ(WithoutRuntime(":/usr/lib;0/lib", "0"), std::string(":/usr/lib;0/lib"));
+    CHECK_EQ(WithoutRuntime("/usr/lib/pressure-vessel/lib", Runtime), std::string("/usr/lib/pressure-vessel/lib"));
+}
+
+TEST_CASE_ISOLATED("AppImage: what the game opens has the system's variables, not Steam's; started again, the game has "
+                   "Steam's")
+{
+    const std::string overlay = "/steam/ubuntu12_64/gameoverlayrenderer.so";
+    const std::string libraries = "/steam/runtime/pinned_libs_64:/steam/runtime/usr/lib";
+    const MCVariable runtime("STEAM_RUNTIME", "/steam/runtime");
+    const MCVariable preload("LD_PRELOAD", ":" + overlay + ":/opt/mine.so");
+    const MCVariable folders("LD_LIBRARY_PATH", libraries);
+    // What SDL gives a browser: the process's variables as they are then.
+    const auto given = [](const char* name) -> std::optional<std::string>
+    {
+        const std::unique_ptr<SDL_Environment, decltype(&SDL_DestroyEnvironment)> variables(SDL_CreateEnvironment(true),
+                                                                                            SDL_DestroyEnvironment);
+        const char* const value = SDL_GetEnvironmentVariable(variables.get(), name);
+        return value == nullptr ? std::nullopt : std::optional<std::string>(value);
+    };
+
+    // And zenity's question: SDL's own copy, made before or after.
+    CHECK(SDL_getenv("LD_LIBRARY_PATH") != nullptr);
+    const MCSteamVariables::MCTakenOut steam;
+    CHECK(given("LD_PRELOAD") == "/opt/mine.so");
+    CHECK(!given("LD_LIBRARY_PATH").has_value());
+    CHECK(SDL_getenv("LD_LIBRARY_PATH") == nullptr);
+    steam.PutBack();
+    CHECK(given("LD_PRELOAD") == ":" + overlay + ":/opt/mine.so");
+    CHECK(given("LD_LIBRARY_PATH") == libraries);
+}
+
 namespace
 {
     /// <summary>Every file in <paramref name="folder"/>, by its path in it, as a host's.</summary>
@@ -1303,6 +1356,8 @@ TEST_CASE("tool: --update-to puts the AppImage it names in place of the one this
 #else
     const std::filesystem::path program = MCTest::Program();
 #endif
+    // As the game does: held, and cleared before RESTART.
+    MCAppImage::MCUnpackedCopy unpacked(program);
     const auto file = MCAppImage::Running(program);
     say(file ? std::format("from: {} {}", file->Unpacked ? "unpacked" : "mounted", std::getenv("APPDIR"))
              : file.error());
@@ -1372,6 +1427,7 @@ TEST_CASE("tool: --update-to puts the AppImage it names in place of the one this
         MCUpdater::Answer(MCAnswer::Install);
         REQUIRE(MCUpdater::RestartWanted());
         std::fflush(nullptr);
+        unpacked.Clear();
         const std::vector<std::string> arguments = {program.string()};
         REQUIRE_EQ(MCAppImage::StartAgain(file->Path, file->Unpacked, arguments, {}), std::string());
     }
