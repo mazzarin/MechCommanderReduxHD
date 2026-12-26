@@ -232,7 +232,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   what any player captured, one list for everyone. Alt+S opens it, Alt+C CHAT. The results share it out as before.
   Before, only CHAT was there. While the host has an earlier version, the others' lists stay empty.
 - **Redux HD.** LosTech's and LosTech: Prometheus's battle panel says CHAT in co-op, in their own green and orange: its
-  last tab said SALVAGE, or was 1998's grey. In single player the expansion's MAP page says SALVAGE, not CHAT.
+  last tab said SALVAGE, or was 1998's grey. In single player their expansion missions' MAP page says SALVAGE: it said CHAT.
 - **Redux HD.** Two co-op players share the third group of a mission with a third drop zone, two units each, the host's
   places first. It was closed to both. The mission's weight is as before, and the group stays closed while either
   player has an earlier version.
