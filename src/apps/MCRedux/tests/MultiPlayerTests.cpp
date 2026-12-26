@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCMock.h"
+#include "abl/MCAblEffects.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "platform/MCManualClock.h"
@@ -1249,6 +1250,52 @@ namespace
         /// <summary>The types of what was sent, in order.</summary>
         std::vector<MCMPMessageType> Sent;
     };
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op player's strike called before the script sets
+/// the strikes left goes to the guests before the count does, so theirs ends as the host's; with none held the count waits
+/// for the next update, as the script's other effects do. Red before: the count first, then the strike off it.
+/// </summary>
+TEST_CASE("network: a co-op strike goes to the guests before the count its script sets after it")
+{
+    HostGame host;
+    MCMultiPlayer& game = *host.Game;
+    const MCFeaturesInForce coop(MCMatchFeature::Coop);
+    MCAblEffects::ForgetKept();
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t Left = 2;
+    constexpr int32_t TakenAway = -1;
+
+    // (One that adds strikes, or takes them away, as one that sets them.)
+    for (const MCAblEffect& change :
+         {MCAblEffect{.Routine = MCAblRoutineKey::SetStrikes, .Integers = {0, SmallStrike, Left}},
+          MCAblEffect{.Routine = MCAblRoutineKey::AddStrikes, .Integers = {0, SmallStrike, TakenAway}}})
+    {
+        host.Sent.clear();
+        MCAblEffects::Tell(change);
+        CHECK(host.Sent.empty());
+        game.SendHeldUpdates();
+        CHECK(host.Sent == std::vector{MCMPMessageType::CoopEffects});
+
+        // (A computer's too, off the map's own.)
+        for (const int8_t type : {MCWorldStateChunk::Artillery, MCWorldStateChunk::ComputerArtillery})
+        {
+            host.Sent.clear();
+            MCWorldStateChunk strike;
+            strike.Type = type;
+            strike.TileRow = 100;
+            strike.TileCol = 200;
+            strike.Param1 = SmallStrike;
+            strike.Param2 = -1;
+            CHECK_EQ(game.AddWorldStateChunk(strike), 1);
+            MCAblEffects::Tell(change);
+            CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate});
+            game.SendHeldUpdates();
+            const std::vector both = {MCMPMessageType::WorldStateUpdate, MCMPMessageType::CoopEffects};
+            CHECK(host.Sent == both);
+        }
+    }
 }
 
 /// <summary>

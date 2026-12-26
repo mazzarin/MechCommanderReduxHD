@@ -1780,6 +1780,15 @@ auto MCLogistics::GetCurrentMission() -> void
         LocalDropSlot.fill(false);
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op mission's places are its own
+    // alone, the same on every game: none a mission read before on this one left.
+    if (MCCoopIds::Played())
+    {
+        DropZonePositions = {};
+        DeploySlotPlacements = {};
+        CoopThirdLanceShared = false;
+    }
+
     Assert(numDropZones < 7, 0, "Too many drop zones");
 
     // Port fix: a seventh or later zone wrote past the drop zone tables; it is left out.
@@ -1811,6 +1820,14 @@ auto MCLogistics::GetCurrentMission() -> void
         {
             if (MultiPlayer() == nullptr && (zone >= NumLances || !LocalDropSlot[zone * LanceSlots + slot]))
             {
+                break;
+            }
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player has a
+            // lance of places, and a mission whose zone takes fewer units may give no more than those.
+            if (MCCoopIds::Played() && slot > 0 && !file.Read<float>(std::format("OffsetX{}", slot)).has_value())
+            {
+                MCCoopFillPlaces(DropZonePositions[zone], DeploySlotPlacements[zone], slot);
                 break;
             }
 

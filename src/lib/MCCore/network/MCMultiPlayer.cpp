@@ -21,6 +21,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogChat.h"
@@ -1383,6 +1384,11 @@ namespace
     constexpr size_t JoinCardWords = 4;
     constexpr size_t JoinCardWasAt = 2 * sizeof(uint32_t);
     constexpr size_t JoinCardFeaturesAt = 3 * sizeof(uint32_t);
+    /// <summary>
+    /// Port-only (Redux HD): where a join card's fan campaigns' keys start, a word each to its end: none in a card of an
+    /// older build, which reads only its own words. All of them fit a player's data (MCDirectPlay's MaxPlayerData).
+    /// </summary>
+    constexpr size_t JoinCardPackagesAt = JoinCardWords * sizeof(uint32_t);
     /// <summary>The most of a host's refusal a refused game shows (MCRefusedText): what the dialog's lines hold.</summary>
     constexpr size_t MostRefusalText = 96;
     /// <summary>The words round a refusal's options, as the refused game shows them (MCRefusedText).</summary>
@@ -1399,6 +1405,11 @@ namespace
     constexpr std::string_view RowsNeed = "need";
     constexpr std::string_view ReduxHdNeeded = "Redux HD";
     constexpr std::string_view NewerReduxHdNeeded = "a newer Redux HD";
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): the line for a game refused for the co-op room's fan campaign,
+    /// which it hasn't, or has another version of.
+    /// </summary>
+    constexpr std::string_view RefusedPackageFormat = "{} can't join without this game's version of {}.";
 
     /// <summary>
     /// The line for <paramref name="name"/>'s game refused for <paramref name="rows"/> (RefusedLineFormat); its join
@@ -1415,13 +1426,15 @@ namespace
     }
 }
 
-std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features, std::span<const uint32_t> packages)
 {
-    std::vector<uint8_t> card(JoinCardWords * sizeof(uint32_t));
+    const std::span<const uint32_t> said = packages.first(std::min(packages.size(), MCCoopPackages::MostSaid));
+    std::vector<uint8_t> card(JoinCardPackagesAt + said.size_bytes());
     std::memcpy(card.data(), &JoinCardTag, sizeof(uint32_t));
     std::memcpy(card.data() + sizeof(uint32_t), &rules, sizeof(uint32_t));
     std::memcpy(card.data() + JoinCardWasAt, &was, sizeof(uint32_t));
     std::memcpy(card.data() + JoinCardFeaturesAt, &features, sizeof(uint32_t));
+    std::ranges::copy(std::as_bytes(said), std::as_writable_bytes(std::span(card)).begin() + JoinCardPackagesAt);
     return card;
 }
 
@@ -1450,7 +1463,7 @@ uint32_t MCOwnFeatures()
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
 {
-    return MCJoinCard(MCMatchRule::Said, was, MCOwnFeatures());
+    return MCJoinCard(MCMatchRule::Said, was, MCOwnFeatures(), MCCoopPackages::Keys());
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
@@ -1475,6 +1488,18 @@ uint32_t MCJoinCardFeatures(std::span<const uint8_t> data)
     uint32_t features = 0;
     std::memcpy(&features, data.data() + JoinCardFeaturesAt, sizeof(uint32_t));
     return features;
+}
+
+std::vector<uint32_t> MCJoinCardPackages(std::span<const uint8_t> data)
+{
+    if (!MCJoinCardRules(data).has_value() || data.size() < JoinCardPackagesAt + sizeof(uint32_t))
+    {
+        return {};
+    }
+
+    std::vector<uint32_t> packages((data.size() - JoinCardPackagesAt) / sizeof(uint32_t));
+    std::memcpy(packages.data(), data.data() + JoinCardPackagesAt, packages.size() * sizeof(uint32_t));
+    return packages;
 }
 
 std::optional<uint32_t> MCJoinCardRules(std::span<const uint8_t> data)
@@ -1734,17 +1759,34 @@ std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules, uint32_t fe
     return names.empty() ? std::nullopt : std::optional(MCNamesJoined(names));
 }
 
+std::optional<std::string> MCMultiPlayer::PackageRefusing(std::span<const uint8_t> data) const
+{
+    const uint32_t features = MCFeaturesHad(MCJoinCardFeatures(data), MCJoinCardRules(data).value_or(0));
+
+    if ((RoomNeeds.Features & features & MCMatchFeature::CoopPackages) == 0)
+    {
+        return std::nullopt;
+    }
+
+    const std::optional<MCCoopPackage> package = MCCoopPackages::InPlay();
+    return package.has_value() && !std::ranges::contains(MCJoinCardPackages(data), package->Key)
+               ? std::optional(MCCoopPackages::TitleOf(package->Id))
+               : std::nullopt;
+}
+
 void MCMultiPlayer::SayRefusedInMco(std::string_view name, std::span<const uint8_t> data) const
 {
     const std::optional<uint32_t> rules = MCJoinCardRules(data);
     const std::vector<std::string> rows = RowsRefusing(rules.value_or(0), MCJoinCardFeatures(data));
+    const std::optional<std::string> package = rows.empty() ? PackageRefusing(data) : std::nullopt;
 
-    if (rows.empty())
+    if (rows.empty() && !package.has_value())
     {
         return;
     }
 
-    const std::string line = RefusedLine(name, rows, rules);
+    const std::string line =
+        package.has_value() ? std::format(RefusedPackageFormat, name, *package) : RefusedLine(name, rows, rules);
     SDL_Log("MultiPlayer: MCO's room told: %s", line.c_str());
     MCMcoSeats::Said(line);
 }
@@ -1754,6 +1796,14 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
     const std::optional<uint32_t> rules = MCJoinCardRules(data);
     const uint32_t features = MCJoinCardFeatures(data);
     std::optional<std::string> refusal = RefusalFor(rules.value_or(0), features);
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op room's fan campaign, by its name: the game
+    // refused says what its player does about it (MCCoopPackages::LackingNamed).
+    const std::optional<std::string> package = refusal.has_value() ? std::nullopt : PackageRefusing(data);
+
+    if (package.has_value())
+    {
+        refusal = package;
+    }
 
     if (!refusal.has_value())
     {
@@ -1770,8 +1820,9 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
         // Port-only (hotfix 0.8.1): the line MCO's room is told (RefusedLine), the name as its player wrote it; not in
         // capitals, which the menus' chat shows as a sentence (MCRmlDialogs::AsSentence), its names and "Redux HD" in
         // small letters.
-        chat->get().AddLine(
-            RefusedLine(MCChatView::AsNameBytes(name), RowsRefusing(rules.value_or(0), features), rules));
+        const std::string shown = MCChatView::AsNameBytes(name);
+        chat->get().AddLine(package.has_value() ? std::format(RefusedPackageFormat, shown, *package)
+                                                : RefusedLine(shown, RowsRefusing(rules.value_or(0), features), rules));
     }
 
     return refusal;

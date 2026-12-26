@@ -302,6 +302,12 @@ namespace MCTestGuest
         void SayItHas(uint32_t features) { _Features = features; }
 
         /// <summary>
+        /// Port-only (Redux HD): the guest's join card (one with rules) says its game plays the fan campaigns of
+        /// <paramref name="keys"/> in co-op (MCCoopPackages::Keys); without, none, as a game with none of them.
+        /// </summary>
+        void SayItPlays(std::vector<uint32_t> keys) { _Packages = std::move(keys); }
+
+        /// <summary>
         /// Said before it joins: this game never takes the session over, as a launcher's joined through its own computer.
         /// </summary>
         void NeverTakesOver() { _DirectPlay.NeverTakeOver(); }
@@ -517,6 +523,8 @@ namespace MCTestGuest
         std::optional<uint32_t> _Card;
         /// <summary>Port-only (Redux HD): the features its join card says its game has (<see cref="SayItHas"/>).</summary>
         uint32_t _Features = 0;
+        /// <summary>Port-only (Redux HD): the fan campaigns its join card says it plays (<see cref="SayItPlays"/>).</summary>
+        std::vector<uint32_t> _Packages;
         uint32_t _Was = 0;
         /// <summary>The host's refusal at the door (the test's thread's own, as is the join), and the session joined.</summary>
         std::string _Refusal;
@@ -568,7 +576,7 @@ namespace MCTestGuest
         /// The longest name <see cref="SendStart"/> (a mission's) and <see cref="SendLoadMission"/> (a room packet's
         /// path) send, with its NUL.
         /// </summary>
-        static constexpr size_t MaxMissionName = 32;
+        static constexpr size_t MaxMissionName = 96;
         /// <summary>The most players a room holds.</summary>
         static constexpr uint32_t MaxPlayers = 6;
 

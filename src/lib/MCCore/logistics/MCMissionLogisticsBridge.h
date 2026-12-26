@@ -30,10 +30,11 @@ namespace MCMissionLogisticsBridge
 
     /// <summary>
     /// After a mission: writes <paramref name="warrior"/>'s profile; port-only, a co-op seat's own with its number there
-    /// (<paramref name="seatNumber"/>; 0: none).
+    /// (<paramref name="seatNumber"/>; 0: none), and one joining a seat's spare pilots in no 'Mech
+    /// (<paramref name="spare"/>), as single player leaves one: a save skips a spare pilot marked as assigned.
     /// </summary>
     int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior,
-                                               uint32_t seatNumber = 0);
+                                               uint32_t seatNumber = 0, bool spare = false);
 
     /// <summary>What a mission salvaged, as its results count it (<see cref="MissionSalvage"/>).</summary>
     struct MCMissionSalvage

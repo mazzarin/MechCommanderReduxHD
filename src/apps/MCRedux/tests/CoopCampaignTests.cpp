@@ -30,6 +30,7 @@
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
+#include "mission/MCMission.h"
 #include "network/MCCoopSeatMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
@@ -618,6 +619,62 @@ TEST_CASE_ISOLATED("game: co-op seats: START0 dealt between two seats and among 
 /// into an empty company put in, is the same: its mechs, each force mech's pilot, its spare pilots, components and
 /// points.
 /// </summary>
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): Prometheus and Repulse start with two
+/// vehicles and no 'Mech, so a third player had nothing to field in the first mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op seats: a start of two vehicles is dealt round again, so a third player has one too")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    static constexpr std::string_view Lighter = "pv21800";
+    static constexpr std::string_view Heavier = "pv21900";
+    constexpr int32_t Points = 1000;
+    // START0's campaign, its company Prometheus' start.
+    const auto twoVehicles = []
+    {
+        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(StartFile);
+        REQUIRE(start.has_value());
+        MCCoopCompany company;
+        company.ForceVehicleList->AddVehicle(Heavier, false, false, true);
+        company.ForceVehicleList->AddVehicle(Lighter, false, false, true);
+        company.ResourcePoints = Points;
+        return std::optional(std::move(company));
+    };
+
+    const std::optional<MCCoopCompany> start = twoVehicles();
+    REQUIRE_EQ(start->ForceVehicleList->Vehicles.size(), size_t{2});
+    const std::string lighter = start->ForceVehicleList->Vehicles.front()->FileName;
+    const std::string heavier = start->ForceVehicleList->Vehicles.back()->FileName;
+    REQUIRE(lighter != heavier);
+
+    const std::optional<std::vector<MCCoopCompany>> two = MCCoopCompany::DealFor(2, twoVehicles);
+    REQUIRE(two.has_value());
+    REQUIRE_EQ(two->size(), size_t{2});
+    CheckHoldings(HoldingsOf((*two)[0]), {.ForceVehicles = lighter, .Points = Points});
+    CheckHoldings(HoldingsOf((*two)[1]), {.ForceVehicles = heavier, .Points = Points});
+
+    const std::optional<std::vector<MCCoopCompany>> three = MCCoopCompany::DealFor(3, twoVehicles);
+    REQUIRE(three.has_value());
+    REQUIRE_EQ(three->size(), size_t{3});
+    CheckHoldings(HoldingsOf((*three)[0]), {.ForceVehicles = lighter, .Points = Points});
+    CheckHoldings(HoldingsOf((*three)[1]), {.ForceVehicles = heavier, .Points = Points});
+    CheckHoldings(HoldingsOf((*three)[2]), {.ForceVehicles = lighter, .Points = Points});
+    // One each of its own.
+    CHECK((*three)[0].ForceVehicleList->Vehicles.front() != (*three)[2].ForceVehicleList->Vehicles.front());
+
+    // A start with no vehicle to go round again is dealt as it is; one that's refused isn't dealt.
+    const std::optional<std::vector<MCCoopCompany>> none =
+        MCCoopCompany::DealFor(2, [] { return std::optional<MCCoopCompany>(std::in_place); });
+    REQUIRE(none.has_value());
+    CheckHoldings(HoldingsOf((*none)[1]), {});
+    CHECK(!MCCoopCompany::DealFor(2, [] { return std::optional<MCCoopCompany>(); }).has_value());
+}
+
 TEST_CASE_ISOLATED("game: co-op seats: a seat's company saved and loaded back by single player's save is the same")
 {
     if (!MCTestGame::Available())
@@ -1300,6 +1357,32 @@ TEST_CASE_ISOLATED("game: co-op save: a copy kept that doesn't read is backed up
     CHECK(MCCoopCampaign::KeepCopy(*image) == MCCoopKept::NotWritten);
     CHECK(std::filesystem::is_directory(MCFileSystem::Resolve(copy)));
     MCTestGuest::UnblockCoopCopy(campaign.Id);
+
+    // One this game may not read stays too: red before, taken for none and written over. (Windows' permissions here only
+    // stop a file being written.)
+    const std::filesystem::path locked = MCFileSystem::Resolve(copy);
+
+    {
+        // (Written past this game, which knows what it wrote itself.)
+        std::ofstream file(locked, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(image->data()), static_cast<std::streamsize>(image->size()));
+    }
+
+    std::filesystem::last_write_time(locked, std::filesystem::last_write_time(locked) - std::chrono::hours(1));
+    const std::filesystem::perms readable = std::filesystem::status(locked).permissions();
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+
+    if (!std::ifstream(locked, std::ios::binary).is_open())
+    {
+        campaign.Serial++;
+        const std::expected<std::vector<uint8_t>, std::string> later = campaign.Image();
+        REQUIRE(later.has_value());
+        CHECK(MCCoopCampaign::KeepHostsCopy(*later, false) == MCCoopKept::NotWritten);
+        CHECK(MCCoopCampaign::KeepCopy(*later) == MCCoopKept::NotWritten);
+    }
+
+    std::filesystem::permissions(locked, readable);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), image), std::optional<size_t>());
 }
 
 /// <summary>
@@ -3359,6 +3442,111 @@ TEST_CASE_ISOLATED("game: co-op seats: a company with nothing left to field is t
     }
 
     CHECK_EQ(topUpAt(0), 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Nobody is left out"): with fewer MechWarriors for hire than seats
+/// without one, as many of the campaign's next are for hire early: those its later stores put up, the soonest first, none
+/// whom a seat has. Red before: a third player of Prometheus had nobody to hire for three missions.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op seats: with too few MechWarriors for hire, the campaign's next are for hire early")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCLogistics& logistics = *GlobalLog();
+    MCCoopCampaign campaign = DealtCampaign(3);
+    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = logistics.PurPilotList->Pilots;
+    // At 1998's second mission. Its store has SIREN and FIEND for hire, SIREN gone; ROOSTER comes with the third's, ISIS
+    // and GUNMAN with the fourth's.
+    logistics.CurrentMission = 1;
+    logistics.SetUpOldPurchasing("purchase01");
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        if (pilot->Status == MCPurPilotData::ForHire && pilot->Callsign != "FIEND")
+        {
+            pilot->Status = MCPurPilotData::Hired;
+        }
+    }
+
+    REQUIRE_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 1);
+    const auto early = [&campaign, &logistics]
+    {
+        std::vector<std::string> names;
+
+        for (const std::shared_ptr<MCPurPilotData>& pilot : MCCoopHireEarly(campaign, logistics))
+        {
+            CHECK_EQ(pilot->Status, MCPurPilotData::ForHire);
+            names.push_back(pilot->Callsign);
+        }
+
+        return names;
+    };
+
+    const auto leaveWithout = [&campaign](size_t seat)
+    {
+        campaign.Seats[seat].Company.WarriorList->Warriors.clear();
+        campaign.Seats[seat].Company.AssignedWarriorList->Warriors.clear();
+    };
+
+    using Names = std::vector<std::string>;
+    // Each with one of their own, then one without and one for hire: the store is as the campaign has it.
+    CHECK(early() == Names{});
+    leaveWithout(1);
+    CHECK(early() == Names{});
+    CHECK_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 1);
+
+    // Two without: one more, whom no seat has already.
+    leaveWithout(2);
+    MCLogWarriorList& own = campaign.Seats[0].Company.WarriorList->Warriors.empty()
+                                ? *campaign.Seats[0].Company.AssignedWarriorList
+                                : *campaign.Seats[0].Company.WarriorList;
+    REQUIRE(!own.Warriors.empty());
+    const std::string callsign = std::exchange(own.Warriors.front()->Callsign, "ROOSTER");
+    CHECK(early() == Names{"ISIS"});
+    std::ranges::find(pilots, "ISIS", &MCPurPilotData::Callsign)->get()->Status = MCPurPilotData::OffShop;
+    own.Warriors.front()->Callsign = callsign;
+    // Listed by another file of theirs than the store names (Bengal Lancers' are; red before: passed over).
+    std::ranges::find(pilots, "ROOSTER", &MCPurPilotData::Callsign)->get()->FileName = "another";
+    CHECK(early() == Names{"ROOSTER"});
+    CHECK(early() == Names{});
+
+    // All three without, and both of those hired by now: the next three.
+    leaveWithout(0);
+
+    for (const std::string_view hired : {"FIEND", "ROOSTER"})
+    {
+        std::ranges::find(pilots, hired, &MCPurPilotData::Callsign)->get()->Status = MCPurPilotData::Hired;
+    }
+
+    CHECK_EQ(early().size(), size_t{3});
+    CHECK_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 3);
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        pilot->Status = MCPurPilotData::OffShop;
+    }
+
+    // At the last mission nobody more, though 1998's campaign lists missions past it, and one of them has a store.
+    constexpr uint32_t MatchStoresMission = 31;
+    const uint32_t last = std::exchange(Mission()->LastScenario, MatchStoresMission);
+    REQUIRE(last < MatchStoresMission);
+    REQUIRE(MatchStoresMission < Mission()->Scenarios.size());
+    logistics.CurrentMission = static_cast<int32_t>(last);
+    // (Were it played: that store's MechWarriors have no status, which is for hire. Red before: passed over.)
+    CHECK_EQ(early().size(), size_t{3});
+    Mission()->LastScenario = last;
+
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        pilot->Status = MCPurPilotData::OffShop;
+    }
+
+    CHECK(early() == Names{});
 }
 
 /// <summary>

@@ -11,6 +11,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCDeploy.h"
@@ -21,6 +22,7 @@
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSettingsModel.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -454,7 +456,7 @@ bool MCCoopSession::HostKept(std::string_view id)
 }
 
 bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
-                               std::optional<bool> allTech)
+                               std::optional<bool> allTech, const std::optional<std::string>& package)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
@@ -477,15 +479,28 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
         return false;
     }
 
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): the campaign's data, a fan campaign's package laid over the
+    // game's own or taken off; what the room's last campaign still has to save goes to that one's folder first.
+    const std::optional<std::string> laidBefore = MCFanCampaign::InPlayId();
+
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value() && laidBefore != package)
+    {
+        current->get().SaveIfDue(true);
+    }
+
+    const bool laid = MCCoopPackages::Lay(package);
     // The co-op room's players on one side, this game's in the first place.
     logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
 
-    if (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech))
+    if (laid && (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech)))
     {
         return true;
     }
 
-    // Not co-op's after all: the room's size again (a refusal is logged there).
+    // Not co-op's after all: the data as they were (one that can't be laid again is logged there).
+    MCCoopPackages::Lay(laidBefore);
+
+    // The room's size again (a refusal is logged there).
     if (most > Seats)
     {
         game->SessionManager->LimitPlayers(most);
@@ -917,6 +932,7 @@ MCCoopSeatTable MCCoopSession::TableNow()
         table.Opening = Campaign.Openings.empty() ? MCCoopStock{} : StockOf(Campaign.Openings.front());
     }
 
+    table.Package = MCCoopPackages::InPlay();
     return table;
 }
 
@@ -1240,18 +1256,18 @@ namespace
 
 void MCCoopSession::LetGo()
 {
-    const MCOptionalRef<MCCoopSession> current = Current();
-
-    if (!current.has_value())
+    if (const MCOptionalRef<MCCoopSession> current = Current(); current.has_value())
     {
-        return;
+        SDL_Log("Co-op: campaign %s let go of", current->get().Campaign.Id.c_str());
+        TakeOwnSeatOut();
+        // (One refused before, in the room or the planning, is tried once more.)
+        current->get().SaveIfDue(true);
+        MultiPlayer()->CoopSession.reset();
     }
 
-    SDL_Log("Co-op: campaign %s let go of", current->get().Campaign.Id.c_str());
-    TakeOwnSeatOut();
-    // (One refused before, in the room or the planning, is tried once more.)
-    current->get().SaveIfDue(true);
-    MultiPlayer()->CoopSession.reset();
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): and its fan campaign's package, whose saves are written to its
+    // own folder; with no campaign held too (its match done with, or a room whose host's campaign never came).
+    MCCoopPackages::TakeOff();
 }
 
 MCCoopSession::~MCCoopSession()
@@ -1853,7 +1869,9 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     {
         const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
 
-        if (!facts.has_value() || facts->Id != _Table.CampaignId)
+        // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): of the campaign's own data too, before it's
+        // written over the copy kept.
+        if (!facts.has_value() || facts->Id != _Table.CampaignId || facts->Package != MCFanCampaign::InPlayId())
         {
             return dropped();
         }
@@ -1897,25 +1915,33 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
 {
     TendKeeping();
 
-    // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from a
-    // host, may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
-    // fewer than one replayed and shopped in), so it's taken as this game's own line and backed up.
+    // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from this
+    // host (or from the one before it, where this host's save is a later one; one held back already stays so, as this
+    // host's saves pass its serial without it), may have been played on apart, whatever its serial (which counts saves:
+    // a campaign further on may have had fewer than one replayed and shopped in), so it's taken as this game's own line
+    // and backed up.
     if (!_LineJudged)
     {
         // (Read once the copies asked for are written: the line is this thread's then.)
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
-        _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _Line->Kept);
+        const auto serial = [](std::span<const uint8_t> copy)
+        {
+            return MCCoopCampaign::Facts(copy)
+                .transform([](const MCCoopCopy& facts) { return facts.Serial; })
+                .value_or(0);
+        };
+
+        const auto isHosts = [this, &serial, save](std::span<const uint8_t> copy)
+        {
+            return std::ranges::equal(copy, _Line->Kept) &&
+                   (_Line->From == _Table.HostKey || (!_Line->Own && MCSerialBefore(serial(copy), serial(save))));
+        };
+
+        _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !isHosts(*kept);
         _LineJudged = true;
 
         if (_Line->Own)
         {
-            const auto serial = [](std::span<const uint8_t> copy)
-            {
-                return MCCoopCampaign::Facts(copy)
-                    .transform([](const MCCoopCopy& facts) { return facts.Serial; })
-                    .value_or(0);
-            };
-
             SDL_Log("Co-op: this game's copy of campaign %s (serial %u) isn't the host's (serial %u): the room plays "
                     "the host's, this copy backed up before the host's takes its place",
                     std::string(id).c_str(), serial(*kept), serial(save));
@@ -1937,7 +1963,8 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
     // A refusal or a disk that didn't take it (logged): the session goes on with the save it holds, and the next save is
     // tried as this one was, a backup not written with it. (Written in place of one still waiting, whose serial the host
     // may wait to hear of.)
-    const uint64_t write = MCCoopCampaign::KeepLater(id, {save.begin(), save.end()}, {.Hosts = _Played, .Line = _Line});
+    const uint64_t write = MCCoopCampaign::KeepLater(id, {save.begin(), save.end()},
+                                                     {.Hosts = _Played, .Line = _Line, .From = _Table.HostKey});
     _Keeping = MCKeeping{.Write = write, .Taken = taken.has_value() || !_Keeping.has_value() ? taken : _Keeping->Taken};
 }
 
@@ -2035,6 +2062,26 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     }
 
     MCCoopSession& session = *current;
+
+    // Port-only (the workspace's SPEC-coop.md, "Hosting"): the campaign's data under it, a fan campaign's package laid or
+    // taken off, before its saves are looked for (they're in the package's own folder). One this game can't play as the
+    // host does isn't taken: the room's file check, which follows, says so to both players.
+    if (table.Package != MCCoopPackages::InPlay())
+    {
+        if (session.OwnSeatIn.has_value() || (table.Package.has_value() && MCCoopPackages::Lacking(*table.Package)))
+        {
+            SDL_Log("Co-op: a seat table of campaign %s dropped: this game doesn't play its data (%s)",
+                    table.CampaignId.c_str(), table.Package.has_value() ? table.Package->Id.c_str() : "the game's own");
+            return;
+        }
+
+        session.SaveIfDue(true);
+
+        if (!MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })))
+        {
+            return;
+        }
+    }
 
     // Another campaign hosted: what was held of the last one goes.
     if (table.CampaignId != session._Table.CampaignId && !session.OwnSeatIn.has_value())
@@ -3074,31 +3121,6 @@ namespace
         return last.has_value() ? static_cast<int32_t>(last->AttackerId) : MCMover::NoDisabler;
     }
 
-    /// <summary>The callsigns of every seat's MechWarriors, spare and in its force.</summary>
-    std::set<std::string> CallsignsHeld(const MCCoopCampaign& campaign)
-    {
-        std::set<std::string> held;
-
-        for (const MCCoopSeat& seat : campaign.Seats)
-        {
-            for (const MCLogWarriorList* list :
-                 {seat.Company.WarriorList.get(), seat.Company.AssignedWarriorList.get()})
-            {
-                if (list == nullptr)
-                {
-                    continue;
-                }
-
-                for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
-                {
-                    held.insert(warrior->Callsign);
-                }
-            }
-        }
-
-        return held;
-    }
-
     /// <summary>A part's name as its log line and the dealt list say it: its component's.</summary>
     std::string PartName(uint8_t masterId)
     {
@@ -3673,7 +3695,7 @@ void MCCoopSession::Gather(MCCoopAfterMission& after)
         }
     }
 
-    std::set<std::string> held = CallsignsHeld(Campaign);
+    std::set<std::string> held = MCCoopCallsignsHeld(Campaign);
 
     for (const auto& [mech, pilot] : handed)
     {
@@ -3770,8 +3792,7 @@ void MCCoopSession::MissionGone()
     }
 }
 
-std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after,
-                                                      std::set<int32_t>& killed)
+std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after, MCPilotsGone& gone)
 {
     if (seat >= _SeatImages.size() || seat >= after.ResultsFiles.size() || after.ResultsFiles[seat].empty())
     {
@@ -3823,7 +3844,14 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         // The MechWarriors the mission handed over join its spare pilots.
         for (size_t spare = 0; spare < after.Spares[seat]; spare++)
         {
+            const int32_t id = logistics->NextWarriorID;
             logistics->WarriorList->AddWarrior(results, after.FirstSpare[seat] + static_cast<int32_t>(spare), true);
+
+            if (const auto joined = std::ranges::find(logistics->WarriorList->Warriors, id, &MCLogWarrior::Id);
+                joined != logistics->WarriorList->Warriors.end())
+            {
+                gone.HandedOver.insert((*joined)->DescIndex);
+            }
         }
 
         // The shop's MechWarriors killed here, marked so in the campaign's shop after the last seat's load.
@@ -3831,7 +3859,7 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         {
             if (pilot->Status == MCPurPilotData::Killed)
             {
-                killed.insert(pilot->DescIndex);
+                gone.Killed.insert(pilot->DescIndex);
             }
         }
 
@@ -3939,13 +3967,13 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     // mission played (MCLogistics::ReadCampaignShopEnd), as it does after single player's mission start set it.
     const int32_t lastState = std::exchange(LastLogisticsMissionState, after.Mission);
     const size_t seats = Campaign.Seats.size();
-    std::set<int32_t> killed;
+    MCPilotsGone gone;
     std::vector<MCCoopCompany> companies;
 
     // Each beside the campaign's own, which takes them once every seat's are read.
     while (companies.size() < seats)
     {
-        std::optional<MCCoopCompany> company = SeatAfter(companies.size(), after, killed);
+        std::optional<MCCoopCompany> company = SeatAfter(companies.size(), after, gone);
 
         if (!company.has_value())
         {
@@ -3974,9 +4002,26 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
         Campaign.Seats[seat].Company = std::move(companies[seat]);
     }
 
-    for (const int32_t pilot : killed)
+    // A MechWarrior handed over to one seat is hired, as one a player hires: the others' shops offered him still, and a
+    // second of him was hired.
+    for (const int32_t pilot : gone.HandedOver)
+    {
+        logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Hired);
+    }
+
+    for (const int32_t pilot : gone.Killed)
     {
         logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
+    }
+
+    // Fewer MechWarriors for hire than seats without one: the campaign's next, early (none follows the last mission).
+    if (!after.Last)
+    {
+        for (const std::shared_ptr<MCPurPilotData>& pilot : MCCoopHireEarly(Campaign, *logistics))
+        {
+            SDL_Log("Co-op: %s is for hire early, after mission %d of campaign %s: fewer were than seats without one",
+                    pilot->Callsign.c_str(), after.Mission, Campaign.Id.c_str());
+        }
     }
 
     // A seat left with nothing to field in the next mission given the points to (none follows the last).
@@ -4159,6 +4204,11 @@ bool MCCoopSession::TakeOverRoom()
     // (One before the table's, the last seating's still on its way, is the room's campaign all the same.)
     std::vector<uint8_t> save = std::exchange(session._HostsSave, {});
 
+    // (Its data first, which its save is read with: off where its host had asked about another map, which this game's
+    // room never came to play.)
+    static_cast<void>(
+        MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })));
+
     if (save.empty() || !MCCoopCampaign::Keeps(save, MCCoopSeatKey(table.CampaignId)))
     {
         SDL_Log(
@@ -4195,12 +4245,26 @@ bool MCCoopSession::TakeOverRoom()
     session._SaveBehind.reset();
     session._SaveUnkept = MCCoopCampaign::ReadCopy(session.Campaign.Id) != session._Save;
     session._CopySaved = table.CopySaved;
-    // A new campaign's table names no copy: its first planning hasn't begun.
-    session._Fresh = table.CopyPlayer == 0;
+    // A new campaign's table names no copy: its first planning hasn't begun. (Unless this game has planned in it since: a
+    // first mission lost gives no save, so no table after it, and what the planning bought isn't dealt again.)
+    session._Fresh = table.CopyPlayer == 0 && !session._Played;
     session._StartFile = MCSaves::StartFileOf(MCCoopRows::CampaignOf(MCCoopCopy{.Planet = session.Campaign.Planet}));
     // (Its own seat is there: looked for above.)
     static_cast<void>(session.OpenAnew());
     session._Table = session.TableNow();
+
+    // A packet of other data than the campaign's (its host had just changed campaigns) isn't among these to load: the
+    // room is shown again without it, the campaign's own chosen then (RoomTakenOver).
+    std::string& loaded = GlobalLog()->Room.LoadedMission;
+
+    if (const std::optional<MCCoopRoom::MCNamed> shown = MCCoopRoom::Named(loaded);
+        (shown.has_value() ? shown->Package : std::nullopt) != session._Table.Package)
+    {
+        SDL_Log("Co-op: the room's packet %s isn't of campaign %s's data: the room is shown again without it",
+                loaded.c_str(), session.Campaign.Id.c_str());
+        loaded.clear();
+    }
+
     SDL_Log("Co-op: campaign %s hosted on by this game at serial %u, its host gone%s%s", session.Campaign.Id.c_str(),
             session.Campaign.Serial, session._Fresh ? ", a new campaign still" : "",
             session._SaveUnkept ? "; it isn't this game's copy yet" : "");
@@ -4221,8 +4285,10 @@ void MCCoopSession::RoomTakenOver()
     const std::vector<std::string>& missions = Mission()->Scenarios;
     const auto mission = static_cast<size_t>(std::max(session.Campaign.Mission, 0));
 
-    if (const std::optional<std::string> shown = MCCoopRoom::MissionOf(logistics->Room.LoadedMission);
-        !shown.has_value() || mission >= missions.size() || MCPort::StrICmp(*shown, missions[mission]) != 0)
+    // (Its package's: another campaign's packet for a mission of the same name isn't this one's.)
+    if (const std::optional<MCCoopRoom::MCNamed> shown = MCCoopRoom::Named(logistics->Room.LoadedMission);
+        !shown.has_value() || mission >= missions.size() || MCPort::StrICmp(shown->Mission, missions[mission]) != 0 ||
+        shown->Package != session._Table.Package)
     {
         session.ChooseMission();
     }
@@ -4234,6 +4300,17 @@ void MCCoopSession::RoomTakenOver()
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
     {
         game->SessionManager->ReopenSession();
+    }
+}
+
+void MCCoopSession::RoomPlaysMatch()
+{
+    // (A planning's seat is given back as the planning is left: LetGo's other callers.)
+    if (const MCOptionalRef<MCCoopSession> current = Current();
+        current.has_value() && !current->get().Hosting && !current->get().OwnSeatIn.has_value())
+    {
+        SDL_Log("Co-op: the room's host plays a match now");
+        LetGo();
     }
 }
 

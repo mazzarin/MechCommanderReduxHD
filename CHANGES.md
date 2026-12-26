@@ -229,6 +229,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
   CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
   chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** The fan campaigns play in co-op too: each one's page in CAMPAIGNS has CO-OP, and a room's CHOOSE CAMPAIGN
+  lists them. Every player needs the same version of the campaign. One without it is told to get it in CAMPAIGNS, and
+  the host is told who lacks it.
 - **Redux HD.** In a co-op battle the panel has SALVAGE beside CHAT, as in single player: the enemy 'Mechs left whole and
   what any player captured, one list for everyone. Alt+S opens it, Alt+C CHAT. The results share it out as before.
   Before, only CHAT was there. While the host has an earlier version, the others' lists stay empty.
@@ -243,6 +246,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In a co-op room its host has left, the units a mission holds back for the players (1-2, 1-3, 2-1, 3-5, 4-1
   and 5-5) are its next host's, and the mission finds them. Before, they were nobody's, and 2-1's escort failed at once.
   As before while a player in the room has an earlier version.
+- **Redux HD.** A room whose host went from a co-op campaign to a match and then left goes on as the match's: it was the
+  campaign's again under its next host, or its players were sent back to their games.
 - **Redux HD.** A room whose co-op campaign was called off, as when a player's game doesn't have its mission, plays a
   match again once its host chooses a map. Before, everyone was put back on Team 1 and START never lit.
 - **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and
@@ -679,6 +684,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   CLASSIC's does, in a match and in co-op. Before, it did nothing. The payload's weight and COMBAT EFFECTIVENESS there are
   the 'Mech's as its player outfitted it, in CLASSIC too: they were its variant's as sold.
 - **Redux HD.** MODERN's BRIEFING lists a vehicle's weapons and equipment, as CLASSIC's does.
+- **Redux HD.** A co-op campaign's BRIEFING lists the battle's own objectives, time limit and fire support, as single
+  player's does. It listed those its text names.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
@@ -986,6 +993,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   lines MODERN's room has shown.
 - **Redux HD.** A match goes on without a player who leaves its briefing, for players whose launcher started their game
   too, while each team still has a player. Before, their games closed.
+- **Redux HD.** With a fan campaign under way in single player, a match's next room (by REMATCH, or hosted or joined after
+  its results) plays the game's own files. It read the campaign's, and the other players' files didn't match them.
 - **Redux HD.** A match's results no longer offer REMATCH when the host's launcher started the host's game. It never came,
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
@@ -1155,6 +1164,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When the host of a co-op room hosted from the menus leaves as the next mission's room opens, or just
   before it does, the room goes on with its campaign. Before, everyone was sent back to their games, or was left in a room
   that couldn't start. A room hosted from a launcher doesn't go on like this.
+- **Redux HD.** A new co-op campaign whose host leaves after its first mission was lost keeps each player's 'Mechs and
+  purchases under the next host. Before, a player who joined then had everything dealt out again.
+- **Redux HD.** A co-op player's copy of the campaign that is further on than the next host's is backed up before the
+  host's takes its place, and one that is there but can't be opened is never written over.
+- **Redux HD.** After a won co-op mission with fewer MechWarriors for hire than players without one, the campaign's next
+  are for hire early, at their usual price: in Prometheus the third player can hire one for the second mission. Before, they
+  had vehicles alone until the fifth.
+- **Redux HD.** A co-op script that takes strikes away does so on every player's game after the strikes called before it.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.
 - **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's

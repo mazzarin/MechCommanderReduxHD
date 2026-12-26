@@ -845,6 +845,31 @@ TEST_CASE("fan campaign: every campaign's saves are listed, each its own")
 }
 
 /// <summary>
+/// With the game folder as the user folder (--user) a package's writes go to the package's own folder: its campaign.json
+/// stays as it is when it plays, no record in its place (red before: the record listed none of its files, so co-op and
+/// the updater couldn't tell its version).
+/// </summary>
+TEST_CASE("fan campaign: with the game folder as the user folder its campaign.json stays as it is")
+{
+    const MCCampaignFolders folders("portable");
+    const std::filesystem::path install = folders.Install.Path();
+    const std::filesystem::path manifest = PackageIn(install) / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
+    const auto text = [&manifest]
+    {
+        std::ifstream file(manifest, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+
+    const std::string before = text();
+    REQUIRE(!before.empty());
+
+    const MCCampaignFiles files(folders, false);
+    MCFileSystem::SetUserRoot(install);
+    REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    CHECK_EQ(text(), before);
+}
+
+/// <summary>
 /// A campaign's data read without playing it, as it would be in play: a file loose in its package, then the install's,
 /// then the archives of both in name order; its saves in its writes alone. The release's own read the install's.
 /// </summary>

@@ -1,10 +1,17 @@
 #pragma once
 
+#include "MCTest.h"
+#include "abl/MCAblCompiler.h"
+#include "abl/MCAblModule.h"
+#include "abl/MCAblRuntime.h"
+#include "abl/MCAblSymbolTable.h"
 #include "lib/MCFitIniFile.h"
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -88,4 +95,56 @@ inline std::optional<MCMissionModules> MCReadMissionModules(const std::string& m
     }
 
     return modules;
+}
+
+/// <summary>
+/// Every routine the scripts of mission <paramref name="mission"/> ("mis0101") call: the libraries it loads, its script
+/// and its units' brains, compiled as the scenario compiles them. One that won't open or compile fails the test.
+/// </summary>
+inline std::vector<MCAblRoutineKey> MCMissionCalls(const std::string& mission)
+{
+    std::vector<MCAblRoutineKey> called;
+    const std::optional<MCMissionModules> loaded =
+        MCReadMissionModules(MCLowerPath(std::format("data\\missions\\{}.fit", mission)));
+    REQUIRE(loaded.has_value());
+    AblInit();
+
+    for (const std::string& library : loaded->Libraries)
+    {
+        REQUIRE_EQ(AblLoadLibrary(library), 0);
+    }
+
+    // The libraries' calls, as the runtime registered them.
+    for (int32_t handle = 0; handle < AblRuntime()->ModuleCount(); handle++)
+    {
+        std::ranges::copy(AblRuntime()->Module(handle).RoutinesCalled, std::back_inserter(called));
+    }
+
+    for (const std::string& module : loaded->Modules)
+    {
+        MCTest::Scope scope(module);
+        auto compiled = MCAblCompiler::Compile(module, {});
+        CHECK(compiled.has_value());
+
+        if (compiled.has_value())
+        {
+            std::ranges::copy(compiled->RoutinesCalled, std::back_inserter(called));
+        }
+    }
+
+    AblClose();
+    return called;
+}
+
+/// <summary>The names of <paramref name="keys"/>, between commas.</summary>
+inline std::string MCRoutineNames(std::span<const MCAblRoutineKey> keys)
+{
+    std::string names;
+
+    for (const MCAblRoutineKey key : keys)
+    {
+        names += std::format("{}{}", names.empty() ? "" : ", ", MCAblRoutineName(key));
+    }
+
+    return names;
 }

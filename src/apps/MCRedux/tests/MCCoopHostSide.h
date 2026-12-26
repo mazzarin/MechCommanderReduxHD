@@ -9,6 +9,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCCoopStates.h"
 #include "logistics/MCCoopUnsaved.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -17,13 +18,17 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCMultiPlayer.h"
 
 #include <cstdint>
 #include <deque>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,6 +73,80 @@ namespace MCCoopHostSide
         session.SaveIfDue(true);
         MCCoopCampaign::FinishKeeping();
         session.SaveIfDue(false);
+    }
+
+    /// <summary>A won mission's result, as the results are written with it.</summary>
+    constexpr uint32_t WonResult = 5;
+
+    /// <summary>
+    /// The results of a win at the mission <paramref name="campaign"/> is at, as the host's game gathers them, each seat's file written:
+    /// <paramref name="points"/> for each seat and nothing else, the host's player its one finisher.
+    /// </summary>
+    inline MCCoopAfterMission WinFor(const MCCoopCampaign& campaign, uint32_t points)
+    {
+        const size_t seats = campaign.Seats.size();
+        MCCoopAfterMission after{.Result = WonResult,
+                                 .Won = true,
+                                 .Mission = campaign.Mission,
+                                 .DealTurn = campaign.DealTurn,
+                                 .Finishers = {0},
+                                 .ResultsFiles = std::vector<std::string>(seats),
+                                 .FirstSpare = std::vector<int32_t>(seats),
+                                 .Spares = std::vector<size_t>(seats),
+                                 .GoneVehicles = std::vector<std::vector<uint32_t>>(seats)};
+
+        for (size_t seat = 0; seat < seats; seat++)
+        {
+            after.ResultsFiles[seat] = MCCoopTempName(std::format("coopwin{}", seat));
+            REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Points = points},
+                                                                       after.FirstSpare[seat]),
+                       0);
+        }
+
+        return after;
+    }
+
+    /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
+    constexpr uint32_t HostElsewhere = 0x7A11;
+
+    /// <summary>
+    /// This game, hosting its room, its guest instead: told <paramref name="table"/> by a host elsewhere, then sent that
+    /// host's save <paramref name="save"/> whole, as its pieces come (none when empty).
+    /// </summary>
+    inline void AsGuestTold(const MCCoopSeatTable& table, const std::vector<uint8_t>& save = {})
+    {
+        REQUIRE(MCCoopSession::Current().has_value());
+        MCCoopSession& session = *MCCoopSession::Current();
+        MultiPlayer()->IsHost = 0;
+        session.Hosting = false;
+        session.Campaign = {};
+        session.HoldImages({});
+        MCCoopSession::TakeSeatTable(table);
+
+        if (save.empty())
+        {
+            return;
+        }
+
+        for (const std::vector<uint8_t>& message : MCCoopImageMessages(
+                 MCMPMessageType::CoopSave, {.CampaignId = table.CampaignId, .Serial = table.Serial}, save))
+        {
+            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+            REQUIRE(piece.has_value());
+            REQUIRE(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
+        }
+
+        REQUIRE(session.MakeSave().value_or(std::vector<uint8_t>()) == save);
+    }
+
+    /// <summary>
+    /// That host, <paramref name="name"/>, gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).
+    /// </summary>
+    inline void HostGone(std::string_view name)
+    {
+        MultiPlayer()->IsHost = 1;
+        MultiPlayer()->TakeRoomOptions();
+        GlobalLog()->Room.TakeOverRoom(name);
     }
 
     /// <summary>The host's game to this one, a co-op guest planning with nothing out: its seat and shop as they are now.</summary>

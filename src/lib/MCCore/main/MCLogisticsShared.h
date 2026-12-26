@@ -69,6 +69,12 @@ template <MCFitValue T> bool ReadEntry(MCFitIniFile& file, std::string_view name
 int32_t OpenKept(MCFitIniFile& file, const std::string& path);
 
 /// <summary>
+/// A vehicle's crew field, its terminator with it. Port fix (OB-093): the original read up to 255 characters into it.
+/// Eight characters fill it, as LosTech's crews do.
+/// </summary>
+inline constexpr size_t CrewFieldBytes = 9;
+
+/// <summary>
 /// The text of entry <paramref name="name"/>, as the original's <c>readIdString</c> into a buffer of
 /// <paramref name="maxLength"/> bytes left it: a text of <paramref name="maxLength"/> characters or more is an error
 /// (BufferTooSmall), cut to <paramref name="maxLength"/> characters in <paramref name="text"/>.

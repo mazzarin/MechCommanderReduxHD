@@ -8,6 +8,7 @@
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
 // image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
 
+#include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopUnsaved.h"
 #include "network/MCMultiPlayerMessages.h"
 
@@ -136,6 +137,11 @@ struct MCCoopSeatTable
     /// <summary>The company of the seat the campaign would open next; none at its most seats.</summary>
     std::optional<MCCoopStock> Opening;
     std::vector<MCCoopSeatRow> Rows;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Hosting"): a fan campaign's package as the host has it, which a guest lays
+    /// over its data to take the campaign; none: 1998's, whose tables are as earlier builds send and read them.
+    /// </summary>
+    std::optional<MCCoopPackage> Package;
 
     bool operator==(const MCCoopSeatTable&) const = default;
 };

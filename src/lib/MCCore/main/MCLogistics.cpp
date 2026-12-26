@@ -43,6 +43,7 @@
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCNameFilter.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCTelemetry.h"
 #include "main/MCUpdater.h"
@@ -841,6 +842,12 @@ auto MCLogistics::LeaveMatchAtMainMenu() -> void
 
         MCGameContext::Current().SetMultiPlayer(nullptr);
         MCChatView::SetUnread(false);
+
+        // Port-only (SPEC-campaigns.md): the campaign held's data under the main menu again (MCMainMenuScreen::OnShow).
+        if (MCFanCampaign::Change(MCFanCampaign::Held()))
+        {
+            MCFanCampaign::Shown();
+        }
     }
 }
 

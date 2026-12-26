@@ -12,6 +12,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
@@ -221,8 +222,8 @@ std::string MCCoopMission::MissionName()
     }
 
     const MCCoopCampaign& campaign = game->CoopSession->Campaign;
-    const MCSaves::MCSave named =
-        MCSaves::ReleaseMission(MCCoopRows::CampaignOf(MCCoopCopy{.Planet = campaign.Planet}), campaign.Mission);
+    const MCSaves::MCSave named = MCSaves::CampaignMission(
+        MCCoopRows::CampaignOf(MCCoopCopy{.Planet = campaign.Planet}), MCFanCampaign::InPlayId(), campaign.Mission);
     return named.Read ? MCMainMenuModel::Stands(named.Operation, named.Mission) : std::string(ThisMission);
 }
 

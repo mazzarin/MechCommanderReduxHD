@@ -2980,16 +2980,15 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
     MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
-    const bool multiplayer = MultiPlayer() != nullptr;
     // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op campaign's mission headed as single player's, its
     // title, operation and number; a match's as its side's.
     const MCOptionalRef<MCCoopSession> coop = MCCoopIds::Played() ? MCCoopSession::Current() : std::nullopt;
-    const bool match = multiplayer && !MCCoopIds::Played();
+    const bool match = MultiPlayer() != nullptr && !MCCoopIds::Played();
 
     // Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): a mission's objectives, time limit and fire support
-    // as its battle has them (MCBriefingText::UseBattle); a match's are its rules' and its sides'.
+    // as its battle has them (MCBriefingText::UseBattle), a co-op campaign's too; a match's are its rules' and its sides'.
     if (const std::optional<MCBriefingText::MCBattle> battle =
-            multiplayer || scenario.empty() ? std::nullopt : MCLogistics::BattleOf(scenario);
+            match || scenario.empty() ? std::nullopt : MCLogistics::BattleOf(scenario);
         battle.has_value())
     {
         MCBriefingText::UseBattle(read.Briefing, *battle);

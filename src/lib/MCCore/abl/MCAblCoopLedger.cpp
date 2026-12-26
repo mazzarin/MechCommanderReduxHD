@@ -193,7 +193,8 @@ namespace
     /// <summary>
     /// Effects co-op's own message takes: the objectives' status, kind, timers and markers; music, sound effects, Betty
     /// and videos; sides, capturability and captures; contacts, units switched on and off and made; reveals; salvage
-    /// stocked and marked; gates, animations, building names and trains; a pilot's scripted line (every game hears it).
+    /// stocked and marked; gates, animations, building names and trains; a pilot's scripted line (every game hears it);
+    /// the players' strikes, given or taken (some fan missions' artillery crates; no 1998 campaign's).
     /// </summary>
     constexpr Key CoopEffects[] = {
         Key::SetObjectiveTimer, Key::SetObjectiveStatus, Key::SetObjectiveType, Key::PlayDigitalMusic,
@@ -202,7 +203,7 @@ namespace
         Key::SetObjectActive,   Key::ObjectCreate,       Key::SetRevealed,      Key::SetSalvage,
         Key::SetSalvageStatus,  Key::SetObjectivePos,    Key::LockGateOpen,     Key::LockGateClosed,
         Key::ReleaseGateLock,   Key::SetAnimation,       Key::SetBuildingName,  Key::SetTrainSpeed,
-        Key::PlaySpeech};
+        Key::PlaySpeech,        Key::SetStrikes,         Key::AddStrikes};
 
     constexpr auto Ledger = []
     {

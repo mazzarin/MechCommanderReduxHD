@@ -4,7 +4,6 @@
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCMainMenuModel.h"
 #include "ui/MCMenusStyle.h"
-#include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
@@ -150,8 +149,7 @@ void MCChooseCampaignWindow::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(CancelId, [this] { PressCancel(); });
     OnClick(ChooseId, [this] { PressChoose(); });
     // The first opening's picture, set as its document is read: its preparation reads it ahead with the others.
-    _Picture.Want(*this,
-                  _Choose.Scenario().empty() ? std::string() : MCRmlArt::MapSource(_Choose.Scenario(), std::nullopt));
+    _Picture.Want(*this, _Choose.MapSource());
 }
 
 std::optional<MCRmlScreen::MCDrawnList> MCChooseCampaignWindow::DrawnListAt(Rml::Vector2i point)
@@ -423,8 +421,7 @@ void MCChooseCampaignWindow::ShowModel()
          dot == std::string::npos ? std::string() : line.substr(dot + MCCoopRows::LineDot.size()));
     Keep(_Model, "can_choose", _CanChoose, _Choose.Choice().has_value());
     ListClassic();
-    _Picture.Want(*this,
-                  _Choose.Scenario().empty() ? std::string() : MCRmlArt::MapSource(_Choose.Scenario(), std::nullopt));
+    _Picture.Want(*this, _Choose.MapSource());
 }
 
 void MCChooseCampaignWindow::PickCampaign(int at)

@@ -26,6 +26,7 @@
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "platform/MCInput.h"
 #include "terrain/MCMinimap.h"
@@ -353,6 +354,41 @@ TEST_CASE_ISOLATED("game: a co-op seat's results leave a handed-over 'Mech to be
     int32_t firstSpare = 0;
     REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(name, {.Bay = {mech}}, firstSpare), 0);
     CHECK(mech->NotMineYet);
+    MCFileSystem::RemoveFile(GamePath(SavePath, name, ".pkk"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Salvage and shares"): a MechWarrior the mission hands over is
+/// written into a co-op seat's results as a spare one, in no 'Mech. Red before: marked as assigned to one, it was left
+/// out of the seat's next save, gone from the campaign (some fan missions hand one over; 1998's none).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op seat's results give a handed-over MechWarrior as a spare one, in no 'Mech")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartMissionOne(MCInterfaceStyle::Classic);
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mover != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+    REQUIRE(pilot != nullptr);
+    const std::string name = MCCoopTempName("coopspare");
+    int32_t firstSpare = 0;
+    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(name, {.Spares = {pilot}}, firstSpare), 0);
+    MCPacketFile results;
+    REQUIRE_EQ(results.Open(GamePath(SavePath, name, ".pkk")), NO_ERR);
+    REQUIRE_EQ(results.SeekPacket(firstSpare), NO_ERR);
+    {
+        MCFitIniFile profile;
+        REQUIRE_EQ(profile.Open(results, results.GetPacketSize()), NO_ERR);
+        REQUIRE_EQ(profile.SeekBlock("General"), NO_ERR);
+        CHECK(profile.Read<std::string>("Callsign") == pilot->Callsign);
+        CHECK(profile.Read<bool>("Assigned") == false);
+    }
+
+    results.Close();
     MCFileSystem::RemoveFile(GamePath(SavePath, name, ".pkk"));
 }
 

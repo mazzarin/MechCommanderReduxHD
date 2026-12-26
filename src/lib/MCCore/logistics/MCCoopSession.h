@@ -288,11 +288,14 @@ public:
     /// wants its players (MCRoomModel's: no one on the second team), a launcher's room for more made one for a campaign's
     /// seats (refused with more in; its size again if the campaign isn't hosted), then the copy it keeps of campaign
     /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
-    /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). Whether it could be
-    /// (logged when not).
+    /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). The campaign is of the
+    /// fan campaign's package <paramref name="package"/>, laid over the game's data from here until the room plays
+    /// something else or is left (<see cref="LetGo"/>); none: 1998's, on the game's own data. Whether it could be
+    /// (logged when not: the data as they were).
     /// </summary>
     static bool HostInRoom(std::string_view startFile, const std::optional<std::string>& kept,
-                           std::optional<bool> allTech = std::nullopt);
+                           std::optional<bool> allTech = std::nullopt,
+                           const std::optional<std::string>& package = std::nullopt);
 
     // ---- Every game's ----
 
@@ -485,6 +488,12 @@ public:
     /// may have gone with another just chosen).
     /// </summary>
     static void RoomTakenOver();
+    /// <summary>
+    /// Port fix (Redux HD): the room's host has loaded a match's map: the co-op campaign a guest was told of goes, with
+    /// its data, as the host's went (MCRoomModel::ChooseMission). A room left by its host then is a match's to take over.
+    /// </summary>
+    static void RoomPlaysMatch();
+
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Leaving"): whether this game's room is a co-op campaign's by its host's
     /// word (a seat table), which can come before the room's mission has loaded here.
@@ -1068,14 +1077,24 @@ private:
     /// campaign and each seat as before the mission, as a save not made does, and the player is told.
     /// </summary>
     bool Apply(MCCoopAfterMission& after);
+    /// <summary>
+    /// A mission's MechWarriors no seat's shop offers from then on, by their description (MCPurPilotData::DescIndex): those
+    /// killed in it, and those it handed over to a seat.
+    /// </summary>
+    struct MCPilotsGone
+    {
+        std::set<int32_t> Killed;
+        std::set<int32_t> HandedOver;
+    };
+
     /// <summary>The seats' results files (<see cref="Gather"/>) deleted, done with.</summary>
     void DropResultsFiles();
     /// <summary>
     /// The host: seat <paramref name="seat"/>'s company after the mission, read from its image with its results file (<see
-    /// cref="ApplyResults"/>), the shop's MechWarriors killed there added to <paramref name="killed"/>; none when they
-    /// don't read (logged). The campaign's own seat is left as it is.
+    /// cref="ApplyResults"/>), the shop's MechWarriors killed or handed over there added to <paramref name="gone"/>; none
+    /// when they don't read (logged). The campaign's own seat is left as it is.
     /// </summary>
-    std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after, std::set<int32_t>& killed);
+    std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after, MCPilotsGone& gone);
     /// <summary>
     /// After a mission, the campaign moved on and saved or kept where it was (a lost mission, a seat's results unread, a
     /// save not made): every seat read from its image, which also leaves the logistics, made new on the way back from the
