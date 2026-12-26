@@ -2,15 +2,17 @@
 #include "../MapCommand.h"
 #include "../../MCRedux/MCGameFolder.h"
 #include "../../MCRedux/MCRestart.h"
+#include "../window/WindowProgram.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
-// Port-only (Redux HD): the Mac's MCEditor, beside the game's program in the app: the map editor without its windows, which
-// are Windows' only. It does what Windows' MCEditor.exe does from a command line: the map command (MapCommand.h).
+// Port-only (Redux HD): the Mac's MCEditor, beside the game's program in the app: the map editor's window
+// (window/MainWindow.h), and with --map the map command (MapCommand.h), as Windows' MCEditor.exe has both.
 
 namespace
 {
@@ -52,10 +54,26 @@ int main(int argc, char* argv[])
     setMapCommandFolder(gameFolder(line.folder));
     setMapCommandGame(MCProgramPath().parent_path() / GAME_PROGRAM);
 
-    if (const auto player = MCGameFolder::PlayerFolder(); player.has_value())
+    const auto player = MCGameFolder::PlayerFolder();
+
+    if (player.has_value())
     {
         setMapCommandPlayer(*player);
     }
 
-    return runMapCommand(line.arguments, std::cout);
+    if (std::ranges::contains(words, MAP_COMMAND_OPTION))
+    {
+        return runMapCommand(line.arguments, std::cout);
+    }
+
+    auto options = windowOptionsOf(line.arguments);
+
+    if (!options)
+    {
+        std::cout << options.error() << ". The map command starts with " << MAP_COMMAND_OPTION << ".\n";
+        return MAP_COMMAND_NOT_RUN;
+    }
+
+    options->player = player.value_or(std::filesystem::path());
+    return runEditorWindow(*options, std::cout);
 }

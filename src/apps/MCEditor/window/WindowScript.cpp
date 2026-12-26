@@ -1,0 +1,523 @@
+#include "stdafx.h"
+#include "window/WindowScript.h"
+#include "platform/MCWindows1252.h"
+#include "window/WindowNumbers.h"
+
+#include <format>
+#include <fstream>
+#include <ostream>
+#include <sstream>
+
+namespace
+{
+    constexpr std::string_view PLACES = " to ";
+    constexpr std::string_view CELL_PLACE = "cell ";
+    constexpr std::string_view PIECE_PLACE = "piece ";
+    constexpr std::string_view PATH_SEPARATOR = " > ";
+    constexpr std::string_view COMMAND_KEY = "Cmd+";
+    constexpr std::string_view SHIFT_KEY = "Shift+";
+    constexpr std::string_view ALT_KEY = "Alt+";
+#ifdef __APPLE__
+    constexpr SDL_Keymod COMMAND_HELD = SDL_KMOD_LGUI;
+#else
+    constexpr SDL_Keymod COMMAND_HELD = SDL_KMOD_LCTRL;
+#endif
+
+    struct AnswerWord
+    {
+        std::string_view word;
+        int answer;
+    };
+
+    constexpr AnswerWord ANSWERS[] = {{"yes", IDYES}, {"no", IDNO}, {"cancel", IDCANCEL}, {"ok", IDOK}};
+
+    std::string trimmed(std::string_view text)
+    {
+        const size_t first = text.find_first_not_of(" \t\r");
+        return first == std::string_view::npos
+                   ? std::string()
+                   : std::string(text.substr(first, text.find_last_not_of(" \t\r") - first + 1));
+    }
+
+    /// <summary>Takes the first word off <paramref name="text"/>.</summary>
+    std::string takeWord(std::string& text)
+    {
+        const size_t end = (std::min)(text.find(' '), text.size());
+        std::string word = text.substr(0, end);
+        text = trimmed(std::string_view(text).substr(end));
+        return word;
+    }
+
+    /// <summary>Takes the word <paramref name="word"/> off the end of <paramref name="text"/>.</summary>
+    bool takeLast(std::string& text, std::string_view word)
+    {
+        if (!text.ends_with(" " + std::string(word)))
+        {
+            return false;
+        }
+
+        text = trimmed(std::string_view(text).substr(0, text.size() - word.size()));
+        return true;
+    }
+
+    std::optional<SDL_FPoint> pairOf(std::string_view text)
+    {
+        const size_t comma = text.find(',');
+
+        if (comma == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        const auto first = numberOf(trimmed(text.substr(0, comma)));
+        const auto second = numberOf(trimmed(text.substr(comma + 1)));
+        return first.has_value() && second.has_value() ? std::optional(SDL_FPoint{*first, *second}) : std::nullopt;
+    }
+
+    /// <summary>The element a script's place names; null for none.</summary>
+    Rml::Element* elementAt(MainWindow& window, const std::string& place)
+    {
+        if (place.starts_with(PIECE_PLACE))
+        {
+            const std::optional<size_t> piece =
+                window.library().indexOf(std::string_view(place).substr(PIECE_PLACE.size()));
+            return piece.has_value() ? window.library().elementOf(*piece) : nullptr;
+        }
+
+        if (place.starts_with('#'))
+        {
+            return window.find(place.substr(1));
+        }
+
+        const bool isQuoted = place.size() > 2 && place.starts_with('"') && place.ends_with('"');
+        return isQuoted ? window.findButton(place.substr(1, place.size() - 2)) : nullptr;
+    }
+
+    /// <summary>A place of the script in the window's pixels.</summary>
+    std::expected<SDL_FPoint, std::string> pixelOf(MainWindow& window, const std::string& place)
+    {
+        if (place.starts_with(CELL_PLACE))
+        {
+            const auto cell = pairOf(std::string_view(place).substr(CELL_PLACE.size()));
+
+            if (!cell.has_value() || window.mapDocument().map == nullptr)
+            {
+                return std::unexpected(std::format("there is no {}", place));
+            }
+
+            const SDL_FPoint point =
+                window.mapPanel().pointOfCell(static_cast<int32_t>(cell->x), static_cast<int32_t>(cell->y));
+
+            if (!window.mapPanel().contains(point))
+            {
+                return std::unexpected(std::format("{} isn't in view", place));
+            }
+
+            return point;
+        }
+
+        if (const auto point = pairOf(place); point.has_value())
+        {
+            const float scale = window.scale();
+            return SDL_FPoint{point->x * scale, point->y * scale};
+        }
+
+        Rml::Element* element = elementAt(window, place);
+
+        if (element == nullptr || !element->IsVisible(true))
+        {
+            return std::unexpected(std::format("there is no {} in the window", place));
+        }
+
+        const Rml::Vector2f middle =
+            element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+        return SDL_FPoint{middle.x, middle.y};
+    }
+
+    /// <summary>The same as SDL's events have it.</summary>
+    std::expected<SDL_FPoint, std::string> pointOf(MainWindow& window, const std::string& place)
+    {
+        return pixelOf(window, place)
+            .transform([density = window.density()](const SDL_FPoint& pixel)
+                       { return SDL_FPoint{pixel.x / density, pixel.y / density}; });
+    }
+
+    void push(SDL_Event event)
+    {
+        SDL_PushEvent(&event);
+    }
+
+    void moveTo(SDL_FPoint point)
+    {
+        SDL_Event event{};
+        event.motion = {.type = SDL_EVENT_MOUSE_MOTION, .x = point.x, .y = point.y};
+        push(event);
+    }
+
+    void pressAt(SDL_FPoint point, uint8_t button, bool isDown)
+    {
+        SDL_Event event{};
+        event.button = {.type = isDown ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP,
+                        .button = button,
+                        .down = isDown,
+                        .clicks = 1,
+                        .x = point.x,
+                        .y = point.y};
+        push(event);
+    }
+
+    /// <summary>The keys the script writes as Windows' menus do ("Del", "F1", "Up Arrow"), by SDL's names.</summary>
+    SDL_Keycode keyNamed(const std::string& name)
+    {
+        constexpr std::pair<std::string_view, SDL_Keycode> NAMES[] = {
+            {"Del", SDLK_DELETE},      {"Enter", SDLK_RETURN},    {"Esc", SDLK_ESCAPE},        {"Up Arrow", SDLK_UP},
+            {"Down Arrow", SDLK_DOWN}, {"Left Arrow", SDLK_LEFT}, {"Right Arrow", SDLK_RIGHT},
+        };
+
+        const auto* known = std::ranges::find(NAMES, name, &std::pair<std::string_view, SDL_Keycode>::first);
+        return known != std::end(NAMES) ? known->second : SDL_GetKeyFromName(name.c_str());
+    }
+
+    std::expected<void, std::string> pressKey(std::string keys)
+    {
+        SDL_Keymod held = SDL_KMOD_NONE;
+        const auto take = [&](std::string_view name, SDL_Keymod with)
+        {
+            if (keys.starts_with(name) && keys.size() > name.size())
+            {
+                keys.erase(0, name.size());
+                held |= with;
+            }
+        };
+
+        take(COMMAND_KEY, COMMAND_HELD);
+        take(SHIFT_KEY, SDL_KMOD_LSHIFT);
+        take(ALT_KEY, SDL_KMOD_LALT);
+        const SDL_Keycode key = keyNamed(keys);
+
+        if (key == SDLK_UNKNOWN)
+        {
+            return std::unexpected(std::format("there is no key {}", keys));
+        }
+
+        for (const bool isDown : {true, false})
+        {
+            SDL_Event event{};
+            event.key = {.type = isDown ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP,
+                         .scancode = SDL_GetScancodeFromKey(key, nullptr),
+                         .key = key,
+                         .mod = held,
+                         .down = isDown};
+            push(event);
+        }
+
+        return {};
+    }
+
+    /// <summary>The menus' item at <paramref name="path"/> ("Edit > Undo"); 0 for none.</summary>
+    uint32_t commandAt(const std::vector<MenuEntry>& menus, std::string_view path)
+    {
+        const size_t end = path.find(PATH_SEPARATOR);
+        const std::string_view name = path.substr(0, end);
+
+        for (const MenuEntry& entry : menus)
+        {
+            if (entry.text == name)
+            {
+                return end == std::string_view::npos
+                           ? entry.command
+                           : commandAt(entry.entries, path.substr(end + PATH_SEPARATOR.size()));
+            }
+        }
+
+        return 0;
+    }
+}
+
+std::expected<std::unique_ptr<WindowScript>, std::string> WindowScript::read(const std::filesystem::path& file,
+                                                                             std::ostream& out)
+{
+    std::ifstream stream(file);
+    std::stringstream text;
+    text << stream.rdbuf();
+
+    if (!stream)
+    {
+        return std::unexpected(std::format("The script {} can't be read.", file.string()));
+    }
+
+    return std::make_unique<WindowScript>(text.str(), out);
+}
+
+WindowScript::WindowScript(const std::string& text, std::ostream& out) : _out(out)
+{
+    std::istringstream lines(text);
+    std::string line;
+
+    for (size_t number = 1; std::getline(lines, line); number++)
+    {
+        if (std::string rest = trimmed(line); !rest.empty() && rest != "#" && !rest.starts_with("# "))
+        {
+            std::string verb = takeWord(rest);
+            _steps.push_back({.line = number, .verb = std::move(verb), .rest = std::move(rest)});
+        }
+    }
+}
+
+void WindowScript::fail(size_t line, const std::string& what)
+{
+    if (!_failure.has_value())
+    {
+        _failure = std::format("line {}: {}", line, what);
+    }
+}
+
+void WindowScript::step(MainWindow& window)
+{
+    if (_failure.has_value() || _next >= _steps.size())
+    {
+        window.stop();
+        return;
+    }
+
+    // A step may open a box, and the steps after it come from within it.
+    const Step step = _steps[_next++];
+
+    if (const Done done = run(window, step); !done)
+    {
+        fail(step.line, done.error());
+    }
+}
+
+WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
+{
+    if (step.verb == "menu")
+    {
+        const uint32_t command = commandAt(window.menus(), step.rest);
+
+        if (command == 0 || !window.stateOf(command).isEnabled)
+        {
+            return std::unexpected(
+                std::format("the menus {} {}", command == 0 ? "have no" : "can't be used now for", step.rest));
+        }
+
+        window.doCommand(command);
+        return {};
+    }
+
+    if (step.verb == "key")
+    {
+        return pressKey(step.rest);
+    }
+
+    if (step.verb == "type")
+    {
+        SDL_Event event{};
+        // Its text is read before the next step comes.
+        event.text = {.type = SDL_EVENT_TEXT_INPUT, .text = _steps[_next - 1].rest.c_str()};
+        push(event);
+        return {};
+    }
+
+    if (step.verb == "click")
+    {
+        return click(window, step.rest);
+    }
+
+    if (step.verb == "move")
+    {
+        const auto point = pointOf(window, step.rest);
+
+        if (!point)
+        {
+            return std::unexpected(point.error());
+        }
+
+        moveTo(*point);
+        return {};
+    }
+
+    if (step.verb == "drag")
+    {
+        return drag(window, step.rest);
+    }
+
+    if (step.verb == "wheel")
+    {
+        return wheel(window, step.rest);
+    }
+
+    if (step.verb == "answer")
+    {
+        const auto* answer = std::ranges::find(ANSWERS, step.rest, &AnswerWord::word);
+
+        if (answer == std::end(ANSWERS))
+        {
+            return std::unexpected(std::format("there is no answer {}", step.rest));
+        }
+
+        _answers.push_back(answer->answer);
+        return {};
+    }
+
+    if (step.verb == "expect")
+    {
+        return expect(window, step.rest);
+    }
+
+    if (step.verb == "picture")
+    {
+        return window.writePicture(step.rest);
+    }
+
+    if (step.verb == "menus")
+    {
+        _out << window.menuBarText();
+        return {};
+    }
+
+    return std::unexpected(std::format("there is no step {}", step.verb));
+}
+
+WindowScript::Done WindowScript::click(MainWindow& window, std::string rest)
+{
+    const bool isRight = takeLast(rest, "right");
+    const bool isDouble = takeLast(rest, "double");
+    const auto point = pointOf(window, rest);
+
+    if (!point)
+    {
+        return std::unexpected(point.error());
+    }
+
+    const auto button = static_cast<uint8_t>(isRight ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT);
+    moveTo(*point);
+
+    for (int i = 0; i < (isDouble ? 2 : 1); i++)
+    {
+        pressAt(*point, button, true);
+        pressAt(*point, button, false);
+    }
+
+    return {};
+}
+
+WindowScript::Done WindowScript::drag(MainWindow& window, const std::string& rest)
+{
+    const size_t middle = rest.find(PLACES);
+
+    if (middle == std::string::npos)
+    {
+        return std::unexpected("a drag goes from a place to a place");
+    }
+
+    const auto start = pointOf(window, trimmed(std::string_view(rest).substr(0, middle)));
+    const auto end = pointOf(window, trimmed(std::string_view(rest).substr(middle + PLACES.size())));
+
+    if (!start || !end)
+    {
+        return std::unexpected(!start ? start.error() : end.error());
+    }
+
+    moveTo(*start);
+    pressAt(*start, SDL_BUTTON_LEFT, true);
+    moveTo(*end);
+    pressAt(*end, SDL_BUTTON_LEFT, false);
+    return {};
+}
+
+WindowScript::Done WindowScript::wheel(MainWindow& window, const std::string& rest)
+{
+    const size_t last = rest.rfind(' ');
+    const auto turn = last != std::string::npos ? numberOf(trimmed(std::string_view(rest).substr(last))) : std::nullopt;
+
+    if (!turn.has_value())
+    {
+        return std::unexpected("the wheel turns at a place by a number");
+    }
+
+    const auto point = pointOf(window, trimmed(std::string_view(rest).substr(0, last)));
+
+    if (!point)
+    {
+        return std::unexpected(point.error());
+    }
+
+    moveTo(*point);
+    SDL_Event event{};
+    event.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = *turn, .mouse_x = point->x, .mouse_y = point->y};
+    push(event);
+    return {};
+}
+
+WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& rest)
+{
+    std::string text = rest;
+    const std::string what = takeWord(text);
+    std::string shown;
+
+    if (what == "menu")
+    {
+        const std::string state = takeWord(text);
+        const uint32_t command = commandAt(window.menus(), text);
+
+        if (command == 0)
+        {
+            return std::unexpected(std::format("the menus have no {}", text));
+        }
+
+        const MenuItemState is = window.stateOf(command);
+        const bool isSo = state == "checked" ? is.isChecked : is.isEnabled == (state == "on");
+        return isSo ? Done() : std::unexpected(std::format("{} isn't {}", text, state));
+    }
+
+    if (what == "title")
+    {
+        shown = window.title();
+    }
+    else if (what == "status")
+    {
+        shown = window.statusText();
+    }
+    else if (what == "message")
+    {
+        shown = _lastMessage;
+    }
+    else if (what == "text")
+    {
+        const std::string id = takeWord(text);
+        const Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
+
+        if (element == nullptr)
+        {
+            return std::unexpected(std::format("the window has no {}", id));
+        }
+
+        shown = element->GetInnerRML();
+    }
+    else
+    {
+        return std::unexpected(std::format("nothing is known of {}", what));
+    }
+
+    return shown.contains(text) ? Done()
+                                : std::unexpected(std::format("the {} is \"{}\", without \"{}\"", what, shown, text));
+}
+
+int WindowScript::answer(const EditorMessage& message)
+{
+    _lastMessage = MCWindows1252::Utf8Of(message.text.GetString());
+    _out << "message: " << _lastMessage << '\n';
+
+    if (_answers.empty())
+    {
+        fail(_steps[_next - 1].line, std::format("the editor asks, and the script has no answer: {}", _lastMessage));
+        return (message.style & MB_TYPEMASK) == MB_YESNO ? IDNO
+               : (message.style & MB_TYPEMASK) == MB_OK  ? IDOK
+                                                         : IDCANCEL;
+    }
+
+    const int answer = _answers.front();
+    _answers.pop_front();
+    return answer;
+}

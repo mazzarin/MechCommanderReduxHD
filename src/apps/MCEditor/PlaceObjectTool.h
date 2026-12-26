@@ -203,6 +203,11 @@ public:
     /// <returns>Whether the frame changed.</returns>
     /// <remarks>0x00404d50.</remarks>
     bool stepFrame(int32_t delta);
+    /// <summary>
+    /// The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain, or
+    /// <paramref name="height"/> up (in map coordinates).
+    /// </summary>
+    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height = std::nullopt);
 
 protected:
     /// <summary>
@@ -250,11 +255,6 @@ protected:
     /// <paramref name="y"/>), its colours looked up in <paramref name="tint"/> unless that is null.
     /// </summary>
     static void drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint);
-    /// <summary>
-    /// The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain, or
-    /// <paramref name="height"/> up (in map coordinates).
-    /// </summary>
-    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height = std::nullopt);
     /// <summary>
     /// Takes the walls off cell (<paramref name="col"/>, <paramref name="row"/>)'s tile, where a gate goes, once
     /// <paramref name="tiles"/> has recorded it.

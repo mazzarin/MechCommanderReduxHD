@@ -444,12 +444,6 @@ target_precompile_headers(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 target_link_options(MCReduxApp PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
 target_link_libraries(MCReduxApp PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security" "-framework Sparkle")
-# Port-only: the map editor's program beside the game's in the app, as MCEditor.exe is on Windows: its core, and so the
-# map command (--map, apps/MCEditor/MapCommand.h), without its windows.
-add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
-                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
-target_link_libraries(MCEditor PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
-                      "-framework Metal" "-framework Security")
 add_custom_target(MCRedux ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/Info.plist
           $<TARGET_BUNDLE_CONTENT_DIR:MCReduxApp>/Info.plist
@@ -529,3 +523,6 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_tests_ui.stamp
   VERBATIM)
 add_custom_target(mc_tests_ui DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/mc_tests_ui.stamp)
 add_dependencies(mc_tests mc_tests_ui)
+
+# The map editor's window and its program.
+include(${CMAKE_CURRENT_SOURCE_DIR}/editor.cmake)

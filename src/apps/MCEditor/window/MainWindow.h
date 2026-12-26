@@ -1,0 +1,216 @@
+#pragma once
+
+#include "window/LibraryPanel.h"
+#include "window/MapPanel.h"
+#include "window/MenuBar.h"
+#include "window/TacticalPanel.h"
+#include "window/WindowBox.h"
+#include "window/WindowDocument.h"
+#include "window/WindowUi.h"
+
+#include "EditorMessage.h"
+#include "MapProblems.h"
+
+// Port-only (Redux HD): the editor's window on the systems without MFC, as MainFrame, DreditorView and their panes are
+// Windows': SDL's window and events, RmlUi's documents (res/editor) round the map, and the shared models and views.
+
+class MainWindow final
+    : private MapPanelOwner
+    , private WindowDocumentOwner
+    , private PieceTaker
+{
+public:
+    struct Options
+    {
+        /// <summary>The window's size in points.</summary>
+        int32_t width = 1440;
+        int32_t height = 900;
+        /// <summary>The pixels a point is; the screen's own when it isn't given.</summary>
+        std::optional<float> scale;
+        /// <summary>Dark or light; the system's when it isn't given.</summary>
+        std::optional<bool> isDark;
+        /// <summary>Never shown on the screen: for a script (WindowScript.h).</summary>
+        bool isHidden = false;
+        /// <summary>Makes the system's menu bar, if it has one.</summary>
+        std::function<std::unique_ptr<MenuBar>(MenuBar::State state, MenuBar::Chosen chosen)> makeMenuBar;
+        /// <summary>Shows a message's box, and gives its answer; the system's own when it isn't given.</summary>
+        std::function<int(const EditorMessage&)> showMessage;
+        /// <summary>Called each time the window has nothing more to do: a script's next step.</summary>
+        std::function<void()> whenIdle;
+    };
+
+    /// <summary>Opens the window. SDL's video has been started.</summary>
+    static std::expected<std::unique_ptr<MainWindow>, std::string> make(Options options);
+    ~MainWindow() override;
+    MainWindow(const MainWindow&) = delete;
+    MainWindow& operator=(const MainWindow&) = delete;
+
+    /// <summary>Runs the window until it's closed.</summary>
+    /// <returns>Why it couldn't go on; nothing when it was closed.</returns>
+    std::expected<void, std::string> run();
+    /// <summary>File > Open: the Open box, then the map chosen in it.</summary>
+    void open();
+    /// <summary>Does a command of the menus, the toolbars or the keys.</summary>
+    void doCommand(uint32_t command);
+    /// <summary>Whether the window can do <paramref name="command"/>: the menus show no other.</summary>
+    static bool hasCommand(uint32_t command);
+    MenuItemState stateOf(uint32_t command);
+    /// <summary>Asks to close the window, as its close button does.</summary>
+    void close();
+
+    // What a script looks at.
+
+    /// <summary>Writes the window as it shows now to the PNG file <paramref name="file"/>.</summary>
+    std::expected<void, std::string> writePicture(const std::filesystem::path& file);
+    WindowDocument& mapDocument() { return _document; }
+    MapPanel& mapPanel() { return *_map; }
+    LibraryPanel& library() { return *_library; }
+    /// <summary>The element with the id <paramref name="id"/> in the box shown, else in the window; null for none.</summary>
+    Rml::Element* find(const std::string& id);
+    /// <summary>The first button shown with the text <paramref name="text"/>; null for none.</summary>
+    Rml::Element* findButton(const std::string& text);
+    const std::vector<MenuEntry>& menus() const { return _menus; }
+    /// <summary>What the system's menu bar shows, a line an item; empty without one.</summary>
+    std::string menuBarText() const { return _menuBar != nullptr ? _menuBar->text() : std::string(); }
+    const std::string& statusText() const { return _status; }
+    const std::string& title() const { return _title; }
+    float scale() const { return _ui->scale(); }
+    /// <summary>The pixels a unit of SDL's events is.</summary>
+    float density() const { return SDL_GetWindowPixelDensity(_window.get()); }
+    /// <summary>Ends the window and the boxes over it, and asks nothing.</summary>
+    void stop() { _isClosed = true; }
+
+private:
+    /// <summary>A scroll bar of the map.</summary>
+    struct ScrollBar
+    {
+        bool isAcross = false;
+        Rml::Element* track = nullptr;
+        Rml::Element* thumb = nullptr;
+    };
+
+    explicit MainWindow(Options options);
+    std::expected<void, std::string> start();
+    std::expected<void, std::string> openWindow();
+    std::expected<void, std::string> openDocuments();
+
+    // The loop.
+
+    void round();
+    int32_t waitTime() const;
+    void take(const SDL_Event& event);
+    void takeMotion();
+    void takePress(const SDL_MouseButtonEvent& button);
+    void takeRelease(const SDL_MouseButtonEvent& button);
+    void takeWheel(const SDL_MouseWheelEvent& wheel);
+    void takeKey(const SDL_KeyboardEvent& key);
+    /// <summary>Gives <paramref name="key"/> to the drop-down list that has the keys, when it has a use for it.</summary>
+    /// <returns>Whether it was given.</returns>
+    bool takeListKey(const SDL_KeyboardEvent& key);
+    /// <summary>Shows the editor's guide in the browser.</summary>
+    void showGuide();
+    /// <summary>Whether <paramref name="command"/>, as Copy, is now the text field's that has the keys.</summary>
+    bool isFieldCommand(uint32_t command) const;
+    void takeBoxKey(const SDL_KeyboardEvent& key);
+    void giveKey(const SDL_KeyboardEvent& key);
+    void takeActs();
+    void takeAct(const UiAct& act);
+    void update();
+    void draw();
+    void fail(const std::string& what);
+    /// <summary>Shows <paramref name="box"/> and waits until it's done.</summary>
+    /// <returns>Whether it was accepted.</returns>
+    bool runBox(WindowBox& box);
+
+    // The window's parts.
+
+    void measure();
+    void layOut();
+    void useTheme();
+    void showMenus();
+    void showToolbars();
+    void updateToolbars();
+    void updateTitle();
+    void updateScrollBars();
+    void updateStatus();
+    void updateProblems();
+    void setIndicator(const char* id, const CString& text);
+    void openPopup(const PopupMenu& popup, SDL_FPoint point);
+    void closePopup();
+    void updateTip();
+    void togglePane(uint32_t command);
+    bool isOverMap() const;
+    void dragScrollBar();
+    int showSystemMessage(const EditorMessage& message);
+    std::optional<WindowUi::Picture> picture(std::string_view name) const;
+    Rml::Element& part(const char* id) const { return *_main->GetElementById(id); }
+
+    // MapPanelOwner.
+    MapDocument& document() override { return _document; }
+    int32_t pickedPiece() override { return _pieces.pickedData(); }
+    int32_t pieceOf(UINT command) override { return _pieces.dataOf(command); }
+    void showPlace(const PlaceTexts& place) override;
+    void showDelta(const CString& delta) override;
+    void showViewOnTactical(const RECT& rect) override { _tactical->setView(rect); }
+    void mapWasChanged() override { _tactical->refresh(); }
+    void tellOfMap(const CString& message) override;
+
+    // WindowDocumentOwner.
+    void showStatus(const CString& text) override;
+    void mapGoes() override;
+    void mapOpened(bool isMatch) override;
+    std::optional<CString> askPath() override;
+
+    // PieceTaker.
+    void takePiece(UINT command) override { _map->doCommand(command); }
+    void takeBuilding(int32_t id, int32_t side) override;
+    void takeUnit(int32_t id, int32_t sideAndVariant) override;
+    CommandState stateOfPiece(UINT command) override { return _map->stateOfCommand(command); }
+
+    Options _options;
+    MCSdlHandle<SDL_Window> _window;
+    MCSdlHandle<SDL_Renderer> _renderer;
+    /// <summary>What a hidden window is drawn in.</summary>
+    MCSdlHandle<SDL_Texture> _hiddenPicture;
+    std::unique_ptr<WindowUi> _ui;
+    UiListener _listener;
+    Rml::ElementDocument* _main = nullptr;
+    WindowDocument _document;
+    std::unique_ptr<MapPanel> _map;
+    std::unique_ptr<TacticalPanel> _tactical;
+    MapFeaturesModel _pieces;
+    std::unique_ptr<LibraryPanel> _library;
+    std::unique_ptr<MenuBar> _menuBar;
+    std::vector<MenuEntry> _menus;
+    /// <summary>The boxes open, the last over the others, and their documents.</summary>
+    struct OpenedBox
+    {
+        std::reference_wrapper<WindowBox> box;
+        std::reference_wrapper<Rml::ElementDocument> document;
+    };
+
+    std::vector<OpenedBox> _boxes;
+
+    std::array<ScrollBar, 2> _scrollBars;
+    /// <summary>The scroll bar held, by its place, and where on it it's held, in pixels from the thumb's start.</summary>
+    std::optional<size_t> _heldBar;
+    float _heldAt = 0.0f;
+    SDL_FPoint _pointer = {};
+    bool _isPointerMoved = false;
+    bool _isTacticalHeld = false;
+    float _wheelZoom = 0.0f;
+    std::vector<uint32_t> _toolbarCommands;
+    std::vector<uint32_t> _chosen;
+    std::string _status;
+    std::string _title;
+    ProblemsState _problemsState;
+    uint64_t _problemsAt = 0;
+    bool _isMatch = false;
+    bool _isPopupOpen = false;
+    bool _isClosing = false;
+    bool _isClosed = false;
+    /// <summary>The element the pointer rests on, by what's said of it, and since when.</summary>
+    std::string _tip;
+    uint64_t _tipAt = 0;
+    std::optional<std::string> _failure;
+};

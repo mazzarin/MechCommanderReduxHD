@@ -1,0 +1,863 @@
+#include "stdafx.h"
+#include "window/MainWindow.h"
+#include "EditorGuide.h"
+#include "EditorText.h"
+#include "resource.h"
+#include "ui/MCRmlInput.h"
+#include "window/MapBoxes.h"
+#include "window/WindowNumbers.h"
+
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+
+#include <format>
+#include <utility>
+
+// The window's life: its start, its events, its commands and its boxes. Its parts are in MainWindowParts.cpp.
+
+namespace
+{
+    constexpr char MAIN_DOCUMENT[] = "editor.rml";
+    constexpr int VSYNC = 1;
+    /// <summary>How long the window waits for something to happen, in milliseconds: as it scrolls, and with nothing on.</summary>
+    constexpr int32_t MOVING_WAIT = 15;
+    constexpr int32_t IDLE_WAIT = 250;
+    /// <summary>How far a step of the wheel scrolls the map, in points.</summary>
+    constexpr float WHEEL_STEP = 24.0f;
+    constexpr int MILLISECONDS = 1000;
+
+    // The documents' acts that are the window's (the boxes' and the library's are theirs).
+    constexpr std::string_view COMMAND_ACT = "command";
+    constexpr std::string_view POPUP_ACT = "popup";
+    constexpr std::string_view ACCEPT_ACT = "ok";
+    constexpr std::string_view CANCEL_ACT = "cancel";
+
+    /// <summary>Whether the key of the system's shortcuts is held: Command on the Mac, Control elsewhere.</summary>
+    bool isCommandHeld(SDL_Keymod held)
+    {
+#ifdef __APPLE__
+        return (held & SDL_KMOD_GUI) != 0;
+#else
+        return (held & SDL_KMOD_CTRL) != 0;
+#endif
+    }
+
+    /// <summary>The key a text field does <paramref name="command"/> with; none for another command.</summary>
+    std::optional<Rml::Input::KeyIdentifier> fieldKeyOf(uint32_t command)
+    {
+        switch (command)
+        {
+            case ID_EDIT_CUT:
+                return Rml::Input::KI_X;
+            case ID_EDIT_COPY:
+                return Rml::Input::KI_C;
+            case ID_EDIT_PASTE:
+                return Rml::Input::KI_V;
+            case ID_SELECT_ALL:
+                return Rml::Input::KI_A;
+            default:
+                return std::nullopt;
+        }
+    }
+
+    std::unexpected<std::string> sdlFailed(std::string_view what)
+    {
+        return std::unexpected(std::format("{}: {}", what, SDL_GetError()));
+    }
+}
+
+MainWindow::MainWindow(Options options) : _options(std::move(options)), _document(*this), _pieces(*this)
+{
+    _scrollBars[0].isAcross = true;
+}
+
+MainWindow::~MainWindow()
+{
+    showEditorMessagesBy({});
+    _menuBar.reset();
+    _library.reset();
+}
+
+std::expected<std::unique_ptr<MainWindow>, std::string> MainWindow::make(Options options)
+{
+    std::unique_ptr<MainWindow> made(new MainWindow(std::move(options)));
+
+    if (auto started = made->start(); !started)
+    {
+        return std::unexpected(started.error());
+    }
+
+    return made;
+}
+
+std::expected<void, std::string> MainWindow::start()
+{
+    if (auto opened = openWindow(); !opened)
+    {
+        return opened;
+    }
+
+    if (auto opened = openDocuments(); !opened)
+    {
+        return opened;
+    }
+
+    showEditorMessagesBy([this](const EditorMessage& message)
+                         { return _options.showMessage ? _options.showMessage(message) : showSystemMessage(message); });
+
+    if (_options.makeMenuBar)
+    {
+        // The menu's own loop is running as a command is chosen: it's done once that has ended.
+        _menuBar = _options.makeMenuBar([this](uint32_t command) { return stateOf(command); },
+                                        [this](uint32_t command)
+                                        {
+                                            _chosen.push_back(command);
+                                            SDL_Event event{};
+                                            event.type = SDL_EVENT_USER;
+                                            SDL_PushEvent(&event);
+                                        });
+    }
+
+    showMenus();
+    return {};
+}
+
+std::expected<void, std::string> MainWindow::openWindow()
+{
+    // Where the scale is given the window's points are pixels.
+    const float scale = _options.scale.value_or(1.0f);
+    const auto size = [scale](int32_t points) { return static_cast<int>(static_cast<float>(points) * scale); };
+    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE |
+                                  (_options.scale.has_value() ? 0 : SDL_WINDOW_HIGH_PIXEL_DENSITY) |
+                                  (_options.isHidden ? SDL_WINDOW_HIDDEN : 0);
+    _window.reset(SDL_CreateWindow(static_cast<LPCTSTR>(resourceText(AFX_IDS_APP_TITLE)), size(_options.width),
+                                   size(_options.height), flags));
+
+    if (_window == nullptr)
+    {
+        return sdlFailed("The editor's window can't be opened");
+    }
+
+    _renderer.reset(SDL_CreateRenderer(_window.get(), nullptr));
+
+    if (_renderer == nullptr)
+    {
+        return sdlFailed("The editor's window can't be drawn in");
+    }
+
+    if (_options.isHidden)
+    {
+        // Drawn in a picture of its own: a hidden window's isn't there to read back.
+        int width = 0;
+        int height = 0;
+        SDL_GetWindowSizeInPixels(_window.get(), &width, &height);
+        _hiddenPicture.reset(
+            SDL_CreateTexture(_renderer.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height));
+
+        if (_hiddenPicture == nullptr || !SDL_SetRenderTarget(_renderer.get(), _hiddenPicture.get()))
+        {
+            return sdlFailed("The editor's window can't be drawn unseen");
+        }
+    }
+    else if (!SDL_SetRenderVSync(_renderer.get(), VSYNC))
+    {
+        SDL_Log("The map editor draws without waiting for the screen: %s", SDL_GetError());
+    }
+
+    return {};
+}
+
+std::expected<void, std::string> MainWindow::openDocuments()
+{
+    auto ui = WindowUi::make(*_window, *_renderer, [this](std::string_view name) { return picture(name); });
+
+    if (!ui)
+    {
+        return std::unexpected(ui.error());
+    }
+
+    _ui = std::move(*ui);
+    measure();
+    useTheme();
+    auto main = _ui->load(MAIN_DOCUMENT);
+
+    if (!main)
+    {
+        return std::unexpected(main.error());
+    }
+
+    _main = &main->get();
+    _listener.listenTo(*_main);
+    _map = std::make_unique<MapPanel>(*_renderer, static_cast<MapPanelOwner&>(*this));
+    _tactical = std::make_unique<TacticalPanel>(*_renderer);
+    _library = std::make_unique<LibraryPanel>(_pieces, *_main);
+    showToolbars();
+    showStatus(CString());
+    _main->Show();
+    return {};
+}
+
+std::expected<void, std::string> MainWindow::run()
+{
+    if (!_options.isHidden)
+    {
+        // There's nothing to do without a map.
+        open();
+    }
+
+    while (!_isClosed && !_failure.has_value())
+    {
+        round();
+    }
+
+    if (_failure.has_value())
+    {
+        return std::unexpected(*_failure);
+    }
+
+    return {};
+}
+
+void MainWindow::fail(const std::string& what)
+{
+    if (!_failure.has_value())
+    {
+        _failure = what;
+    }
+}
+
+int32_t MainWindow::waitTime() const
+{
+    if (_options.whenIdle)
+    {
+        return 0;
+    }
+
+    if (_map->keepsMoving())
+    {
+        return MOVING_WAIT;
+    }
+
+    const double next = _ui->context().GetNextUpdateDelay() * MILLISECONDS;
+    return static_cast<int32_t>(std::clamp(next, static_cast<double>(MOVING_WAIT), static_cast<double>(IDLE_WAIT)));
+}
+
+void MainWindow::round()
+{
+    SDL_Event event;
+
+    if (SDL_WaitEventTimeout(&event, waitTime()))
+    {
+        do
+        {
+            // Of many movements the last is enough: each has the map drawn.
+            if (event.type == SDL_EVENT_MOUSE_MOTION)
+            {
+                _pointer = {event.motion.x * density(), event.motion.y * density()};
+                _isPointerMoved = true;
+                continue;
+            }
+
+            takeMotion();
+            take(event);
+            takeActs();
+        } while (SDL_PollEvent(&event));
+    }
+
+    takeMotion();
+    takeActs();
+
+    for (const uint32_t command : std::exchange(_chosen, {}))
+    {
+        doCommand(command);
+    }
+
+    if (_isClosing)
+    {
+        _isClosing = false;
+
+        // As with MFC a box is answered first.
+        if (_boxes.empty() && _document.mayGo())
+        {
+            _document.finishPictures();
+            _isClosed = true;
+            return;
+        }
+    }
+
+    _document.tick();
+    update();
+    draw();
+
+    if (!(_options.isHidden ? SDL_FlushRenderer(_renderer.get()) : SDL_RenderPresent(_renderer.get())))
+    {
+        fail(std::format("The window can't be shown: {}", SDL_GetError()));
+    }
+
+    // A box that's done goes first.
+    const bool isBoxDone = !_boxes.empty() && _boxes.back().box.get().isDone();
+
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isBoxDone)
+    {
+        _options.whenIdle();
+    }
+}
+
+void MainWindow::take(const SDL_Event& event)
+{
+    switch (event.type)
+    {
+        case SDL_EVENT_QUIT:
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            close();
+            break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            measure();
+            break;
+        case SDL_EVENT_SYSTEM_THEME_CHANGED:
+            useTheme();
+            break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        {
+            _ui->context().ProcessMouseLeave();
+            _map->pointerLeft();
+            break;
+        }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            takePress(event.button);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            takeRelease(event.button);
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            takeWheel(event.wheel);
+            break;
+        case SDL_EVENT_KEY_DOWN:
+            takeKey(event.key);
+            break;
+        case SDL_EVENT_KEY_UP:
+        {
+            if (const Rml::Input::KeyIdentifier key = MCRmlInput::KeyOf(event.key.key); key != Rml::Input::KI_UNKNOWN)
+            {
+                _ui->context().ProcessKeyUp(key, MCRmlInput::ModifiersOf(event.key.mod));
+            }
+
+            break;
+        }
+        case SDL_EVENT_TEXT_INPUT:
+        {
+            if (_ui->isTyping())
+            {
+                _ui->context().ProcessTextInput(event.text.text);
+            }
+
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+bool MainWindow::isOverMap() const
+{
+    const Rml::Element* hovered = _ui->context().GetHoverElement();
+    return _boxes.empty() && hovered != nullptr && hovered == &part("map-view");
+}
+
+void MainWindow::takeMotion()
+{
+    if (!std::exchange(_isPointerMoved, false))
+    {
+        return;
+    }
+
+    _ui->context().ProcessMouseMove(static_cast<int>(_pointer.x), static_cast<int>(_pointer.y),
+                                    MCRmlInput::ModifiersOf(SDL_GetModState()));
+
+    if (_heldBar.has_value())
+    {
+        dragScrollBar();
+    }
+    else if (_isTacticalHeld)
+    {
+        if (const std::optional<POINT> target = _tactical->targetAt(_pointer, true); target.has_value())
+        {
+            _map->centreOnTactical(*target);
+        }
+    }
+    else if (_map->isDragging() || isOverMap())
+    {
+        _map->pointerMoved(_pointer, SDL_GetModState());
+    }
+    else
+    {
+        _map->pointerLeft();
+    }
+}
+
+void MainWindow::takePress(const SDL_MouseButtonEvent& button)
+{
+    const Rml::Element* hovered = _ui->context().GetHoverElement();
+    _tip.clear();
+
+    if (_isPopupOpen && (hovered == nullptr || hovered->Closest("#popup") == nullptr))
+    {
+        closePopup();
+        return;
+    }
+
+    if (const int number = MCRmlInput::ButtonOf(button.button); number >= 0)
+    {
+        _ui->context().ProcessMouseButtonDown(number, MCRmlInput::ModifiersOf(SDL_GetModState()));
+    }
+
+    if (button.button != SDL_BUTTON_LEFT || !_boxes.empty())
+    {
+        return;
+    }
+
+    if (isOverMap())
+    {
+        _map->pressed(_pointer, SDL_GetModState());
+        return;
+    }
+
+    if (hovered == &part("tactical-view") && _document.map != nullptr)
+    {
+        if (const std::optional<POINT> target = _tactical->targetAt(_pointer, false); target.has_value())
+        {
+            _isTacticalHeld = SDL_CaptureMouse(true);
+            _map->centreOnTactical(*target);
+        }
+
+        return;
+    }
+
+    for (size_t i = 0; i < _scrollBars.size(); i++)
+    {
+        const ScrollBar& bar = _scrollBars[i];
+
+        if (hovered != nullptr && (hovered == bar.thumb || hovered == bar.track))
+        {
+            const Rml::Vector2f start = bar.thumb->GetAbsoluteOffset(Rml::BoxArea::Border);
+            const Rml::Vector2f size = bar.thumb->GetBox().GetSize(Rml::BoxArea::Border);
+            // Beside the thumb its middle comes to the pointer.
+            _heldAt = hovered == bar.track ? (bar.isAcross ? size.x : size.y) / 2.0f
+                                           : (bar.isAcross ? _pointer.x - start.x : _pointer.y - start.y);
+            _heldBar = i;
+            SDL_CaptureMouse(true);
+            dragScrollBar();
+        }
+    }
+}
+
+void MainWindow::takeRelease(const SDL_MouseButtonEvent& button)
+{
+    if (const int number = MCRmlInput::ButtonOf(button.button); number >= 0)
+    {
+        _ui->context().ProcessMouseButtonUp(number, MCRmlInput::ModifiersOf(SDL_GetModState()));
+    }
+
+    if (button.button == SDL_BUTTON_LEFT)
+    {
+        if (_heldBar.has_value() || _isTacticalHeld)
+        {
+            SDL_CaptureMouse(false);
+            _heldBar.reset();
+            _isTacticalHeld = false;
+        }
+
+        _map->released();
+    }
+    else if (button.button == SDL_BUTTON_RIGHT && isOverMap())
+    {
+        if (const std::optional<PopupMenu> popup = _map->menuAt(_pointer, _isMatch); popup.has_value())
+        {
+            openPopup(*popup, _pointer);
+        }
+    }
+}
+
+void MainWindow::takeWheel(const SDL_MouseWheelEvent& wheel)
+{
+    if (!isOverMap())
+    {
+        _ui->context().ProcessMouseWheel(Rml::Vector2f(-wheel.x, -wheel.y), MCRmlInput::ModifiersOf(SDL_GetModState()));
+        return;
+    }
+
+    // The map follows the fingers on a trackpad. With the shortcuts' key held a step zooms.
+    if (isCommandHeld(SDL_GetModState()))
+    {
+        _wheelZoom += wheel.y;
+
+        if (std::abs(_wheelZoom) >= 1.0f)
+        {
+            doCommand(_wheelZoom > 0.0f ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT);
+            _wheelZoom = 0.0f;
+        }
+
+        return;
+    }
+
+    const float step = WHEEL_STEP * _ui->scale();
+    _map->scrolled(wheel.x * step, -wheel.y * step);
+}
+
+void MainWindow::giveKey(const SDL_KeyboardEvent& key)
+{
+    if (const Rml::Input::KeyIdentifier known = MCRmlInput::KeyOf(key.key); known != Rml::Input::KI_UNKNOWN)
+    {
+        _ui->context().ProcessKeyDown(known, MCRmlInput::TextBoxModifiers(known, MCRmlInput::ModifiersOf(key.mod)));
+    }
+}
+
+bool MainWindow::takeListKey(const SDL_KeyboardEvent& key)
+{
+    // A click in one focuses the part of it clicked.
+    Rml::ElementFormControlSelect* list = nullptr;
+
+    for (Rml::Element* focus = _ui->context().GetFocusElement(); focus != nullptr && list == nullptr;
+         focus = focus->GetParentNode())
+    {
+        list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(focus);
+    }
+
+    if (list == nullptr)
+    {
+        return false;
+    }
+
+    switch (key.key)
+    {
+        case SDLK_UP:
+        case SDLK_DOWN:
+        {
+            giveKey(key);
+            return true;
+        }
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+        case SDLK_ESCAPE:
+        {
+            const bool isOpen = list->IsSelectBoxVisible();
+            key.key == SDLK_ESCAPE ? list->CancelSelectBox() : list->HideSelectBox();
+            return isOpen;
+        }
+        default:
+            return false;
+    }
+}
+
+void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
+{
+    if (takeListKey(key))
+    {
+        return;
+    }
+
+    WindowBox& box = _boxes.back().box;
+    Rml::Element* focus = _ui->context().GetFocusElement();
+    const bool isOnButton = focus != nullptr && focus->GetTagName() == "button";
+
+    if (key.key == SDLK_ESCAPE)
+    {
+        box.cancel();
+    }
+    else if (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER)
+    {
+        isOnButton ? focus->Click() : box.accept();
+    }
+    else if (key.key == SDLK_SPACE && isOnButton)
+    {
+        focus->Click();
+    }
+    else if (!box.key(key.key))
+    {
+        giveKey(key);
+    }
+}
+
+void MainWindow::takeKey(const SDL_KeyboardEvent& key)
+{
+    _tip.clear();
+
+    if (_isPopupOpen)
+    {
+        closePopup();
+
+        if (key.key == SDLK_ESCAPE)
+        {
+            return;
+        }
+    }
+
+    if (!_boxes.empty())
+    {
+        takeBoxKey(key);
+        return;
+    }
+
+    if (key.key == SDLK_F1)
+    {
+        showGuide();
+        return;
+    }
+
+    const bool withCommand = isCommandHeld(key.mod);
+
+    if (_ui->isTyping() && !withCommand)
+    {
+        if (key.key == SDLK_ESCAPE)
+        {
+            _library->endSearch();
+            _ui->context().GetFocusElement()->Blur();
+        }
+        else
+        {
+            giveKey(key);
+        }
+
+        return;
+    }
+
+    if (takeListKey(key))
+    {
+        return;
+    }
+
+    // The character typed says "+" on every keyboard.
+    const SDL_Keycode character = SDL_GetKeyFromScancode(key.scancode, key.mod, false);
+    const std::optional<uint32_t> command =
+        commandOfKey(key.key, character, withCommand, (key.mod & SDL_KMOD_SHIFT) != 0, (key.mod & SDL_KMOD_ALT) != 0);
+
+    if (command.has_value() && hasCommand(*command))
+    {
+        doCommand(*command);
+    }
+    else
+    {
+        giveKey(key);
+    }
+}
+
+void MainWindow::takeActs()
+{
+    for (const UiAct& act : _listener.take())
+    {
+        takeAct(act);
+    }
+}
+
+void MainWindow::takeAct(const UiAct& act)
+{
+    if (!_boxes.empty())
+    {
+        WindowBox& box = _boxes.back().box;
+
+        if (act.name == ACCEPT_ACT && act.kind == Rml::EventId::Click)
+        {
+            box.accept();
+        }
+        else if (act.name == CANCEL_ACT && act.kind == Rml::EventId::Click)
+        {
+            box.cancel();
+        }
+        else
+        {
+            box.act(act);
+        }
+
+        return;
+    }
+
+    if (_library->act(act) || act.kind != Rml::EventId::Click)
+    {
+        return;
+    }
+
+    if (act.name == POPUP_ACT)
+    {
+        closePopup();
+        doCommand(wholeNumberOf<uint32_t>(act.value).value_or(0));
+    }
+    else if (act.name == COMMAND_ACT)
+    {
+        doCommand(wholeNumberOf<uint32_t>(act.value).value_or(0));
+    }
+}
+
+bool MainWindow::runBox(WindowBox& box)
+{
+    auto document = _ui->load(box.file());
+
+    if (!document)
+    {
+        fail(document.error());
+        return false;
+    }
+
+    closePopup();
+    _tip.clear();
+    _map->pointerLeft();
+    _listener.listenTo(*document);
+    document->get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::None);
+    _boxes.push_back({box, *document});
+    box.opened(*document);
+
+    while (!box.isDone() && !_failure.has_value() && !_isClosed)
+    {
+        round();
+    }
+
+    _boxes.pop_back();
+    document->get().Close();
+    // What's left of its events goes with it.
+    _listener.take();
+    return box.isAccepted() && !_failure.has_value();
+}
+
+void MainWindow::close()
+{
+    _isClosing = true;
+}
+
+void MainWindow::open()
+{
+    OpenBox box(_document);
+
+    if (runBox(box) && _document.mayGo())
+    {
+        _document.openChosen(box.chosen(), box.withMission());
+    }
+}
+
+std::optional<CString> MainWindow::askPath()
+{
+    SaveBox box(_document);
+    return runBox(box) ? std::optional(box.path()) : std::nullopt;
+}
+
+bool MainWindow::hasCommand(uint32_t command)
+{
+    constexpr uint32_t OWN_COMMANDS[] = {
+        ID_FILE_OPEN,         ID_FILE_SAVE,
+        ID_FILE_SAVE_AS,      ID_FILE_SAVE_MAP_ONLY,
+        ID_APP_EXIT,          ID_EDIT_SEARCH_FEATURES,
+        ID_VIEW_TACTICAL_MAP, ID_VIEW_MAP_FEATURES_PALETTE,
+        ID_VIEW_MAIN_TOOLBAR, ID_VIEW_STANDARD_TOOLBAR,
+        ID_VIEW_DARK_THEME,   ID_HELP,
+    };
+
+    return std::ranges::contains(OWN_COMMANDS, command) || MapPanel::hasCommand(command);
+}
+
+void MainWindow::showGuide()
+{
+    // A script opens no browser.
+    if (_options.isHidden || !SDL_OpenURL(guideAddress(GuideTopic::All).c_str()))
+    {
+        showMessageBox(guideNotOpenedText(GuideTopic::All).c_str(), resourceText(IDS_MCEDITOR),
+                       MB_OK | MB_ICONINFORMATION);
+    }
+}
+
+bool MainWindow::isFieldCommand(uint32_t command) const
+{
+    return _ui->isTyping() && fieldKeyOf(command).has_value();
+}
+
+void MainWindow::doCommand(uint32_t command)
+{
+    if (isFieldCommand(command))
+    {
+        _ui->context().ProcessKeyDown(*fieldKeyOf(command), Rml::Input::KM_CTRL);
+        return;
+    }
+
+    if (!_boxes.empty() || !stateOf(command).isEnabled)
+    {
+        return;
+    }
+
+    switch (command)
+    {
+        case ID_FILE_OPEN:
+            open();
+            break;
+        case ID_FILE_SAVE:
+            _document.save();
+            break;
+        case ID_FILE_SAVE_AS:
+            _document.saveAs();
+            break;
+        case ID_FILE_SAVE_MAP_ONLY:
+            _document.saveGround();
+            break;
+        case ID_APP_EXIT:
+            close();
+            break;
+        case ID_EDIT_SEARCH_FEATURES:
+        {
+            part("features").SetClass("hidden", false);
+            _library->startSearch();
+            break;
+        }
+        case ID_HELP:
+            showGuide();
+            break;
+        case ID_VIEW_TACTICAL_MAP:
+        case ID_VIEW_MAP_FEATURES_PALETTE:
+        case ID_VIEW_MAIN_TOOLBAR:
+        case ID_VIEW_STANDARD_TOOLBAR:
+            togglePane(command);
+            break;
+        case ID_VIEW_DARK_THEME:
+        {
+            _options.isDark = !_ui->isDark();
+            useTheme();
+            break;
+        }
+        default:
+            _map->doCommand(command);
+            break;
+    }
+}
+
+void MainWindow::mapGoes()
+{
+    _map->letGo();
+    _isMatch = false;
+}
+
+void MainWindow::mapOpened(bool isMatch)
+{
+    _isMatch = isMatch;
+    _pieces.start(isMatch);
+    _map->start();
+    _tactical->refresh();
+    _problemsState = {};
+    showMenus();
+}
+
+void MainWindow::takeBuilding(int32_t id, int32_t side)
+{
+    if (_document.map != nullptr)
+    {
+        _map->pickBuilding(id, side);
+    }
+}
+
+void MainWindow::takeUnit(int32_t id, int32_t sideAndVariant)
+{
+    if (_document.map != nullptr)
+    {
+        _map->pickUnit(id, sideAndVariant);
+    }
+}
+
+void MainWindow::tellOfMap(const CString& message)
+{
+    showMessageBox(message, resourceText(IDS_MCEDITOR), MB_OK);
+}

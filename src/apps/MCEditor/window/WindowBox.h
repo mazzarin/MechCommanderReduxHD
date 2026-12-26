@@ -1,0 +1,52 @@
+#pragma once
+
+#include "window/WindowUi.h"
+
+// Port-only (Redux HD): the editor's dialog boxes on the systems without MFC. A box is a document over the window, which
+// takes nothing else until it's done: MainWindow::run waits for it as DoModal does, so what asks something in a box is
+// written as it is with MFC.
+
+class WindowBox
+{
+public:
+    virtual ~WindowBox() = default;
+    /// <summary>Its document.</summary>
+    virtual const char* file() const = 0;
+    /// <summary>Its document is made: the box fills it in.</summary>
+    virtual void opened(Rml::ElementDocument& document) = 0;
+    /// <summary>Takes an event of an element with an <c>act</c>.</summary>
+    virtual void act(const UiAct& act) = 0;
+    /// <summary>Takes a key no field or button takes, as a list's arrows.</summary>
+    /// <returns>Whether it's one of the box's.</returns>
+    virtual bool key([[maybe_unused]] SDL_Keycode key) { return false; }
+    /// <summary>Its first button, and Enter: checks what's in the box, and ends it when that's all right.</summary>
+    virtual void accept() { end(true); }
+    /// <summary>Shows what changed, before each drawing.</summary>
+    virtual void update() {}
+    /// <summary>A picture its document shows by <paramref name="name"/>.</summary>
+    virtual std::optional<WindowUi::Picture> picture([[maybe_unused]] std::string_view name) const
+    {
+        return std::nullopt;
+    }
+
+    void cancel() { end(false); }
+    bool isDone() const { return _isDone; }
+    bool isAccepted() const { return _isAccepted; }
+
+protected:
+    void end(bool isAccepted)
+    {
+        _isDone = true;
+        _isAccepted = isAccepted;
+    }
+
+private:
+    bool _isDone = false;
+    bool _isAccepted = false;
+};
+
+/// <summary>A list's pick by the Up and Down keys: the line before or after <paramref name="picked"/>.</summary>
+std::optional<size_t> pickedByKey(SDL_Keycode key, const std::optional<size_t>& picked, size_t count);
+/// <summary><paramref name="thumbnail"/>'s picture as the documents show one.</summary>
+class Thumbnail;
+WindowUi::Picture pictureOfThumbnail(const Thumbnail& thumbnail);

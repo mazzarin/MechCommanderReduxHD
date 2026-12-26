@@ -1,0 +1,79 @@
+/* The map editor's look on the systems without MFC, as EditorTheme and DialogTheme draw it on Windows: grounds, fields,
+   buttons and lists in the theme's colours (ThemeColors.h, by WindowUi's tokens), 14 px text. Sizes in points (dp). */
+
+body, div, p { display: block; }
+body { font-family: Editor; font-size: 13dp; font-weight: 400; line-height: 18dp; color: var(--text); }
+button { display: inline-block; box-sizing: border-box; cursor: pointer; tab-index: auto; focus: auto; }
+button:disabled, .off { cursor: arrow; }
+
+input.text { display: block; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field);
+             border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
+             cursor: text; tab-index: auto; focus: auto; }
+input.text:focus { border-color: var(--edge); border-bottom-color: var(--accent); }
+input.text selection { background-color: var(--accent); color: var(--on-accent); }
+
+select { display: block; box-sizing: border-box; height: 26dp; background-color: var(--field); border: 1dp var(--edge);
+         border-bottom-color: var(--under-edge); border-radius: 4dp; cursor: pointer; tab-index: auto; focus: auto; }
+select:hover { background-color: var(--hover); }
+select:focus-visible { border-color: var(--accent); }
+select selectvalue { width: auto; margin-right: 24dp; padding: 3dp 8dp; height: 18dp; }
+select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; decorator: image("sign:3" contain center center); }
+select selectbox { box-sizing: border-box; padding: 3dp; margin-top: 2dp; background-color: var(--bar); border: 1dp var(--edge);
+                   border-radius: 6dp; max-height: 420dp; overflow: auto; }
+select option { display: block; padding: 4dp 7dp; border-radius: 4dp; }
+select option:hover { background-color: var(--hover); }
+select option:checked { background-color: var(--on); }
+
+scrollbarvertical { width: 12dp; }
+scrollbarvertical slidertrack { width: 12dp; background-color: transparent; }
+scrollbarvertical sliderbar { width: 6dp; margin-left: 3dp; min-height: 28dp; border-radius: 3dp; background-color: var(--under-edge); }
+scrollbarvertical sliderbar:hover, scrollbarvertical sliderbar:active { background-color: var(--dim); }
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; height: 0; }
+scrollbarhorizontal { height: 0; }
+scrollbarcorner { width: 0; height: 0; }
+
+/* A list: lines of a sign and columns. */
+.list { box-sizing: border-box; overflow: auto; background-color: var(--field); border: 1dp var(--edge); border-radius: 4dp;
+        padding: 4dp; }
+.list .content { position: relative; display: block; width: 100%; }
+.line { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; padding: 0 6dp; border-radius: 4dp;
+        white-space: nowrap; }
+.line > div { flex: 0 0 92dp; overflow: hidden; height: 18dp; }
+.line > .wide { flex: 1 1 0; margin-right: 10dp; }
+.line > .sign { flex: 0 0 24dp; }
+.line .icon { width: 16dp; height: 16dp; margin-top: 1dp; image-color: var(--dim); }
+.line:hover { background-color: var(--hover); }
+.line.on { background-color: var(--accent); color: var(--on-accent); }
+.line.on .icon { image-color: var(--on-accent); }
+
+/* A dialog box: a caption, what it asks, its buttons. */
+.shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: #00000060; display: flex;
+         align-items: center; justify-content: center; }
+.box { box-sizing: border-box; display: flex; flex-direction: column; background-color: var(--bar); border: 1dp var(--edge);
+       border-radius: 8dp; }
+.box > .caption { flex: 0 0 auto; padding: 14dp 18dp 0 18dp; font-size: 15dp; line-height: 20dp; font-weight: 600; }
+.box > .inside { flex: 0 0 auto; padding: 14dp 18dp; }
+.box > .foot { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; padding: 12dp 18dp;
+               border-top: 1dp var(--line); }
+.space { flex: 1 1 0; }
+.label { color: var(--dim); height: 18dp; margin-bottom: 4dp; }
+.push { height: 28dp; padding: 4dp 12dp; min-width: 88dp; text-align: center; background-color: var(--field);
+        border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; margin-left: 8dp; }
+.push:hover { background-color: var(--hover); }
+.push:focus-visible { border-color: var(--text); }
+.push.first { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.push.first:focus-visible { border-color: var(--text); }
+.push.off { background-color: var(--bar); border-color: var(--line); color: var(--disabled); }
+.push.start { margin-left: 0; }
+
+/* A check box: a square with a tick, its words beside it. */
+.check { display: flex; flex-direction: row; align-items: center; height: 22dp; }
+.check .square { flex: 0 0 auto; box-sizing: border-box; width: 18dp; height: 18dp; margin-right: 8dp; border: 1dp var(--under-edge);
+                 border-radius: 4dp; background-color: var(--field); }
+.check .square img { display: none; width: 16dp; height: 16dp; image-color: var(--on-accent); }
+.check:focus-visible .square { border-color: var(--text); }
+.check.on .square { background-color: var(--accent); border-color: var(--accent); }
+.check.on .square img { display: block; }
+.check.off { color: var(--disabled); }
+.check.off .square { background-color: var(--bar); border-color: var(--disabled); }
+.check.off .square img { image-color: var(--disabled); }

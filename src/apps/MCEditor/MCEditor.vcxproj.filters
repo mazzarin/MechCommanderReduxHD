@@ -13,6 +13,9 @@
     <Filter Include="vfx">
       <UniqueIdentifier>{7e14d8b9-67da-5881-b9a7-9259eb8213b5}</UniqueIdentifier>
     </Filter>
+    <Filter Include="window">
+      <UniqueIdentifier>{15e99791-8c0e-5d12-9a60-ab8639ed9bc4}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AboutDialog.cpp" />
@@ -284,6 +287,48 @@
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\IconPicture.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\LibraryPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MainWindow.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MainWindowParts.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MapBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MapPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\MenuModel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\ScrollArea.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\TacticalPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\WindowBox.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\WindowDocument.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\WindowProgram.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\WindowScript.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\WindowUi.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="X87Extended.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -552,6 +597,54 @@
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\IconPicture.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\LibraryPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MainWindow.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MapBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MapPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MenuBar.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\MenuModel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\ScrollArea.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\TacticalPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowBox.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowDocument.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowNumbers.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowProgram.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowScript.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowSdl.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\WindowUi.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
 </Project>

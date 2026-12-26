@@ -333,6 +333,62 @@
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\IconPicture.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\LibraryPanel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MainWindow.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MainWindowParts.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MapBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MapPanel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\MenuModel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\ScrollArea.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\TacticalPanel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\WindowBox.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\WindowDocument.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\WindowProgram.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\WindowScript.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\WindowUi.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="X87Extended.cpp" />
     <ClInclude Include="AboutDialog.h" />
     <ClInclude Include="ai\move.h" />
@@ -539,6 +595,22 @@
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\IconPicture.h" />
+    <ClInclude Include="window\LibraryPanel.h" />
+    <ClInclude Include="window\MainWindow.h" />
+    <ClInclude Include="window\MapBoxes.h" />
+    <ClInclude Include="window\MapPanel.h" />
+    <ClInclude Include="window\MenuBar.h" />
+    <ClInclude Include="window\MenuModel.h" />
+    <ClInclude Include="window\ScrollArea.h" />
+    <ClInclude Include="window\TacticalPanel.h" />
+    <ClInclude Include="window\WindowBox.h" />
+    <ClInclude Include="window\WindowDocument.h" />
+    <ClInclude Include="window\WindowNumbers.h" />
+    <ClInclude Include="window\WindowProgram.h" />
+    <ClInclude Include="window\WindowScript.h" />
+    <ClInclude Include="window\WindowSdl.h" />
+    <ClInclude Include="window\WindowUi.h" />
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
   <!-- SQLite (src\lib\sqlite-3.50.4, the public-domain amalgamation) compiles as one C unit. It lives outside the

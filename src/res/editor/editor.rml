@@ -1,0 +1,64 @@
+<rml>
+<head>
+    <title>MechCommander Mission Editor</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="editor.rcss"/>
+</head>
+<body>
+    <div id="window">
+        <div id="bars">
+            <div id="standard-bar" class="bar"></div>
+            <div id="main-bar" class="bar"></div>
+        </div>
+        <div id="middle">
+            <div id="map">
+                <div id="map-view"></div>
+                <div id="scroll-across" class="scroll"><div id="thumb-across" class="thumb"></div></div>
+                <div id="scroll-down" class="scroll"><div id="thumb-down" class="thumb"></div></div>
+                <div id="corner"></div>
+            </div>
+            <div id="panes">
+                <div id="tactical" class="pane">
+                    <div class="caption">Tactical Map</div>
+                    <div id="tactical-view"></div>
+                </div>
+                <div id="features" class="pane">
+                    <div class="caption">Map Features</div>
+                    <div id="library" class="hidden">
+                        <div id="library-pages"></div>
+                        <div id="library-find">
+                            <input type="text" id="library-search" act="library-search"/>
+                            <img class="sign" src="sign:0"/>
+                            <button id="library-clear" act="library-clear"><img src="sign:1"/></button>
+                        </div>
+                        <select id="library-kinds" act="library-kinds"></select>
+                        <div id="library-choices"></div>
+                        <div id="library-tiles"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="status">
+            <div id="status-text"></div>
+            <div id="map-problems"></div>
+            <div id="place">
+                <div id="place-cell"></div>
+                <div id="place-x"></div>
+                <div id="place-y"></div>
+                <div id="place-z"></div>
+                <div id="place-block"></div>
+                <div id="place-vertex"></div>
+                <div id="place-delta"></div>
+                <div id="place-range"></div>
+                <div id="place-area"></div>
+                <div id="map-setting"></div>
+                <div id="map-units"></div>
+                <div id="map-turrets"></div>
+                <div id="map-needs"></div>
+            </div>
+        </div>
+    </div>
+    <div id="popup" class="hidden"></div>
+    <div id="tip" class="hidden"></div>
+</body>
+</rml>
