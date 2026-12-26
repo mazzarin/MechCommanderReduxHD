@@ -505,6 +505,17 @@ namespace
         }
     }
 
+    /// <summary>
+    /// Where overlay type <paramref name="overlay"/>'s 3x3 block starts in a level of <see cref="OverlayWeightTable"/>.
+    /// </summary>
+    /// <remarks>EB-208 fixed: the original looks it up in a table nothing fills, so every overlay has overlay 0's weights,
+    /// which are zeros: a route through a map it made keeps to no road, and goes through walls and water's bridges as over
+    /// open ground (Bakwoods, made with it, has such routes; 1998's campaign maps don't).</remarks>
+    constexpr int32_t OverlayWeightsAt(int32_t overlay)
+    {
+        return overlay * MAPCELL_DIM * MAPCELL_DIM;
+    }
+
     /// <summary>The open-list id of a MoveMap cell.</summary>
     int32_t CellId(int32_t r, int32_t c)
     {
@@ -652,7 +663,6 @@ int32_t adjTile[4][2] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
 char mineLayout[4][9] = {{}, {}, {1, 0, 1, 0, 1, 0, 1, 0, 1}, {}};
 int32_t MaxHPrime = 1000;
 std::array<int32_t, NUM_MOVE_LEVELS * OVERLAY_WEIGHT_LEVEL_SIZE> OverlayWeightTable = DefaultOverlayWeights;
-int32_t OverlayWeightIndex[NUM_OVERLAY_TYPES] = {};
 float cellToWorldCoord[MAPCELL_DIM] = {};
 int32_t tileMulMAPCELL_DIM[MAX_MAP_TILE_WIDTH] = {};
 float cellShiftDistance[NUM_CELL_OFFSETS] = {};
@@ -2851,7 +2861,7 @@ int32_t MoveMap::setUp(ScenarioMap* scenarioMap, int32_t newULr, int32_t newULc,
             {
                 if (overlay < FIRST_GATE_OVERLAY || overlay > LAST_GATE_OVERLAY)
                 {
-                    const int32_t weights = OverlayWeightIndex[overlay];
+                    const int32_t weights = OverlayWeightsAt(static_cast<int32_t>(overlay));
 
                     for (int32_t cell = 0; cell < MAPCELL_DIM * MAPCELL_DIM; cell++)
                     {
@@ -2872,7 +2882,7 @@ int32_t MoveMap::setUp(ScenarioMap* scenarioMap, int32_t newULr, int32_t newULc,
                     }
                     else
                     {
-                        const int32_t weights = OverlayWeightIndex[gateOverlay];
+                        const int32_t weights = OverlayWeightsAt(gateOverlay);
 
                         for (int32_t cell = 0; cell < MAPCELL_DIM * MAPCELL_DIM; cell++)
                         {

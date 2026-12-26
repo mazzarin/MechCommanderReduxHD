@@ -668,6 +668,9 @@
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\EditorGlobalMap.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\EditorPlayedMap.h">
       <Filter>tests</Filter>
     </ClInclude>

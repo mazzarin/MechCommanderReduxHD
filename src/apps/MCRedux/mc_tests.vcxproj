@@ -1243,6 +1243,7 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
+    <ClInclude Include="tests\EditorGlobalMap.h" />
     <ClInclude Include="tests\EditorPlayedMap.h" />
     <ClInclude Include="tests\EditorTestFiles.h" />
     <ClInclude Include="tests\EditorTestGame.h" />

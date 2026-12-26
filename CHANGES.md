@@ -1459,6 +1459,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
 - Undo takes back a new variant chosen in a 'Mech's settings.
 - A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
+- Units find their way over a map by its roads, bridges and walls. The original planned a saved map's long routes as if
+  it were all open ground.
 - **Redux HD.** In the dark theme, a greyed line of an objective's **More** reads clearly, and the map's scroll bars stay
   dark when a match map is opened after a single-player mission.
 - Fixed several memory, file and handle leaks.

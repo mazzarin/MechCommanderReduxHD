@@ -3,6 +3,7 @@
 // takes back. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorGlobalMap.h"
 #include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
@@ -2016,5 +2017,18 @@ TEST_CASE_ISOLATED("Editor core: a dispatch the disk has no room for fails its s
     const MCFileSizeLimit full(FullAt);
     REQUIRE(full.Set());
     CHECK(ThrownBy(write) != CFileException::none);
+}
+
+void WriteEditorGlobalMap(std::string_view map, const std::filesystem::path& path)
+{
+    REQUIRE(MCEditorTestGame::HasEditor());
+    const MCEditorTestGame game("global-map");
+    // Out of the archive, with the map's own movement map.
+    game.TakeMapArchive();
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(EditorDataPath() + std::format("\\Data\\Terrain\\{}.fit", map).c_str(), true));
+    REQUIRE(document.saveAll(game.MapPath(CopyName), false));
+    std::filesystem::copy_file(game.TerrainFolder() / std::format("{}.gmm", CopyName), path);
 }
 #endif

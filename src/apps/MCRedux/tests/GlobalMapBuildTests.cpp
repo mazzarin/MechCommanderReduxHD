@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "EditorGlobalMap.h"
 #include "MCEditorOverlayWeights.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
@@ -479,7 +480,7 @@ TEST_CASE("tool: --global-map writes a terrain's global map built from its movem
 /// <summary>
 /// A global map built from a retail terrain's movement map is the retail file in every value the game reads: 1998's
 /// campaign maps M0101 and M0506M with 1998's editor's areas. Bakwoods (1999's, MCX's editor) has MCX's areas, doors and
-/// links; that editor planned their costs with overlay weights other than the ones MCEditor has.
+/// links; that editor planned their costs as if no road, bridge or wall lay on the map (EB-208).
 /// </summary>
 TEST_CASE_ISOLATED("game: a global map built from a terrain's movement map is the editor's own")
 {
@@ -524,6 +525,43 @@ TEST_CASE_ISOLATED("game: a global map built from a terrain's movement map is th
                                  (*written)->NumDoors, (*written)->NumDoorLinks);
     }
 }
+
+#ifndef _WIN32
+
+/// <summary>
+/// The map editor's global map is the one the game's own builder makes, by which 1998's campaign maps come out as they are:
+/// its routes keep to the roads (EB-208).
+/// </summary>
+TEST_CASE_ISOLATED("Map editor: the routes over a map it saves go by its roads, bridges and walls")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Map = "bakwoods";
+    const MCScratchFolder scratch("global-map-build", "editor");
+    const std::filesystem::path path = scratch.Path() / "editor.gmm";
+    MCTestGame::OpenFastFiles();
+    WriteEditorGlobalMap(Map, path);
+    const std::expected<std::unique_ptr<MCGlobalMap>, std::string> editors = ReadGlobalMap(MCFileSystem::ToUtf8(path));
+    REQUIRE_EQ(editors.has_value() ? std::string() : editors.error(), std::string());
+    std::expected<std::unique_ptr<MCGlobalMap>, std::string> built = BuildGlobalMap(Map, MCAreaRule::Gold);
+    REQUIRE_EQ(built.has_value() ? std::string() : built.error(), std::string());
+    const std::expected<std::unique_ptr<MCGlobalMap>, std::string> written =
+        WriteGlobalMap(**built, scratch.Path() / "game.gmm");
+    REQUIRE_EQ(written.has_value() ? std::string() : written.error(), std::string());
+    std::string joined;
+
+    for (const std::string& line : Differences(**editors, **written))
+    {
+        joined += line + "\n";
+    }
+
+    CHECK_EQ(joined, std::string());
+}
+
+#endif
 
 namespace
 {
