@@ -33,9 +33,13 @@ public:
     void place();
     /// <summary>
     /// Marks the pieces found in <paramref name="dc"/>, <paramref name="size"/> large, whose top-left corner shows view
-    /// position <paramref name="origin"/>, at zoom level <paramref name="zoom"/>. It looks again first if the map changed.
+    /// position <paramref name="origin"/>, at zoom level <paramref name="zoom"/>.
     /// </summary>
-    void drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom);
+    void drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const;
+    /// <summary>
+    /// Adds to <paramref name="state"/> what <see cref="drawMarks"/> would mark now. It looks again first if the map changed.
+    /// </summary>
+    void addMarks(DrawnState& state);
     /// <summary>The theme's colours changed.</summary>
     void themeChanged();
 

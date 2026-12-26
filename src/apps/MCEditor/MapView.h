@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DrawnState.h"
 #include "EditorMap.h"
 #include "EditorTool.h"
 #include "MapFind.h"
@@ -178,6 +179,9 @@ protected:
     {
     }
 
+    /// <summary>Adds to <paramref name="state"/> what <see cref="drawMoreMarks"/> would draw now.</summary>
+    virtual void addMoreMarks([[maybe_unused]] DrawnState& state) {}
+
     // The map, drawn.
 
     /// <summary>The map being shown, or null.</summary>
@@ -188,13 +192,14 @@ protected:
     /// </summary>
     /// <remarks>0x0041b080.</remarks>
     void mapExtent(int32_t* left, int32_t* right, int32_t* top, int32_t* bottom);
-    /// <summary>Draws the terrain and objects into <see cref="bits"/>.</summary>
-    void drawGround();
     /// <summary>
-    /// Draws over them the marks (with the link lines while a link tool is on) and, when the gridlines are on, the
-    /// footprints, through <paramref name="dc"/>, whose bitmap has <see cref="bits"/>; then the tool's cursor.
+    /// Draws the map into <see cref="bits"/>, which <paramref name="dc"/>'s bitmap has, then the tool's cursor.
     /// </summary>
-    void drawOverGround(HDC dc);
+    /// <remarks>
+    /// Port-only (Redux HD): the map's picture is kept without the cursor and drawn again only where what it's drawn from
+    /// changed (<see cref="DrawnState"/>). The original draws all of it for every movement of the mouse.
+    /// </remarks>
+    void drawMap(HDC dc);
     /// <summary>
     /// During a drag, scrolls when the pointer, at <paramref name="cursor"/> of the window, is near its edge.
     /// </summary>
@@ -364,6 +369,11 @@ protected:
     bool refreshEnabling = true;
 
 private:
+    /// <summary>
+    /// Draws the terrain and objects into <see cref="bits"/>, then through <paramref name="dc"/> the marks, with the link
+    /// lines when <paramref name="links"/>, and, when the gridlines are on, the footprints.
+    /// </summary>
+    void drawPicture(HDC dc, bool links);
     /// <summary>The commands that come in ranges: a terrain, an overlay, the time of day, the weather.</summary>
     bool rangeCommand(UINT id);
     void moveSelectedVertices(int32_t step);
@@ -379,6 +389,12 @@ private:
     /// <summary>The tool of the pick on the map that is on.</summary>
     MCOptionalRef<MapPickTool> pickTool() const;
 
+    /// <summary>
+    /// Port-only (Redux HD): the map's last picture, what it was drawn from, and room to look at what it would be now.
+    /// </summary>
+    std::vector<uint8_t> _picture;
+    DrawnState _drawn;
+    DrawnState _now;
     /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
     MapSelection _selectedBeforePick;
     /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>

@@ -129,15 +129,22 @@ namespace
             return;
         }
 
+        const int32_t width = (std::max)(dc.pen->width, 1);
+
+        // One that passes the canvas by, as most of a map's marks do, has nothing to draw. One that only starts or ends off
+        // it, as a link's to a building at the map's other end, is walked all the same: a few thousand steps.
+        if ((std::max)(from.x, to.x) + width < 0 || (std::min)(from.x, to.x) - width >= dc.width ||
+            (std::max)(from.y, to.y) + width < 0 || (std::min)(from.y, to.y) - width >= dc.height)
+        {
+            return;
+        }
+
         const int32_t across = std::abs(to.x - from.x);
         const int32_t down = -std::abs(to.y - from.y);
-        // A line that is off the canvas by miles, as a link's to a building at the map's other end, is walked all the same:
-        // a few thousand steps.
         const int32_t stepX = from.x < to.x ? 1 : -1;
         const int32_t stepY = from.y < to.y ? 1 : -1;
         const uint8_t ink = nearest(dc, dc.pen->color);
         const uint8_t behind = nearest(dc, dc.background);
-        const int32_t width = (std::max)(dc.pen->width, 1);
         int32_t error = across + down;
 
         for (int32_t drawn = 0; from.x != to.x || from.y != to.y; drawn++)

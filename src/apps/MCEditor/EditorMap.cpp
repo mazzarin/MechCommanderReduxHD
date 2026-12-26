@@ -396,41 +396,18 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
     float best = static_cast<float>(*offsetX);
     bool found = false;
 
-    const bool cached = !vertexViews.empty();
+    if (!holdsVertexViews)
+    {
+        updateVertexViews();
+    }
 
     for (int32_t c = 0; c <= maxRow; c++)
     {
         for (int32_t r = 0; r <= maxCol; r++)
         {
-            int32_t vertexX;
-            int32_t vertexY;
-
-            if (cached)
-            {
-                const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
-
-                if (!view.valid)
-                {
-                    continue;
-                }
-
-                vertexX = view.x;
-                vertexY = view.y;
-            }
-            else
-            {
-                int32_t x;
-                int32_t y;
-                int32_t z;
-
-                if (!getVertex(c, r, &x, &y, &z))
-                {
-                    continue;
-                }
-
-                mapToView(x, y, z, &vertexX, &vertexY);
-            }
-
+            const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+            const int32_t vertexX = view.x;
+            const int32_t vertexY = view.y;
             const int32_t distance = (vertexY - viewY) * (vertexY - viewY) + (vertexX - viewX) * (vertexX - viewX);
 
             if (static_cast<double>(distance) < best)
@@ -446,6 +423,48 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
     }
 
     return found;
+}
+
+void EditorMap::updateVertexViews()
+{
+    vertexViews.resize(static_cast<size_t>(maxRow + 1) * (maxCol + 1));
+
+    // Row by row, as the tiles lie in memory.
+    for (int32_t r = 0; r <= maxCol; r++)
+    {
+        for (int32_t c = 0; c <= maxRow; c++)
+        {
+            int32_t x = 0;
+            int32_t y = 0;
+            int32_t z = 0;
+            getVertex(c, r, &x, &y, &z);
+            VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+
+            if (view.place.x != x || view.place.y != y || view.height != z)
+            {
+                mapToView(x, y, z, &view.x, &view.y);
+                view.place = {x, y};
+                view.height = z;
+            }
+        }
+    }
+}
+
+RECT EditorMap::outlineReach(const POINT& cell, int32_t highest)
+{
+    // View x grows with the column and falls with the row; view y grows with both and falls with the height.
+    constexpr double SLACK = 2.0;
+    const double cellWidth = static_cast<double>(tileWorldWidth) / MAP_CELLS_PER_TILE;
+    const double left = cell.x * cellWidth;
+    const double top = cell.y * cellWidth;
+    const double right = left + cellWidth;
+    const double bottom = top + cellWidth;
+    const auto view = [](double x, double y, double z, const float (&row)[3])
+    { return x * row[0] + y * row[1] + z * row[2]; };
+    return {static_cast<LONG>(std::floor(view(left, bottom, 0.0, VIEW_MATRIX[0]) - SLACK)),
+            static_cast<LONG>(std::floor(view(left, top, highest, VIEW_MATRIX[1]) - SLACK)),
+            static_cast<LONG>(std::ceil(view(right, top, 0.0, VIEW_MATRIX[0]) + SLACK)),
+            static_cast<LONG>(std::ceil(view(right, bottom, 0.0, VIEW_MATRIX[1]) + SLACK))};
 }
 
 void EditorMap::viewToMap(int32_t viewX, int32_t viewY, int32_t* x, int32_t* y, int32_t* z)
@@ -609,21 +628,9 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
     int32_t firstRow = 0x7fffffff;
     int32_t lastCol = -1;
     int32_t lastRow = -1;
-    // Original behaviour: a vertex outside the map keeps the view position of the one before.
-    int32_t viewX = 0;
-    int32_t viewY = 0;
-
-    const auto projectVertex = [&](int32_t col, int32_t row)
-    {
-        int32_t x;
-        int32_t y;
-        int32_t z;
-
-        if (getVertex(col, row, &x, &y, &z))
-        {
-            mapToView(x, y, z, &viewX, &viewY);
-        }
-    };
+    updateVertexViews();
+    const auto viewOf = [this](int32_t col, int32_t row) -> const VertexView&
+    { return vertexViews[static_cast<size_t>(col) * (maxCol + 1) + row]; };
 
     const int32_t outline = gridlines ? gridLineColor : VFX_NO_OUTLINE;
     EditorTile* tile = tiles.data();
@@ -634,11 +641,11 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
 
         for (int32_t col = 0; col < maxRow; col++, tile++)
         {
-            projectVertex(col, row);
+            const VertexView& view = viewOf(col, row);
             const int32_t region = regionOf(col, row);
             const uint8_t* xlat = tile->highlighted ? brighter : (region != REGION_INSIDE ? amber : nullptr);
-            const int32_t x = viewX - origin.x;
-            const int32_t y = viewY - origin.y;
+            const int32_t x = view.x - origin.x;
+            const int32_t y = view.y - origin.y;
             const uint32_t drawn =
                 tile->drawArt(buffer, width, height, x, y, xlat, tile->selected ? selectedTileColor : outline, zoom);
 
@@ -666,7 +673,6 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
         for (int32_t col = firstCol; col < lastCol; col++)
         {
             EditorTile* selected = getTile(col, row);
-            projectVertex(col, row);
 
             if (!selected->selected)
             {
@@ -674,8 +680,9 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
             }
 
             const uint8_t* xlat = selected->highlighted ? brighter : nullptr;
-            const int32_t x = viewX - origin.x;
-            const int32_t y = viewY - origin.y;
+            const VertexView& view = viewOf(col, row);
+            const int32_t x = view.x - origin.x;
+            const int32_t y = view.y - origin.y;
             selected->drawArt(buffer, width, height, x, y, xlat, selectedTileColor, zoom);
 
             if (selected->overlay != nullptr)
@@ -1121,39 +1128,23 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     tileWorldWidth = OBJECT_TILE_WIDTH;
     tileWorldHeight = OBJECT_TILE_WIDTH;
 
-    // Port: the vertices' view positions worked out once for every object's search (findNearestVertex), dropped
-    // however the reading ends.
-    struct VertexViews
+    // Port: the vertices' view positions looked through once for every object's search (findNearestVertex), however the
+    // reading ends.
+    struct HeldVertexViews
     {
         EditorMap& map;
 
-        explicit VertexViews(EditorMap& owner) : map(owner)
+        explicit HeldVertexViews(EditorMap& owner) : map(owner)
         {
-            map.vertexViews.resize(static_cast<size_t>(map.maxRow + 1) * (map.maxCol + 1));
-
-            for (int32_t c = 0; c <= map.maxRow; c++)
-            {
-                for (int32_t r = 0; r <= map.maxCol; r++)
-                {
-                    VertexView& view = map.vertexViews[static_cast<size_t>(c) * (map.maxCol + 1) + r];
-                    int32_t x;
-                    int32_t y;
-                    int32_t z;
-                    view.valid = map.getVertex(c, r, &x, &y, &z);
-
-                    if (view.valid)
-                    {
-                        map.mapToView(x, y, z, &view.x, &view.y);
-                    }
-                }
-            }
+            map.updateVertexViews();
+            map.holdsVertexViews = true;
         }
 
-        ~VertexViews() { map.vertexViews.clear(); }
+        ~HeldVertexViews() { map.holdsVertexViews = false; }
 
-        VertexViews(const VertexViews&) = delete;
-        VertexViews& operator=(const VertexViews&) = delete;
-    } const vertexViewsWhileReading(*this);
+        HeldVertexViews(const HeldVertexViews&) = delete;
+        HeldVertexViews& operator=(const HeldVertexViews&) = delete;
+    } const heldWhileReading(*this);
     const X87Extended halfCell = X87Extended(OBJECT_TILE_WIDTH) / X87Extended(MAP_CELLS_PER_TILE * 2);
     const float cellSize = (halfCell + halfCell).toFloat();
     // Original behaviour: the result is only ever set false; it stays uninitialized otherwise.

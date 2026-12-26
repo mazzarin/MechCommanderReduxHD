@@ -1009,6 +1009,9 @@
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EarthquakeTests.cpp" />
     <ClCompile Include="tests\EditorAppTests.cpp" />
+    <ClCompile Include="tests\EditorDrawnMapTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorEventBoxTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

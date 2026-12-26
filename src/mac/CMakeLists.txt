@@ -256,6 +256,7 @@ target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/CampaignPlayTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorDrawnMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp

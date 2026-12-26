@@ -34,6 +34,7 @@
     <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
     <ClCompile Include="DistributionWrite.cpp" />
+    <ClCompile Include="DrawnState.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
     <ClCompile Include="DreditorDocSave.cpp" />
@@ -417,6 +418,7 @@
     <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
     <ClInclude Include="DistributionWrite.h" />
+    <ClInclude Include="DrawnState.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
     <ClInclude Include="DreditorView.h" />

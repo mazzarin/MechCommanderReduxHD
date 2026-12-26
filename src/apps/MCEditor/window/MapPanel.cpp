@@ -152,8 +152,7 @@ std::expected<void, std::string> MapPanel::paint()
     _pixels.resize(static_cast<size_t>(bitsWidth) * static_cast<size_t>(bitsHeight));
     bits = _pixels.data();
     HDC__ canvas(bits, bitsWidth, bitsHeight, {editorPalette->bitmapInfo->bmiColors, PALETTE_COLORS});
-    drawGround();
-    drawOverGround(&canvas);
+    drawMap(&canvas);
 
     if (_texture == nullptr)
     {

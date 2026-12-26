@@ -134,6 +134,7 @@ protected:
     bool toolsPaused() const override;
     bool isSettingObjectives() const override;
     void drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
+    void addMoreMarks(DrawnState& state) override;
     /// <summary>Puts a step's name and whether it can be taken in the Undo or Redo item.</summary>
     void showStep(CCmdUI* pCmdUI);
 

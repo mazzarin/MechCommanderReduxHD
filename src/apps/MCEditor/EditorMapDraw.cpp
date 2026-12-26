@@ -66,11 +66,23 @@ COLORREF vertexMarkColor = RGB(0xff, 0xff, 0);
 bool showVertexHeights = true;
 COLORREF linkLineColor = RGB(0x8b, 0x8d, 0xd1);
 
-bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
-                               [[maybe_unused]] int32_t height, bool cells, int32_t zoom)
+bool EditorMap::drawFootprints(const POINT& origin, HDC dc, int32_t width, int32_t height, bool cells, int32_t zoom)
 {
     constexpr int32_t FOOTPRINT_SIDE = 8;
     constexpr int32_t FOOTPRINT_CENTRE = 4;
+    const RECT area = {origin.x, origin.y, origin.x + width, origin.y + height};
+    // Port-only (Redux HD): those out of view are left out, where the original outlines every building of the map.
+    const auto drawIfSeen = [&](const POINT& cell)
+    {
+        const RECT reach = outlineReach(cell, CELL_OUTLINE_TOP);
+        RECT seen;
+
+        if (IntersectRect(&seen, &reach, &area) != FALSE)
+        {
+            drawCellOutline(dc, cell, origin, zoom);
+        }
+    };
+
     std::list<POINT> covered;
 
     for (const EditorObject* object : objects)
@@ -94,7 +106,7 @@ bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int
 
     for (const POINT& cell : covered)
     {
-        drawCellOutline(dc, cell, origin, zoom);
+        drawIfSeen(cell);
     }
 
     SelectObject(dc, oldPen);
@@ -136,13 +148,13 @@ bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int
                     if ((tileCells >> (shift + PASSABLE_CELL_BIT) & 1) == 0)
                     {
                         SelectObject(dc, blockedPen);
-                        drawCellOutline(dc, cell, origin, zoom);
+                        drawIfSeen(cell);
                     }
 
                     if ((tileCells >> (shift + SEE_THROUGH_CELL_BIT) & 1) == 0)
                     {
                         SelectObject(dc, sightPen);
-                        drawCellOutline(dc, cell, origin, zoom);
+                        drawIfSeen(cell);
                     }
                 }
             }

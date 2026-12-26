@@ -27,6 +27,7 @@ public:
     virtual void tellOfMap(const CString& message) = 0;
     /// <summary>Draws Find's marks over the map's (MapView::drawMoreMarks).</summary>
     virtual void drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) = 0;
+    virtual void addFindMarks(DrawnState& state) = 0;
 };
 
 class MapPanel final
@@ -122,6 +123,8 @@ protected:
     {
         _owner.drawFindMarks(viewOrigin, dc, size, zoom);
     }
+
+    void addMoreMarks(DrawnState& state) override { _owner.addFindMarks(state); }
 
     int32_t pickedLook() const override { return _owner.pickedPiece(); }
     int32_t overlayOf(UINT layoutCommand) const override { return _owner.pieceOf(layoutCommand); }

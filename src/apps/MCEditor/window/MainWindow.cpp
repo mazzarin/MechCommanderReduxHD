@@ -1448,6 +1448,11 @@ void MainWindow::drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size
     _find->drawMarks(viewOrigin, dc, size, zoom);
 }
 
+void MainWindow::addFindMarks(DrawnState& state)
+{
+    _find->addMarks(state);
+}
+
 void MainWindow::tellOfMap(const CString& message)
 {
     showMessageBox(message, resourceText(IDS_MCEDITOR), MB_OK);

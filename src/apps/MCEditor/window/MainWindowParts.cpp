@@ -133,6 +133,23 @@ namespace
 
         return nullptr;
     }
+
+    /// <summary>
+    /// Sets the place or size <paramref name="property"/> of <paramref name="element"/> to <paramref name="part"/> of its
+    /// parent's, if it's another: setting one has the whole window laid out again, the same or not.
+    /// </summary>
+    void setPart(Rml::Element& element, Rml::PropertyId property, float part)
+    {
+        constexpr float PERCENT = 100.0f;
+        constexpr float STEPS = 1000.0f;
+        const float percent = std::round(part * PERCENT * STEPS) / STEPS;
+        const Rml::Property* now = element.GetLocalProperty(property);
+
+        if (now == nullptr || now->unit != Rml::Unit::PERCENT || now->Get<float>() != percent)
+        {
+            element.SetProperty(property, Rml::Property(percent, Rml::Unit::PERCENT));
+        }
+    }
 }
 
 void MainWindow::measure()
@@ -413,9 +430,8 @@ void MainWindow::updateScrollBars()
         const MapPanel::Bar bar = _map->bar(scrollBar.isAcross);
         const float length = std::clamp(bar.length, SMALLEST_THUMB, 1.0f);
         const float start = bar.length < 1.0f ? bar.start / (1.0f - bar.length) * (1.0f - length) : 0.0f;
-        constexpr float PERCENT = 100.0f;
-        scrollBar.thumb->SetProperty(scrollBar.isAcross ? "left" : "top", std::format("{:.3f}%", start * PERCENT));
-        scrollBar.thumb->SetProperty(scrollBar.isAcross ? "width" : "height", std::format("{:.3f}%", length * PERCENT));
+        setPart(*scrollBar.thumb, scrollBar.isAcross ? Rml::PropertyId::Left : Rml::PropertyId::Top, start);
+        setPart(*scrollBar.thumb, scrollBar.isAcross ? Rml::PropertyId::Width : Rml::PropertyId::Height, length);
     }
 }
 

@@ -235,6 +235,7 @@ private:
     void mapWasChanged() override { _tactical->refresh(); }
     void tellOfMap(const CString& message) override;
     void drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
+    void addFindMarks(DrawnState& state) override;
 
     // WindowDocumentOwner.
     void showStatus(const CString& text) override;
