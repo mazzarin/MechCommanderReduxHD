@@ -199,6 +199,7 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
         const CString name = mapNameOf(base);
         const std::vector<EditorSaveFile> missionFiles = map->missionFiles(database, name, save);
         files.insert(files.end(), missionFiles.begin(), missionFiles.end());
+        files.push_back({missionTextPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
         files.push_back({missionTextPath(name), EditorFileWrite::Replaced});
         std::ranges::transform(filesOfOtherKind(database, name, map->isMatchMap()), std::back_inserter(files),
                                [](const CString& file)
@@ -211,6 +212,14 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
             {
                 files.push_back({dataPath + MISSIONS_FOLDER + "\\" + name + suffix, EditorFileWrite::Alone});
             }
+
+            // The map maker's own script comes with the mission to another name.
+            if (const CString from = missionName();
+                !from.IsEmpty() && from.CompareNoCase(name) != 0 && ownScriptOf(from).isThere)
+            {
+                files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
+                files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});
+            }
         }
     }
 
@@ -219,8 +228,14 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
 
 bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSave save)
 {
-    if (const std::optional<CString> unwritable = FirstUnwritable(filesOfSave(path, withMission, save));
-        unwritable.has_value())
+    std::vector<EditorSaveFile> files = filesOfSave(path, withMission, save);
+
+    if (withMission)
+    {
+        files.push_back({dataPath + TEDITOR_FOLDER + "\\" + FITABL_FILE, EditorFileWrite::Shared});
+    }
+
+    if (const std::optional<CString> unwritable = FirstUnwritable(files); unwritable.has_value())
     {
         reportOpenFailure(FILE_WRITE_FAILED, *unwritable);
         return false;
@@ -234,7 +249,11 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if (withMission && (!mayTakeBriefings(name) || !checkMission(name) || !mayReplaceText(name)))
+    // Not a new name's, nor the working files (workingPath).
+    const bool isOpenMap = missionName().CompareNoCase(name) == 0;
+
+    if ((isOpenMap && !mayReplaceGround()) || (withMission && (!mayTakeBriefings(name) || !checkMission(name) ||
+                                                               !mayReplaceText(name) || !mayTakeOwnScript(name))))
     {
         return false;
     }
@@ -246,8 +265,18 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
         writeMap(base) &&
         (!withMission || (writeMission(database, name, save) && saveText(name) && deleteFiles(ofOtherKind)));
 
-    // What a save that failed part way wrote is no other program's change.
-    noteFiles();
+    // What a save that failed part way wrote is no other program's change; what it didn't write still can be.
+    if (isOpenMap)
+    {
+        const FileStamp text = _stamps.back();
+        noteFiles();
+
+        if (!withMission)
+        {
+            _stamps.back() = text;
+        }
+    }
+
     return isSaved;
 }
 

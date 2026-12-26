@@ -10,6 +10,7 @@
 #include "MissionFile.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "OwnScript.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
@@ -17,12 +18,14 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 // A map opened with its mission: from the mission's text (Port-only, Redux HD: MissionTextFile.h), or from the database
 // as 1998's editor did (0x0044ca30, 0x0044d3d0); the maps there are to open; and what another program wrote of the open
@@ -33,6 +36,7 @@ namespace
     /// <summary>The maps' folder in the game folder, and the file every map has.</summary>
     constexpr std::string_view TERRAIN_FOLDER = "data\\terrain";
     constexpr std::string_view ELEVATIONS_EXTENSION = ".elv";
+    constexpr const char* OBJECTS_EXTENSION = ".obj";
     /// <summary>The working files of the cell display (MapDocument::workingPath), which aren't maps.</summary>
     constexpr std::string_view WORKING_FILE = "working";
     constexpr char WORKING_MARK = '~';
@@ -42,6 +46,12 @@ namespace
     constexpr const char* TEXT_WITHOUT_MAP = "%s is there already, without a map.\n\nReplace it with this mission's?";
     /// <summary>Said of a save whose briefing would go over another mission's.</summary>
     constexpr const char* ANOTHERS_BRIEFING = "%s is the briefing of %s. Save %s under another name.";
+    /// <summary>
+    /// Asked before Save As replaces the map maker's own script of another mission with this one's, and before the script of
+    /// the map it saves over runs in a mission that has none.
+    /// </summary>
+    constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
+    constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -393,8 +403,27 @@ std::array<FileStamp, 3> MapDocument::fileStamps() const
     }
 
     const CString base = withoutExtension(m_strPathName);
-    return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + ".obj"),
+    return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + OBJECTS_EXTENSION),
             FileStamp::of(missionTextPath(mapNameOf(base)))};
+}
+
+bool MapDocument::mayReplaceGround()
+{
+    constexpr const char* EXTENSIONS[] = {ELEVATIONS_EXTENSION.data(), OBJECTS_EXTENSION};
+    const std::array<FileStamp, 3> now = fileStamps();
+
+    for (size_t i = 0; i < std::size(EXTENSIONS); i++)
+    {
+        // One that's gone is written again.
+        if (now[i] != _stamps[i] && now[i] != FileStamp{})
+        {
+            CString question;
+            question.Format(IDS_MISSION_TEXT_CHANGED, static_cast<LPCTSTR>(missionName() + EXTENSIONS[i]));
+            return ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+        }
+    }
+
+    return true;
 }
 
 bool MapDocument::mayTakeBriefings(const CString& name)
@@ -410,6 +439,32 @@ bool MapDocument::mayTakeBriefings(const CString& name)
     }
 
     return !other.has_value();
+}
+
+bool MapDocument::mayTakeOwnScript(const CString& name)
+{
+    const CString from = missionName();
+    const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
+
+    if (from.CompareNoCase(name) == 0 || !there.has_value())
+    {
+        return true;
+    }
+
+    const std::optional<std::vector<uint8_t>> own = from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
+    const CString file = name + OWN_SCRIPT_SUFFIX;
+    CString question;
+
+    if (own.has_value())
+    {
+        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file), static_cast<LPCTSTR>(from + OWN_SCRIPT_SUFFIX));
+        return own == there || ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
+    }
+
+    // One without a map was written for this mission.
+    question.Format(SCRIPT_OF_REPLACED, static_cast<LPCTSTR>(file));
+    return FileStamp::of(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION) == FileStamp{} ||
+           ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
 }
 
 void MapDocument::noteFiles()

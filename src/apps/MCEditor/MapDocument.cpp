@@ -190,8 +190,14 @@ void MapDocument::drawHdPictures([[maybe_unused]] const CString& base)
 
 void MapDocument::nameDocument(const CString& path)
 {
+    const bool isNamed = missionName().CompareNoCase(mapNameOf(withoutExtension(path))) == 0;
     SetPathName(path, FALSE);
-    noteFiles();
+
+    // A save under the name it has notes what it wrote itself (saveMap): another program may have changed the rest.
+    if (!isNamed)
+    {
+        noteFiles();
+    }
 }
 
 void MapDocument::SetModifiedFlag(BOOL bModified)

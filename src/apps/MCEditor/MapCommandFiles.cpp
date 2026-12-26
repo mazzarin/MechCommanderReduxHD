@@ -733,6 +733,19 @@ CommandReport newCommand(const CommandOptions& options)
                                                  options.name, MISSION_TEXT_SUFFIX));
     }
 
+    // A copy brings the map maker's own script, which isn't to go over another.
+    const CString from(options.from.c_str());
+    const std::optional<std::vector<uint8_t>> ownScript =
+        from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
+
+    if (const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
+        ownScript.has_value() && there.has_value() && *ownScript != *there)
+    {
+        return CommandReport::notRun(std::format("{0}{1} is there already, with another script than {2}{1}. Move it "
+                                                 "away first.",
+                                                 options.name, OWN_SCRIPT_SUFFIX, options.from));
+    }
+
     const CommandResult<std::unique_ptr<CommandMap>> made = madeMap(options);
 
     if (!made)
@@ -767,7 +780,7 @@ CommandReport newCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
     }
 
-    if (!copyOwnScript(CString(options.from.c_str()), name))
+    if (!copyOwnScript(from, name))
     {
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(ownScriptPath(name))));
     }

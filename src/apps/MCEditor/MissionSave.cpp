@@ -63,12 +63,6 @@ namespace
     inline constexpr int32_t GTILES_OFFSET = 0x32;
     /// <summary>What a mission's name takes for its script's (its warriors' orders file's).</summary>
     const char* const SCRIPT_FILE_SUFFIX = "Params";
-    /// <summary>
-    /// Port-only (Redux HD): what a file that replaces another is called until it does: a Quick Save's orders until the
-    /// save's rows are kept, a save game until it's whole. One left by a save that failed is never read, and the next
-    /// writes over it.
-    /// </summary>
-    const char* const NEW_FILE_SUFFIX = ".new";
     /// <summary>Port-only (Redux HD): what a script's file ends in.</summary>
     const char* const SCRIPT_EXTENSION = ".abl";
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
