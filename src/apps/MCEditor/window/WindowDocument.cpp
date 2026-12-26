@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "window/WindowDocument.h"
 #include "EditorMap.h"
+#include "EditorPath.h"
 #include "EditorText.h"
 #include "MapDocumentFiles.h"
+#include "MissionRecovery.h"
 #include "TileLibrary.h"
 #include "resource.h"
 
@@ -24,10 +26,23 @@ CString WindowDocument::shownName() const
     return name.IsEmpty() ? GetTitle() : name;
 }
 
-bool WindowDocument::openChosen(const MapListing& chosen, bool withMission)
+bool WindowDocument::makeNew(bool isMatch, const NewMapSettings& settings)
 {
-    // A map without a mission opens as a solo one, as Windows' editor has it from its first box.
-    const bool isMatch = chosen.match.value_or(false);
+    undoActions.reset();
+    OnNewDocument();
+    SetTitle(resourceText(AFX_IDS_UNTITLED));
+    const std::optional<bool> made = makeMap(isMatch, settings);
+
+    if (made.has_value())
+    {
+        showEditor(isMatch);
+    }
+
+    return made.value_or(false);
+}
+
+bool WindowDocument::openChosen(const MapListing& chosen, bool withMission, bool isMatch)
+{
     const bool opened =
         withMission ? openMission(chosen.name, isMatch, chosen.room) : openMapAlone(chosen.name, isMatch);
 
@@ -37,6 +52,30 @@ bool WindowDocument::openChosen(const MapListing& chosen, bool withMission)
     }
 
     return opened;
+}
+
+bool WindowDocument::openNamed(const CString& name)
+{
+    const bool opened = openMission(name, map != nullptr && map->isMatchMap());
+
+    if (opened)
+    {
+        tellOfHiddenObjects();
+    }
+
+    return opened;
+}
+
+bool WindowDocument::openRecovered()
+{
+    if (!offerRecoveryCopy())
+    {
+        return false;
+    }
+
+    showEditor(map->isMatchMap());
+    tellOfHiddenObjects();
+    return true;
 }
 
 bool WindowDocument::mayGo()
@@ -75,6 +114,16 @@ bool WindowDocument::saveAll(const CString& path, bool withMission)
     return true;
 }
 
+void WindowDocument::nameDocument(const CString& path)
+{
+    MapDocument::nameDocument(path);
+
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
+    {
+        _owner.mapNamed(filePath(path));
+    }
+}
+
 void WindowDocument::letGoOfMap()
 {
     MapDocument::letGoOfMap();
@@ -82,6 +131,11 @@ void WindowDocument::letGoOfMap()
     _savedText.Empty();
     _owner.showStatus(CString());
     _owner.mapGoes();
+}
+
+void WindowDocument::forgetRecoveryCopies()
+{
+    ForgetRecoveryCopies();
 }
 
 void WindowDocument::drawHdPictures(const CString& base)

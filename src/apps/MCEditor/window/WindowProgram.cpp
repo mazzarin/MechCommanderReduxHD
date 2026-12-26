@@ -2,6 +2,7 @@
 #include "window/WindowProgram.h"
 #include "EditorFiles.h"
 #include "EditorHdArt.h"
+#include "EditorPath.h"
 #include "EditorText.h"
 #include "GameUpdate.h"
 #include "MissionRecordSet.h"
@@ -11,8 +12,13 @@
 #include "window/WindowNumbers.h"
 #include "window/WindowScript.h"
 
+#include <cerrno>
 #include <format>
 #include <ostream>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 namespace
 {
@@ -20,9 +26,7 @@ namespace
     constexpr int WENT_WRONG = 1;
     constexpr char SCRIPT_DRIVER[] = "dummy";
 
-    /// <summary>The window and its limits, in points.</summary>
-    constexpr int32_t SMALLEST_SIZE = 320;
-    constexpr int32_t LARGEST_SIZE = 8192;
+    /// <summary>The pixels a point can be.</summary>
     constexpr float SMALLEST_SCALE = 0.5f;
     constexpr float LARGEST_SCALE = 4.0f;
 
@@ -30,7 +34,7 @@ namespace
     std::optional<int32_t> sideOf(std::string_view text)
     {
         const std::optional<int32_t> side = wholeNumberOf(text);
-        return side.has_value() && *side >= SMALLEST_SIZE && *side <= LARGEST_SIZE ? side : std::nullopt;
+        return side.has_value() && EditorSettings::isSide(*side) ? side : std::nullopt;
     }
 
     /// <summary>Starts SDL's video, and ends it.</summary>
@@ -55,6 +59,48 @@ namespace
 
         bool isStarted = false;
     };
+
+    /// <summary>
+    /// The turn to be the one editor on a game's folder: the system's lock on the folder itself, so nothing is written
+    /// there, and one that quits or crashes lets go.
+    /// </summary>
+    class EditorTurn
+    {
+    public:
+        explicit EditorTurn(const std::filesystem::path& folder)
+            : _folder(open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC))
+        {
+            int taken = 0;
+
+            do
+            {
+                taken = flock(_folder, LOCK_EX | LOCK_NB);
+            } while (taken != 0 && errno == EINTR);
+
+            // A folder that can't be locked, as some of a network's, is no reason not to open.
+            _isAnothers = taken != 0 && errno == EWOULDBLOCK;
+        }
+
+        ~EditorTurn()
+        {
+            if (_folder >= 0)
+            {
+                close(_folder);
+            }
+        }
+
+        EditorTurn(const EditorTurn&) = delete;
+        EditorTurn& operator=(const EditorTurn&) = delete;
+
+        /// <summary>Whether another editor has it.</summary>
+        bool isAnothers() const { return _isAnothers; }
+
+    private:
+        int _folder;
+        bool _isAnothers = false;
+    };
+
+    constexpr char ALREADY_OPEN[] = "The map editor is already open.";
 
     /// <summary>Tells the map maker why the editor doesn't open.</summary>
     int notOpened(const std::string& why, bool isScript, std::ostream& out)
@@ -125,6 +171,11 @@ std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::s
             options.isDark = value == "dark";
             isKnown = value == "dark" || value == "light";
         }
+        else if (name == "--window-settings")
+        {
+            options.settings = std::u8string(value.begin(), value.end());
+            isKnown = !value.empty();
+        }
         else
         {
             isKnown = false;
@@ -137,6 +188,11 @@ std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::s
     }
 
     return options;
+}
+
+std::filesystem::path windowSettingsIn(const std::filesystem::path& player)
+{
+    return player / EditorSettings::FILE_NAME;
 }
 
 int runEditorWindow(const WindowOptions& options, std::ostream& out)
@@ -157,6 +213,13 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
         return notOpened(*why, isScript, out);
     }
 
+    const EditorTurn turn(filePath(folder));
+
+    if (turn.isAnothers())
+    {
+        return notOpened(ALREADY_OPEN, isScript, out);
+    }
+
     const auto lock = holdGameUpdates(std::filesystem::path(folder.GetString()));
 
     if (!lock)
@@ -166,11 +229,13 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
 
     EditorHdArt::setPlayerFolder(options.player);
     EditorHdArt::get().open(folder);
-    MainWindow::Options asked{.scale = options.scale, .isDark = options.isDark, .isHidden = isScript};
+    MainWindow::Options asked{
+        .scale = options.scale, .isDark = options.isDark, .settings = options.settings, .isHidden = isScript};
+    asked.startGame = options.startGame;
 
     if (options.size.has_value())
     {
-        std::tie(asked.width, asked.height) = *options.size;
+        asked.size = EditorSettings::Size{options.size->first, options.size->second};
     }
 
 #ifdef __APPLE__
@@ -178,7 +243,7 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
     if (std::string_view(SDL_GetCurrentVideoDriver()) != SCRIPT_DRIVER)
     {
         asked.makeMenuBar = [](MenuBar::State state, MenuBar::Chosen chosen)
-        { return makeMacMenuBar(std::move(state), std::move(chosen), ID_APP_EXIT); };
+        { return makeMacMenuBar(std::move(state), std::move(chosen), ID_APP_ABOUT, ID_APP_EXIT); };
     }
 #endif
 
@@ -196,6 +261,7 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
 
         script = std::move(*read);
         asked.showMessage = [&script](const EditorMessage& message) { return script->answer(message); };
+        asked.askFile = [&script](const SaveAsked& file) { return script->chooseFile(file); };
         asked.whenIdle = [&script, &window] { script->step(*window); };
     }
 

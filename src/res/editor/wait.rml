@@ -1,0 +1,12 @@
+<rml>
+<head>
+    <title>Save</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <div class="shade"></div>
+</body>
+</rml>

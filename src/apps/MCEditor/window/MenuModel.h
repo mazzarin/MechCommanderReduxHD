@@ -57,6 +57,12 @@ using CommandTest = std::function<bool(uint32_t command)>;
 /// <paramref name="has"/> says there are: a menu left empty goes, and the lines around nothing.
 /// </summary>
 std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has);
+/// <summary>
+/// Adds the maps last opened to the File menu of <paramref name="menus"/>, under Open: a menu of their
+/// <paramref name="names"/>, whose commands go on from ID_FILE_MRU_FIRST. Without any there is none.
+/// </summary>
+/// <remarks>Windows' editor keeps the list, and its menu has no place for it.</remarks>
+void addRecentMaps(std::vector<MenuEntry>& menus, const std::vector<std::string>& names);
 /// <summary>The popup menu <paramref name="id"/>, of those commands.</summary>
 std::vector<MenuEntry> popupMenuOf(uint32_t id, const CommandTest& has);
 /// <summary>The shortcuts, in the script's order.</summary>

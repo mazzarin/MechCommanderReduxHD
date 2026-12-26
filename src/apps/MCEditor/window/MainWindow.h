@@ -1,8 +1,12 @@
 #pragma once
 
+#include "window/EditorSettings.h"
+#include "window/FileBoxes.h"
+#include "window/FindPanel.h"
 #include "window/LibraryPanel.h"
 #include "window/MapPanel.h"
 #include "window/MenuBar.h"
+#include "window/ProblemsPanel.h"
 #include "window/TacticalPanel.h"
 #include "window/WindowBox.h"
 #include "window/WindowDocument.h"
@@ -22,19 +26,24 @@ class MainWindow final
 public:
     struct Options
     {
-        /// <summary>The window's size in points.</summary>
-        int32_t width = 1440;
-        int32_t height = 900;
+        /// <summary>The window's size in points; the last time's when it isn't given.</summary>
+        std::optional<EditorSettings::Size> size;
         /// <summary>The pixels a point is; the screen's own when it isn't given.</summary>
         std::optional<float> scale;
-        /// <summary>Dark or light; the system's when it isn't given.</summary>
+        /// <summary>Dark or light; the last time's or the system's when it isn't given.</summary>
         std::optional<bool> isDark;
+        /// <summary>The file that keeps the window's settings; empty to keep none.</summary>
+        std::filesystem::path settings;
         /// <summary>Never shown on the screen: for a script (WindowScript.h).</summary>
         bool isHidden = false;
         /// <summary>Makes the system's menu bar, if it has one.</summary>
         std::function<std::unique_ptr<MenuBar>(MenuBar::State state, MenuBar::Chosen chosen)> makeMenuBar;
         /// <summary>Shows a message's box, and gives its answer; the system's own when it isn't given.</summary>
         std::function<int(const EditorMessage&)> showMessage;
+        /// <summary>Asks for a file to save; the system's own box when it isn't given.</summary>
+        DistributionBox::AskFile askFile;
+        /// <summary>Starts the game with these words of its command line; none starts when it isn't given.</summary>
+        std::function<bool(const std::vector<std::string>& words)> startGame;
         /// <summary>Called each time the window has nothing more to do: a script's next step.</summary>
         std::function<void()> whenIdle;
     };
@@ -48,8 +57,17 @@ public:
     /// <summary>Runs the window until it's closed.</summary>
     /// <returns>Why it couldn't go on; nothing when it was closed.</returns>
     std::expected<void, std::string> run();
-    /// <summary>File > Open: the Open box, then the map chosen in it.</summary>
-    void open();
+    /// <summary>
+    /// The editor's start: a mission it closed on before it was saved, or else a new one or one there is. Without any it
+    /// closes, as Windows' editor.
+    /// </summary>
+    void startUp();
+    /// <summary>
+    /// File > Open: the Open box, then the map chosen in it, one without a mission for a match when
+    /// <paramref name="isMatch"/>. At the start it's asked again until one opens or the box is cancelled.
+    /// </summary>
+    /// <returns>Whether one opened.</returns>
+    bool open(bool isMatch, bool isStart);
     /// <summary>Does a command of the menus, the toolbars or the keys.</summary>
     void doCommand(uint32_t command);
     /// <summary>Whether the window can do <paramref name="command"/>: the menus show no other.</summary>
@@ -79,6 +97,8 @@ public:
     float density() const { return SDL_GetWindowPixelDensity(_window.get()); }
     /// <summary>Ends the window and the boxes over it, and asks nothing.</summary>
     void stop() { _isClosed = true; }
+    /// <summary>Has what the window does in its own time come <paramref name="milliseconds"/> sooner.</summary>
+    void passTime(uint64_t milliseconds) { _timePassed += milliseconds; }
 
 private:
     /// <summary>A scroll bar of the map.</summary>
@@ -97,6 +117,16 @@ private:
     // The loop.
 
     void round();
+    /// <summary>Does <paramref name="work"/>; what goes wrong in it is said, and the window goes on.</summary>
+    static void attempt(const std::function<void()>& work);
+    /// <summary>The time in milliseconds, by which the window does things on its own.</summary>
+    uint64_t now() const { return SDL_GetTicks() + _timePassed; }
+    /// <summary>Whether the map maker is in the middle of something: a box, a drag, a pick on the map.</summary>
+    bool isBusy() const;
+    /// <summary>Keeps a recovery copy now and then, if the mission changed since the last.</summary>
+    void keepRecoveryCopy();
+    /// <summary>Asks about the open map, or opens it again, when another program changed its files.</summary>
+    void checkFiles();
     /// <summary>Does what the events, the shortcuts and the menus since the last round ask.</summary>
     void takeEvents();
     int32_t waitTime() const;
@@ -123,6 +153,39 @@ private:
     /// <summary>Shows <paramref name="box"/> and waits until it's done.</summary>
     /// <returns>Whether it was accepted.</returns>
     bool runBox(WindowBox& box);
+
+    // Maps to start with.
+
+    /// <summary>
+    /// Asks for the match maps' editor or the solo missions', then for the map, until there is one or the first box is
+    /// cancelled. <paramref name="isStart"/> has one there is offered too.
+    /// </summary>
+    /// <returns>Whether there is a map.</returns>
+    bool chooseEditor(bool isStart);
+    bool chooseMission(bool isMatch);
+    /// <summary>The New Map box, and the map made.</summary>
+    bool makeNew(bool isMatch);
+    /// <summary>Opens the recent map at <paramref name="index"/> of the menu, which loses one that doesn't open.</summary>
+    void openRecent(size_t index);
+
+    // What the commands do.
+
+    /// <summary>File > Write Distribution File: saves the map, asks for the file and writes it.</summary>
+    void writeDistributionFile();
+    std::optional<std::filesystem::path> askFile(const SaveAsked& asked);
+    /// <summary>Mission > Preview in Redux HD: saves the map and opens it in the game.</summary>
+    void preview();
+    /// <summary>Shows the Problems pane, which gets the keys.</summary>
+    void showProblems();
+
+    // The settings kept.
+
+    /// <summary>Shows the panes as they were the last time.</summary>
+    void restorePanes();
+    /// <summary>The column of the panes goes with the last of them.</summary>
+    void updatePanes();
+    /// <summary>Writes the settings when they aren't as they were.</summary>
+    void keepSettings();
 
     // The window's parts.
 
@@ -156,11 +219,13 @@ private:
     void showViewOnTactical(const RECT& rect) override { _tactical->setView(rect); }
     void mapWasChanged() override { _tactical->refresh(); }
     void tellOfMap(const CString& message) override;
+    void drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
 
     // WindowDocumentOwner.
     void showStatus(const CString& text) override;
     void mapGoes() override;
     void mapOpened(bool isMatch) override;
+    void mapNamed(const std::filesystem::path& file) override;
     std::optional<CString> askPath() override;
 
     // PieceTaker.
@@ -182,6 +247,8 @@ private:
     std::unique_ptr<TacticalPanel> _tactical;
     MapFeaturesModel _pieces;
     std::unique_ptr<LibraryPanel> _library;
+    std::unique_ptr<FindPanel> _find;
+    std::unique_ptr<ProblemsPanel> _problems;
     std::unique_ptr<MenuBar> _menuBar;
     std::vector<MenuEntry> _menus;
     /// <summary>The boxes open, the last over the others, and their documents.</summary>
@@ -207,6 +274,15 @@ private:
     std::string _title;
     ProblemsState _problemsState;
     uint64_t _problemsAt = 0;
+    /// <summary>When the next recovery copy is kept, and the map's files are looked at next.</summary>
+    uint64_t _recoveryAt = 0;
+    uint64_t _filesAt = 0;
+    uint64_t _timePassed = 0;
+    EditorSettings _settings;
+    /// <summary>The settings as the file has them.</summary>
+    EditorSettings _settingsKept;
+    /// <summary>The recent maps of the game's folder open, as the menu has them.</summary>
+    std::vector<std::filesystem::path> _recentHere;
     bool _isMatch = false;
     bool _isPopupOpen = false;
     bool _isClosing = false;

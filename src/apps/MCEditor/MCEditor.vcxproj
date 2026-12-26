@@ -338,6 +338,18 @@
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\EditorSettings.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\FileBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\FindPanel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\FormBox.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -378,7 +390,15 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\ProblemsPanel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\ScrollArea.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\StartBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -616,6 +636,9 @@
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\EditorSettings.h" />
+    <ClInclude Include="window\FileBoxes.h" />
+    <ClInclude Include="window\FindPanel.h" />
     <ClInclude Include="window\FormBox.h" />
     <ClInclude Include="window\IconPicture.h" />
     <ClInclude Include="window\LibraryPanel.h" />
@@ -626,7 +649,9 @@
     <ClInclude Include="window\MenuModel.h" />
     <ClInclude Include="window\NumberField.h" />
     <ClInclude Include="window\PickList.h" />
+    <ClInclude Include="window\ProblemsPanel.h" />
     <ClInclude Include="window\ScrollArea.h" />
+    <ClInclude Include="window\StartBoxes.h" />
     <ClInclude Include="window\TacticalPanel.h" />
     <ClInclude Include="window\WindowBox.h" />
     <ClInclude Include="window\WindowDocument.h" />

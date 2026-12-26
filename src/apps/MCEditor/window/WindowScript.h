@@ -16,11 +16,16 @@
 //     drag PLACE to PLACE            presses at the first, lets go at the second
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
+//     file FILE                      the file chosen in the system's box that comes next, "none" to cancel it
+//     start                          asks what the editor asks as it starts, which a script's window doesn't
+//     later SECONDS                  has what the window does in its own time come that much sooner
+//     copy FILE to FILE              writes a file of the game's folder as another program would
 //     expect title|status|message TEXT          what the window's title, its status bar and the last message have in them
 //     expect menu on|off|checked PATH           what an item of the menus shows
 //     expect text #ID TEXT                      what an element has in it
 //     expect value #ID TEXT                     what a field has in it
 //     expect class #ID NAME                     a style class of an element, as "on"
+//     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
 //     picture FILE.png               writes the window as it shows
 //
@@ -40,6 +45,8 @@ public:
     void step(MainWindow& window);
     /// <summary>The answer to a message of the window.</summary>
     int answer(const EditorMessage& message);
+    /// <summary>The file chosen in the system's box to save one.</summary>
+    std::optional<std::filesystem::path> chooseFile(const SaveAsked& asked);
     /// <summary>What went wrong, with the line it did in.</summary>
     const std::optional<std::string>& failure() const { return _failure; }
 
@@ -57,6 +64,7 @@ private:
     Done click(MainWindow& window, std::string rest);
     Done drag(MainWindow& window, const std::string& rest);
     Done wheel(MainWindow& window, const std::string& rest);
+    static Done copy(const std::string& rest);
     Done expect(MainWindow& window, const std::string& rest);
     void fail(size_t line, const std::string& what);
 
@@ -64,6 +72,7 @@ private:
     std::vector<Step> _steps;
     size_t _next = 0;
     std::deque<int> _answers;
+    std::deque<std::string> _files;
     std::string _lastMessage;
     std::optional<std::string> _failure;
 };

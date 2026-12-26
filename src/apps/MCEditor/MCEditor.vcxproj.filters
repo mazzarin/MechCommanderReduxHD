@@ -292,6 +292,15 @@
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\EditorSettings.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\FileBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\FindPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\FormBox.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -322,7 +331,13 @@
     <ClCompile Include="window\PickList.cpp">
       <Filter>window</Filter>
     </ClCompile>
+    <ClCompile Include="window\ProblemsPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\ScrollArea.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\StartBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\TacticalPanel.cpp">
@@ -615,6 +630,15 @@
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\EditorSettings.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\FileBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\FindPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\FormBox.h">
       <Filter>window</Filter>
     </ClInclude>
@@ -645,7 +669,13 @@
     <ClInclude Include="window\PickList.h">
       <Filter>window</Filter>
     </ClInclude>
+    <ClInclude Include="window\ProblemsPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\ScrollArea.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\StartBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\TacticalPanel.h">

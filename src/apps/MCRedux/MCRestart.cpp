@@ -15,7 +15,9 @@
 #else
 #include <cstring>
 #include <mach-o/dyld.h>
+#include <expected>
 #include <spawn.h>
+#include <sys/wait.h>
 
 extern char** environ;
 #endif
@@ -33,6 +35,40 @@ namespace
     constexpr std::string_view OpenTool = "/usr/bin/open";
     constexpr std::string_view NewCopySwitch = "-n";
     constexpr std::string_view ArgumentsSwitch = "--args";
+
+    /// <summary>
+    /// What starts <paramref name="program"/>, before the words for it. In an app, LaunchServices starts the new copy (-n:
+    /// even while another one is still closing); a bare build runs itself.
+    /// </summary>
+    std::vector<std::string> StartOf(const std::filesystem::path& program)
+    {
+        const std::filesystem::path macOS = program.parent_path();
+        const std::filesystem::path app = macOS.parent_path().parent_path();
+
+        if (macOS.filename() == "MacOS" && app.extension() == ".app")
+        {
+            return {std::string(OpenTool), std::string(NewCopySwitch), app.string(), std::string(ArgumentsSwitch)};
+        }
+
+        return {program.string()};
+    }
+
+    /// <summary>Starts the first of <paramref name="words"/> with the others.</summary>
+    /// <returns>Its process; or the system's error.</returns>
+    std::expected<pid_t, int> Spawn(std::vector<std::string> words)
+    {
+        std::vector<char*> argv;
+
+        for (std::string& word : words)
+        {
+            argv.push_back(word.data());
+        }
+
+        argv.push_back(nullptr);
+        pid_t started = 0;
+        const int error = posix_spawn(&started, words.front().c_str(), nullptr, nullptr, argv.data(), environ);
+        return error == 0 ? std::expected<pid_t, int>(started) : std::unexpected(error);
+    }
 #endif
 }
 
@@ -112,20 +148,7 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::
         return false;
     }
 
-    // In the app, LaunchServices starts the new copy (-n: even while this one is still closing); a bare build runs
-    // itself.
-    const std::filesystem::path macOS = program.parent_path();
-    const std::filesystem::path app = macOS.parent_path().parent_path();
-    std::vector<std::string> words;
-
-    if (macOS.filename() == "MacOS" && app.extension() == ".app")
-    {
-        words = {std::string(OpenTool), std::string(NewCopySwitch), app.string(), std::string(ArgumentsSwitch)};
-    }
-    else
-    {
-        words = {program.string()};
-    }
+    std::vector<std::string> words = StartOf(program);
 
     if (!arguments.empty())
     {
@@ -134,23 +157,47 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::
 
     words.insert(words.end(), added.begin(), added.end());
 
-    std::vector<char*> argv;
-
-    for (std::string& word : words)
+    if (const auto started = Spawn(std::move(words)); !started)
     {
-        argv.push_back(word.data());
-    }
-
-    argv.push_back(nullptr);
-    pid_t started = 0;
-
-    if (const int error = posix_spawn(&started, words.front().c_str(), nullptr, nullptr, argv.data(), environ);
-        error != 0)
-    {
-        SDL_Log("Updater: the game can't start again (%s)", std::strerror(error));
+        SDL_Log("Updater: the game can't start again (%s)", std::strerror(started.error()));
         return false;
     }
 
     return true;
 #endif
 }
+
+#ifndef _WIN32
+bool MCStartProgram(const std::filesystem::path& program, std::span<const std::string> words)
+{
+    std::error_code error;
+
+    if (!std::filesystem::exists(program, error))
+    {
+        SDL_Log("%s can't start: it isn't there", program.c_str());
+        return false;
+    }
+
+    std::vector<std::string> all = StartOf(program);
+    const bool isApp = all.front() == OpenTool;
+    all.insert(all.end(), words.begin(), words.end());
+    const auto started = Spawn(std::move(all));
+
+    if (!started)
+    {
+        SDL_Log("%s can't start (%s)", program.c_str(), std::strerror(started.error()));
+        return false;
+    }
+
+    // LaunchServices' tool is done once the app has started, or says why it couldn't.
+    int status = 0;
+
+    if (isApp && (waitpid(*started, &status, 0) != *started || !WIFEXITED(status) || WEXITSTATUS(status) != 0))
+    {
+        SDL_Log("%s can't start (open says %d)", program.c_str(), status);
+        return false;
+    }
+
+    return true;
+}
+#endif

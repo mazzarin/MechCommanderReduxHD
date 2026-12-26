@@ -70,6 +70,10 @@ namespace
     constexpr std::string_view COMMAND_KEY = "Ctrl+";
 #endif
 
+    /// <summary>The File menu's text, and that of the maps last opened, as the Mac's programs have it.</summary>
+    constexpr std::string_view FILE_MENU = "File";
+    constexpr char RECENT_MENU[] = "Open Recent";
+
     /// <summary>The Mission menu's text, whose items are the map's own menu's.</summary>
     constexpr std::string_view MISSION_MENU = "Mission";
 
@@ -199,6 +203,27 @@ std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has)
 
     keepOnly(menus, has);
     return menus;
+}
+
+void addRecentMaps(std::vector<MenuEntry>& menus, const std::vector<std::string>& names)
+{
+    const auto file = std::ranges::find(menus, FILE_MENU, &MenuEntry::text);
+
+    if (names.empty() || file == menus.end())
+    {
+        return;
+    }
+
+    MenuEntry recent{.kind = MenuEntry::Kind::Submenu, .text = RECENT_MENU};
+
+    for (const std::string& name : names)
+    {
+        recent.entries.push_back(
+            {.command = ID_FILE_MRU_FIRST + static_cast<uint32_t>(recent.entries.size()), .text = name});
+    }
+
+    const auto open = std::ranges::find(file->entries, uint32_t{ID_FILE_OPEN}, &MenuEntry::command);
+    file->entries.insert(open != file->entries.end() ? open + 1 : open, std::move(recent));
 }
 
 std::vector<MenuEntry> popupMenuOf(uint32_t id, const CommandTest& has)

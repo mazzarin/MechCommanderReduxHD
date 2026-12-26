@@ -24,6 +24,8 @@ public:
     virtual void showViewOnTactical(const RECT& rect) = 0;
     virtual void mapWasChanged() = 0;
     virtual void tellOfMap(const CString& message) = 0;
+    /// <summary>Draws Find's marks over the map's (MapView::drawMoreMarks).</summary>
+    virtual void drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) = 0;
 };
 
 class MapPanel final
@@ -49,6 +51,8 @@ public:
     /// held there.
     /// </summary>
     bool keepsMoving() const { return _isScrollingAtEdge; }
+    /// <summary>What lies over the map changed: it's drawn again.</summary>
+    void drawAgain() { _isStale = true; }
 
     // The mouse, in the window's pixels.
 
@@ -101,6 +105,11 @@ protected:
     void playClickSound() override {}
     void playWrongSound() override {}
     void tell(const CString& message) override { _owner.tellOfMap(message); }
+    void drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override
+    {
+        _owner.drawFindMarks(viewOrigin, dc, size, zoom);
+    }
+
     int32_t pickedLook() const override { return _owner.pickedPiece(); }
     int32_t overlayOf(UINT layoutCommand) const override { return _owner.pieceOf(layoutCommand); }
 

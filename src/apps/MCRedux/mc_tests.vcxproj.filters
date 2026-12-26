@@ -146,6 +146,9 @@
     <ClCompile Include="tests\EditorPlayTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorWindowFileTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorWindowTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -640,6 +643,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\EditorTestGame.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorWindowRun.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeGamesService.h">
