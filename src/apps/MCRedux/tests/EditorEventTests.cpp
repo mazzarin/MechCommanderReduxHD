@@ -41,7 +41,7 @@ namespace
   "buildings": {
     "plant": { "type": "Processing Plant", "at": [160, 250] },
     "old": { "type": "Processing Plant", "at": [160, 230] },
-    "depot": { "type": "Processing Plant", "at": [160, 200] },
+    "depot": { "type": "Processing Plant", "at": [160, 200], "side": "team 2" },
     "hill": { "type": "Processing Plant", "at": [110, 200] },
     "gate": { "type": "Large Gate", "at": [220, 180] }
   },
@@ -281,6 +281,9 @@ TEST_CASE_ISOLATED("game: a mission's events happen when they should and do what
     const auto isAwake = [&played](std::string_view name) { return played.Unit(name)->GetAwake() != 0; };
     const auto isThere = [&played](std::string_view name) { return played.Unit(name)->GetExists() != 0; };
     CHECK_EQ(Happened(), "00000001");
+    // A building that only events take has the side its text gives it, here and in the text the save wrote.
+    CHECK_EQ(played.Building("depot")->GetAlignment(), played.Unit("prey")->GetAlignment());
+    CHECK(Written("zzorders.mission.json").contains(R"("at": [160, 200], "side": "team 2")"));
 
     // Back and forth, the walker comes near its turn now and then.
     int32_t came = 0;

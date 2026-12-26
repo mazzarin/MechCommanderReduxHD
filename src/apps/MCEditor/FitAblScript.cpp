@@ -749,6 +749,13 @@ bool FitAbl::writeScript(short missionId)
         addInitialization(allow, "");
     }
 
+    for (const auto& [part, side] : takenSides)
+    {
+        CString put;
+        put.Format("objectChangeSides(%d,%d)", part, side);
+        addInitialization(put, "");
+    }
+
     // The vehicles created or activated by the game when a unit comes close: their flags.
     COleVariant createdVehicles = Vb::Integer(0);
     assignments = std::make_unique<FitAblRecordset>(database);

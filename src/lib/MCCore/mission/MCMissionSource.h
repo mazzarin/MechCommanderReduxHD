@@ -364,6 +364,13 @@ struct MCMissionSource
     bool operator==(const MCMissionSource&) const = default;
 
     MCOptionalRef<const MCMissionBuilding> FindBuilding(std::string_view name) const;
+    /// <summary>Whether an objective is to capture the building <paramref name="name"/>.</summary>
+    bool IsToCapture(std::string_view name) const;
+    /// <summary>
+    /// Whether the building <paramref name="name"/> is one the events take (MCBuildingsTaken), or that a unit's orders wait
+    /// to see captured.
+    /// </summary>
+    bool IsTaken(std::string_view name) const;
     MCOptionalRef<const MCMissionUnitSource> FindUnit(std::string_view name) const;
 };
 

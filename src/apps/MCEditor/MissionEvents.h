@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class EditorMap;
@@ -40,3 +41,11 @@ std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject
 /// </summary>
 /// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
 std::vector<int32_t> partsToCapture(EditorMap& map);
+
+/// <summary>
+/// The part numbers and the scripts' numbers of the sides of the buildings that <paramref name="map"/>'s mission puts on
+/// one only for its events or its units' orders to take: a control's, a bay's and that of an objective to capture are in
+/// the mission's rows.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<std::pair<int32_t, int32_t>> sidesOfTaken(EditorMap& map);

@@ -635,7 +635,7 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
     CHECK_EQ(mistakesWith("[166, 126]", "[166, 400]"),
              "28: taxi: [166, 400] is off the map, which has 357 columns and 357 rows\n");
     CHECK_EQ(mistakesWith("\"at\": [145, 103]", "\"at\": [145, 103], \"side\": \"team 1\""),
-             "17: plant: a \"Processing Plant\" can't have a side\n");
+             "17: plant: a \"Processing Plant\" can't have a side, unless an objective or an event takes it\n");
     CHECK_EQ(mistakesWith("\"at\": [238, 112]", "\"at\": [238, 112], \"side\": \"team 1\""),
              "15: left turret: its side is that of yard turrets, which controls it\n");
     // Another of its type stands there: a mission can be about either.

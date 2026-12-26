@@ -32,6 +32,20 @@ namespace
         }
     }
 
+    /// <summary>The buildings that <paramref name="asks"/> wait to see captured.</summary>
+    void AddCaptured(const std::vector<MCEventCondition>& asks, std::vector<std::string>& names)
+    {
+        for (const MCEventCondition& ask : asks)
+        {
+            if (ask.Ask == MCEventAsk::Captured)
+            {
+                AddBuildings(ask.Things, names);
+            }
+
+            AddCaptured(ask.Among, names);
+        }
+    }
+
     /// <summary>What <paramref name="orders"/> are about and wait for: buildings, and units, which are no building's name.</summary>
     void AddTargets(const MCMissionOrders& orders, std::vector<std::string>& names)
     {
@@ -442,6 +456,32 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
         {
             AddBuildings(act.Things, names);
             std::ranges::for_each(act.Orders, [&names](const MCMissionOrders& orders) { AddTargets(orders, names); });
+        }
+    }
+
+    return names;
+}
+
+std::vector<std::string> MCBuildingsTaken(const std::vector<MCMissionEvent>& events)
+{
+    std::vector<std::string> names;
+
+    for (const MCMissionEvent& event : events)
+    {
+        AddCaptured(event.When, names);
+        AddCaptured(event.OnlyIf, names);
+
+        for (const MCEventAction& act : event.Do)
+        {
+            if (act.Act == MCEventAct::Capture || act.Act == MCEventAct::Side)
+            {
+                AddBuildings(act.Things, names);
+            }
+
+            for (const MCMissionOrders& orders : act.Orders)
+            {
+                AddBuildings({{.Name = orders.Until.Captured, .Cell = std::nullopt}}, names);
+            }
         }
     }
 

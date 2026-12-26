@@ -104,6 +104,26 @@ namespace
             return parts;
         }
 
+        /// <summary>The sides that no row of the mission has (sidesOfTaken).</summary>
+        std::vector<std::pair<int32_t, int32_t>> sides() const
+        {
+            std::vector<std::pair<int32_t, int32_t>> sides;
+
+            for (const MCMissionBuilding& building : _mission.Buildings)
+            {
+                const EditorObject* object = _map.objectCoveringCell(building.At.Col, building.At.Row);
+
+                if (building.Side.has_value() && object != nullptr && !isMissionStructure(objectIdClass(object->id)) &&
+                    !_mission.IsToCapture(building.Name))
+                {
+                    sides.emplace_back(partOf({.Name = building.Name, .Cell = std::nullopt}),
+                                       scriptSideOf(*building.Side));
+                }
+            }
+
+            return sides;
+        }
+
         std::vector<MCScriptObjective> objectives() const
         {
             std::vector<MCScriptObjective> all;
@@ -603,4 +623,10 @@ std::vector<int32_t> partsToCapture(EditorMap& map)
 {
     const MCMissionSource mission = missionOf(map);
     return EventNumbers(map, mission).toCapture();
+}
+
+std::vector<std::pair<int32_t, int32_t>> sidesOfTaken(EditorMap& map)
+{
+    const MCMissionSource mission = missionOf(map);
+    return EventNumbers(map, mission).sides();
 }

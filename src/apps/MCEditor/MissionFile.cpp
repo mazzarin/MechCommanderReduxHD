@@ -251,7 +251,7 @@ namespace
     class MissionOfMap
     {
     public:
-        explicit MissionOfMap(EditorMap& map) : _map(map) {}
+        explicit MissionOfMap(EditorMap& map) : _map(map), _taken(MCBuildingsTaken(map.events)) {}
 
         MCMissionSource read()
         {
@@ -290,10 +290,20 @@ namespace
     private:
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
-        /// its own, and that of any a team is to capture.
+        /// its own, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
+        /// puts on a side.
         /// </summary>
         bool canHaveSide(const EditorObject& building)
         {
+            const auto waits = [&](const UnitBrain& order)
+            { return targetBuilding(order.until.captured) == &building; };
+            const auto waitsFor = [&](const EditorObject* unit)
+            {
+                const UnitBrain& first = *static_cast<const MoverObject&>(*unit).brain;
+                return waits(first) || std::ranges::any_of(first.then, [&waits](const std::unique_ptr<UnitBrain>& order)
+                                                           { return waits(*order); });
+            };
+
             const auto captures = [&](const Objective* objective)
             {
                 return objective->type == OBJECTIVE_CAPTURE_BUILDINGS &&
@@ -301,7 +311,9 @@ namespace
                                            { return targetBuilding(*target) == &building; });
             };
 
-            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures);
+            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures) ||
+                   (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
+                   std::ranges::any_of(_map.movers, waitsFor);
         }
 
         void addBuilding(EditorObject* building)
@@ -763,6 +775,8 @@ namespace
 
         EditorMap& _map;
         MCMissionSource _mission;
+        /// <summary>The names of the buildings the events take.</summary>
+        std::vector<std::string> _taken;
         std::vector<EditorObject*> _buildings;
         std::set<const EditorObject*> _hasPart;
         std::vector<Controlled> _controls;
@@ -980,31 +994,18 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)) && !isCaptured(building))
+                     !isMissionStructure(objectIdClass(object->id)) && !_mission.IsToCapture(building.Name) &&
+                     !_mission.IsTaken(building.Name))
             {
-                note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
+                note(path + "/side",
+                     std::format("{}: a \"{}\" can't have a side, unless an objective or an event takes it",
+                                 building.Name, building.Type));
             }
             else if (!building.Salvage.empty() && !objectLibrary->isCapturable(object->id))
             {
                 note(path + "/salvage",
                      std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
             }
-        }
-
-        /// <summary>
-        /// Whether a team is to capture <paramref name="building"/>: its script then puts a building of any type on its side.
-        /// </summary>
-        bool isCaptured(const MCMissionBuilding& building) const
-        {
-            const auto captures = [&building](const MCMissionObjective& objective)
-            {
-                return objective.Do == MCObjectiveKind::CaptureBuildings &&
-                       std::ranges::contains(objective.Targets, building.Name);
-            };
-
-            return std::ranges::any_of(_mission.Objectives,
-                                       [&captures](const std::vector<MCMissionObjective>& objectives)
-                                       { return std::ranges::any_of(objectives, captures); });
         }
 
         void checkControls(const MCMissionBuilding& building)

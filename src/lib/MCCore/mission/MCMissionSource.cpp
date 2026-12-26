@@ -609,6 +609,22 @@ MCOptionalRef<const MCMissionBuilding> MCMissionSource::FindBuilding(std::string
     return found != Buildings.end() ? MCOptionalRef<const MCMissionBuilding>(*found) : std::nullopt;
 }
 
+bool MCMissionSource::IsToCapture(std::string_view name) const
+{
+    const auto captures = [name](const MCMissionObjective& objective)
+    { return objective.Do == MCObjectiveKind::CaptureBuildings && std::ranges::contains(objective.Targets, name); };
+    return std::ranges::any_of(Objectives, [&captures](const std::vector<MCMissionObjective>& objectives)
+                               { return std::ranges::any_of(objectives, captures); });
+}
+
+bool MCMissionSource::IsTaken(std::string_view name) const
+{
+    const auto waits = [name](const MCMissionOrders& orders) { return orders.Until.Captured == name; };
+    const auto isOrdered = [&waits](const MCMissionUnitSource& unit)
+    { return waits(unit.Orders) || std::ranges::any_of(unit.Then, waits); };
+    return std::ranges::contains(MCBuildingsTaken(Events), name) || std::ranges::any_of(Units, isOrdered);
+}
+
 MCOptionalRef<const MCMissionUnitSource> MCMissionSource::FindUnit(std::string_view name) const
 {
     const auto found = std::ranges::find(Units, name, &MCMissionUnitSource::Name);
