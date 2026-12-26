@@ -57,6 +57,8 @@ protected:
     /// <summary>Shows the dialog the field's dialog is in (hidden while the pick went on).</summary>
     void showOwnerDialog();
 
+    /// <summary>Another tool took the pick's place: the dialog comes back.</summary>
+    afx_msg LRESULT OnPickLeft(WPARAM wParam, LPARAM lParam);
     /// <summary>A right click clears the value.</summary>
     /// <remarks>0x0042d9c0.</remarks>
     afx_msg void OnRButtonDown(UINT nFlags, CPoint point);
