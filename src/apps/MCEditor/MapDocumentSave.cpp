@@ -252,8 +252,9 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     // Not a new name's, nor the working files (workingPath).
     const bool isOpenMap = missionName().CompareNoCase(name) == 0;
 
-    if ((isOpenMap && !mayReplaceGround()) || (withMission && (!mayTakeBriefings(name) || !checkMission(name) ||
-                                                               !mayReplaceText(name) || !mayTakeOwnScript(name))))
+    if ((isOpenMap && !mayReplaceGround()) ||
+        (withMission && (!mayTakeBriefings(name) || !checkMission(name) || !mayReplaceText(name) ||
+                         !mayTakeOwnScript(name) || (save == MissionSave::Full && !mayWriteOrdersScript(name)))))
     {
         return false;
     }

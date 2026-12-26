@@ -321,6 +321,11 @@ public:
     /// </summary>
     /// <remarks>Throws <see cref="DaoException"/> when it can't.</remarks>
     void keepOrders(MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): whether a full save as mission <paramref name="name"/> writes no script of its units' orders
+    /// (<see cref="writeUnits"/>) over one that somebody wrote.
+    /// </summary>
+    bool mayWriteOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>

@@ -836,7 +836,6 @@ bool MapDocument::loadPalette(CFile& config)
     CString palettePath;
     CFile file;
     std::vector<uint8_t> paletteData;
-    const uint8_t* rgb = nullptr;
     CString fadePath;
     const bool fadeFound =
         findDataFile(config, "PalettePath", objectLibrary->gTiles ? "gfade.tbl" : "fade.tbl", fadePath, false);
@@ -850,10 +849,22 @@ bool MapDocument::loadPalette(CFile& config)
         file.Close();
     }
 
+    if (findDataFile(config, "PalettePath", objectLibrary->gTiles ? "ghb.pal" : "hb.pal", palettePath, false))
+    {
+        // EB-041 (fixed): findDataFile's path is already complete, and the original puts the data path before it a second
+        // time, so a loose palette never opens and the reads throw.
+        paletteData = FileBytes(palettePath).value_or(std::vector<uint8_t>());
+    }
+
     // misc.fst names its entries relative to the game folder.
     fadePath.Replace(dataPath, "");
+    // Of a loose palette cut short, the archive's is taken.
+    bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
+    const uint8_t* rgb = paletteLoaded ? paletteData.data() + PALETTE_HEADER_SIZE : nullptr;
 
-    if (!findDataFile(config, "PalettePath", objectLibrary->gTiles ? "ghb.pal" : "hb.pal", palettePath, false))
+    // The archive has what isn't loose: with a loose palette alone the fade table is still its own, which the units' paint
+    // schemes and tonnages are read with.
+    if (!paletteLoaded || !fadeFound)
     {
         if (!file.Open(dataPath + "misc.fst", CFile::modeRead | CFile::shareDenyNone))
         {
@@ -868,7 +879,6 @@ bool MapDocument::loadPalette(CFile& config)
         palettePath.Replace(dataPath, "");
         int32_t count = 0;
         file.Read(&count, sizeof(count));
-        bool paletteLoaded = false;
         bool fadeLoaded = fadeFound;
 
         for (int32_t i = 0; i < count; i++)
@@ -876,7 +886,7 @@ bool MapDocument::loadPalette(CFile& config)
             FILEENTRY entry;
             file.Read(&entry, sizeof(entry));
 
-            if (_stricmp(entry.name, palettePath) == 0)
+            if (!paletteLoaded && _stricmp(entry.name, palettePath) == 0)
             {
                 const ULONGLONG position = file.GetPosition();
                 file.Seek(entry.offset, CFile::begin);
@@ -937,21 +947,9 @@ bool MapDocument::loadPalette(CFile& config)
         {
             return false;
         }
-    }
-    else
-    {
-        // EB-041 (fixed): findDataFile's path is already complete, and the original puts the data path before it a second
-        // time, so a loose palette never opens and the reads throw.
-        file.Open(palettePath, CFile::modeRead | CFile::shareDenyNone);
-        uint16_t header[2];
-        file.Read(&header[0], sizeof(header[0]));
-        file.Read(&header[1], sizeof(header[1]));
-        paletteData.resize(PALETTE_DATA_SIZE);
-        file.Read(paletteData.data(), PALETTE_DATA_SIZE);
-        rgb = paletteData.data();
-    }
 
-    file.Close();
+        file.Close();
+    }
 
     if (!InitAlphaLookup(rgb, dataPath))
     {
