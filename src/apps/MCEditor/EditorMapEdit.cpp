@@ -10,6 +10,8 @@
 #include "X87Extended.h"
 #include "ai/move.h"
 
+#include <algorithm>
+#include <iterator>
 #include <set>
 #include <unordered_set>
 
@@ -235,6 +237,35 @@ void EditorMap::deselectAll()
     }
 
     tilesSelected = false;
+}
+
+MapSelection EditorMap::selection()
+{
+    MapSelection chosen{.objects = {}, .tiles = {}, .vertices = selectedVertices};
+
+    for (const std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        std::ranges::copy_if(*list, std::back_inserter(chosen.objects), &EditorObject::selected);
+    }
+
+    for (EditorTile& tile : tiles)
+    {
+        if (tile.selected)
+        {
+            chosen.tiles.push_back(&tile);
+        }
+    }
+
+    return chosen;
+}
+
+void EditorMap::select(const MapSelection& chosen)
+{
+    deselectAll();
+    selectedVertices = chosen.vertices;
+    tilesSelected = !chosen.tiles.empty();
+    std::ranges::for_each(chosen.objects, [](EditorObject* object) { object->selected = true; });
+    std::ranges::for_each(chosen.tiles, [](EditorTile* tile) { tile->selected = true; });
 }
 
 void EditorMap::selectTiles(const std::vector<POINT>& chosen)

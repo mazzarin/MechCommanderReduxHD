@@ -164,8 +164,8 @@ protected:
     /// <summary>Port-only (Redux HD): its own equipment, none for its variant's.</summary>
     std::optional<std::vector<MCNamedCount>> equipment;
     /// <summary>
-    /// Port-only (Redux HD): the units selected as the box opened (picking an order's target lets go of them), and those
-    /// the equipment's box said it's for, once it set another.
+    /// Port-only (Redux HD): the units selected as the box opened (a pick on the map left for another tool lets go of
+    /// them), and those the equipment's box said it's for, once it set another.
     /// </summary>
     std::vector<MoverObject*> selected;
     std::vector<MoverObject*> equipped;

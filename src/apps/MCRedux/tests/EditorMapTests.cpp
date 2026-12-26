@@ -81,8 +81,9 @@ namespace
 
             for (size_t corner = 0; corner < std::size(tile.elevations); corner++)
             {
-                line += std::format(" {}/{}", static_cast<int32_t>(tile.elevations[corner]),
-                                    static_cast<int32_t>(tile.textures[corner]));
+                // A corner at height 0 is water, whatever was there before it was lowered; a file has it so.
+                const int32_t texture = tile.elevations[corner] == 0 ? TEXTURE_WATER : tile.textures[corner];
+                line += std::format(" {}/{}", static_cast<int32_t>(tile.elevations[corner]), texture);
             }
 
             if (tile.overlay != nullptr)
@@ -811,6 +812,48 @@ TEST_CASE("Editor tools: a unit on a dirt road isn't pasted into a crack of the 
     }
 
     static_cast<void>(MCEditorTestGame::Said());
+}
+
+/// <summary>A pick on the map gives back what was selected before it (DreditorView).</summary>
+TEST_CASE("Editor tools: what is selected on a map is selected again as it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-selection", Workshop);
+    EditorMap& map = opened.Map();
+    REQUIRE(map.objects.size() > 1);
+    REQUIRE(!map.dropZones.empty());
+    REQUIRE(!map.movers.empty());
+    const POINT tile = TileOf(opened.Get("prey"));
+    map.selectTiles({tile});
+    map.objects.front()->selected = true;
+    map.dropZones.front()->selected = true;
+    map.movers.front()->selected = true;
+    const MapSelection before = map.selection();
+    CHECK_EQ(before.objects.size(), 3U);
+    CHECK_EQ(before.tiles.size(), 1U);
+    CHECK_EQ(before.vertices.size(), 4U);
+
+    map.deselectAll();
+    CHECK(map.selection().objects.empty());
+    CHECK(map.selection().tiles.empty());
+    // Another selected meanwhile isn't after.
+    map.objects.back()->selected = true;
+    map.select(before);
+    CHECK(map.objects.front()->selected);
+    CHECK(map.dropZones.front()->selected);
+    CHECK(map.movers.front()->selected);
+    CHECK(!map.objects.back()->selected);
+    CHECK(map.getTile(tile.x, tile.y)->selected);
+    CHECK(map.tilesSelected);
+    CHECK_EQ(map.selectedVertices.size(), 4U);
+
+    map.deselectAll();
+    map.select(map.selection());
+    CHECK(!map.tilesSelected);
 }
 
 /// <summary>Bare ground copied around a unit doesn't matter to a paste without the ground: it may be off the map.</summary>

@@ -85,6 +85,14 @@ struct LostReferences
     std::vector<MoverObject*> units;
 };
 
+/// <summary>Port-only (Redux HD): what is selected on a map: its objects of all kinds, tiles and vertices.</summary>
+struct MapSelection
+{
+    std::vector<EditorObject*> objects;
+    std::vector<EditorTile*> tiles;
+    std::list<POINT> vertices;
+};
+
 /// <summary>A tool's mark: a shape at a view position.</summary>
 struct MapMark
 {
@@ -587,6 +595,11 @@ public:
     /// <summary>Unselects everything: the vertices, the objects, movers and drop zones, and the tiles.</summary>
     /// <remarks>0x0045d3d0.</remarks>
     void deselectAll();
+    /// <summary>
+    /// Port-only (Redux HD): what is selected, and selects just that again, while the map still has all of it.
+    /// </summary>
+    MapSelection selection();
+    void select(const MapSelection& chosen);
     /// <summary>
     /// Port-only (Redux HD): selects the tiles <paramref name="chosen"/> with their vertices, after
     /// <see cref="deselectAll"/>.

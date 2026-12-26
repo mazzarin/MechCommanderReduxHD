@@ -1139,6 +1139,8 @@ ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE, &DreditorView::OnUpdateThirdSide)
 ON_COMMAND(ID_UNIT_SETTINGS, &DreditorView::OnUnitSettings)
 ON_COMMAND(ID_MISSION_EVENTS, &DreditorView::OnMissionEvents)
 ON_UPDATE_COMMAND_UI(ID_MISSION_EVENTS, &DreditorView::OnUpdateMissionEvents)
+ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_OBJECTIVES_TEAM_1, ID_MISSION_OBJECTIVES_TEAM_2,
+                           &DreditorView::OnUpdateMissionObjectives)
 ON_COMMAND(ID_CONTEXT_HELP, &DreditorView::OnContextHelp)
 ON_COMMAND(ID_HELP, &DreditorView::OnHelp)
 ON_WM_SETCURSOR()
@@ -1533,7 +1535,15 @@ void DreditorView::OnPaint()
         ReleaseCapture();
     }
 
+    const bool wasPicking = isPicking();
     selectTool(false, ID_TOOLS_SELECT);
+
+    if (wasPicking)
+    {
+        // Port: the original leaves nothing selected. The tool gets the map, as it lets go of the selection when it goes.
+        map()->select(_selectedBeforePick);
+        tool->begin(*map());
+    }
 }
 
 void DreditorView::OnUpdatePaint(CCmdUI* pCmdUI)
@@ -2111,10 +2121,10 @@ void DreditorView::OnKeyEscape()
 
     if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
     {
+        // Its end sends the command for OnPaint, as a pick's does.
         static_cast<MapPickTool*>(tool)->giveUp(*map());
     }
-
-    if (!dragging)
+    else if (!dragging)
     {
         OnPaint();
     }
@@ -2516,6 +2526,13 @@ void DreditorView::OnMissionEvents()
 void DreditorView::OnUpdateMissionEvents(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(canEditObjects() ? TRUE : FALSE);
+}
+
+void DreditorView::OnUpdateMissionObjectives(CCmdUI* pCmdUI)
+{
+    // Port: the original opens them during a pick on the map too, in place of the objectives that wait for it, whose
+    // changes are lost.
+    pCmdUI->Enable(isPicking() ? FALSE : TRUE);
 }
 
 void DreditorView::OnKeyEnter()
@@ -3260,6 +3277,7 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    _selectedBeforePick = map()->selection();
     delete tool;
     tool = new MapPickTool(static_cast<int32_t>(wParam), *reinterpret_cast<const CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
