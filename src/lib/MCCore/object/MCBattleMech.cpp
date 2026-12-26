@@ -18,6 +18,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCNightLights.h"
@@ -1481,7 +1482,7 @@ auto MCBattleMech::Update() -> int32_t
         // off while it updates): it stops dead short of one, as the original.
         if (actor.QuickStopped && actor.InTransition && (Velocity.X != 0.0f || Velocity.Y != 0.0f))
         {
-            const float metres = std::hypot(Velocity.X, Velocity.Y);
+            const float metres = MCLengthOf(Velocity.X, Velocity.Y);
             const float ahead = (metres * FrameLength + QuickStopClearance) / metres * WorldUnitsPerMeter;
             const MCVector3D look(Position.X + Velocity.X * ahead, Position.Y + Velocity.Y * ahead, Position.Z);
             int32_t tileR = 0;

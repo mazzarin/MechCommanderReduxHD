@@ -984,6 +984,7 @@
     <ClInclude Include="lib\MCRandomId.h" />
     <ClInclude Include="lib\MCReleaseData.h" />
     <ClInclude Include="lib\MCRetryDelay.h" />
+    <ClInclude Include="lib\MCSameMaths.h" />
     <ClInclude Include="lib\MCSha256.h" />
     <ClInclude Include="lib\MCThreadKeeper.h" />
     <ClInclude Include="lib\MCVector2D.h" />

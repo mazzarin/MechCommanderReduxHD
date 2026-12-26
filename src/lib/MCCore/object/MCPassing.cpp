@@ -6,6 +6,7 @@
 #include "ai/MCMovePath.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCWalkRoute.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
@@ -72,7 +73,7 @@ namespace
 
     auto MetresBetween(const MCVector3D& from, const MCVector3D& to) -> float
     {
-        return std::hypot(to.X - from.X, to.Y - from.Y) * MetersPerWorldUnit;
+        return MCLengthOf(to.X - from.X, to.Y - from.Y) * MetersPerWorldUnit;
     }
 
     auto CellMetres() -> float
@@ -383,7 +384,7 @@ namespace
         const MCRouteCell here = {at.R, at.C};
         const std::vector<MCRouteCell>& route = unit.GetPilot()->MoveOrders.Route;
         const auto cellsTo = [](const MCRouteCell& from, const MCRouteCell& to)
-        { return std::hypot(static_cast<float>(to[0] - from[0]), static_cast<float>(to[1] - from[1])); };
+        { return MCLengthOf(static_cast<float>(to[0] - from[0]), static_cast<float>(to[1] - from[1])); };
 
         if (route.empty())
         {

@@ -4,6 +4,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCBigGameObject.h"
@@ -559,8 +560,8 @@ auto MCNearestSpot(const MCVector3D& point, float meters, const std::function<bo
         for (int32_t i = 0; i < MCSpotRingSpots; ++i)
         {
             const float turn = static_cast<float>(i) * 2.0f * std::numbers::pi_v<float> / MCSpotRingSpots;
-            const MCVector3D spot(point.X + std::cos(turn) * ring * WorldUnitsPerMeter,
-                                  point.Y + std::sin(turn) * ring * WorldUnitsPerMeter, point.Z);
+            const MCVector3D spot(point.X + MCCosineOf(turn) * ring * WorldUnitsPerMeter,
+                                  point.Y + MCSineOf(turn) * ring * WorldUnitsPerMeter, point.Z);
 
             if (fits(spot))
             {
@@ -610,7 +611,7 @@ auto MCCoopOpenSpot(std::span<const MCVector3D> units, size_t unit, float meters
 
         for (size_t other = 0; other < units.size(); other++)
         {
-            if (other != unit && std::hypot(units[other].X - spot.X, units[other].Y - spot.Y) < apart)
+            if (other != unit && MCLengthOf(units[other].X - spot.X, units[other].Y - spot.Y) < apart)
             {
                 return false;
             }

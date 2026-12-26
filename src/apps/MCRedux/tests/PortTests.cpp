@@ -1,10 +1,15 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCScratchFolder.h"
+#include "lib/MCFrameOfRef.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCBenchmark.h"
+#include "object/MCMoverMath.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCNeverDestroyed.h"
 #include "platform/MCRenderer.h"
+
+#include <random>
 
 TEST_CASE("port: case-insensitive compare")
 {
@@ -460,4 +465,79 @@ TEST_CASE("benchmark: the summary heads with the hitches, the battle's and the p
     // The summary ends the log, a line of its own.
     MCFrameLog::Line(summary);
     CHECK(log.Text().ends_with(summary + "\n"));
+}
+
+/// <summary>
+/// The maths a battle takes from the system's library comes out the same on every system, bit for bit, as a battle's
+/// recorded run needs (the co-op's machines may be a Mac, a Windows PC and a Linux one): the lengths, sines and cosines of
+/// lib/MCSameMaths, and the headings' sines, cosines, arc cosines and arc tangents as the battle takes them, in doubles
+/// and rounded to a float. A million of each, over the numbers a map gives; recorded on the Mac.
+/// </summary>
+TEST_CASE("port: the battle's maths comes out the same on every system")
+{
+    constexpr int32_t Numbers = 1'000'000;
+    constexpr uint32_t DiceSeed = 1998;
+    // Half the map's side, in world units, and a turn and its half.
+    constexpr float FarthestPlace = 13440.0f;
+    constexpr float HalfTurn = 180.0f;
+    std::mt19937 dice(DiceSeed);
+    // A float from -most to most: the engine's numbers are the standard's, a distribution's each library's own.
+    const auto number = [&dice](float most)
+    {
+        constexpr uint32_t DroppedBits = 7;
+        constexpr float Half = 1u << 24;
+        return (static_cast<float>(dice() >> DroppedBits) / Half - 1.0f) * most;
+    };
+
+    // The numbers' bits, folded in order (FNV-1a).
+    const auto fold = [](uint32_t& all, float value)
+    {
+        constexpr uint32_t Prime = 0x01000193;
+        all = (all ^ std::bit_cast<uint32_t>(value)) * Prime;
+    };
+
+    struct MCFolded
+    {
+        uint32_t Lengths = 0;
+        uint32_t LongLengths = 0;
+        uint32_t Sines = 0;
+        uint32_t HeadingSines = 0;
+        uint32_t Headings = 0;
+        uint32_t Tangents = 0;
+    } folded;
+
+    for (int32_t i = 0; i < Numbers; i++)
+    {
+        const float x = number(FarthestPlace);
+        const float y = number(FarthestPlace);
+        fold(folded.Lengths, MCLengthOf(x, y));
+        const std::array<uint32_t, 2> halves =
+            std::bit_cast<std::array<uint32_t, 2>>(MCLengthOf(static_cast<double>(x), static_cast<double>(y)));
+        fold(folded.LongLengths, std::bit_cast<float>(halves[0]));
+        fold(folded.LongLengths, std::bit_cast<float>(halves[1]));
+        const float degrees = number(HalfTurn);
+        const double radians = static_cast<double>(degrees) * MCMoverMath::DegreesToRadians;
+        fold(folded.Sines, MCSineOf(static_cast<float>(radians)));
+        fold(folded.Sines, MCCosineOf(static_cast<float>(radians)));
+        fold(folded.HeadingSines, static_cast<float>(std::sin(radians)));
+        fold(folded.HeadingSines, static_cast<float>(std::cos(radians)));
+        fold(folded.Headings, static_cast<float>(MCFrameOfRef::MyAcos(number(1.0f)) * MCMoverMath::RadiansToDegrees));
+        fold(folded.Tangents,
+             static_cast<float>(std::atan(static_cast<double>(x / y)) * MCMoverMath::RadiansToDegrees));
+    }
+
+    std::cout << std::format("  lengths {:08x} {:08x}, sines {:08x} {:08x}, headings {:08x}, tangents {:08x}\n",
+                             folded.Lengths, folded.LongLengths, folded.Sines, folded.HeadingSines, folded.Headings,
+                             folded.Tangents);
+    CHECK_EQ(folded.Lengths, 0x12be8ee1u);
+    CHECK_EQ(folded.LongLengths, 0xfd5e7e72u);
+    CHECK_EQ(folded.Sines, 0x3d5e04e4u);
+    CHECK_EQ(folded.HeadingSines, 0x5f470aa8u);
+    CHECK_EQ(folded.Headings, 0x5a5803c0u);
+    CHECK_EQ(folded.Tangents, 0xc6707ef0u);
+
+    // Ahead, a quarter and half a turn, which a sprite's direction is cut from to a whole number: in doubles, to the bit.
+    CHECK_EQ(MCFrameOfRef::MyAcos(1.0f), 0.0);
+    CHECK_EQ(MCFrameOfRef::MyAcos(0.0f), std::numbers::pi / 2.0);
+    CHECK_EQ(MCFrameOfRef::MyAcos(-1.0f), std::numbers::pi);
 }

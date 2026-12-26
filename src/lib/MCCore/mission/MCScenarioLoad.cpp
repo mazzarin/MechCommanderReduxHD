@@ -23,6 +23,7 @@
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
+#include "lib/MCSameMaths.h"
 #include "logistics/MCCoopSession.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
@@ -340,7 +341,7 @@ namespace
             {
                 return GameMap().CellPassable(spot) &&
                        std::ranges::none_of(before, [&](const MCVector3D& other)
-                                            { return std::hypot(other.X - spot.X, other.Y - spot.Y) < apart; }) &&
+                                            { return MCLengthOf(other.X - spot.X, other.Y - spot.Y) < apart; }) &&
                        reachesHost(spot);
             };
 

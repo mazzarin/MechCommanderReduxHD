@@ -5,6 +5,7 @@
 #include "camera/MCCameraList.h"
 #include "lib/MCDice.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
@@ -97,7 +98,7 @@ namespace
 
     float DistanceFrom(const MCQuake& quake, const MCVector3D& at)
     {
-        return quake.Centre.has_value() ? std::hypot(quake.Centre->X - at.X, quake.Centre->Y - at.Y) : 0.0f;
+        return quake.Centre.has_value() ? MCLengthOf(quake.Centre->X - at.X, quake.Centre->Y - at.Y) : 0.0f;
     }
 
     /// <summary>Whether <paramref name="quake"/> damages what stands at <paramref name="at"/>.</summary>
@@ -245,7 +246,7 @@ namespace
                               [&](const std::shared_ptr<MCGameObject>& span)
                               {
                                   const MCVector3D where = span->GetPosition();
-                                  return std::hypot(where.X - at.X, where.Y - at.Y) < BridgeClear;
+                                  return MCLengthOf(where.X - at.X, where.Y - at.Y) < BridgeClear;
                               });
             }
         }
