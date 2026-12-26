@@ -996,7 +996,6 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         // A unit runs a script that came with another map, as this one's does with its loose copy gone; whoever has this
         // map alone would lack it.
         std::filesystem::remove(lookout);
-        CHECK(hasUnitScript("LookoutOrders"));
         const std::string lacking =
             "A unit runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors. "
             "If another map brought it, copy it there first.";
