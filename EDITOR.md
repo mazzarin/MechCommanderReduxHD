@@ -2111,11 +2111,16 @@ The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
 - When a unit started the next of its orders, and the cause
-- Which units and buildings the weapons destroyed, and which side captured a building
+- Which units, buildings, walls and bridges were destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
 - The position of each unit at the end
 - Which units did not move
+
+The times in the result are the times that the [events](#events) use. The first second is 0:00.
+
+If a unit starts the same order again, the text does not show it again. With `--json`, the result shows each start of an
+order.
 
 ## Keyboard Shortcuts
 
