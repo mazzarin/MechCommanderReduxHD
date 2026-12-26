@@ -39,6 +39,8 @@ public:
     void place(const RECT& rect, bool isShown);
     /// <summary>Port-only (Redux HD): leaves out its label: the first field's names them all.</summary>
     void hideLabel() { label.ShowWindow(SW_HIDE); }
+    /// <summary>Port-only (Redux HD): gives the field the keys.</summary>
+    virtual void takeKeys() { SetFocus(); }
     /// <summary>Port-only (Redux HD): <paramref name="changed"/> is told each time the value is picked or cleared.</summary>
     void tellChanges(std::function<void()> changed) { _changed = std::move(changed); }
     /// <summary>Port-only (Redux HD): what was picked, whole under the pointer where its box cuts it.</summary>
@@ -180,6 +182,8 @@ public:
     /// <summary>Makes the box (hidden without WS_VISIBLE in <paramref name="style"/>), then the label.</summary>
     /// <remarks>0x00431a30.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
+    /// <summary>Port-only (Redux HD): its button takes them: the box shows no mark for the keys, and Tab would pass the button.</summary>
+    void takeKeys() override { button.SetFocus(); }
 
 protected:
     CRect pickedBox() const override;

@@ -214,7 +214,7 @@ void ObjectiveRowDialog::placeFields()
         if (const CWnd* const focus = GetFocus();
             i >= shown && shown > 0 && focus != nullptr && (focus == &field || field.IsChild(focus) != FALSE))
         {
-            fields[shown - 1]->SetFocus();
+            fields[shown - 1]->takeKeys();
         }
 
         field.place(movedTo(field, ObjectiveRowsLayout::lineTop(i)), i < shown);
