@@ -1294,7 +1294,9 @@ the editor. As an alternative, do `--map build NAME`.
 The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
-Redux HD also opens `.dpk` files. Put them in `Maps`.
+Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**. A `.dpk`
+file of a match map opens with its mission. A `.dpk` file of a single-player mission opens without its mission: the
+editor opens only its ground.
 
 ## Make a Campaign
 

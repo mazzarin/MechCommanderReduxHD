@@ -18,6 +18,9 @@ namespace
 {
     constexpr std::string_view ARCHIVE_EXTENSION = ".fst";
     constexpr char SEPARATOR = '\\';
+    /// <summary>Where a map's heights are, whose name is its ground's.</summary>
+    constexpr std::string_view GROUND_FOLDER = "data\\terrain\\";
+    constexpr std::string_view GROUND_EXTENSION = ".elv";
     /// <summary>
     /// The largest file taken from an archive, in bytes: what a damaged directory says isn't trusted. The largest of the
     /// maps' and missions' is under a megabyte.
@@ -117,16 +120,25 @@ void GameFiles::readAddedMaps()
             continue;
         }
 
+        std::string ground = map.List.Facts.File;
+
         for (const MCMapPackage::MCListedFile& file : map.List.Files)
         {
             std::string path = file.Path;
             std::ranges::replace(path, '/', SEPARATOR);
+
+            if (path.starts_with(GROUND_FOLDER) && path.ends_with(GROUND_EXTENSION))
+            {
+                ground =
+                    path.substr(GROUND_FOLDER.size(), path.size() - GROUND_FOLDER.size() - GROUND_EXTENSION.size());
+            }
+
             _added.try_emplace(std::move(path),
                                AddedEntry{.package = _packages.size(), .size = static_cast<size_t>(file.Bytes)});
         }
 
         _packages.push_back(std::move(map.From));
-        _addedMaps.push_back(std::move(map.List.Facts));
+        _addedMaps.push_back({.facts = std::move(map.List.Facts), .ground = std::move(ground)});
     }
 }
 
