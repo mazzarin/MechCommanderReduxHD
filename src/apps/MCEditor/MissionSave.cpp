@@ -1101,13 +1101,12 @@ namespace
     }
 }
 
-bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name)
+bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name,
+                             std::vector<MoverObject*>& toClear)
 {
     // Only what stops a save is asked for here: the units that can't move are said once it's written.
     const MCMapFacts map = mapFactsOf(*this, nullptr);
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(map);
-    // Cleared once nothing stops the save any more: a No to a later question leaves every unit its orders.
-    std::vector<MoverObject*> toClear;
 
     for (const MCMapProblem& problem : problems)
     {
@@ -1142,11 +1141,6 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
     if (const CString refusal = shopRefusal(*this, name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
-    }
-
-    for (MoverObject* const mover : toClear)
-    {
-        mover->resetBrain();
     }
 
     return true;

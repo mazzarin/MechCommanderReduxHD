@@ -113,54 +113,19 @@ namespace
         return FileStamp::of(file) != FileStamp();
     }
 
-    /// <summary>Files as they were before a save, to be put back when it stops part way.</summary>
-    class FilesBefore
+    /// <summary>Puts <paramref name="before"/> back.</summary>
+    /// <returns>What to say of it, after why the save stopped.</returns>
+    std::string putBack(const FilesBefore& before)
     {
-    public:
-        explicit FilesBefore(const std::vector<CString>& files)
+        std::string left;
+
+        for (const CString& file : before.putBack())
         {
-            for (const CString& file : files)
-            {
-                std::optional<std::vector<uint8_t>> bytes = FileBytes(file);
-
-                // One that's there and can't be read isn't one the save made.
-                if (!bytes.has_value() && isThere(file))
-                {
-                    _unread = utf8(file);
-                    continue;
-                }
-
-                _files.emplace_back(file, std::move(bytes));
-            }
+            left += " " + utf8(file);
         }
 
-        /// <summary>A file that is there and couldn't be read, which nothing could put back.</summary>
-        const std::optional<std::string>& unread() const { return _unread; }
-
-        /// <returns>What to say of them, after why the save stopped.</returns>
-        std::string putBack() const
-        {
-            std::string left;
-
-            for (const auto& [file, bytes] : _files)
-            {
-                std::error_code error;
-                const bool isBack = bytes.has_value() ? FileBytes(file) == bytes || WriteFileBytes(file, *bytes)
-                                                      : std::filesystem::remove(filePath(file), error) || !error;
-
-                if (!isBack)
-                {
-                    left += " " + utf8(file);
-                }
-            }
-
-            return left.empty() ? " Its files are as they were." : " Its files were put back, but for these:" + left;
-        }
-
-    private:
-        std::vector<std::pair<CString, std::optional<std::vector<uint8_t>>>> _files;
-        std::optional<std::string> _unread;
-    };
+        return left.empty() ? " Its files are as they were." : " Its files were put back, but for these:" + left;
+    }
 
     /// <summary>
     /// Whether another program has written the ground or the mission's text of <paramref name="open"/> since it was opened.
@@ -653,7 +618,7 @@ CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
         return std::unexpected(
             std::format("{} can't be read, so it couldn't be put back if the save failed. Nothing was "
                         "written.",
-                        *untouched.unread()));
+                        utf8(*untouched.unread())));
     }
 
     const bool saved = document.saveAll(path, withMission);
@@ -662,7 +627,7 @@ CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
     if (!saved)
     {
         const std::string why = whyFailed(std::format("{} couldn't be saved.", open.name));
-        return std::unexpected(why + untouched.putBack());
+        return std::unexpected(why + putBack(untouched));
     }
 
     std::vector<std::string>& written = result.written;
@@ -817,6 +782,15 @@ CommandReport newCommand(const CommandOptions& options)
 
     // A copy brings the map maker's own script, which isn't to go over another.
     const CString from(options.from.c_str());
+
+    for (const CString& script : {ownScriptPath(from), ownScriptPath(name)})
+    {
+        if (isFileUnread(script))
+        {
+            return CommandReport::notRun(std::format("Couldn't read {}.", utf8(script)));
+        }
+    }
+
     const std::optional<std::vector<uint8_t>> ownScript =
         from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
 
@@ -856,7 +830,7 @@ CommandReport newCommand(const CommandOptions& options)
     files.push_back(ownScriptPath(name));
     const FilesBefore untouched(files);
     const auto couldntWrite = [&untouched](const CString& file)
-    { return CommandReport::notRun(std::format("Couldn't write {}.{}", utf8(file), untouched.putBack())); };
+    { return CommandReport::notRun(std::format("Couldn't write {}.{}", utf8(file), putBack(untouched))); };
     CommandResult<SavedFiles> written = saveCommandMap(open, false);
 
     if (!written)

@@ -708,6 +708,16 @@ TEST_CASE(
         CHECK(!ShowsChange(document));
     }
 
+    // Every one is named, in one question.
+    for (const std::filesystem::path& file :
+         {game.TerrainFolder() / "mine.elv", game.TerrainFolder() / "mine.obj", game.TextPath("mine")})
+    {
+        ChangeAsAnother(file);
+    }
+
+    CHECK_EQ(SavedAndSaid(document, path), question("mine.elv, mine.obj and mine.mission.json"));
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+
     // Save Map Only: it asks too, and a change of the mission's text, which it doesn't write, is still one.
     ChangeAsAnother(game.TerrainFolder() / "mine.elv");
     ChangeAsAnother(game.TextPath("mine"));
@@ -919,9 +929,147 @@ TEST_CASE("Mission file: a save over another map asks about the scripts written 
              "saved\nother_OWN.abi, the script of the map you replace, will run in this mission too.\n");
     CHECK(Bytes(script("other")) == Others);
     CHECK(calls("other") == std::pair(true, false));
-}
+
+    // One that's there and can't be read is no reason to write a mission without it.
+    WriteBytes(script("mine"), Mine);
+
+    for (const std::string_view name : {"mine", "other"})
+    {
+        const WithoutRights sealed(script(name), std::filesystem::perms::owner_read);
+        const std::string stopped = SavedAndSaid(document, game.MapPath("other"));
+        CHECK(stopped.starts_with("not saved\nCouldn't read "));
+        CHECK(stopped.ends_with(std::format("{}_OWN.abi.\n", name)));
+    }
 
     CHECK(Bytes(script("other")) == Others);
+}
+
+/// <summary>
+/// A save that stops once it has written the ground and the mission puts back what was there: the map saved over had
+/// another's ground under its own script, and had lost its start when the two were of different kinds.
+/// </summary>
+TEST_CASE("Mission file: a save that stops part way leaves the files as they were")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-late");
+    game.TakeStockMap(YardMap);
+    const std::filesystem::path saves = game.DataFolder() / "SaveGame";
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    MakeSolo(document);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+
+    // The mission's FIT, the last but the script, is to go to a folder that isn't there: a save writes the units anew.
+    document.database.Execute("CREATE TRIGGER late AFTER INSERT ON MissionAssignments BEGIN UPDATE NewMissions SET "
+                              "MissionFileName = 'none/' || MissionName WHERE MissionID = NEW.MissionID; END");
+    document.map->missionText.title = "Another";
+
+    for (const char* name : {"plain", "mine", "fresh"})
+    {
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(name)), "not saved\nPath not found\n");
+        CHECK(FilesIn(game.DataFolder()) == before);
+        CHECK(!ShowsChange(document));
+    }
+
+    document.database.Execute("DROP TRIGGER late");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "plain.sol"));
+    CHECK(!std::filesystem::exists(saves / "plain.mpk"));
+
+    // One that couldn't be put back, as it can't be read, isn't written over.
+    const std::map<std::string, std::string> after = FilesIn(game.DataFolder());
+    {
+        const WithoutRights sealed(game.TerrainFolder() / "mine.gmm", std::filesystem::perms::owner_read);
+        CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\nCouldn't read "));
+    }
+
+    CHECK(FilesIn(game.DataFolder()) == after);
+}
+
+/// <summary>
+/// Save As asks to clear the orders of a unit whose wall is gone, and then where to save and of the scripts: they went at
+/// the first Yes, though nothing was saved.
+/// </summary>
+TEST_CASE("Mission file: orders a save asks to clear stay until the save is made")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    /// <summary>A document with what the editor's window checks before it asks for a name.</summary>
+    struct WindowDocument : MapDocument
+    {
+        using MapDocument::checkMission;
+        using MapDocument::forgetOrdersToClear;
+    };
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-orders");
+    game.TakeStockMap(YardMap);
+    const auto script = [&game](std::string_view name)
+    { return game.DataFolder() / "Missions" / std::format("{}_OWN.abi", name); };
+    WindowDocument document;
+    OpenYard(document, game);
+    putMission(*document.map,
+               MCReadMission(Replaced(std::string(Yard), R"("do": "guard", "target": "plant", "engage": "long")",
+                                      R"("do": "destroy structure", "target": "plant")"))
+                   .Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    WriteBytes(script("mine"), "// Mine\n");
+    WriteBytes(script("other"), "// Another's\n");
+
+    // The wall it was to destroy is gone.
+    const auto warden = std::ranges::find(document.map->movers, std::string("warden"), &EditorObject::name);
+    REQUIRE(warden != document.map->movers.end());
+    auto& unit = static_cast<MoverObject&>(**warden);
+    const int32_t ordered = unit.brain->type;
+    TargetParameter* target = nullptr;
+
+    for (const OrderValue& each : unit.brain->values())
+    {
+        target = target != nullptr ? target : dynamic_cast<TargetParameter*>(&each.value);
+    }
+
+    REQUIRE(target != nullptr);
+    constexpr int32_t Bare = 200;
+    target->cellCol = Bare;
+    target->cellRow = Bare;
+    target->objectId = static_cast<int32_t>(WALL_TARGET_ID | 1);
+    REQUIRE(unit.brain->goneWall(*document.map) != nullptr);
+    constexpr std::string_view Asked = "that is no longer on the map. Clear its orders and save?\n";
+
+    // Yes, and no name given.
+    CHECK(document.checkMission(CString()));
+    CHECK(MCEditorTestGame::Said().ends_with(Asked));
+    document.forgetOrdersToClear();
+    CHECK_EQ(unit.brain->type, ordered);
+
+    // Yes, and No to the script: the question isn't asked twice in one save.
+    CHECK(document.checkMission(CString()));
+    CHECK(MCEditorTestGame::Said().ends_with(Asked));
+    answerNextEditorMessage(IDNO);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("other")),
+             "not saved\nother_OWN.abi is there already, with another script.\n\nReplace it with mine_OWN.abi?\n");
+    CHECK_EQ(unit.brain->type, ordered);
+
+    // The next asks again, and clears them.
+    const std::string saved = SavedAndSaid(document, game.MapPath("mine"));
+    CHECK(saved.starts_with("saved\n"));
+    CHECK(saved.ends_with(Asked));
+    CHECK(unit.brain->goneWall(*document.map) == nullptr);
 }
 
 /// <summary>

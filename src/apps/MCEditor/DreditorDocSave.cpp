@@ -477,7 +477,7 @@ void DreditorDoc::OnQuickSave()
     // Port-only (Redux HD): a Quick Save, which writes no mission FIT; a match map's save keeps the needs its last full
     // save wrote, so its match plays the mission saved, not looking there for units it hasn't (MultiMap::writeSave).
     // Checked first as a full save is, which also makes a new map's folders.
-    if (canWriteSave(path, true, MissionSave::Quick) && saveMap(path, true, MissionSave::Quick))
+    if (saveWhole(path, true, MissionSave::Quick))
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
@@ -508,6 +508,7 @@ bool DreditorDoc::saveChecked()
 
     if (dialog.DoModal() != IDOK)
     {
+        forgetOrdersToClear();
         return false;
     }
 
@@ -531,6 +532,10 @@ void DreditorDoc::OnFileSaveAs()
     if (dialog.DoModal() == IDOK)
     {
         OnSaveDocument(dialog.mapPath);
+    }
+    else
+    {
+        forgetOrdersToClear();
     }
 }
 

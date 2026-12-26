@@ -1232,6 +1232,18 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         WriteBytes(copysPart, "// Another\n");
         CHECK_EQ(Run({"new", "yard2", "--from", name}).Text,
                  "yard2_OWN.abi is there already, with another script than yard_OWN.abi. Move it away first.\n");
+
+        // One that can't be read isn't taken for none, whichever's it is.
+        for (const std::filesystem::path& script : {copysPart, ownPart})
+        {
+            const WithoutRights sealed(script, std::filesystem::perms::owner_read);
+            const Ran stopped = Run({"new", "yard2", "--from", name});
+            CHECK_EQ(stopped.Code, NotRun);
+            CHECK(Has(stopped.Text, std::format("{}.\n", script.filename().string())));
+            CHECK(stopped.Text.starts_with("Couldn't read "));
+        }
+
+        CHECK(Bytes(copysPart) == "// Another\n");
         std::filesystem::remove(copysPart);
         REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
