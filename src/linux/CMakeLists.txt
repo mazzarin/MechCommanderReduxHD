@@ -134,7 +134,7 @@ target_link_libraries(MCRedux PRIVATE MCCore CURL::libcurl)
 # (--map, apps/MCEditor/MapCommand.h), without its windows.
 add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
                         ${MC_SRC}/apps/MCRedux/MCRestart.cpp ${MC_SRC}/apps/MCRedux/MCAppImage.cpp
-                        ${MC_HOME_SEARCH_SOURCES})
+                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp ${MC_HOME_SEARCH_SOURCES})
 target_link_libraries(MCEditor PRIVATE mc_editor MCCore)
 
 # A crash's places have their lines, as Windows' .pdb files give them, in the programs as built, which the run keeps.

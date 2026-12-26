@@ -24,23 +24,13 @@ namespace MCSteamVariables
 
     /// <summary>
     /// Takes both out of the process's variables, which every program it starts is given: first thing in main, before
-    /// another thread or SDL reads them. For good, unless they're put back.
+    /// another thread or SDL reads them. For good: only a new copy of the game is given them (<see cref="TakenOut"/>).
     /// </summary>
-    class MCTakenOut
-    {
-    public:
-        MCTakenOut();
-        MCTakenOut(const MCTakenOut&) = delete;
-        MCTakenOut& operator=(const MCTakenOut&) = delete;
+    void TakeOut();
 
-        /// <summary>As Steam had them: for the game started again in this process, which is to have the overlay too.</summary>
-        void PutBack() const;
-
-    private:
-        /// <summary><paramref name="name"/> is <paramref name="now"/> from here on, unless it already is.</summary>
-        void Take(const char* name, std::string_view before, const std::string& now);
-
-        /// <summary>What was changed, by its name, as it was.</summary>
-        std::vector<std::pair<const char*, std::string>> _Before;
-    };
+    /// <summary>
+    /// What <see cref="TakeOut"/> changed, by its name, as Steam had it: for the game's own file, tried or started again
+    /// (MCAppImage.h), as Steam starts it.
+    /// </summary>
+    const std::vector<std::pair<std::string, std::string>>& TakenOut();
 }

@@ -45,6 +45,33 @@ namespace
 
         return any ? kept : std::string(list);
     }
+
+    /// <summary>What <see cref="MCSteamVariables::TakenOut"/> tells; written only as the process begins.</summary>
+    std::vector<std::pair<std::string, std::string>>& Before()
+    {
+        static std::vector<std::pair<std::string, std::string>> before;
+        return before;
+    }
+
+    /// <summary><paramref name="name"/> is <paramref name="now"/> from here on, unless it already is.</summary>
+    void Take(const char* name, std::string_view before, const std::string& now)
+    {
+        if (before == now)
+        {
+            return;
+        }
+
+        std::string kept(before);
+
+        // SDL's own copy of the variables too, if it has one by now: zenity is given that.
+        if ((now.empty() ? SDL_unsetenv_unsafe(name) : SDL_setenv_unsafe(name, now.c_str(), 1)) != 0)
+        {
+            SDL_Log("Steam's %s stays for the programs the game opens", name);
+            return;
+        }
+
+        Before().emplace_back(name, std::move(kept));
+    }
 }
 
 std::string MCSteamVariables::WithoutOverlay(std::string_view preloaded)
@@ -71,7 +98,7 @@ std::string MCSteamVariables::WithoutRuntime(std::string_view folders, std::stri
         { return folder.starts_with(runtime) && (folder.size() == runtime.size() || folder[runtime.size()] == '/'); });
 }
 
-MCSteamVariables::MCTakenOut::MCTakenOut()
+void MCSteamVariables::TakeOut()
 {
     if (const char* const preloaded = std::getenv(PreloadVariable); preloaded != nullptr)
     {
@@ -86,32 +113,7 @@ MCSteamVariables::MCTakenOut::MCTakenOut()
     }
 }
 
-void MCSteamVariables::MCTakenOut::Take(const char* name, std::string_view before, const std::string& now)
+const std::vector<std::pair<std::string, std::string>>& MCSteamVariables::TakenOut()
 {
-    if (before == now)
-    {
-        return;
-    }
-
-    std::string kept(before);
-
-    // SDL's own copy of the variables too, if it has one by now: zenity is given that.
-    if ((now.empty() ? SDL_unsetenv_unsafe(name) : SDL_setenv_unsafe(name, now.c_str(), 1)) != 0)
-    {
-        SDL_Log("Steam's %s stays for the programs the game opens", name);
-        return;
-    }
-
-    _Before.emplace_back(name, std::move(kept));
-}
-
-void MCSteamVariables::MCTakenOut::PutBack() const
-{
-    for (const auto& [name, value] : _Before)
-    {
-        if (SDL_setenv_unsafe(name, value.c_str(), 1) != 0)
-        {
-            SDL_Log("Steam's %s isn't back for the game started again", name);
-        }
-    }
+    return Before();
 }

@@ -199,8 +199,8 @@ namespace MCAppImage
 
     /// <summary>
     /// Checks <paramref name="wanted"/>'s download as it is on the disk, whatever was hashed as it arrived, then runs
-    /// it once with <see cref="StartsSwitch"/>, given the AppImage's own permissions, and waits for it. It has ended,
-    /// and all it started, whatever this returns.
+    /// it once with <see cref="StartsSwitch"/>, given the AppImage's own permissions and what <see cref="StartAgain"/>
+    /// gives it, and waits for it. It has ended, and all it started, whatever this returns.
     /// </summary>
     /// <returns>The file that said its build and ended well, as <see cref="PutInPlace"/> is to find it.</returns>
     std::expected<MCMark, MCFailedTry> Try(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted,
@@ -218,7 +218,8 @@ namespace MCAppImage
     /// <summary>
     /// The game starts again as <paramref name="program"/>, with this start's <paramref name="arguments"/> (the first
     /// is the program's) and <paramref name="added"/>: this process becomes it, so Steam sees the same game running, no
-    /// second one ever does, and every file open now closes, locks with them. The last thing a game does.
+    /// second one ever does, and every file open now closes, locks with them. It has the variables Steam started this one
+    /// with (<see cref="MCSteamVariables::TakenOut"/>), which stay out of this one's. The last thing a game does.
     /// </summary>
     /// <returns>Only when it couldn't: why.</returns>
     std::string StartAgain(const std::filesystem::path& program, bool unpacked, std::span<const std::string> arguments,

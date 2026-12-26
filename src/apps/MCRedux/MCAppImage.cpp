@@ -1,5 +1,6 @@
 #include "MCAppImage.h"
 
+#include "MCSteamVariables.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCUpdateDisk.h"
 
@@ -128,7 +129,18 @@ namespace
                                    [](unsigned char digit) { return std::isxdigit(digit) != 0; });
     }
 
-    /// <summary>This process's variables, as the new file is to have them.</summary>
+    /// <summary><paramref name="name"/> is <paramref name="value"/> among <paramref name="variables"/>.</summary>
+    void SetVariable(std::vector<std::string>& variables, std::string_view name, std::string_view value)
+    {
+        std::erase_if(variables,
+                      [&](std::string_view variable) { return variable.substr(0, variable.find('=')) == name; });
+        variables.push_back(std::format("{}={}", name, value));
+    }
+
+    /// <summary>
+    /// This process's variables, as the new file is to have them, tried or started again: with Steam's, which this
+    /// process goes without.
+    /// </summary>
     std::vector<std::string> Variables(bool unpacked)
     {
         std::vector<std::string> variables;
@@ -151,15 +163,12 @@ namespace
             variables.push_back(std::string(UnpackVariable) + std::string(VariableOn));
         }
 
-        return variables;
-    }
+        for (const auto& [name, before] : MCSteamVariables::TakenOut())
+        {
+            SetVariable(variables, name, before);
+        }
 
-    /// <summary><paramref name="name"/> is <paramref name="value"/> among <paramref name="variables"/>.</summary>
-    void SetVariable(std::vector<std::string>& variables, std::string_view name, std::string_view value)
-    {
-        std::erase_if(variables,
-                      [&](std::string_view variable) { return variable.substr(0, variable.find('=')) == name; });
-        variables.push_back(std::format("{}={}", name, value));
+        return variables;
     }
 
     /// <summary>

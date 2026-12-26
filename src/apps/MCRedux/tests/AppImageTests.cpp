@@ -165,6 +165,28 @@ namespace
         return tried ? std::nullopt : std::optional(tried.error());
     }
 
+    /// <summary>
+    /// Does <paramref name="work"/> in a process of its own, a copy of this one: its number, and the code it ended with,
+    /// which is what the work returned.
+    /// </summary>
+    std::pair<pid_t, int> InItsOwnProcess(const std::function<int()>& work)
+    {
+        // A line logged first: the Mac's log can't begin in a copy of a process.
+        SDL_Log("The test goes on in a copy of its process");
+        const pid_t child = fork();
+        REQUIRE(child >= 0);
+
+        if (child == 0)
+        {
+            _exit(work());
+        }
+
+        int status = 0;
+        REQUIRE(waitpid(child, &status, 0) == child);
+        REQUIRE(WIFEXITED(status));
+        return {child, WEXITSTATUS(status)};
+    }
+
     /// <summary>This process held to fewer of <paramref name="what"/> (setrlimit's) while this lasts.</summary>
     class MCFewer
     {
@@ -1206,22 +1228,15 @@ TEST_CASE("AppImage: RESTART makes the game's own process the new file: the same
     const std::vector<std::string> added = {"--again"};
     const auto startAgain = [&](const std::filesystem::path& program)
     {
-        const pid_t game = fork();
-        REQUIRE(game >= 0);
-
-        if (game == 0)
-        {
-            const int file = open("/dev/null", O_RDONLY);
-            const bool ready = file >= 0 && dup2(file, OpenFile) == OpenFile;
-            const std::string failed =
-                ready ? MCAppImage::StartAgain(program, true, arguments, added, ShortWaits) : std::string();
-            _exit(failed.empty() ? 1 : NotStarted);
-        }
-
-        int status = 0;
-        REQUIRE(waitpid(game, &status, 0) == game);
-        REQUIRE(WIFEXITED(status));
-        return std::pair(game, WEXITSTATUS(status));
+        return InItsOwnProcess(
+            [&]
+            {
+                const int file = open("/dev/null", O_RDONLY);
+                const bool ready = file >= 0 && dup2(file, OpenFile) == OpenFile;
+                const std::string failed =
+                    ready ? MCAppImage::StartAgain(program, true, arguments, added, ShortWaits) : std::string();
+                return failed.empty() ? 1 : NotStarted;
+            });
     };
 
     const auto [game, code] = startAgain(install.Path());
@@ -1254,8 +1269,8 @@ TEST_CASE("AppImage: Steam's overlay and libraries are taken out of their lists,
     CHECK_EQ(WithoutRuntime("/usr/lib/pressure-vessel/lib", Runtime), std::string("/usr/lib/pressure-vessel/lib"));
 }
 
-TEST_CASE_ISOLATED("AppImage: what the game opens has the system's variables, not Steam's; started again, the game has "
-                   "Steam's")
+TEST_CASE_ISOLATED("AppImage: what the game opens has the system's variables, not Steam's; a new version has Steam's, "
+                   "tried or started again, and one that can't start leaves the game's as they were")
 {
     const std::string overlay = "/steam/ubuntu12_64/gameoverlayrenderer.so";
     const std::string libraries = "/steam/runtime/pinned_libs_64:/steam/runtime/usr/lib";
@@ -1273,13 +1288,40 @@ TEST_CASE_ISOLATED("AppImage: what the game opens has the system's variables, no
 
     // And zenity's question: SDL's own copy, made before or after.
     CHECK(SDL_getenv("LD_LIBRARY_PATH") != nullptr);
-    const MCSteamVariables::MCTakenOut steam;
-    CHECK(given("LD_PRELOAD") == "/opt/mine.so");
-    CHECK(!given("LD_LIBRARY_PATH").has_value());
-    CHECK(SDL_getenv("LD_LIBRARY_PATH") == nullptr);
-    steam.PutBack();
-    CHECK(given("LD_PRELOAD") == ":" + overlay + ":/opt/mine.so");
-    CHECK(given("LD_LIBRARY_PATH") == libraries);
+    MCSteamVariables::TakeOut();
+    const auto takenOut = [&]
+    {
+        return given("LD_PRELOAD") == "/opt/mine.so" && !given("LD_LIBRARY_PATH").has_value() &&
+               SDL_getenv("LD_LIBRARY_PATH") == nullptr;
+    };
+
+    CHECK(takenOut());
+
+    const MCInstall install("steam");
+    const std::filesystem::path seen = install.Folder.Path() / "seen";
+    const std::string notes = std::format("echo \"$LD_PRELOAD|$LD_LIBRARY_PATH\" > '{}'", seen.string());
+    const std::string steams = std::format(":{}:/opt/mine.so|{}\n", overlay, libraries);
+    CHECK(!Tried(install, Script(NewBuild, notes), {}).has_value());
+    CHECK_EQ(Read(seen), steams);
+    CHECK(takenOut());
+
+    std::filesystem::remove(seen);
+    Write(install.Path(), Script(OldBuild, notes));
+    const auto startAgain = [&](const std::filesystem::path& program)
+    {
+        return InItsOwnProcess(
+                   [&]
+                   {
+                       static_cast<void>(MCAppImage::StartAgain(program, true, {}, {}, ShortWaits));
+                       return takenOut() ? 0 : 1;
+                   })
+            .second;
+    };
+
+    CHECK_EQ(startAgain(install.Path()), 0);
+    CHECK_EQ(Read(seen), steams);
+    // The box that says so is zenity's.
+    CHECK_EQ(startAgain(install.Folder.Path() / "gone.AppImage"), 0);
 }
 
 namespace
@@ -1362,7 +1404,9 @@ TEST_CASE("tool: --update-to puts the AppImage it names in place of the one this
 #else
     const std::filesystem::path program = MCTest::Program();
 #endif
-    // As the game does: held, and cleared before RESTART.
+    // As the game does: Steam's variables taken out as it starts, for the new version alone; the unpacked copy held, and
+    // cleared before RESTART.
+    MCSteamVariables::TakeOut();
     MCAppImage::MCUnpackedCopy unpacked(program);
     const auto file = MCAppImage::Running(program);
     say(file ? std::format("from: {} {}", file->Unpacked ? "unpacked" : "mounted", std::getenv("APPDIR"))
