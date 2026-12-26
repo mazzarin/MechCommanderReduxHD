@@ -417,9 +417,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   line of its own, and the box is as high as its rows need.
 - **Redux HD.** A match map's drop weight goes up to 1,200 tons, as a solo mission's does. The original stopped at 990.
 - **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
-  unit comes near, a time is reached or an objective is done, the game shows a message, wakes or brings in units, gives
-  them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or decides an
-  objective. Each reads as a sentence, and places are picked on the map.
+  unit comes near or fights, a time is reached or an objective is done, the game shows a message, wakes or brings in
+  units, gives them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or
+  decides an objective. Each reads as a sentence, and places are picked on the map.
 - **Redux HD.** A mission is kept as a text file beside its map (`NAME.mission.json`), which you can read, change, compare
   and share. The map editor's `--map` command makes, checks, changes, pictures and tries out a map without its window,
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).

@@ -29,6 +29,8 @@ enum class MCEventAsk : int32_t
     Chance = 9,
     AnyOf = 10,
     Not = 11,
+    /// <summary>Units have an enemy they attack, their target.</summary>
+    Fighting = 12,
 };
 
 /// <summary>What an event does, by <see cref="MCEventWords::Acts"/>.</summary>
@@ -79,9 +81,9 @@ namespace MCEventForce
 /// <summary>The words an event's text says its choices in, by their values.</summary>
 namespace MCEventWords
 {
-    inline constexpr std::array<std::string_view, 12> Asks = {"time",      "time left", "captured",   "destroyed",
-                                                              "damaged",   "near",      "units left", "after",
-                                                              "objective", "chance",    "any of",     "not"};
+    inline constexpr std::array<std::string_view, 13> Asks = {
+        "time",  "time left", "captured", "destroyed", "damaged", "near",    "units left",
+        "after", "objective", "chance",   "any of",    "not",     "fighting"};
     inline constexpr std::array<std::string_view, 17> Acts = {
         "wait",    "wake", "bring in",  "say",    "voice",  "alarm",  "destroy", "damage",    "side",
         "capture", "gate", "objective", "reveal", "marker", "strike", "orders",  "earthquake"};
@@ -143,7 +145,7 @@ struct MCEventCondition
     /// <summary>How near, in meters.</summary>
     int32_t Within = MCEventLimit::WithinStart;
     /// <summary>
-    /// How many at least (0 for all of what is destroyed; one unit near), or at most left; the damage or chance in
+    /// How many at least (0 for all of what is destroyed; one unit near or fighting), or at most left; the damage or chance in
     /// percent; the objective's number in its team's list, from 1, or less for one that is gone.
     /// </summary>
     int32_t Number = 0;

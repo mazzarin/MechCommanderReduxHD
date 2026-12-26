@@ -248,6 +248,12 @@ namespace
                     force();
                     break;
                 }
+                case MCEventAsk::Fighting:
+                {
+                    ask.Number = Pick(2);
+                    ask.Units = {"unit 0"};
+                    break;
+                }
                 case MCEventAsk::After:
                 {
                     // The first has none before it.
@@ -1205,7 +1211,7 @@ TEST_CASE(
          {R"("time": "2:00")", R"("time left": "2:00")", R"("captured": "tower")", R"("destroyed": "tower")",
           R"("damaged": "tower", "to": 50)", R"("near": "tower", "who": "team 2")", R"("units left": "team 1")",
           R"("after": "first")", R"("objective": 1, "of": "team 1", "is": "done")", R"("any of": [{ "time": "2:00" }])",
-          R"("not": { "captured": "tower" })"}},
+          R"("not": { "captured": "tower" })", R"("fighting": "other")"}},
         {"@do",
          {R"("wait": "0:10")", R"("wake": "sleeper")", R"("bring in": "late")", R"("say": "Now.")",
           R"("voice": "objective complete")", R"("alarm": "on")", R"("destroy": "tower")",

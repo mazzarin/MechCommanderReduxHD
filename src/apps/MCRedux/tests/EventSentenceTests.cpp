@@ -101,7 +101,9 @@ TEST_CASE("Event sentences: each condition of a match says what it asks")
         { "near": "depot", "who": ["scout", "guard 1"] }, { "near": "depot", "who": ["scout", "guard 1"], "at least": "all" },
         { "near": "depot", "who": ["scout", "guard 1", "Wolf"], "at least": 2 },
         { "units left": "team 2", "at most": 1 }, { "units left": "team 1" }, { "units left": ["scout"] },
-        { "units left": ["scout", "guard 1", "Wolf", "late", "sleeper"], "at most": 2 } ])"),
+        { "units left": ["scout", "guard 1", "Wolf", "late", "sleeper"], "at most": 2 }, { "fighting": "scout" },
+        { "fighting": ["scout", "guard 1"] }, { "fighting": ["scout", "guard 1", "Wolf"], "at least": 2 },
+        { "fighting": ["scout", "guard 1"], "at least": "all" }, { "not": { "fighting": ["scout", "guard 1"] } } ])"),
              "One of team 1's units is within 100 m of the depot\n"
              "All of the third side's units are within 60 m of the place at [230, 118]\n"
              "At least 3 of team 2's units are within 100 m of the depot\n"
@@ -112,7 +114,12 @@ TEST_CASE("Event sentences: each condition of a match says what it asks")
              "Units of team 2 left: 1 or fewer\n"
              "Units of team 1 left: none\n"
              "The scout is no longer in play\n"
-             "Left of the scout, guard 1, Wolf, the late and 1 more: 2 or fewer\n");
+             "Left of the scout, guard 1, Wolf, the late and 1 more: 2 or fewer\n"
+             "The scout is fighting\n"
+             "The scout or guard 1 is fighting\n"
+             "At least 2 of these units are fighting: the scout, guard 1 and Wolf\n"
+             "The scout and guard 1 are fighting\n"
+             "None of these units is fighting: the scout and guard 1\n");
     CHECK_EQ(Asked(MatchHead, R"([
         { "after": "fall" }, { "after": "fall", "seconds": 1 }, { "after": "fall", "seconds": 90 },
         { "objective": 1, "of": "team 1", "is": "done" }, { "objective": 2, "of": "team 1", "is": "failed" },

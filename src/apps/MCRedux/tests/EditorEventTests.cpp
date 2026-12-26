@@ -935,6 +935,50 @@ TEST_CASE_ISOLATED("game: a mission's events give units new orders, in place of 
              "40: move: [400, 210] is off the map, which has 357 columns and 357 rows\n");
 }
 
+/// <summary>A unit is fighting while it has a target; one that is destroyed is not.</summary>
+TEST_CASE_ISOLATED("game: a mission's events know which units are fighting")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Fights",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "guard": {
+      "type": "Bulldog", "at": [140, 215], "side": "team 1",
+      "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "attack" }]
+    },
+    "idle": { "type": "Bulldog", "at": [250, 100], "side": "team 1", "orders": { "do": "none" } },
+    "late": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "comes in at": "never" },
+    "foe": { "type": "Bulldog", "at": [146, 215], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "meets": { "when": { "fighting": "guard" }, "do": { "alarm": "on" } },
+    "either": { "when": { "fighting": ["late", "idle", "guard"] }, "do": { "alarm": "on" } },
+    "both": { "when": { "fighting": ["idle", "guard"], "at least": "all" }, "do": { "alarm": "on" } },
+    "calm": { "when": { "not": { "fighting": "guard" } }, "again": true, "do": { "alarm": "off" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies", "primary": false }],
+    "team 2": [{ "do": "destroy all enemies", "primary": false }]
+  }
+}
+)");
+    Play(3);
+    CHECK_EQ(Happened(4), "0001");
+    Play(6);
+    CHECK_EQ(Happened(4), "1101");
+    // It is gone, whatever its last target was.
+    Destroy(played.Unit("guard"));
+    Play(2);
+    CHECK_EQ(Happened(4), "1102");
+}
+
 /// <summary>A strike and an earthquake fall where the map maker put them and nowhere else, and are no side's.</summary>
 TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
 {

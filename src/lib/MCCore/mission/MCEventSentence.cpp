@@ -116,6 +116,8 @@ namespace
                     return Near(ask, says);
                 case MCEventAsk::UnitsLeft:
                     return UnitsLeft(ask, says);
+                case MCEventAsk::Fighting:
+                    return UnitsAre(ask, says, "fighting");
                 case MCEventAsk::After:
                 {
                     return ask.Seconds == 0
@@ -286,8 +288,13 @@ namespace
 
         std::string Near(const MCEventCondition& ask, Says says) const
         {
+            return UnitsAre(ask, says, std::format("within {} m of {}", ask.Within, PlaceOf(ask.Things)));
+        }
+
+        /// <summary>How many of the units <paramref name="ask"/> is about are <paramref name="where"/>, or fighting.</summary>
+        std::string UnitsAre(const MCEventCondition& ask, Says says, std::string_view where) const
+        {
             const bool isSo = says == Says::So;
-            const std::string where = std::format("within {} m of {}", ask.Within, PlaceOf(ask.Things));
 
             if (!ask.Force.has_value() && ask.Units.size() < 2)
             {

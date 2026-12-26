@@ -918,6 +918,7 @@ you what is not correct.
 | **Little time is left** | This time before the end of the mission |
 | **Another event has happened** | That event started, or started some seconds before. |
 | **An objective is done or failed** | The objective is a success or a failure. |
+| **Units are fighting** | One or more of the computer units that you select have a target. You set the number of units. |
 | **Any of these** | One or more of a list of conditions are true. |
 | **By chance** | The event occurs in this percentage of the battles. Only the list **Only if** has this condition. |
 
@@ -1827,6 +1828,7 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"damaged": "lab"`, `"to": 50` | The building has 50 percent damage or more. |
 | `"near": "lab"`, `"who": "team 1"` | A unit of the force is less than 100 meters from the building. |
 | `"units left": "team 2"`, `"at most": 3` | The force has 3 units or fewer in the battle. |
+| `"fighting": ["guard 1", "guard 2"]` | One of the computer units has a target, which is an enemy that it attacks. |
 | `"after": "relief"`, `"seconds": 60` | The event "relief" started 60 seconds before. |
 | `"objective": 1`, `"of": "team 1"`, `"is": "done"` | The first objective of team 1 is a success. For a failure, write `"failed"`. |
 | `"any of": [...]` | One or more of the conditions in the list are true. |
@@ -1834,8 +1836,8 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"chance": 25` | 25 times in 100. You can use it only in `"only if"`. |
 
 - `"near"` can also have a position, such as `[120, 140]`.
-- For `"near"`, `"within"` sets the distance, from 1 to 2,000 meters. `"at least"` sets how many units are necessary.
-  `"all"` is all of them.
+- For `"near"`, `"within"` sets the distance, from 1 to 2,000 meters.
+- For `"near"` and `"fighting"`, `"at least"` sets how many units are necessary. `"all"` is all of them.
 - `"who"` and `"units left"` can have a list of the names of units.
 - In a solo mission, `"objective"` has no `"of"`.
 

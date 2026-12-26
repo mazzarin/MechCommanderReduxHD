@@ -51,7 +51,8 @@ namespace
         { "near": [230, 118], "within": 60, "who": ["taker", "prey"], "at least": "all" }, { "near": "depot", "who": "team 2" },
         { "units left": "team 2", "at most": 1 }, { "units left": ["prey"] }, { "after": "acts", "seconds": 3 },
         { "objective": 2, "of": "team 1", "is": "failed" }, { "not": { "captured": "depot", "by": "team 2" } },
-        { "any of": [{ "time": "50:00" }, { "not": { "units left": ["prey"], "at most": 0 } }] }
+        { "any of": [{ "time": "50:00" }, { "not": { "units left": ["prey"], "at most": 0 } }] },
+        { "fighting": ["taker", "prey"], "at least": "all" }
       ],
       "only if": [{ "chance": 30 }, { "not": { "any of": [{ "any of": [{ "time": "1:00" }, { "chance": 5 }] }, { "after": "acts" }] } }],
       "again": true,
@@ -107,6 +108,7 @@ namespace
 0: Little time is left | The time left is 2:00 or less
 0: Another event has happened | "acts" has happened
 0: An objective is done or failed | Objective 1 of team 1 (Win) is done
+0: Units are fighting | No unit is fighting | Tick a unit.
 0: Any of these | Any of these: none | Add a condition.
 1: Units are near a place | One of team 1's units is within 100 m of the depot
 1: A building is damaged | The depot is at least 50 % damaged
@@ -117,6 +119,7 @@ namespace
 1: Little time is left | The time left is 2:00 or less
 1: Another event has happened | "acts" has happened
 1: An objective is done or failed | Objective 1 of team 1 (Win) is done
+1: Units are fighting | No unit is fighting | Tick a unit.
 1: Any of these | Any of these: none | Add a condition.
 1: By chance | 50 % of the time
 2: Play the computer's voice | The computer's voice to both teams: Objective complete
@@ -145,6 +148,7 @@ a solo mission
 0: Little time is left | The time left is 2:00 or less
 0: Another event has happened | "strikes" has happened
 0: An objective is done or failed | Objective 1 (destroy all enemies) is done
+0: Units are fighting | The guard is fighting
 0: Any of these | Any of these: none | Add a condition.
 1: Units are near a place | One of the player's units is within 100 m of the depot
 1: A building is damaged | The depot is at least 50 % damaged
@@ -155,6 +159,7 @@ a solo mission
 1: Little time is left | The time left is 2:00 or less
 1: Another event has happened | "strikes" has happened
 1: An objective is done or failed | Objective 1 (destroy all enemies) is done
+1: Units are fighting | The guard is fighting
 1: Any of these | Any of these: none | Add a condition.
 1: By chance | 50 % of the time
 2: Play the computer's voice | The computer's voice: Objective complete

@@ -399,6 +399,7 @@ namespace
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
+                case MCEventAsk::Fighting:
                     ask.Who = unitsOf(source);
                     break;
                 case MCEventAsk::Objective:

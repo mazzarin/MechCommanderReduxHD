@@ -30,7 +30,7 @@ namespace
     };
 
     // Most used first: 1998's campaign by what its missions' scripts do (HISTORY.md, 25 Dec).
-    constexpr std::array<Kind<MCEventAsk>, 11> ASKS = {{
+    constexpr std::array<Kind<MCEventAsk>, 12> ASKS = {{
         {MCEventAsk::Near, "Units are near a place"},
         {MCEventAsk::Damaged, "A building is damaged"},
         {MCEventAsk::Destroyed, "Buildings are destroyed"},
@@ -40,6 +40,7 @@ namespace
         {MCEventAsk::TimeLeft, "Little time is left"},
         {MCEventAsk::After, "Another event has happened"},
         {MCEventAsk::Objective, "An objective is done or failed"},
+        {MCEventAsk::Fighting, "Units are fighting"},
         {MCEventAsk::AnyOf, "Any of these"},
         {MCEventAsk::Chance, "By chance"},
     }};
@@ -296,6 +297,14 @@ EventPart EventPartEdit::started(size_t place) const
         }
     };
 
+    const auto onlyUnit = [&first](std::vector<std::string>& units)
+    {
+        if (const std::vector<std::string> offered = first.offeredUnits(); offered.size() == 1)
+        {
+            units = offered;
+        }
+    };
+
     first._seenThings.clear();
     first._seenUnits.clear();
 
@@ -311,14 +320,8 @@ EventPart EventPartEdit::started(size_t place) const
                 break;
             case MCEventAct::Wake:
             case MCEventAct::BringIn:
-            {
-                if (const std::vector<std::string> offered = first.offeredUnits(); offered.size() == 1)
-                {
-                    act.Units = offered;
-                }
-
+                onlyUnit(act.Units);
                 break;
-            }
             case MCEventAct::Side:
             {
                 act.Side = MCMapSide::Team1;
@@ -411,6 +414,12 @@ EventPart EventPartEdit::started(size_t place) const
         case MCEventAsk::UnitsLeft:
             ask.Force = MCEventForce::Second;
             break;
+        case MCEventAsk::Fighting:
+        {
+            ask.Number = 1;
+            onlyUnit(ask.Units);
+            break;
+        }
         case MCEventAsk::After:
         {
             // The one before it in the list, as events mostly follow each other.
@@ -674,6 +683,12 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
                 settings.push_back(numberSetting("Left at most", 0, MCEventLimit::Units));
             }
 
+            break;
+        }
+        case MCEventAsk::Fighting:
+        {
+            settings.push_back(unitsSetting());
+            addHowMany(settings, (std::max)(units().size(), size_t{1}));
             break;
         }
         case MCEventAsk::After:

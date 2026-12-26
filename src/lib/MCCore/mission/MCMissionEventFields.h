@@ -133,6 +133,18 @@ namespace MCMissionFields
                 io.Number("at most", ask.Number, 0, MCEventLimit::Units);
                 break;
             }
+            case MCEventAsk::Fighting:
+            {
+                if constexpr (IsReading)
+                {
+                    ask.Number = 1;
+                }
+
+                io.NameOrNames(key, ask.Units, MCEventLimit::Things);
+                io.WordOrNumber(AtLeastKey, ask.Number, AllWord, AllNumber, static_cast<int32_t>(MCEventLimit::Things),
+                                1);
+                break;
+            }
             case MCEventAsk::After:
             {
                 io.Text(key, ask.Event, MCNeed::Must, MCMissionLimit::Name);

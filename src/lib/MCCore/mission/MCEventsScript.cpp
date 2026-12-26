@@ -275,6 +275,18 @@ namespace
             Met(std::format("Count <= {}", ask.Number));
         }
 
+        void Fighting(const MCScriptAsk& ask)
+        {
+            // A unit that is destroyed or withdrew keeps the target it had last.
+            Count(ask.Who.Parts,
+                  [](int32_t part)
+                  {
+                      return std::format("(getTarget({0}) > 0) AND (NOT isDeadorFled({0})) AND (NOT Withdrew({0}))",
+                                         part);
+                  });
+            Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
+        }
+
         void AnyOf(const MCScriptAsk& ask)
         {
             const std::string any = AnyName(++_depth);
@@ -327,6 +339,9 @@ namespace
                     break;
                 case MCEventAsk::UnitsLeft:
                     UnitsLeft(ask);
+                    break;
+                case MCEventAsk::Fighting:
+                    Fighting(ask);
                     break;
                 case MCEventAsk::After:
                 {
@@ -945,7 +960,8 @@ std::string MCEventsScript::Functions() const
 
     const bool isAskedOfLeft = anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::UnitsLeft; });
 
-    if (isAskedOfLeft || anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::Near; }))
+    if (isAskedOfLeft ||
+        anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::Near || ask.Ask == MCEventAsk::Fighting; }))
     {
         text.Line(0, WithdrewFunction);
     }
