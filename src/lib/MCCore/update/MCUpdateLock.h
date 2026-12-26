@@ -12,8 +12,8 @@
 
 /// <summary>
 /// Port-only: the locks that keep a running copy's files from moving under it (SPEC-install-and-updates.md's Applying
-/// an update: Lock), the system's own (flock on the Mac, LockFileEx on Windows), so a copy that quits or crashes lets
-/// go:
+/// an update: Lock), the system's own (flock on the Mac and Linux, LockFileEx on Windows), so a copy that quits or
+/// crashes lets go:
 ///
 /// - <see cref="GameLock"/>: held shared by every running game, exclusive to swap. While another copy runs, a staged
 ///   update waits for a later start.
@@ -87,7 +87,7 @@ private:
         Exclusive,
     };
 
-    /// <summary>The open file: a descriptor on the Mac, a HANDLE on Windows.</summary>
+    /// <summary>The open file: a HANDLE on Windows, elsewhere a descriptor.</summary>
     intptr_t _Handle;
     MCHeld _Held = MCHeld::None;
     bool _CantLock = false;

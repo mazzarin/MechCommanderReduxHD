@@ -11,8 +11,8 @@
 /// names (its Mirrors): each file under lists/, zips/ and patches/ starts from a host picked at random, ours among
 /// them, and one that fails there goes on from the next, by range. The key list and release.json come from ours, and
 /// from the fallback (GitHub's latest release) where ours doesn't answer, never from a mirror. The rules are here; the
-/// transfer is the platform's (<c>MCGet</c>: NSURLSession on the Mac, WinHTTP on Windows), so both follow them alike
-/// (update/MCHttpTransfer.h). Only https, but for http to this machine (the tests' server): what arrives is checked
+/// transfer is the platform's (<c>MCGet</c>: NSURLSession on the Mac, WinHTTP on Windows, curl on Linux), so all follow
+/// them alike (update/MCHttpTransfer.h). Only https, but for http to this machine (the tests' server): what arrives is checked
 /// against the signed files whatever carries it, and https keeps what a player fetches private. A failure that may pass
 /// (a lost connection, a timeout, the host's 5xx, 408 or 429) goes to the next host at once, and once every host has
 /// failed it is tried again, waiting longer each time (a wait drawn at random from the last part of its longest, so
