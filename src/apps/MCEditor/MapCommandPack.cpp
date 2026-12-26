@@ -66,7 +66,7 @@ namespace
         return json;
     }
 
-    /// <summary>"starfall 1.2, Night over Starfall by Ronin, a match map".</summary>
+    /// <summary>"starfall 1.2, Night over Starfall by Wren, a match map".</summary>
     std::string factsText(const MCList& list)
     {
         const MCMapPackage::MCFacts& facts = list.Facts;

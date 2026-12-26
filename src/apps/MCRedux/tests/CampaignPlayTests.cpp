@@ -297,7 +297,7 @@ TEST_CASE(
             "game plays. --map campaign frontier --build builds every mission that needs it.\n"
             "  frontier.campaign.json, line 5: river hasn't been built yet: --map build river writes the files the "
             "game plays. --map campaign frontier --build builds every mission that needs it.\n");
-        CHECK(Has(Run({"pack", "frontier", "--author", "Ronin"}).Text, "Nothing was written.\n"));
+        CHECK(Has(Run({"pack", "frontier", "--author", "Wren"}).Text, "Nothing was written.\n"));
 
         REQUIRE_EQ(Run({"new", "yard"}).Code, Done);
         WriteBytes(CampaignText(maker, "wrong"), "{\n\"format\": 1,\n\"name\": \"MechCommander\",\n\"missions\": [\n"
@@ -327,7 +327,7 @@ TEST_CASE(
                  "patrol is a map's name too. Give the campaign's text another name.\n");
         std::filesystem::remove(CampaignText(maker, "patrol"));
         WriteBytes(CampaignText(maker, "achilles"), Frontier);
-        CHECK_EQ(Run({"pack", "achilles", "--author", "Ronin"}).Text,
+        CHECK_EQ(Run({"pack", "achilles", "--author", "Wren"}).Text,
                  "achilles is a map's name too. Give the campaign's text another name.\n");
         std::filesystem::remove(CampaignText(maker, "achilles"));
 
@@ -355,10 +355,10 @@ TEST_CASE(
 
         CHECK_EQ(Run({"pack", "frontier"}).Text,
                  "Say who made the campaign: --author \"a name\". It's kept for its next packages.\n");
-        const Ran packed = Run({"pack", "frontier", "--author", "Ronin", "--out", package.string()});
+        const Ran packed = Run({"pack", "frontier", "--author", "Wren", "--out", package.string()});
         CHECK_EQ(packed.Code, Done);
-        CHECK(Has(packed.Text, "frontier 1, Frontier Days by Ronin, a campaign, "));
-        CHECK(Has(Run({"pack", "frontier", "--out", package.string()}).Text, "frontier 2, Frontier Days by Ronin"));
+        CHECK(Has(packed.Text, "frontier 1, Frontier Days by Wren, a campaign, "));
+        CHECK(Has(Run({"pack", "frontier", "--out", package.string()}).Text, "frontier 2, Frontier Days by Wren"));
 
         // Players' saves of it are the original's: a version that starts on the expansion's ground stays there.
         const std::filesystem::path third = sent.Path() / "third.mcgmap";
@@ -379,8 +379,7 @@ TEST_CASE(
         REQUIRE_EQ(Run({"new", "frontier", "--solo"}).Code, Done);
         WriteBytes(maker.TextPath("frontier"), Patrol);
         REQUIRE_EQ(Run({"build", "frontier"}).Code, Done);
-        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Ronin", "--version", "4", "--out", third.string()}).Code,
-                   Done);
+        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Wren", "--version", "4", "--out", third.string()}).Code, Done);
         const MCMapPackage::MCResult<MCMapPackage::MCPackage> map = MCMapPackage::Read(third);
         REQUIRE(map.has_value());
         CHECK(map->List.Facts.Kind == MCMapPackage::MCKind::Solo);
@@ -413,9 +412,9 @@ TEST_CASE(
     game.TakeUnitArchive();
     const Ran added = Run({"add", package.string()});
     CHECK_EQ(added.Code, Done);
-    CHECK(added.Text.starts_with("Added frontier 2, Frontier Days by Ronin, a campaign\n"));
+    CHECK(added.Text.starts_with("Added frontier 2, Frontier Days by Wren, a campaign\n"));
     CHECK(Has(added.Text, "It's in CAMPAIGNS from the game's next start.\n"));
-    CHECK(Has(Run({"list"}).Text, "frontier 2, Frontier Days by Ronin, a campaign: frontier.mcgmap\n"));
+    CHECK(Has(Run({"list"}).Text, "frontier 2, Frontier Days by Wren, a campaign: frontier.mcgmap\n"));
     CHECK(Run({"remove", "frontier"}).Text.starts_with("Removed frontier 2"));
 }
 
@@ -443,7 +442,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
         WriteBytes(maker.TextPath("ridge"), Ridge);
         WriteBytes(CampaignText(maker, "frontier"), LongFrontier);
         REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
-        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Ronin", "--out", package.string()}).Code, Done);
+        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Wren", "--out", package.string()}).Code, Done);
     }
 
     // As the game's start does (Main.cpp).
@@ -458,7 +457,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
 
     std::optional<MCMainMenuModel::MCCampaignEntry> row = RowOf("Frontier Days");
     REQUIRE(row.has_value());
-    CHECK_EQ(row->Line(), "Ronin \xC2\xB7 3 missions \xC2\xB7 Not started");
+    CHECK_EQ(row->Line(), "Wren \xC2\xB7 3 missions \xC2\xB7 Not started");
     CHECK_EQ(row->Summary, "Two days on the border, with one company.");
     CHECK_EQ(row->Scenario, "patrol");
     CHECK(row->Stage == MCMainMenuModel::MCPackageStage::Got);

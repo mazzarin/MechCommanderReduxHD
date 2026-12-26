@@ -79,7 +79,7 @@ namespace
                 .Name = "Starfall",
                 .Made = "2026-12-25",
                 .File = std::string(file),
-                .Authors = {"Ronin"}};
+                .Authors = {"Wren"}};
     }
 
     std::vector<uint8_t> Packed(const MCFacts& facts, std::vector<MCMapFile> files)
@@ -251,7 +251,7 @@ TEST_CASE("Map package: a map packed is read back as it was, from its file and f
     const MCScratchFolder folder(Group, "read-back");
     MCFacts facts = FactsFor(MapFile, "1.3");
     facts.Name = "Starfall \xE2\x80\x93 Nacht";
-    facts.Authors = {"Ronin", "magicX", "NimoStar"};
+    facts.Authors = {"Wren", "Alder", "Briar"};
     facts.Needs = {"WeatherPlay", "ComputerUnits"};
     std::vector<MCMapFile> files = FilesFor(MapFile);
     files.push_back({.Path = "data/terrain/starfall.log.hd", .Bytes = std::vector<uint8_t>(200'000, 7)});
@@ -276,7 +276,7 @@ TEST_CASE("Map package: a map packed is read back as it was, from its file and f
         CHECK(same->Bytes == file.Bytes);
     }
 
-    CHECK_EQ(AuthorsOf(facts), "Ronin, magicX and NimoStar");
+    CHECK_EQ(AuthorsOf(facts), "Wren, Alder and Briar");
 
     // Unpacked by hand, with a stray file of the system's in it.
     const std::filesystem::path unpacked = folder.Path() / "unpacked";
@@ -643,10 +643,10 @@ TEST_CASE("Added maps: none stands in for the game's files, a map copied in by h
     comet.push_back({.Path = unit, .Bytes = BytesOf("one")});
     REQUIRE(MCAddedMaps::Add(game.Places, game.Sent("comet.mcgmap", Packed(FactsFor("comet"), comet))).has_value());
     CHECK_EQ(refused(FactsFor("comet", "1", "comet-other"), FilesFor("comet", "other")),
-             "Another map called comet is added already: Starfall by Ronin.");
+             "Another map called comet is added already: Starfall by Wren.");
     std::vector<MCMapFile> meteor = FilesFor("meteor");
     meteor.push_back({.Path = unit, .Bytes = BytesOf("two")});
-    CHECK_EQ(refused(FactsFor("meteor"), meteor), "Starfall by Ronin has another data/missions/profiles/x0000001.fit.");
+    CHECK_EQ(refused(FactsFor("meteor"), meteor), "Starfall by Wren has another data/missions/profiles/x0000001.fit.");
     meteor.back().Bytes = BytesOf("one");
     CHECK_EQ(refused(FactsFor("meteor"), meteor), "");
 }
