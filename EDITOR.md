@@ -703,8 +703,9 @@ To find a part, type a part of its name in **Search**. The top of the box shows 
 You can change the weapons, the sensor, the ECM and the probe. A weapon always has its ammunition. You cannot
 change the armor, the engine, the heat sinks and the jump jets of the variant.
 
-The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. If
-the unit cannot have the parts, the box shows the cause and **OK** is gray.
+The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. A 'Mech
+must also have room for the weapons and their ammunition. If the unit cannot have the parts, the box shows the cause and
+**OK** is gray.
 
 To change many units in one step, first select them all. They must have the same type and the same variant. Then
 double-click one of them.

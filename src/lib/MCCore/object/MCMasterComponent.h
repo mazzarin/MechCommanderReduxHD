@@ -136,6 +136,8 @@ extern const std::array<std::string_view, 20> ComponentFormString;
 extern std::vector<MCMasterComponent> MasterComponentList;
 /// <summary>The rows <see cref="MasterComponentList"/> has: one per id a byte can hold.</summary>
 inline constexpr int32_t MaxMasterComponentRows = 256;
+/// <summary>The rows the game reads of its component file, and the map editor with it: ids 0 to 254.</summary>
+inline constexpr int32_t GameComponentRows = 255;
 /// <summary>The rows the component file filled (the count the game asked for).</summary>
 extern int32_t MasterComponentRows;
 /// <summary>The arm actuator's master id (from the file's header).</summary>
