@@ -30,6 +30,12 @@ namespace
         return std::llround(static_cast<double>(ns) * share);
     }
 
+    /// <summary>The refresh of a screen of <paramref name="hz"/> (above 0).</summary>
+    int64_t PeriodOf(double hz)
+    {
+        return std::llround(NsPerSecond / hz);
+    }
+
     /// <summary><paramref name="value"/> over <paramref name="by"/> (above 0), rounded down for one below 0 too.</summary>
     int64_t FloorOver(int64_t value, int64_t by)
     {
@@ -43,81 +49,89 @@ bool MCRefreshPacing::Suits(std::string_view renderer, bool composed)
     return composed && renderer == Direct3D9Renderer;
 }
 
-std::optional<MCRefreshPacing> MCRefreshPacing::Begin(MCWorld world, double refreshHz)
+std::optional<MCRefreshPacing> MCRefreshPacing::Begin(MCWorld world, const MCScreen& screen)
 {
-    MCRefreshPacing pacing(std::move(world));
-    const std::optional<MCRefreshTimes> times = pacing._World.Read();
-
-    // An old reading will do: the compositor may have slept until the game's first frame.
-    if (!times.has_value() || !Fits(*times, refreshHz))
+    if (screen.Hz <= 0.0)
     {
         return std::nullopt;
     }
 
-    pacing._Refresh = *times;
-    return pacing;
-}
+    MCRefreshPacing pacing(std::move(world));
+    const std::optional<MCRefreshTimes> times = screen.Timed ? pacing._World.Read() : std::nullopt;
 
-bool MCRefreshPacing::Fits(const MCRefreshTimes& times, double refreshHz)
-{
-    if (refreshHz <= 0.0 || times.PeriodNs <= 0)
+    // An old reading will do: the compositor may have slept until the game's first frame.
+    if (times.has_value() && Fits(times->PeriodNs, screen.Hz))
     {
-        return false;
-    }
-
-    const double screenNs = NsPerSecond / refreshHz;
-    return std::abs(static_cast<double>(times.PeriodNs) - screenNs) <= screenNs * PeriodApartShare;
-}
-
-void MCRefreshPacing::Read(double refreshHz, int64_t nowNs)
-{
-    const std::optional<MCRefreshTimes> times = _World.Read();
-    _LeftOut = false;
-
-    // The refreshes go on as they were meanwhile.
-    if (!times.has_value() || !Fits(*times, refreshHz) || std::abs(nowNs - times->VBlankNs) > OldNs)
-    {
-        LeaveOut();
-        return;
-    }
-
-    const int64_t periodNs = _Refresh.PeriodNs;
-    const bool newRate = std::abs(times->PeriodNs - periodNs) > ShareOf(periodNs, PeriodApartShare);
-    // The refresh of ours nearest the reading, and how far from it the reading is.
-    const int64_t nearestNs =
-        _Refresh.VBlankNs + FloorOver(times->VBlankNs - _Refresh.VBlankNs + periodNs / 2, periodNs) * periodNs;
-    const int64_t apartNs = times->VBlankNs - nearestNs;
-
-    if (std::abs(apartNs) > ShareOf(periodNs, OutOfStepShare))
-    {
-        ++_OutOfStep;
+        pacing._Refresh = *times;
+        pacing._Windows = *times;
     }
     else
     {
-        _OutOfStep = 0;
+        pacing._Refresh = {.VBlankNs = pacing.Now(), .PeriodNs = PeriodOf(screen.Hz)};
+        pacing._Windows = pacing._Refresh;
+        pacing._Bad = MostBad;
+        pacing._ByRate = true;
+    }
+
+    return pacing;
+}
+
+bool MCRefreshPacing::Fits(int64_t periodNs, double hz)
+{
+    const int64_t screenNs = hz > 0.0 ? PeriodOf(hz) : 0;
+    return screenNs > 0 && std::abs(periodNs - screenNs) <= ShareOf(screenNs, PeriodApartShare);
+}
+
+void MCRefreshPacing::Read(const MCScreen& screen, int64_t nowNs)
+{
+    const std::optional<MCRefreshTimes> times = screen.Timed ? _World.Read() : std::nullopt;
+    const bool followed = times.has_value() && Fits(times->PeriodNs, screen.Hz) &&
+                          std::abs(nowNs - times->VBlankNs) <= OldNs && Follow(*times);
+    _LeftOut = screen.Timed && !followed;
+    _Bad = std::clamp(_Bad + (followed ? -1 : 1), 0, MostBad);
+
+    if (_Bad == 0 || _Bad == MostBad)
+    {
+        _ByRate = _Bad == MostBad;
+    }
+
+    if (followed && !_ByRate)
+    {
+        _Refresh = _Windows;
+    }
+    else if (screen.Hz > 0.0 && !Fits(_Refresh.PeriodNs, screen.Hz))
+    {
+        // Another rate: its own refresh, from now, until Windows' times say when.
+        _Refresh = {.VBlankNs = nowNs, .PeriodNs = PeriodOf(screen.Hz)};
+    }
+}
+
+bool MCRefreshPacing::Follow(const MCRefreshTimes& times)
+{
+    const int64_t periodNs = _Windows.PeriodNs;
+    const bool newRate = std::abs(times.PeriodNs - periodNs) > ShareOf(periodNs, PeriodApartShare);
+    // The refresh of ours nearest the reading, and how far from it the reading is.
+    const int64_t nearestNs =
+        _Windows.VBlankNs + FloorOver(times.VBlankNs - _Windows.VBlankNs + periodNs / 2, periodNs) * periodNs;
+    const int64_t apartNs = times.VBlankNs - nearestNs;
+    const bool inStep = !newRate && std::abs(apartNs) <= ShareOf(periodNs, OutOfStepShare);
+    _OutOfStep = inStep ? 0 : _OutOfStep + 1;
+
+    if (inStep)
+    {
+        _Windows.VBlankNs = nearestNs + ShareOf(apartNs, FollowShare);
+        _Windows.PeriodNs += ShareOf(times.PeriodNs - periodNs, FollowShare);
+        return true;
     }
 
     if (newRate || _OutOfStep >= OutOfStepToFollow)
     {
-        _Refresh = *times;
+        _Windows = times;
         _OutOfStep = 0;
+        return true;
     }
-    else if (_OutOfStep > 0)
-    {
-        LeaveOut();
-    }
-    else
-    {
-        _Refresh.VBlankNs = nearestNs + ShareOf(apartNs, FollowShare);
-        _Refresh.PeriodNs += ShareOf(times->PeriodNs - periodNs, FollowShare);
-        _Bad = std::max(_Bad - 1, 0);
-    }
-}
 
-void MCRefreshPacing::LeaveOut()
-{
-    _LeftOut = true;
-    _Bad = std::min(_Bad + 1, MostBad);
+    return false;
 }
 
 int64_t MCRefreshPacing::EdgeAfter(int64_t atNs) const
@@ -128,33 +142,48 @@ int64_t MCRefreshPacing::EdgeAfter(int64_t atNs) const
 
 bool MCRefreshPacing::ShowWaits() const
 {
-    return _TakenNs.has_value() && Now() < *_TakenNs;
+    return Now() < ShowFromNs();
+}
+
+int64_t MCRefreshPacing::ShowFromNs() const
+{
+    return _TakenNs.has_value() ? *_TakenNs + std::min(SettleNs, ShareOf(_Refresh.PeriodNs, SettleShare)) : 0;
 }
 
 bool MCRefreshPacing::StartWaits() const
 {
-    return !_Ahead && !_Late && ShowWaits();
+    return !_Ahead && !_Late && _TakenNs.has_value() && Now() < *_TakenNs;
 }
 
-void MCRefreshPacing::WaitUntilTaken()
+void MCRefreshPacing::WaitToStart()
+{
+    SleepUntil(_TakenNs.value_or(0));
+}
+
+void MCRefreshPacing::WaitToShow()
+{
+    SleepUntil(ShowFromNs());
+}
+
+void MCRefreshPacing::SleepUntil(int64_t untilNs)
 {
     for (int sleeps = 0; sleeps < MostSleeps; ++sleeps)
     {
         const int64_t nowNs = Now();
 
-        if (!_TakenNs.has_value() || nowNs >= *_TakenNs)
+        if (nowNs >= untilNs)
         {
             return;
         }
 
-        _World.Sleep(std::max(static_cast<uint64_t>(*_TakenNs - nowNs), ShortestSleepNs));
+        _World.Sleep(std::max(static_cast<uint64_t>(untilNs - nowNs), ShortestSleepNs));
     }
 }
 
-uint64_t MCRefreshPacing::Shown(double refreshHz)
+uint64_t MCRefreshPacing::Shown(const MCScreen& screen)
 {
     const int64_t nowNs = Now();
-    Read(refreshHz, nowNs);
+    Read(screen, nowNs);
     const std::optional<int64_t> lastNs = _TakenNs;
     // Shown once the last was taken, so in the refresh after that one, however the readings have moved it since.
     const int64_t shownNs = lastNs.has_value() ? std::max(nowNs, *lastNs + _Refresh.PeriodNs / 2) : nowNs;
@@ -181,7 +210,7 @@ namespace
     /// <summary>
     /// The compositor's times (dwmapi.h's DWM_TIMING_INFO), from its performance counter to SDL's clock. The window is
     /// null, as Windows 8.1 and later ask: which screen's these then are isn't documented; they're taken as the main
-    /// one's (MCSdlPresenter::ScreenNow), and only where their period is that of its rate.
+    /// one's (MCSdlPresenter::ScreenNow), and only while their period is that of its rate.
     /// </summary>
     std::optional<MCRefreshTimes> ReadCompositor()
     {
