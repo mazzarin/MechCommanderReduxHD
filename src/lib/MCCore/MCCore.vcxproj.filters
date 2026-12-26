@@ -1757,6 +1757,9 @@
     <ClCompile Include="terrain\MCMinimap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCTabStrip.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -3615,6 +3618,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMinimap.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCTabStrip.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

@@ -6184,8 +6184,6 @@ namespace
             CHECK(shown());
             MCTwoGames::Say(CaptureFile(folder, CaptureGuestFile, step), PrizeSeen(*prize));
         }
-
-        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>
@@ -7230,6 +7228,75 @@ namespace
 
         MCTwoGames::DrawSteps = false;
         MCScreenInput::SaveWindowShot(std::format("{}_{}", name, StyleName(style)));
+    }
+
+    /// <summary>The capture test's salvage: the host's list once the Uller is on it, then the guest's.</summary>
+    constexpr std::string_view SalvageHostFile = "salvage-host";
+    constexpr std::string_view SalvageGuestFile = "salvage-guest";
+
+    /// <summary>
+    /// This game's salvage as its SALVAGE page lists it, in its order: each thing's part as the mission's script numbers
+    /// it, then its lines.
+    /// </summary>
+    std::string SalvageListed()
+    {
+        std::string text;
+
+        for (const std::shared_ptr<MCGameObject>& object : TacticalInterface()->Battle().Salvage.Pins())
+        {
+            REQUIRE(object != nullptr);
+            text += std::format("{}:", MCCoopIds::ToScript(object->PartId));
+
+            for (const MCSalvageLines::MCLine& line : MCSalvageLines::Of(*object))
+            {
+                text += std::format(" [{}]", line.Text);
+            }
+
+            text += "\n";
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// The capture test's end on its host: the Uller's pilot ejects, leaving it whole (its roll pinned), so it is salvage
+    /// beside what the players took; the guest's list is the same, line for line, in the same order.
+    /// </summary>
+    void SalvageAsHost(const std::filesystem::path& folder, const MCTestGuest::PeerProcess& ann)
+    {
+        const std::shared_ptr<MCBattleMech> uller = TogetherUller();
+        uller->SalvageRoll = 1;
+        uller->HandleEjection();
+        MCTwoGames::PlayTo("the Uller disabled", [&uller] { return uller->IsDisabled() != 0; });
+        CHECK(std::ranges::contains(TacticalInterface()->Battle().Salvage.Pins(),
+                                    std::static_pointer_cast<MCGameObject>(uller)));
+        const std::string listed = SalvageListed();
+        std::cout << std::format("  the salvage:\n{}", listed);
+        MCTwoGames::Say(folder / SalvageHostFile, listed);
+        const std::filesystem::path seen = folder / SalvageGuestFile;
+        MCTwoGames::PlayTo("the guest's salvage",
+                           [&seen, &ann] { return std::filesystem::exists(seen) || ann.Ended(); });
+        CHECK_EQ(WordsSaid(seen), listed);
+        TacticalInterface()->ShowPage(MCTacmapPage::Salvage);
+        ShotInStyle(MCInterfaceStyle::Classic, "coop_salvage");
+    }
+
+    /// <summary>
+    /// The capture test's end on its guest: what its SALVAGE page lists once that is the host's list, or after as long as a
+    /// step gets. It stays in the mission until the host's checks are done.
+    /// </summary>
+    void SalvageAsGuest(const std::filesystem::path& folder)
+    {
+        const std::filesystem::path hosts = folder / SalvageHostFile;
+        MCTwoGames::PlayTo("the host's salvage", [&hosts] { return std::filesystem::exists(hosts); });
+        const float from = ScenarioTime;
+        MCTwoGames::PlayTo(
+            "the same salvage on the guest's game",
+            [&] { return SalvageListed() == WordsSaid(hosts) || ScenarioTime >= from + CaptureSeenSeconds; });
+        MCTwoGames::Say(folder / SalvageGuestFile, SalvageListed());
+        TacticalInterface()->ShowPage(MCTacmapPage::Salvage);
+        ShotInStyle(MCInterfaceStyle::Classic, "coop_salvage_guest");
+        MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
     }
 
     /// <summary>An aborted mission's results left with REPLAY MISSION: its room again, in the same session.</summary>
@@ -8490,6 +8557,7 @@ namespace
         if (play == MCCoopPlay::Capture)
         {
             CaptureAsGuest(folder);
+            SalvageAsGuest(folder);
             return;
         }
 
@@ -9197,7 +9265,8 @@ namespace
         else if (play == MCCoopPlay::Capture)
         {
             CaptureAsHost(folder.Path(), ann);
-            // The guest stays in the mission until this game's checks are done (CaptureAsGuest).
+            SalvageAsHost(folder.Path(), ann);
+            // The guest stays in the mission until this game's checks are done (SalvageAsGuest).
             ended.Say();
         }
         else if (play != MCCoopPlay::Load && play != MCCoopPlay::ClassicLoad && play != MCCoopPlay::Pilots)
@@ -10300,7 +10369,9 @@ TEST_CASE_ISOLATED(
 /// 'Mech captures one of the two buildings its script lets them take. An enemy up beside the guest's refuses it on both
 /// games, the same one asleep doesn't, and both games then show each building taken: on the players' side, nothing left
 /// to capture. So too a vehicle the guest takes. Red before: a guest's game was never told of a capture, its own or the
-/// host's, so its pointer went on offering it and the host refused the order as if an enemy were too near.
+/// host's, so its pointer went on offering it and the host refused the order as if an enemy were too near. Then a 'Mech
+/// left whole by its pilot: with what was taken, both games' SALVAGE lists alike (fork issue 9; red before, the guest's
+/// was empty).
 /// </summary>
 TEST_CASE_ISOLATED("game: two games in co-op, what either player captures is captured on both")
 {

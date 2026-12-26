@@ -5,7 +5,9 @@
 #include "lib/MCFile.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
@@ -123,6 +125,16 @@ auto MCBattleModel::StrikesLeft(int32_t commandId) -> std::optional<int32_t>
         default:
             return std::nullopt;
     }
+}
+
+auto MCBattleModel::HasSalvagePage() -> bool
+{
+    return MultiPlayer() == nullptr || MCCoopIds::InForce();
+}
+
+auto MCBattleModel::HasChatPage() -> bool
+{
+    return MultiPlayer() != nullptr;
 }
 
 auto MCBattleModel::DropWreckedSalvage() -> void

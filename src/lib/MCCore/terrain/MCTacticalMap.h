@@ -9,6 +9,7 @@
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCArtilleryButton.h"
 #include "terrain/MCMinimap.h"
+#include "terrain/MCTabStrip.h"
 #include "terrain/MCToolPalButton.h"
 #include "terrain/MCVideoWindow.h"
 
@@ -24,7 +25,7 @@ struct MCBodyLocation;
 
 /// <summary>
 /// The tactical map: the MFD in the corner of the mission screen, with the revealed map, the units, the command
-/// palette, the support buttons, and the info/mission/salvage (or chat) pages.
+/// palette, the support buttons, and the info/mission/salvage/chat pages.
 /// </summary>
 /// <remarks>
 /// Made by <see cref="MCTerrain::Load"/> (<see cref="TacticalMap"/>). Rectangles are (left, top, right, bottom) in the
@@ -280,7 +281,7 @@ public:
     /// <summary>Ports of the info page's pilot/passenger pictures.</summary>
     std::array<std::unique_ptr<MCGuiPort>, 4> InfoPorts;
     /// <summary>The tab strip.</summary>
-    MCGuiHandle<MCGuiObject> TabStrip;
+    MCGuiHandle<MCTabStrip> TabStrip;
     /// <summary>The top tab.</summary>
     MCGuiHandle<MCGuiObject> TabTop;
     /// <summary>The bottom tab.</summary>
@@ -367,11 +368,8 @@ public:
     /// <summary>Port: set once the timer has been written.</summary>
     bool MapTimeShown = false;
 
-    /// <summary>Background of the salvage page: mfdswn01.tga in multiplayer, the mission one in single player.</summary>
-    MCGuiPort& SalvageBackground() const
-    {
-        return _OwnedSalvageBackground != nullptr ? *_OwnedSalvageBackground : *MissionBackground;
-    }
+    /// <summary>Background of the chat page (mfdswn01.tga, in multiplayer); the salvage page has the mission one.</summary>
+    std::unique_ptr<MCGuiPort> ChatBackground;
 
 private:
     /// <summary>Draws the selected unit's effectiveness bar.</summary>
@@ -389,9 +387,6 @@ private:
 
     /// <summary>Draws the map page: the timer, the map, the fog of war, the camera views and the objects.</summary>
     void DrawMapPage();
-
-    /// <summary>The background of the salvage page, owned in multiplayer.</summary>
-    std::unique_ptr<MCGuiPort> _OwnedSalvageBackground;
 
     /// <summary>
     /// Port fix: where the MFD rests out, on its parent: where its slide back out ends (HideMe). Its own, as the original

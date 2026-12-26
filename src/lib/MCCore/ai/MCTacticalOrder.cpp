@@ -101,9 +101,8 @@ namespace
     /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, and what it
     /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op host tells its
     /// guests, as of a script's effects, since orders run on its game alone. Before, a guest's game showed what either
-    /// player had taken as the enemy's and still to capture, and the host refused to capture it again. The salvage list
-    /// stays the host's own: it deals what's in it, and a guest's battle has CHAT where single player has the SALVAGE
-    /// page.
+    /// player had taken as the enemy's and still to capture, and the host refused to capture it again. So too the
+    /// salvage, for the guests' SALVAGE page: only the host's list is dealt.
     /// </summary>
     void TakePrize(const std::shared_ptr<MCGameObject>& prize, std::optional<int32_t> side)
     {
@@ -120,6 +119,7 @@ namespace
         if (!prize->GetSalvage().empty())
         {
             TacticalInterface()->AddSalvage(prize);
+            MCAblEffects::Tell({.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {part, 1}});
         }
     }
 }

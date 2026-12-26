@@ -346,43 +346,26 @@ namespace
         TacticalInterface()->SetMode(MCInterfaceMode::None);
     }
 
-    /// <summary>Event routine of the tab strip: its four tabs switch pages; its top toggles the MFD.</summary>
+    /// <summary>Event routine of the tab strip: its tabs switch pages; its top toggles the MFD.</summary>
     void TabStripEvent(MCGuiObject& obj, MCGuiEvent& event)
     {
         const std::shared_ptr<MCTacticalMap> map = TacticalMap();
 
         if (event.Type == EventLeftDown)
         {
-            // The strip's four tabs, top to bottom; clicking the open page's tab while shown does nothing.
+            // The strip's tabs, top to bottom; clicking the open page's tab while shown does nothing.
             const int32_t offset = event.Y - obj.GlobalY();
 
-            if (offset > 0x1b)
+            if (!MCTabStrip::OnRidges(offset))
             {
-                MCTacmapPage page = MCTacmapPage::Salvage;
+                const std::optional<MCTacmapPage> page = static_cast<MCTabStrip&>(obj).TabAt(offset);
 
-                if (offset < 0x4c)
-                {
-                    page = MCTacmapPage::Map;
-                }
-                else if (offset < 0x74)
-                {
-                    page = MCTacmapPage::Info;
-                }
-                else if (offset < 0xae)
-                {
-                    page = MCTacmapPage::Mission;
-                }
-                else if (offset > 0xe2)
+                if (!page.has_value() || (map->DisplayType() == *page && map->IsHidden() == 0))
                 {
                     return;
                 }
 
-                if (map->DisplayType() == page && map->IsHidden() == 0)
-                {
-                    return;
-                }
-
-                SwitchPage(page);
+                SwitchPage(*page);
                 SoundSystem()->PlayInterfaceSample(0x36);
                 return;
             }
@@ -413,15 +396,15 @@ namespace
         }
     }
 
-    /// <summary>Event routine of the bottom tab: the salvage (or chat) page.</summary>
+    /// <summary>Event routine of the bottom tab's end: the last tab's page.</summary>
     void TabBottomEvent(MCGuiObject& /*obj*/, MCGuiEvent& event)
     {
         if (event.Type == EventLeftDown)
         {
-            if (TacticalMap()->DisplayType() != MCTacmapPage::Salvage)
+            if (const MCTacmapPage last = MCBattleModel::LastPage(); TacticalMap()->DisplayType() != last)
             {
                 SoundSystem()->PlayInterfaceSample(0x36);
-                SwitchPage(MCTacmapPage::Salvage);
+                SwitchPage(last);
             }
         }
         else if (event.Type == EventMouseMove)
@@ -543,7 +526,7 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     }
     else
     {
-        _OwnedSalvageBackground = LoadBackground("mfdswn01.tga", "Error reading salvage MFD background");
+        ChatBackground = LoadBackground("mfdswn01.tga", "Error reading salvage MFD background");
         ChatWindow =
             CreateChild<MCGuiChatWindow>([&](MCGuiChatWindow& chat) { result = chat.Init(6, 0x22, 0x82, 0x99, {}); });
         Assert(result == 0, static_cast<uint32_t>(result), "Error initing chat object");
@@ -562,30 +545,28 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
         });
 
     // The chat blinkers are the map's children, made (and added) while the strip is set up, before it is added.
-    TabStrip = CreateChild<MCGuiObject>(
-        [&](MCGuiObject& strip)
+    TabStrip = CreateChild<MCTabStrip>(
+        [&](MCTabStrip& strip)
         {
-            strip.SetDrawsLive();
-            strip.Init(Width(), 4, 0xc, 0xe7, {});
+            strip.Make(Width(), 4);
 
-            if (MultiPlayer() == nullptr)
+            if (MCBattleModel::HasChatPage())
             {
-                strip.SetBackground("mfdmts01.tga");
-            }
-            else
-            {
-                const int32_t blinkerTop = strip.Bottom() - 0x3a;
-                strip.SetBackground("mfdmts03.tga");
+                const MCTabStrip::MCBlink blink = strip.ChatBlink();
 
-                const auto makeBlinker = [&](int32_t x, std::string_view picture)
+                const auto makeBlinker = [&](int32_t x, std::string_view name)
                 {
                     MCGuiHandle<MCGuiObject> blinker = CreateChild<MCGuiObject>(
                         [&](MCGuiObject& made)
                         {
                             made.SetDrawsLive();
-                            result = made.Init(x, blinkerTop, 10, 0x3a, {});
+                            result = made.Init(x, strip.Y() + blink.Top, 10, blink.Rows, {});
                             Assert(result == 0, static_cast<uint32_t>(result), "Error initing chat blinker object");
-                            made.SetBackground(picture);
+                            // Its picture's rows from the first the tab shows.
+                            auto picture = std::make_shared<MCGuiPort>();
+                            picture->Init(name);
+                            made.SetPaintRoutine([picture, from = blink.From](MCGuiObject& shown)
+                                                 { picture->CopyTo(shown.Port().Frame(), 0, -from, true); });
                             made.SetDepth(10);
                         });
                     blinker->ShowGuiWindow(false);
@@ -881,7 +862,7 @@ auto MCTacticalMap::OnDestroy() -> void
     }
 
     MissionBackground.reset();
-    _OwnedSalvageBackground.reset();
+    ChatBackground.reset();
     MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::PartDiagram);
     PartShapes = {};
     ColorRemap = {};
@@ -1126,7 +1107,7 @@ auto MCTacticalMap::HandleEvent(MCGuiEvent& event) -> void
                 if (!ChatPending)
                 {
                     const std::shared_ptr<MCGuiObject> blinker =
-                        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+                        (DisplayType() == MCTacmapPage::Chat ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
                     if (blinker != nullptr)
                     {
@@ -1277,11 +1258,15 @@ auto MCTacticalMap::Display() -> void
             }
             case MCTacmapPage::Salvage:
             {
-                if (MultiPlayer() == nullptr && MCPort::Milliseconds() > LastRefreshTime + 500)
+                if (MCPort::Milliseconds() > LastRefreshTime + 500)
                 {
                     LastRefreshTime = MCPort::Milliseconds();
                     UpdateSalvage();
                 }
+                break;
+            }
+            case MCTacmapPage::Chat:
+            {
                 break;
             }
         }
@@ -1447,17 +1432,24 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
         button->ShowGuiWindow(false);
     }
 
+    // The tabs, their end lit with the last one.
+    TabStrip->Open(type);
+    const bool last = type == MCBattleModel::LastPage();
+
+    if (last || TabHighlighted)
+    {
+        TabBottom->SetBackground(last                            ? "mfdsts02.tga"
+                                 : type == MCTacmapPage::Info    ? "mfddts02.tga"
+                                 : type == MCTacmapPage::Mission ? "mfdbts02.tga"
+                                                                 : "mfdmts02.tga");
+    }
+
+    TabHighlighted = last;
+
     switch (type)
     {
         case MCTacmapPage::Map:
         {
-            if (TabHighlighted)
-            {
-                TabBottom->SetBackground("mfdmts02.tga");
-            }
-
-            TabStrip->SetBackground(MultiPlayer() == nullptr ? "mfdmts01.tga" : "mfdmts03.tga");
-            TabHighlighted = false;
             // (The original copied the page's background into the MFD's picture here; draw shows it each frame.)
 
             for (const MCGuiHandle<MCGuiButton>& button : ScrollButtons)
@@ -1476,14 +1468,6 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
                 button->ShowGuiWindow(true);
             }
 
-            if (TabHighlighted)
-            {
-                TabBottom->SetBackground("mfddts02.tga");
-            }
-
-            TabStrip->SetBackground(MultiPlayer() == nullptr ? "mfddts01.tga" : "mfddts03.tga");
-            TabHighlighted = false;
-
             // (The original wiped the picture without a unit, and copied the page's background; draw does both.)
             if (const std::shared_ptr<MCGameObject> info = LockObject(TacticalInterface()->Battle().DataObject))
             {
@@ -1501,13 +1485,6 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
         case MCTacmapPage::Mission:
         {
-            if (TabHighlighted)
-            {
-                TabBottom->SetBackground("mfdbts02.tga");
-            }
-
-            TabStrip->SetBackground(MultiPlayer() == nullptr ? "mfdbts01.tga" : "mfdbts03.tga");
-            TabHighlighted = false;
             InfoText->MoveTo(5, 0x22, false);
             InfoText->Resize(0x76, 0xb8);
             InfoText->ShowGuiWindow(true);
@@ -1519,21 +1496,17 @@ auto MCTacticalMap::SetDisplayType(MCTacmapPage type) -> void
 
         case MCTacmapPage::Salvage:
         {
-            TabBottom->SetBackground("mfdsts02.tga");
-            TabStrip->SetBackground(MultiPlayer() == nullptr ? "mfdsts01.tga" : "mfdsts03.tga");
-            TabHighlighted = true;
+            SalvageText->ShowGuiWindow(true);
+            RefreshSalvageList();
+            SetPageRects(*this, 0x22, 0x2d, 0xcf, 0xda);
+            PageRects[2].bottom = 0xce;
+            RefreshPage();
+            return;
+        }
 
-            if (MultiPlayer() == nullptr)
-            {
-                SalvageText->ShowGuiWindow(true);
-                RefreshSalvageList();
-                SetPageRects(*this, 0x22, 0x2d, 0xcf, 0xda);
-                PageRects[2].bottom = 0xce;
-                RefreshPage();
-                return;
-            }
-
-            // Multiplayer: the chat window, and the tab stops blinking.
+        case MCTacmapPage::Chat:
+        {
+            // The chat window, and the tab stops blinking.
             GuiSystem().RemoveTimer(*this, ChatBlinkTimer);
             TacticalInterface()->Battle().ChatUnread = false;
 
@@ -1937,7 +1910,7 @@ auto MCTacticalMap::BlinkChatTab() -> void
     ChatPending = true;
     GuiSystem().AddTimer(weak_from_this(), ChatBlinkTimer, 500, 0, 0, false);
     const std::shared_ptr<MCGuiObject> blinker =
-        (DisplayType() == MCTacmapPage::Salvage ? ChatBlinkerOn : ChatBlinkerOff).Lock();
+        (DisplayType() == MCTacmapPage::Chat ? ChatBlinkerOn : ChatBlinkerOff).Lock();
 
     if (blinker != nullptr)
     {

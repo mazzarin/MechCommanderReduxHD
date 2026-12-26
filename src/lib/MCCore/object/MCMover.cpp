@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
 #include "object/MCMover.h"
+#include "abl/MCAblEffects.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
@@ -1697,7 +1698,11 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
                 else
                 {
+                    // Port-only (Redux HD): on a co-op guest's SALVAGE page too. One blown apart later leaves every
+                    // game's list by itself (MCBattleModel::DropWreckedSalvage).
                     TacticalInterface()->AddSalvage(SharedAs<MCGameObject>());
+                    MCAblEffects::Tell(
+                        {.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {MCCoopIds::ToScript(PartId), 1}});
                 }
             }
             else if (CantBlowSalvage == 0 && SalvageRoll == 0)
