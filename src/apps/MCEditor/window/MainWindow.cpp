@@ -747,24 +747,16 @@ void MainWindow::takeKey(const SDL_KeyboardEvent& key)
 
     const bool withCommand = isCommandHeld(key.mod);
 
-    if (!withCommand && ((_find->isFocused() && _find->key(key.key, (key.mod & SDL_KMOD_SHIFT) != 0)) ||
-                         (_problems->isFocused() && _problems->key(key.key))))
+    if (!withCommand &&
+        ((_find->isFocused() && _find->key(key.key, (key.mod & SDL_KMOD_SHIFT) != 0)) ||
+         (_library->isFocused() && _library->key(key.key)) || (_problems->isFocused() && _problems->key(key.key))))
     {
         return;
     }
 
     if (_ui->isTyping() && !withCommand)
     {
-        if (key.key == SDLK_ESCAPE)
-        {
-            _library->endSearch();
-            _ui->context().GetFocusElement()->Blur();
-        }
-        else
-        {
-            giveKey(key);
-        }
-
+        giveKey(key);
         return;
     }
 

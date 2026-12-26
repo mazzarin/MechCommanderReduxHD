@@ -152,6 +152,7 @@
     <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MapThumbnail.cpp" />
     <ClCompile Include="MapView.cpp" />
+    <ClCompile Include="MarkedMatch.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -509,6 +510,7 @@
     <ClInclude Include="MapState.h" />
     <ClInclude Include="MapThumbnail.h" />
     <ClInclude Include="MapView.h" />
+    <ClInclude Include="MarkedMatch.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />

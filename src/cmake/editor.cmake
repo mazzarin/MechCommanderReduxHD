@@ -22,7 +22,7 @@ foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset Distribut
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentRecovery MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
-             MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
+             MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MarkedMatch MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
              OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack

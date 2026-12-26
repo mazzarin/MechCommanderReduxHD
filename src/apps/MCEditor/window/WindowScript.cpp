@@ -101,6 +101,32 @@ namespace
         return line != lines.end() ? *line : nullptr;
     }
 
+    /// <summary>The names of Map Features' pictures of style class <paramref name="style"/> that are wholly in view.</summary>
+    std::string tilesOf(MainWindow& window, const std::string& style)
+    {
+        const auto topOf = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
+        const auto bottomOf = [&](Rml::Element& element)
+        { return topOf(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y; };
+        Rml::Element* grid = window.find("library-tiles");
+        Rml::ElementList tiles;
+        std::string names;
+
+        if (grid != nullptr)
+        {
+            grid->QuerySelectorAll(tiles, std::format(".tile.{}", style));
+        }
+
+        for (Rml::Element* tile : tiles)
+        {
+            if (topOf(*tile) >= topOf(*grid) && bottomOf(*tile) <= bottomOf(*grid))
+            {
+                names += (names.empty() ? "" : ", ") + tile->GetAttribute<Rml::String>("title", "");
+            }
+        }
+
+        return names;
+    }
+
     /// <summary>The file <paramref name="name"/>, of the game's folder unless it says another.</summary>
     std::filesystem::path gameFile(const std::string& name)
     {
@@ -652,6 +678,16 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
         return isThere == (what == "file")
                    ? Done()
                    : std::unexpected(std::format("the game's folder has {} {}", isThere ? "a" : "no", text));
+    }
+
+    if (what == "tile")
+    {
+        const std::string style = takeWord(text);
+        shown = tilesOf(window, style);
+        return shown == uiText(std::string_view(text))
+                   ? Done()
+                   : std::unexpected(
+                         std::format("the pictures that are {} are \"{}\", not \"{}\"", style, shown, text));
     }
 
     if (what == "title")

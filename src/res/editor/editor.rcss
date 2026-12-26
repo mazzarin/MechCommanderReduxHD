@@ -99,6 +99,8 @@ body { width: 100%; height: 100%; }
 .tile .picture img { position: absolute; margin: -1dp 0 0 -1dp; }
 .tile .name { line-height: 14dp; margin-top: 3dp; text-align: center; overflow: hidden; }
 .tile:hover .picture { border-color: var(--under-edge); }
+.tile.marked .picture { border-color: var(--accent); }
+.tile.marked .name { color: var(--text); }
 .tile.on .picture { border: 2dp var(--accent); }
 .tile.on .picture img { margin: -2dp 0 0 -2dp; }
 .tile.on .name { color: var(--accent); }

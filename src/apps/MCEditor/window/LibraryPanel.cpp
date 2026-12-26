@@ -101,6 +101,7 @@ bool LibraryPanel::act(const UiAct& act)
 
     if (act.name == SEARCH && id == Rml::EventId::Change)
     {
+        _marked.clear();
         _model.search(shownText(act.typed));
         _grid.scrollToTop();
     }
@@ -138,6 +139,7 @@ bool LibraryPanel::act(const UiAct& act)
         if (const std::optional<size_t> piece = _cells[static_cast<size_t>(wholeNumberOf(act.value).value_or(0))].piece;
             piece.has_value())
         {
+            _marked.clear();
             _model.isSearching() ? _model.pickFound(*piece) : _model.pick(*piece);
         }
     }
@@ -150,10 +152,146 @@ void LibraryPanel::startSearch()
     find(SEARCH).Focus();
 }
 
+bool LibraryPanel::isFocused() const
+{
+    return _document.GetContext()->GetFocusElement() == &find(SEARCH);
+}
+
 void LibraryPanel::endSearch()
 {
     find(SEARCH).SetAttribute("value", "");
+    _marked.clear();
     _model.search(CString());
+}
+
+void LibraryPanel::leaveSearch() const
+{
+    _document.Focus();
+}
+
+bool LibraryPanel::key(SDL_Keycode key)
+{
+    // The grid is laid out for what is typed now, which may not have been drawn yet.
+    update();
+
+    switch (key)
+    {
+        case SDLK_ESCAPE:
+        {
+            endSearch();
+            leaveSearch();
+            return true;
+        }
+        case SDLK_TAB:
+        {
+            leaveSearch();
+            return true;
+        }
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+        {
+            pickMarked();
+            return true;
+        }
+        case SDLK_UP:
+        case SDLK_DOWN:
+        {
+            markRows(key == SDLK_DOWN, 1);
+            return true;
+        }
+        case SDLK_PAGEUP:
+        case SDLK_PAGEDOWN:
+        {
+            markRows(key == SDLK_PAGEDOWN, rowsInView());
+            return true;
+        }
+        case SDLK_LEFT:
+        case SDLK_RIGHT:
+        {
+            // The text's own until a match is marked.
+            if (!_marked.index().has_value())
+            {
+                return false;
+            }
+
+            _marked.moveNext(key == SDLK_RIGHT, _model.found().size());
+            showMarked();
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+int32_t LibraryPanel::rowsInView() const
+{
+    if (_model.found().empty())
+    {
+        return 0;
+    }
+
+    return static_cast<int32_t>(_grid.height() / (_grid.place(_pieceCells.front()).height + TILE_GAP));
+}
+
+void LibraryPanel::markRows(bool isDown, int32_t rows)
+{
+    for (int32_t row = 0; row < rows; row++)
+    {
+        _marked.moveRow(isDown, _model.found().size(),
+                        [this](size_t match)
+                        {
+                            const ScrollPlace& place = _grid.place(_pieceCells[match]);
+                            return MarkedMatch::Place{.left = static_cast<int32_t>(place.left),
+                                                      .top = static_cast<int32_t>(place.top)};
+                        });
+    }
+
+    showMarked();
+}
+
+void LibraryPanel::showMarked()
+{
+    const std::optional<size_t> marked = _marked.index();
+
+    if (!marked.has_value())
+    {
+        _grid.scrollToTop();
+        return;
+    }
+
+    const size_t cell = _pieceCells[*marked];
+    size_t heading = cell;
+
+    while (_cells[heading].piece.has_value())
+    {
+        heading--;
+    }
+
+    // A group's first row shows with its name.
+    if (_grid.place(heading + 1).top == _grid.place(cell).top)
+    {
+        _grid.show(heading);
+    }
+
+    _grid.show(cell);
+    _grid.refresh();
+}
+
+void LibraryPanel::pickMarked()
+{
+    // With nothing typed there are no matches.
+    if (_model.found().empty())
+    {
+        return;
+    }
+
+    // One already picked stays picked.
+    if (const size_t match = _marked.picked(); !_model.found()[match].isPicked)
+    {
+        _model.pickFound(match);
+    }
+
+    leaveSearch();
 }
 
 void LibraryPanel::showPages()
@@ -207,6 +345,7 @@ void LibraryPanel::addRow(std::vector<ScrollPlace>& places, size_t first, size_t
     {
         lines = (std::max)(lines, linesOf(uiText(shown()[piece].piece.name), grid, widest));
         places.push_back({.left = left, .top = top, .width = TILE_WIDTH});
+        _pieceCells.push_back(_cells.size());
         _cells.push_back({.piece = piece});
         left += TILE_WIDTH + TILE_GAP;
     }
@@ -221,6 +360,7 @@ void LibraryPanel::layOut()
 {
     std::vector<ScrollPlace> places;
     _cells.clear();
+    _pieceCells.clear();
     _shownWidth = _grid.width();
     const auto across =
         static_cast<size_t>((std::max)(1.0f, std::floor((_shownWidth + TILE_GAP) / (TILE_WIDTH + TILE_GAP))));
@@ -289,7 +429,9 @@ ScrollThing LibraryPanel::thingOf(size_t cell)
     }
 
     const std::string name = uiText(tile.piece.name);
-    return {.classes = std::format("tile{}{}", tile.isPicked ? " on" : "", tile.isEnabled ? "" : " off"),
+    const bool isMarked = _model.isSearching() && _marked.index() == index;
+    return {.classes = std::format("tile{}{}{}", tile.isPicked ? " on" : "", isMarked ? " marked" : "",
+                                   tile.isEnabled ? "" : " off"),
             .rml = std::format(R"(<div class="picture" style="height: {}dp;">{}</div><div class="name">{}</div>)",
                                TILE_BOX_HEIGHT, picture, name),
             .title = name};
@@ -340,13 +482,16 @@ void LibraryPanel::askStates()
 {
     const auto [first, last] = _grid.inView();
     const std::span cells(_cells.begin() + static_cast<ptrdiff_t>(first), last - first);
-    _model.update([cells](size_t piece) { return std::ranges::contains(cells, piece, &Cell::piece); });
+    // Of the matches, those that show, and the one Enter picks.
+    _model.update([&](size_t piece)
+                  { return piece == _marked.picked() || std::ranges::contains(cells, piece, &Cell::piece); });
 }
 
 void LibraryPanel::update()
 {
     if (_model.hasLostMatch())
     {
+        _marked.clear();
         _model.search(shownText(rmlui_static_cast<Rml::ElementFormControl*>(&find(SEARCH))->GetValue()));
     }
 

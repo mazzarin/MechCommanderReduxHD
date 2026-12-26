@@ -29,6 +29,8 @@
 //     expect value #ID TEXT                     what a field has in it
 //     expect class #ID NAME                     a style class of an element, as "on"
 //     expect whole #ID                          that an element's text isn't cut
+//     expect tile CLASS TEXT                     the names of Map Features' pictures wholly in view that have a style class,
+//                                               as "marked" or "on"; no text for none
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
 //     wait tactical                  goes on once the tactical map is Redux HD's of the map as it is
