@@ -493,6 +493,38 @@ TEST_CASE("Mission read back: a unit stays asleep, and keeps its own equipment")
     CHECK_EQ(MCMissionText(read.Back.Mission), read.Saved);
 }
 
+/// <summary>
+/// A script of units' orders isn't read, and the note says whose it is: the save's own, for more than one order, or the map
+/// maker's, whatever its name.
+/// </summary>
+TEST_CASE("Mission read back: a script of units' orders is noted as the save's or the map maker's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_orders");
+    const std::filesystem::path scripts = game.DataFolder() / "Missions" / "Warriors";
+    std::filesystem::create_directories(scripts);
+    std::ofstream(scripts / "LookoutOrders.abl") << "module Lookout : integer;\n";
+    std::string text(Posts);
+
+    for (const auto& [from, to] :
+         {std::pair(std::string_view(R"("at": [160, 118], )"), std::string_view(R"("at": [160, 118], "orders": [
+        { "do": "go to", "path": [[155, 110]] }, { "do": "sentry" }], )")),
+          std::pair(std::string_view(R"("at": [164, 118], )"),
+                    std::string_view(R"("at": [164, 118], "script": "LookoutOrders", )"))})
+    {
+        text.replace(text.find(from), from.size(), to);
+    }
+
+    const std::string notes = LinesOf(ReadPosts(game, {}, text).Back.Notes);
+    CHECK_EQ(notes, "The orders of 1 unit are the map maker's own script, \"LookoutOrders\": they have none here.\n"
+                    "The orders of 1 unit are in the script a save writes for several orders or for repairs, "
+                    "\"achillesOrders\", which isn't read: they have none here.\n");
+}
+
 /// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>
 TEST_CASE("Mission read back: an objective that isn't read is noted")
 {

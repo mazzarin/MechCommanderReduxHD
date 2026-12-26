@@ -27,6 +27,7 @@
 #include "StaticObject.h"
 #include "UnitBrain.h"
 #include "lib/lzdecomp.h"
+#include "mission/MCOrdersScript.h"
 #include "platform/MCWindows1252.h"
 
 namespace
@@ -49,6 +50,7 @@ namespace
     /// <summary>Where the units' files are, those of a mission's own among them.</summary>
     constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles\\";
     constexpr std::string_view FIT_EXTENSION = ".fit";
+    constexpr std::string_view SCRIPT_EXTENSION = ".abl";
     constexpr std::string_view OBJECTIVES_BLOCK = "Objectives";
     constexpr std::string_view CAMPAIGN_BLOCK = "Campaign";
     constexpr std::string_view TEAMS_BLOCK = "Teams";
@@ -1326,6 +1328,18 @@ namespace
 
             for (const auto& [brain, given] : _ownBrains)
             {
+                // By its first line: a map maker's own may be named as a save's is.
+                const std::optional<std::string> script = gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION);
+
+                if (script.has_value() && script->starts_with(MCOrdersScriptMark))
+                {
+                    note(
+                        "The orders of {} are in the script a save writes for several orders or for repairs, {}, which "
+                        "isn't read: they have none here.",
+                        counted(given, "unit", "units"), inQuotes(brain));
+                    continue;
+                }
+
                 note("The orders of {} are the map maker's own script, {}: they have none here.",
                      counted(given, "unit", "units"), inQuotes(brain));
             }
