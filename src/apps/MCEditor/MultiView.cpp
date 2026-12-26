@@ -378,6 +378,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
     lines.SetSize(0);
     lines.Add("#include_ \"" + name + "_VAR.ABI\"");
     lines.Add("#include_ \"" + name + "_INIT.ABI\"");
+    const CString ownScript = copyOwnScriptToPack(name, guid, MISSIONS_FOLDER, lines);
     lines.Add("#include_ \"" + name + "_MP.ABI\"");
     lines.Add("#include_ \"" + name + "_STR.ABI\"");
     lines.Add("#include_ \"" + name + "_LOP.ABI\"");
@@ -426,6 +427,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(ordersScript);
+    response.WriteString(ownScript);
 
     // The list ends with an empty line.
     response.WriteString("\n");

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ObjectiveMoreDialog.h"
+#include "DialogLayout.h"
 #include "Objective.h"
 #include "ObjectiveSettings.h"
 #include "Parameter.h"
@@ -96,9 +97,9 @@ BOOL ObjectiveMoreDialog::OnInitDialog()
     fillWords(_forceList, MCMissionWords::Forces, _objective.force, MCObjectiveForce::Allies, _isMatch);
     fillWords(_whoList, MCMissionWords::Movers, area != nullptr ? area->who : MCObjectiveMover::OneUnit,
               MCObjectiveMover::AllAllies, _isMatch);
-    showNumber(IDC_OBJECTIVE_RADIUS, area != nullptr ? area->radius : 0);
-    showNumber(IDC_OBJECTIVE_NUMBER, objectiveNumber(_objective));
-    showNumber(IDC_OBJECTIVE_REWARD, _objective.reward);
+    DialogLayout::showNumber(*this, IDC_OBJECTIVE_RADIUS, area != nullptr ? area->radius : 0);
+    DialogLayout::showNumber(*this, IDC_OBJECTIVE_NUMBER, objectiveNumber(_objective));
+    DialogLayout::showNumber(*this, IDC_OBJECTIVE_REWARD, _objective.reward);
     SetDlgItemText(IDC_OBJECTIVE_TIME, objectiveTimeText(_objective.timeLimit).c_str());
     static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_NUMBER))->SetLimitText(NUMBER_DIGITS);
     static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_RADIUS))->SetLimitText(RADIUS_DIGITS);
@@ -159,7 +160,7 @@ void ObjectiveMoreDialog::OnOK()
 
     if (isOffered(IDC_OBJECTIVE_NUMBER))
     {
-        _objective.count = numberIn(IDC_OBJECTIVE_NUMBER, MCMissionLimit::ForceUnits);
+        _objective.count = DialogLayout::numberIn(*this, IDC_OBJECTIVE_NUMBER, MCMissionLimit::ForceUnits);
     }
 
     if (isOffered(IDC_OBJECTIVE_UNIT_TYPE))
@@ -169,7 +170,7 @@ void ObjectiveMoreDialog::OnOK()
 
     if (isOffered(IDC_OBJECTIVE_REWARD))
     {
-        _objective.reward = numberIn(IDC_OBJECTIVE_REWARD, MCMissionLimit::ResourcePoints);
+        _objective.reward = DialogLayout::numberIn(*this, IDC_OBJECTIVE_REWARD, MCMissionLimit::ResourcePoints);
     }
 
     _objective.force = valueOf(_forceList, _objective.force);
@@ -181,7 +182,8 @@ void ObjectiveMoreDialog::OnOK()
         area->who = valueOf(_whoList, area->who);
         area->clearOfEnemies = isOffered(IDC_OBJECTIVE_CLEAR) && isChecked(IDC_OBJECTIVE_CLEAR);
 
-        if (const int32_t radius = numberIn(IDC_OBJECTIVE_RADIUS, MCMissionLimit::AreaRadius); radius > 0)
+        if (const int32_t radius = DialogLayout::numberIn(*this, IDC_OBJECTIVE_RADIUS, MCMissionLimit::AreaRadius);
+            radius > 0)
         {
             area->radius = radius;
         }
@@ -193,16 +195,6 @@ void ObjectiveMoreDialog::OnOK()
 AreaParameter* ObjectiveMoreDialog::areaOf()
 {
     return _objective.type == OBJECTIVE_MOVE_TO_AREA ? static_cast<AreaParameter*>(_objective.parameters[0]) : nullptr;
-}
-
-int32_t ObjectiveMoreDialog::numberIn(int control, int32_t most)
-{
-    return (std::min)(static_cast<int32_t>(GetDlgItemInt(control, nullptr, FALSE)), most);
-}
-
-void ObjectiveMoreDialog::showNumber(int control, int32_t number)
-{
-    SetDlgItemText(control, number > 0 ? std::to_string(number).c_str() : "");
 }
 
 CString ObjectiveMoreDialog::typeChosen() const

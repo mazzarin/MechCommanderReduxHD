@@ -38,10 +38,6 @@ protected:
 private:
     /// <summary>The objective's area, null for one that has none.</summary>
     AreaParameter* areaOf();
-    /// <summary>The number in the box <paramref name="control"/>, 0 when it's empty and at most <paramref name="most"/>.</summary>
-    int32_t numberIn(int control, int32_t most);
-    /// <summary>Shows <paramref name="number"/> in the box <paramref name="control"/>, nothing for 0.</summary>
-    void showNumber(int control, int32_t number);
     /// <summary>The type of unit chosen, empty for any.</summary>
     CString typeChosen() const;
 

@@ -7,8 +7,8 @@
 #include <string_view>
 #include <vector>
 
-// Port-only (Redux HD): the script of the computer units that have more than one order, or one 1998's ready-made unit
-// scripts (DredAttack01 and the others the map editor gives a unit) can't do. It is one file for a mission, beside its
+// Port-only (Redux HD): the script of the computer units that have more than one order, go for repairs, or have an order
+// 1998's ready-made unit scripts (DredAttack01 and the others the map editor gives a unit) can't do. It is one file for a mission, beside its
 // units' values (data\missions\warriors\<mission>Orders.abl), with a function for each such unit; the unit's own number is
 // among its values. It is written on 1998's library of orders (data\missions\orders.abx), as the campaign's own unit
 // scripts are, so each order is played as a unit with that order alone plays it. It takes the map's facts as numbers and
@@ -59,6 +59,10 @@ struct MCScriptUnitOrders
     std::string Name;
     /// <summary>The forces that fight it (<see cref="MCScriptForces"/>).</summary>
     std::vector<std::string_view> Enemies;
+    /// <summary>The percentage of itself left at which it goes for repairs; 0 for never.</summary>
+    int32_t RepairsAt = 0;
+    /// <summary>The part numbers of the repair bays for its kind, whoever's they are: a bay can change sides.</summary>
+    std::vector<int32_t> Bays;
     std::vector<MCScriptOrder> Orders;
     std::vector<MCScriptGivenOrders> Given;
 };
@@ -69,6 +73,12 @@ inline constexpr std::string_view MCOrdersScriptMark = "//  The orders of the mi
 inline constexpr std::string_view MCOrdersScriptSuffix = "Orders";
 /// <summary>The script's variable with the unit's number (a static of the unit's values).</summary>
 inline constexpr std::string_view MCOrdersScriptUnit = "UnitNumber";
+
+/// <summary>
+/// getFixed's parameter, beside 1998's own (1 to run): a vehicle is mended at a vehicle bay as a 'Mech is at its own. To
+/// the original a vehicle never needs repairs, and for 1998's scripts it stays so.
+/// </summary>
+inline constexpr uint32_t MCMendsVehicles = 2;
 
 // What the mission's own script tells this one of the unit numbered <paramref name="unit"/>, as 1998's scripts tell their
 // units of an alarm: variables both read by name, the mission's compiled first.

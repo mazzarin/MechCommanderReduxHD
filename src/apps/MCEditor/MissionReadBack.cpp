@@ -1139,8 +1139,8 @@ namespace
                          "control: "
                          "a save turns it off too.",
                          placeName(*station.object), placeName(*control.object));
-                    _noted.emplace(std::format("if isdead(#{})", partIdOf(*station.object)),
-                                   std::format("setobjectactive(#{},false)", partIdOf(*control.object)));
+                    _noted.emplace(std::format("if isdead(#{})", _map.objectPartId(*station.object)),
+                                   std::format("setobjectactive(#{},false)", _map.objectPartId(*control.object)));
                     station.controlled.push_back(control.object);
                 }
 
@@ -1215,7 +1215,7 @@ namespace
                     note("The script puts the {} at {} on {}'s side and starts it as {}'s: it is read as {}'s.",
                          objectTypeName(object.id), placeName(object), sideName(object.side),
                          sideName(*building.alignment), sideName(object.side));
-                    _noted.emplace("function init", std::format("#{}.alignment", partIdOf(object)));
+                    _noted.emplace("function init", std::format("#{}.alignment", _map.objectPartId(object)));
                 }
             }
 
@@ -2187,7 +2187,7 @@ namespace
                 const auto old = _oldNumbers.find(number);
                 EditorObject* const object = objectInPlay(number);
                 const EditorObject* const meant = object == nullptr && old != _oldNumbers.end() ? old->second : object;
-                return meant != nullptr ? partIdOf(*meant) : number;
+                return meant != nullptr ? _map.objectPartId(*meant) : number;
             };
 
             return {.building = building,
@@ -2228,15 +2228,6 @@ namespace
         static std::string objectiveName(size_t team, size_t place)
         {
             return std::format("{}.{}", team + 1, place + 1);
-        }
-
-        int32_t partIdOf(const EditorObject& object) const
-        {
-            int32_t block = 0;
-            int32_t vertex = 0;
-            int32_t number = 0;
-            _map.structureIndex(object, &block, &vertex, &number);
-            return MCStructurePartId(block, vertex, number);
         }
 
         /// <summary>The cell of a place, or the place itself when it isn't the one a save writes of its cell.</summary>
@@ -2546,7 +2537,7 @@ namespace
                     continue;
                 }
 
-                _unnamed.insert(partIdOf(*object));
+                _unnamed.insert(_map.objectPartId(*object));
 
                 if (count++ == 0)
                 {

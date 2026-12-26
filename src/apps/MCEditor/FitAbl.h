@@ -2,6 +2,7 @@
 
 #include "DaoDatabase.h"
 #include "DaoRecordset.h"
+#include "OwnScript.h"
 #include "VbRuntime.h"
 #include "mission/MCEventsScript.h"
 #include "network/MCScriptEvents.h"
@@ -95,6 +96,8 @@ public:
     /// no row for: each one's part number, and its side as the scripts number them (sidesOfTaken).
     /// </summary>
     std::vector<std::pair<int32_t, int32_t>> takenSides;
+    /// <summary>Port-only (Redux HD): what the map maker's own part of the script has (OwnScript.h).</summary>
+    OwnScript ownScript;
     /// <summary>
     /// Port-only (Redux HD): the part ids of the targets an objective's script counts, by the objective's number in the
     /// mission; empty for one whose rows say what it is about. The database has no room for them.

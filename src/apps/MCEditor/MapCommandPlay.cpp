@@ -174,11 +174,7 @@ namespace
 
             for (const EditorObject* object : _map.objects)
             {
-                int32_t block = 0;
-                int32_t vertex = 0;
-                int32_t number = 0;
-                _map.structureIndex(*object, &block, &vertex, &number);
-                _pieces[MCStructurePartId(block, vertex, number)] = object;
+                _pieces[_map.objectPartId(*object)] = object;
             }
         }
 

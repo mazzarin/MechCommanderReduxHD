@@ -25,6 +25,13 @@ constexpr int32_t AmmoRefitCause = -6;
 constexpr float RefitPointStep = 0.25f;
 
 /// <summary>
+/// Whether <paramref name="mover"/>, a 'Mech or a vehicle, has anything a round of repairs would mend: armor or internal
+/// structure below its maximum (not a destroyed arm's or turret's), or ammunition; only the ammunition with
+/// <paramref name="ammoOnly"/>.
+/// </summary>
+bool MCNeedsRefit(MCMover& mover, bool ammoOnly);
+
+/// <summary>
 /// One round of repairs on <paramref name="mover"/> from <paramref name="refitPoints"/>: a share of RefitAmount
 /// spread over the armor and internal structure that need it (not destroyed arms), then the ammunition (only the
 /// ammunition with <paramref name="ammoOnly"/>). <paramref name="pointsUsed"/> gets the points spent, rounded to

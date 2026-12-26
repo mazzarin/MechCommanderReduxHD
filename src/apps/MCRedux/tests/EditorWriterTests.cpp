@@ -189,8 +189,8 @@ namespace
     }
 
     /// <summary>
-    /// The text of <paramref name="path"/> without the folder it was written in, which a mission's _LOP.ABI names in a
-    /// comment ("for mission" and the whole path).
+    /// The text of <paramref name="path"/> with the mission's name in place of the whole path that the original's
+    /// _LOP.ABI names in a comment ("for mission C:\...\NAME_LOP.ABI"; EB-179).
     /// </summary>
     std::string WithoutFolder(const std::filesystem::path& path)
     {
@@ -198,11 +198,12 @@ namespace
         std::string text = Bytes(path);
         const size_t comment = text.find(Before);
         const size_t folder = comment + Before.size();
-        const size_t name = comment != std::string::npos ? text.find(path.filename().string(), folder) : comment;
+        const std::string file = path.filename().string();
+        const size_t name = comment != std::string::npos ? text.find(file, folder) : comment;
 
         if (name != std::string::npos)
         {
-            text.erase(folder, name - folder);
+            text.replace(folder, name + file.size() - folder, file.substr(0, file.rfind('_')));
         }
 
         return text;

@@ -283,7 +283,7 @@ namespace
     private:
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
-        /// its own, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
+        /// its own, a vehicle bay's, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
         /// puts on a side.
         /// </summary>
         bool canHaveSide(const EditorObject& building)
@@ -304,7 +304,8 @@ namespace
                                            { return targetBuilding(*target) == &building; });
             };
 
-            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures) ||
+            return isMissionStructure(objectIdClass(building.id)) || objectLibrary->isVehicleBay(building.id) ||
+                   std::ranges::any_of(_map.objectives, captures) ||
                    (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
                    std::ranges::any_of(_map.movers, waitsFor);
         }
@@ -616,6 +617,8 @@ namespace
             }
 
             source.Equipment = unit.equipment;
+            source.RepairsAt = unit.repairsAt;
+            source.Script = unit.script;
 
             return source;
         }
@@ -973,7 +976,12 @@ namespace
 
             const EditorObject* object = _names.findBuilding(building);
 
-            if (object == nullptr)
+            if (object == nullptr && isSameWord(building.Type, objectTypeName(flagObjectId())))
+            {
+                note(path + "/type", std::format("{}: an \"{}\" isn't a building; its cell goes in \"markers\"",
+                                                 building.Name, building.Type));
+            }
+            else if (object == nullptr)
             {
                 const EditorObject* there = _names.standingOn(building.At);
                 note(path + "/at",
@@ -987,8 +995,8 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)) && !_mission.IsToCapture(building.Name) &&
-                     !_mission.IsTaken(building.Name))
+                     !isMissionStructure(objectIdClass(object->id)) && !objectLibrary->isVehicleBay(object->id) &&
+                     !_mission.IsToCapture(building.Name) && !_mission.IsTaken(building.Name))
             {
                 note(path + "/side",
                      std::format("{}: a \"{}\" can't have a side, unless an objective or an event takes it",
@@ -1481,6 +1489,8 @@ namespace
                 unit->rank = source.Pilot.value_or(unit->rank);
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
+                unit->repairsAt = source.RepairsAt;
+                unit->script = source.Script;
 
                 if (_map.addMover(unit.get()))
                 {

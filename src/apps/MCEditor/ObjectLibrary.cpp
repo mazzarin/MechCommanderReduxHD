@@ -64,8 +64,8 @@ p,263,256,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,311,325,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
 p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
-p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
-b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
+b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
 p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
@@ -444,7 +444,7 @@ bool ObjectLibrary::loadIds(const char* fileName)
 {
     CFile file;
 
-    if (!file.Open(fileName, CFile::modeRead))
+    if (!file.Open(fileName, CFile::modeRead | CFile::shareDenyNone))
     {
         return false;
     }
@@ -608,6 +608,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
             objectClass = OBJECT_CLASS_VEHICLE;
         }
 
+        const bool isVehicleBay = std::strcmp(field, "Vehicle Bay") == 0;
         next(field);
         const int32_t profile = std::atoi(field);
         next(field);
@@ -632,6 +633,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         type.capturable = capturable;
         type.destroyable = destroyable;
         type.showOnTacMap = showOnTacMap;
+        type.isVehicleBay = isVehicleBay;
         // The ids are worked out after the frame was stored, so they only reach the next row's frame (and the spray
         // can list); loadShapes sets the real ones.
         const uint32_t frameIndex = static_cast<uint32_t>(type.frames.size()) - 1;
@@ -1543,6 +1545,21 @@ bool ObjectLibrary::isCapturable(uint32_t id)
 {
     std::vector<ObjectGroup>& groups = isMoverClass(objectIdClass(id)) ? moverGroups : objectGroups;
     return groups[objectIdGroup(id)].types[objectIdType(id)].capturable;
+}
+
+bool ObjectLibrary::isVehicleBay(uint32_t id)
+{
+    return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isVehicleBay;
+}
+
+bool ObjectLibrary::isRepairBayFor(uint32_t id, int32_t moverClass)
+{
+    return moverClass == OBJECT_CLASS_MECH ? objectIdClass(id) == OBJECT_CLASS_REPAIR_BAY : isVehicleBay(id);
+}
+
+bool ObjectLibrary::canHaveSide(uint32_t id)
+{
+    return !isUnlinkedClass(objectIdClass(id)) || isVehicleBay(id);
 }
 
 const char* ObjectLibrary::moverName(uint32_t id) const

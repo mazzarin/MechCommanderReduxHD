@@ -81,13 +81,14 @@ namespace
         SaveTypes, MissionTypes, WarriorTypes, ProfileTypes, TerrainTypes};
 
     /// <summary>What comes before and after a map's name in its files in data/missions/.</summary>
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 13> MissionNames = {{{"", ".fit"},
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 14> MissionNames = {{{"", ".fit"},
                                                                                              {"", ".abl"},
                                                                                              {"", "_mp.abi"},
                                                                                              {"", "_lop.abi"},
                                                                                              {"", "_init.abi"},
                                                                                              {"", "_str.abi"},
                                                                                              {"", "_var.abi"},
+                                                                                             {"", "_own.abi"},
                                                                                              {"", ".txt"},
                                                                                              {"is", ".txt"},
                                                                                              {"c", ".txt"},

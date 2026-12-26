@@ -1906,9 +1906,9 @@ CMenu* DreditorView::loadPopupMenu(EditorObject* object, CMenu& menu, UINT missi
 
     EditorMap& editorMap = *map();
 
-    // The side can't change for an object an objective refers to, one whose class takes no links, or a structure
-    // linked to a control structure.
-    if (editorMap.objectiveFor(*object) == nullptr && !ObjectLibrary::isUnlinkedClass(objectIdClass(object->id)))
+    // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay,
+    // which 1998's list lacks), or a structure linked to a control structure.
+    if (editorMap.objectiveFor(*object) == nullptr && objectLibrary->canHaveSide(object->id))
     {
         if (editorMap.controlLinkWith(*object) == nullptr || editorMap.controlLinkFor(*object) != nullptr)
         {

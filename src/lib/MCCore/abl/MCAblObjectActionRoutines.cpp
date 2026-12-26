@@ -3,6 +3,7 @@
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCRefit.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCDice.h"
@@ -13,6 +14,7 @@
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCEventsScript.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -1136,7 +1138,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
     int32_t bayId = abl.NextInteger();
     uint32_t params = static_cast<uint32_t>(abl.NextInteger());
 
-    // -1 ordered, 0 order refused, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
+    // -1 order refused, 0 ordered, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
     // 5 already being fixed, 6 needs nothing, 7 not a mech or vehicle, 8 not a repair bay, 9 other side.
     int32_t result = -1;
     std::shared_ptr<MCBaseObject> bayObject = ScriptObject(bayId);
@@ -1184,7 +1186,10 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
                     {
                         result = 5;
                     }
-                    else if (mover->NeedsRefit(0) == 0)
+
+                    // Port-only (Redux HD): the original says a vehicle needs nothing, so its vehicle bays never mended
+                    // any; a map maker's script asks for it.
+                    else if ((params & MCMendsVehicles) != 0 ? !MCNeedsRefit(*mover, false) : mover->NeedsRefit(0) == 0)
                     {
                         result = 6;
                     }

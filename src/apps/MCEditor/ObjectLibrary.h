@@ -175,6 +175,8 @@ struct ObjectType
     bool destroyable;
     /// <summary>"Show on Tac map".</summary>
     bool showOnTacMap;
+    /// <summary>Port-only (Redux HD): the "Type" column says "Vehicle Bay" (<see cref="ObjectLibrary::isVehicleBay"/>).</summary>
+    bool isVehicleBay = false;
 };
 
 /// <summary>A TedIds.csv "Category" and its types.</summary>
@@ -315,6 +317,21 @@ public:
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);
     /// <summary>The type of <paramref name="id"/> is "Capturable".</summary>
     bool isCapturable(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the building of type <paramref name="id"/> mends vehicles. 1998's list lacks them, so no class
+    /// is theirs: a script of the mission's puts one on its side (sidesOfTaken).
+    /// </summary>
+    bool isVehicleBay(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): whether the building of type <paramref name="id"/> mends units of
+    /// <paramref name="moverClass"/>: 'Mechs (OBJECT_CLASS_MECH) or vehicles.
+    /// </summary>
+    bool isRepairBayFor(uint32_t id, int32_t moverClass);
+    /// <summary>
+    /// Port-only (Redux HD): whether a building of type <paramref name="id"/> can be put on a side by itself: one that
+    /// takes part in links, or a vehicle bay.
+    /// </summary>
+    bool canHaveSide(uint32_t id);
     /// <summary>The name of the mech or vehicle type of <paramref name="id"/>.</summary>
     const char* moverName(uint32_t id) const;
     /// <summary>The type of <paramref name="id"/> shows on the tactical map.</summary>

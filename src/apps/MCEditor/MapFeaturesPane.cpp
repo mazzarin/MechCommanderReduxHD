@@ -634,8 +634,8 @@ void MapFeaturesPane::pickBuilding(const Tile& tile)
     }
 
     const uint32_t id = tile.piece.art.id;
-    // A kind that takes no part in links has no side.
-    _sidesEnabled = !ObjectLibrary::isUnlinkedClass(objectIdClass(id));
+    // A kind that takes no part in links has no side, but for a vehicle bay.
+    _sidesEnabled = objectLibrary->canHaveSide(id);
 
     if (!_sidesEnabled)
     {

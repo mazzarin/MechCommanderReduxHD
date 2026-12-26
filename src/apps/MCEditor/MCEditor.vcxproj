@@ -215,6 +215,7 @@
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
+    <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
@@ -439,6 +440,7 @@
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OverlayTools.h" />
+    <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />

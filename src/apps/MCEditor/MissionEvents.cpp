@@ -171,17 +171,7 @@ namespace
             }
 
             const EditorObject* object = _map.objectCoveringCell(at->Col, at->Row);
-
-            if (object == nullptr)
-            {
-                return 0;
-            }
-
-            int32_t block = 0;
-            int32_t vertex = 0;
-            int32_t number = 0;
-            _map.structureIndex(*object, &block, &vertex, &number);
-            return MCStructurePartId(block, vertex, number);
+            return object != nullptr ? _map.objectPartId(*object) : 0;
         }
 
         std::vector<int32_t> partsOf(const std::vector<MCEventThing>& things) const

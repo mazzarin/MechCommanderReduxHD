@@ -298,11 +298,7 @@ std::vector<int32_t> Objective::targetIds(EditorMap& map) const
         else if (const EditorObject* building = map.objectCoveringCell(target.cellCol, target.cellRow);
                  building != nullptr)
         {
-            int32_t block = 0;
-            int32_t vertex = 0;
-            int32_t index = 0;
-            map.structureIndex(*building, &block, &vertex, &index);
-            ids.push_back(MCStructurePartId(block, vertex, index));
+            ids.push_back(map.objectPartId(*building));
         }
     }
 

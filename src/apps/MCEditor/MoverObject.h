@@ -116,6 +116,14 @@ public:
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>
     int32_t paintScheme = 0;
     /// <summary>
+    /// Port-only (Redux HD): the percentage of itself left at which it goes to a repair bay of its side; 0 for never.
+    /// </summary>
+    int32_t repairsAt = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the map maker's own script it runs in place of its orders (OwnScript.h); empty for its orders.
+    /// </summary>
+    std::string script;
+    /// <summary>
     /// Port-only (Redux HD): when it comes into play (MCUnitEntry: in play from the start, out of play, or the seconds
     /// it comes in at); MissionAssignments' Exists and EntryTime.
     /// </summary>

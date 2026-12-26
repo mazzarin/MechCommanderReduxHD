@@ -7,6 +7,7 @@
 #include "MultiMap.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "UnitBrain.h"
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
@@ -141,6 +142,52 @@ namespace
         }
 
         return unlinked;
+    }
+
+    /// <summary>
+    /// The units that go for repairs and have no bay to go to: none for their kind is on their side, nor does an event put
+    /// one on another side than it starts on.
+    /// </summary>
+    std::vector<MCUnmendedUnit> unmendedUnits(const EditorMap& map)
+    {
+        const std::vector<std::string> taken = MCBuildingsTaken(map.events);
+        std::vector<MCUnmendedUnit> unmended;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            const int32_t unitClass = objectIdClass(unit->id);
+            const auto mendsIt = [&](const EditorObject* object)
+            {
+                return objectLibrary->isRepairBayFor(object->id, unitClass) &&
+                       (object->side == unit->side || std::ranges::contains(taken, object->name));
+            };
+
+            if (static_cast<const MoverObject&>(*unit).repairsAt > 0 && std::ranges::none_of(map.objects, mendsIt))
+            {
+                unmended.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)),
+                                    .Bay = unitClass == OBJECT_CLASS_MECH ? "Mech Repair Bay" : "Vehicle Repair Bay"});
+            }
+        }
+
+        return unmended;
+    }
+
+    /// <summary>The units whose own script isn't there.</summary>
+    std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
+    {
+        std::vector<MCUnscriptedUnit> unscripted;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            const std::string& script = static_cast<const MoverObject&>(*unit).script;
+
+            if (!script.empty() && !hasUnitScript(script))
+            {
+                unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)), .Script = script});
+            }
+        }
+
+        return unscripted;
     }
 
     /// <summary>
@@ -312,6 +359,8 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 
     facts.BrokenOrders = brokenOrders(map);
     facts.UnlinkedControls = unlinkedControls(map);
+    facts.UnmendedUnits = unmendedUnits(map);
+    facts.UnscriptedUnits = unscriptedUnits(map);
     facts.HasLinks = !map.controlLinks.empty();
     facts.EventMistakes = eventMistakes(map);
     facts.EventWarnings = eventWarnings(map);

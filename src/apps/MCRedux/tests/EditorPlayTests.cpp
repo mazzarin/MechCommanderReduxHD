@@ -7,13 +7,18 @@
 
 #include "../../MCEditor/UnitBrain.h"
 
+#include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCMechWarrior.h"
 
+#include <cmath>
+#include <format>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 namespace
 {
@@ -91,6 +96,13 @@ namespace
     "pest": {
       "type": "Armored Car", "at": [262, 195], "side": "team 2", "orders": { "do": "destroy unit", "target": "tough" }
     },
+    "calm": {
+      "type": "Bulldog", "at": [250, 120], "side": "team 1",
+      "orders": [
+        { "do": "none", "until": { "damaged to": 97 } },
+        { "do": "go to", "path": [[250, 135]], "speed": "run" }
+      ]
+    },
     "tough": {
       "type": "Mad Cat W", "at": [250, 195], "side": "team 1",
       "orders": [
@@ -155,6 +167,10 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     }
 
     const PlayedMission played = GiveMap(Lists);
+    // Nothing of the repairs, which none of them goes for, and no value left out.
+    const std::string script = Written(std::format("Warriors/{}Orders.abl", PlayedMap));
+    CHECK(!script.contains("Bay"));
+    CHECK(!script.contains("{"));
     REQUIRE(MCTestGame::StartPreview(PlayedMap));
     GamePaused = false;
     // The scripts' OBJECT_STATUS_SHUTDOWN.
@@ -187,6 +203,8 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     Play(45);
     CHECK(played.IsAt("keeper", 140.0f, 185.0f));
     CHECK(played.IsAt("tough", 250.0f, 210.0f));
+    // Nothing damaged it.
+    CHECK(played.IsAt("calm", 250.0f, 120.0f));
     CHECK(played.IsAt("walker", 140.0f, 120.0f));
     CHECK(played.IsAt("rounds", 150.0f, 135.0f));
     CHECK(played.IsAt("sleeper", 120.0f, 165.0f));
@@ -203,6 +221,123 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
 
     // Start over: back and forth between its two places for as long as it's played.
     CHECK(GoesThereAndBack(played, "looper", {.Col = 112.0f, .Row = 185.0f}, {.Col = 100.0f, .Row = 185.0f}, 40));
+}
+
+namespace
+{
+    constexpr std::string_view Repairs = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Repairs",
+  "description": "Units that are mended.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "mech bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 1" },
+    "their bay": { "type": "Mech Repair Bay", "at": [145, 145], "side": "team 2" },
+    "truck bay": { "type": "Vehicle Repair Bay", "at": [130, 180], "side": "team 1" }
+  },
+  "units": {
+    "cat": { "type": "Mad Cat W", "at": [145, 135], "side": "team 1", "repairs at": 90 },
+    "next": {
+      "type": "Mad Cat W", "at": [150, 95], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry", "speed": "run" }
+    },
+    "truck": {
+      "type": "Bulldog", "at": [110, 170], "side": "team 1", "repairs at": 90,
+      "orders": { "do": "patrol linear", "path": [[110, 185], [110, 170]], "speed": "run" }
+    },
+    "whole": { "type": "Bulldog", "at": [150, 180], "side": "team 1", "repairs at": 90 },
+    "old": { "type": "Bulldog", "at": [115, 205], "side": "team 1" },
+    "stray": { "type": "Bulldog", "at": [145, 240], "side": "team 2", "repairs at": 90 },
+    "fixed": { "type": "Bulldog", "at": [165, 240], "side": "team 1", "repairs at": 90, "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>Takes half of its armor.</summary>
+    void Hurt(MCMover& unit)
+    {
+        for (int32_t location = 0; location < unit.NumArmorLocations(); location++)
+        {
+            unit.Armor[location].CurArmor = std::floor(static_cast<float>(unit.Armor[location].MaxArmor) / 2.0f);
+        }
+
+        REQUIRE(MCNeedsRefit(unit, false));
+    }
+
+    bool IsWhole(MCMover& unit)
+    {
+        return !MCNeedsRefit(unit, false);
+    }
+
+    /// <summary>
+    /// Units badly damaged go to the bay of their side for their kind, each in its turn, and back to their orders whole;
+    /// not one that has no such bay, that isn't told to, or that has an order to do nothing.
+    /// </summary>
+    void CheckRepairs(bool walkOut)
+    {
+        GRepairWalkOut = walkOut ? 1 : 0;
+        const PlayedMission played = GiveMap(Repairs);
+        REQUIRE(MCTestGame::StartPreview(PlayedMap));
+        GamePaused = false;
+        Play(2);
+
+        for (const std::string_view name : {"cat", "next", "truck", "old", "stray", "fixed"})
+        {
+            Hurt(*played.Unit(name));
+        }
+
+        constexpr int32_t MostSeconds = 240;
+        int32_t seconds = 0;
+
+        while (seconds < MostSeconds &&
+               !(IsWhole(*played.Unit("cat")) && IsWhole(*played.Unit("next")) && IsWhole(*played.Unit("truck"))))
+        {
+            Play(1);
+            seconds++;
+        }
+
+        CHECK(IsWhole(*played.Unit("cat")));
+        CHECK(IsWhole(*played.Unit("next")));
+        CHECK(IsWhole(*played.Unit("truck")));
+
+        // Back at what they were at.
+        Play(40);
+        CHECK(played.IsAt("cat", 145.0f, 135.0f));
+        CHECK(played.IsAt("next", 150.0f, 95.0f));
+        CHECK(GoesThereAndBack(played, "truck", {.Col = 110.0f, .Row = 185.0f}, {.Col = 110.0f, .Row = 170.0f}, 40));
+
+        CHECK(played.IsAt("whole", 150.0f, 180.0f));
+
+        for (const auto& [name, col, row] : {std::tuple("old", 115.0f, 205.0f), std::tuple("stray", 145.0f, 240.0f),
+                                             std::tuple("fixed", 165.0f, 240.0f)})
+        {
+            const MCTest::Scope scope(name);
+            CHECK(played.IsAt(name, col, row));
+            CHECK(!IsWhole(*played.Unit(name)));
+        }
+
+        GRepairWalkOut = 0;
+    }
+}
+
+TEST_CASE_ISOLATED("game: a map maker's damaged units go to a repair bay and back to their orders")
+{
+    if (MCEditorTestGame::HasEditor())
+    {
+        CheckRepairs(false);
+    }
+}
+
+TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair bay")
+{
+    if (MCEditorTestGame::HasEditor())
+    {
+        CheckRepairs(true);
+    }
 }
 
 /// <summary>
@@ -255,4 +390,104 @@ TEST_CASE_ISOLATED("game: an added map plays from where its package was unpacked
     CHECK(played.IsAt("waiter", 115.0f, 225.0f));
     MCFileSystem::SetAddedFiles({});
 }
+
+namespace
+{
+    constexpr std::string_view OwnScripts = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Own scripts",
+  "description": "A map maker's own scripts.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "walker": { "type": "Bulldog", "at": [140, 110], "side": "team 1", "script": "zzwalker" }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The map maker's part of the mission's script: a flag of the game's scripts at the start, and one later.</summary>
+    constexpr std::string_view OwnPart = R"(// The map maker's.
+function OwnStart;
+
+    code
+
+        Flag1 = TRUE;
+
+endfunction;
+
+function OwnPass;
+
+    var
+
+        static integer Passes;
+
+    code
+
+        Passes = Passes + 1;
+
+        if ((Passes > 1) AND (gametime > 10.0)) then
+            Flag2 = TRUE;
+        endif;
+
+endfunction;
+)";
+
+    /// <summary>A unit's: once both flags are up it goes to cell [140, 125] of a map of 120 tiles.</summary>
+    constexpr std::string_view OwnUnit = R"(module WBZzwalker : integer;
+
+const
+    #include_ "OConst.abi"
+    #include_ "UnitConst.abi"
+
+type
+
+var
+
+    integer Walked;
+
+function Init;
+
+    code
+
+        Orders.defaultBrainInit;
+        Orders.initOrders;
+
+endfunction;
+
+code
+
+    initOrders;
+
+    if (Flag1 AND Flag2) then
+        Walked = MoveTo(-1685.0, 2325.0);
+    endif;
+
+    return(1);
+
+endmodule.
+)";
+}
+
+TEST_CASE_ISOLATED("game: a map maker's own scripts run, a part of the mission's and a unit's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(OwnScripts, 2,
+                                         {{std::format("{}_OWN.abi", PlayedMap), std::string(OwnPart)},
+                                          {"Warriors/zzwalker.abl", std::string(OwnUnit)}});
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(6);
+    CHECK(played.IsAt("walker", 140.0f, 110.0f));
+    Play(40);
+    CHECK(played.IsAt("walker", 140.0f, 125.0f));
+}
+
 #endif

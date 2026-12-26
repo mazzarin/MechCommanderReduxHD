@@ -5,6 +5,7 @@
 #include "EditorTile.h"
 #include "MapOverlay.h"
 #include "MissionFile.h"
+#include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "PieceCatalog.h"
 #include "TileLibrary.h"
@@ -234,6 +235,13 @@ namespace
             _report.text += heights;
         }
 
+        /// <summary>The number that the game's scripts call something by.</summary>
+        static void addNumber(MCOrderedJson& json, std::string& lines, int32_t part)
+        {
+            json["number"] = part;
+            lines += std::format(", number {}", part);
+        }
+
         void showBuildings()
         {
             _report.json["buildings"] = MCOrderedJson::array();
@@ -274,6 +282,11 @@ namespace
                     }
 
                     lines += std::format(", controls {}", names);
+                }
+
+                if (object != nullptr)
+                {
+                    addNumber(json, lines, _map.objectPartId(*object));
                 }
 
                 lines += "\n";
@@ -323,6 +336,24 @@ namespace
                 {
                     json["path"].push_back(cellJson(point.Col, point.Row));
                     lines += " " + cellText(point.Col, point.Row);
+                }
+
+                if (unit.RepairsAt > 0)
+                {
+                    json["repairs at"] = unit.RepairsAt;
+                    lines += std::format(", repairs at {} %", unit.RepairsAt);
+                }
+
+                if (!unit.Script.empty())
+                {
+                    json["script"] = unit.Script;
+                    lines += std::format(", script \"{}\"", unit.Script);
+                }
+
+                if (const auto* const mover = static_cast<const MoverObject*>(_map.moverAt(unit.At.Col, unit.At.Row));
+                    mover != nullptr)
+                {
+                    addNumber(json, lines, _map.unitPartId(*mover, mover->side));
                 }
 
                 lines += "\n";

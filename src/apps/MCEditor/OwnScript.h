@@ -1,0 +1,46 @@
+#pragma once
+
+#include <string>
+
+// Port-only (Redux HD): the map maker's own scripts, written by hand in the game's script language, which no save writes:
+// their part of a mission's script, Data\Missions\NAME_OWN.abi, which the script includes, and a unit's, a file of
+// Data\Missions\Warriors, which it runs in place of its orders.
+
+/// <summary>What follows a mission's name in the file.</summary>
+inline constexpr const char* OWN_SCRIPT_SUFFIX = "_OWN.abi";
+/// <summary>The functions of it the script calls, when it has them: as the mission starts, and in each pass.</summary>
+inline constexpr const char* OWN_START_FUNCTION = "OwnStart";
+inline constexpr const char* OWN_PASS_FUNCTION = "OwnPass";
+
+struct OwnScript
+{
+    /// <summary>Whether the mission has one.</summary>
+    bool isThere = false;
+    /// <summary>Whether it has each of the functions the script calls.</summary>
+    bool starts = false;
+    bool passes = false;
+};
+
+/// <summary>The path of mission <paramref name="name"/>'s, there or not.</summary>
+CString ownScriptPath(const CString& name);
+
+OwnScript ownScriptOf(const CString& name);
+
+/// <summary>
+/// Gives mission <paramref name="name"/> a copy of <paramref name="from"/>'s, unless it has one: a mission saved under
+/// another name.
+/// </summary>
+/// <returns>False when it couldn't be written.</returns>
+bool copyOwnScript(const CString& from, const CString& name);
+
+/// <summary>
+/// Whether a unit can run <paramref name="script"/>: the name of a file, without its ".abl", that is in the game's folder
+/// or its archives.
+/// </summary>
+bool hasUnitScript(const std::string& script);
+
+/// <summary>
+/// Whether the unit script <paramref name="brainFile"/> is one a save writes, for its mission's units' orders
+/// (mission/MCOrdersScript.h), and not the map maker's.
+/// </summary>
+bool isOrdersScript(const CString& brainFile);

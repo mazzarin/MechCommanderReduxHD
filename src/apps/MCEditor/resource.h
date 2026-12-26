@@ -681,6 +681,8 @@
 #define IDC_EVENT_KIND                2421
 #define IDC_EVENT_NOT                 2422
 #define IDC_EVENT_SETTINGS            2423
+#define IDC_REPAIRS_AT                2424
+#define IDC_UNIT_SCRIPT               2425
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 

@@ -135,17 +135,7 @@ namespace
         }
 
         const EditorObject* object = map.objectCoveringCell(target.cellCol, target.cellRow);
-
-        if (object == nullptr)
-        {
-            return MCFirstStructurePartId;
-        }
-
-        int32_t block = 0;
-        int32_t vertex = 0;
-        int32_t number = 0;
-        map.structureIndex(*object, &block, &vertex, &number);
-        return MCStructurePartId(block, vertex, number);
+        return object != nullptr ? map.objectPartId(*object) : MCFirstStructurePartId;
     }
 
     /// <summary>
@@ -365,6 +355,12 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
     for (const std::unique_ptr<UnitBrain>& next : then)
     {
         script.Orders.push_back(next->scriptOrder(map));
+    }
+
+    if (unit.repairsAt > 0)
+    {
+        script.RepairsAt = unit.repairsAt;
+        script.Bays = map.repairBaysFor(objectIdClass(unit.id));
     }
 
     return script;

@@ -166,6 +166,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::TooManyObjects:
         case MCMapProblemKind::TooManyPlayObjects:
         case MCMapProblemKind::EventMistake:
+        case MCMapProblemKind::UnscriptedUnit:
             return true;
         default:
             return false;
@@ -252,6 +253,22 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     for (const MCMapPiece& unit : map.StuckUnits)
     {
         problems.push_back({MCMapProblemKind::StuckUnit, WithArticle(unit.Name) + " is where it can't move.", unit});
+    }
+
+    for (const MCUnscriptedUnit& unit : map.UnscriptedUnits)
+    {
+        problems.push_back({MCMapProblemKind::UnscriptedUnit,
+                            std::format("{} runs the script \"{}\", which isn't in Data\\Missions\\Warriors.",
+                                        WithArticle(unit.Unit.Name), unit.Script),
+                            unit.Unit});
+    }
+
+    for (const MCUnmendedUnit& unit : map.UnmendedUnits)
+    {
+        problems.push_back(
+            {MCMapProblemKind::UnmendedUnit,
+             std::format("{} goes for repairs, but its side has no {}.", WithArticle(unit.Unit.Name), unit.Bay),
+             unit.Unit});
     }
 
     for (const MCBlockedDropZone& zone : map.BlockedDropZones)

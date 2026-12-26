@@ -511,6 +511,15 @@ public:
     /// </summary>
     /// <remarks>0x0045c4d0.</remarks>
     void structureIndex(const EditorObject& object, int32_t* block, int32_t* vertex, int32_t* number) const;
+    /// <summary>
+    /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of <paramref name="object"/>, a building.
+    /// </summary>
+    int32_t objectPartId(const EditorObject& object) const;
+    /// <summary>
+    /// Port-only (Redux HD): the numbers in play of the repair bays that mend a unit of <paramref name="moverClass"/>
+    /// (OBJECT_CLASS_MECH or OBJECT_CLASS_VEHICLE), whoever's they are.
+    /// </summary>
+    std::vector<int32_t> repairBaysFor(int32_t moverClass) const;
     /// <summary>The <paramref name="number"/>th placed object on vertex <paramref name="vertex"/> of block <paramref name="block"/>.</summary>
     /// <returns>Null when there is none.</returns>
     /// <remarks>0x0045c660.</remarks>

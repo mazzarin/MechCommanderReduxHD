@@ -301,23 +301,6 @@ void UnitOrdersDialog::makeFields()
     }
 }
 
-int32_t UnitOrdersDialog::numberIn(int control, int32_t most)
-{
-    return (std::min)(static_cast<int32_t>(GetDlgItemInt(control, nullptr, FALSE)), most);
-}
-
-void UnitOrdersDialog::showNumber(int control, int32_t number)
-{
-    CString text;
-
-    if (number > 0)
-    {
-        text.Format("%d", number);
-    }
-
-    SetDlgItemText(control, text);
-}
-
 void UnitOrdersDialog::showEnd()
 {
     // To leave the map, or to begin again, is the last a unit does.
@@ -338,11 +321,11 @@ void UnitOrdersDialog::showEnd()
     }
 
     OrderEnd& until = brain->until;
-    showNumber(IDC_ROUNDS, brain->rounds);
-    showNumber(IDC_END_AFTER, until.seconds);
+    DialogLayout::showNumber(*this, IDC_ROUNDS, brain->rounds);
+    DialogLayout::showNumber(*this, IDC_END_AFTER, until.seconds);
     CheckDlgButton(IDC_END_WHEN_HIT, until.hit ? BST_CHECKED : BST_UNCHECKED);
-    showNumber(IDC_END_ENEMY, until.enemyWithin);
-    showNumber(IDC_END_HEALTH, until.damagedTo);
+    DialogLayout::showNumber(*this, IDC_END_ENEMY, until.enemyWithin);
+    DialogLayout::showNumber(*this, IDC_END_HEALTH, until.damagedTo);
 
     if (!canEnd)
     {
@@ -396,15 +379,15 @@ void UnitOrdersDialog::take(EditorMap& map)
 
     if (brain->type == BRAIN_CIRCLE || brain->type == BRAIN_PATROL)
     {
-        brain->rounds = numberIn(IDC_ROUNDS, MCMissionLimit::Rounds);
+        brain->rounds = DialogLayout::numberIn(*this, IDC_ROUNDS, MCMissionLimit::Rounds);
     }
 
     if (!endFields.empty())
     {
-        brain->until.seconds = numberIn(IDC_END_AFTER, MCMissionLimit::DelaySeconds);
+        brain->until.seconds = DialogLayout::numberIn(*this, IDC_END_AFTER, MCMissionLimit::DelaySeconds);
         brain->until.hit = IsDlgButtonChecked(IDC_END_WHEN_HIT) != BST_UNCHECKED;
-        brain->until.enemyWithin = numberIn(IDC_END_ENEMY, MCMissionLimit::EngageMost);
-        brain->until.damagedTo = numberIn(IDC_END_HEALTH, MCMissionLimit::Percent);
+        brain->until.enemyWithin = DialogLayout::numberIn(*this, IDC_END_ENEMY, MCMissionLimit::EngageMost);
+        brain->until.damagedTo = DialogLayout::numberIn(*this, IDC_END_HEALTH, MCMissionLimit::Percent);
     }
 }
 

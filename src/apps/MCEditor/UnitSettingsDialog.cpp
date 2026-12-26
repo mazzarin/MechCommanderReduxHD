@@ -206,6 +206,13 @@ BOOL UnitSettingsDialog::OnInitDialog()
         SetDlgItemText(IDC_ENTRY_TIME, MCUnitEntryTimeText(mover.entryTime).c_str());
     }
 
+    // Port-only (Redux HD): how much of it is left when it goes for repairs; two digits, so 99 at most.
+    SendDlgItemMessage(IDC_REPAIRS_AT, EM_LIMITTEXT, std::to_string(MCMissionLimit::Percent).size(), 0);
+    DialogLayout::showNumber(*this, IDC_REPAIRS_AT, mover.repairsAt);
+    // Port-only (Redux HD): the script it runs in place of its orders.
+    SendDlgItemMessage(IDC_UNIT_SCRIPT, EM_LIMITTEXT, MCMissionLimit::Name, 0);
+    SetDlgItemText(IDC_UNIT_SCRIPT, mover.script.c_str());
+
     if (objectIdClass(mover.id) == OBJECT_CLASS_MECH)
     {
         variant = static_cast<MechObject&>(mover).variant;
@@ -585,12 +592,19 @@ void UnitSettingsDialog::OnOK()
     const int32_t rank = pilotList.GetCurSel();
     const int32_t paintScheme = paintSchemeList.GetCurSel();
     const int32_t side = sideOfAlignment(alignment);
+    const int32_t repairsAt = DialogLayout::numberIn(*this, IDC_REPAIRS_AT, MCMissionLimit::Percent);
+    CString typed;
+    GetDlgItemText(IDC_UNIT_SCRIPT, typed);
+    typed.Trim();
+    std::string script(static_cast<LPCTSTR>(typed));
     changed = changed || mover.rank != rank || mover.paintScheme != paintScheme || mover.side != side ||
-              mover.entryTime != entry;
+              mover.entryTime != entry || mover.repairsAt != repairsAt || mover.script != script;
     mover.rank = rank;
     mover.paintScheme = paintScheme;
     mover.side = side;
     mover.entryTime = entry;
+    mover.repairsAt = repairsAt;
+    mover.script = std::move(script);
 
     if (variant != NO_VARIANT && objectIdClass(mover.id) == OBJECT_CLASS_MECH)
     {

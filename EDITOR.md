@@ -524,6 +524,8 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Equipment** | The weapons and the sensors of the unit. Refer to [Equipment](#equipment). |
 | **In play from the start**, **Comes in at**, **Asleep until woken**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
 | **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| **Goes for repairs at (%)** | When the unit goes to a repair bay. Refer to [Repairs](#repairs). |
+| **Own script** | The name of a script that you wrote for the unit. Refer to [Write Scripts](#write-scripts). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
 The other fields show the order that you select in the list:
@@ -640,6 +642,26 @@ For example, a unit has these three orders:
 3. **Destroy Structure**, with a building
 
 The unit goes to the gate and stays there for one minute. Then it goes to the building and attacks it.
+
+### Repairs
+
+A damaged unit can go to a repair bay. Without this setting, it continues to fight.
+
+1. Put a **Mech Repair Bay** for 'Mechs or a **Vehicle Repair Bay** for vehicles on the map.
+2. Right-click the bay. Then click the side of the unit.
+3. Open the settings of the unit.
+4. In **Goes for repairs at (%)**, type a number from 1 to 99. For example, type 40.
+
+When the unit has 40% of its strength or less, it stops its order. It goes to the nearest bay of its side. If a different
+unit is in the bay, the unit waits. After the repair, it continues with its order.
+
+- The unit fires when it moves to the bay.
+- A unit with the order **None** or **Withdraw** does not go to a bay.
+- If an enemy destroys or captures the bay, the unit goes to a different bay. If there is no other bay, it continues with
+  its order.
+- The bay does not replace weapons or arms that the unit lost.
+- Only the units of the map use this setting. The units of the players use a **Mech Repair Bay** as before. They cannot use
+  a **Vehicle Repair Bay**.
 
 ### Equipment
 
@@ -1064,6 +1086,8 @@ Click a problem to select its cause on the map.
 | "A Turret Control isn't linked to a turret." | [Link](#links) the control. If it has no function, remove it. |
 | "...is no longer on the map." | Give the unit a new [target](#orders). |
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
+| "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
+| "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
@@ -1458,6 +1482,8 @@ You can set `"salvage"` only in this file. No box of the editor shows it.
 | `"color"` | A paint, such as `"gray/blue"`. Refer to [Names in the File](#names-in-the-file). | The editor selects it. |
 | `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
 | `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
+| `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
+| `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
 In `"equipment"`, `{}` removes all weapons. The unit keeps the sensor, the ECM and the probe of its variant if you do
@@ -1784,7 +1810,7 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 |---|---|
 | `check NAME` | Shows the mistakes in the [text file](#the-text-file-of-a-mission) with their lines. Then it shows the same problems as the [Problems pane](#the-problems-pane). |
 | `build NAME` | Does the work of `check`. If no problem stops a save, it writes all the files that the game uses. |
-| `show NAME` | Shows the buildings, the units, the drop zones and the objectives of the map. |
+| `show NAME` | Shows the buildings, the units, the drop zones and the objectives of the map. It also shows the numbers that [scripts](#write-scripts) use. |
 | `show NAME --at 180,180 --size 60` | Shows one area, with its ground and its heights. |
 | `show NAME --types` | Shows the names of all the things that you can put on the map. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
@@ -2063,6 +2089,7 @@ These functions are not in the 1998 editor:
 - A sequence of 16 orders for a unit, with the conditions that end them
 - [Events](#events-in-the-file), such as reinforcements after the capture of a building, or an earthquake
 - Orders to destroy walls and bridges, to withdraw and to start again
+- [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
 - 8 objectives, with more types, a number, a time limit and a reward
 - The units, pilots and parts that the player of a solo mission starts with and can buy
@@ -2075,11 +2102,119 @@ These functions are not in the 1998 editor:
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales
 
+## Write Scripts
+
+This section is for persons who know the script language of the game (ABL). [Orders](#orders) and [events](#events) do
+most tasks without a script. When they cannot do a task, write a script. A save does not change your scripts. A [map
+package](#give-a-map-to-other-players) contains them.
+
+NAME is the name of the map.
+
+### Your Part of the Script of a Mission
+
+1. Make the file `Data\Missions\NAME_OWN.abi`.
+2. Write one or two of these functions in it. You can also write other functions there, before these two.
+3. Save the map. The script of the mission then includes your file.
+4. [Play the map](#play-without-a-player).
+
+| Function | When the game does it |
+|---|---|
+| `OwnStart` | One time, at the start of the mission |
+| `OwnPass` | Again and again, until the mission ends |
+
+This example sets `Flag1` after 2 minutes, when a unit of the enemy is dead:
+
+```
+function OwnPass;
+
+    code
+
+        if ((gametime > 120.0) AND isDead(898)) then
+            Flag1 = TRUE;
+        endif;
+
+endfunction;
+```
+
+- To keep a value from one pass to the next, write `static` before the variable: `static integer Count;`.
+- `Flag1` to `Flag10` are for you. The scripts of the units can read them and set them.
+- `gametime` is the time in seconds from the start of the mission.
+- To find the number of a unit or a building, use the command [`show NAME`](#the-map-command). If you add or remove a
+  unit or a building, these numbers can change. Then examine them again.
+- In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after
+  `if (isServer) then`.
+
+### A Script for a Unit
+
+1. Write the script. The archive `MISSION.FST` contains the scripts of the 1998 units.
+2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Do not end its name with `Orders`.
+3. Open the [settings of the unit](#unit-settings).
+4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
+   `"script": "lookout"`.
+5. Save the map.
+
+The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
+(%)** have no function. More than one unit can use the same script.
+
+This script makes a unit wait for `Flag1`. The unit then goes to a position and stays there:
+
+```
+module Lookout : integer;
+
+const
+    #include_ "OConst.abi"
+    #include_ "UnitConst.abi"
+
+type
+
+var
+
+    integer Result;
+
+function Init;
+
+    code
+
+        Orders.defaultBrainInit;
+        Orders.initOrders;
+
+endfunction;
+
+code
+
+    initOrders;
+
+    if (Flag1) then
+        Result = MoveTo(-1685.0, 2325.0);
+    endif;
+
+    return(1);
+
+endmodule.
+```
+
+A script does not use the column and the row for a position. Calculate the two numbers from them:
+
+- The first number is (column + 0.5) × 42.67 − H.
+- The second number is H − (row + 0.5) × 42.67.
+
+H is 7,680 for a map of 120 tiles, 11,520 for 180 tiles and 15,360 for 240 tiles. The example uses the position
+`[140, 125]` on a map of 120 tiles.
+
+### Find a Mistake in a Script
+
+The editor does not examine your scripts. The game stops on a script that has a mistake. The command
+[`play`](#play-without-a-player) then shows the file, the line and the mistake:
+
+```
+SYNTAX ERROR data\missions\relief_OWN.abi [line 9] - (type 13) Undefined identifier
+```
+
 ## What the Editor Writes for Scripts
 
 This section is for persons who change the files of the game with a text editor. NAME is the name of the map. Each save
 in the editor replaces these files. To keep your changes to a mission, make them in its [text
-file](#the-text-file-of-a-mission).
+file](#the-text-file-of-a-mission) or in [the scripts that you write](#write-scripts).
 
 **Time of day and weather** are in `Data\Missions\NAME.fit`:
 

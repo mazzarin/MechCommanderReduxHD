@@ -58,6 +58,21 @@ struct MCUnlinkedControl
     std::string Controls;
 };
 
+/// <summary>A unit that goes for repairs, on a side without a bay that mends its kind.</summary>
+struct MCUnmendedUnit
+{
+    MCMapPiece Unit;
+    /// <summary>The building it needs ("Vehicle Repair Bay").</summary>
+    std::string Bay;
+};
+
+/// <summary>A unit with a script of the map maker's own that isn't there: the game stops as the mission loads.</summary>
+struct MCUnscriptedUnit
+{
+    MCMapPiece Unit;
+    std::string Script;
+};
+
 /// <summary>A drop zone on ground its units can't walk on.</summary>
 struct MCBlockedDropZone
 {
@@ -104,6 +119,8 @@ struct MCMapFacts
     bool HasLinks = false;
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
+    std::vector<MCUnmendedUnit> UnmendedUnits;
+    std::vector<MCUnscriptedUnit> UnscriptedUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
     /// <summary>What stops its events from being played, a sentence each.</summary>
     std::vector<std::string> EventMistakes;
@@ -135,6 +152,7 @@ enum class MCMapProblemKind
     TooManyPlayObjects,
     // An event is about something that isn't there.
     EventMistake,
+    UnscriptedUnit,
     // An event can't happen, or none decides an objective that waits for one.
     EventWarning,
     // The time limit.
@@ -146,6 +164,7 @@ enum class MCMapProblemKind
     FirstUnitObjective,
     // Pieces that do nothing where they are.
     StuckUnit,
+    UnmendedUnit,
     BlockedDropZone,
     MovementNotChecked,
     UnlinkedControl,

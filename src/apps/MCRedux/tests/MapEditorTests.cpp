@@ -1599,6 +1599,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     };
 
     mission.StuckUnits = {carrier};
+    mission.UnmendedUnits = {{atlas, "Mech Repair Bay"}};
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LateObjectives = {"Guard Units"};
@@ -1616,6 +1617,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                       "\"Guard Force\" is about 1 unit, and the map has 0.",
                                       "\"Keep them safe\" guards only the first of its units. Give it a number.",
                                       "An LRM Carrier is where it can't move.",
+                                      "An Atlas goes for repairs, but its side has no Mech Repair Bay.",
                                       "A drop zone is where its units can't move.",
                                       "A Team 2 drop zone is where its units can't move.",
                                       "A Gate Control isn't linked to a gate.",
@@ -1623,8 +1625,17 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
-    CHECK(problems[10].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[11].Piece == control);
+    CHECK(problems[9].Piece == atlas);
+    CHECK(problems[11].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[12].Piece == control);
+
+    // The game stops on a unit whose script isn't there.
+    mission = SoundMission();
+    mission.UnscriptedUnits = {{atlas, "lookout"}};
+    REQUIRE(MCMapProblemsOf(mission).size() == 1);
+    CHECK(MCStopsSave(MCMapProblemsOf(mission)[0].Kind));
+    CHECK(MCMapProblemsOf(mission)[0].Sentence ==
+          "An Atlas runs the script \"lookout\", which isn't in Data\\Missions\\Warriors.");
 
     // Without a movement map the list says so rather than nothing.
     mission = SoundMission();

@@ -13,6 +13,7 @@
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "QuietSave.h"
 #include "TileLibrary.h"
 #include "MapOverlay.h"
@@ -631,6 +632,14 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             writer.events = eventsScriptOf(*map);
             writer.capturable = partsToCapture(*map);
             writer.takenSides = sidesOfTaken(*map);
+
+            if (!copyOwnScript(missionName(), name))
+            {
+                reportOpenFailure(FILE_WRITE_FAILED, ownScriptPath(name));
+                return false;
+            }
+
+            writer.ownScript = ownScriptOf(name);
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))

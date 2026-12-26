@@ -811,9 +811,29 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         std::string mission(YardMission);
         const std::string_view asItComes = R"("type": "Mad Cat A", )";
         mission.replace(mission.find(asItComes), asItComes.size(),
-                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, )");
+                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, "script": "lookout", )");
         WriteBytes(maker.TextPath(name), mission);
+        // The map maker's own scripts: a unit's must be there, and a save keeps both.
+        const Ran unscripted = Run({"build", name});
+        CHECK_EQ(unscripted.Code, HasMistakes);
+        CHECK(Has(unscripted.Text, "runs the script \"lookout\", which isn't in Data\\Missions\\Warriors."));
+        const std::filesystem::path lookout = maker.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+        const std::filesystem::path ownPart = maker.DataFolder() / "Missions" / "yard_OWN.abi";
+        constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+        std::filesystem::create_directories(lookout.parent_path());
+        WriteBytes(lookout, "module Lookout : integer;\n");
+        WriteBytes(ownPart, OwnPart);
         REQUIRE_EQ(Run({"build", name}).Code, Done);
+        CHECK(Bytes(ownPart) == OwnPart);
+        const std::string script = Bytes(maker.DataFolder() / "Missions" / "yard.ABL");
+        CHECK(Has(script, "#include_ \"yard_OWN.abi\""));
+        CHECK(Has(script, "            OwnPass;"));
+        CHECK(!Has(script, "OwnStart"));
+        CHECK(Has(Run({"show", name}).Text, ", script \"lookout\""));
+        // A copy has its own.
+        REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
+        REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
+        CHECK(Bytes(maker.DataFolder() / "Missions" / "yard2_OWN.abi") == OwnPart);
 
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
@@ -863,7 +883,8 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         for (const std::string_view file :
              {"data/savegame/yard.mpk", "data/terrain/yard.elv", "data/terrain/yard.log.hd", "data/terrain/yard.tga.hd",
               "data/missions/yard.fit", "data/missions/yard_mp.abi", "data/missions/yard.mission.json",
-              "data/missions/isyard.txt", "data/missions/cyard.txt", "data/missions/warriors/yardparams.fit"})
+              "data/missions/yard_own.abi", "data/missions/warriors/lookout.abl", "data/missions/isyard.txt",
+              "data/missions/cyard.txt", "data/missions/warriors/yardparams.fit"})
         {
             CHECK_EQ(packed.contains(std::string(file)) ? "" : file, "");
         }
@@ -891,6 +912,9 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         deleteMap(database, CString(name.c_str()));
         database.Close();
         CHECK(!std::filesystem::exists(maker.DataFolder() / "Missions" / "yard.package.json"));
+        CHECK(!std::filesystem::exists(ownPart));
+        // Another map's units may run it.
+        CHECK(std::filesystem::exists(lookout));
     }
 
     // A friend's game, without the editor's own files.
