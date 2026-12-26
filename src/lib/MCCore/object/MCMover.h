@@ -93,21 +93,29 @@ public:
     int IsWithdrawing() override;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script": a withdrawal counts by the mission's exits,
-    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. A match keeps 1998's
-    /// rule, once off this game's screen (<paramref name="visibleNow"/> 0). Single player's and a co-op host's leaves at
-    /// its way out (MCMechWarrior::AtWithdrawExit): clear of the fight, or cornered once no player sees it
-    /// (<see cref="SeenByPlayers"/>), never in front of one. A guest's never decides, and leaves with the host's
-    /// (<see cref="WithdrawAsHost"/>).
+    /// whatever any player's view shows): whether this withdrawing unit leaves the mission now. A match's players' units
+    /// keep 1998's rule, once off this game's screen (<paramref name="visibleNow"/> 0). Single player's, a co-op host's
+    /// and, on a match's host, a map's computer unit leaves at its way out (MCMechWarrior::AtWithdrawExit): clear of the
+    /// fight, or cornered once no player sees it (<see cref="SeenByPlayers"/>), never in front of one. A guest's never
+    /// decides, and leaves with the host's (<see cref="WithdrawAsHost"/>).
     /// </summary>
     bool WithdrawalEnds(int visibleNow);
+    /// <summary>Port-only (Redux HD): whether the unit has withdrawn: it is gone from the mission, and not lost.</summary>
+    bool HasWithdrawn() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether this is one of a match map's computer units, which its host runs (not a co-op
+    /// mission's).
+    /// </summary>
+    bool IsMatchsComputer();
     /// <summary>
     /// Port-only (Redux HD; SPEC-coop.md, "The script"): whether the players see this unit on this game, as their fog
     /// of war shows it: one of their own side's, or in their side's sight (its visual contact, which the game draws).
     /// </summary>
     bool SeenByPlayers();
     /// <summary>
-    /// Port-only (Redux HD; SPEC-coop.md, "The script"): a co-op guest's unit withdrawn as the host's has (its pilot's
-    /// status in the host's resend, MCCoopSetState): gone from the mission as a withdrawal, not a loss.
+    /// Port-only (Redux HD; SPEC-coop.md, "The script"): a guest's unit withdrawn as the host's has (in co-op by its
+    /// pilot's status in the host's resend, MCCoopSetState; a match's computer unit by its status chunk,
+    /// <see cref="TakeWithdrawal"/>): gone from the mission as a withdrawal, not a loss.
     /// </summary>
     virtual void WithdrawAsHost();
     std::shared_ptr<MCMechWarrior> GetPilot() override { return Pilot.lock(); }
@@ -403,16 +411,22 @@ public:
     /// <summary>The server's status chunk's target (none while it jumps) as its pilot's last target.</summary>
     void TakeStatusChunkTarget();
     /// <summary>
-    /// Packs its status chunk as built and checks that it unpacks to what was packed (fatal, <paramref name="badChunk"/>,
-    /// when it doesn't).
+    /// Packs its status chunk as built, a match's computer unit that has withdrawn as that, and checks that it unpacks to
+    /// what was packed (fatal, <paramref name="badChunk"/>, when it doesn't).
     /// </summary>
     void PackStatusChunk(std::string_view badChunk);
     /// <summary>
     /// Unpacks the server's status chunk <paramref name="chunk"/> into its own and takes its target
-    /// (<see cref="TakeStatusChunkTarget"/>).
+    /// (<see cref="TakeStatusChunkTarget"/>), or its withdrawal.
     /// </summary>
-    /// <returns>Whether the chunk unpacked.</returns>
+    /// <returns>Whether the chunk unpacked, of a unit still in the mission.</returns>
     bool TakeStatusChunk(uint32_t chunk);
+    /// <summary>
+    /// Port-only (Redux HD): takes a match's computer unit out of the mission when its status chunk, unpacked, says that
+    /// the host's has withdrawn.
+    /// </summary>
+    /// <returns>Whether it says so.</returns>
+    bool TakeWithdrawal();
     void PlayMessage(MCRadioMessageType messageId, int propogateIfMultiplayer) const;
     int32_t GetInventoryDamage(int32_t itemIndex);
     float GetProbeEffect();

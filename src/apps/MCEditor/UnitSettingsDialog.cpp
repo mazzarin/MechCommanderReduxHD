@@ -85,7 +85,7 @@ namespace
     {
         if (brain.isScripted())
         {
-            return MCOrdersScript({brain.scriptOrders(map, unit, 1)});
+            return MCOrdersScript({brain.scriptOrders(map, unit, 1)}, {});
         }
 
         std::ostringstream text;

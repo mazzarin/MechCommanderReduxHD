@@ -16,6 +16,7 @@
 #include "OwnScript.h"
 #include "QuietSave.h"
 #include "TileLibrary.h"
+#include "WaysOut.h"
 #include "MapOverlay.h"
 #include "vfx/vfxtile.h"
 #include "ai/move.h"
@@ -259,6 +260,9 @@ std::string MapDocument::writtenText() const
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
 {
+    // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
+    const ScenarioMap* movement = movementNow();
+    map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
     // Port: the mission's rows in one transaction (DaoTransaction).
     DaoTransaction transaction(rows);
 

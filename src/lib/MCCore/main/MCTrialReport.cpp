@@ -30,7 +30,7 @@ namespace
     constexpr std::string_view WentKey = "went";
     constexpr std::string_view WhyKey = "why";
 
-    constexpr std::array<std::pair<MCTrialEvent, std::string_view>, 16> Events = {{
+    constexpr std::array<std::pair<MCTrialEvent, std::string_view>, 17> Events = {{
         {MCTrialEvent::Started, "started"},
         {MCTrialEvent::Arrived, "arrived"},
         {MCTrialEvent::Disabled, "disabled"},
@@ -38,6 +38,7 @@ namespace
         {MCTrialEvent::ShutDown, "shut down"},
         {MCTrialEvent::StartedUp, "started up"},
         {MCTrialEvent::Withdrew, "withdrew"},
+        {MCTrialEvent::NextOrder, "next order"},
         {MCTrialEvent::Captured, "captured"},
         {MCTrialEvent::Objective, "objective"},
         {MCTrialEvent::MissionEvent, "mission event"},

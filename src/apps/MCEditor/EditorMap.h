@@ -14,6 +14,7 @@
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
 #include "mission/MCMissionEvents.h"
+#include "mission/MCScriptPlace.h"
 
 class ControlLink;
 class DaoDatabase;
@@ -841,6 +842,8 @@ public:
     /// units and objectives as the text does; not in the original's layout.
     /// </summary>
     std::vector<MCMissionEvent> events;
+    /// <summary>Port-only (Redux HD): where the units that withdraw go (WaysOut.h), as a save of the mission finds it.</summary>
+    std::vector<MCScriptPlace> waysOut;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
     /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>

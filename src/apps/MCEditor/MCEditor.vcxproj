@@ -312,6 +312,7 @@
     <ClCompile Include="vfx\vfxnshape.cpp" />
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
+    <ClCompile Include="WaysOut.cpp" />
     <ClCompile Include="X87Extended.cpp" />
     <ClInclude Include="AboutDialog.h" />
     <ClInclude Include="ai\move.h" />
@@ -505,6 +506,7 @@
     <ClInclude Include="vfx\vfxnshape.h" />
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
+    <ClInclude Include="WaysOut.h" />
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
   <!-- SQLite (src\lib\sqlite-3.50.4, the public-domain amalgamation) compiles as one C unit. It lives outside the

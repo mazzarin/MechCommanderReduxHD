@@ -154,6 +154,20 @@ namespace
 )";
 }
 
+namespace
+{
+    /// <summary>Whether the unit has gone past the map's edge, which cuts its corners off, and is out of the mission.</summary>
+    bool HasLeft(const PlayedMission& played, std::string_view name)
+    {
+        // Along the columns and the rows together, from the middle of a map of 120 tiles (MCMover::SetPosition).
+        constexpr float Middle = 180.0f;
+        constexpr float Edge = 149.0f;
+        const Place place = played.At(name);
+        return played.Unit(name)->HasWithdrawn() &&
+               std::fabs(place.Col - Middle) + std::fabs(place.Row - Middle) > Edge;
+    }
+}
+
 /// <summary>
 /// The units of a match map the editor saved, played with nobody at the controls: each does its orders in turn, by the
 /// mission's own script: until an enemy, a time or a loss ends one; asleep and awake again; over and over; and off the
@@ -209,7 +223,8 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     CHECK(played.IsAt("rounds", 150.0f, 135.0f));
     CHECK(played.IsAt("sleeper", 120.0f, 165.0f));
     CHECK(!isAsleep("sleeper"));
-    CHECK(played.Unit("leaver")->Withdrawing);
+    // On its way, with no enemy near to run from.
+    CHECK(!played.IsAt("leaver", 100.0f, 205.0f));
     CHECK(played.IsAt("wrecker", 140.0f, 235.0f));
     CHECK(played.IsAt("waiter", 130.0f, 225.0f));
     CHECK(played.Unit("prey")->IsDestroyed() != 0);
@@ -217,10 +232,13 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     CHECK(played.IsAt("watch", 190.0f, 250.0f));
     // The third side's, woken by a team's unit that came near.
     CHECK(!isAsleep("lurker"));
-    CHECK(played.Unit("lurker")->Withdrawing);
 
     // Start over: back and forth between its two places for as long as it's played.
     CHECK(GoesThereAndBack(played, "looper", {.Col = 112.0f, .Row = 185.0f}, {.Col = 100.0f, .Row = 185.0f}, 40));
+
+    // Those that withdrew are off the map, one with no enemy near and one with an enemy there.
+    CHECK(HasLeft(played, "leaver"));
+    CHECK(HasLeft(played, "lurker"));
 }
 
 namespace

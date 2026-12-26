@@ -265,6 +265,7 @@
       <Filter>vfx</Filter>
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
+    <ClCompile Include="WaysOut.cpp" />
     <ClCompile Include="X87Extended.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -518,6 +519,7 @@
       <Filter>vfx</Filter>
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
+    <ClInclude Include="WaysOut.h" />
     <ClInclude Include="X87Extended.h" />
   </ItemGroup>
 </Project>

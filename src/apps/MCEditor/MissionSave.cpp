@@ -117,12 +117,13 @@ namespace
     /// Port-only (Redux HD): writes the script of <paramref name="units"/> as <paramref name="path"/>; without any, the
     /// one an earlier save wrote goes.
     /// </summary>
-    void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units)
+    void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units,
+                           const std::vector<MCScriptPlace>& waysOut)
     {
         if (!units.empty())
         {
             FileOut script(static_cast<LPCTSTR>(path));
-            script << MCOrdersScript(units);
+            script << MCOrdersScript(units, waysOut);
             script.close();
 
             if (!script)
@@ -628,7 +629,8 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     if (save == MissionSave::Full)
     {
-        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted);
+        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted,
+                          waysOut);
     }
 
     return true;

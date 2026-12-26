@@ -74,6 +74,32 @@ inline constexpr std::string_view MCOrdersScriptSuffix = "Orders";
 /// <summary>The script's variable with the unit's number (a static of the unit's values).</summary>
 inline constexpr std::string_view MCOrdersScriptUnit = "UnitNumber";
 
+/// <summary>Why an order of a unit's was over.</summary>
+enum class MCOrderCause : int32_t
+{
+    /// <summary>It was done.</summary>
+    Done,
+    // What ends it (MCOrderEnd).
+    Seconds,
+    Hit,
+    EnemyWithin,
+    DamagedTo,
+    Destroyed,
+    Captured,
+    /// <summary>The unit can't get to where the order has it go, or what the order is about is gone.</summary>
+    Impossible,
+    /// <summary>An event gave the unit others.</summary>
+    NewOrders,
+};
+
+/// <summary>
+/// The script's statics that tell how a unit gets on, for one that watches (main/MCMapTrial.h): the order it is on, from 1
+/// through its own and then each list an event gives it, with an end after each list; and why the one before was over
+/// (<see cref="MCOrderCause"/>).
+/// </summary>
+inline constexpr std::string_view MCOrdersScriptOrder = "Order";
+inline constexpr std::string_view MCOrdersScriptCause = "LastCause";
+
 /// <summary>
 /// getFixed's parameter, beside 1998's own (1 to run): a vehicle is mended at a vehicle bay as a 'Mech is at its own. To
 /// the original a vehicle never needs repairs, and for 1998's scripts it stays so.
@@ -88,5 +114,12 @@ std::string MCGivenOrdersOf(int32_t unit);
 /// <summary>The variable with how many times events have given the unit orders.</summary>
 std::string MCTimesToldOf(int32_t unit);
 
-/// <summary>The script for <paramref name="units"/>.</summary>
-std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units);
+/// <summary>Whether <paramref name="unit"/> withdraws, by its own orders or those an event gives it.</summary>
+bool MCOrdersWithdraw(const MCScriptUnitOrders& unit);
+
+/// <summary>
+/// The script for <paramref name="units"/>. One that withdraws runs to the nearest of <paramref name="waysOut"/>, places
+/// past the map's edge, where a withdrawing unit is gone; without any, it runs from the enemies near it, as 1998's order
+/// has it.
+/// </summary>
+std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut);

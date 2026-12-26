@@ -51,9 +51,11 @@ var
     static boolean Again;           // it has started over from the first
     static boolean Asleep;          // it is shut down, in ambush
     static integer Told;            // how many times an event has given it orders
+    static integer Cause;           // why its order is over: 0 when it is done
+    static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-{RepairVariables}
+{WayOutVariables}{RepairVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -71,6 +73,8 @@ function Init;
         Again = FALSE;
         Asleep = FALSE;
         Told = 0;
+        Cause = 0;
+        LastCause = 0;
 {RepairInit}
 endfunction;
 
@@ -113,6 +117,8 @@ function NextOrder;
 
         Order = Order + 1;
         Stage = 0;
+        LastCause = Cause;
+        Cause = 0;
 {RepairOver}
 endfunction;
 
@@ -151,7 +157,96 @@ function GoAfter(integer Unit);
 endfunction;
 )";
 
-    // What Head has besides when a unit goes for repairs.
+    // What Head has besides when a unit withdraws.
+
+    constexpr std::string_view WayOutVariables =
+        R"(    static real[{Ways}] WayX;          // the ways off the map
+    static real[{Ways}] WayY;
+    static integer WayCount;
+)";
+    constexpr std::string_view WayOutFunctions = R"(
+//----------------------------------------------------------------------------------------
+//  Chooses the nearest of the ways off the map that are left, the last in the list from now on.
+//----------------------------------------------------------------------------------------
+function NearestWay;
+
+    var
+
+        integer  Place;
+        integer  Chosen;
+        real     Nearest;
+        real     Far;
+        position Way;
+
+    code
+
+        Chosen = -1;
+
+        for Place = 0 to (WayCount - 1) do
+            Way[0] = WayX[Place];
+            Way[1] = WayY[Place];
+            Way[2] = 0.0;
+            Far = distanceToPosition(Me, Way);
+
+            if ((Chosen < 0) OR (Far < Nearest)) then
+                Chosen = Place;
+                Nearest = Far;
+            endif;
+        endfor;
+
+        if (Chosen >= 0) then
+            GoalX = WayX[Chosen];
+            GoalY = WayY[Chosen];
+            WayX[Chosen] = WayX[WayCount - 1];
+            WayY[Chosen] = WayY[WayCount - 1];
+            WayX[WayCount - 1] = GoalX;
+            WayY[WayCount - 1] = GoalY;
+        endif;
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  Runs off the map the nearest way, firing as it goes, and is gone. 1998's order to withdraw only runs from an enemy
+//  that is near.
+//----------------------------------------------------------------------------------------
+function Leave;
+
+    code
+
+        if (Stage == 1) then
+{WaysOut}
+            WayCount = {WayCount};
+            SetSpeed(TRUE);
+            MoveAndFireON;
+            NearestWay;
+            Stage = 2;
+        endif;
+
+        if ((Stage == 2) AND (WayCount > 0)) then
+            Result = MoveTo(GoalX, GoalY);
+
+            if (Result == FAILED) then
+                WayCount = WayCount - 1;
+                NearestWay;         // is there another?
+            endif;
+
+            if (Result == SUCCESS) then
+                WayCount = 0;
+            endif;
+        endif;
+
+        if (WayCount < 1) then
+            if ((Stage == 2) OR (gametime - GoalX > {WithdrawAgain}.0)) then
+                Result = Withdraw;
+                GoalX = gametime;   // when it was told
+                Stage = 3;
+            endif;
+        endif;
+
+endfunction;
+)";
+
+    // What it has besides when a unit goes for repairs.
 
     constexpr std::string_view RepairVariables =
         R"(    static integer[{Bays}] Bays;       // the repair bays for its kind
@@ -321,6 +416,11 @@ code
         return value ? "TRUE" : "FALSE";
     }
 
+    std::string CauseIs(MCOrderCause cause)
+    {
+        return std::format("Cause = {};", static_cast<int32_t>(cause));
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
@@ -396,6 +496,9 @@ code
         {
             _text.Line(level, std::format("Result = {};", call));
             _text.Line(level, "Over = (Result <> INCOMPLETE);");
+            _text.Line(level, "if (Result == FAILED) then");
+            _text.Line(level + 1, CauseIs(MCOrderCause::Impossible));
+            _text.Line(level, "endif;");
         }
 
         void Route(const std::vector<MCScriptPlace>& path, int32_t level)
@@ -475,15 +578,6 @@ code
             _text.Line(level, "endif;");
         }
 
-        void Withdraw(int32_t level)
-        {
-            _text.Line(level, std::format("if ((Stage == 1) OR (gametime - GoalX > {}.0)) then", WithdrawAgain));
-            _text.Line(level + 1, "Result = Withdraw;");
-            _text.Line(level + 1, "GoalX = gametime;       // when it was told");
-            _text.Line(level + 1, "Stage = 2;");
-            _text.Line(level, "endif;");
-        }
-
         void Do(const MCScriptOrder& order, int32_t level)
         {
             const bool isAboutOne = order.Do == MCUnitOrder::Guard || order.Do == MCUnitOrder::DestroyStructure ||
@@ -534,7 +628,7 @@ code
                     Nothing(level);
                     break;
                 case MCUnitOrder::Withdraw:
-                    Withdraw(level);
+                    _text.Line(level, "Leave;");
                     break;
                 case MCUnitOrder::StartOver:
                     break;
@@ -543,41 +637,42 @@ code
 
         void Until(const MCScriptOrder& order)
         {
-            const auto over = [this](const std::string& when)
+            const auto over = [this](MCOrderCause cause, const std::string& when)
             {
                 _text.Line(4, std::format("if ({}) then", when));
                 _text.Line(5, "Over = TRUE;");
+                _text.Line(5, CauseIs(cause));
                 _text.Line(4, "endif;");
             };
 
             if (order.UntilSeconds > 0)
             {
-                over(std::format("gametime - Began >= {}.0", order.UntilSeconds));
+                over(MCOrderCause::Seconds, std::format("gametime - Began >= {}.0", order.UntilSeconds));
             }
 
             if (order.UntilHit)
             {
-                over("beenHit");
+                over(MCOrderCause::Hit, "beenHit");
             }
 
             if (order.UntilEnemyWithin > 0)
             {
-                over(EnemyWithin(order.UntilEnemyWithin));
+                over(MCOrderCause::EnemyWithin, EnemyWithin(order.UntilEnemyWithin));
             }
 
             if (order.UntilDamagedTo > 0)
             {
-                over(std::format("getUnitStatus(Me) <= {}.0", order.UntilDamagedTo));
+                over(MCOrderCause::DamagedTo, std::format("getUnitStatus(Me) <= {}.0", order.UntilDamagedTo));
             }
 
             if (order.UntilDestroyed != 0)
             {
-                over(std::format("isDeadOrFled({})", order.UntilDestroyed));
+                over(MCOrderCause::Destroyed, std::format("isDeadOrFled({})", order.UntilDestroyed));
             }
 
             if (order.UntilCaptured != 0)
             {
-                over(std::format("isCaptured({}) > 0", order.UntilCaptured));
+                over(MCOrderCause::Captured, std::format("isCaptured({}) > 0", order.UntilCaptured));
             }
         }
 
@@ -599,6 +694,7 @@ code
         const std::string told = MCTimesToldOf(unit.Number);
         text.Line(2, std::format("if (Told <> {}) then", told));
         text.Line(3, std::format("Told = {};", told));
+        text.Line(3, CauseIs(MCOrderCause::NewOrders));
         text.Line(3, "NextOrder;");
         text.Line(0, "");
         text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
@@ -683,12 +779,46 @@ code
         text.replace(text.find(name), name.size(), value);
     }
 
+    /// <summary>Whether <paramref name="orders"/> have the unit withdraw.</summary>
+    bool Withdraws(const std::vector<MCScriptOrder>& orders)
+    {
+        return std::ranges::contains(orders, MCUnitOrder::Withdraw, &MCScriptOrder::Do);
+    }
+
+    /// <summary>The functions of a unit that withdraws, by <paramref name="waysOut"/>.</summary>
+    std::string WayOutFunctionsBy(const std::vector<MCScriptPlace>& waysOut)
+    {
+        MCScriptText ways;
+
+        for (size_t i = 0; i < waysOut.size(); i++)
+        {
+            ways.Line(3, std::format("WayX[{}] = {}.0; WayY[{}] = {}.0;", i, waysOut[i].X, i, waysOut[i].Y));
+        }
+
+        std::string functions(WayOutFunctions);
+        PutIn(functions, "{WaysOut}\n", std::move(ways).Text());
+        PutIn(functions, "{WayCount}", std::to_string(waysOut.size()));
+        PutIn(functions, "{WithdrawAgain}", std::to_string(WithdrawAgain));
+        return functions;
+    }
+
     /// <summary>The part before the units' own functions.</summary>
-    std::string HeadOf(const std::vector<MCScriptUnitOrders>& units)
+    std::string HeadOf(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
     {
         std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
         const bool anyRepairs =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
+        const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
+        std::string wayOutVariables;
+
+        if (anyLeave)
+        {
+            wayOutVariables = WayOutVariables;
+            const std::string size = std::to_string(std::max<size_t>(waysOut.size(), 1));
+            PutIn(wayOutVariables, "{Ways}", size);
+            PutIn(wayOutVariables, "{Ways}", size);
+            head += WayOutFunctionsBy(waysOut);
+        }
 
         if (anyRepairs)
         {
@@ -696,6 +826,7 @@ code
         }
 
         const auto orNone = [anyRepairs](std::string_view text) { return anyRepairs ? text : std::string_view(); };
+        PutIn(head, "{WayOutVariables}", wayOutVariables);
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
@@ -731,10 +862,16 @@ std::string MCTimesToldOf(int32_t unit)
     return std::format("Unit{}Told", unit);
 }
 
-std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
+bool MCOrdersWithdraw(const MCScriptUnitOrders& unit)
+{
+    return Withdraws(unit.Orders) ||
+           std::ranges::any_of(unit.Given, [](const MCScriptGivenOrders& given) { return Withdraws(given.Orders); });
+}
+
+std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
 {
     MCScriptText text;
-    text.Line(0, HeadOf(units));
+    text.Line(0, HeadOf(units, waysOut));
 
     for (const MCScriptUnitOrders& unit : units)
     {
