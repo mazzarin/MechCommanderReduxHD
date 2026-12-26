@@ -102,7 +102,9 @@ CString QuickOrdersPath(const CString& scriptName);
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
 
-/// <summary>Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
+/// <summary>
+/// Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read whole.
+/// </summary>
 std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
 /// <summary>
 /// Port-only (Redux HD): writes <paramref name="bytes"/> to the file at <paramref name="path"/>, over what is there.

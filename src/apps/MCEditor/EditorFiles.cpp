@@ -5,11 +5,12 @@
 #include "InstallShieldCabinet.h"
 #endif
 #include "lib/packet.h"
+#include "logistics/MCMapPackage.h"
 
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
+#include <limits>
 
 namespace fs = std::filesystem;
 
@@ -387,14 +388,8 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
 
 std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path)
 {
-    std::ifstream file(filePath(path), std::ios::binary);
-
-    if (!file)
-    {
-        return std::nullopt;
-    }
-
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    // One read short is one that can't be read: a copy of it, or what puts it back, would be cut short too.
+    return MCMapPackage::BytesOf(filePath(path), (std::numeric_limits<uint64_t>::max)());
 }
 
 bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
