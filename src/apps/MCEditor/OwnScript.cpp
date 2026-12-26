@@ -143,12 +143,10 @@ OwnScript ownScriptIn(const CString& name)
             .passes = hasStatement(text, OWN_PASS_FUNCTION)};
 }
 
-bool copyOwnScript(const CString& from, const CString& name)
+bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CString& name)
 {
-    const std::optional<std::vector<uint8_t>> bytes = from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
-
-    return !bytes.has_value() || FileBytes(ownScriptPath(name)) == bytes ||
-           ReplaceFileBytes(ownScriptPath(name), *bytes);
+    return !script.has_value() || FileBytes(ownScriptPath(name)) == script ||
+           ReplaceFileBytes(ownScriptPath(name), *script);
 }
 
 bool UnitScripts::has(const std::string& script)

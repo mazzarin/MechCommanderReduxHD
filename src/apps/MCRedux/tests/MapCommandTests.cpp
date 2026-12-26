@@ -1379,7 +1379,9 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK(Bytes(copysPart) == "// Another\n");
         std::filesystem::remove(copysPart);
-        REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
+        const Ran copied = Run({"new", "yard2", "--from", name});
+        REQUIRE_EQ(copied.Code, Done);
+        CHECK(Has(copied.Text, "\n  Data/Missions/yard2_OWN.abi\n"));
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
         CHECK(Bytes(copysPart) == OwnPart);
 

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <iterator>
 #include <map>
@@ -305,6 +306,22 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
         match = match || finished.has_value();
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
+        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
+        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
+        const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
+        // An added map's own script is in its package, as the map is: without it, a save under another name would leave it
+        // out of the mission.
+        const std::string scriptPath = ("Data\\Missions\\" + mission + OWN_SCRIPT_SUFFIX).GetString();
+        const bool isPacked = !isAnothers && !hasFiles && files.sizeOf(scriptPath).has_value();
+        std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
+
+        if (isPacked && !script.has_value())
+        {
+            CString message;
+            message.Format(IDS_COULDNT_OPEN_FILE, static_cast<LPCTSTR>(dataPath + scriptPath.c_str()));
+            ask(message, MB_OK);
+            return false;
+        }
 
         if (!openMap(fitPath, match))
         {
@@ -313,11 +330,10 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing the
         // mission still open was saved over the one chosen.
-        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
-        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         SetTitle(isAnothers ? CString(room.c_str()) : mission);
+        _scriptAsOpened = std::move(script);
 
-        if (!isAnothers && FileStamp::of(fitPath) != FileStamp{})
+        if (hasFiles)
         {
             nameDocument(fitPath);
         }
@@ -480,6 +496,24 @@ bool MapDocument::mayTakeBriefings(const CString& name)
     return !other.has_value();
 }
 
+std::expected<std::optional<std::vector<uint8_t>>, CString> MapDocument::ownScript() const
+{
+    if (missionName().IsEmpty())
+    {
+        return _scriptAsOpened;
+    }
+
+    const CString path = ownScriptPath(missionName());
+    std::optional<std::vector<uint8_t>> script = FileBytes(path);
+
+    if (!script.has_value() && isFileUnread(path))
+    {
+        return std::unexpected(path);
+    }
+
+    return script;
+}
+
 bool MapDocument::mayTakeOwnScript(const CString& name)
 {
     const CString from = missionName();
@@ -490,13 +524,15 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
         return true;
     }
 
-    const std::optional<std::vector<uint8_t>> own = from.IsEmpty() ? std::nullopt : FileBytes(ownScriptPath(from));
+    // One that can't be read stops the save as it's written.
+    const std::optional<std::vector<uint8_t>> own = ownScript().value_or(std::nullopt);
     const CString file = name + OWN_SCRIPT_SUFFIX;
     CString question;
 
     if (own.has_value())
     {
-        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file), static_cast<LPCTSTR>(from + OWN_SCRIPT_SUFFIX));
+        question.Format(ANOTHER_SCRIPT, static_cast<LPCTSTR>(file),
+                        static_cast<LPCTSTR>((from.IsEmpty() ? GetTitle() : from) + OWN_SCRIPT_SUFFIX));
         return own == there || ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
     }
 

@@ -459,12 +459,14 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
     }
 
     static constexpr std::string_view TextEnd = ".mission.json";
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     std::string packed;
     std::string text;
 
     {
         const MCEditorTestGame game("finished-packed");
         TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
         static_cast<void>(MakeOwnMap(game));
         const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
         const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
@@ -525,7 +527,24 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
         CHECK(is.Mistakes.empty());
         CHECK_EQ(is.Mission.Title, was.Mission.Title);
         CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+        // Its script comes too, which is in the package alone, to a copy the window saves as well.
+        CHECK(copied.Text.contains("\n  Data/Missions/mycopy_OWN.abi\n"));
         CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("saved"), true));
+        }
+
+        for (const std::string_view copy : {"mycopy", "saved"})
+        {
+            const std::filesystem::path missions = game.DataFolder() / "Missions";
+            CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
+            CHECK(Bytes(missions / std::format("{}.ABL", copy)).contains(" OwnPass;"));
+        }
+
         CHECK_EQ(Bytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap"), bytes);
     }
 }
