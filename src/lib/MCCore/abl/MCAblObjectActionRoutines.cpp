@@ -12,6 +12,7 @@
 #include "lib/MCVector2D.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -550,14 +551,6 @@ auto ExecHbCallStrike(MCAblRuntime& abl) -> void
 auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
 {
     abl.GetCodeToken();
-
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
-    // the host's game, which runs it alone and sends each strike.
-    if (MultiPlayer() && !MCCoopIds::InForce())
-    {
-        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
-    }
-
     abl.GetCodeToken();
     abl.ExecExpression();
     int32_t strikeType = abl.Top().Integer;
@@ -573,6 +566,24 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
     if (delay < 0.0f)
     {
         delay = 0.0f;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-mission-events.md): the map's own strike or earthquake, by an event. In a
+    // match every game runs the event and makes it; in co-op the host's game tells its guests.
+    if (targetId == MCMapStrikeTarget)
+    {
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::CallStrikeEx,
+                            .Integers = {strikeType},
+                            .Reals = {position.X, position.Y, position.Z, delay}});
+        abl.GetCodeToken();
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
+    // the host's game, which runs it alone and sends each strike.
+    if (MultiPlayer() && !MCCoopIds::InForce())
+    {
+        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
     }
 
     CallStrike(strikeType, targetId, position, forClans, forClans, delay);

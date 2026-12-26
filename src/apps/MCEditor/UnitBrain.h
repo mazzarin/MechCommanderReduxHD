@@ -10,6 +10,7 @@
 class EditorMap;
 class EditorObject;
 class MoverObject;
+struct MCScriptOrder;
 struct MCScriptUnitOrders;
 
 // A unit's orders: the warrior brain it runs in the game ("DredAttack01" and so on) and the values the brain reads
@@ -144,6 +145,9 @@ public:
     bool isScripted() const;
     /// <summary>Whether this order ends, so the unit goes on to the one after it.</summary>
     bool ends() const;
+    /// <summary>This order alone as the mission's script has it.</summary>
+    /// <remarks>UnitBrainWrite.cpp.</remarks>
+    MCScriptOrder scriptOrder(EditorMap& map);
     /// <summary>
     /// The orders as the mission's script has them, for warrior <paramref name="warrior"/>, <paramref name="unit"/>.
     /// </summary>
@@ -195,6 +199,12 @@ protected:
     /// <remarks>The derived reads differ in how they combine the results; this is the attack and sentry one.</remarks>
     bool readCommon(std::istream& stream, int32_t warrior);
 };
+
+/// <summary>
+/// Port-only (Redux HD): the part number in play of what stands on <paramref name="target"/>'s cell, as the mission's own
+/// scripts have it; 0 for a target that isn't set or there no longer.
+/// </summary>
+int32_t targetPart(EditorMap& map, const TargetParameter& target);
 
 /// <summary>Attack: fights enemies in its engage radius (the default orders).</summary>
 /// <remarks>0x40 bytes, virtual table 0x004fe5d4; constructor 0x0043b1f0.</remarks>

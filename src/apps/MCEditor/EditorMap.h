@@ -8,10 +8,12 @@
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
+#include "KeptMovement.h"
 #include "MissionForce.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
+#include "mission/MCMissionEvents.h"
 
 class ControlLink;
 class DaoDatabase;
@@ -793,6 +795,11 @@ public:
     /// </summary>
     std::vector<KeptObject> keptObjects;
     /// <summary>
+    /// Port-only (Redux HD): where the map's own file lets units move otherwise than the editor makes it; empty for a map
+    /// the editor made (MapDocument::keepMovement).
+    /// </summary>
+    KeptMovement keptMovement;
+    /// <summary>
     /// Port-only (Redux HD): how many units of the mission aren't on the map, their types not in the library (EB-169). A save
     /// of the mission leaves them out.
     /// </summary>
@@ -820,6 +827,11 @@ public:
     std::list<Objective*> objectives;
     /// <summary>The control structures' links (+0x70d4).</summary>
     std::list<ControlLink*> controlLinks;
+    /// <summary>
+    /// Port-only (Redux HD): the mission's events, in order, in its text alone (MissionEvents.h): they name its buildings,
+    /// units and objectives as the text does; not in the original's layout.
+    /// </summary>
+    std::vector<MCMissionEvent> events;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
     /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>

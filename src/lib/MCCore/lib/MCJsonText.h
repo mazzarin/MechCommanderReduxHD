@@ -70,6 +70,9 @@ namespace MCJsonText
     /// <summary>The place of byte <paramref name="offset"/> of <paramref name="text"/>.</summary>
     MCTextPlace PlaceOf(std::string_view text, size_t offset);
 
+    /// <summary><paramref name="value"/> on one line, spaced as a text written by hand.</summary>
+    std::string OnOneLine(const MCOrderedJson& value);
+
     /// <summary>
     /// <paramref name="value"/> as a new text: the outermost object's members a line each, a list of things a line a
     /// thing, and what is inside one on its line as long as it fits.

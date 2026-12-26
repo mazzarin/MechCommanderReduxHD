@@ -228,6 +228,7 @@ std::optional<int> DreditorApp::runCommandLine()
         }
 
         setMapCommandGame(static_cast<LPCTSTR>(GameProgram()));
+        setMapCommandPlayer(EditorHdArt::playerFolder());
 
         if (HoldGameLock(EditorDataPath()))
         {

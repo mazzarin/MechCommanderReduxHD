@@ -5,9 +5,13 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "main/MCGameStrings.h"
+#include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEarthquake.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCArtillery.h"
 #include "object/MCBuilding.h"
 #include "object/MCForces.h"
 #include "object/MCGate.h"
@@ -67,7 +71,8 @@ namespace
                                           {Key::SetAnimation, {.Integers = 3}},              // object, state, substate
                                           {Key::SetBuildingName, {.Integers = 2}},           // building, string
                                           {Key::SetTrainSpeed, {.Integers = 1, .Reals = 1}}, // train car; speed
-                                          {Key::PlaySpeech, {.Integers = 2}}};               // speaker's unit, line
+                                          {Key::PlaySpeech, {.Integers = 2}},                // speaker's unit, line
+                                          {Key::CallStrikeEx, {.Integers = 1, .Reals = 4}}}; // the map's: Disaster
 
     /// <summary>An objective timer's seconds as the GUI's timers count them.</summary>
     constexpr float MillisecondsASecond = 1000.0f;
@@ -477,6 +482,30 @@ namespace
         return 0;
     }
 
+    /// <summary>
+    /// The map's own strike or earthquake at (<paramref name="x"/>, <paramref name="y"/>), as mission/MCEventsScript.h's
+    /// MCMapStrike has its numbers: 0.
+    /// </summary>
+    int32_t Disaster(int32_t kind, float x, float y, float radius, float amount)
+    {
+        if (kind == MCMapStrike::Earthquake)
+        {
+            constexpr float Percent = 0.01f;
+            MCEarthquake::Start({.Time = ScenarioTime,
+                                 .Strength = std::clamp(amount * Percent, 0.0f, 1.0f),
+                                 .Centre = MCVector2D(x, y),
+                                 .Radius = radius * WorldUnitsPerMeter});
+        }
+        else if (kind == MCMapStrike::Large || kind == MCMapStrike::Small)
+        {
+            MCVector3D place(x, y, 0.0f);
+            place.Z = MCTerrain::GetTerrainElevation(place);
+            CallMapStrike(kind == MCMapStrike::Large, place, static_cast<int32_t>(amount));
+        }
+
+        return 0;
+    }
+
     /// <summary>Plays a sound system call when there is a sound system (none in a game without sound): 0.</summary>
     template <typename Play> int32_t WithSound(Play play)
     {
@@ -565,6 +594,8 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
             return SetTrainSpeed(n[0], r[0]);
         case Key::PlaySpeech:
             return Speak(n[0], n[1]);
+        case Key::CallStrikeEx:
+            return Disaster(n[0], r[0], r[1], r[2], r[3]);
         default:
             return 0;
     }

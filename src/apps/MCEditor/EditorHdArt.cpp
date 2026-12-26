@@ -30,25 +30,24 @@ namespace
 
         return Thumbnail(*picture);
     }
-
-    /// <summary>The player's Redux folder, or none when Windows can't say.</summary>
-    std::filesystem::path reduxFolder()
-    {
-        PWSTR roaming = nullptr;
-        std::filesystem::path folder;
-
-        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
-        {
-            folder = std::filesystem::path(roaming) / REDUX_FOLDER;
-        }
-
-        CoTaskMemFree(roaming);
-        return folder;
-    }
 }
 
 EditorHdArt::EditorHdArt() = default;
 EditorHdArt::~EditorHdArt() = default;
+
+std::filesystem::path EditorHdArt::playerFolder()
+{
+    PWSTR roaming = nullptr;
+    std::filesystem::path folder;
+
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+    {
+        folder = std::filesystem::path(roaming) / REDUX_FOLDER;
+    }
+
+    CoTaskMemFree(roaming);
+    return folder;
+}
 
 EditorHdArt& EditorHdArt::get()
 {
@@ -59,7 +58,8 @@ EditorHdArt& EditorHdArt::get()
 void EditorHdArt::open(const CString& gameFolder)
 {
     // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
-    for (const std::filesystem::path& folder : {reduxFolder(), std::filesystem::path(static_cast<LPCTSTR>(gameFolder))})
+    for (const std::filesystem::path& folder :
+         {playerFolder(), std::filesystem::path(static_cast<LPCTSTR>(gameFolder))})
     {
         std::error_code error;
 

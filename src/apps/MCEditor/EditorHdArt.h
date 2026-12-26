@@ -2,6 +2,7 @@
 
 #include "Thumbnail.h"
 
+#include <filesystem>
 #include <memory>
 
 class MCHdPictureReader;
@@ -16,6 +17,9 @@ class EditorHdArt
 public:
     EditorHdArt(const EditorHdArt&) = delete;
     EditorHdArt& operator=(const EditorHdArt&) = delete;
+
+    /// <summary>The player's Redux folder, or none when Windows can't say.</summary>
+    static std::filesystem::path playerFolder();
 
     /// <summary>The editor's one.</summary>
     static EditorHdArt& get();

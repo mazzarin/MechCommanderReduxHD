@@ -120,9 +120,15 @@ inline constexpr std::array<int, 5> InterfaceSizes = {OriginalInterfaceSize, 125
 extern int GShowFps;
 /// <summary>Port-only: PREFS "ShowFps" as read (written back by WritePrefs, whatever the command line said).</summary>
 extern int GShowFpsPreference;
-/// <summary>Port-only: wait for the display's refresh when showing a frame (cleared by the command line's
-/// <c>-novsync</c>).</summary>
+/// <summary>Port-only: wait for the display's refresh when showing a frame (PREFS "VSync", read by systemInit, unless
+/// the command line's <c>-novsync</c> cleared it).</summary>
 extern bool GVSync;
+/// <summary>Port-only (Redux HD): PREFS "VSync" as read (written back by WritePrefs, whatever the command line
+/// said).</summary>
+extern bool GVSyncPreference;
+/// <summary>Port-only (Redux HD): the command line's <c>-novsync</c>: frames shown as fast as they're drawn, for
+/// measuring. PREFS' vsync off limits them (MCScreenPacing::Limit).</summary>
+extern bool GUnlimitedFrames;
 /// <summary>Whether the game's window is active (it stops running frames when not).</summary>
 extern bool ApplicationActive;
 /// <summary>The screen size systemInit picks from PREFS "Resolution" (read, then ignored by the port).</summary>

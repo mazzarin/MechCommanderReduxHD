@@ -1086,6 +1086,7 @@ MCFanCampaign::MCReader::MCReader(std::optional<std::string> id, const std::vect
     files.SetGameRoot(MCFileSystem::GameRoot());
     files.SetUserRoot(MCFileSystem::UserRoot());
     files.SetLauncherRoot(MCFileSystem::LauncherRoot());
+    files.SetAddedFiles(MCFileSystem::AddedFiles());
 
     if (_Id.has_value())
     {

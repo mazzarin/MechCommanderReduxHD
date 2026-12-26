@@ -165,6 +165,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::PastLimit:
         case MCMapProblemKind::TooManyObjects:
         case MCMapProblemKind::TooManyPlayObjects:
+        case MCMapProblemKind::EventMistake:
             return true;
         default:
             return false;
@@ -185,6 +186,15 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     }
 
     std::ranges::transform(map.BrokenOrders, std::back_inserter(problems), ProblemOf);
+
+    const auto addSentences = [&problems](const std::vector<std::string>& sentences, MCMapProblemKind kind)
+    {
+        std::ranges::transform(sentences, std::back_inserter(problems),
+                               [kind](const std::string& sentence) { return MCMapProblem{kind, sentence, {}}; });
+    };
+
+    addSentences(map.EventMistakes, MCMapProblemKind::EventMistake);
+    addSentences(map.EventWarnings, MCMapProblemKind::EventWarning);
 
     // Only a match map that needs nothing of Redux HD is held to 1998's budgets.
     const MCMapFit fit = map.IsMatch && MCMapNeedsOf(map.Contents) == 0 ? MCMapFitOf(map.Weight) : MCMapFit::Fits;

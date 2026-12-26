@@ -99,7 +99,7 @@ public:
                             int32_t cellRow, bool blocksLineOfSight, int32_t fitId, int32_t mineType);
     /// <summary>Writes the map: height, width, base elevation, then the tiles.</summary>
     /// <returns>1.</returns>
-    int32_t write(CFile* mapFile);
+    int32_t write(CFile* mapFile) const;
     /// <summary>
     /// Port-only (Redux HD): whether <paramref name="other"/> is built from the same ground, so that the same
     /// <see cref="GlobalMap"/> comes of it.

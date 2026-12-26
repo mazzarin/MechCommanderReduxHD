@@ -4,10 +4,12 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
+#include "MCWavesMap.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCFakeReports.h"
+#include "abl/MCAblModule.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -43,6 +45,8 @@
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
+#include "mission/MCEarthquake.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -493,15 +497,42 @@ namespace
     constexpr int32_t HostSide = 1;
     constexpr int32_t GuestSide = -1;
     /// <summary>
-    /// The brains (their MechWarriors' "Brain") of the Renegades' groups the hold is about: the pad's garrison, the
-    /// patrols at the teams' landings (four groups, their brains' names so begun: the map's own copies of m0506's, as all
-    /// its Renegades' brains focusing their fire, SPEC-unit-ai.md 2c), the three groups the alarm sends to the pad, and
-    /// the two waves.
+    /// The Renegades' groups the hold is about, told by where they stand as it begins, so that a Starbase made again in
+    /// the map editor is played too, whatever its scripts' names: the pad's garrison, the patrols at the teams' landings,
+    /// the three groups the alarm sends to the pad (the vehicles, the south gate's 'Mechs and the north's), and the two
+    /// waves, which aren't in play yet.
     /// </summary>
-    constexpr std::string_view GarrisonBrain = "sbpad";
-    constexpr std::string_view PatrolBrain = "sbpat";
-    constexpr std::array<std::string_view, 3> AlarmBrains = {"sbveh", "sbgate", "sbnorth"};
-    constexpr std::string_view WaveBrain = "sbwave";
+    enum class MCHoldGroup : int32_t
+    {
+        None = 0,
+        Garrison = 1,
+        Patrols = 2,
+        Vehicles = 3,
+        SouthGate = 4,
+        North = 5,
+        Waves = 6,
+    };
+
+    constexpr std::array AlarmGroups = {MCHoldGroup::Vehicles, MCHoldGroup::SouthGate, MCHoldGroup::North};
+
+    /// <summary>Where a group of the hold's 'Mechs stands as it begins, in world units.</summary>
+    struct MCHoldPlace
+    {
+        MCHoldGroup Group = MCHoldGroup::None;
+        float X = 0.0f;
+        float Y = 0.0f;
+    };
+
+    constexpr std::array HoldPlaces = {
+        MCHoldPlace{.Group = MCHoldGroup::Garrison, .X = PadX, .Y = PadY},
+        MCHoldPlace{.Group = MCHoldGroup::Patrols, .X = -9792.0f, .Y = -3776.0f},
+        MCHoldPlace{.Group = MCHoldGroup::Patrols, .X = 8554.0f, .Y = -5611.0f},
+        MCHoldPlace{.Group = MCHoldGroup::SouthGate, .X = -320.0f, .Y = -14600.0f},
+        MCHoldPlace{.Group = MCHoldGroup::North, .X = 2026.0f, .Y = 7104.0f},
+    };
+
+    /// <summary>How far from its place a group's 'Mech may stand, some of them on their way already, in world units.</summary>
+    constexpr float HoldPlaceRadius = 1500.0f;
     /// <summary>The 'Mechs in each of the two waves.</summary>
     constexpr size_t WaveUnits = 4;
     /// <summary>The script's lines on the chat page: a team took the tower (its own, the other's); a wave comes.</summary>
@@ -2384,20 +2415,41 @@ namespace
         return std::hypot(at.X - PadX, at.Y - PadY);
     }
 
+    /// <summary>Port-only (Redux HD): the hold's groups by their units' part ids, as they stood when it began.</summary>
+    std::map<int32_t, MCHoldGroup> HoldGroups;
+
+    /// <summary>Port-only (Redux HD): the group of <paramref name="unit"/> by where it stands (<see cref="HoldPlaces"/>).</summary>
+    MCHoldGroup HoldGroupOf(MCMover& unit)
+    {
+        if (unit.GetExists() == 0)
+        {
+            return MCHoldGroup::Waves;
+        }
+
+        if (unit.ObjectClass != MCObjectClass::BattleMech)
+        {
+            return MCHoldGroup::Vehicles;
+        }
+
+        const MCVector3D at = unit.GetPosition();
+        const auto place = std::ranges::find_if(HoldPlaces, [&at](const MCHoldPlace& one)
+                                                { return std::hypot(at.X - one.X, at.Y - one.Y) < HoldPlaceRadius; });
+        return place != HoldPlaces.end() ? place->Group : MCHoldGroup::None;
+    }
+
     /// <summary>
-    /// Port-only (Redux HD): the Renegades' standing units whose MechWarriors' brains are named <paramref name="brain"/> (or
-    /// begin so), by part id; a wave's too before the script brings it into play.
+    /// Port-only (Redux HD): the Renegades' standing units of <paramref name="group"/>, by part id; a wave's too before the
+    /// script brings it into play.
     /// </summary>
-    std::vector<std::shared_ptr<MCMover>> RenegadesBy(std::string_view brain)
+    std::vector<std::shared_ptr<MCMover>> RenegadesOf(MCHoldGroup group)
     {
         std::vector<std::shared_ptr<MCMover>> units;
 
         for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
         {
-            const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+            const auto found = HoldGroups.find(unit->PartId);
 
-            if (unit->GetTeam() == RenegadesTeam() && unit->IsDisabled() == 0 && pilot != nullptr &&
-                pilot->BrainStr.starts_with(brain))
+            if (unit->IsDisabled() == 0 && found != HoldGroups.end() && found->second == group)
             {
                 units.push_back(unit);
             }
@@ -2556,18 +2608,28 @@ namespace
             "within {:.0f} meters\n",
             tower->PartId, std::hypot(tower->GetPosition().X - TowerX, tower->GetPosition().Y - TowerY),
             BlockCaptureRange);
-        const std::vector<std::shared_ptr<MCMover>> waves = RenegadesBy(WaveBrain);
+        HoldGroups.clear();
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            if (unit->GetTeam() == RenegadesTeam())
+            {
+                HoldGroups.emplace(unit->PartId, HoldGroupOf(*unit));
+            }
+        }
+
+        std::vector<std::shared_ptr<MCMover>> waves = RenegadesOf(MCHoldGroup::Waves);
         REQUIRE_EQ(waves.size(), WaveUnits * 2);
         const std::span<const std::shared_ptr<MCMover>> waveOne(waves.data(), WaveUnits);
         const std::span<const std::shared_ptr<MCMover>> waveTwo(waves.data() + WaveUnits, WaveUnits);
-        CHECK(!InPlay(waveOne));
-        CHECK(!InPlay(waveTwo));
+        const auto isInPlay = [](const std::shared_ptr<MCMover>& unit) { return unit->GetExists() != 0; };
+        CHECK(std::ranges::none_of(waves, isInPlay));
         const std::vector<MCUnit> start = Units();
 
         if (server)
         {
-            Destroy(RenegadesBy(GarrisonBrain));
-            Destroy(RenegadesBy(PatrolBrain));
+            Destroy(RenegadesOf(MCHoldGroup::Garrison));
+            Destroy(RenegadesOf(MCHoldGroup::Patrols));
             SetDownByTower(Side(true), CapturersMeters);
 
             if (const std::shared_ptr<MCGameObject> blocker = tower->GetCaptureBlocker(HostSide); blocker != nullptr)
@@ -2585,11 +2647,11 @@ namespace
         }
 
         PlayToTowerHeld(*tower, HostSide, mine);
-        std::array<std::map<int32_t, float>, AlarmBrains.size()> alarm;
+        std::array<std::map<int32_t, float>, AlarmGroups.size()> alarm;
 
-        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        for (size_t group = 0; group < AlarmGroups.size(); ++group)
         {
-            alarm[group] = FromPadByPart(RenegadesBy(AlarmBrains[group]));
+            alarm[group] = FromPadByPart(RenegadesOf(AlarmGroups[group]));
             CHECK(!alarm[group].empty());
         }
 
@@ -2598,16 +2660,19 @@ namespace
             SetBack(Side(true), start);
         }
 
-        PlayToInHold("the first wave", [&waveOne] { return InPlay(waveOne); });
+        PlayToInHold("the first wave", [&waves, &isInPlay] { return std::ranges::any_of(waves, isInPlay); });
+        // Whichever of the units it is, by the map's script: the rest are the second.
+        std::ranges::stable_partition(waves, isInPlay);
+        CHECK(InPlay(waveOne));
         std::cout << std::format("  the first wave at the match's second {:.0f}\n", Scenario()->RunningTime);
         CHECK(!InPlay(waveTwo));
         CHECK(LastChatLine().ends_with(WaveLine));
 
-        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        for (size_t group = 0; group < AlarmGroups.size(); ++group)
         {
             const size_t nearer = CameNearer(alarm[group]);
-            std::cout << std::format("  the alarm's {} group: {} of {} came nearer the pad\n", AlarmBrains[group],
-                                     nearer, alarm[group].size());
+            std::cout << std::format("  the alarm's group {}: {} of {} came nearer the pad\n", group + 1, nearer,
+                                     alarm[group].size());
             CHECK(nearer > 0);
         }
 
@@ -2616,9 +2681,9 @@ namespace
         if (server)
         {
             // The alarm's groups destroyed, as the team holding the pad would, before the guest's team comes at it.
-            for (const std::string_view brain : AlarmBrains)
+            for (const MCHoldGroup group : AlarmGroups)
             {
-                Destroy(RenegadesBy(brain));
+                Destroy(RenegadesOf(group));
             }
 
             SetDownByTower({waveOne.front()}, BlockCaptureRange * GuardShare);
@@ -3594,6 +3659,7 @@ namespace
     constexpr std::string_view BattleLeftPort = "29842";
     constexpr std::string_view EndHeardLatePort = "28760";
     constexpr std::string_view RoomKeptPort = "28786";
+    constexpr std::string_view WavesPort = "28796";
 
     /// <summary>BOB's word that ANN is in its room, for CAT to come after her: the next host is the first to join.</summary>
     constexpr std::string_view AnnInRoomSignal = "ann-in-room";
@@ -3700,7 +3766,8 @@ namespace
     /// (<paramref name="places"/>) and the match picked, with points of the host's own, and told (<see cref="PickedFile"/>).
     /// </summary>
     void OpenRoomForThree(const std::filesystem::path& folder, std::string_view port,
-                          std::span<const MCPlaceInRoom> places, const MCGameEnded& ended)
+                          std::span<const MCPlaceInRoom> places, const MCGameEnded& ended,
+                          std::string_view map = DefaultMap)
     {
         OpenRoom(folder, port, static_cast<int32_t>(ThreePlayers));
         WaitForGuest(GuestName, [&ended] { return ended(GuestName); });
@@ -3709,7 +3776,7 @@ namespace
         PutInPlaces(places);
         // Picked as MATCH OPTIONS picks it: this host's own, over which the map's come.
         MultiPlayer()->OwnOptions.Rules = MultiPlayer()->WantedRules() | ThreeRule;
-        GlobalLog()->Room.ChooseMission(DefaultMap);
+        GlobalLog()->Room.ChooseMission(std::string(map));
         WaitForDataCheck();
         MCRoomScreen::TypePoints(MCRoomModel::Team1, ThreePoints1);
         MCRoomScreen::TypePoints(MCRoomModel::Team2, ThreePoints2);
@@ -4308,6 +4375,102 @@ namespace
         }
     }
 
+#ifndef _WIN32
+    /// <summary>How many times the map's event <paramref name="place"/> has happened in this game.</summary>
+    int32_t TimesOf(size_t place)
+    {
+        const std::optional<int32_t> times =
+            Scenario()->ScenarioBrain->StaticInteger(MCEventsScript::VariableOf(place, MCEventCount::Times));
+        REQUIRE(times.has_value());
+        return *times;
+    }
+
+    bool IsAwake(int32_t part)
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        return unit->GetAwake() != 0;
+    }
+
+    /// <summary>
+    /// A guest's part of the waves' test: the first wave in BOB's battle, the second in ANN's, once in each game, and
+    /// team 1's win by the depot it took while BOB hosted.
+    /// </summary>
+    void SeeWavesAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        const MCWavesMap::MCGiven map = MCWavesMap::Give();
+        const bool hosts = name == GuestName;
+        GBetterPathfinding = HostsBetterPathfinding ? 1 : 0;
+        REQUIRE(MCTestGame::StartLogistics());
+        JoinRoomOfThree(folder, WavesPort, name);
+        IntoTheBattle();
+        CHECK(!IsAwake(map.First));
+        Say(WordOf(folder, InBattleWord, name), "1");
+        PlayTo("the first wave", [&map] { return IsAwake(map.First); });
+        CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
+        CHECK(!IsAwake(map.Second));
+        Say(WordOf(folder, HeardWord, name), "1");
+        PlayTo("BOB's game gone", [] { return MCTestGuest::PlayerNamed(HostName) == nullptr; });
+        CHECK(!IsAwake(map.Second));
+        PlayTo("the second wave", [&map] { return IsAwake(map.Second); });
+        CHECK_EQ(MultiPlayer()->IsServer != 0, hosts);
+        // The strike and the earthquake with it: each game makes both, and what the host's do is so in the other's.
+        const auto building = [](int32_t part)
+        { return std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part)); };
+        CHECK_EQ(building(map.Barn)->GetDamage(), 0.0f);
+        PlayTo("the ground shaking", [] { return MCEarthquake::Shaking() > 0.0f; });
+        PlayTo("the strike", [&] { return building(map.Shed)->IsDestroyed() != 0; });
+        PlayTo("the earthquake's damage", [&] { return building(map.Barn)->GetDamage() > 0.0f; });
+        CHECK_EQ(TimesOf(MCWavesMap::Held), 0);
+        const std::string places = PlacesOf(ResultsUp());
+        CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
+        CHECK_EQ(TimesOf(MCWavesMap::Held), 1);
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(MultiPlayer()->Chat);
+
+        for (const std::string_view line : {MCWavesMap::FirstLine, MCWavesMap::SecondLine})
+        {
+            CHECK_EQ(std::ranges::count(lines, line, &MCChatView::MCLine::Text), 1);
+        }
+
+        // 1998's Go To, which one of the map's units has, prints its path as it goes: its writer's notes, not the match's.
+        CHECK(std::ranges::none_of(lines, [](const MCChatView::MCLine& line)
+                                   { return line.Text.find("numPoints") != std::string::npos; }));
+        Say(WordOf(folder, PlacesWord, name), places);
+        CHECK_EQ(Heard(WaitForWord(folder, PlacesWord, hosts ? ThirdName : GuestName)), places);
+        Say(WordOf(folder, DoneWord, name), "1");
+    }
+
+    /// <summary>BOB's part of it: he takes the depot, and his game goes once the first wave is in every game.</summary>
+    void LeaveBetweenWavesAsHost(const std::filesystem::path& folder, const MCGameEnded& ended)
+    {
+        constexpr auto Places = std::to_array<MCPlaceInRoom>(
+            {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
+        const MCWavesMap::MCGiven map = MCWavesMap::Give();
+        REQUIRE(MCTestGame::StartLogistics());
+        OpenRoomForThree(folder, WavesPort, Places, ended, MCWavesMap::Name);
+        BeginPlanning();
+        IntoTheBattle();
+        WaitForWord(folder, InBattleWord, GuestName, ended);
+        WaitForWord(folder, InBattleWord, ThirdName, ended);
+
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(map.Depot));
+        order.MoveParams.WayPath.Mode[0] = 1;
+        REQUIRE_EQ(CommandedBy(HostName).front()->HandleTacticalOrder(order, 1, 0), 0);
+        WaitForWord(folder, HeardWord, GuestName, ended);
+        WaitForWord(folder, HeardWord, ThirdName, ended);
+        CHECK(!IsAwake(map.Second));
+        DropLinks();
+        Say(folder / HostActedSignal, "1");
+
+        for (const std::string_view name : {GuestName, ThirdName})
+        {
+            CHECK(WordFromGone(WordOf(folder, DoneWord, name), [&] { return ended(name); }));
+        }
+    }
+#endif
+
     /// <summary>
     /// A test of three games: this one's BOB, who hosts (<paramref name="host"/>), or a guest of the name its options say
     /// (<paramref name="guest"/>), in a process of its own.
@@ -4387,6 +4550,21 @@ TEST_CASE_ISOLATED(
 {
     PlayThree(EndHeardLatePort, HearEndLateAsHost, HearEndLateAsGuest);
 }
+
+#ifndef _WIN32
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mission-events.md): three games: BOB takes the depot, which brings the first
+/// of a map's two waves, and his game goes before the second. ANN's brings it, once in both games, at its time, and
+/// knows whose the depot is: team 1 wins by holding it.
+/// </summary>
+TEST_CASE_ISOLATED("game: three games' match goes on with its map's events when its host leaves between two waves")
+{
+    if (MCTestGame::Available() && MCWavesMap::CanMake())
+    {
+        PlayThree(WavesPort, LeaveBetweenWavesAsHost, SeeWavesAsGuest);
+    }
+}
+#endif
 
 /// <summary>
 /// Port-only (Redux HD): three games that keep their room play three matches in it, in one session: after each, everyone's

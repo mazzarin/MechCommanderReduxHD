@@ -1,0 +1,40 @@
+/* Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's (0.7.3's) mission results (results.rml): what takes the
+   mouse, over what's painted (mission/MCResultsClassic). */
+
+/* Over the battlefield, darkened as 0.7.3 darkened it. */
+body.over-battle { background-color: transparent; }
+#haze { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+/* The ways on: each its picture, its held one while it's pressed; off, faint. */
+.way { top: var(--k-results-button-top)px; width: var(--k-results-button-width)px; height: var(--k-results-button-height)px; }
+.way img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.way img.held { display: none; }
+.way:active img.held { display: block; }
+.way:active img.plain { display: none; }
+.way.off { opacity: 0.5; }
+/* From the keys: the lit one's edge in the labels' light blue. */
+.way { tab-index: auto; nav: auto; focus: auto; }
+.way .lit { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; border: var(--k-results-lit-edge)px var(--k-switch-ink); pointer-events: none; }
+.way:focus-visible .lit { display: block; }
+.way.off:active img.held { display: none; }
+.way.off:active img.plain { display: block; }
+#move-on { left: var(--k-results-move-on-left)px; }
+#rematch { left: var(--k-results-rematch-left)px; }
+/* After a co-op mission NEXT MISSION leads: they change places. */
+#rematch.leads { left: var(--k-results-move-on-left)px; }
+#move-on.leads { left: var(--k-results-rematch-left)px; }
+#retry { left: var(--k-results-retry-left)px; width: var(--k-results-retry-width)px; }
+
+/* The switch over the pilots' boxes: each page's words over its painted tab, in 1998's two colours. */
+#pages { position: absolute; left: var(--k-results-tabs-left)px; top: var(--k-results-tabs-top)px; width: var(--k-results-tabs-width)px; height: var(--k-results-tabs-height)px; }
+#pages > div { position: absolute; top: 0; height: 100%; }
+/* (Set at the window's own size and scaled back into the stage: sharp whatever the window.) */
+#pages .words { position: absolute; left: var(--k-results-tab-inset)px; top: 0; transform-origin: 0 0; white-space: nowrap; font-family: Saira; font-weight: var(--k-results-tab-weight); color: var(--k-results-tab-ink); pointer-events: none; }
+#pages .on .words { color: var(--k-switch-ink); }
+
+/* The salvage's list and its scroll column. */
+#salvage { left: var(--k-results-salvage-left)px; top: var(--k-results-salvage-top)px; width: var(--k-results-salvage-width)px; height: var(--k-results-salvage-height)px; }
+#salvage-column { left: var(--k-results-column-left)px; top: var(--k-results-salvage-top)px; width: var(--k-results-column-width)px; height: var(--k-results-salvage-height)px; drag: drag; }
+
+/* The switch to MODERN, under the panel's right end. */
+#style-button { right: var(--k-results-switch-right)px; top: var(--k-results-foot-top)px; }

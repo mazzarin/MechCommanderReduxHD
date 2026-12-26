@@ -42,6 +42,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
+#include "mission/MCResultsClassic.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCCoopSeatMessages.h"
@@ -737,15 +738,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x2ce252c3fe5f65fd and 0x75f4159cc35665cd; with 0x9ffff, CoopChanges alone, 0xc95b9c64ae281c61 and
     // 0xd7d0445e1c508ccd; with 0xdffff, before TeamsBySlots, 0xc0471f8360c59724 and 0xb5c2efd96a57b6bf; with 0x1dffff,
     // before KeepsRoom, 0xcc15fe8692bb5b53 and 0xec72bb053397eb1d; with 0x1fffff, before CoopLances, 0x70e744367973e87d
-    // and 0x9a245a8610787679; with 0x3fffff, before CoopRoster, 0xcfc8d10a4951315f and 0x41a40c021910f9f1: the same messages but for those bits.
+    // and 0x9a245a8610787679; with 0x3fffff, before CoopRoster, 0xcfc8d10a4951315f and 0x41a40c021910f9f1; with 0x7fffff, before Disasters,
+    // 0x67b94285b2e321a3 and 0x846c6e4e20332a09: the same messages but for those bits.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x67b94285b2e321a3ull;
+    constexpr uint64_t FirstDigest = 0x69b6e8ce782ec260ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x846c6e4e20332a09ull;
+    constexpr uint64_t AgainDigest = 0x470182ebd8323567ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -2057,7 +2059,25 @@ namespace
                     std::format("{}x{}, {}", windowWidth, windowHeight, chosen ? "chosen" : "none chosen"));
                 REQUIRE(MCMenusPictures::SetWindowPixels(display, windowWidth, windowHeight));
                 Settle();
-                Rml::Element* row = MCRemadeTest::Find(MCResultsMenu::Screen()->get(), "choices");
+                const MCResultsScreen& results = MCResultsMenu::Screen()->get();
+
+                if (MCTest::Option("shots").has_value())
+                {
+                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
+                                               chosen ? " chosen" : ""));
+                }
+
+                // CLASSIC paints it (each frame's own check: nothing cut, nothing over anything): the line whole, and the
+                // names there's room for.
+                if (const MCOptionalRef<MCResultsClassic> classic = results.Classic(); classic.has_value())
+                {
+                    const std::vector<std::string> words = classic->get().Seen().Words;
+                    CHECK(std::ranges::contains(words, results.ChoicesSaid()));
+                    CHECK((!fits || std::ranges::count(words, name) == PlayersMost - 1));
+                    continue;
+                }
+
+                Rml::Element* row = MCRemadeTest::Find(results, "choices");
                 REQUIRE(row != nullptr);
                 Rml::Element* line = row->QuerySelector(".said");
                 REQUIRE(line != nullptr);
@@ -2074,12 +2094,6 @@ namespace
                 CHECK_EQ(MCRmlChecks::BoxProblems(mission.Context()) +
                              MCRmlChecks::Illegible(mission.Context(), mission.Unit()),
                          "");
-
-                if (MCTest::Option("shots").has_value())
-                {
-                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
-                                               chosen ? " chosen" : ""));
-                }
             }
         }
 

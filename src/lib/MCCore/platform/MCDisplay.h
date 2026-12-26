@@ -19,6 +19,8 @@ struct MCDisplayOptions
     int WindowScale = 0;
     /// <summary>Wait for the display's refresh in <see cref="MCDisplay::Present"/>.</summary>
     bool VSync = true;
+    /// <summary>Port-only (Redux HD): without <see cref="VSync"/>, hold the frames to a few more than the screen shows.</summary>
+    bool LimitFrames = false;
     /// <summary>Scale only by whole multiples (sharper, with wider borders).</summary>
     bool IntegerScale = false;
     /// <summary>Fill the whole window, ignoring the aspect ratio (no bars); wins over <see cref="IntegerScale"/>.</summary>
@@ -411,8 +413,11 @@ public:
     /// <summary>Port-only (Redux HD 0.9.1): whether the window is maximized (which goes full screen when it can).</summary>
     bool IsMaximized() const;
 
-    /// <summary>Turns waiting for the display's refresh on or off.</summary>
-    void SetVSync(bool on);
+    /// <summary>
+    /// Turns waiting for the display's refresh on or off; port-only (Redux HD): off, the frames held to a few more than
+    /// the screen shows when <paramref name="limited"/> (MCScreenPacing::Limit), else shown as fast as they're drawn.
+    /// </summary>
+    void SetVSync(bool on, bool limited = false);
 
     /// <summary>
     /// Whether the player can see the window: not minimized, nor wholly covered (another Space, the screen off). A

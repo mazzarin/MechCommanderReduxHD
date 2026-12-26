@@ -196,6 +196,9 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Units = 2, .ThirdSideAlly = 0}), ComputerUnits | ManyUnits);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ThirdSideBuildings = 1, .ThirdSideAlly = 0}), RogueTurrets | AlliedSide);
 
+    // An event's strike or earthquake.
+    CHECK_EQ(MCMapNeedsOf(MCMapContents{.Disasters = true}), Disasters);
+
     // The mission's weather and time of day.
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ClearWeather = false}), WeatherPlay);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Night = true}), NightLights);
@@ -208,6 +211,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .Units = 232,
                                    .ThirdSideUnits = 1,
                                    .ThirdSideAlly = 0,
+                                   .Disasters = true,
                                    .ClearWeather = false,
                                    .Night = true};
     CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds & ~MCMatchFeature::UnitOrders);
@@ -673,10 +677,14 @@ TEST_CASE("map editor: a unit's time to come in, as typed")
     CHECK_EQ(MCUnitEntryTimeText(MCUnitEntry::Latest), std::string("99:59"));
 
     // A row's Exists and EntryTime: in play where it exists; 1998's missions' units not in play are out of play.
-    CHECK_EQ(MCUnitEntryOf(true, 180), MCUnitEntry::InPlay);
-    CHECK_EQ(MCUnitEntryOf(false, 0), MCUnitEntry::OutOfPlay);
-    CHECK_EQ(MCUnitEntryOf(false, 180), 180);
+    CHECK_EQ(MCUnitEntryOf(true, true, 180), MCUnitEntry::InPlay);
+    CHECK_EQ(MCUnitEntryOf(false, true, 0), MCUnitEntry::OutOfPlay);
+    CHECK_EQ(MCUnitEntryOf(false, true, 180), 180);
+    CHECK_EQ(MCUnitEntryOf(true, false, 0), MCUnitEntry::Asleep);
     CHECK(MCUnitExistsAtStart(MCUnitEntry::InPlay));
+    CHECK(MCUnitExistsAtStart(MCUnitEntry::Asleep));
+    CHECK(!MCUnitIsAwake(MCUnitEntry::Asleep));
+    CHECK(MCUnitIsAwake(MCUnitEntry::InPlay));
     CHECK(!MCUnitExistsAtStart(MCUnitEntry::OutOfPlay));
     CHECK(!MCUnitExistsAtStart(180));
 }

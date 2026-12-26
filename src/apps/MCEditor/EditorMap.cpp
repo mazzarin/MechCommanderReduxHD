@@ -1702,7 +1702,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
             // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
             // the time it comes in at, if the editor's script brings it in.
-            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_EntryTime);
+            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_Active != FALSE, unit.m_EntryTime);
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.

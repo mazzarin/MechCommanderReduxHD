@@ -2568,8 +2568,8 @@ namespace
             {
                 if (!hasSide(*building.object))
                 {
-                    note("The {} at {} is {}'s: a mission's text can't put one on a side unless a team is to capture "
-                         "it.",
+                    note("The {} at {} is {}'s: a mission's text can't put one on a side unless an objective or an "
+                         "event takes it.",
                          objectTypeName(building.object->id), placeName(*building.object),
                          sideName(building.object->side));
                 }

@@ -1,0 +1,47 @@
+<rml>
+<head>
+    <title>Results</title>
+    <link type="text/rcss" href="classic.rcss"/>
+    <link type="text/rcss" href="results.rcss"/>
+</head>
+<!-- Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): release 12's (0.7.3's) mission results, its
+     MCMissionResultsScreen, pixel for pixel: its panel in the middle of the battlefield, painted from the results' one
+     model (mission/MCResultsMenu, both styles') by mission/MCResultsClassic, a list each for what changes on its own (the
+     RP as they count, each pilot's box as it comes, the salvage as it scrolls): a list is painted again only when what it
+     shows changed. The ways on, the switch over the pilots' boxes and their ids are MODERN's (ui/results.rml), so the same
+     presses and keys work both. -->
+<body class="over-battle" data-model="results">
+    <div id="haze" data-style-background-color="c_haze"></div>
+    <classic-stage id="results">
+        <div class="at" data-for="d : c_panel" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_earned" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_summary" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_objectives" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box0" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box1" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box2" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box3" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box4" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box5" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box6" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box7" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box8" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box9" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box10" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_box11" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_salvage" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_column" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_tabs" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture" data-style-image-color="d.tint"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_choices" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+
+        <div class="at" id="salvage" data-event-mousescroll="c_salvage_wheel(ev.wheel_delta_y)"></div>
+        <div class="at" id="salvage-column" data-event-mousescroll="c_salvage_wheel(ev.wheel_delta_y)" data-event-mousedown="c_salvage_press(ev.mouse_y, ev.button)" data-event-mousemove="c_salvage_drag(ev.mouse_y)" data-event-drag="c_salvage_drag(ev.mouse_y)" data-event-dragend="c_salvage_release" data-event-mouseup="c_salvage_release"></div>
+        <div class="switch subtabs" id="pages" data-if="pagesSwitched"><div data-for="t, i : c_tab_words" data-class-on="i == pageShown" data-attr-style="t.box"><div class="words" data-attr-style="t.words">{{t.text}}</div></div></div>
+
+        <div class="at button way" id="rematch" data-if="rematch" data-class-main="rematchLeads" data-class-leads="rematchLeads" data-class-off="rematchChosen"><img class="plain" data-attr-src="c_rematch"/><img class="held" data-attr-src="c_rematch_held"/><div class="lit"></div></div>
+        <div class="at button way" id="retry" data-if="retry"><img class="plain" src="../art/results_retry.png"/><img class="held" src="../art/results_retry_held.png"/><div class="lit"></div></div>
+        <div class="at button main way" id="move-on" data-class-main="!rematchLeads" data-class-leads="rematchLeads"><img class="plain" data-attr-src="c_move_on"/><img class="held" data-attr-src="c_move_on_held"/><div class="lit"></div></div>
+        <div class="at button" id="style-button"><div class="switch-icon"></div><div class="switch-held"></div></div>
+    </classic-stage>
+</body>
+</rml>

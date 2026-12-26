@@ -31,6 +31,7 @@
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
 #include "mission/MCEarthquake.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
@@ -586,6 +587,12 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     ActualTime = 0.0f;
     // Port-only: the HD art pack's ground is read here, under the loading bar, rather than in the mission's first frame.
     MCTerrainReadHdTiles();
+
+    if (ScenarioBrain != nullptr && ScenarioBrain->StaticInteger(MCMayQuakeName).has_value())
+    {
+        MCEarthquake::Expect();
+    }
+
     SoundSystem()->PrepareThunder();
     SoundSystem()->PrepareRain();
     MCHdAudio::FinishPreparing();

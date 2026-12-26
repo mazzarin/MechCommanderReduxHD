@@ -934,10 +934,10 @@ namespace
     /// <summary>
     /// A CLASSIC list that scrolls: its pane shows the rows it scrolls past in part, cut at its top or foot, as 1998's
     /// MCScrollPane showed them (the stores, the inventory, the weapons in a unit's look, LOAD MAP's maps, the chat,
-    /// BRIEFING's orders and READY AREA).
+    /// BRIEFING's orders and READY AREA, the results' salvage).
     /// </summary>
-    constexpr std::array<std::string_view, 7> ClassicScrolling{"c_store", "c_inventory", "c_look", "c_list",
-                                                               "c_chat",  "c_mission",   "c_ready"};
+    constexpr std::array<std::string_view, 8> ClassicScrolling{"c_store", "c_inventory", "c_look",  "c_list",
+                                                               "c_chat",  "c_mission",   "c_ready", "c_salvage"};
 
     /// <summary>A line of words 1998's own layout cuts at its column (each 1998's words in its box, as release 12 drew).</summary>
     struct MCClassicCut

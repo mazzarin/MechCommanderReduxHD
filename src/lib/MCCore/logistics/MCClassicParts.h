@@ -234,6 +234,11 @@ namespace MCClassicParts
         /// (the wheel pressed and moved, a finger); whether it has more than its pane shows.
         /// </summary>
         bool Move(float rows);
+        /// <summary>
+        /// Port-only: a list's rows (<see cref="SetRowHeight"/>) scrolled <paramref name="rows"/> of them down (up
+        /// negative), one's top at the pane's, as its arrows step (the keys); whether it has more than its pane shows.
+        /// </summary>
+        bool ScrollRows(int rows);
         /// <summary>Port-only: whether it has more than its pane shows.</summary>
         bool Scrolls() const { return _SliderHeight != 0; }
         /// <summary>A list's rows <paramref name="height"/> rows high (0: no rows), which its arrows and wheel step by.</summary>
@@ -263,6 +268,44 @@ namespace MCClassicParts
         bool _Dragging = false;
         int _DragY = -1;
     };
+
+    /// <summary>
+    /// Port-only: the mouse on a document's scroll column and list (the room's chat, the results' salvage), taken as events
+    /// of its model: a press on the column (its arrows, its track, its slider), the slider dragged, the wheel, a held
+    /// arrow's repeat.
+    /// </summary>
+    class MCScrollHand
+    {
+    public:
+        explicit MCScrollHand(MCScroll& scroll) : _Scroll(scroll) {}
+
+        /// <summary>
+        /// The events <paramref name="name"/><c>_press(ev.mouse_y, ev.button)</c>, <c>_drag(ev.mouse_y)</c>,
+        /// <c>_release</c> and <c>_wheel(ev.wheel_delta_y)</c>, the column's top on the stage <paramref name="top"/>'s;
+        /// <paramref name="moved"/> told after each (none: the screen looks each frame).
+        /// </summary>
+        void Bind(MCRmlModel& model, const std::string& name, std::function<int()> top,
+                  std::function<void()> moved = {});
+        /// <summary>Each frame: a held arrow's repeat, when it's due; whether it scrolled.</summary>
+        bool Repeat();
+        /// <summary>The column let go of (its document goes).</summary>
+        void Release() { _Scroll.Release(false); }
+
+    private:
+        MCScroll& _Scroll;
+        /// <summary>The mouse on the column, in rows from its top.</summary>
+        int _Mouse = 0;
+        /// <summary>When a held arrow steps again (<see cref="NowMs"/>).</summary>
+        uint64_t _RepeatAt = 0;
+        /// <summary>What's left of a wheel's turn: a trackpad's small ones add up to parts of a notch.</summary>
+        float _Wheel = 0.0f;
+    };
+
+    /// <summary>
+    /// The lines <paramref name="text"/> wraps over at <paramref name="width"/> pixels in the white font: broken at
+    /// spaces, a word wider than a line cut where it fills one (release 12's WrapLines).
+    /// </summary>
+    std::vector<std::string> WrapLines(std::string_view text, int32_t width);
 
     /// <summary>Where a list (release 12's MCListView) is: its content's left, top and width, its rows' size.</summary>
     struct MCListPlace

@@ -86,7 +86,7 @@ BEGIN
         MENUITEM "&Save...\tCtrl+S", ID_FILE_SAVE
         MENUITEM "Save &As...", ID_FILE_SAVE_AS
         MENUITEM SEPARATOR
-        MENUITEM "&Write Distribution File (DPK)...", ID_FILE_WRITE_DISTRIBUTION_FILE_DPK
+        MENUITEM "&Write Distribution File...", ID_FILE_WRITE_DISTRIBUTION_FILE_DPK
         MENUITEM SEPARATOR
         MENUITEM "Save &Map Only", ID_FILE_SAVE_MAP_ONLY
         MENUITEM SEPARATOR
@@ -1296,6 +1296,7 @@ BEGIN
     IDS_DESTROY_ENEMIES                      "Destroy Enemies"
     IDS_LET_NO_ENEMY_LEAVE                   "Let No Enemy Leave"
     IDS_GUARD_FORCE                          "Guard Force"
+    IDS_DECIDED_BY_EVENTS                    "Decided by Events"
     IDS_OBJECTIVES_D_TO_D                    "Objectives %d to %d"
     IDS_OBJECTIVE_TIME                       "An objective's time limit is 1 to 999 minutes, or 0 for none."
     IDS_A                                    "A"

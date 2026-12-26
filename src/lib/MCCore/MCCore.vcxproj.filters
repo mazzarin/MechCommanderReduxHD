@@ -534,6 +534,9 @@
     <ClCompile Include="linkup\MCSessionManagerSend.cpp">
       <Filter>linkup</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCAddedMaps.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCBriefingText.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -640,6 +643,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCMainMenuScreen.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCMapPackage.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCMatchMaps.cpp">
@@ -774,6 +780,9 @@
     <ClCompile Include="main\MCForceMessages.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCFrameRecording.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCGameContext.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -880,6 +889,9 @@
     <ClCompile Include="mission\MCEarthquake.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCEventsScript.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMission.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -887,6 +899,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionEnding.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionEvents.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionForce.cpp">
@@ -904,10 +919,16 @@
     <ClCompile Include="mission\MCOrdersScript.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCResultsClassic.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCResultsMenu.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCResultsReads.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCSalvageLines.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScenario.cpp">
@@ -920,6 +941,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScenarioPart.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCScriptPlace.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCStagedBattle.cpp">
@@ -1496,6 +1520,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCRenderer.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCSafePath.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCSavedUnder.cpp">
@@ -2449,6 +2476,9 @@
     <ClInclude Include="linkup\MCSessionManager.h">
       <Filter>linkup</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCAddedMaps.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCBriefingText.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2558,6 +2588,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCMainMenuScreen.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCMapPackage.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCMatchMaps.h">
@@ -2698,6 +2731,9 @@
     <ClInclude Include="main\MCForceMessages.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCFrameRecording.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCGameContext.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2793,6 +2829,9 @@
     <ClInclude Include="mission\MCEarthquake.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCEventsScript.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMission.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2802,7 +2841,22 @@
     <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionEventFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionEvents.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMissionForce.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrderFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrders.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
@@ -2817,10 +2871,16 @@
     <ClInclude Include="mission\MCOrdersScript.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCResultsClassic.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCResultsMenu.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCResultsReads.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCSalvageLines.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenario.h">
@@ -2833,6 +2893,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenarioReading.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCScriptPlace.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCStagedBattle.h">
@@ -3406,6 +3469,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCRenderer.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSafePath.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSavedUnder.h">

@@ -1,0 +1,8 @@
+/* Port-only (Redux HD): the frame log's time (main/MCFrameRecording), small at the top of the window, on the deck's ground
+   and edge as the battle's plates are (coop_banner.rcss). It lets the mouse through to what's under it. */
+body { pointer-events: none; }
+div, span { pointer-events: none; }
+.place { position: absolute; top: 0; left: 0; right: 0; text-align: center; }
+.plate { display: inline-block; padding: var(--s-1) var(--s-8); background-color: var(--c-deck);
+         border: var(--line) var(--c-deck-edge); white-space: nowrap; }
+#key { margin-left: var(--s-8); color: var(--c-text-chosen); }

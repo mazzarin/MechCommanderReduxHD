@@ -34,6 +34,13 @@ namespace
         "                   --from MAP: a copy of that map and its mission instead\n"
         "  read NAME        the mission's text of a finished map of your own that has none\n"
         "  edit NAME <file> changes from a list, or - for the standard input: all or none\n"
+        "  pack NAME        the built map as one file to send, NAME.mcgmap in this folder:\n"
+        "                   --author \"a name\" the first time; [--version 1.2] or the next one;\n"
+        "                   [--out file.mcgmap]\n"
+        "  add <file>       puts a map someone sent (.mcgmap, .dpk, or its unpacked folder) in\n"
+        "                   the game's Maps folder, where the game finds it at its next start\n"
+        "  remove NAME      takes an added map out again, whole\n"
+        "  list             the added maps, and why the game leaves one out\n"
         "\n"
         "NAME is a map's files' name; one of the game's goes by what CHOOSE MAP calls it too.\n"
         "Places are map cells, column then row, 3 to a tile. --at is the middle of an area,\n"
@@ -55,6 +62,10 @@ namespace
         CommandReport (*run)(const CommandOptions&);
         std::vector<std::string_view> options;
         bool takesList = false;
+        /// <summary>What its first word is; empty for a verb that takes none.</summary>
+        std::string_view takes = "a map's name";
+
+        size_t words() const { return (takes.empty() ? 0 : 1) + (takesList ? 1 : 0); }
     };
 
     const std::vector<Verb>& verbs()
@@ -69,7 +80,11 @@ namespace
              .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
             {.name = "read", .run = readCommand, .options = {}},
             {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
-            {.name = "edit", .run = editCommand, .options = {}, .takesList = true}};
+            {.name = "edit", .run = editCommand, .options = {}, .takesList = true},
+            {.name = "pack", .run = packCommand, .options = {"--author", "--version", "--out"}},
+            {.name = "add", .run = addCommand, .options = {}, .takes = "a map's package: a .mcgmap or .dpk file"},
+            {.name = "remove", .run = removeCommand, .options = {}},
+            {.name = "list", .run = listCommand, .options = {}, .takes = ""}};
         return ALL;
     }
 
@@ -200,7 +215,13 @@ namespace
             return setNumber(options.seed, 1, SEED_MOST);
         }
 
-        (option == "--out" ? options.out : option == "--from" ? options.from : options.ground) = value;
+        static const std::map<std::string_view, std::string CommandOptions::*> TEXTS = {
+            {"--out", &CommandOptions::out},
+            {"--from", &CommandOptions::from},
+            {"--ground", &CommandOptions::ground},
+            {"--author", &CommandOptions::author},
+            {"--version", &CommandOptions::version}};
+        options.*TEXTS.at(option) = value;
         return {};
     }
 
@@ -250,11 +271,11 @@ namespace
             }
         }
 
-        const size_t wanted = verb.takesList ? 2 : 1;
+        const size_t wanted = verb.words();
 
         if (words.size() < wanted)
         {
-            return std::unexpected(words.empty() ? std::format("{} needs a map's name.", verb.name)
+            return std::unexpected(words.empty() ? std::format("{} needs {}.", verb.name, verb.takes)
                                                  : std::format("{} needs a list of changes: a file, or - for the "
                                                                "standard input.",
                                                                verb.name));
@@ -262,11 +283,11 @@ namespace
 
         if (words.size() > wanted)
         {
-            return std::unexpected(std::format("{} doesn't take \"{}\" as well. A name with a space goes in quotes.",
-                                               verb.name, words[wanted]));
+            return std::unexpected(std::format("{} doesn't take \"{}\"{}", verb.name, words[wanted],
+                                               wanted == 0 ? "." : " as well. A name with a space goes in quotes."));
         }
 
-        options.name = words[0];
+        options.name = verb.takes.empty() ? "" : words[0];
         options.list = verb.takesList ? words[1] : "";
         return options;
     }

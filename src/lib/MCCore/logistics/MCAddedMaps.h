@@ -1,0 +1,138 @@
+#pragma once
+
+// Port-only (Redux HD): the maps a player added to the game: the packages (logistics/MCMapPackage.h) in the Maps folder of
+// the game's folder. The folder is the list: what's in it is added, and what's taken out of it is gone. The game unpacks
+// each to the player's own folder as it starts and finds its files there by their game paths (MCFileSystem's
+// SetAddedFiles), so nothing of a map goes into the game's own folders; one whose files would stand in for others is left
+// out. Only the standard library and other files as plain: the map editor's command adds and removes them too
+// (MCEditor.vcxproj), and mc_tests tests it on every platform.
+
+#include "logistics/MCMapPackage.h"
+
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace MCAddedMaps
+{
+    /// <summary>The folder of the packages, in the game's.</summary>
+    inline constexpr std::string_view Folder = "Maps";
+    /// <summary>The folder they're unpacked to, in the player's: only copies, made again when they're gone.</summary>
+    inline constexpr std::string_view UnpackedFolder = "Unpacked maps";
+    /// <summary>In it, the lock (update/MCUpdateLock.h) each copy of the game holds shared while it runs.</summary>
+    inline constexpr std::string_view LockName = "maps.lock";
+
+    /// <summary>The folders the game's files come from.</summary>
+    struct MCPlaces
+    {
+        std::filesystem::path Game;
+        /// <summary>A launcher's, whose maps play too (MCFileSystem::SetLauncherRoot); empty without one.</summary>
+        std::filesystem::path Launcher;
+        /// <summary>The player's own; empty when it isn't known, and which maps were in the game with it.</summary>
+        std::filesystem::path User;
+    };
+
+    /// <summary>A package in the Maps folder.</summary>
+    struct MCMap
+    {
+        std::filesystem::path From;
+        /// <summary>What it lists; nothing when it can't be read.</summary>
+        MCMapPackage::MCList List;
+        /// <summary>Why the game leaves it out, in sentences; empty when it doesn't.</summary>
+        std::string Why;
+
+        /// <summary>What it's called in a sentence: its file's name.</summary>
+        std::string FileName() const;
+    };
+
+    /// <summary>The maps' files the game's folder has besides the packages': loose ones and the archives'.</summary>
+    class MCMapsThere
+    {
+    public:
+        explicit MCMapsThere(const MCPlaces& places);
+
+        /// <summary>
+        /// Why a map can't be added beside them, a sentence: one of its files, or a name its files go by, is the game's
+        /// own, or there's another file in one's place. A file there with the same bytes is no matter.
+        /// </summary>
+        std::optional<std::string> WhyNot(const MCMapPackage::MCList& list) const;
+
+        /// <summary>Whether the game's folder has a loose file in <paramref name="file"/>'s place.</summary>
+        bool HasLoose(const MCMapPackage::MCListedFile& file) const;
+
+        /// <summary>
+        /// The loose files of map <paramref name="file"/> to pack: its own, and what its mission names of units, pilots,
+        /// values and scripts that isn't the game's. A solo mission's save game names units too, which
+        /// <paramref name="named"/> gives: their files' names without extensions, in small letters.
+        /// </summary>
+        MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> FilesOf(
+            std::string_view file, MCMapPackage::MCKind kind, std::set<std::string, std::less<>> named) const;
+
+    private:
+        void AddArchives(const std::filesystem::path& folder);
+
+        /// <summary>The loose files, by their paths as a list has them.</summary>
+        std::map<std::string, std::filesystem::path, std::less<>> _Loose;
+        /// <summary>The archives' files, and the names they go by in each folder: "data/terrain/swamp".</summary>
+        std::set<std::string, std::less<>> _Archived;
+        std::set<std::string, std::less<>> _Names;
+    };
+
+    /// <summary>The packages in the Maps folder, each checked, and judged as the game does.</summary>
+    std::vector<MCMap> In(const MCPlaces& places);
+
+    /// <summary>A map put in the Maps folder.</summary>
+    struct MCAdded
+    {
+        std::filesystem::path At;
+        MCMapPackage::MCList List;
+        /// <summary>The version it took the place of; none for a new map.</summary>
+        std::optional<std::string> Replaced;
+        /// <summary>The packages it took the place of that couldn't be removed: the game leaves them out.</summary>
+        std::vector<std::filesystem::path> Stayed;
+        /// <summary>Whether that very package was there already.</summary>
+        bool WasThere = false;
+    };
+
+    /// <summary>
+    /// Puts the package at <paramref name="from"/> in the Maps folder, in place of another version of its map: a file's
+    /// bytes as they are, a folder's packed. Nothing is changed when it can't be.
+    /// </summary>
+    MCMapPackage::MCResult<MCAdded> Add(const MCPlaces& places, const std::filesystem::path& from);
+
+    /// <summary>
+    /// Takes the package of the map called <paramref name="name"/> (its files' name, or its package's) out of the Maps
+    /// folder: all of what it put there, and nothing else.
+    /// </summary>
+    /// <returns>The package that was there.</returns>
+    MCMapPackage::MCResult<MCMap> Remove(const MCPlaces& places, std::string_view name);
+
+    /// <summary>The added maps as the game starts with them.</summary>
+    struct MCStarted
+    {
+        std::vector<MCMap> Maps;
+        /// <summary>Their files on the disk, by their game paths (<c>data\terrain\starfall.elv</c>), in small letters.</summary>
+        std::map<std::string, std::filesystem::path, std::less<>> Files;
+        /// <summary>What to log, a sentence each.</summary>
+        std::vector<std::string> Notes;
+    };
+
+    /// <summary>
+    /// Checks the Maps folder's packages, unpacks those that are new and clears away what was unpacked of those that are
+    /// gone, but while another copy of the game with the same player runs (<paramref name="isAlone"/>), which may be
+    /// playing them. In a copy of the game its updates manage, the Maps folder is made for the player to find.
+    /// </summary>
+    MCStarted Start(const MCPlaces& places, bool isAlone = true);
+
+    /// <summary>Whether there is any package to add, or any unpacked before.</summary>
+    bool HasAny(const MCPlaces& places);
+
+    /// <summary>The maps the game started with, for its lists.</summary>
+    void SetPlayed(std::vector<MCMap> maps);
+    /// <summary>The authors of the added map whose files are called <paramref name="file"/>; empty for another map.</summary>
+    std::string AuthorsOf(std::string_view file);
+}

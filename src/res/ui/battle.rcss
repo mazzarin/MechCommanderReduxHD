@@ -43,6 +43,8 @@ body.over-battle { background-color: transparent; }
 #results .titlebar { gap: var(--s-16); }
 .ways { gap: var(--s-8); margin-bottom: var(--s-2); }
 .ways > * { flex: 0 0 auto; }
+/* The first of them the main one: at the right, where the main one always is. */
+.ways.led { flex-direction: row-reverse; }
 #results.cards { flex-basis: 700dp; justify-content: center; }
 #results.cards > .panel { flex: 0 1 430dp; padding: var(--s-8) var(--s-12); }
 #results.cards .titlebar { margin-bottom: 6dp /* place */; }

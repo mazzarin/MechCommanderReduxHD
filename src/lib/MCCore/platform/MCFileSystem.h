@@ -79,6 +79,18 @@ namespace MCFileSystem
     const std::filesystem::path& LauncherRoot();
 
     /// <summary>
+    /// Port-only (Redux HD): sets the files of the maps the player added (logistics/MCAddedMaps.h): each is found by its game
+    /// path, after the user folder and a launcher's and before the install and the archives, and listed in its game
+    /// folder. A fan campaign, whose data is its own, sees none of them.
+    /// </summary>
+    void SetAddedFiles(const MCAddedFiles& files);
+
+    /// <summary>The added maps' files.</summary>
+    const MCAddedFiles& AddedFiles();
+    /// <summary>Whether game path <paramref name="gamePath"/>, in any case, is an added map's file's.</summary>
+    bool IsAddedFile(std::string_view gamePath);
+
+    /// <summary>
     /// Whether <paramref name="gamePath"/> names a map or a mod as a launcher's folder holds them (MechCommander Online's
     /// community content): an archive (<c>.fst</c>) in the folder's root other than the original's five (ART, MISC,
     /// MISSION, SHAPES, TERRAIN), or a mission (<c>.mpk</c>) in <c>data\savegame\</c>. Case and <c>\</c> versus
@@ -167,6 +179,12 @@ namespace MCFileSystem
     /// <summary>Creates a folder (the CRT's <c>_mkdir</c>), under the user folder for a relative path.</summary>
     /// <returns>Whether the folder exists afterwards.</returns>
     bool MakeDirectory(std::string_view gamePath);
+
+    /// <summary>
+    /// Port-only (Redux HD): the folder <paramref name="folder"/> shown in the system's file browser (Explorer, Finder); one
+    /// that doesn't open is said in the log.
+    /// </summary>
+    void ShowFolder(const std::filesystem::path& folder);
 
     /// <summary>Deletes an empty folder (the CRT's <c>_rmdir</c>). Folders in the install are left alone.</summary>
     /// <returns>Whether the folder was deleted.</returns>

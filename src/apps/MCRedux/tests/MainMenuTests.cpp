@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCRefusedNames.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCMenusPictures.h"
@@ -24,6 +25,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
+#include "logistics/MCMapPackage.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCPrefsScreen.h"
@@ -1588,6 +1590,57 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS reads a mission again once its missing s
     CHECK_EQ(missions.Reads(), reads + 1);
     std::error_code removed;
     std::filesystem::remove(script, removed);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a single mission added as a package (logistics/MCAddedMaps.h), its files in no folder of the
+/// game's: SOLO MISSIONS lists it with the player's own, and it can be played.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS lists an added map with the player's own missions")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view AddedSolo = "addedsolo";
+    const MCScratchFolder unpacked("mc_added_solo", "map");
+    MCAddedFiles added;
+    const auto add = [&unpacked, &added](const std::string& gamePath, std::string_view bytes)
+    {
+        const std::filesystem::path to = unpacked.Path() / std::to_string(added.size());
+        std::ofstream(to, std::ios::binary) << bytes;
+        added.emplace(MCMapPackage::Lowered(gamePath), to);
+    };
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned, &added, &add, AddedSolo]
+        {
+            pinned.emplace();
+            const std::filesystem::path shipped = MCFileSystem::Resolve(GamePath(SavePath, ShippedSolo, SoloExtension));
+            const std::optional<std::vector<uint8_t>> force = MCMapPackage::BytesOf(shipped);
+            REQUIRE(force.has_value());
+            add(GamePath(SavePath, AddedSolo, SoloExtension), std::string(force->begin(), force->end()));
+            add(SoloCampaignFile(AddedSolo), CampaignOf(AddedSolo));
+            add(MissionFile(AddedSolo),
+                std::format("FITini\n[Campaign]\nst BriefingFile = \"{0}.txt\"\nl MaxTonnage = 245\n"
+                            "[Script]\nst ScenarioScript = \"{0}\"\nFITend\n",
+                            AddedSolo));
+            add(MissionFile(AddedSolo, ".txt"), UnheadedText);
+            add(MissionFile(AddedSolo, ".abl"), "fsm addedsolo : integer;\nendfsm.\n");
+            MCFileSystem::SetAddedFiles(added);
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSoloMissions& missions = MCSoloMissions::Game();
+    missions.Settle();
+    missions.Look({});
+    missions.Settle();
+    const MCOptionalRef<const MCSoloMissions::MCMission> found = YoursFound(AddedSolo);
+    REQUIRE(found.has_value());
+    CHECK(found->get().Solo.Plays());
+    MCFileSystem::SetAddedFiles({});
 }
 
 namespace

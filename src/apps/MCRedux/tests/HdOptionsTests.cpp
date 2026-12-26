@@ -372,6 +372,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
     GScrollSpeed = AutoScrollSpeed;
     GInterfaceSize = AutoInterfaceSize;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 1 : 0;
+    GVSyncPreference = MCPrefsDefaults::VSync;
     SavePrefs();
     FinishPrefsWrites();
 
@@ -465,6 +466,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     GScrollSpeed = ScrollSpeedChoice;
     GInterfaceSize = InterfaceSizeChoice;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 0 : 1;
+    GVSyncPreference = !MCPrefsDefaults::VSync;
     GHdLighting = static_cast<int>(HdLightingNight);
     MCKeyBindings::MCKeyTable keys = MCKeyBindings::Player();
     MCKeyBindings::Bind(keys, MCKeyCommand::Jump, JumpKey | KeyCtrl);
@@ -481,7 +483,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     }
 
     // As the 1998 preferences screen's SavePrefs wrote them (captured from it before the move), in the port's latest
-    // format (2 since 7 Dec: PrefsBrakingOff).
+    // format (2 since 7 Dec: PrefsBrakingOff), with the port's own keys since.
     static_assert(PrefsVersion == 2, "the bytes below name the format");
     constexpr std::string_view Written = "FITini \r\n"
                                          "\r\n"
@@ -503,6 +505,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
                                          "l UIResolution=720\r\n"
                                          "l ScrollSpeed=200\r\n"
                                          "l InterfaceSize=150\r\n"
+                                         "b VSync=FALSE\r\n"
                                          "b ShowFps=TRUE\r\n"
                                          "l HDLighting=3\r\n"
                                          "b Reports=FALSE\r\n"

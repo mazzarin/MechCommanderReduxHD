@@ -44,7 +44,7 @@ without it.
 
 - [The Text File of a Mission](#the-text-file-of-a-mission): [An Example](#an-example), [The Parts of the
   File](#the-parts-of-the-file), [Buildings](#buildings-in-the-file), [Units](#units-in-the-file),
-  [Orders](#orders-in-the-file), [Objectives](#objectives-in-the-file), [Solo
+  [Orders](#orders-in-the-file), [Objectives](#objectives-in-the-file), [Events](#events-in-the-file), [Solo
   Missions](#solo-missions-in-the-file), [Names](#names-in-the-file)
 - [The Map Command](#the-map-command): [Commands for a Full Map](#commands-for-a-full-map), [The List of
   Changes](#the-list-of-changes), [Play without a Player](#play-without-a-player)
@@ -1069,33 +1069,59 @@ The game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`.
 
 ## Give a Map to Other Players
 
-Each player in a match must have the same files of the map.
+Each player in a match must have the same files of the map. The editor puts all of them in one file, a map package
+(`NAME.mcgmap`), which you send to the other players.
 
-A distribution file is one file (`.dpk`) that contains all the files of a map:
+1. Click **File > Write Distribution File...**. The editor saves the map first.
+2. Select a folder and a name.
+3. Type your name in **Made by**. If more persons made the map, put commas between the names.
+4. Examine **Version**. The first package is version 1. After that, the box shows the next number.
+5. Click **Save**. The editor plays a sound when the file is ready.
 
-1. Save the map.
-2. Click **File > Write Distribution File (DPK)...**.
-3. Select a folder and a name.
-4. Click **Save**. The editor plays a sound when the file is ready.
+The editor keeps your name and the version with the map. A copy of the map (**Save As**) is a different map and starts
+again at version 1.
 
-For a match map, the editor also saves the map before it writes the file. For a solo mission, it does not. It uses the
-last save.
+The package contains the ground, the pictures, the mission and its text, the shop, and the
+[equipment](#equipment) of units that have **Custom**. It contains no file of the game, and nothing about your computer.
 
-Redux HD does not open a `.dpk` file. To use a map in Redux HD, a player must have its files in the game folder. These
-are the files, and they must go to the same folders:
+### Add a Map to Your Game
 
-| Folder | Files |
+1. Open the folder of the game. On Windows, right-click the shortcut. Then click **Open file location**. On a Mac, it is
+   `MechCommander Redux HD` in the Applications folder.
+2. Put the package in the folder `Maps`.
+3. If the game is on, close it.
+4. Start the game.
+
+A match map is in **CHOOSE MAP**. A solo mission is in **SOLO MISSIONS**, below **YOUR MISSIONS**.
+
+To remove the map, take the package out of `Maps`. The game changes no other file.
+
+- **A new version**: put it in `Maps`. The game uses the highest version. You can delete the old package.
+- **You have the files of the map already**: if they are the same, there is no problem. If they are different, the game
+  uses the files in its folder and ignores the package.
+- **The map is not in the list**: two maps cannot have the same file name. Also, the game ignores a package with damage. The
+  command `--map list` shows the cause. The log of the game also shows it.
+
+You can also do this with [the map command](#the-map-command):
+
+| Command | Result |
 |---|---|
-| `Data\Savegame` | `NAME.mpk` (match map) or `NAME.sol` (solo mission) |
-| `Data\Missions` | `NAME.fit`, `NAME.abl` and each `NAME_*.abi` |
-| `Data\Missions` | `isNAME.txt` and `cNAME.txt` (match map) |
-| `Data\Missions` | `NAME.txt` and `campaignNAME.fit` (solo mission) |
-| `Data\Missions\Warriors` | `NAMEParams.fit`, and `NAMEOrders.abl` if it is there |
-| `Data\Missions\Profiles` | Each `x*.fit` that has the name of the map in its second line |
-| `Data\Terrain` | Each `NAME.*` |
+| `--map pack NAME --author "your name"` | Writes `NAME.mcgmap` in the current folder. The author is necessary the first time only. `--version 1.2` sets the version. `--out FILE.mcgmap` sets the file. |
+| `--map add FILE` | Puts a package in `Maps`. If the map is there, it replaces it with the newer version. |
+| `--map list` | Shows the maps in `Maps`, and the cause if the game ignores one. |
+| `--map remove NAME` | Removes the map from `Maps`. |
 
-There is an `x*.fit` file only for units with **Custom** [equipment](#equipment). If the player must also change the
-mission, add `Data\Missions\NAME.mission.json`.
+`pack` uses the files that `--map build NAME` writes. Do that command first.
+
+An older editor wrote the folder of your computer in the files of a map. If `pack` tells you this, save the map again in
+the editor. As an alternative, do `--map build NAME`.
+
+### Players of the Original Game
+
+The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
+(*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
+
+Redux HD also opens `.dpk` files. Put them in `Maps`.
 
 ## Limits and Compatibility
 
@@ -1119,6 +1145,7 @@ To join a match on the map, the game of each player must have some functions. Th
 | "REDUX HD: UNITS" | The map has computer units, or the third side has buildings and is an ally of a team. |
 | "REDUX HD: WEATHER" | The weather is not **Clear**. |
 | "REDUX HD: NIGHT" | The time of day is **Night**. |
+| "REDUX HD: DISASTERS" | An [event](#events-in-the-file) of the map has an artillery strike or an earthquake. |
 
 The status bar can show more than one function, such as "REDUX HD: TURRETS, UNITS".
 
@@ -1317,7 +1344,8 @@ The parts of `"match options"` have the value `"on"` or `"off"`. They are `"arti
 
 ### Buildings in the File
 
-If a building has a side, links or salvage, write it in the file. If an order or an objective uses it, write it also.
+If a building has a side, links or salvage, write it in the file. If an order, an objective or an event uses it, write
+it also.
 The other buildings stay on the map, but the file does not have them.
 
 | Part | Value |
@@ -1341,7 +1369,7 @@ You can set `"salvage"` only in this file. No box of the editor shows it.
 | `"pilot"` | `"green"`, `"regular"`, `"veteran"` or `"elite"`. A vehicle has a `"vehicle crew"`. | The editor selects it. |
 | `"color"` | A paint, such as `"gray/blue"`. Refer to [Names in the File](#names-in-the-file). | The editor selects it. |
 | `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
-| `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. | At the start |
+| `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
 In `"equipment"`, `{}` removes all weapons. The unit keeps the sensor, the ECM and the probe of its variant if you do
@@ -1391,7 +1419,7 @@ write an order after it.
 
 | Part | Value | Start value |
 |---|---|---|
-| `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"` or `"guard force"`. Refer to [Objectives](#objectives). | You must write it. |
+| `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"`, `"guard force"` or `"decided by events"`. Refer to [Objectives](#objectives) and [Events in the File](#events-in-the-file). | You must write it. |
 | `"description"` | The text that the player reads, with a maximum of 40 characters | The name of the objective |
 | `"targets"` | A list of the names of 1 to 10 buildings or units. The objectives for units and buildings must have it. | None |
 | `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. |
@@ -1411,6 +1439,106 @@ write an order after it.
 
 `"destroy enemies"` must have a `"number"` or a `"type"`. For a match map, the two teams together can have 8 objectives.
 The box in the editor shows 3 targets of an objective, but the file can have 10.
+
+### Events in the File
+
+An event makes something occur during the battle. It has a name, conditions and actions:
+
+```json
+"events": {
+  "relief": {
+    "when": { "captured": "headquarters", "by": "team 1" },
+    "do": [
+      { "say": "Team 1 has the headquarters." },
+      { "wait": "0:30" },
+      { "bring in": ["relief 1", "relief 2"] },
+      { "orders": { "do": "guard", "target": "headquarters" }, "for": ["relief 1", "relief 2"] }
+    ]
+  },
+  "last minutes": {
+    "when": { "time left": "2:00" },
+    "only if": { "not": { "captured": "headquarters" } },
+    "do": { "earthquake": "headquarters", "within": 300, "strength": 60 }
+  }
+}
+```
+
+In this example, two units come in 30 seconds after team 1 captures the headquarters. If no team has the headquarters
+2 minutes before the end, an earthquake occurs there.
+
+| Part | Value |
+|---|---|
+| `"when"` | One condition, or a list. The event occurs at the moment when all of them are true. You must write it. |
+| `"only if"` | One condition, or a list. The game examines them only at the moment of `"when"`. If one of them is not true, the event does not occur. |
+| `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
+| `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
+
+A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
+
+#### Conditions
+
+A force is `"team 1"`, `"team 2"` or `"third side"`. In a solo mission, it is `"player"`, `"enemy"` or `"allied"`. Where
+the table shows a building, you can also write the position of a wall or a bridge, but not for `"captured"`.
+
+| Condition | True when |
+|---|---|
+| `"time": "5:00"` | The mission is 5 minutes old. |
+| `"time left": "2:00"` | The [time limit](#time-limit) has 2 minutes left. |
+| `"captured": "tower"` | A unit captured the building. With `"by": "team 1"`, only while team 1 has it. |
+| `"destroyed": ["lab", "tower"]` | There was sufficient damage to destroy all these buildings. With `"at least": 1`, one of them is sufficient. |
+| `"damaged": "lab"`, `"to": 50` | The building has 50 percent damage or more. |
+| `"near": "lab"`, `"who": "team 1"` | A unit of the force is less than 100 meters from the building. |
+| `"units left": "team 2"`, `"at most": 3` | The force has 3 units or fewer in the battle. |
+| `"after": "relief"`, `"seconds": 60` | The event "relief" started 60 seconds before. |
+| `"objective": 1`, `"of": "team 1"`, `"is": "done"` | The first objective of team 1 is a success. For a failure, write `"failed"`. |
+| `"any of": [...]` | One or more of the conditions in the list are true. |
+| `"not": { ... }` | The condition is not true. |
+| `"chance": 25` | 25 times in 100. You can use it only in `"only if"`. |
+
+- `"near"` can also have a position, such as `[120, 140]`.
+- For `"near"`, `"within"` sets the distance, from 1 to 2,000 meters. `"at least"` sets how many units are necessary.
+  `"all"` is all of them.
+- `"who"` and `"units left"` can have a list of the names of units.
+- In a solo mission, `"objective"` has no `"of"`.
+
+#### Actions
+
+| Action | Result |
+|---|---|
+| `"wait": "0:30"` | The actions after this one start 30 seconds later. |
+| `"wake": ["guard 1"]` | The units get power. They must have `"comes in at": "asleep"`. |
+| `"bring in": ["relief 1"]` | The units come into the battle. They must have `"comes in at": "never"`. |
+| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). |
+| `"say": "The gate is open."` | A line of text shows in the chat. In a solo mission, it shows above the battle. |
+| `"voice": "objective complete"` | The computer speaks one of its lines. |
+| `"alarm": "on"` | The alarm of the base starts. `"off"` stops it. |
+| `"destroy": ["bridge gate"]` | This destroys the buildings. |
+| `"damage": ["lab"]`, `"to": 50` | The buildings get damage, to 50 percent. |
+| `"side": ["tower"]`, `"is": "team 1"` | The buildings go to a different side. This is not a capture. |
+| `"capture": ["tower"]`, `"is": "allowed"` | Units can capture the buildings. With `"refused"`, they cannot. |
+| `"gate": ["south gate"]`, `"is": "open"` | The gate stays open. `"closed"` keeps it closed, and `"free"` lets it move again. |
+| `"objective": 1`, `"of": "team 1"`, `"is": "done"` | The objective is a success. With `"failed"`, it is a failure. |
+| `"reveal": "lab"`, `"within": 200` | The players see the area of 200 meters around the building. |
+| `"marker": 1`, `"of": "team 1"`, `"at": [120, 140]` | The marker of the objective moves to this position. |
+| `"strike": "lab"`, `"with": "small artillery"` | An artillery strike hits the building. The start value is `"large artillery"`. |
+| `"earthquake": "lab"`, `"within": 500`, `"strength": 100` | An earthquake occurs around the building. It causes damage to buildings, and 'Mechs can fall. |
+
+- `"reveal"`, `"strike"` and `"earthquake"` can also have a position, such as `[120, 140]`.
+- For a match map, `"say"`, `"voice"` and `"reveal"` can have `"to": "team 1"` or `"to": "team 2"`. Without it, they are
+  for all the players.
+- The text of `"say"` has a maximum of 100 characters. It cannot contain `#`, `//` or `/*`.
+- The lines of `"voice"` are `"objective complete"`, `"objective failed"`, `"secondary objective failed"`, `"two minutes
+  left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.
+- The game gives the usual warning before a strike. A strike and an earthquake are not from a team.
+- The strength of an earthquake is in percent, from 1 to 100.
+- If an event waits for the capture of a building, units can capture the building from the start of the battle. To
+  prevent this, use `"capture"` with `"allowed"` in a different event.
+
+If only events can make an objective a success, write `"do": "decided by events"` for the objective. Without a success
+before the end of the mission, it is a failure.
+
+The command [`--map play`](#play-without-a-player) shows when each event occurred. If an event did not occur, it shows
+the condition that was not true.
 
 ### Solo Missions in the File
 
@@ -1577,6 +1705,8 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
+| `pack NAME` | Writes a [map package](#give-a-map-to-other-players), which you can send to other players. |
+| `add FILE`, `remove NAME`, `list` | Puts a map package in the folder `Maps`, removes it, or shows the packages in the folder. |
 
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
 name with spaces in quotation marks. You cannot change a map of the game. Make a copy of it first.
@@ -1843,6 +1973,7 @@ These functions are not in the 1998 editor:
 - A third side, with its name and its ally
 - A time for a unit to come into the battle
 - A sequence of 16 orders for a unit, with the conditions that end them
+- [Events](#events-in-the-file), such as reinforcements after the capture of a building, or an earthquake
 - Orders to destroy walls and bridges, to withdraw and to start again
 - The weapons and the sensors of each unit
 - 8 objectives, with more types, a number, a time limit and a reward
@@ -1851,6 +1982,7 @@ These functions are not in the 1998 editor:
 - Match options, and a menu command for the time limit
 - A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
 - 20 more buildings and objects, and 24 more vehicles
+- [Map packages](#give-a-map-to-other-players), with an author and a version, that a player puts in one folder
 - A preview in the game
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales
@@ -1922,10 +2054,12 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Drop zone | The position where the units of a player come into the battle |
 | Drop weight | The maximum weight of the units that a team can bring |
 | Engage radius | The distance at which a unit starts to attack |
+| Event | A part of a mission that makes something occur during the battle |
 | Host | The player who opens the room for a match |
 | JSON | A format for data as text. Many programs use it. |
-| Match map | A map for two teams of players |
 | Map | The ground and the things on it |
+| Map package | One file, `NAME.mcgmap`, which contains all the files of a map |
+| Match map | A map for two teams of players |
 | Mission | The data for one battle: units, drop zones, objectives and settings |
 | Neutral | A building that is on no side |
 | Overlay | A thing on a tile, such as a road, a wall or forest |
@@ -1934,8 +2068,8 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Script | The file of a mission that tells the game what occurs and when |
 | Side | Team 1, Team 2, the third side or neutral |
 | Solo mission | A mission for one player |
-| Text file | The file `NAME.mission.json`, which contains a mission as text |
 | Terrain set | The art for the ground and the buildings: Port Arthur or Cermak |
+| Text file | The file `NAME.mission.json`, which contains a mission as text |
 | Tile | One square of the ground |
 | Unit | A 'Mech or a vehicle |
 | Vertex | The corner of a tile |

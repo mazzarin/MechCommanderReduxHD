@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mission/MCScriptPlace.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -13,13 +15,6 @@
 // has nothing of the editor in it.
 
 enum class MCUnitOrder : int32_t;
-
-/// <summary>A place on the map, in the game's units.</summary>
-struct MCScriptPlace
-{
-    int32_t X = 0;
-    int32_t Y = 0;
-};
 
 /// <summary>An order as the script plays it (MCMissionOrders, with the map's facts for its names).</summary>
 struct MCScriptOrder
@@ -47,6 +42,14 @@ struct MCScriptOrder
     int32_t UntilCaptured = 0;
 };
 
+/// <summary>Orders an event of the mission gives a unit, in place of those it is on.</summary>
+struct MCScriptGivenOrders
+{
+    /// <summary>Their number among all that the mission's events give, from 1.</summary>
+    int32_t Number = 0;
+    std::vector<MCScriptOrder> Orders;
+};
+
 /// <summary>A unit of the script's.</summary>
 struct MCScriptUnitOrders
 {
@@ -57,15 +60,8 @@ struct MCScriptUnitOrders
     /// <summary>The forces that fight it (<see cref="MCScriptForces"/>).</summary>
     std::vector<std::string_view> Enemies;
     std::vector<MCScriptOrder> Orders;
+    std::vector<MCScriptGivenOrders> Given;
 };
-
-/// <summary>The scripts' names for the forces (UnitConst.abi).</summary>
-namespace MCScriptForces
-{
-    inline constexpr std::string_view Player = "PLAYER_FORCE";
-    inline constexpr std::string_view Allied = "ALLIED_FORCE";
-    inline constexpr std::string_view Clan = "CLAN_FORCE";
-}
 
 /// <summary>How the script's file begins, which tells it from one of the map maker's own.</summary>
 inline constexpr std::string_view MCOrdersScriptMark = "//  The orders of the mission's units";
@@ -73,6 +69,14 @@ inline constexpr std::string_view MCOrdersScriptMark = "//  The orders of the mi
 inline constexpr std::string_view MCOrdersScriptSuffix = "Orders";
 /// <summary>The script's variable with the unit's number (a static of the unit's values).</summary>
 inline constexpr std::string_view MCOrdersScriptUnit = "UnitNumber";
+
+// What the mission's own script tells this one of the unit numbered <paramref name="unit"/>, as 1998's scripts tell their
+// units of an alarm: variables both read by name, the mission's compiled first.
+
+/// <summary>The variable with the number of the orders an event gave the unit last.</summary>
+std::string MCGivenOrdersOf(int32_t unit);
+/// <summary>The variable with how many times events have given the unit orders.</summary>
+std::string MCTimesToldOf(int32_t unit);
 
 /// <summary>The script for <paramref name="units"/>.</summary>
 std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units);

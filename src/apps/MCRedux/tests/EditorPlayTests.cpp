@@ -140,25 +140,6 @@ namespace
   }
 }
 )";
-
-    /// <summary>
-    /// Plays <paramref name="seconds"/>, and whether the unit went to <paramref name="out"/> in them and then to
-    /// <paramref name="back"/>.
-    /// </summary>
-    bool GoesThereAndBack(const PlayedMission& played, std::string_view name, Place out, Place back, int32_t seconds)
-    {
-        bool isThere = false;
-        bool isBack = false;
-
-        for (int32_t second = 0; second < seconds; second++)
-        {
-            Play(1);
-            isThere = isThere || played.IsAt(name, out.Col, out.Row);
-            isBack = isBack || (isThere && played.IsAt(name, back.Col, back.Row));
-        }
-
-        return isBack;
-    }
 }
 
 /// <summary>
@@ -222,5 +203,56 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
 
     // Start over: back and forth between its two places for as long as it's played.
     CHECK(GoesThereAndBack(played, "looper", {.Col = 112.0f, .Row = 185.0f}, {.Col = 100.0f, .Row = 185.0f}, 40));
+}
+
+/// <summary>
+/// A map in a package (logistics/MCAddedMaps.h), whose files are unpacked in no folder of the game's: it plays from
+/// there, its units on their own orders.
+/// </summary>
+TEST_CASE_ISOLATED("game: an added map plays from where its package was unpacked")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    PlayedMission played = GiveMap(Lists);
+    const MCScratchFolder unpacked("mc_editor", "added-play");
+    const std::filesystem::path given = MCTestGame::UserFolder();
+    MCAddedFiles added;
+
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(given / "data"))
+    {
+        std::string name = entry.path().filename().string();
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        if (!entry.is_regular_file() || !name.starts_with(PlayedMap))
+        {
+            continue;
+        }
+
+        std::string gamePath = entry.path().lexically_relative(given).generic_string();
+        std::ranges::transform(gamePath, gamePath.begin(),
+                               [](unsigned char c) { return c == '/' ? '\\' : static_cast<char>(std::tolower(c)); });
+        const std::filesystem::path to = unpacked.Path() / entry.path().lexically_relative(given);
+        std::filesystem::create_directories(to.parent_path());
+        std::filesystem::copy_file(entry.path(), to);
+        added.emplace(std::move(gamePath), to);
+    }
+
+    REQUIRE(!added.empty());
+    // Out of the player's folder again: only the unpacked copies are left.
+    played.Files.reset();
+    const std::string mission = std::format("data\\missions\\{}.fit", PlayedMap);
+    REQUIRE(!std::filesystem::exists(MCFileSystem::Resolve(mission)));
+    MCFileSystem::SetAddedFiles(added);
+    REQUIRE(std::filesystem::exists(MCFileSystem::Resolve(mission)));
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    constexpr int32_t FirstOrderSeconds = 10;
+    Play(FirstOrderSeconds);
+    CHECK(played.IsAt("walker", 155.0f, 110.0f));
+    CHECK(played.IsAt("waiter", 115.0f, 225.0f));
+    MCFileSystem::SetAddedFiles({});
 }
 #endif

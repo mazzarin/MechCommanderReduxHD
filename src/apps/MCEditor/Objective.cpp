@@ -26,9 +26,9 @@ namespace
 {
     /// <summary>Each kind's name; 1998's are strings 2000 on.</summary>
     inline constexpr std::array<UINT, OBJECTIVE_COUNT> OBJECTIVE_NAMES = {
-        IDS_DESTROY_ALL_ENEMIES, IDS_DESTROY_UNITS,   IDS_DESTROY_BUILDINGS,  IDS_GUARD_UNITS,
-        IDS_GUARD_BUILDINGS,     IDS_CAPTURE_UNITS,   IDS_CAPTURE_BUILDINGS,  IDS_MOVE_TO_AREA,
-        IDS_HOLD_BUILDINGS,      IDS_DESTROY_ENEMIES, IDS_LET_NO_ENEMY_LEAVE, IDS_GUARD_FORCE};
+        IDS_DESTROY_ALL_ENEMIES, IDS_DESTROY_UNITS,     IDS_DESTROY_BUILDINGS, IDS_GUARD_UNITS,    IDS_GUARD_BUILDINGS,
+        IDS_CAPTURE_UNITS,       IDS_CAPTURE_BUILDINGS, IDS_MOVE_TO_AREA,      IDS_HOLD_BUILDINGS, IDS_DESTROY_ENEMIES,
+        IDS_LET_NO_ENEMY_LEAVE,  IDS_GUARD_FORCE,       IDS_DECIDED_BY_EVENTS};
     /// <summary>The radius a new area takes.</summary>
     inline constexpr int32_t DEFAULT_AREA_RADIUS = 0x4b;
     /// <summary>The Alignment of the player's side and of a match's team 1; the other side's is 1.</summary>
@@ -400,6 +400,15 @@ bool Objective::writePortRows(DaoDatabase& database, ObjectiveRecord& record, Ed
         {
             return true;
         }
+    }
+    else if (type == OBJECTIVE_BY_EVENTS)
+    {
+        // 1998's row for a condition its designer writes: this one is never so, and the time's end loses it.
+        record.m_Action = "ABL SUCCESS";
+        record.m_ActionParm1 = "FALSE";
+        record.m_ActionParm2 = "";
+        record.m_ActionParm3 = "";
+        record.m_ActionParm5 = "";
     }
     else
     {

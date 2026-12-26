@@ -2,6 +2,7 @@
 #include "MapProblems.h"
 #include "ControlLink.h"
 #include "MapOverlay.h"
+#include "MissionEvents.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
@@ -312,6 +313,8 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     facts.BrokenOrders = brokenOrders(map);
     facts.UnlinkedControls = unlinkedControls(map);
     facts.HasLinks = !map.controlLinks.empty();
+    facts.EventMistakes = eventMistakes(map);
+    facts.EventWarnings = eventWarnings(map);
 
     if (movement == nullptr)
     {

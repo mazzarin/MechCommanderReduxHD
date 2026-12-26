@@ -7,6 +7,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "logistics/MCDeploy.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
@@ -190,6 +191,47 @@ namespace
         MCSaveFields::Object(a, object);
     }
 
+    /// <summary>
+    /// The earthquakes the mission's events have started and that aren't over: each its time, strength, place and radius.
+    /// None are written while there are none.
+    /// </summary>
+    void Quakes(MCSaveArchive& a)
+    {
+        constexpr std::string_view Name = "Quakes";
+        constexpr size_t Each = 5;
+        constexpr size_t Most = 100;
+        std::vector<float> values;
+
+        if (a.Writing())
+        {
+            for (const MCEarthquake::MCQuake& quake : MCEarthquake::Unfinished())
+            {
+                const MCVector2D centre = quake.Centre.value_or(MCVector2D(0.0f, 0.0f));
+                values.insert(values.end(), {quake.Time, quake.Strength, centre.X, centre.Y, quake.Radius});
+            }
+
+            if (!values.empty())
+            {
+                a.Value(Name, values);
+            }
+
+            return;
+        }
+
+        a.Value(Name, values);
+        const bool fits = values.size() % Each == 0 && values.size() <= Each * Most &&
+                          std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
+        a.Expect(Name, fits);
+
+        for (size_t i = 0; fits && i < values.size(); i += Each)
+        {
+            MCEarthquake::Start({.Time = values[i],
+                                 .Strength = std::clamp(values[i + 1], 0.0f, 1.0f),
+                                 .Centre = MCVector2D(values[i + 2], values[i + 3]),
+                                 .Radius = std::max(values[i + 4], 0.0f)});
+        }
+    }
+
     /// <summary>The values that stand by themselves.</summary>
     void Globals(MCSaveArchive& a)
     {
@@ -205,6 +247,7 @@ namespace
         a.Value("InCombat", InCombat);
         // The limit it was dropped under: the tons left of it are paid at the end.
         a.Value("MaxDeployTonnage", MaxDeployTonnage);
+        Quakes(a);
     }
 
     /// <summary>Everything but which objects there are, through either way: the same order for both.</summary>

@@ -732,7 +732,7 @@ void ScenarioMap::init(int32_t newWidth, int32_t newHeight)
     pathMap = AllocZeroed<uint8_t>(static_cast<size_t>(newWidth * newHeight));
 }
 
-int32_t ScenarioMap::write(CFile* mapFile)
+int32_t ScenarioMap::write(CFile* mapFile) const
 {
     WriteValue(mapFile, height);
     WriteValue(mapFile, width);
@@ -1461,6 +1461,9 @@ int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, cons
         }
     }
 
+    // Port-only (Redux HD): the original made every tile again, so a copy of one of the game's maps let units move
+    // elsewhere than the map does (EB-200).
+    editorMap->keptMovement.putOn(*this);
     return 1;
 }
 

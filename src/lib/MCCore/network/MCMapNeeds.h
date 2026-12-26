@@ -20,8 +20,8 @@ struct MCMapContents
     /// <summary>Its turrets (MCMatchFeature::ManyTurrets past 1998's): pop-up turrets count, gates don't.</summary>
     int32_t Turrets = 0;
     /// <summary>
-    /// Its turrets and structures on the third side (MCMatchFeature::RogueTurrets), at the start or by a turret control
-    /// on it: a script's <c>objectChangeSides(part, 3)</c>.
+    /// Its turrets and structures on the third side (MCMatchFeature::RogueTurrets), at the start, by a turret control on
+    /// it or by an event: a script's <c>objectChangeSides(part, 3)</c>.
     /// </summary>
     int32_t ThirdSideBuildings = 0;
     /// <summary>The computer's units placed on it, on any side (MCMatchFeature::ComputerUnits).</summary>
@@ -32,6 +32,8 @@ struct MCMapContents
     /// The team the third side fights alongside (MCThirdSide::Ally: 0 Team 1, 1 Team 2); none, both teams' enemy.
     /// </summary>
     std::optional<int32_t> ThirdSideAlly;
+    /// <summary>An event of it brings an artillery strike or an earthquake (MCMatchFeature::Disasters).</summary>
+    bool Disasters = false;
     /// <summary>Its mission's weather is a clear sky (else MCMatchFeature::WeatherPlay).</summary>
     bool ClearWeather = true;
     /// <summary>Its mission is at night (MCMatchFeature::NightLights; dusk needs nothing).</summary>

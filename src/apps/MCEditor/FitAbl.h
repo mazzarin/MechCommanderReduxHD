@@ -3,9 +3,12 @@
 #include "DaoDatabase.h"
 #include "DaoRecordset.h"
 #include "VbRuntime.h"
+#include "mission/MCEventsScript.h"
 #include "network/MCScriptEvents.h"
 
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct MCMissionUnit;
@@ -77,6 +80,21 @@ public:
     /// written: the database doesn't have them (MissionForce.h).
     /// </summary>
     std::vector<std::string> ownProfiles;
+    /// <summary>
+    /// Port-only (Redux HD): what plays the mission's events, for before the script is written: the database doesn't have
+    /// them (MissionEvents.h).
+    /// </summary>
+    std::optional<MCEventsScript> events;
+    /// <summary>
+    /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
+    /// unit's orders that wait for it (partsToCapture).
+    /// </summary>
+    std::vector<int32_t> capturable;
+    /// <summary>
+    /// Port-only (Redux HD): the sides of the buildings the events or the units' orders are about, which the database has
+    /// no row for: each one's part number, and its side as the scripts number them (sidesOfTaken).
+    /// </summary>
+    std::vector<std::pair<int32_t, int32_t>> takenSides;
     /// <summary>
     /// Port-only (Redux HD): the part ids of the targets an objective's script counts, by the objective's number in the
     /// mission; empty for one whose rows say what it is about. The database has no room for them.

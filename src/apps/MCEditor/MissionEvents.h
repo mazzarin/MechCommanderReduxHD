@@ -1,0 +1,51 @@
+#pragma once
+
+#include "mission/MCEventsScript.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+class EditorMap;
+class MoverObject;
+
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md): a mission's events on its map (EditorMap::events): what
+// they name there, and the script that plays them.
+
+/// <summary>
+/// What stops <paramref name="map"/>'s events from being played as they are, a sentence each with its event's name: a
+/// building that is there no more, a wall that is gone.
+/// </summary>
+std::vector<std::string> eventMistakes(EditorMap& map);
+
+/// <summary>What of <paramref name="map"/>'s events will never come to anything (MCEventWarnings), in sentences.</summary>
+std::vector<std::string> eventWarnings(EditorMap& map);
+
+/// <summary>What <paramref name="reading"/>'s events say that isn't so on <paramref name="map"/> (mistakesOnMap).</summary>
+std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>The pieces of <paramref name="map"/>'s script that play its events; none without events.</summary>
+/// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
+std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);
+
+/// <summary>The orders <paramref name="map"/>'s events give its unit <paramref name="unit"/>.</summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit);
+
+/// <summary>
+/// The part numbers of what <paramref name="map"/>'s events and its units' orders wait to see captured, each once, but
+/// for what an event allows to be captured later: nothing can be in the game that the mission's script doesn't allow.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<int32_t> partsToCapture(EditorMap& map);
+
+/// <summary>
+/// The part numbers and the scripts' numbers of the sides of the buildings that <paramref name="map"/>'s mission puts on
+/// one only for its events or its units' orders to take: a control's, a bay's and that of an objective to capture are in
+/// the mission's rows.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<std::pair<int32_t, int32_t>> sidesOfTaken(EditorMap& map);

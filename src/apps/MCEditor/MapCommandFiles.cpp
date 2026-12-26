@@ -469,15 +469,23 @@ std::vector<std::string> CommandDocument::finishPictures()
     return notes;
 }
 
+std::optional<std::string> whyNotGameFolder()
+{
+    const CString folder = EditorDataPath();
+    return IsGameFolder(folder)
+               ? std::nullopt
+               : std::optional(std::format("{} isn't a MechCommander folder: it has no SYSTEM.CFG. Name the game's "
+                                           "folder with --data.",
+                                           utf8(folder)));
+}
+
 CommandResult<std::unique_ptr<CommandMap>> startEditor()
 {
     const CString folder = EditorDataPath();
 
-    if (!IsGameFolder(folder))
+    if (const std::optional<std::string> why = whyNotGameFolder(); why.has_value())
     {
-        return std::unexpected(std::format("{} isn't a MechCommander folder: it has no SYSTEM.CFG. Name the "
-                                           "game's folder with --data.",
-                                           utf8(folder)));
+        return std::unexpected(*why);
     }
 
     if (const std::vector<CString> missing = MissingEditorFiles(folder); !missing.empty())

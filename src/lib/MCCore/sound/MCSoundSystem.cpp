@@ -1229,7 +1229,7 @@ void MCSoundSystem::ReadThunder()
 
 void MCSoundSystem::PrepareThunder()
 {
-    if (UseSound != 0 && (MCWeather::LookOf(MCWeather::Shown()).Strikes > 0.0f || MCEarthquake::Planned().has_value()))
+    if (UseSound != 0 && (MCWeather::LookOf(MCWeather::Shown()).Strikes > 0.0f || MCEarthquake::MayCome()))
     {
         ReadThunder();
         DecodeThunder();

@@ -43,8 +43,9 @@ enum ObjectiveType : int32_t
     OBJECTIVE_DESTROY_ENEMIES = 9,
     OBJECTIVE_KEEP_ENEMIES = 10,
     OBJECTIVE_GUARD_FORCE = 11,
+    OBJECTIVE_BY_EVENTS = 12,
     /// <summary>The number of kinds.</summary>
-    OBJECTIVE_COUNT = 12
+    OBJECTIVE_COUNT = 13
 };
 
 /// <summary>The number of kinds 1998's editor had, the first ones: those read back from a mission's rows.</summary>

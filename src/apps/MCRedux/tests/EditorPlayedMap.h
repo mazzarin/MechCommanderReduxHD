@@ -15,14 +15,20 @@
 #include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/StaticObject.h"
 
+#include "gui/MCGuiGlobals.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCScenario.h"
 #include "network/MCMapUnits.h"
 #include "object/MCMover.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCObjectType.h"
 
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -34,6 +40,8 @@ namespace MCEditorPlay
 {
     inline constexpr std::string_view PlayedMap = "zzorders";
     inline constexpr int32_t FramesPerSecond = 15;
+    /// <summary>A map cell's side, in world units.</summary>
+    inline constexpr float CellSize = 128.0f / 3.0f;
 
     inline void PutBuilding(EditorMap& map, std::string_view type, int32_t col, int32_t row)
     {
@@ -126,7 +134,6 @@ namespace MCEditorPlay
 
         Place At(std::string_view name) const
         {
-            constexpr float CellSize = 128.0f / 3.0f;
             const MCVector3D position = Unit(name)->Position;
             return {(position.X + HalfSize) / CellSize, (HalfSize - position.Y) / CellSize};
         }
@@ -224,5 +231,112 @@ namespace MCEditorPlay
         {
             MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
         }
+    }
+
+    /// <summary>
+    /// Plays <paramref name="seconds"/>, and whether the unit went to <paramref name="out"/> in them and then to
+    /// <paramref name="back"/>.
+    /// </summary>
+    inline bool GoesThereAndBack(const PlayedMission& played, std::string_view name, Place out, Place back,
+                                 int32_t seconds)
+    {
+        bool isThere = false;
+        bool isBack = false;
+
+        for (int32_t second = 0; second < seconds; second++)
+        {
+            Play(1);
+            isThere = isThere || played.IsAt(name, out.Col, out.Row);
+            isBack = isBack || (isThere && played.IsAt(name, back.Col, back.Row));
+        }
+
+        return isBack;
+    }
+
+    /// <summary>The file <paramref name="name"/> of the mission given to the game last.</summary>
+    inline std::string Written(std::string_view name)
+    {
+        std::ifstream file(MCTestGame::UserFolder() / "data" / "Missions" / name, std::ios::binary);
+        REQUIRE(file.is_open());
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    /// <summary>The mistakes of <paramref name="text"/> on a flat map with its buildings.</summary>
+    inline std::string MistakesOf(std::string_view text)
+    {
+        const MCEditorTestGame game("editor-play");
+        const MCMissionReading reading = MCReadMission(text);
+        MapDocument document;
+        MakeMap(document, reading.Mission);
+        return LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading));
+    }
+
+    /// <summary><paramref name="text"/> with <paramref name="from"/> made <paramref name="to"/>.</summary>
+    inline std::string With(std::string_view text, std::string_view from, std::string_view to)
+    {
+        std::string changed(text);
+        const size_t at = changed.find(from);
+        REQUIRE(at != std::string::npos);
+        return changed.replace(at, from.size(), to);
+    }
+
+    /// <summary>How the objectives stand, a letter each in the mission's order: pending, won or lost.</summary>
+    inline std::string Stand()
+    {
+        std::string stand;
+
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+        {
+            switch (Scenario()->Objectives[i].Status)
+            {
+                case MCScenarioObjective::Pending:
+                    stand += '.';
+                    break;
+                case MCScenarioObjective::Succeeded:
+                    stand += 'W';
+                    break;
+                case MCScenarioObjective::Failed:
+                    stand += 'L';
+                    break;
+                default:
+                    stand += '?';
+                    break;
+            }
+        }
+
+        return stand;
+    }
+
+    inline void Destroy(const std::shared_ptr<MCMover>& unit)
+    {
+        unit->GetObjectType()->HandleDestruction(*unit, 0);
+        REQUIRE(unit->IsDestroyed() != 0);
+    }
+
+    inline void Destroy(const std::shared_ptr<MCGameObject>& building)
+    {
+        constexpr int8_t DestroyedStatus = 2;
+        building->Status = DestroyedStatus;
+        REQUIRE(building->IsDestroyed() != 0);
+    }
+
+    /// <summary>The building taken by <paramref name="taker"/>, which goes to it and in.</summary>
+    inline void Capture(const PlayedMission& played, std::string_view taker, std::string_view building)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = played.Building(building);
+        order.MoveParams.WayPath.Mode[0] = 1;
+        REQUIRE_EQ(played.Unit(taker)->HandleTacticalOrder(order, 1, 0), 0);
+    }
+
+    /// <summary>Starts the mission of <paramref name="text"/>, its objectives all pending.</summary>
+    inline PlayedMission Start(std::string_view text)
+    {
+        PlayedMission played = GiveMap(text);
+        REQUIRE(MCTestGame::StartPreview(PlayedMap));
+        GamePaused = false;
+        Play(1);
+        return played;
     }
 }

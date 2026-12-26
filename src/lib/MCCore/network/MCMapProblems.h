@@ -105,6 +105,10 @@ struct MCMapFacts
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
+    /// <summary>What stops its events from being played, a sentence each.</summary>
+    std::vector<std::string> EventMistakes;
+    /// <summary>What of its events will never come to anything, a sentence each.</summary>
+    std::vector<std::string> EventWarnings;
     /// <summary>The movement map couldn't be made, so nothing is known of those.</summary>
     bool MovementMissing = false;
 };
@@ -129,6 +133,10 @@ enum class MCMapProblemKind
     // Past 1998's budgets.
     TooManyObjects,
     TooManyPlayObjects,
+    // An event is about something that isn't there.
+    EventMistake,
+    // An event can't happen, or none decides an objective that waits for one.
+    EventWarning,
     // The time limit.
     NeverEnds,
     ShortTimeLimit,

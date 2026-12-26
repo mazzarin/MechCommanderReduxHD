@@ -67,6 +67,7 @@ namespace MCPrefsDefaults
     inline constexpr bool StretchToFit = false;
     inline constexpr bool SoftwareCursor = false;
     inline constexpr bool ShowFps = false;
+    inline constexpr bool VSync = true;
     /// <summary>"TouchpadNoticeSeen": the touchpad notice not shown yet.</summary>
     inline constexpr bool TouchpadNoticeSeen = false;
     /// <summary>"UIResolution": native.</summary>

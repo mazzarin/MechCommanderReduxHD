@@ -25,6 +25,7 @@
 #include "platform/MCInput.h"
 #include "terrain/MCTerrain.h"
 #include "terrain/MCTacticalMap.h"
+#include "ui/MCMenusStyle.h"
 
 using namespace MCScreenInput;
 
@@ -485,6 +486,8 @@ namespace
     {
         RequestDrawing(gpu);
         REQUIRE(MCTestGame::StartMission(1));
+        // MODERN's: a mission's test starts in CLASSIC, whose results are ResultsMenuTests'.
+        GMenusStyle = std::to_underlying(MCInterfaceStyle::Modern);
 
         if (!DrawingAsAsked(gpu))
         {
@@ -570,8 +573,9 @@ namespace
             return;
         }
 
-        CHECK_EQ(windows, 0xf3ae2f72u);
-        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0x7f38bee6u, 0xd416523du, 0xbe6d53a7u},
+        // (Recorded again for the hint bar's F7, which turns the results into CLASSIC's: nothing else differs.)
+        CHECK_EQ(windows, 0x1315bb22u);
+        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0xfc0a8177u, 0x19f2e661u, 0xbb52e15bu},
                                            settle);
     }
 }

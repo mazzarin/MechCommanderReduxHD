@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionFile.h"
+#include "MissionEvents.h"
 
 #include <format>
 #include <optional>
@@ -250,7 +251,7 @@ namespace
     class MissionOfMap
     {
     public:
-        explicit MissionOfMap(EditorMap& map) : _map(map) {}
+        explicit MissionOfMap(EditorMap& map) : _map(map), _taken(MCBuildingsTaken(map.events)) {}
 
         MCMissionSource read()
         {
@@ -281,6 +282,7 @@ namespace
             }
 
             readMarkers();
+            _mission.Events = _map.events;
 
             return std::move(_mission);
         }
@@ -288,10 +290,20 @@ namespace
     private:
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
-        /// its own, and that of any a team is to capture.
+        /// its own, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
+        /// puts on a side.
         /// </summary>
         bool canHaveSide(const EditorObject& building)
         {
+            const auto waits = [&](const UnitBrain& order)
+            { return targetBuilding(order.until.captured) == &building; };
+            const auto waitsFor = [&](const EditorObject* unit)
+            {
+                const UnitBrain& first = *static_cast<const MoverObject&>(*unit).brain;
+                return waits(first) || std::ranges::any_of(first.then, [&waits](const std::unique_ptr<UnitBrain>& order)
+                                                           { return waits(*order); });
+            };
+
             const auto captures = [&](const Objective* objective)
             {
                 return objective->type == OBJECTIVE_CAPTURE_BUILDINGS &&
@@ -299,7 +311,9 @@ namespace
                                            { return targetBuilding(*target) == &building; });
             };
 
-            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures);
+            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures) ||
+                   (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
+                   std::ranges::any_of(_map.movers, waitsFor);
         }
 
         void addBuilding(EditorObject* building)
@@ -371,6 +385,16 @@ namespace
                     {
                         addBuilding(targetBuilding(*target));
                     }
+                }
+            }
+
+            const std::vector<std::string> ofEvents = MCBuildingsOfEvents(_map.events);
+
+            for (EditorObject* object : _map.objects)
+            {
+                if (!object->name.empty() && !isAreaFlag(object->id) && std::ranges::contains(ofEvents, object->name))
+                {
+                    addBuilding(object);
                 }
             }
         }
@@ -751,6 +775,8 @@ namespace
 
         EditorMap& _map;
         MCMissionSource _mission;
+        /// <summary>The names of the buildings the events take.</summary>
+        std::vector<std::string> _taken;
         std::vector<EditorObject*> _buildings;
         std::set<const EditorObject*> _hasPart;
         std::vector<Controlled> _controls;
@@ -882,6 +908,25 @@ namespace
             checkMarkers();
             std::ranges::for_each(mistakesInForces(_mission),
                                   [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
+            std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(_mistakes));
+            return std::move(_mistakes);
+        }
+
+        /// <summary>Only what the orders its events give units say that isn't so.</summary>
+        std::vector<MCTextMistake> runOrdersOfEvents()
+        {
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                for (size_t act = 0; act < event.Do.size(); act++)
+                {
+                    for (size_t i = 0; i < event.Do[act].Orders.size(); i++)
+                    {
+                        checkOrders(event.Name, event.Do[act].Orders[i],
+                                    std::format("events/{}/do/{}/orders/{}", event.Name, act + 1, i + 1));
+                    }
+                }
+            }
+
             return std::move(_mistakes);
         }
 
@@ -949,31 +994,18 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)) && !isCaptured(building))
+                     !isMissionStructure(objectIdClass(object->id)) && !_mission.IsToCapture(building.Name) &&
+                     !_mission.IsTaken(building.Name))
             {
-                note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
+                note(path + "/side",
+                     std::format("{}: a \"{}\" can't have a side, unless an objective or an event takes it",
+                                 building.Name, building.Type));
             }
             else if (!building.Salvage.empty() && !objectLibrary->isCapturable(object->id))
             {
                 note(path + "/salvage",
                      std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
             }
-        }
-
-        /// <summary>
-        /// Whether a team is to capture <paramref name="building"/>: its script then puts a building of any type on its side.
-        /// </summary>
-        bool isCaptured(const MCMissionBuilding& building) const
-        {
-            const auto captures = [&building](const MCMissionObjective& objective)
-            {
-                return objective.Do == MCObjectiveKind::CaptureBuildings &&
-                       std::ranges::contains(objective.Targets, building.Name);
-            };
-
-            return std::ranges::any_of(_mission.Objectives,
-                                       [&captures](const std::vector<MCMissionObjective>& objectives)
-                                       { return std::ranges::any_of(objectives, captures); });
         }
 
         void checkControls(const MCMissionBuilding& building)
@@ -1039,31 +1071,32 @@ namespace
 
             takeCell(path + "/at", unit.Name, unit.At);
 
-            checkOrders(unit, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
+            checkOrders(unit.Name, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
 
             for (size_t i = 0; i < unit.Then.size(); i++)
             {
-                checkOrders(unit, unit.Then[i], std::format("{}/orders/{}", path, i + 2));
+                checkOrders(unit.Name, unit.Then[i], std::format("{}/orders/{}", path, i + 2));
             }
         }
 
-        void checkOrders(const MCMissionUnitSource& unit, const MCMissionOrders& orders, const std::string& path)
+        /// <summary>What the orders <paramref name="who"/> has or gives say that isn't so.</summary>
+        void checkOrders(std::string_view who, const MCMissionOrders& orders, const std::string& path)
         {
             for (size_t i = 0; i < orders.Path.size(); i++)
             {
-                checkCell(std::format("{}/path/{}", path, i), unit.Name, orders.Path[i]);
+                checkCell(std::format("{}/path/{}", path, i), who, orders.Path[i]);
             }
 
-            checkWall(path + "/wall", unit.Name, orders.Wall);
-            checkWall(path + "/until/wall destroyed", unit.Name, orders.Until.WallDestroyed);
+            checkWall(path + "/wall", who, orders.Wall);
+            checkWall(path + "/until/wall destroyed", who, orders.Until.WallDestroyed);
 
             if (orders.Do == MCUnitOrder::Guard || orders.Do == MCUnitOrder::DestroyStructure)
             {
-                checkTarget(path + "/target", unit.Name, orders.Target);
+                checkTarget(path + "/target", who, orders.Target);
             }
 
-            checkTarget(path + "/until/destroyed", unit.Name, orders.Until.Destroyed);
-            checkTarget(path + "/until/captured", unit.Name, orders.Until.Captured);
+            checkTarget(path + "/until/destroyed", who, orders.Until.Destroyed);
+            checkTarget(path + "/until/captured", who, orders.Until.Captured);
         }
 
         void checkWall(const std::string& path, std::string_view who, const std::optional<MCMapCell>& wall)
@@ -1162,11 +1195,126 @@ namespace
         std::map<const EditorObject*, std::string> _found;
     };
 
-    /// <summary>Puts a mission without mistakes on a map: <see cref="putMission"/>.</summary>
-    class MissionPlacer
+    /// <summary>Makes the orders of units of a map from a text's, which name what they are about.</summary>
+    class OrdersMaker
     {
     public:
-        MissionPlacer(EditorMap& map, const MCMissionSource& mission) : _map(map), _mission(mission) {}
+        /// <summary>For orders about what has a name on <paramref name="map"/> now.</summary>
+        static OrdersMaker ofNamed(EditorMap& map)
+        {
+            OrdersMaker maker(map);
+
+            for (const std::list<EditorObject*>* objects : {&map.objects, &map.movers})
+            {
+                for (EditorObject* object : *objects)
+                {
+                    if (!object->name.empty())
+                    {
+                        maker._named.emplace(object->name, object);
+                    }
+                }
+            }
+
+            return maker;
+        }
+
+        std::unique_ptr<UnitBrain> brainOf(const MCMissionOrders& orders) const
+        {
+            std::unique_ptr<UnitBrain> brain(createBrain(static_cast<int32_t>(orders.Do)));
+            brain->rounds = orders.Rounds;
+            brain->until.seconds = orders.Until.Seconds;
+            brain->until.hit = orders.Until.Hit;
+            brain->until.enemyWithin = orders.Until.EnemyWithin;
+            brain->until.damagedTo = orders.Until.DamagedTo;
+            aimAt(brain->until.destroyed, orders.Until.Destroyed);
+            aimAt(brain->until.captured, orders.Until.Captured);
+
+            if (orders.Until.WallDestroyed.has_value())
+            {
+                aimAtWall(brain->until.destroyed, *orders.Until.WallDestroyed);
+            }
+
+            brain->engageRadius.value = orders.Engage;
+            brain->tactic.value = orders.Tactic;
+            brain->run.value = orders.Run;
+
+            if (BoolParameter* moveAndFire = brain->moveAndFireValue(); moveAndFire != nullptr)
+            {
+                moveAndFire->value = orders.MoveAndFire;
+            }
+
+            if (NumberParameter* delay = brain->delayValue(); delay != nullptr)
+            {
+                delay->value = orders.Delay;
+            }
+
+            if (PathParameter* path = brain->path(); path != nullptr)
+            {
+                for (const MCMapCell& cell : orders.Path)
+                {
+                    putAt(_map, path->points.emplace_back(), cell);
+                }
+            }
+
+            if (TargetParameter* target = brain->target(); target != nullptr)
+            {
+                if (orders.Wall.has_value())
+                {
+                    aimAtWall(*target, *orders.Wall);
+                }
+                else
+                {
+                    aimAt(*target, orders.Target);
+                }
+            }
+
+            if (orders.Do == MCUnitOrder::Escort)
+            {
+                static_cast<EscortBrain&>(*brain).direction.value = MCEscortDirection::Degrees(orders.Direction);
+            }
+
+            return brain;
+        }
+
+        void aimAtWall(TargetParameter& target, const MCMapCell& wall) const
+        {
+            const auto middle = [](int32_t cell)
+            { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
+            target.cellCol = middle(wall.Col);
+            target.cellRow = middle(wall.Row);
+            target.objectId = static_cast<int32_t>(
+                WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target.cellCol, target.cellRow)));
+        }
+
+        void aimAt(TargetParameter& target, const std::string& name) const
+        {
+            if (const EditorObject* object = named(name); object != nullptr)
+            {
+                target.cellCol = object->cellCol;
+                target.cellRow = object->cellRow;
+                target.objectId = static_cast<int32_t>(object->id);
+                target.structure = !isMoverClass(objectIdClass(object->id));
+            }
+        }
+
+    protected:
+        explicit OrdersMaker(EditorMap& map) : _map(map) {}
+
+        EditorObject* named(const std::string& name) const
+        {
+            const auto found = _named.find(name);
+            return found != _named.end() ? found->second : nullptr;
+        }
+
+        EditorMap& _map;
+        std::map<std::string, EditorObject*> _named;
+    };
+
+    /// <summary>Puts a mission without mistakes on a map: <see cref="putMission"/>.</summary>
+    class MissionPlacer : private OrdersMaker
+    {
+    public:
+        MissionPlacer(EditorMap& map, const MCMissionSource& mission) : OrdersMaker(map), _mission(mission) {}
 
         void put()
         {
@@ -1183,6 +1331,7 @@ namespace
             }
 
             std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
+            _map.events = _mission.Events;
         }
 
     private:
@@ -1362,85 +1511,6 @@ namespace
             }
         }
 
-        std::unique_ptr<UnitBrain> brainOf(const MCMissionOrders& orders)
-        {
-            std::unique_ptr<UnitBrain> brain(createBrain(static_cast<int32_t>(orders.Do)));
-            brain->rounds = orders.Rounds;
-            brain->until.seconds = orders.Until.Seconds;
-            brain->until.hit = orders.Until.Hit;
-            brain->until.enemyWithin = orders.Until.EnemyWithin;
-            brain->until.damagedTo = orders.Until.DamagedTo;
-            aimAt(brain->until.destroyed, orders.Until.Destroyed);
-            aimAt(brain->until.captured, orders.Until.Captured);
-
-            if (orders.Until.WallDestroyed.has_value())
-            {
-                aimAtWall(brain->until.destroyed, *orders.Until.WallDestroyed);
-            }
-
-            brain->engageRadius.value = orders.Engage;
-            brain->tactic.value = orders.Tactic;
-            brain->run.value = orders.Run;
-
-            if (BoolParameter* moveAndFire = brain->moveAndFireValue(); moveAndFire != nullptr)
-            {
-                moveAndFire->value = orders.MoveAndFire;
-            }
-
-            if (NumberParameter* delay = brain->delayValue(); delay != nullptr)
-            {
-                delay->value = orders.Delay;
-            }
-
-            if (PathParameter* path = brain->path(); path != nullptr)
-            {
-                for (const MCMapCell& cell : orders.Path)
-                {
-                    putAt(_map, path->points.emplace_back(), cell);
-                }
-            }
-
-            if (TargetParameter* target = brain->target(); target != nullptr)
-            {
-                if (orders.Wall.has_value())
-                {
-                    aimAtWall(*target, *orders.Wall);
-                }
-                else
-                {
-                    aimAt(*target, orders.Target);
-                }
-            }
-
-            if (orders.Do == MCUnitOrder::Escort)
-            {
-                static_cast<EscortBrain&>(*brain).direction.value = MCEscortDirection::Degrees(orders.Direction);
-            }
-
-            return brain;
-        }
-
-        void aimAtWall(TargetParameter& target, const MCMapCell& wall)
-        {
-            const auto middle = [](int32_t cell)
-            { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
-            target.cellCol = middle(wall.Col);
-            target.cellRow = middle(wall.Row);
-            target.objectId = static_cast<int32_t>(
-                WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target.cellCol, target.cellRow)));
-        }
-
-        void aimAt(TargetParameter& target, const std::string& name)
-        {
-            if (const EditorObject* object = named(name); object != nullptr)
-            {
-                target.cellCol = object->cellCol;
-                target.cellRow = object->cellRow;
-                target.objectId = static_cast<int32_t>(object->id);
-                target.structure = !isMoverClass(objectIdClass(object->id));
-            }
-        }
-
         void putMarker(const MCMapCell& at)
         {
             auto marker = std::make_unique<StaticObject>(flagObjectId(), at.Col, at.Row, 0);
@@ -1490,15 +1560,7 @@ namespace
             _map.addObjective(objective.release());
         }
 
-        EditorObject* named(const std::string& name) const
-        {
-            const auto found = _named.find(name);
-            return found != _named.end() ? found->second : nullptr;
-        }
-
-        EditorMap& _map;
         const MCMissionSource& _mission;
-        std::map<std::string, EditorObject*> _named;
     };
 }
 
@@ -1527,6 +1589,20 @@ MCMissionSource missionOf(EditorMap& map)
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading)
 {
     return MissionOnMapChecks(map, reading).run();
+}
+
+std::vector<MCTextMistake> givenOrdersMistakesOnMap(EditorMap& map, const MCMissionReading& reading)
+{
+    return MissionOnMapChecks(map, reading).runOrdersOfEvents();
+}
+
+std::vector<MCScriptOrder> scriptOrdersOf(EditorMap& map, const std::vector<MCMissionOrders>& orders)
+{
+    const OrdersMaker maker = OrdersMaker::ofNamed(map);
+    std::vector<MCScriptOrder> script;
+    std::ranges::transform(orders, std::back_inserter(script),
+                           [&](const MCMissionOrders& order) { return maker.brainOf(order)->scriptOrder(map); });
+    return script;
 }
 
 std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type)

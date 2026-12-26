@@ -294,11 +294,11 @@ std::string MCUnitNumberText(int32_t partId)
     return partId < 0 ? std::string("Unit -") : std::format("Unit 0x{:x}", partId);
 }
 
-int32_t MCUnitEntryOf(bool exists, int32_t entryTime)
+int32_t MCUnitEntryOf(bool exists, bool isAwake, int32_t entryTime)
 {
     if (exists)
     {
-        return MCUnitEntry::InPlay;
+        return isAwake ? MCUnitEntry::InPlay : MCUnitEntry::Asleep;
     }
 
     return entryTime > 0 ? entryTime : MCUnitEntry::OutOfPlay;
@@ -408,7 +408,7 @@ MCMissionUnitsText MCMatchUnitsText(const std::vector<MCMissionUnit>& units, std
         text += std::format("f Rotation = {}\n", FitNumber(unit.Rotation));
         text += std::format("ul Gesture = {}\n", StartGesture);
         text += "f Velocity = 0.0\n";
-        text += "l Active = 1\n";
+        text += std::format("l Active = {}\n", MCUnitIsAwake(unit.Entry) ? 1 : 0);
         text += std::format("l Exists = {}\n\n", MCUnitExistsAtStart(unit.Entry) ? 1 : 0);
     }
 

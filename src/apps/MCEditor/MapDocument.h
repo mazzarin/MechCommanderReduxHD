@@ -272,6 +272,9 @@ public:
     /// </summary>
     /// <returns>Whether they were all written; one that wasn't is said.</returns>
     bool writeMap(const CString& base);
+    /// <summary>Port-only (Redux HD): writes the movement map as it is now (<see cref="movementNow"/>).</summary>
+    /// <returns>Whether it was written; one that wasn't is said.</returns>
+    bool writeMovement(const CString& datName);
     /// <summary>
     /// Port-only (Redux HD): writes the mission <paramref name="name"/>'s rows into <paramref name="rows"/> and its files,
     /// for a save of kind <paramref name="save"/>.
@@ -297,6 +300,12 @@ public:
     /// Port-only (Redux HD): the map's problems as it is now, as the Problems pane shows them (network/MCMapProblems.h).
     /// </summary>
     MapProblems findProblems();
+    /// <summary>
+    /// Port-only (Redux HD): takes from the open map's own movement map (<paramref name="name"/>, a path without an
+    /// extension) what the editor would make otherwise (KeptMovement), if the file is of its ground
+    /// <paramref name="elvName"/>, as its settings <paramref name="fit"/> tell.
+    /// </summary>
+    void keepMovement(const CString& name, const CString& elvName, std::string_view fit);
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
     /// <summary>

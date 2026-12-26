@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 
+#include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionSource.h"
 
 #include <array>
@@ -8,6 +9,9 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -124,6 +128,287 @@ namespace
         constexpr std::array<int32_t, 3> Counts = {0, 1, MCForceLimit::Weapons};
         return random() % 2 == 0 ? std::nullopt : std::optional(AnyCounts(random, Counts));
     }
+
+    /// <summary>The events' conditions and actions of any kind, about house 0, unit 0 and an objective, which are there.</summary>
+    class AnyEvents
+    {
+    public:
+        AnyEvents(std::mt19937& random, bool match) : _random(random), _match(match) {}
+
+        std::vector<MCMissionEvent> Some()
+        {
+            std::vector<MCMissionEvent> events;
+
+            for (int32_t i = 1 + Pick(4); i > 0; i--)
+            {
+                MCMissionEvent event{.Name = std::format("event {}", events.size()), .Again = Pick(2) == 0};
+                _isFirst = events.empty();
+
+                for (int32_t each = 1 + Pick(3); each > 0; each--)
+                {
+                    event.When.push_back(Condition(Deepest, IsWhen::Yes));
+                }
+
+                for (int32_t each = Pick(3); each > 0; each--)
+                {
+                    event.OnlyIf.push_back(Condition(Deepest, IsWhen::No));
+                }
+
+                for (int32_t each = 1 + Pick(4); each > 0; each--)
+                {
+                    event.Do.push_back(Action());
+                }
+
+                events.push_back(event);
+            }
+
+            return events;
+        }
+
+    private:
+        enum class IsWhen
+        {
+            Yes,
+            No,
+        };
+
+        static constexpr int32_t Deepest = 3;
+
+        int32_t Pick(size_t most) { return static_cast<int32_t>(_random() % most); }
+
+        MCMapCell Cell() { return {.Col = Pick(MCMissionLimit::Cells), .Row = Pick(MCMissionLimit::Cells)}; }
+
+        MCEventThing House() { return {.Name = "house 0", .Cell = std::nullopt}; }
+
+        MCEventThing HouseOrCell() { return Pick(2) == 0 ? House() : MCEventThing{.Name = "", .Cell = Cell()}; }
+
+        std::vector<MCEventThing> Things()
+        {
+            std::vector<MCEventThing> things = {HouseOrCell()};
+
+            if (Pick(2) == 0)
+            {
+                things.push_back(HouseOrCell());
+            }
+
+            return things;
+        }
+
+        MCEventCondition Condition(int32_t deep, IsWhen isWhen)
+        {
+            MCEventCondition ask{.Ask = static_cast<MCEventAsk>(Pick(MCEventWords::Asks.size()))};
+            const auto force = [&]
+            {
+                if (Pick(2) == 0)
+                {
+                    ask.Force = Pick(MCEventWords::MatchForces.size());
+                }
+                else
+                {
+                    ask.Units = {"unit 0"};
+                }
+            };
+
+            switch (ask.Ask)
+            {
+                case MCEventAsk::Time:
+                case MCEventAsk::TimeLeft:
+                    ask.Seconds = Pick(5000);
+                    break;
+                case MCEventAsk::Captured:
+                {
+                    ask.Things = {House()};
+                    ask.Force = Pick(2) == 0 ? std::nullopt : std::optional(Pick(MCEventWords::MatchForces.size()));
+                    break;
+                }
+                case MCEventAsk::Destroyed:
+                {
+                    ask.Things = Things();
+                    ask.Number = Pick(2);
+                    break;
+                }
+                case MCEventAsk::Damaged:
+                {
+                    ask.Things = {HouseOrCell()};
+                    ask.Number = 1 + Pick(MCMissionLimit::Percent);
+                    break;
+                }
+                case MCEventAsk::Near:
+                {
+                    ask.Things = {HouseOrCell()};
+                    ask.Within = 1 + Pick(500);
+                    ask.Number = Pick(4);
+                    force();
+                    break;
+                }
+                case MCEventAsk::UnitsLeft:
+                {
+                    ask.Number = Pick(4);
+                    force();
+                    break;
+                }
+                case MCEventAsk::After:
+                {
+                    // The first has none before it.
+                    if (_isFirst)
+                    {
+                        return {.Ask = MCEventAsk::Time, .Seconds = 1};
+                    }
+
+                    ask.Event = "event 0";
+                    ask.Seconds = Pick(90);
+                    break;
+                }
+                case MCEventAsk::Objective:
+                {
+                    ask.Number = 1;
+                    ask.IsDone = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAsk::Chance:
+                {
+                    if (isWhen == IsWhen::Yes)
+                    {
+                        return {.Ask = MCEventAsk::Time, .Seconds = 1};
+                    }
+
+                    ask.Number = 1 + Pick(99);
+                    break;
+                }
+                case MCEventAsk::AnyOf:
+                case MCEventAsk::Not:
+                {
+                    if (deep == 0)
+                    {
+                        return {.Ask = MCEventAsk::Time, .Seconds = 1};
+                    }
+
+                    for (int32_t i = ask.Ask == MCEventAsk::Not ? 1 : 1 + Pick(3); i > 0; i--)
+                    {
+                        ask.Among.push_back(Condition(deep - 1, isWhen));
+                    }
+
+                    break;
+                }
+            }
+
+            return ask;
+        }
+
+        MCEventAction Action()
+        {
+            MCEventAction act{.Act = static_cast<MCEventAct>(Pick(MCEventWords::Acts.size()))};
+            const auto team = [&] { act.Team = _match ? std::optional(Pick(2)) : std::nullopt; };
+
+            switch (act.Act)
+            {
+                case MCEventAct::Wait:
+                    act.Seconds = 1 + Pick(600);
+                    break;
+                case MCEventAct::Wake:
+                    act.Units = {"sleeper"};
+                    break;
+                case MCEventAct::BringIn:
+                    act.Units = {"reserve"};
+                    break;
+                case MCEventAct::Say:
+                {
+                    act.Line = std::format("Line {}: \"go\" \\", Pick(9));
+                    team();
+                    break;
+                }
+                case MCEventAct::Voice:
+                {
+                    act.Number = Pick(MCEventWords::Voices.size());
+                    team();
+                    break;
+                }
+                case MCEventAct::Alarm:
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                case MCEventAct::Destroy:
+                    act.Things = Things();
+                    break;
+                case MCEventAct::Damage:
+                {
+                    act.Things = Things();
+                    act.Number = 1 + Pick(MCMissionLimit::Percent);
+                    break;
+                }
+                case MCEventAct::Side:
+                {
+                    act.Things = {House()};
+                    act.Side = Pick(_match ? 4 : 3);
+                    break;
+                }
+                case MCEventAct::Capture:
+                {
+                    act.Things = {House()};
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Gate:
+                {
+                    act.Things = {House()};
+                    act.Gate = static_cast<MCGateState>(Pick(MCEventWords::Gates.size()));
+                    break;
+                }
+                case MCEventAct::Objective:
+                {
+                    act.Number = 1;
+                    act.Team = _match ? std::optional(0) : std::nullopt;
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Reveal:
+                {
+                    act.Things = {HouseOrCell()};
+                    act.Within = 1 + Pick(900);
+                    team();
+                    break;
+                }
+                case MCEventAct::Marker:
+                {
+                    act.Number = 1;
+                    act.Team = _match ? std::optional(0) : std::nullopt;
+                    act.At = Cell();
+                    break;
+                }
+                case MCEventAct::Strike:
+                {
+                    act.Things = {HouseOrCell()};
+                    act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Earthquake:
+                {
+                    act.Things = {HouseOrCell()};
+                    act.Within = 1 + Pick(MCEventLimit::Within);
+                    act.Number = 1 + Pick(MCEventLimit::Strength);
+                    break;
+                }
+                case MCEventAct::Orders:
+                {
+                    act.Units = {"sleeper", "reserve"};
+                    act.Orders = {{.Do = MCUnitOrder::GoTo, .Run = Pick(2) == 0, .Path = {Cell(), Cell()}}};
+
+                    if (Pick(2) == 0)
+                    {
+                        act.Orders.push_back({.Do = MCUnitOrder::Sentry, .Until = {.Seconds = 1 + Pick(90)}});
+                        act.Orders.push_back({.Do = MCUnitOrder::StartOver});
+                    }
+
+                    break;
+                }
+            }
+
+            return act;
+        }
+
+        std::mt19937& _random;
+        bool _match = false;
+        bool _isFirst = false;
+    };
 
     /// <summary>A mission of anything its text can hold, from <paramref name="random"/>.</summary>
     MCMissionSource AnyMission(std::mt19937& random)
@@ -250,8 +535,7 @@ namespace
 
                 if (orders.Do < MCUnitOrder::None)
                 {
-                    orders.Engage =
-                        pick(2) == 0 ? pick(700) : MCMissionLimit::EngageRadii[static_cast<size_t>(pick(4))];
+                    orders.Engage = pick(2) == 0 ? pick(700) : MCEngageRadii[static_cast<size_t>(pick(4))];
                     orders.Tactic = pick(MCMissionWords::Tactics.size());
                     orders.Run = pick(2) == 0;
                 }
@@ -331,7 +615,7 @@ namespace
                     objective.Force = guards && pick(2) == 0 ? MCObjectiveForce::Enemies : MCObjectiveForce::Own;
                     objective.WithdrawnCount = objective.Do != MCObjectiveKind::KeepEnemies && pick(2) == 0;
                 }
-                else if (objective.Do != MCObjectiveKind::DestroyAll)
+                else if (objective.Do != MCObjectiveKind::DestroyAll && objective.Do != MCObjectiveKind::ByEvents)
                 {
                     if ((ofUnits ? units : buildings) == 0)
                     {
@@ -349,6 +633,21 @@ namespace
                 objective.AfterPrevious = !mission.Objectives[team].empty() && pick(2) == 0;
                 mission.Objectives[team].push_back(objective);
             }
+        }
+
+        // Events are about things the mission has.
+        if (buildings > 0 && units > 0 && mission.TimeLimit > 0 && !mission.Objectives[0].empty() && pick(2) == 0)
+        {
+            constexpr std::array<std::pair<std::string_view, int32_t>, 2> Later = {
+                {{"sleeper", MCUnitEntry::Asleep}, {"reserve", MCUnitEntry::OutOfPlay}}};
+
+            for (const auto& [name, entry] : Later)
+            {
+                mission.Units.push_back({.Name = std::string(name), .Type = "Vulture J", .At = cell(), .Side = 1});
+                mission.Units.back().Entry = entry;
+            }
+
+            mission.Events = AnyEvents(random, match).Some();
         }
 
         return mission;
@@ -426,7 +725,7 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "30: units, breacher, orders: a place in \"wall\" must be [column, row], each from 0 to 719");
     CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),
              "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
-             "\"3:00\", up to \"99:59\", or \"never\"");
+             "\"3:00\", up to \"99:59\", or \"asleep\" or \"never\"");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20 min\""),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
@@ -566,6 +865,145 @@ TEST_CASE("a solo mission's force, shop and a unit's equipment read as they say,
     // A match has neither.
     CHECK_EQ(MistakesWith("\"title\": \"Pad\",", "\"title\": \"Pad\", \"force\": {},").substr(0, 27),
              "5: \"force\" isn't known here");
+}
+
+TEST_CASE("a mission's events read as they say, and each mistake in one is named")
+{
+    constexpr std::string_view Events = R"("events": {
+    "taken": {
+      "when": [{ "captured": "tower", "by": "team 1" }, { "time": "1:30" }],
+      "only if": { "any of": [{ "chance": 50 }, { "destroyed": [[102, 69], "south gate"] }] },
+      "do": [
+        { "say": "Taken.", "to": "team 1" }, { "wait": "0:10" },
+        { "bring in": "late" }, { "objective": 1, "of": "team 1", "is": "done" }
+      ]
+    },
+    "last": { "when": { "after": "taken", "seconds": 5 }, "do": { "earthquake": [100, 100] } },
+    "sent": {
+      "when": { "time": "2:00" },
+      "do": { "orders": [{ "do": "go to", "path": [[90, 90]] }, { "do": "guard", "target": "tower" }], "for": "late" }
+    }
+  },
+  "units": {
+    "late": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "comes in at": "never" },)";
+    std::string text(Hold);
+    constexpr std::string_view Units = "\"units\": {";
+    text.replace(text.find(Units), Units.size(), Events);
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(reading.Mission.Events.size(), 3);
+    const MCMissionEvent& taken = reading.Mission.Events[0];
+    CHECK_EQ(taken.Name, "taken");
+    REQUIRE_EQ(taken.When.size(), 2);
+    CHECK_EQ(taken.When[0].Things.front().Name, "tower");
+    CHECK_EQ(taken.When[0].Force.value_or(-1), MCEventForce::First);
+    CHECK_EQ(taken.When[1].Seconds, 90);
+    REQUIRE_EQ(taken.OnlyIf.size(), 1);
+    REQUIRE_EQ(taken.OnlyIf[0].Among.size(), 2);
+    CHECK_EQ(taken.OnlyIf[0].Among[0].Number, 50);
+    CHECK(taken.OnlyIf[0].Among[1].Things.front().Cell == std::optional(MCMapCell{.Col = 102, .Row = 69}));
+    REQUIRE_EQ(taken.Do.size(), 4);
+    CHECK_EQ(taken.Do[0].Line, "Taken.");
+    CHECK_EQ(taken.Do[1].Seconds, 10);
+    CHECK_EQ(taken.Do[2].Units.front(), "late");
+    const MCEventAction& sent = reading.Mission.Events[2].Do.front();
+    CHECK_EQ(sent.Units.front(), "late");
+    REQUIRE_EQ(sent.Orders.size(), 2);
+    CHECK_EQ(sent.Orders[0].Path.front().Col, 90);
+    CHECK_EQ(sent.Orders[1].Target, "tower");
+    const std::vector<std::string> about = {"tower", "south gate"};
+    CHECK_EQ(MCBuildingsOfEvents(reading.Mission.Events), about);
+
+    // An earthquake reaches further than units are looked for near a place, and is at its hardest.
+    const MCEventAction& quake = reading.Mission.Events[1].Do.front();
+    CHECK_EQ(quake.Within, MCEventLimit::QuakeWithinStart);
+    CHECK_EQ(quake.Number, MCEventLimit::Strength);
+    CHECK_EQ(reading.Mistakes.size(), 0);
+    CHECK_EQ(MistakesWith("{ \"earthquake\": [100, 100] }", "{ \"strike\": \"tower\", \"with\": \"small artillery\" }",
+                          text),
+             "");
+    CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"earthquake\": [100, 100], \"strength\": 101", text),
+             "33: events, last, do: \"strength\" must be a whole number from 1 to 100");
+
+    CHECK_EQ(MistakesWith("\"say\": \"Taken.\"", "\"say\": \"Tower #2 is ours.\"", text),
+             "29: taken: \"say\" can't have #, // or /* in it");
+    CHECK_EQ(MistakesWith("\"captured\": \"tower\"", "\"captured\": \"towre\"", text),
+             "26: taken: no building is named \"towre\"; did you mean \"tower\"?");
+    CHECK_EQ(MistakesWith("\"captured\": \"tower\"", "\"captured\": [102, 69]", text),
+             "26: taken: \"captured\" needs a building's name");
+    CHECK_EQ(MistakesWith("{ \"time\": \"1:30\" }", "{ \"chance\": 50 }", text),
+             "26: taken: \"chance\" goes in \"only if\"");
+    CHECK_EQ(MistakesWith("\"after\": \"taken\"", "\"after\": \"last\"", text),
+             "33: last: an event can't come after itself");
+    CHECK_EQ(MistakesWith("\"objective\": 1", "\"objective\": 3", text), "30: taken: team 1 has no objective 3");
+    CHECK_EQ(MistakesWith("\"bring in\": \"late\"", "\"wake\": \"late\"", text),
+             "30: taken: \"wake\" needs its unit to say \"comes in at\": \"asleep\"");
+    CHECK_EQ(MistakesWith("\"target\": \"tower\" }]", "\"target\": \"towre\" }]", text),
+             "36: sent: no building is named \"towre\"; did you mean \"tower\"?");
+    CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"until\": { \"destroyed\": \"late\" }", text),
+             "36: sent: a unit's orders can't wait for its own end\n36: sent: \"go to\" needs a \"path\"");
+    CHECK_EQ(MistakesWith("\"for\": \"late\"", "\"for\": \"later\"", text),
+             "36: sent: no unit is named \"later\"; did you mean \"late\"?");
+    CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),
+             "36: sent: \"attack\" never ends, so the orders after it are never done; give it an \"until\"");
+    CHECK_EQ(MistakesWith("\"wait\": \"0:10\"", "\"wiat\": \"0:10\"", text),
+             "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
+}
+
+TEST_CASE("a mission's events that can't happen are told of, and an objective no event decides")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "match",
+  "time limit": 10,
+  "events": {
+    "in time": { "when": { "time": "10:00" }, "do": { "alarm": "on" } },
+    "too late": { "when": { "time": "10:01" }, "do": { "alarm": "on" } },
+    "next": { "when": { "after": "too late" }, "do": { "alarm": "off" } },
+    "a": { "when": { "after": "b" }, "do": { "alarm": "on" } },
+    "b": { "when": { "after": "a" }, "do": { "alarm": "on" } },
+    "either": { "when": { "any of": [{ "after": "a" }, { "time left": "1:00" }] }, "do": { "alarm": "on" } },
+    "not then": {
+      "when": { "after": "either" }, "only if": { "not": { "time": "20:00" } },
+      "do": { "objective": 2, "of": "team 1", "is": "done" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "decided by events" }, { "do": "decided by events" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    const auto warnings = [](const std::string& text)
+    {
+        const MCMissionReading reading = MCReadMission(text);
+        CHECK_EQ(reading.Mistakes.size(), 0);
+        std::string lines;
+
+        for (const std::string& warning : MCEventWarnings(reading.Mission))
+        {
+            lines += warning + "\n";
+        }
+
+        return lines;
+    };
+
+    CHECK_EQ(warnings(std::string(Text)), "\"too late\" can't happen: the mission ends at 10:00\n"
+                                          "\"next\" can't happen: \"too late\" can't\n"
+                                          "\"a\" can't happen: \"b\" can't\n"
+                                          "\"b\" can't happen: \"a\" can't\n"
+                                          "No event decides objective 1 of team 1\n");
+
+    // Without a time limit any time comes.
+    std::string endless(Text);
+    constexpr std::string_view Left = "\"time left\": \"1:00\"";
+    endless.replace(endless.find(Left), Left.size(), "\"after\": \"b\"");
+    constexpr std::string_view Limit = "  \"time limit\": 10,\n";
+    endless.erase(endless.find(Limit), Limit.size());
+    CHECK_EQ(warnings(endless), "\"a\" can't happen: \"b\" can't\n"
+                                "\"b\" can't happen: \"a\" can't\n"
+                                "\"either\" can't happen: \"b\" can't\n"
+                                "\"not then\" can't happen: \"either\" can't\n"
+                                "No event decides objective 1 of team 1\n");
 }
 
 TEST_CASE("a mission's text written again changes only what changed")

@@ -58,6 +58,7 @@ TEST_CASE("Map trial: a report's lines read back as they were written, and a bro
                            .Cell = std::array{12, 340},
                            .Number = 0,
                            .State = std::string(MCTrialState::Withdrew),
+                           .Condition = 2,
                            .Went = 7,
                            .Why = "it left"};
     const std::string text = full.Text();

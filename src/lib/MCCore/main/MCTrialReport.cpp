@@ -26,10 +26,11 @@ namespace
     constexpr std::string_view CellKey = "cell";
     constexpr std::string_view NumberKey = "number";
     constexpr std::string_view StateKey = "state";
+    constexpr std::string_view ConditionKey = "condition";
     constexpr std::string_view WentKey = "went";
     constexpr std::string_view WhyKey = "why";
 
-    constexpr std::array<std::pair<MCTrialEvent, std::string_view>, 15> Events = {{
+    constexpr std::array<std::pair<MCTrialEvent, std::string_view>, 16> Events = {{
         {MCTrialEvent::Started, "started"},
         {MCTrialEvent::Arrived, "arrived"},
         {MCTrialEvent::Disabled, "disabled"},
@@ -39,6 +40,7 @@ namespace
         {MCTrialEvent::Withdrew, "withdrew"},
         {MCTrialEvent::Captured, "captured"},
         {MCTrialEvent::Objective, "objective"},
+        {MCTrialEvent::MissionEvent, "mission event"},
         {MCTrialEvent::Result, "result"},
         {MCTrialEvent::Unit, "unit"},
         {MCTrialEvent::UnitAtEnd, "unit at end"},
@@ -162,6 +164,11 @@ std::string MCTrialLine::Text() const
         json[StateKey] = State;
     }
 
+    if (Condition.has_value())
+    {
+        json[ConditionKey] = *Condition;
+    }
+
     if (Went.has_value())
     {
         json[WentKey] = *Went;
@@ -201,6 +208,7 @@ std::optional<MCTrialLine> MCTrialLine::Read(std::string_view text)
                      .IsPlayers = Member<bool>(json, PlayersKey).value_or(false),
                      .Number = Member<int32_t>(json, NumberKey),
                      .State = Member<std::string>(json, StateKey).value_or(""),
+                     .Condition = Member<int32_t>(json, ConditionKey),
                      .Went = Member<int32_t>(json, WentKey),
                      .Why = Member<std::string>(json, WhyKey).value_or("")};
 

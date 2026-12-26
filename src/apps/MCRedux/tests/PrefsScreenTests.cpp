@@ -408,12 +408,12 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
         CHECK(prefs->Section() == MCSection::Display);
 
         // The scroll speed's stepper: Up goes to the row above (the arrows stay in the rows), Tab from the section's
-        // last row (JUMP RANGE) to the buttons at the foot, and Right on the speed changes it as it moves.
+        // last row (FRAME LOG) to the buttons at the foot, and Right on the speed changes it as it moves.
         Rml::Element& speed = Find(*prefs, "scroll-speed");
         speed.Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_UP);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "renderer"));
-        Find(*prefs, "jump-range").Focus();
+        Find(*prefs, "frame-log").Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_TAB);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "cancel"));
         const std::string speedWords = StepWords(speed);
@@ -888,6 +888,63 @@ TEST_CASE_ISOLATED("game: ORCHESTRAL without orchestral music shows as ON and st
 
     audio->get().Set(HdAudioOff);
     CHECK_EQ(GHdAudio, int{HdAudioOff});
+}
+
+/// <summary>
+/// Port-only (Redux HD): VSync, chosen in Preferences, takes the window at once, CANCEL puts it back, and OK keeps it in
+/// PREFS; frames without it are limited, but not those of a run the command line's -novsync started, which keeps
+/// running without vsync whatever's chosen.
+/// </summary>
+TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is put back by CANCEL and kept by OK")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    GVSync = GVSyncPreference = true;
+    GUnlimitedFrames = false;
+    const MCOptionalRef<const MCSettingsModel::MCSetting> vsync = MCSettingsModel::Find("vsync");
+    REQUIRE(vsync.has_value());
+
+    for (const std::string leaving : {"cancel", "accept"})
+    {
+        const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+        prefs->ShowSection(MCSection::Display);
+        RunFrames(SettleFrames);
+        Find(*prefs, "vsync").Focus();
+        MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
+        RunFrames(SettleFrames);
+        CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 0);
+        MCScreenInput::SaveWindowShot("prefs_vsync");
+        Find(*prefs, "frame-log").Focus();
+        Find(*prefs, "frame-log").ScrollIntoView();
+        RunFrames(SettleFrames);
+        MCScreenInput::SaveWindowShot("prefs_frame_log");
+        CHECK(!GVSync);
+        CHECK_EQ(vsync->get().Get(), 0);
+        ClickOn(Find(*prefs, leaving));
+        CheckOnMainMenu();
+        CHECK_EQ(GVSync, leaving == "cancel");
+        CHECK_EQ(GVSyncPreference, GVSync);
+    }
+
+    FinishPrefsWrites();
+    MCFitIniFile kept;
+    REQUIRE_EQ(kept.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+    REQUIRE_EQ(kept.SeekBlock("MechCommander"), 0);
+    CHECK_EQ(kept.Read<bool>("VSync"), MCFitResult<bool>(false));
+
+    // A run started with -novsync.
+    GUnlimitedFrames = true;
+    vsync->get().Set(1);
+    CHECK(!GVSync);
+    CHECK_EQ(vsync->get().Get(), 1);
+    GUnlimitedFrames = false;
 }
 
 /// <summary>

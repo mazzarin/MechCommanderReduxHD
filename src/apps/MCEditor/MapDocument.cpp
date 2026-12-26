@@ -522,7 +522,28 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     const auto length = static_cast<uint32_t>(objFile.GetLength());
     map->readObjects(static_cast<int32_t>((length - static_cast<uint32_t>(firstObject)) / OBJ_RECORD_SIZE), blocks,
                      objArchive);
+    keepMovement(name, elvName, std::string_view(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size()));
     return result;
+}
+
+void MapDocument::keepMovement(const CString& name, const CString& elvName, std::string_view fit)
+{
+    // The game's own maps are whole in its archives. A loose map's file may be older than its ground, which a Quick Save
+    // of 1998's editor left so: only one that says its movement is kept has some to keep.
+    if (std::ifstream(filePath(elvName), std::ios::binary).is_open() && !fit.contains(KEPT_MOVEMENT_LINE))
+    {
+        return;
+    }
+
+    const std::optional<std::vector<uint8_t>> file = mapFile(GameFiles(dataPath), name + DAT_EXTENSION);
+    const ScenarioMap* made = file.has_value() ? movementNow() : nullptr;
+
+    if (made != nullptr)
+    {
+        map->keptMovement.take(*file, *made);
+        // It was made without them.
+        _movement.reset();
+    }
 }
 
 bool MapDocument::loadLibraries()

@@ -9,6 +9,8 @@
 #include <RmlUi/Core/StringUtilities.h>
 #include <RmlUi/Core/SystemInterface.h>
 
+#include <utility>
+
 namespace
 {
     constexpr const char* NoticeDocument = "battle_notice.rml";
@@ -51,7 +53,7 @@ void MCBattleNotice::Say(std::string_view words)
 {
     if (const std::shared_ptr<MCBattleNotice> notice = Made(); notice != nullptr)
     {
-        notice->Show(words);
+        notice->Show(words, ShowsFor);
     }
     else
     {
@@ -59,7 +61,36 @@ void MCBattleNotice::Say(std::string_view words)
     }
 }
 
-void MCBattleNotice::Show(std::string_view words)
+void MCBattleNotice::Tell(std::string line)
+{
+    const std::shared_ptr<MCBattleNotice> notice = Made();
+
+    if (notice == nullptr)
+    {
+        SDL_Log("Menus: no notice to tell the mission's \"%s\" on", line.c_str());
+        return;
+    }
+
+    if (!notice->PlateShown())
+    {
+        notice->ShowLine(line);
+        return;
+    }
+
+    if (notice->_Lines.size() == LinesWaiting)
+    {
+        notice->_Lines.pop_front();
+    }
+
+    notice->_Lines.push_back(std::move(line));
+}
+
+void MCBattleNotice::ShowLine(const std::string& line)
+{
+    Show(line, ShowsFor + SecondsPerLetter * static_cast<double>(line.size()));
+}
+
+void MCBattleNotice::Show(std::string_view words, double seconds)
 {
     if (const MCOptionalRef<Rml::Element> place = ElementById(WordsId); place.has_value())
     {
@@ -67,15 +98,26 @@ void MCBattleNotice::Show(std::string_view words)
     }
 
     _ShownAt = RmlNow();
+    _Seconds = seconds;
     ShowPlate(true);
 }
 
 void MCBattleNotice::OnFrame()
 {
-    if (PlateShown() && RmlNow() - _ShownAt >= ShowsFor)
+    if (!PlateShown() || RmlNow() - _ShownAt < _Seconds)
+    {
+        return;
+    }
+
+    if (_Lines.empty())
     {
         ShowPlate(false);
+        return;
     }
+
+    const std::string line = std::move(_Lines.front());
+    _Lines.pop_front();
+    ShowLine(line);
 }
 
 void MCBattleNotice::MissionEnding()

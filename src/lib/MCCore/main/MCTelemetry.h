@@ -40,7 +40,8 @@ namespace MCInstalled
 // crash's at the next start, or a game's that ended on an error box of its own (its code and where in the game's code it
 // came from, never its words, which name files), with the black box: the last moments' state and events (the match's
 // phases, its messages by type and size, players lost, loads refused), kept in a file mapped into memory so a crash
-// leaves it behind. Play under two minutes counts for nothing. No name, path (but a
+// leaves it behind. Port-only (Redux HD): a frame log the player made with FRAME LOG's key, once the battle is over
+// (main/MCFrameRecording), without the labels under the mouse, which can name a player. Play under two minutes counts for nothing. No name, path (but a
 // game data file's in the game, "data\terrain\m0101.fit") or address is in any report; the copy's random ID (made while REPORTS is on, dropped when it goes off) lets one copy's reports be
 // followed across updates. Everything runs on the main thread: the backend's replies wait for the next frame.
 
@@ -452,6 +453,8 @@ namespace MCTelemetry
         std::optional<uint32_t> WaitTimeouts;
         /// <summary>The game's own hold of it to its pace (MCFrameLog::HoldScope).</summary>
         double HeldMilliseconds = 0.0;
+        /// <summary>Whether a frame log was being written, the player's or <c>-framelog</c>'s, which takes some of its time.</summary>
+        bool Logged = false;
         /// <summary>The processor time used in it.</summary>
         MCProcessorTimes Used;
     };
@@ -534,6 +537,28 @@ namespace MCTelemetry
 
     /// <summary>A link's part of its report (LinkEnded's "link"), as JSON: the internet games' trial prints it too.</summary>
     std::string LinkJson(const MCLink& link);
+
+    /// <summary>
+    /// Port-only (Redux HD): the copy's ID while reports are sent (<see cref="Reporting"/>); empty while they aren't.
+    /// </summary>
+    std::string ReportingId();
+
+    /// <summary>What the server did with a frame log.</summary>
+    enum class MCTaken : uint8_t
+    {
+        Taken,
+        /// <summary>Not now (no answer, or the server was busy): worth another try later.</summary>
+        NotNow,
+        /// <summary>Never: too large, or not one it reads.</summary>
+        Refused,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): sends the frame log the player made (main/MCFrameRecording), packed as base64
+    /// (<paramref name="log"/>), with the computer, the display and the settings; <paramref name="done"/> learns, on the
+    /// game's thread, what the server did with it. Only while <see cref="Reporting"/>.
+    /// </summary>
+    void SendFrameLog(std::string_view log, std::function<void(MCTaken)> done);
 
     /// <summary>
     /// The campaign's load refused a file: the black box notes it, and its report goes at once (at most 10 a run), as

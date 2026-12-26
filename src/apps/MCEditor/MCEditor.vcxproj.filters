@@ -27,6 +27,7 @@
     <ClCompile Include="DaoDatabase.cpp" />
     <ClCompile Include="DaoRecordset.cpp" />
     <ClCompile Include="DialogTheme.cpp" />
+    <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
@@ -75,6 +76,7 @@
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
     <ClCompile Include="JetDatabase.cpp" />
+    <ClCompile Include="KeptMovement.cpp" />
     <ClCompile Include="lib\aerror.cpp">
       <Filter>lib</Filter>
     </ClCompile>
@@ -106,6 +108,7 @@
     <ClCompile Include="MapCommand.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
+    <ClCompile Include="MapCommandPack.cpp" />
     <ClCompile Include="MapCommandPicture.cpp" />
     <ClCompile Include="MapCommandPlay.cpp" />
     <ClCompile Include="MapCommandShow.cpp" />
@@ -121,6 +124,7 @@
     <ClCompile Include="MapFindDraw.cpp" />
     <ClCompile Include="MapName.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
+    <ClCompile Include="MapPack.cpp" />
     <ClCompile Include="MapPickFilter.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
     <ClCompile Include="MapPicture.cpp" />
@@ -130,6 +134,7 @@
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
+    <ClCompile Include="MissionEvents.cpp" />
     <ClCompile Include="MissionFile.cpp" />
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
@@ -269,6 +274,7 @@
     <ClInclude Include="DaoRecordset.h" />
     <ClInclude Include="DialogLayout.h" />
     <ClInclude Include="DialogTheme.h" />
+    <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
@@ -310,6 +316,7 @@
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
     <ClInclude Include="JetDatabase.h" />
+    <ClInclude Include="KeptMovement.h" />
     <ClInclude Include="lib\aerror.h">
       <Filter>lib</Filter>
     </ClInclude>
@@ -352,6 +359,7 @@
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapName.h" />
     <ClInclude Include="MapOverlay.h" />
+    <ClInclude Include="MapPack.h" />
     <ClInclude Include="MapPickTool.h" />
     <ClInclude Include="MapPicture.h" />
     <ClInclude Include="MapPictureGround.h" />
@@ -361,6 +369,7 @@
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
+    <ClInclude Include="MissionEvents.h" />
     <ClInclude Include="MissionFile.h" />
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />
