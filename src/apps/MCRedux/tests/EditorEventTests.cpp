@@ -17,6 +17,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
 #include "object/MCGate.h"
+#include "object/MCGateType.h"
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
@@ -579,6 +580,7 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
     const PlayedMission played = Start(Agreed);
     const auto times = [](size_t event) { return CountOf(event, MCEventCount::Times); };
     const std::shared_ptr<MCGameObject> gate = played.Building("gate");
+    static_cast<MCGateType&>(*gate->GetObjectType()).DmgLevel = 100;
 
     // One that has yet to come in isn't left, nor is a force of such units near a place.
     CHECK_EQ(times(NoReserve), 1);
@@ -591,7 +593,8 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
     Capture(played, "taker", "plant");
     Play(4);
     CHECK_EQ(times(Hits), 1);
-    CHECK(gate->GetDamage() > 0.0f);
+    // In whole points, as a gate's is read, and no more of them than the percentage takes.
+    CHECK_EQ(gate->GetDamage(), 29.0f);
     CHECK(gate->IsDestroyed() == 0);
     CHECK_EQ(times(GateHit), 1);
     CHECK_EQ(times(GateWorse), 0);

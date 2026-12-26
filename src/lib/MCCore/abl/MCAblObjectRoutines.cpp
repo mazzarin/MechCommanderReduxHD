@@ -877,10 +877,11 @@ namespace
     /// </summary>
     auto DamageByEvent(MCGameObject& object, int32_t percent) -> void
     {
+        const bool isGate = object.ObjectClass == MCObjectClass::Gate;
         uint32_t damageLevel = 0;
         float step = MCQuarterPoint;
 
-        if (object.ObjectClass == MCObjectClass::Gate)
+        if (isGate)
         {
             step = 1.0f;
             damageLevel = static_cast<MCGateType&>(*object.GetObjectType()).DmgLevel;
@@ -902,7 +903,8 @@ namespace
         {
             wanted = std::ceil(all * static_cast<float>(percent) * 0.01f / step) * step;
 
-            while (DamagePercent(wanted, damageLevel) < percent)
+            // getObjectDamage's percentage can fall just short of the share it is of; getUnitStatus's doesn't.
+            while (!isGate && DamagePercent(wanted, damageLevel) < percent)
             {
                 wanted += step;
             }
