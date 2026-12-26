@@ -203,9 +203,6 @@
     <ClCompile Include="portable\PortableHandle.cpp">
       <Filter>portable</Filter>
     </ClCompile>
-    <ClCompile Include="portable\PortableMain.cpp">
-      <Filter>portable</Filter>
-    </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
       <Filter>portable</Filter>
     </ClCompile>
