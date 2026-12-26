@@ -686,6 +686,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - In Gold's mission to capture seven Salvage Rigs, an escort whose rig is captured goes on to the next rig and then
   leaves, as its orders say. The original's script asked after units that don't exist, so the escort stayed by the
   captured rig.
+- In Operation 3's second mission, Major Piotrev's lance comes two minutes after you take a repair bay or damage an
+  industrial complex, whatever happened to the turrets' power (OB-319). The original timed the lance and the turrets'
+  outage with one countdown: a bay taken within about a minute of the power brought the lance in seconds, and the turrets
+  stayed off longer than the 70 seconds meant.
 
 ### Multiplayer Fixes
 
