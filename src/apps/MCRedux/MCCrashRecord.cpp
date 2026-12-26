@@ -34,7 +34,9 @@ std::optional<MCTelemetry::MCCrash> MCCrashRecord::Read(const std::filesystem::p
     MCTelemetry::MCCrash crash;
     std::string line;
 
-    while (std::getline(record, line))
+    // A line without its end was cut short (a full disk, a crash in writing it): what it says may be another's. Every
+    // line a record has is ended, the last too.
+    while (std::getline(record, line) && !record.eof())
     {
         if (line.empty())
         {

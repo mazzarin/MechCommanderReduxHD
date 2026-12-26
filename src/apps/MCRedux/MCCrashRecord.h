@@ -19,8 +19,8 @@ namespace MCCrashRecord
 
     /// <summary>
     /// The crash in the record at <paramref name="path"/>: its first line what failed, then a call a line, as a module's
-    /// name and an offset in it. None when there's no record, or none since <paramref name="started"/> (seconds since
-    /// 1970, UTC): an earlier run's.
+    /// name and an offset in it; a last line cut short is left out. None when there's no record, or none since
+    /// <paramref name="started"/> (seconds since 1970, UTC): an earlier run's.
     /// </summary>
     std::optional<MCTelemetry::MCCrash> Read(const std::filesystem::path& path, int64_t started);
 }

@@ -235,6 +235,32 @@ TEST_CASE("reports' backend: a crash's record is read as what failed and its cal
     CHECK_EQ(crash->What, std::string("Crash: SIGSEGV at 0x0000000000001000 on thread 1"));
     CHECK((crash->Frames == std::vector<std::string>{"mc_tests +0x10", "libc.so.6 +0x20"}));
     CHECK(!MCCrashRecord::Read(path, now + ClockSlackSeconds).has_value());
+
+    // As Windows writes it (0.9.5 too): an empty line first, and a call's function where it's known.
+    write("\nCrash: exception 0xc0000005 at 0x00007FF612341234 on thread 7 (reading 0x0)\nMCRedux +0x1234 Foo + 0x4\n");
+    const std::optional<MCTelemetry::MCCrash> windows = MCCrashRecord::Read(path, now - ClockSlackSeconds);
+    REQUIRE(windows.has_value());
+    CHECK_EQ(windows->What, std::string("Crash: exception 0xc0000005 at 0x00007FF612341234 on thread 7 (reading 0x0)"));
+    CHECK((windows->Frames == std::vector<std::string>{"MCRedux +0x1234 Foo + 0x4"}));
+}
+
+TEST_CASE("reports' backend: a crash's record cut short says nothing of the line it was cut in")
+{
+    const MCScratchFolder folder(TestGroup, "cut");
+    const std::filesystem::path path = folder.Path() / MCCrashRecord::FileName;
+    const auto readOf = [&path](std::string_view text)
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << text;
+        file.close();
+        REQUIRE(file.good());
+        return MCCrashRecord::Read(path, 0);
+    };
+
+    const std::optional<MCTelemetry::MCCrash> call = readOf("Crash: SIGSEGV\nmc_tests +0x10\nmc_tests +0x12");
+    REQUIRE(call.has_value());
+    CHECK((call->Frames == std::vector<std::string>{"mc_tests +0x10"}));
+    CHECK(!readOf("Crash: SIGSEGV at 0x00").has_value());
 }
 
 #ifdef _WIN32
