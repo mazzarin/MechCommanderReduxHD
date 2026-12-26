@@ -610,31 +610,38 @@ void writeOwnFiles(const std::vector<OwnFile>& files)
     }
 }
 
-void deleteOwnFiles(const CString& name, const std::vector<OwnFile>& kept)
+std::vector<CString> ownFilesThere(const CString& name)
 {
-    const auto isKept = [&kept](const CString& path)
-    {
-        return std::ranges::any_of(kept, [&path](const OwnFile& file)
-                                   { return isSameFile(static_cast<LPCTSTR>(file.path), static_cast<LPCTSTR>(path)); });
-    };
-
     const std::string mark = ownMarkOf(name);
+    std::vector<CString> files;
 
     for (const std::string& profile : MissionStock::looseProfiles())
     {
-        const CString path = profilePathOf(profile);
-
-        if (isOwnName(profile) && !isKept(path) && bytesOf(path).contains(mark))
+        if (const CString path = profilePathOf(profile); isOwnName(profile) && bytesOf(path).contains(mark))
         {
-            DeleteFile(path);
+            files.push_back(path);
         }
     }
 
-    const CString shop = shopPathOf(name);
-
-    // One without the line is a map maker's own.
-    if (!isKept(shop) && bytesOf(shop).contains(MCOwnShopMark))
+    if (const CString shop = shopPathOf(name); bytesOf(shop).contains(MCOwnShopMark))
     {
-        DeleteFile(shop);
+        files.push_back(shop);
+    }
+
+    return files;
+}
+
+void deleteOwnFiles(const CString& name, const std::vector<OwnFile>& kept)
+{
+    for (const CString& path : ownFilesThere(name))
+    {
+        const bool isKept =
+            std::ranges::any_of(kept, [&path](const OwnFile& file)
+                                { return isSameFile(static_cast<LPCTSTR>(file.path), static_cast<LPCTSTR>(path)); });
+
+        if (!isKept)
+        {
+            DeleteFile(path);
+        }
     }
 }

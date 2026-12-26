@@ -16,12 +16,16 @@
 #include "../../MCEditor/MultiMap.h"
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
+#include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/PieceCatalog.h"
+#include "../../MCEditor/SaveBackup.h"
 #include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
+
+#include "update/MCUpdateLock.h"
 
 #include <sqlite3.h>
 
@@ -297,6 +301,56 @@ namespace
 }
 )";
     constexpr const char* YardMap = "achilles";
+
+    /// <summary>When each file of <paramref name="folder"/> and the folders in it was written, by their paths there.</summary>
+    std::map<std::string, std::filesystem::file_time_type> TimesIn(const std::filesystem::path& folder)
+    {
+        std::map<std::string, std::filesystem::file_time_type> times;
+
+        for (const auto& [file, bytes] : FilesIn(folder))
+        {
+            times.emplace(file, std::filesystem::last_write_time(folder / file));
+        }
+
+        return times;
+    }
+
+    /// <summary>Where a save of the map <paramref name="name"/> keeps the files as they were until it's whole.</summary>
+    std::filesystem::path BackupOf(const MCEditorTestGame& game, std::string_view name)
+    {
+        return game.DatabasePath().parent_path() / "Saving" / name;
+    }
+
+    /// <summary>The rows of the editor's missions, their units and their objectives, a line each.</summary>
+    std::string RowsOf(MapDocument& document)
+    {
+        std::string rows;
+
+        for (const char* table : {"NewMissions", "MissionAssignments", "Objectives"})
+        {
+            sqlite3_stmt* query = nullptr;
+            REQUIRE_EQ(sqlite3_prepare_v2(document.database.GetHandle(), std::format("SELECT * FROM {}", table).c_str(),
+                                          -1, &query, nullptr),
+                       SQLITE_OK);
+
+            while (sqlite3_step(query) == SQLITE_ROW)
+            {
+                rows += table;
+
+                for (int column = 0; column < sqlite3_column_count(query); column++)
+                {
+                    const auto* const value = reinterpret_cast<const char*>(sqlite3_column_text(query, column));
+                    rows += std::format("|{}", value != nullptr ? value : "");
+                }
+
+                rows += "\n";
+            }
+
+            sqlite3_finalize(query);
+        }
+
+        return rows;
+    }
 
     /// <summary>Opens Achilles as it ships, without a mission.</summary>
     void OpenYard(MapDocument& document, const MCEditorTestGame& game)
@@ -1054,17 +1108,25 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
     document.nameDocument(game.MapPath("mine"));
     const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
 
     // The mission's FIT, the last but the script, is to go to a folder that isn't there: a save writes the units anew.
     document.database.Execute("CREATE TRIGGER late AFTER INSERT ON MissionAssignments BEGIN UPDATE NewMissions SET "
                               "MissionFileName = 'none/' || MissionName WHERE MissionID = NEW.MissionID; END");
     document.map->missionText.title = "Another";
+    document.map->movers.front()->name = "another";
+    const std::string rows = RowsOf(document);
 
     for (const char* name : {"plain", "mine", "fresh"})
     {
         CHECK_EQ(SavedAndSaid(document, game.MapPath(name)), "not saved\nPath not found\n");
         CHECK(FilesIn(game.DataFolder()) == before);
+        // With their times: a map that is packed knows its files by them.
+        CHECK(TimesIn(game.DataFolder()) == written);
         CHECK(!ShowsChange(document));
+        CHECK(!std::filesystem::exists(BackupOf(game, name)));
+        // The rows are the ones before too: none of a map that isn't there.
+        CHECK(RowsOf(document) == rows);
     }
 
     document.database.Execute("DROP TRIGGER late");
@@ -1073,14 +1135,124 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     CHECK(std::filesystem::exists(saves / "plain.sol"));
     CHECK(!std::filesystem::exists(saves / "plain.mpk"));
 
+    CHECK(RowsOf(document) != rows);
+    CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
+
     // One that couldn't be put back, as it can't be read, isn't written over.
     const std::map<std::string, std::string> after = FilesIn(game.DataFolder());
     {
         const WithoutRights sealed(game.TerrainFolder() / "mine.gmm", std::filesystem::perms::owner_read);
-        CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\nCouldn't read "));
+        CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\nCouldn't copy "));
+    }
+
+    // Nor is any on a disk without room for the copies.
+    {
+        const FullDisk full(1000);
+        CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\nCouldn't copy "));
     }
 
     CHECK(FilesIn(game.DataFolder()) == after);
+}
+
+/// <summary>
+/// A command that was stopped, a crash or a power cut in the middle of a save left the map's files cut short, with nothing
+/// to put them back from; for a new map, the name was taken by one that didn't open.
+/// </summary>
+TEST_CASE("Mission file: a save that was cut short is put back when a map is next opened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-cut");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
+    const std::filesystem::path elevations = game.TerrainFolder() / "mine.elv";
+    const std::filesystem::path added = game.DataFolder() / "Missions" / "Warriors" / "mineOrders.abl";
+    constexpr std::string_view Ours = "what the save wrote";
+    // Up to where one is when its program ends.
+    const auto startSave = [&]
+    {
+        std::vector<CString> files;
+        std::ranges::transform(document.filesOfSave(game.MapPath("mine"), true, MissionSave::Full),
+                               std::back_inserter(files), &EditorSaveFile::path);
+        SaveBackup backup("mine");
+        REQUIRE(!backup.take(files).has_value());
+        REQUIRE(backup.noteText(std::string(Ours)));
+        WriteBytes(elevations, "cut sh");
+        WriteBytes(game.TextPath("mine"), Ours);
+        WriteBytes(added, "//  The orders");
+        std::filesystem::remove(game.DataFolder() / "SaveGame" / "mine.mpk");
+    };
+
+    constexpr std::string_view PutBack =
+        "The editor stopped before it had written all of mine. Its files are as they were before that.\n";
+
+    startSave();
+
+    // While the program that writes it goes on, the files are its own, and it isn't saved over.
+    {
+        const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game.DatabasePath().parent_path(), "mine.lock");
+        REQUIRE(other != nullptr);
+        REQUIRE(other->TryExclusive());
+        const std::map<std::string, std::string> cut = FilesIn(game.DataFolder());
+        CHECK(SavedAndSaid(document, game.MapPath("mine"))
+                  .contains("Another program is writing mine. Nothing was saved"));
+        CHECK(FilesIn(game.DataFolder()) == cut);
+        OpenYard(document, game);
+        CHECK(FilesIn(game.DataFolder()) == cut);
+    }
+
+    // As the editor starts, with the times the files had.
+    CHECK(document.openMissions() != nullptr);
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(TimesIn(game.DataFolder()) == written);
+    CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
+    CHECK(document.openMission("mine", true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    // As it opens a map, too, and a text somebody has written since is theirs.
+    startSave();
+    WriteBytes(game.TextPath("mine"), "theirs");
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK_EQ(Bytes(game.TextPath("mine")), "theirs");
+    WriteBytes(game.TextPath("mine"), before.at("Missions/mine.mission.json"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // Stopped as it was put back, it goes on from there.
+    startSave();
+    std::filesystem::rename(BackupOf(game, "mine") / "0", elevations);
+    REQUIRE(Bytes(elevations) == before.at("Terrain/mine.elv"));
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // One stopped before all was copied had written nothing.
+    startSave();
+    std::filesystem::remove(BackupOf(game, "mine") / "files.txt");
+    const std::map<std::string, std::string> asItIs = FilesIn(game.DataFolder());
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK(FilesIn(game.DataFolder()) == asItIs);
+    CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
+
+    // A list that came with a copied game folder is of files in it.
+    const std::filesystem::path outside = game.DataFolder().parent_path() / ".." / "save-cut-outside.txt";
+    WriteBytes(outside, "somebody's");
+    WriteBytes(BackupOf(game, "mine") / "files.txt", "mine\n- ../save-cut-outside.txt\n");
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK_EQ(Bytes(outside), "somebody's");
+    std::filesystem::remove(outside);
 }
 
 /// <summary>
@@ -1152,6 +1324,14 @@ TEST_CASE("Mission file: orders a save asks to clear stay until the save is made
              "not saved\nother_OWN.abi is there already, with another script.\n\nReplace it with mine_OWN.abi?\n");
     CHECK_EQ(unit.brain->type, ordered);
 
+    // Yes, and the save fails as it writes the mission's FIT, whose folder isn't there: they weren't cleared after all.
+    document.database.Execute("CREATE TRIGGER late AFTER INSERT ON MissionAssignments BEGIN UPDATE NewMissions SET "
+                              "MissionFileName = 'none/' || MissionName WHERE MissionID = NEW.MissionID; END");
+    CHECK(SavedAndSaid(document, game.MapPath("mine")).starts_with("not saved\n"));
+    CHECK_EQ(unit.brain->type, ordered);
+    CHECK(unit.brain->goneWall(*document.map) != nullptr);
+    document.database.Execute("DROP TRIGGER late");
+
     // The next asks again, and clears them.
     const std::string saved = SavedAndSaid(document, game.MapPath("mine"));
     CHECK(saved.starts_with("saved\n"));
@@ -1190,9 +1370,153 @@ TEST_CASE("Mission file: a map with a file that can't be deleted stays whole, an
     CHECK(said.ends_with("mine.mpk. The map is still in the list.\n"));
     CHECK(FilesIn(game.DataFolder()) == before);
     CHECK(isListed());
+
+    // The files went, and the rows couldn't.
+    const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
+    const std::string rows = RowsOf(document);
+    document.database.Execute(
+        "CREATE TRIGGER kept BEFORE DELETE ON NewMissions BEGIN SELECT RAISE(ABORT, 'Kept'); END");
+    CHECK(!deleteMap(document.database, "mine"));
+    CHECK_EQ(MCEditorTestGame::Said(), "Couldn't delete mine ([NewMissions]: Kept). The map is still in the list.\n");
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(TimesIn(game.DataFolder()) == written);
+    CHECK(RowsOf(document) == rows);
+    document.database.Execute("DROP TRIGGER kept");
     CHECK(deleteMap(document.database, "mine"));
     CHECK_EQ(MCEditorTestGame::Said(), "");
     CHECK(!isListed());
+}
+
+/// <summary>
+/// A script by hand can have the name a save gives a mission's orders, with units that run it: the map's delete took it.
+/// </summary>
+TEST_CASE("Mission file: a map's delete leaves a script written by hand, whatever its name")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("delete-script");
+    game.TakeStockMap(YardMap);
+    const std::filesystem::path script =
+        game.DataFolder() / "Missions" / "Warriors" / std::format("{}.abl", ordersScriptOf("mine").GetString());
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    static_cast<MoverObject*>(document.map->movers.front())->script = ordersScriptOf("mine");
+    constexpr std::string_view Own = "module Lookout : integer;\n";
+    WriteBytes(script, Own);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK_EQ(Bytes(script), Own);
+
+    // One that a save wrote goes with it.
+    static_cast<MoverObject*>(document.map->movers.front())->script.clear();
+    static_cast<MoverObject*>(document.map->movers.front())->repairsAt = 40;
+    std::filesystem::remove(script);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    REQUIRE(std::filesystem::exists(script));
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK(!std::filesystem::exists(script));
+}
+
+/// <summary>
+/// The movement map needs Teditor\template.fit: without it a save wrote the .dat and the .gmm of a map where nothing is in
+/// the way, over the good ones, and said it had saved.
+/// </summary>
+TEST_CASE("Mission file: a save without the movement map's table fails and leaves the files as they were")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-template");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    document.nameDocument(game.MapPath("mine"));
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const std::filesystem::path table = game.DatabasePath().parent_path() / "template.fit";
+    const std::string rows = Bytes(table);
+    REQUIRE(!rows.empty());
+    std::filesystem::remove(table);
+    const std::string refused = SavedAndSaid(document, game.MapPath("mine"));
+    CHECK(refused.starts_with("not saved\n"));
+    CHECK(refused.contains("template.fit"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+    WriteBytes(table, rows);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK_EQ(Bytes(game.TerrainFolder() / "mine.gmm"), before.at("Terrain/mine.gmm"));
+}
+
+/// <summary>
+/// A map in the other terrain set, one of whose files isn't there, didn't open; asked for again, it opened with the set of
+/// the map before.
+/// </summary>
+TEST_CASE("Mission file: a map whose terrain set couldn't be loaded isn't opened in another set")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("terrain-set");
+    game.TakeStockMap(YardMap);
+
+    for (const char* extension : {".elv", ".obj"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / std::format("{}{}", YardMap, extension),
+                                   game.TerrainFolder() / std::format("greens{}", extension));
+    }
+
+    const std::string settings = Bytes(game.TerrainFolder() / std::format("{}.fit", YardMap));
+    WriteBytes(game.TerrainFolder() / "greens.fit", Replaced(settings, "\"GTiles\"", "\"Tiles\""));
+    // The set's tiles, but for one file.
+    const std::filesystem::path tiles = game.DataFolder() / "tiles";
+    const std::filesystem::path all = std::filesystem::read_symlink(tiles);
+    std::filesystem::path missing;
+    std::filesystem::remove(tiles);
+    std::filesystem::create_directory(tiles);
+
+    for (const auto& entry : std::filesystem::directory_iterator(all))
+    {
+        std::string name = entry.path().filename().string();
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        if (name == "tiles90.pak")
+        {
+            missing = entry.path();
+            continue;
+        }
+
+        std::filesystem::create_symlink(entry.path(), tiles / entry.path().filename());
+    }
+
+    REQUIRE(!missing.empty());
+    MapDocument document;
+    OpenYard(document, game);
+
+    for (int tried = 0; tried < 2; tried++)
+    {
+        CHECK(!document.openMap(game.MapPath("greens"), true));
+        CHECK(MCEditorTestGame::Said().contains("iles90.pak"));
+        CHECK(document.map == nullptr);
+    }
+
+    std::filesystem::create_symlink(missing, tiles / missing.filename());
+    CHECK(document.openMap(game.MapPath("greens"), true));
+    CHECK(!objectLibrary->gTiles);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    // The one before opens in its own again.
+    CHECK(document.openMap(game.MapPath(YardMap), true));
+    CHECK(objectLibrary->gTiles);
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")

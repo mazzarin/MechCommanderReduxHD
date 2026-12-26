@@ -55,7 +55,7 @@ bool FitAbl::WriteMissionFITFile(const CString& outputPath, const CString& datab
         return SayAfter(
             [this, missionId]
             {
-                const DaoTransaction reading(database, DaoAccess::Read);
+                const std::optional<DaoTransaction> held = reading();
                 return writeFitFile(missionId);
             });
     }
@@ -95,6 +95,11 @@ bool FitAbl::openDatabase(const CString& path, const CString& name)
 
     databaseFile = line;
 
+    if (!isOwnDatabase)
+    {
+        return true;
+    }
+
     // On Error: DBEngine.OpenDatabase's failure is told and ends the call.
     try
     {
@@ -108,6 +113,16 @@ bool FitAbl::openDatabase(const CString& path, const CString& name)
     }
 
     return true;
+}
+
+std::optional<DaoTransaction> FitAbl::reading()
+{
+    if (!isOwnDatabase)
+    {
+        return std::nullopt;
+    }
+
+    return std::optional<DaoTransaction>(std::in_place, database, DaoAccess::Read);
 }
 
 bool FitAbl::setOutputPath(const CString& path)

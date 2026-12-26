@@ -58,6 +58,12 @@ void ShowOfSave(const CString& text, const CString& caption, UINT style)
 
 bool SayAfter(const std::function<bool()>& work)
 {
+    // Part of a longer work, which says it all.
+    if (keptMessages.has_value())
+    {
+        return work();
+    }
+
     keptMessages.emplace();
     bool isDone = false;
 

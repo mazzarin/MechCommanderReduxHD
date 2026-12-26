@@ -1181,7 +1181,7 @@ To delete a map:
 3. Click **Delete**.
 4. Click **Yes**.
 
-If the editor cannot remove a file of the map, it shows the name of the file and removes nothing. The map stays in the
+If the editor cannot remove a file of the map, it shows the name of the file and keeps the full map. The map stays in the
 list. Make sure that the file is not read-only and that no other program uses it. Then delete the map again.
 
 ### Save
@@ -1221,6 +1221,9 @@ start shows a question about the copy.
 
 If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
 opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
+
+If the editor stops during a save, the files of the map can be incomplete. The next start puts back the files from before
+the save, and a message tells you this. A recovery copy can have your last changes.
 
 ## Preview in Redux HD
 
@@ -2030,7 +2033,11 @@ The editor can be open at the same time. If the command changes the map that is 
 again](#change-the-file).
 
 Two commands do not change the same map at the same time. The second command waits for a maximum of 10 seconds. If the
-first command does not stop in that time, the second command changes nothing, and its text tells you this.
+first command does not stop in that time, the second command changes nothing, and its text tells you this. The editor also
+does not save or delete a map while a command changes it.
+
+If you stop a command while it writes a map, the next command puts back the files from before it, and its text tells you
+this.
 
 ### Commands for a Full Map
 
@@ -2251,7 +2258,7 @@ To use `--data` each time, make a shortcut:
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |
-| "Couldn't write..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
+| "Couldn't write..." or "Couldn't copy..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
 | "The game is putting an update in place..." | Wait until the game starts. Then open the editor again. |
 | "The game's last update stopped partway..." | Start the game. Then open the editor again. |
 | "The editor doesn't know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
@@ -2269,6 +2276,9 @@ To use `--data` each time, make a shortcut:
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. Make your last changes again, or open the recovery copy. |
+| "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
+| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then save again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |

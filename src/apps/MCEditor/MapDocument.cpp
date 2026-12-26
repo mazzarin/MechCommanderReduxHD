@@ -268,6 +268,7 @@ std::unique_ptr<MissionRecordSet> MapDocument::openMissions()
 {
     const CString databasePath = dataPath + MISSION_DATABASE;
     _chdir(dataPath);
+    putBackAllCutShort();
 
     try
     {
@@ -489,6 +490,7 @@ bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
 bool MapDocument::openMap(const char* path, bool multiplayer)
 {
+    putBackAllCutShort();
     const CString name = withoutExtension(path);
     const CString elvName = name + ".elv";
     const CString objName = name + ".obj";
@@ -622,6 +624,21 @@ void MapDocument::keepMovement(const CString& name, const CString& elvName, std:
 }
 
 bool MapDocument::loadLibraries()
+{
+    const bool isLoaded = loadEachLibrary();
+
+    // Some may be of the set asked for and some of the one before: the next map loads them all, whichever its set is.
+    if (!isLoaded)
+    {
+        objectTypesPath.Empty();
+        tileLibrary->reloadNeeded = true;
+        objectLibrary->reloadNeeded = true;
+    }
+
+    return isLoaded;
+}
+
+bool MapDocument::loadEachLibrary()
 {
     if (dataPath.IsEmpty() || dataPath[dataPath.GetLength() - 1] != '\\')
     {

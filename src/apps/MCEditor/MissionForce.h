@@ -110,6 +110,12 @@ CString ownProfilesToPack(const EditorMap& map, const CString& name);
 void writeOwnFiles(const std::vector<OwnFile>& files);
 
 /// <summary>
+/// The files in the game's folder that a save wrote for the mission <paramref name="name"/> alone: its units' profiles and
+/// its purchase file, by the line that tells them from a map maker's.
+/// </summary>
+std::vector<CString> ownFilesThere(const CString& name);
+
+/// <summary>
 /// Deletes the profiles of the mission <paramref name="name"/>'s own that aren't one of <paramref name="kept"/>, and its
 /// purchase file unless that is: those of a save before.
 /// </summary>
