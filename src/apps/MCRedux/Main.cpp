@@ -18,6 +18,7 @@
 #include "abl/MCAblRuntime.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
+#include "logistics/MCAddedMaps.h"
 #include "logistics/MCCoopCampaign.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
@@ -1085,6 +1086,18 @@ int main(int argc, char** argv)
     {
         SDL_Log("Settings: the player's own, in %s", MCFileSystem::ToUtf8(options->SettingsFolder).c_str());
     }
+    // Port-only (Redux HD): the maps in the game folder's Maps folder, there for the game to find before it lists any.
+    MCAddedMaps::MCStarted added =
+        MCAddedMaps::Start({.Game = options->DataFolder, .Launcher = played.Launcher, .User = options->UserFolder});
+
+    for (const std::string& note : added.Notes)
+    {
+        SDL_Log("Added maps: %s", note.c_str());
+    }
+
+    MCFileSystem::SetAddedFiles(added.Files);
+    MCAddedMaps::SetPlayed(std::move(added.Maps));
+
 
     // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): the game starts in its own data, or in the campaign
     // --campaign names laid over it, its saves its own. A match a launcher starts always plays the game's own data.

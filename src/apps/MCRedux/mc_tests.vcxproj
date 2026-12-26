@@ -1001,6 +1001,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MapEditorTests.cpp" />
+    <ClCompile Include="tests\MapPackageTests.cpp" />
     <ClCompile Include="tests\MapPictureTests.cpp" />
     <ClCompile Include="tests\MapPreviewTests.cpp" />
     <ClCompile Include="tests\MapTrialTests.cpp" />

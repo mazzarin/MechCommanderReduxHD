@@ -292,7 +292,11 @@ namespace
 
         for (const std::string& name : MCFileSystem::FindFiles(GamePath(folder, "*", "")))
         {
-            add(name);
+            // Port-only (Redux HD): an added map's units and pilots are its own, as a map's archive's are.
+            if (listed == MCListed::Mission || !MCFileSystem::IsAddedFile(GamePath(folder, name, "")))
+            {
+                add(name);
+            }
         }
 
         for (const std::unique_ptr<MCFastFile>& fastFile : MCGameContext::Current().FastFiles().Files())

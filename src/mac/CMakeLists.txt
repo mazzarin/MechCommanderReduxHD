@@ -305,13 +305,14 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # builds too, so without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionEvents.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCEventsScript.cpp ${MC_SRC}/lib/MCCore/mission/MCScriptPlace.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/object/MCMasterComponentRow.cpp
                    ${MC_SRC}/lib/MCCore/main/MCTrialReport.cpp ${MC_SRC}/lib/MCCore/platform/MCGameCopy.cpp
-                   ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCSafePath.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
