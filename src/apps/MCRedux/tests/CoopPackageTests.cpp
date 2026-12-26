@@ -766,7 +766,13 @@ TEST_CASE_ISOLATED("game: a kept fan campaign's co-op goes on in its mission whe
     UpdatePack(without, "a3");
     CHECK(!MCChooseCampaignModel::Host(PackChoice(kept)));
     CHECK(OwnDataPlay());
-    CHECK_EQ(MCCoopCampaign::Copies(std::string(PackId)).size(), size_t{1});
+    const std::vector<MCCoopCopy> left = MCCoopCampaign::Copies(std::string(PackId));
+    REQUIRE_EQ(left.size(), size_t{1});
+
+    // Named as no mission: red before, as the one now at its number, which its load refuses.
+    CHECK(!MCSaves::CampaignMission(MCSaves::MCCampaign::Original, std::string(PackId), left.front().Mission,
+                                    left.front().Scenario)
+               .Read);
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil(MCTestGuest::OnLan));
 }

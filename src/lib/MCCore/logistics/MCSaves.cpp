@@ -1366,8 +1366,18 @@ auto MCSaves::CampaignMission(MCCampaign campaign, const std::optional<std::stri
 
     if (mission.has_value() && !scenario.empty())
     {
-        mission = MCFanCampaign::MissionNow(FilesPlayed(saves.ScenariosOf(campaign, data)), *mission, scenario)
-                      .value_or(*mission);
+        const std::optional<int32_t> now =
+            MCFanCampaign::MissionNow(FilesPlayed(saves.ScenariosOf(campaign, data)), *mission, scenario);
+
+        // One an update of its package took out is no other mission: its load refuses the save (ReadSave says it so too).
+        if (!now.has_value())
+        {
+            SDL_Log("MCSaves: mission %.*s isn't in its campaign any more", static_cast<int>(scenario.size()),
+                    scenario.data());
+            return MCSave{.Campaign = campaign, .When = MCWhen::Before};
+        }
+
+        mission = now;
     }
 
     if (!mission.has_value())
