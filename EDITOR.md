@@ -559,9 +559,9 @@ The other fields show the order that you select in the list:
 | **Tactic** | How the unit attacks, such as **Attack rear**, **Fire from long** or **Flank left**. |
 | **Move Speed** | **Walk** or **Run** |
 
-If the unit is a target of an objective, a new alignment removes that objective. If the unit is the target of a
-different unit, that unit gets the order **Attack**. If its orders are not correct for the new side, **Attack** replaces
-them. The editor asks you first.
+If the unit is a target of objectives, a new alignment removes them. If the unit is the target of a different unit, that
+unit gets the order **Attack**. The editor asks you first, and does this when you click **OK**. If the orders of the unit
+are not correct for its new side, the editor asks you, and **Attack** replaces them.
 
 ### Orders
 

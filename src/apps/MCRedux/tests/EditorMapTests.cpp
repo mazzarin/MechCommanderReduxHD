@@ -1002,6 +1002,48 @@ TEST_CASE("Editor tools: a turret control given to another power station leaves 
 }
 
 /// <summary>
+/// What a new side of a unit's takes with it: each objective about it, not the first alone, and the orders of the units that
+/// aim at it. They are found without a change to the map, and go together.
+/// </summary>
+TEST_CASE("Editor tools: a unit's side goes with every objective and order about it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::string text = MCEditorPlay::With(Workshop, R"("prey": {)",
+                                          R"("hunter": { "type": "Bulldog", "at": [200, 100], "side": "allied",
+      "orders": { "do": "destroy unit", "target": "prey" } },
+    "watcher": { "type": "Bulldog", "at": [180, 100], "side": "allied", "orders": { "do": "none" } },
+    "prey": {)");
+    text = MCEditorPlay::With(text, R"("primary": false })", R"("primary": false },
+    { "do": "guard units", "targets": ["watcher"], "primary": false },
+    { "do": "capture units", "targets": ["prey"], "primary": false })");
+    OpenedMap opened("tools-side", text);
+    EditorMap& map = opened.Map();
+    const auto orders = [&opened](std::string_view unit)
+    { return static_cast<const MoverObject&>(opened.Get(unit)).brain->type; };
+
+    const std::vector<std::string> before = opened.Contents();
+    const LostReferences lost = map.referencesTo(opened.Get("prey"));
+    CHECK((lost.objectives ==
+           std::vector<Objective*>{*std::next(map.objectives.begin()), *std::prev(map.objectives.end())}));
+    CHECK((lost.units == std::vector<MoverObject*>{static_cast<MoverObject*>(&opened.Get("hunter"))}));
+    CheckSame("line", before, opened.Contents());
+    CHECK_EQ(orders("hunter"), int32_t{BRAIN_KILL});
+
+    map.loseReferences(lost);
+    CHECK_EQ(map.objectives.size(), size_t{2});
+    CHECK_EQ(orders("hunter"), int32_t{BRAIN_ATTACK});
+    CHECK_EQ(orders("watcher"), int32_t{BRAIN_NULL});
+    const LostReferences none = map.referencesTo(opened.Get("prey"));
+    CHECK(none.objectives.empty());
+    CHECK(none.units.empty());
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+/// <summary>
 /// A lake pasted level with the ground beside a wall and a bridge: its shore takes the wall off, as the water tool does,
 /// and leaves the bridge, which crosses water.
 /// </summary>

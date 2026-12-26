@@ -1286,8 +1286,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** (Ctrl+A) selects the whole map with its buildings, units and Drop Zones. The original's command
   had no menu line or key, and left the units out.
-- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
-  The mission now counts as changed, so closing it asks to save.
+- Changing a unit's side takes away the objectives and the other units' orders that name it only with OK, once you said Yes
+  to each. The original took them as you answered, even if the settings were then cancelled, and only the first objective of
+  several.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
