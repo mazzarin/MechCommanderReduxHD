@@ -653,11 +653,6 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
     return std::nullopt;
 }
 
-bool MCMapsThere::HasLoose(const MCListedFile& file) const
-{
-    return _Loose.contains(file.Path) || _Players.contains(file.Path);
-}
-
 std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files,
                                                     const std::vector<std::string>& roots) const
 {
@@ -1157,12 +1152,10 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
         return {};
     };
 
-    std::optional<MCMapsThere> there;
-
     if (!started.Maps.empty())
     {
         PutInOrder(started.Maps, before);
-        Judge(started.Maps, there.emplace(places), whyNotUnpacked);
+        Judge(started.Maps, MCMapsThere(places), whyNotUnpacked);
     }
 
     std::set<std::string> kept;
@@ -1199,12 +1192,8 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
 
         for (const MCListedFile& file : map.List.Files)
         {
-            // The same file copied in by hand is the game folder's own still, as a match's other player may have it.
-            if (there->HasLoose(file))
-            {
-                continue;
-            }
-
+            // One its map maker has loose too, the same or the map wouldn't be here: the map's all the same, as it is for a
+            // match's other player, who has the package alone.
             std::string path = file.Path;
             std::ranges::replace(path, '/', '\\');
             started.Files.emplace(std::move(path), to / file.Path);

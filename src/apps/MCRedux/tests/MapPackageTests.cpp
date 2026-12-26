@@ -834,7 +834,7 @@ namespace
     };
 }
 
-TEST_CASE("Added maps: a match on one compares the same as with its files copied in by hand, and others don't change")
+TEST_CASE("Added maps: a match on one compares the same for its map maker, and others don't change")
 {
     const MCMatchPaths paths;
     const MCGameToAddTo game("match");
@@ -932,30 +932,37 @@ TEST_CASE("Added maps: a match on one compares the same as with its files copied
 
     CHECK_EQ(look(pilots, makers), added);
 
-    // Copied in by hand and added too: every match compares as with the copies alone.
-    for (const auto& [path, file] : pilots)
+    // The map maker's pilots loose too, in the game's folder or their own, with the package beside them: every match
+    // compares as for a player who has the package alone, whichever of the two hosts.
+    for (const bool isPlayers : {false, true})
     {
-        std::string copy = path;
-        std::ranges::replace(copy, '\\', '/');
-        Write(maker.Places.Game / copy, Read(file));
+        const MCGameToAddTo both(isPlayers ? "match-both-saves" : "match-both-game");
+
+        for (const auto& [path, file] : started.Files)
+        {
+            std::string copy = path;
+            std::ranges::replace(copy, '\\', '/');
+            Write((isPlayers ? both.Places.User : both.Places.Game) / copy, Read(file));
+        }
+
+        const auto makersOwn = [&both](const std::function<uint32_t()>& hash)
+        {
+            MCFileSystem::SetGameRoot(both.Places.Game);
+            MCFileSystem::SetUserRoot(both.Places.User);
+            return hash();
+        };
+
+        CHECK(look({}, [&] { return makersOwn(ofStock); }) != stockAlone);
+        Write(both.Maps() / "starfall.mcgmap", Text(Packed(FactsFor(MapFile), files)));
+        const MCAddedMaps::MCStarted makers = MCAddedMaps::Start(both.Places);
+        REQUIRE_EQ(makers.Maps.size(), 1u);
+        CHECK_EQ(makers.Maps[0].Why, "");
+        CHECK_EQ(look(makers.Files, [&] { return makersOwn(ofStock); }), stockAlone);
+        CHECK_EQ(look(makers.Files, [&] { return makersOwn(ofMap); }), added);
     }
-
-    const auto makersStock = [&]
-    {
-        MCFileSystem::SetGameRoot(maker.Places.Game);
-        return ofStock();
-    };
-
-    const uint32_t byHand = look({}, makersStock);
-    CHECK(byHand != stockAlone);
-    Write(maker.Maps() / "starfall.mcgmap", Text(Packed(FactsFor(MapFile), files)));
-    const MCAddedMaps::MCStarted both = MCAddedMaps::Start(maker.Places);
-    REQUIRE_EQ(both.Maps.size(), 1u);
-    CHECK_EQ(both.Maps[0].Why, "");
-    CHECK_EQ(look(both.Files, makersStock), byHand);
 }
 
-TEST_CASE("Map package: a single-player mission has its campaign of one, and no other mission's briefing")
+TEST_CASE("Map package: a single-player mission has its campaign of one and its briefing, and no other mission's")
 {
     MCFacts facts = FactsFor("ridge");
     facts.Kind = MCKind::Solo;
@@ -1103,11 +1110,9 @@ TEST_CASE("Added maps: a file in the player's own folder, which plays first, is 
     Write(game.Maps() / "starfall.mcgmap", Read(sent));
     CHECK(MCAddedMaps::Start(game.Places).Files.empty());
 
-    // The same file is the player's still, as every match counts it.
+    // The same file there is no matter.
     Write(own, std::string(Ground));
-    const MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
-    CHECK_EQ(started.Files.size(), FilesFor(MapFile).size() - 1);
-    CHECK(!started.Files.contains("data\\terrain\\starfall.elv"));
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Files.size(), FilesFor(MapFile).size());
 }
 
 #ifndef _WIN32

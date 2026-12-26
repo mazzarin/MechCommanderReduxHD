@@ -62,9 +62,6 @@ namespace MCAddedMaps
         /// </summary>
         std::optional<std::string> WhyNot(const MCMapPackage::MCList& list) const;
 
-        /// <summary>Whether there is a loose file in <paramref name="file"/>'s place, which is the one that plays.</summary>
-        bool HasLoose(const MCMapPackage::MCListedFile& file) const;
-
         /// <summary>
         /// The loose files of map <paramref name="file"/> to pack: its own, what its mission names of units, pilots,
         /// values and scripts that isn't the game's, and what its scripts include. A solo mission's save game names units
