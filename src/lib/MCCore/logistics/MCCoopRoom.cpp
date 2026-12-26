@@ -304,6 +304,17 @@ std::optional<std::string> MCCoopRoom::Write(std::string_view mission)
 std::optional<std::string> MCCoopRoom::Provide(std::string_view fileName)
 {
     const std::optional<MCNamed> named = Named(fileName);
+    const std::optional<std::string> package =
+        named.has_value() ? named->Package.transform([](const MCCoopPackage& asked) { return asked.Id; })
+                          : std::nullopt;
+
+    // A mission under way and a planning keep the data they began on, whatever the host asks about: their saves are its.
+    if (MCCoopPackages::InUse() && package != MCFanCampaign::InPlayId())
+    {
+        SDL_Log("Co-op room: asked about %.*s with a mission or its planning under way: the data stay as they are",
+                static_cast<int>(fileName.size()), fileName.data());
+        return std::nullopt;
+    }
 
     // The room's data are what its packet's mission is of: a match map's, and 1998's campaigns', the game's own.
     if (!named.has_value() || !named->Package.has_value())

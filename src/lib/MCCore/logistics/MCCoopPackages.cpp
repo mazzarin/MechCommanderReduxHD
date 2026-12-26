@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCCoopPackages.h"
 #include "lib/MCReleaseData.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMainMenuModel.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCUpdater.h"
@@ -49,13 +50,6 @@ namespace
     /// <summary>What a player whose game hasn't the room's package, or has other files of it, is told.</summary>
     constexpr std::string_view NotGotFormat = "Get {} in CAMPAIGNS to join this game.";
     constexpr std::string_view OtherFilesFormat = "This game plays another version of {}. Update both games to join.";
-
-    /// <summary>Whether a mission is under way, which plays the data it started on to its end.</summary>
-    bool InMission()
-    {
-        const std::shared_ptr<MCMission> mission = Mission();
-        return mission != nullptr && mission->State == MCMissionState::Scenario && Scenario() != nullptr;
-    }
 
     /// <summary>The package laid for a co-op room (MCCoopPackages::Lay); none otherwise.</summary>
     std::optional<std::string>& Laid()
@@ -264,6 +258,14 @@ auto MCCoopPackages::LackingNamed(std::string_view title) -> std::optional<std::
     return std::nullopt;
 }
 
+bool MCCoopPackages::InUse()
+{
+    const std::shared_ptr<MCMission> mission = Mission();
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+    return (mission != nullptr && mission->State == MCMissionState::Scenario && Scenario() != nullptr) ||
+           (session.has_value() && session->get().OwnSeatIn.has_value());
+}
+
 bool MCCoopPackages::Lay(const std::optional<std::string>& id, MCOptionalRef<std::string> why)
 {
     if (!id.has_value())
@@ -278,7 +280,7 @@ bool MCCoopPackages::Lay(const std::optional<std::string>& id, MCOptionalRef<std
         return true;
     }
 
-    if (InMission() || !MCFanCampaign::Change(id, why))
+    if (InUse() || !MCFanCampaign::Change(id, why))
     {
         SDL_Log("Co-op: the room's campaign %s isn't laid over the game's data", id->c_str());
         return false;
@@ -292,8 +294,9 @@ bool MCCoopPackages::Lay(const std::optional<std::string>& id, MCOptionalRef<std
 
 void MCCoopPackages::TakeOff()
 {
-    // (A mission still under way keeps its data; the games, or the main menu, take them off once it's over.)
-    if (!Laid().has_value() || InMission())
+    // (Data in use stay; the games, or the main menu, take them off once the mission is over, and a planning's seat is
+    // given back before its campaign goes: MCCoopSession::LetGo.)
+    if (!Laid().has_value() || InUse())
     {
         return;
     }

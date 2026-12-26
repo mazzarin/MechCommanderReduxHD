@@ -88,6 +88,12 @@ namespace MCCoopPackages
     std::optional<std::string> LackingNamed(std::string_view title);
 
     /// <summary>
+    /// Whether the data in play stay as they are: a mission under way plays those it started on to its end, and a co-op
+    /// planning with this game's seat in it (MCCoopSession::OwnSeatIn) saves its campaign in their folder.
+    /// </summary>
+    bool InUse();
+
+    /// <summary>
     /// The room's data: package <paramref name="id"/>'s laid over the game's own (none: the game's own alone), in place
     /// (MCFanCampaign::Change). Nothing when it plays already. Whether it plays now; <paramref name="why"/>, given, says why
     /// not (Change's sentence).

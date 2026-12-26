@@ -6597,6 +6597,22 @@ TEST_CASE_ISOLATED("game: a co-op guest whose host's game goes as NEXT MISSION c
 
 namespace
 {
+    /// <summary>Co-op save <paramref name="save"/> as a later one whose header says it's of a fan campaign.</summary>
+    std::vector<uint8_t> AsFanCampaigns(std::span<const uint8_t> save)
+    {
+        const std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(save);
+        REQUIRE(images.has_value());
+        const std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(save);
+        REQUIRE(campaign.has_value());
+        MCCoopHeader header = campaign->Header();
+        header.Serial++;
+        header.Package = "dh42";
+        header.Scenario = "mis0101";
+        const std::expected<std::vector<uint8_t>, std::string> made = header.SaveOf(*images);
+        REQUIRE(made.has_value());
+        return *made;
+    }
+
     /// <summary>
     /// Port fix (Redux HD): BOB's NEXT MISSION heard, his game goes, and the session is this game's: before this one's results
     /// have closed, or with its room open and his not yet (<paramref name="roomOpen"/>). The co-op room goes on with his
@@ -6611,6 +6627,8 @@ namespace
         REQUIRE(MCTestGame::StartLogistics());
         const std::string id = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Seats, NextMission);
         const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
+        // A later one of a fan campaign's under this campaign's id.
+        const std::vector<uint8_t> fans = AsFanCampaigns(save);
         REQUIRE(MCTestGame::StartCampaignMission());
         Host bob;
         REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
@@ -6630,16 +6648,22 @@ namespace
         const uint32_t bobs = bob.Id();
         CHECK(!MCRoomEnd::HostSaid(bobs, std::to_underlying(MCRoomEnd::MCHow::GoesOn)));
         const auto roomShows = [] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); };
-        const auto saveComes = [&]
+        const auto taken = [&](std::span<const uint8_t> sent)
         {
+            bool all = true;
+
             for (const std::vector<uint8_t>& message :
-                 MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id}, save))
+                 MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id}, sent))
             {
                 std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
                 REQUIRE(piece.has_value());
-                REQUIRE(MCCoopSession::TakeSavePiece(bobs, std::move(*piece)));
+                all = MCCoopSession::TakeSavePiece(bobs, std::move(*piece)) && all;
             }
+
+            return all;
         };
+
+        const auto saveComes = [&] { REQUIRE(taken(save)); };
 
         if (roomOpen)
         {
@@ -6655,6 +6679,10 @@ namespace
         {
             REQUIRE(Mission()->State == MCMissionState::Results);
             REQUIRE(GlobalLog() == nullptr);
+            // The fan campaign's is dropped, the copy kept as it was (red before: taken, and written over it).
+            CHECK(!taken(fans));
+            MCCoopCampaign::FinishKeeping();
+            CHECK(MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>()) == save);
             // (His save of the win was here whole by then: taken last, as it ends the results' wait.)
             saveComes();
             REQUIRE(SettleUntil(roomShows));

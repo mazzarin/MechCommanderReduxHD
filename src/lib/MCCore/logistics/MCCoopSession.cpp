@@ -1869,7 +1869,9 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     {
         const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
 
-        if (!facts.has_value() || facts->Id != _Table.CampaignId)
+        // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): of the campaign's own data too, before it's
+        // written over the copy kept.
+        if (!facts.has_value() || facts->Id != _Table.CampaignId || facts->Package != MCFanCampaign::InPlayId())
         {
             return dropped();
         }

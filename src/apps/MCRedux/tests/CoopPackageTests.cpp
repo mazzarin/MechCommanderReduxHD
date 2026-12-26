@@ -25,6 +25,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
@@ -90,6 +91,8 @@ namespace
     constexpr std::string_view TwoGamesPort = "29224";
     constexpr std::string_view UpdatedPort = "29226";
     constexpr std::string_view ChosenMapPort = "29230";
+    constexpr std::string_view FoldersPort = "29231";
+    constexpr std::string_view PlannedPort = "29232";
     constexpr std::string_view LeftAskingPort = "29242";
     /// <summary>What a game without a file answers of it.</summary>
     constexpr uint32_t NoFile = 0;
@@ -805,6 +808,197 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN shows a fan campaign's mission on its 
     choose.PickCampaign(0);
     Settle();
     CHECK_EQ(choose.Seen().Picture, std::string("map:mis0101"));
+}
+
+namespace
+{
+    /// <summary>Co-op save <paramref name="save"/> as another game would send it with its header saying what <paramref name="say"/> makes it say.</summary>
+    std::vector<uint8_t> SaidOtherwise(std::span<const uint8_t> save, const std::function<void(MCCoopHeader&)>& say)
+    {
+        const std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(save);
+        const std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(save);
+        REQUIRE(campaign.has_value());
+        REQUIRE(images.has_value());
+        MCCoopHeader header = campaign->Header();
+        say(header);
+        const std::expected<std::vector<uint8_t>, std::string> made = header.SaveOf(*images);
+        REQUIRE(made.has_value());
+        return *made;
+    }
+
+    bool Among(const std::vector<MCCoopCopy>& copies, std::string_view id)
+    {
+        return std::ranges::contains(copies, id, &MCCoopCopy::Id);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): each campaigns' co-op saves are kept in
+/// their own save folder alone, whatever a host sends: one of 1998's never among a fan campaign's, nor one of those
+/// among 1998's, by its header or by its seats' own word, the copy already kept there left as it was; and a copy found
+/// in another's folder isn't listed as one of its campaigns'. Red before: each written, over the copy of that id, and
+/// listed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op save is kept and listed among its own package's campaigns alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_folders");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 2> Players = {HostName, GuestName};
+    constexpr uint32_t Newer = 50;
+    const std::string own = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Players, 1);
+    const std::vector<uint8_t> ownSave = MCCoopCampaign::ReadCopy(own).value_or(std::vector<uint8_t>());
+    MCTestGuest::OpenLan();
+    HostRoom(FoldersPort);
+    REQUIRE(MCChooseCampaignModel::Host(PackChoice()));
+    Settle();
+    const std::string fans = Session().Campaign.Id;
+    const std::vector<uint8_t> fansSave = MCCoopCampaign::ReadCopy(fans).value_or(std::vector<uint8_t>());
+    REQUIRE(!fansSave.empty());
+
+    // The package in play: 1998's isn't written there, under its own id or, newer, under that of the copy kept.
+    const std::vector<uint8_t> itsSeats = SaidOtherwise(fansSave,
+                                                        [&own](MCCoopHeader& header)
+                                                        {
+                                                            header.Id = own;
+                                                            header.Serial += Newer;
+                                                            header.Package.reset();
+                                                            header.Scenario.clear();
+                                                        });
+    CHECK_EQ(MCCoopCampaign::KeepCopy(ownSave), MCCoopKept::Refused);
+    CHECK_EQ(MCCoopCampaign::KeepHostsCopy(ownSave, true), MCCoopKept::Refused);
+    CHECK(!MCCoopCampaign::ReadCopy(own).has_value());
+    REQUIRE(MCChooseCampaignModel::Host({.Campaign = MCSaves::MCCampaign::Original}));
+    Settle();
+    REQUIRE(OwnDataPlay());
+    const std::vector<uint8_t> asFans = SaidOtherwise(ownSave,
+                                                      [&fans](MCCoopHeader& header)
+                                                      {
+                                                          header.Id = fans;
+                                                          header.Serial += Newer;
+                                                      });
+
+    // 1998's data in play: the package's isn't, by its header or, its header 1998's, by its seats.
+    CHECK_EQ(MCCoopCampaign::KeepCopy(fansSave), MCCoopKept::Refused);
+    CHECK_EQ(MCCoopCampaign::KeepHostsCopy(fansSave, true), MCCoopKept::Refused);
+    CHECK_EQ(MCCoopCampaign::KeepCopy(itsSeats), MCCoopKept::Refused);
+    CHECK(!Among(MCCoopCampaign::Copies(std::nullopt), fans));
+    CHECK(MCCoopCampaign::ReadCopy(own) == ownSave);
+
+    // Later, on the thread that writes: refused too, and 1998's with the package's id in play there.
+    REQUIRE(MCFanCampaign::Change(std::string(PackId)));
+    const uint64_t later = MCCoopCampaign::KeepLater(fans, asFans, {});
+    MCCoopCampaign::FinishKeeping();
+    CHECK(MCCoopCampaign::KeptLater(later) == std::optional(MCCoopKept::Refused));
+    CHECK(MCCoopCampaign::ReadCopy(fans) == fansSave);
+
+    // One of 1998's found in the package's folder isn't one of its campaigns'.
+    const std::filesystem::path folder =
+        MCFileSystem::ResolveWrite(GamePath(SavePath, fans, MCCoopCampaign::CopyExtension)).parent_path();
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    const std::string file = std::format("{}{}", own, MCCoopCampaign::CopyExtension);
+    std::filesystem::copy_file(MCTestGuest::CoopCopyFile(own), folder / MCFileSystem::FromUtf8(file));
+    const std::vector<MCCoopCopy> listed = MCCoopCampaign::Copies(std::string(PackId));
+    CHECK(Among(listed, fans));
+    CHECK(!Among(listed, own));
+    CHECK(Among(MCCoopCampaign::Copies(std::nullopt), own));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the co-op copies in the game's own folder (a game whose
+/// user folder is the game folder) are 1998's: a fan campaign's data never give them as its own. Red before: listed among
+/// the fan campaign's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op copy in the game folder isn't a fan campaign's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    constexpr std::array<std::string_view, 2> Players = {HostName, GuestName};
+    const std::string own = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Players, 1);
+    const std::filesystem::path kept = MCTestGuest::CoopCopyFile(own);
+    const MCScratchGame game("copies");
+    game.Manifest(PackId, ManifestOf(PackId, PackName, PackVersion, {}));
+    const std::filesystem::path saves = MCFileSystem::GameRoot() / "data" / "savegame";
+    std::filesystem::create_directories(saves);
+    std::filesystem::copy_file(kept, saves / kept.filename());
+    const MCTestFans::MCPackageWrites writes(PackId);
+    MCFanCampaign::MCReader reader{std::string(PackId)};
+    CHECK(reader.FindFileSources(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)).empty());
+    CHECK(MCCoopCampaign::Copies(std::string(PackId)).empty());
+    CHECK(Among(MCCoopCampaign::Copies(std::nullopt), own));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the data in play stay while this game's seat is in the
+/// planning's logistics, whatever map the room's host asks about: the planning's changes are saved among the package's
+/// copies, and its data come off once the campaign goes. Red before: off at once, and the save written among 1998's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's word of another map leaves a fan campaign's planning its data and its save")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_planned");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    MCTestGuest::OpenLan();
+    HostRoom(PlannedPort);
+    REQUIRE(MCChooseCampaignModel::Host(PackChoice()));
+    Settle();
+    const std::string id = Session().Campaign.Id;
+    REQUIRE(MCCoopSession::PutOwnSeatIn());
+    const uint32_t before = Session().Campaign.Serial;
+    ResourcePoints++;
+    Session().SeatChanged(*Session().OwnSeatIn);
+
+    // A match's map, one of 1998's campaign's, and another package's: each lets the planning be.
+    const std::string match = GamePath(SavePath, "ARENA", Extension);
+    const std::string another = PacketPath(PackFirst, MCCoopPackage{.Id = std::string(NotGotId), .Key = 1});
+
+    for (const std::string& asked : {match, PacketPath(PackSecond, std::nullopt), another})
+    {
+        const MCTest::Scope scope{asked};
+        CHECK(!MCCoopRoom::Provide(asked).has_value());
+        CHECK(PackPlays());
+    }
+
+    // The match loaded all the same, by a host that goes on without this game: not the planning's end.
+    MCCoopSession::RoomPlaysMatch();
+    CHECK(MCCoopSession::Current().has_value());
+
+    // The planning left, and the campaign: saved in its own folder, then its data off.
+    MCCoopSession::LetGo();
+    MCCoopCampaign::FinishKeeping();
+    CHECK(OwnDataPlay());
+    CHECK(!Among(MCCoopCampaign::Copies(std::nullopt), id));
+    const std::vector<MCCoopCopy> copies = MCCoopCampaign::Copies(std::string(PackId));
+    REQUIRE_EQ(copies.size(), size_t{1});
+    CHECK_EQ(copies.front().Id, id);
+    CHECK(MCSerialBefore(before, copies.front().Serial));
 }
 
 /// <summary>

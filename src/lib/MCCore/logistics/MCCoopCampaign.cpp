@@ -590,11 +590,19 @@ namespace
         return missing;
     }
 
+    /// <summary>The campaigns of fan campaign package <paramref name="package"/> as the log says them; none: 1998's.</summary>
+    std::string CampaignsOf(const std::optional<std::string>& package)
+    {
+        return package.value_or("1998's campaigns");
+    }
+
     /// <summary>The mission and planet a seat's image is a save of.</summary>
     struct MCSeatFacts
     {
         int32_t Mission = 0;
         int32_t Planet = 0;
+        /// <summary>The fan campaign's package it says it's of (MCFanCampaign::ReadSaveRecord); none when it says none.</summary>
+        std::optional<std::string> Package;
     };
 
     /// <summary>Whether a save's 'Mechs' chassis are looked up in the game's files: the game's thread's alone.</summary>
@@ -707,7 +715,10 @@ namespace
             }
         }
 
-        return MCSeatFacts{.Mission = *mission, .Planet = *planet};
+        return MCSeatFacts{.Mission = *mission,
+                           .Planet = *planet,
+                           .Package = MCFanCampaign::ReadSaveRecord(campaign).transform(
+                               [](const MCFanCampaign::MCSaveRecord& record) { return record.Package; })};
     }
 
     /// <summary>A co-op save read and checked: its facts, its header's other parts, and each seat's and opening's image.</summary>
@@ -754,6 +765,13 @@ namespace
         {
             return std::unexpected(std::format("{}'s image is a save of planet {}'s mission {}, the header's {}'s {}",
                                                what, seat->Planet, seat->Mission, facts.Planet, facts.Mission));
+        }
+
+        // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): (one at a fan campaign's end names no package.)
+        if (seat->Package.has_value() && seat->Package != facts.Package)
+        {
+            return std::unexpected(std::format("{}'s image is a save of {}, the header's of {}", what, *seat->Package,
+                                               CampaignsOf(facts.Package)));
         }
 
         return std::move(*image);
@@ -1041,16 +1059,38 @@ namespace
     struct MCCopyPlace
     {
         explicit MCCopyPlace(std::string_view id)
-            : Id(id), Read(MCFileSystem::Resolve(CopyPath(id))), Write(MCFileSystem::ResolveWrite(CopyPath(id)))
+            : Id(id)
+            , Package(MCFanCampaign::InPlayId())
+            , Read(MCFileSystem::Resolve(CopyPath(id)))
+            , Write(MCFileSystem::ResolveWrite(CopyPath(id)))
         {
         }
 
         /// <summary>One only read, of a campaign whose data isn't in play: where <paramref name="reader"/> finds it.</summary>
-        MCCopyPlace(std::string_view id, MCFanCampaign::MCReader& reader) : Id(id), Read(reader.Resolve(CopyPath(id)))
+        MCCopyPlace(std::string_view id, MCFanCampaign::MCReader& reader)
+            : Id(id), Package(reader.Id()), Read(reader.Resolve(CopyPath(id)))
         {
         }
 
+        /// <summary>
+        /// Whether a save of <paramref name="facts"/> goes here: each package's campaigns have a save folder of their own,
+        /// 1998's the game's (logged when it doesn't).
+        /// </summary>
+        bool Takes(const MCCoopCopy& facts) const
+        {
+            if (facts.Id == Id && facts.Package == Package)
+            {
+                return true;
+            }
+
+            SDL_Log("Co-op: a save of campaign %s of %s refused as campaign %s's of %s", facts.Id.c_str(),
+                    CampaignsOf(facts.Package).c_str(), Id.c_str(), CampaignsOf(Package).c_str());
+            return false;
+        }
+
         std::string Id;
+        /// <summary>The fan campaign whose save folder it is in (MCFanCampaign::MCPackage::Id); none: the game's.</summary>
+        std::optional<std::string> Package;
         std::filesystem::path Read;
         std::filesystem::path Write;
     };
@@ -1675,6 +1715,7 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
         Id = MCRandomId();
     }
 
+    Package = MCFanCampaign::InPlayId();
     Serial = 0;
     DealTurn = 0;
     Planet = CurPlanet;
@@ -1815,11 +1856,11 @@ MCCoopHeader MCCoopCampaign::Header() const
                         .AllTech = AllTech,
                         .DealTurn = DealTurn,
                         .Openings = Openings.size(),
-                        .Package = MCFanCampaign::InPlayId()};
+                        .Package = Package};
 
     if (const std::shared_ptr<MCMission> mission = ::Mission();
-        header.Package.has_value() && mission != nullptr && Mission >= 0 &&
-        static_cast<size_t>(Mission) < mission->Scenarios.size())
+        header.Package.has_value() && header.Package == MCFanCampaign::InPlayId() && mission != nullptr &&
+        Mission >= 0 && static_cast<size_t>(Mission) < mission->Scenarios.size())
     {
         header.Scenario = mission->Scenarios[static_cast<size_t>(Mission)];
     }
@@ -1914,12 +1955,12 @@ std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<c
     if (read->Facts.Package != MCFanCampaign::InPlayId())
     {
         return Refused(std::format("co-op campaign {} is of {}, and the game's data are {}'s", read->Facts.Id,
-                                   read->Facts.Package.value_or("1998's campaigns"),
-                                   MCFanCampaign::InPlayId().value_or("1998's campaigns")));
+                                   CampaignsOf(read->Facts.Package), CampaignsOf(MCFanCampaign::InPlayId())));
     }
 
     MCCoopCampaign campaign;
     campaign.Id = read->Facts.Id;
+    campaign.Package = read->Facts.Package;
     campaign.Serial = read->Facts.Serial;
     campaign.Planet = read->Facts.Planet;
     campaign.Mission = read->Facts.Mission;
@@ -2144,6 +2185,12 @@ namespace
         }
 
         const MCCopyPlace place(read->Facts.Id);
+
+        if (!place.Takes(read->Facts))
+        {
+            return MCCoopKept::Refused;
+        }
+
         std::optional<MCKeptCopy> known = KnownCopy(place);
         return WriteCopy(place, read->Facts, image, hosts, backUp,
                          known.has_value() ? std::expected<MCKeptCopy, MCCopyUnread>(std::move(*known))
@@ -2164,9 +2211,8 @@ namespace
             return MCCoopKept::Refused;
         }
 
-        if (read->Facts.Id != place.Id)
+        if (!place.Takes(read->Facts))
         {
-            SDL_Log("Co-op: a save of campaign %s refused as campaign %s's", read->Facts.Id.c_str(), place.Id.c_str());
             return MCCoopKept::Refused;
         }
 
@@ -2400,6 +2446,13 @@ std::vector<MCCoopCopy> MCCoopCampaign::Copies(const std::optional<std::string>&
         if (!facts.has_value())
         {
             SDL_Log("Co-op: %s refused: %s", CopyPath(id).c_str(), facts.error().c_str());
+            continue;
+        }
+
+        // Port-only (the workspace's SPEC-coop.md, "Hosting"): one found under the package's folder (1998's, where the
+        // game folder is the user folder) is another's.
+        if (facts->Package != package)
+        {
             continue;
         }
 

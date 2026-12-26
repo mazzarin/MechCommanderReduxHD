@@ -647,6 +647,11 @@ struct MCCoopCampaign
     std::string Id;
     /// <summary>How many times the campaign has been saved (a game keeps the copy of the highest).</summary>
     uint32_t Serial = 0;
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the fan campaign's package it's of, as it was made
+    /// or read (MCCoopCopy's); its saves are kept in that one's save folder alone.
+    /// </summary>
+    std::optional<std::string> Package;
     /// <summary>The campaign's planet (CurPlanet: 0 1998's campaign, 1 the expansion's).</summary>
     int32_t Planet = 0;
     /// <summary>The campaign's current mission (MCLogistics::CurrentMission).</summary>
