@@ -115,7 +115,8 @@ public:
     /// </summary>
     void OnCloseDocument() override;
     /// <summary>
-    /// Port-only (Redux HD): warns of what kept a saved map's pictures from being drawn, and of the marks they leave out.
+    /// Port-only (Redux HD): says in the status bar that a saved map's pictures are drawn, and warns of what kept one from
+    /// being so, and of the marks they leave out.
     /// </summary>
     void tellHdPictures();
     /// <summary>
@@ -161,6 +162,8 @@ private:
     OwnPictures _ownPictures;
     /// <summary>What the status bar said of the last save, said again once its pictures are drawn.</summary>
     CString _savedText;
+    /// <summary>They have been drawn since, and the status bar hasn't said it again yet.</summary>
+    bool _picturesDone = false;
     /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
     int32_t _changes = 0;
     int32_t _changesInCopy = 0;

@@ -68,7 +68,9 @@ struct MapListing
 struct MapProblems
 {
     std::vector<MCMapProblem> list;
-    /// <summary>The map has something of a mission (MCHasMission); without, what a mission needs isn't listed.</summary>
+    /// <summary>
+    /// The map has something of a mission (MCHasMission), or its mission's text; without, what a mission needs isn't listed.
+    /// </summary>
     bool hasMission = false;
 };
 
@@ -311,6 +313,8 @@ public:
     /// Port-only (Redux HD): the map's problems as it is now, as the Problems pane shows them (network/MCMapProblems.h).
     /// </summary>
     MapProblems findProblems();
+    /// <summary>Port-only (Redux HD): the state <see cref="findProblems"/> works from; another when it may find others.</summary>
+    ProblemsState problemsState() const;
     /// <summary>
     /// Port-only (Redux HD): takes from the open map's own movement map (<paramref name="name"/>, a path without an
     /// extension) what the editor would make otherwise (KeptMovement), if the file is of its ground

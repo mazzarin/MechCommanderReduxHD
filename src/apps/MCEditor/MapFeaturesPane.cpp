@@ -789,10 +789,10 @@ void MapFeaturesPane::OnUpdateCmdUI([[maybe_unused]] CFrameWnd* pTarget, [[maybe
 
     std::ranges::for_each(_tiles, update);
 
-    // Of the matches, those that show.
+    // Of the matches, those that show, and the one Enter picks.
     for (size_t i = 0; i < _found.size(); i++)
     {
-        if (CRect visible; visible.IntersectRect(tileRect(i), _grid) != FALSE)
+        if (CRect visible; visible.IntersectRect(tileRect(i), _grid) != FALSE || i == _marked.value_or(0))
         {
             update(_found[i]);
         }

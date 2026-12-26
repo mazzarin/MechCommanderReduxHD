@@ -1088,6 +1088,8 @@ To clear the search box, push Esc.
 3. Push Enter to go to the next result. Push Shift+Enter to go to the result before it.
 4. Push Esc to close the bar.
 
+You can also type the name that the [text file](#the-text-file-of-a-mission) gives to a building or a unit.
+
 The bar shows the number of results. Orange corners show the current result. Light blue corners show the other results.
 **Find...** finds buildings, units, drop zones, walls and bridges.
 
@@ -1109,7 +1111,7 @@ Click a problem to select its cause on the map.
 | "This mission needs at least one objective." | Set an [objective](#objectives). |
 | "Each team needs 3 drop zones..." | Make sure that each team has 3 drop zones. |
 | "Team 1 has no objective." | Set an objective for Team 1. |
-| "This map has...computer units; a match holds 232." | Remove units until the map has 232. |
+| "This map has...computer units; a match holds 232." | Remove units until the map has 232. A solo mission has the same limit. |
 | "This map has too many objects for the original game." | Remove some things. Refer to [Limits and Compatibility](#limits-and-compatibility). |
 | "A Turret Control isn't linked to a turret." | [Link](#links) the control. If it has no function, remove it. |
 | "...is no longer on the map." | Give the unit a new [target](#orders). |
@@ -1119,6 +1121,7 @@ Click a problem to select its cause on the map.
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
+| "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
@@ -1128,7 +1131,8 @@ Click a problem to select its cause on the map.
 | "NAME.mission.json, line 12:..." | Correct that line of the [text file](#mistakes-in-the-file). The map does not show the mission of the file until then. |
 | A note about the files of a map of the game | Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 
-If a map has no units and no drop zones, the pane shows that the map has no mission. You can then use **Save Map Only**.
+A new map has no mission, and the pane shows that. The map has a mission after you add a unit, a drop zone, a link or an
+event, or change an objective. Until then, you can use **Save Map Only**.
 
 ## Save and Recover
 

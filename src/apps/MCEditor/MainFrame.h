@@ -159,8 +159,8 @@ private:
     /// <summary>Find on the map, over the view shown.</summary>
     FindBar _findBar;
     /// <summary>The map as the problems were last listed, and as the timer last saw it.</summary>
-    std::optional<MapState> _problemsState;
-    std::optional<MapState> _lastState;
+    std::optional<ProblemsState> _problemsState;
+    std::optional<ProblemsState> _lastState;
     /// <summary>The multiplayer view is shown.</summary>
     bool _multiplayer = true;
 };

@@ -6,8 +6,10 @@
 #include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
+#include "MCFileSizeLimit.h"
 
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorPalette.h"
 #include "../../MCEditor/EditorTile.h"
 #include "../../MCEditor/EditorUtil.h"
 #include "../../MCEditor/EditorWindow.h"
@@ -15,9 +17,12 @@
 #include "../../MCEditor/GroupAction.h"
 #include "../../MCEditor/LinkTool.h"
 #include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapFind.h"
 #include "../../MCEditor/MapOverlay.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/MissionText.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/MultiMap.h"
 #include "../../MCEditor/ObjectCopy.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/Objective.h"
@@ -30,6 +35,7 @@
 #include "../../MCEditor/VertexTool.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -277,6 +283,54 @@ namespace
     }
 
     constexpr int32_t RaiseStep = 1;
+
+    /// <summary>The smallest new map, flat and empty.</summary>
+    constexpr NewMapSettings EmptyGround = {.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0};
+
+    /// <summary>Makes <paramref name="document"/> a new match or solo map.</summary>
+    void MakeEmptyMap(MapDocument& document, bool match)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.makeMap(match, EmptyGround).value_or(false));
+    }
+
+    /// <summary>A 'Mech put on <paramref name="map"/>.</summary>
+    MoverObject& AddMech(EditorMap& map, int32_t col, int32_t row, int32_t side)
+    {
+        auto* const mech = new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), col, row, side, 0);
+        REQUIRE(map.addMover(mech));
+        return *mech;
+    }
+
+    /// <summary>The problems of <paramref name="kind"/> in <paramref name="document"/>'s map, a line each.</summary>
+    std::string ProblemsOf(MapDocument& document, MCMapProblemKind kind)
+    {
+        std::string lines;
+
+        for (const MCMapProblem& problem : document.findProblems().list)
+        {
+            lines += problem.Kind == kind ? problem.Sentence + "\n" : "";
+        }
+
+        return lines;
+    }
+
+    /// <summary>What <paramref name="call"/> threw of a file's (CFileException's cause); none when it threw nothing.</summary>
+    template <typename Call> int32_t ThrownBy(const Call& call)
+    {
+        try
+        {
+            call();
+        }
+        catch (CFileException* exception)
+        {
+            const int32_t cause = exception->m_cause;
+            exception->Delete();
+            return cause;
+        }
+
+        return CFileException::none;
+    }
 }
 
 /// <summary>
@@ -1001,5 +1055,216 @@ TEST_CASE("Editor core: a map whose objects weren't all written says so as it op
     // A copy of the whole file cut in the middle, and one short of a few bytes.
     CHECK_EQ(opened(whole.substr(0, first + (whole.size() - first) / RecordSize / 2 * RecordSize)).second, CutShort);
     CHECK_EQ(opened(whole.substr(0, whole.size() - 2)).second, CutShort);
+}
+
+TEST_CASE("Editor core: a new map isn't told what a mission needs until it has something of one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("begun");
+    constexpr int32_t TimeLimit = 60;
+
+    for (const bool match : {false, true})
+    {
+        MapDocument document;
+        MakeEmptyMap(document, match);
+        const MapProblems fresh = document.findProblems();
+        CHECK(!fresh.hasMission);
+        CHECK(fresh.list.empty());
+
+        // An objective set, before anything is on the map.
+        Objective& objective = *document.map->objectives.front();
+        objective.timeLimit = TimeLimit;
+        const MapProblems begun = document.findProblems();
+        CHECK(begun.hasMission);
+        CHECK(!begun.list.empty());
+        objective.timeLimit = 0;
+        CHECK(!document.findProblems().hasMission);
+
+        // One taken away, and an event.
+        std::list<Objective*> taken;
+        taken.splice(taken.begin(), document.map->objectives, document.map->objectives.begin());
+        CHECK(document.findProblems().hasMission);
+        document.map->objectives.splice(document.map->objectives.begin(), taken);
+        document.map->events.push_back({.Name = "Reinforce"});
+        CHECK(document.findProblems().hasMission);
+        document.map->events.clear();
+
+        // A mission's text that says little yet.
+        document.missionText.text = "{}";
+        CHECK(document.findProblems().hasMission);
+    }
+}
+
+TEST_CASE("Editor core: a unit's own script is looked for again as it comes and goes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("own-script");
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    unit.script = "lookout";
+    const std::string missing = std::format("{} runs the script \"lookout\", which isn't in "
+                                            "Data\\Missions\\Warriors.\n",
+                                            objectLibrary->moverName(unit.id));
+    const ProblemsState without = document.problemsState();
+    CHECK(ProblemsOf(document, MCMapProblemKind::UnscriptedUnit).ends_with(missing));
+    CHECK(document.problemsState() == without);
+
+    // Another program's, so the map is as it was.
+    MCEditorTestFiles::WriteBytes(script, "module lookout : integer;\n");
+    CHECK(document.problemsState() != without);
+    CHECK_EQ(ProblemsOf(document, MCMapProblemKind::UnscriptedUnit), "");
+    std::filesystem::remove(script);
+    CHECK(document.problemsState() == without);
+}
+
+TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("event-path");
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    unit.name = "warden";
+    MCMissionOrders orders;
+    orders.Path = {{110, 100}, {0, 0}};
+    MCEventAction act{.Act = MCEventAct::Orders, .Units = {"warden"}, .Orders = {orders}};
+    document.map->events.push_back({.Name = "Reinforce", .Do = {act}});
+    const std::string found = ProblemsOf(document, MCMapProblemKind::BlockedPoint);
+    CHECK(found.starts_with("The path \"Reinforce\" gives "));
+    CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
+    CHECK_EQ(std::ranges::count(found, '\n'), 1);
+}
+
+TEST_CASE("Editor core: a third side that fights alongside a team is mended at that team's bays")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("mended");
+    constexpr int32_t RepairsAt = 40;
+    MapDocument document;
+    MakeEmptyMap(document, true);
+    MCEditorPlay::PutBuilding(*document.map, "Mech Repair Bay", 150, 150);
+    document.map->objects.back()->side = MCMapSide::Team1;
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Third);
+    unit.repairsAt = RepairsAt;
+    auto& match = static_cast<MultiMap&>(*document.map);
+    const auto unmended = [&document] { return ProblemsOf(document, MCMapProblemKind::UnmendedUnit); };
+
+    match.thirdSide.Ally = 0;
+    CHECK_EQ(unmended(), "");
+    match.thirdSide.Ally = 1;
+    CHECK(unmended().contains("has no Mech Repair Bay."));
+    match.thirdSide.Ally.reset();
+    CHECK(unmended().contains("has no Mech Repair Bay."));
+
+    // Its own script says what it does, not its settings.
+    unit.script = "lookout";
+    CHECK_EQ(unmended(), "");
+}
+
+TEST_CASE("Editor core: Find finds a unit by its name in the mission")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("find");
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    MoverObject& unit = AddMech(*document.map, 120, 120, MCMapSide::Team2);
+    unit.name = "w\u00e4rden";
+    MapFind find;
+    find.setText("w\xe4rd");
+    CHECK(find.update(*document.map, document.mapState(), {}));
+    REQUIRE(find.shown() != nullptr);
+    CHECK_EQ(find.shown()->piece.Col, 120);
+    CHECK_EQ(std::string(find.countText().GetString()), "1 of 1");
+}
+
+/// <summary>
+/// EB-041 (fixed): the palette loose in the game's folder is read there; the original put the game's folder before its
+/// path a second time, and then opened no map.
+/// </summary>
+TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("loose-palette");
+    // A header of four bytes, and 256 colours of six bits a part.
+    constexpr size_t HeaderSize = 4;
+    constexpr size_t ColorBytes = 0x300;
+    constexpr char Part = 21;
+    MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
+                                  std::string(HeaderSize, '\0') + std::string(ColorBytes, Part));
+    MapDocument document;
+    CHECK_EQ(ThrownBy([&document] { MakeEmptyMap(document, false); }), CFileException::none);
+    REQUIRE(editorPalette->bitmapInfo != nullptr);
+    const RGBQUAD& color = editorPalette->bitmapInfo->bmiColors[100];
+    CHECK_EQ(color.rgbRed, color.rgbGreen);
+    CHECK_EQ(color.rgbRed, color.rgbBlue);
+    CHECK(color.rgbRed != 0);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+TEST_CASE("Editor core: a file that's closed or can't be read throws, as MFC's does")
+{
+    std::byte byte{};
+    CFile closed;
+    CHECK_EQ(ThrownBy([&] { closed.Read(&byte, sizeof(byte)); }), CFileException::invalidFile);
+    CHECK_EQ(ThrownBy([&] { closed.Write(&byte, sizeof(byte)); }), CFileException::invalidFile);
+    CHECK_EQ(ThrownBy([&] { static_cast<void>(closed.GetLength()); }), CFileException::invalidFile);
+    // Closing it again is nothing.
+    CHECK_EQ(ThrownBy([&] { closed.Close(); }), CFileException::none);
+
+    // The C library opens a folder to read, and reads nothing of it.
+    const std::unique_ptr<std::FILE, decltype(&std::fclose)> folder(
+        std::fopen(std::filesystem::temp_directory_path().c_str(), "rb"), &std::fclose);
+    REQUIRE(folder != nullptr);
+    CStdioFile unreadable(folder.get());
+    CString line;
+    CHECK_EQ(ThrownBy([&] { static_cast<void>(unreadable.ReadString(line)); }), CFileException::hardIO);
+}
+
+/// <summary>A dispatch too short to be written before it's closed fails its save on a full disk (MCFileSizeLimit).</summary>
+TEST_CASE_ISOLATED("Editor core: a dispatch the disk has no room for fails its save as it's closed")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("full-disk");
+    const std::filesystem::path file = game.DataFolder() / "dispatch.txt";
+    constexpr rlim_t FullAt = 64;
+    MissionText text;
+    text.title = "A valley of our own";
+    const auto write = [&] { REQUIRE(text.write(CString(file.c_str()), 0, 0, 0, 0)); };
+    CHECK_EQ(ThrownBy(write), CFileException::none);
+    REQUIRE(std::filesystem::file_size(file) > FullAt);
+    const MCFileSizeLimit full(FullAt);
+    REQUIRE(full.Set());
+    CHECK(ThrownBy(write) != CFileException::none);
 }
 #endif

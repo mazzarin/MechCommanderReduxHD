@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 class EditorMap;
 
 /// <summary>
@@ -13,4 +16,16 @@ struct MapState
     int32_t action = -1;
 
     bool operator==(const MapState&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): tells what a map's problems are worked out from: the map as it is, and which of its units' own
+/// scripts are there (OwnScript.h's looseUnitScripts), which another program adds and takes away.
+/// </summary>
+struct ProblemsState
+{
+    MapState map;
+    std::vector<std::string> scripts;
+
+    bool operator==(const ProblemsState&) const = default;
 };

@@ -8,6 +8,7 @@
 #include "MapDocumentFiles.h"
 #include "MapName.h"
 #include "MapPack.h"
+#include "MapProblems.h"
 #include "TileLibrary.h"
 #include "platform/MCUtf8Path.h"
 
@@ -180,6 +181,14 @@ namespace
             return std::unexpected(std::format("save {} under another name first: a campaign's mission has a short "
                                                "name, of the letters a to z, 0 to 9, _ and - alone",
                                                name));
+        }
+
+        // It may be built as its text says, and a script of a unit's gone since.
+        if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits((*open)->map()); !units.empty())
+        {
+            return std::unexpected(std::format("a unit of {} runs the script \"{}\", which isn't in "
+                                               "Data/Missions/Warriors",
+                                               name, units.front().Script));
         }
 
         const std::optional<std::string> why = whyMapNotBuilt(name.c_str());

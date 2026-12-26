@@ -102,8 +102,8 @@ public:
     HANDLE m_hFile = hFileNull;
 
 protected:
-    /// <summary>The C library's file behind m_hFile.</summary>
-    std::FILE* Stream() const { return static_cast<std::FILE*>(m_hFile); }
+    /// <summary>The C library's file behind m_hFile; throws a CFileException* when it's closed, as every call does.</summary>
+    std::FILE* Stream() const;
     /// <summary>Notes that the file is read (or written) next, moving between the two as the C library asks.</summary>
     void Turn(bool writes);
 

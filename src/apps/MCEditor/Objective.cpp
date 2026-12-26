@@ -266,6 +266,14 @@ bool Objective::isSet() const
     return type != OBJECTIVE_NONE && (!needsValue || targetsSet() > 0);
 }
 
+bool Objective::isAsNew() const
+{
+    const Objective fresh(OBJECTIVE_DESTROY_ALL);
+    return type == fresh.type && name == fresh.name && primary == fresh.primary && hasMarker == fresh.hasMarker &&
+           afterLastAction == fresh.afterLastAction && withdrawnCount == fresh.withdrawnCount &&
+           timeLimit == fresh.timeLimit && reward == fresh.reward && endsWithPrimaries == fresh.endsWithPrimaries;
+}
+
 int32_t Objective::targetsSet() const
 {
     return static_cast<int32_t>(std::ranges::count_if(parameters, [](const Parameter* parameter)

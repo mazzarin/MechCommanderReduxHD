@@ -24,6 +24,11 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement);
 bool isCellBlocked(const ScenarioMap& movement, int32_t col, int32_t row);
 
 /// <summary>
+/// The units of <paramref name="map"/> whose own script isn't there: the game stops as the mission loads.
+/// </summary>
+std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map);
+
+/// <summary>
 /// The units on cells <paramref name="movement"/> blocks, which the save says can't move (1998's own check, part of
 /// 0x0044b560).
 /// </summary>

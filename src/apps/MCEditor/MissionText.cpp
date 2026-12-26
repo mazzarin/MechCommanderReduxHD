@@ -34,7 +34,12 @@ namespace
             }
 
             section += line;
-            file.ReadString(line, LINE_SIZE);
+
+            // Port: the original goes on with the same line when there is no other to read.
+            if (file.ReadString(line, LINE_SIZE) == nullptr)
+            {
+                break;
+            }
         }
     }
 
@@ -224,5 +229,7 @@ bool MissionText::write(const CString& path, long artillerySmall, long artillery
     file.WriteString(formatWithString("%%fm%%fc6%%c**%s**%%n\n", IDS_TACTICAL_NOTICE));
     writeSection(file, "%fs%fc2*", closing, SECTION_END);
     file.WriteString(formatWithString("%%fc6<<<<%s\n", IDS_END_DISPATCH));
+    // Port: closed here, for the last of it to be written, or the save to fail.
+    file.Close();
     return true;
 }
