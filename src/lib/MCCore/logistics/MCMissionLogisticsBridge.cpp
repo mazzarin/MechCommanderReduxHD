@@ -1058,7 +1058,8 @@ namespace MCMissionLogisticsBridge
 
         for (const std::shared_ptr<MCMechWarrior>& warrior : results.Spares)
         {
-            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior); result != 0)
+            if (const int32_t result = MissionResultsWarriorProfileWriter(ProfileName(packet), *warrior, 0, true);
+                result != 0)
             {
                 return result;
             }
@@ -1170,7 +1171,8 @@ namespace MCMissionLogisticsBridge
         return 0;
     }
 
-    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior, uint32_t seatNumber)
+    int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior, uint32_t seatNumber,
+                                               bool spare)
     {
         MCFitIniFile file;
 
@@ -1188,10 +1190,10 @@ namespace MCMissionLogisticsBridge
         file.WriteIdString("pilotVideo", warrior.VideoStr);
         file.WriteIdString("Picture", warrior.Picture);
         file.WriteIdString("Brain", warrior.BrainStr);
-        file.WriteIdBoolean("Assigned", true);
+        file.WriteIdBoolean("Assigned", !spare);
 
         // Statuses 3, 5 and 6: the pilot got out.
-        if (warrior.Status == 3 || warrior.Status == 5 || warrior.Status == 6)
+        if (!spare && (warrior.Status == 3 || warrior.Status == 5 || warrior.Status == 6))
         {
             file.WriteIdBoolean("Ejected", true);
         }
