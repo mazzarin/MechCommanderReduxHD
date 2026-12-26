@@ -57,6 +57,8 @@ using CommandTest = std::function<bool(uint32_t command)>;
 /// <paramref name="has"/> says there are: a menu left empty goes, and the lines around nothing.
 /// </summary>
 std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has);
+/// <summary>The text of <paramref name="command"/> in <paramref name="menus"/>; empty for one they haven't.</summary>
+std::string menuTextOf(const std::vector<MenuEntry>& menus, uint32_t command);
 /// <summary>The popup menu <paramref name="id"/>, of those commands.</summary>
 std::vector<MenuEntry> popupMenuOf(uint32_t id, const CommandTest& has);
 /// <summary>The shortcuts, in the script's order.</summary>

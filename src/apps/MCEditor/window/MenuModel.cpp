@@ -201,6 +201,24 @@ std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has)
     return menus;
 }
 
+std::string menuTextOf(const std::vector<MenuEntry>& menus, uint32_t command)
+{
+    for (const MenuEntry& entry : menus)
+    {
+        if (entry.kind == MenuEntry::Kind::Item && entry.command == command)
+        {
+            return entry.text;
+        }
+
+        if (std::string text = menuTextOf(entry.entries, command); !text.empty())
+        {
+            return text;
+        }
+    }
+
+    return {};
+}
+
 std::vector<MenuEntry> popupMenuOf(uint32_t id, const CommandTest& has)
 {
     std::vector<MenuEntry> menus = readMenu(id);

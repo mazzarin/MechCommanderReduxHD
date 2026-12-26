@@ -10,14 +10,10 @@ namespace
     /// <summary>The label's style and id.</summary>
     inline constexpr DWORD LABEL_STYLE = WS_CHILD | WS_VISIBLE;
     inline constexpr UINT LABEL_ID = 0xffff;
-    /// <summary>The number box: an edit box taking digits, or a list (disabled and hidden, as the original makes it).</summary>
+    /// <summary>The number box, which takes digits.</summary>
     inline constexpr DWORD NUMBER_EDIT_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER;
-    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_TABSTOP | DROP_DOWN_STYLE;
     /// <summary>How much taller a list's rectangle is than its box, for its drop-down.</summary>
     inline constexpr int32_t LIST_DROP_HEIGHT = 0x32;
-    /// <summary>The numbers a number list offers after All.</summary>
-    inline constexpr int32_t FIRST_LIST_NUMBER = 1;
-    inline constexpr int32_t LIST_NUMBER_END = 0x32;
     /// <summary>The target box's styles and the pick button's.</summary>
     inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY | WS_EX_CONTROLPARENT;
     inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
@@ -63,7 +59,7 @@ ON_WM_RBUTTONDOWN()
 ON_MESSAGE(WM_EDITOR_PICK_LEFT, &ParameterField::OnPickLeft)
 END_MESSAGE_MAP()
 
-ParameterField::ParameterField(std::unique_ptr<ParameterEdit> edit) : _edit(std::move(edit))
+ParameterField::ParameterField(std::shared_ptr<ParameterEdit> edit) : _edit(std::move(edit))
 {
 }
 
@@ -114,7 +110,11 @@ ON_COMMAND(IDC_OBJECTIVE_AREA_PICK, &AreaField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &AreaField::OnPicked)
 END_MESSAGE_MAP()
 
-AreaField::AreaField(AreaParameter& area) : ParameterField(std::make_unique<AreaEdit>(area)), text(_edit->text())
+AreaField::AreaField(AreaParameter& area) : AreaField(std::make_shared<AreaEdit>(area))
+{
+}
+
+AreaField::AreaField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit)), text(_edit->text())
 {
 }
 
@@ -147,57 +147,16 @@ LRESULT AreaField::OnPicked(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-NumberField::NumberField(NumberParameter& number, bool list)
-    : ParameterField(std::make_unique<NumberEdit>(number)), number(number), list(list)
+NumberField::NumberField(NumberParameter& number) : ParameterField(std::make_shared<NumberEdit>(number))
 {
 }
 
 BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
-    CRect box = rect;
-
-    if (!list)
-    {
-        // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
-        CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id);
-    }
-    else
-    {
-        box.bottom += LIST_DROP_HEIGHT;
-        Create("COMBOBOX", nullptr, NUMBER_LIST_STYLE, box, parent, id, nullptr);
-    }
-
+    // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
+    CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, rect, parent, id);
     SendMessage(WM_SETFONT, fontOf(*CWnd::FromHandle(::GetParent(m_hWnd))), TRUE);
-    CString all;
-    all.LoadString(IDS_ALL);
-
-    if (m_hWnd == nullptr || !list)
-    {
-        SetWindowText(_edit->text());
-    }
-    else
-    {
-        SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(all)));
-
-        for (int32_t value = FIRST_LIST_NUMBER; value < LIST_NUMBER_END; value++)
-        {
-            char digits[0x100];
-            _ltoa_s(value, digits, 10);
-            SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(digits));
-        }
-
-        if (number.value == PARAMETER_ALL)
-        {
-            SendMessage(CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(all)));
-        }
-        else
-        {
-            char digits[0x100];
-            _ltoa_s(number.value, digits, 10);
-            SendMessage(CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(digits));
-        }
-    }
-
+    SetWindowText(_edit->text());
     // The original passes its first argument, the style, as the label's (unused) style.
     static_cast<void>(style);
     return createLabel(rect, parent);
@@ -216,7 +175,7 @@ ON_COMMAND(IDC_BROWSE_FIELD_PICK, &PathField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &PathField::OnPicked)
 END_MESSAGE_MAP()
 
-PathField::PathField(PathParameter& path) : ParameterField(std::make_unique<PathEdit>(path)), text(_edit->text())
+PathField::PathField(PathParameter& path) : ParameterField(std::make_shared<PathEdit>(path)), text(_edit->text())
 {
 }
 
@@ -262,7 +221,11 @@ ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
 
 TargetField::TargetField(TargetParameter& target, int32_t filter, bool either)
-    : ParameterField(std::make_unique<TargetEdit>(target, filter, either))
+    : TargetField(std::make_shared<TargetEdit>(target, filter, either))
+{
+}
+
+TargetField::TargetField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit))
 {
 }
 
@@ -368,7 +331,7 @@ void TargetField::OnRButtonDown(UINT nFlags, CPoint point)
     ParameterField::OnRButtonDown(nFlags, point);
 }
 
-BoolField::BoolField(BoolParameter& value) : ParameterField(std::make_unique<BoolEdit>(value))
+BoolField::BoolField(BoolParameter& value) : ParameterField(std::make_shared<BoolEdit>(value))
 {
 }
 
@@ -389,7 +352,7 @@ bool BoolField::save(EditorMap& map)
 }
 
 DirectionField::DirectionField(DirectionParameter& direction)
-    : ParameterField(std::make_unique<DirectionEdit>(direction))
+    : ParameterField(std::make_shared<DirectionEdit>(direction))
 {
 }
 

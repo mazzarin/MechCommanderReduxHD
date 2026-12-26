@@ -80,6 +80,8 @@ public:
     CommandState stateOfCommand(UINT id);
     void pickBuilding(int32_t id, int32_t side) { pickObject(id, side); }
     void pickUnit(int32_t id, int32_t sideAndVariant) { pickMover(id, sideAndVariant); }
+    /// <summary>A box changed the map: it's drawn again.</summary>
+    void showChanges() { redraw(); }
     void backToSelect() { selectTool(false, ID_TOOLS_SELECT); }
     /// <summary>
     /// A pick on the map for a box, and its end: what was selected before it is again.

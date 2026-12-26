@@ -15,7 +15,7 @@ class ParameterField : public CWnd
 public:
     /// <summary>A field for the value of <paramref name="edit"/>, not made yet.</summary>
     /// <remarks>0x0042d800.</remarks>
-    explicit ParameterField(std::unique_ptr<ParameterEdit> edit);
+    explicit ParameterField(std::shared_ptr<ParameterEdit> edit);
     /// <remarks>0x0042d880.</remarks>
     ~ParameterField() override;
 
@@ -57,7 +57,7 @@ protected:
     /// <summary>The label (+0x3c).</summary>
     CStatic label;
     /// <summary>The value (+0x78) as the field changes it.</summary>
-    std::unique_ptr<ParameterEdit> _edit;
+    std::shared_ptr<ParameterEdit> _edit;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -73,6 +73,8 @@ public:
     /// <summary>A field for <paramref name="area"/>.</summary>
     /// <remarks>0x004183a0; the second argument isn't used.</remarks>
     explicit AreaField(AreaParameter& area);
+    /// <summary>A field for the area of <paramref name="edit"/>, an <see cref="AreaEdit"/>.</summary>
+    explicit AreaField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the field's dialog at <paramref name="rect"/>'s top-left, then the label.</summary>
     /// <remarks>0x00418500.</remarks>
@@ -94,14 +96,17 @@ protected:
     DECLARE_MESSAGE_MAP()
 };
 
-/// <summary>A number's field: an edit box (or, unused, a list of All and 1-49).</summary>
+/// <summary>
+/// A number's field: an edit box. The original has another, a list of All and 1-49, for the objective to destroy all
+/// enemies, where it never shows.
+/// </summary>
 /// <remarks>0x84 bytes, virtual table 0x004fd358.</remarks>
 class NumberField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="number"/>, a list with <paramref name="list"/>.</summary>
+    /// <summary>A field for <paramref name="number"/>.</summary>
     /// <remarks>0x0042bfd0.</remarks>
-    NumberField(NumberParameter& number, bool list);
+    explicit NumberField(NumberParameter& number);
 
     /// <summary>
     /// Makes the box with the value (an edit box shows "All" as its number), then the label.
@@ -112,12 +117,6 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x0042c290.</remarks>
     bool save(EditorMap& map) override;
-
-protected:
-    /// <summary>The number (+0x7c), for the list.</summary>
-    const NumberParameter& number;
-    /// <summary>The box is a list (+0x80).</summary>
-    bool list;
 };
 
 /// <summary>
@@ -162,6 +161,8 @@ public:
     /// <summary>A field for <paramref name="target"/>, picking by <paramref name="filter"/> (MapPickFilter).</summary>
     /// <remarks>0x00431930. Port-only (Redux HD): <paramref name="either"/> picks a unit or a structure.</remarks>
     TargetField(TargetParameter& target, int32_t filter, bool either = false);
+    /// <summary>A field for the target of <paramref name="edit"/>, a <see cref="TargetEdit"/>.</summary>
+    explicit TargetField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the box (hidden without WS_VISIBLE in <paramref name="style"/>), then the label.</summary>
     /// <remarks>0x00431a30.</remarks>

@@ -275,6 +275,8 @@ MenuItemState MainWindow::stateOf(uint32_t command)
         case ID_FILE_SAVE:
         case ID_FILE_SAVE_AS:
         case ID_FILE_SAVE_MAP_ONLY:
+        case ID_MISSION_OBJECTIVES_TEAM_1:
+        case ID_MISSION_OBJECTIVES_TEAM_2:
             return {.isEnabled = hasMap};
         default:
             break;

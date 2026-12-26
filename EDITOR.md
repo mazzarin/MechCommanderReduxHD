@@ -149,13 +149,14 @@ On a Mac, you can do these tasks in the window of the editor:
 - Change the ground: paint terrain, put roads, walls and bridges, and change the height with the tools.
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
+- Set the [objectives](#objectives) of each team.
 - Set the time of day and the weather.
 - Undo and redo.
 - Save the map and its mission.
 
 The window on a Mac does not have the other commands and boxes of this guide, such as **New**, **Find**, **Problems**,
-**Objectives**, **Events** and the settings of a unit. For these tasks, use the editor on Windows, the
-[text file](#the-text-file-of-a-mission) of the mission and [the map command](#the-map-command).
+**Events** and the settings of a unit. For these tasks, use the editor on Windows, the [text
+file](#the-text-file-of-a-mission) of the mission and [the map command](#the-map-command).
 
 ## The Window
 

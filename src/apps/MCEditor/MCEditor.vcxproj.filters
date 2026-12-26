@@ -175,6 +175,7 @@
     <ClCompile Include="NewMapDialog.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
+    <ClCompile Include="ObjectiveEdit.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveMarks.cpp" />
     <ClCompile Include="ObjectiveMoreDialog.cpp" />
@@ -311,6 +312,9 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\MenuModel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\ObjectiveBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\ScrollArea.cpp">
@@ -483,6 +487,7 @@
     <ClInclude Include="NewMapDialog.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
+    <ClInclude Include="ObjectiveEdit.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
     <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
@@ -626,6 +631,9 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\MenuModel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\ObjectiveBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\ScrollArea.h">

@@ -113,6 +113,10 @@ private:
     bool takeListKey(const SDL_KeyboardEvent& key);
     /// <summary>Shows the editor's guide in the browser.</summary>
     void showGuide();
+    /// <summary>Mission > Objectives: the box of the side <paramref name="command"/> is about.</summary>
+    void showObjectives(uint32_t command);
+    /// <summary>A box put another mission's part on the map: the map shows it, and is to be saved.</summary>
+    void boxChangedMap();
     /// <summary>Whether <paramref name="command"/>, as Copy, is now the text field's that has the keys.</summary>
     bool isFieldCommand(uint32_t command) const;
     void takeBoxKey(const SDL_KeyboardEvent& key);

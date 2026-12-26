@@ -5,6 +5,7 @@
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/MapBoxes.h"
+#include "window/ObjectiveBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Element.h>
@@ -854,15 +855,42 @@ std::optional<CString> MainWindow::askPath()
     return runBox(box) ? std::optional(box.path()) : std::nullopt;
 }
 
+void MainWindow::showObjectives(uint32_t command)
+{
+    const int32_t side =
+        command == ID_MISSION_OBJECTIVES_TEAM_2 ? SideObjectivesEdit::TEAM_2 : SideObjectivesEdit::TEAM_1;
+    ObjectivesBox box(*this, *_document.map, side, menuTextOf(_menus, command).c_str());
+
+    if (runBox(box) && box.isChanged())
+    {
+        boxChangedMap();
+    }
+}
+
+void MainWindow::boxChangedMap()
+{
+    _document.SetModifiedFlag(TRUE);
+    _map->showChanges();
+    _tactical->refresh();
+}
+
 bool MainWindow::hasCommand(uint32_t command)
 {
     constexpr uint32_t OWN_COMMANDS[] = {
-        ID_FILE_OPEN,         ID_FILE_SAVE,
-        ID_FILE_SAVE_AS,      ID_FILE_SAVE_MAP_ONLY,
-        ID_APP_EXIT,          ID_EDIT_SEARCH_FEATURES,
-        ID_VIEW_TACTICAL_MAP, ID_VIEW_MAP_FEATURES_PALETTE,
-        ID_VIEW_MAIN_TOOLBAR, ID_VIEW_STANDARD_TOOLBAR,
-        ID_VIEW_DARK_THEME,   ID_HELP,
+        ID_FILE_OPEN,
+        ID_FILE_SAVE,
+        ID_FILE_SAVE_AS,
+        ID_FILE_SAVE_MAP_ONLY,
+        ID_APP_EXIT,
+        ID_EDIT_SEARCH_FEATURES,
+        ID_VIEW_TACTICAL_MAP,
+        ID_VIEW_MAP_FEATURES_PALETTE,
+        ID_VIEW_MAIN_TOOLBAR,
+        ID_VIEW_STANDARD_TOOLBAR,
+        ID_VIEW_DARK_THEME,
+        ID_HELP,
+        ID_MISSION_OBJECTIVES_TEAM_1,
+        ID_MISSION_OBJECTIVES_TEAM_2,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || MapPanel::hasCommand(command);
@@ -921,6 +949,10 @@ void MainWindow::doCommand(uint32_t command)
         }
         case ID_HELP:
             showGuide();
+            break;
+        case ID_MISSION_OBJECTIVES_TEAM_1:
+        case ID_MISSION_OBJECTIVES_TEAM_2:
+            showObjectives(command);
             break;
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:

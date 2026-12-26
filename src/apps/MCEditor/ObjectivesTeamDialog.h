@@ -1,10 +1,10 @@
 #pragma once
 
-#include <array>
+#include <memory>
+#include <vector>
 
-#include "Objective.h"
+#include "ObjectiveEdit.h"
 
-class EditorMap;
 class ObjectiveRowDialog;
 
 /// <summary>
@@ -13,7 +13,7 @@ class ObjectiveRowDialog;
 /// </summary>
 /// <remarks>
 /// 0xa4 bytes, virtual table 0x004fcd48. Port-only (Redux HD): eight rows, four at a time (the original has four): a
-/// button shows the others.
+/// button shows the others. What it edits is a <see cref="SideObjectivesEdit"/>, which the other systems' box shares.
 /// </remarks>
 class ObjectivesTeamDialog : public CDialog
 {
@@ -23,11 +23,6 @@ public:
     {
         IDD = IDD_OBJECTIVES_TEAM_DIALOG
     };
-
-    /// <summary>The objectives a side may have: the dialog's rows.</summary>
-    static constexpr size_t MAX_OBJECTIVES = MAX_SIDE_OBJECTIVES;
-    /// <summary>The rows it shows at a time.</summary>
-    static constexpr size_t ROWS_SHOWN = 4;
 
     /// <summary>The objectives of side 1 on <paramref name="map"/> when <paramref name="otherSide"/>, else of side 2.</summary>
     /// <param name="isMatch">It is a match map's.</param>
@@ -41,13 +36,10 @@ protected:
     /// <remarks>0x00428690.</remarks>
     void DoDataExchange(CDataExchange* pDX) override;
     /// <summary>
-    /// Titles the dialog with the side's number, makes a row for each of the side's objectives and empty rows after them,
-    /// stacked under the heading's line, and centres the dialog.
+    /// Titles the dialog with the side's number, makes the rows' windows, stacked under the heading's line, and centres the
+    /// dialog.
     /// </summary>
-    /// <remarks>
-    /// 0x004286b0. EB-127 fixed: the original stores a row for every objective of the side in its four slots, writing
-    /// past them when the side has more than four; the port makes no more rows than it has.
-    /// </remarks>
+    /// <remarks>0x004286b0.</remarks>
     BOOL OnInitDialog() override;
     /// <summary>
     /// Saves the rows: a new objective joins the map on this side, one set to "None" leaves it. A refused row keeps the
@@ -58,22 +50,21 @@ protected:
 
     /// <summary>Port-only (Redux HD): shows the rows that weren't shown.</summary>
     afx_msg void OnOtherRows();
-    /// <summary>Shows the rows from <paramref name="row"/>'s four, and the others' numbers on the button.</summary>
-    void showRowsWith(size_t row);
+    /// <summary>Shows the four rows there are now, and the others' numbers on the button.</summary>
+    void showRows();
 
     /// <summary>The heading's line, under which the rows go (+0x5c).</summary>
     CStatic headingLine;
     /// <summary>The map (+0x98), and (Redux HD) its document.</summary>
     EditorMap& map;
     CDocument& document;
-    /// <summary>The rows (+0x9c).</summary>
-    std::array<ObjectiveRowDialog*, MAX_OBJECTIVES> rows = {};
+    /// <summary>The side's objectives, and the rows' windows (+0x9c).</summary>
+    SideObjectivesEdit side;
+    std::vector<std::unique_ptr<ObjectiveRowDialog>> rows;
     /// <summary>Side 1's objectives, not side 2's (+0xa0).</summary>
     bool otherSide;
     /// <summary>Whether it is a match map's (+0xa1: whether the rows leave out the unit kinds).</summary>
     bool isMatch;
-    /// <summary>The first row shown.</summary>
-    size_t firstShown = 0;
 
     DECLARE_MESSAGE_MAP()
 };

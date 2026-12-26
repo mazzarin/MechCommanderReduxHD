@@ -214,6 +214,7 @@
     <ClCompile Include="NewMapDialog.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
+    <ClCompile Include="ObjectiveEdit.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveMarks.cpp" />
     <ClCompile Include="ObjectiveMoreDialog.cpp" />
@@ -364,6 +365,10 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\MenuModel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\ObjectiveBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -522,6 +527,7 @@
     <ClInclude Include="NewMapDialog.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
+    <ClInclude Include="ObjectiveEdit.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
     <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
@@ -611,6 +617,7 @@
     <ClInclude Include="window\MapPanel.h" />
     <ClInclude Include="window\MenuBar.h" />
     <ClInclude Include="window\MenuModel.h" />
+    <ClInclude Include="window\ObjectiveBoxes.h" />
     <ClInclude Include="window\ScrollArea.h" />
     <ClInclude Include="window\TacticalPanel.h" />
     <ClInclude Include="window\WindowBox.h" />
