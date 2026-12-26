@@ -158,7 +158,11 @@ void MCSdlPresenter::SetPresentation(const MCPresentation& presentation)
 
 void MCSdlPresenter::SetVSync(bool on)
 {
-    SDL_SetRenderVSync(_Renderer.get(), on ? 1 : 0);
+    if (!SDL_SetRenderVSync(_Renderer.get(), on ? 1 : 0))
+    {
+        SDL_Log("MCSdlPresenter: %s wouldn't turn vsync %s: %s", Name().c_str(), on ? "on" : "off", SDL_GetError());
+    }
+
     _VSync = on;
     _Direct3D->SetVSync(on);
 }
