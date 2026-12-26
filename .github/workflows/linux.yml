@@ -153,14 +153,16 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
-      # The program of the tests and the menus' files beside it, for the job below: ours, with nothing of the game's.
-      - name: Hand on the tests' program
+      # The tests' program, the game's and the menus' files beside them, for the job below: ours, with nothing of the
+      # game's own.
+      - name: Hand on the programs
         if: ${{ startsWith(github.ref_name, 'linux-game') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-tests
           path: |
             src/linux/build/mc_tests
+            src/linux/build/MCRedux
             src/linux/build/ui
           retention-days: 1
 
@@ -195,7 +197,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 libx11-6 libxext6 \
             libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libxtst6 libxkbcommon0
 
-      - name: Get the tests' program
+      - name: Get the programs
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: linux-tests
@@ -221,6 +223,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/failed_tests.py "$SAID"
 
+      # The game itself as a player starts it, but for its battle, the benchmark's, which ends by itself; on a computer
+      # without a graphics card, as this one is: Mesa's Vulkan, which draws on the processor, is turned down, and the
+      # game's own renderer draws. With no network, so that nothing here reaches the game's services.
+      - name: Play the game without a graphics card
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          chmod +x src/linux/build/MCRedux
+          code=0
+          sudo unshare --net -- sudo -u "$USER" env SDL_AUDIO_DRIVER=dummy TMPDIR="$SCRATCH" \
+            xvfb-run -a -s "-screen 0 1920x1080x24" timeout 600 src/linux/build/MCRedux --data "$GAME" \
+            --user "$SCRATCH/player" -benchmark clear,day,hd > "$SCRATCH/player.txt" 2>&1 || code=$?
+          echo "Exit code $code"
+          said() { grep -rhE "$1" "$SCRATCH/player.txt" "$SCRATCH/player" --include "*.txt" | sort -u | head -5 | cut -c1-300; }
+          said "turned down|MCDisplay: (Vulkan|renderer)|HD art is the"
+          said "MCRedux benchmark"
+          [ "$code" -eq 0 ] && said "MCDisplay: renderer software" | grep -q . && ! said "MCDisplay: renderer .*llvmpipe" | grep .
+
       # The main menu, a briefing and a battle some seconds in, to look at beside the Mac's of the same tests, and what each
       # cursor's picture comes to.
       - name: Take the pictures
@@ -228,8 +248,8 @@ jobs:
         timeout-minutes: 30
         run: |
           picture() {
-            TMPDIR="$SCRATCH" xvfb-run -a -s "-screen 0 1920x1080x24" src/linux/build/mc_tests --game "$GAME" "$@" \
-              > /dev/null 2>&1 || echo "not taken: $2"
+            TMPDIR="$SCRATCH" xvfb-run -a -s "-screen 0 1920x1080x24" src/linux/build/mc_tests --game "$GAME" \
+              --missing-game fail "$@" > /dev/null 2>&1 || echo "not taken: $2"
           }
           picture --only "tool: --sharp-menus pictures the menus with HD art on or off" \
             --sharp-menus "$PICTURES/menus" --hd-original 1 --window 1920x1080
