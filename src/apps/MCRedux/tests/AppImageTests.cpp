@@ -585,6 +585,42 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
     }
 }
 
+TEST_CASE(
+    "AppImage: what a new file unpacks to be tried goes after it, refused, hung or in; a mounted one has the usual "
+    "temporary folder")
+{
+    const MCInstall install("try-unpacks");
+    const MCScratchFolder temporary(Group, "try-unpacks-temporary");
+    const MCVariable usual("TMPDIR", temporary.Path().string());
+    const std::filesystem::path numbers = install.Folder.Path() / "numbers";
+    const std::filesystem::path seen = install.Folder.Path() / "seen";
+    const std::string unpacks = std::format(
+        "mkdir \"$TMPDIR/unpacked\"\necho data > \"$TMPDIR/unpacked/file\"\necho \"$TMPDIR\" > '{}'", seen.string());
+    const auto left = [&]
+    {
+        return std::distance(std::filesystem::directory_iterator(temporary.Path()),
+                             std::filesystem::directory_iterator());
+    };
+
+    CHECK(!Tried(install, Script(NewBuild, unpacks), {}).has_value());
+    CHECK(Read(seen).starts_with((temporary.Path() / "mcredux-try-").string()));
+    CHECK_EQ(left(), 0);
+    CHECK(Tried(install, Script(NewBuild, unpacks + "\nexit 1"), {}).has_value());
+    CHECK_EQ(left(), 0);
+    CHECK(Tried(install, Script(NewBuild, unpacks + std::format("\ntrap '' TERM\necho \"$$ $$\" > '{}'\nsleep 100",
+                                                                numbers.string())))
+              .has_value());
+    CHECK(Gone(Numbers(numbers)[0]));
+    CHECK_EQ(left(), 0);
+
+    MCAppImage::MCFile mounted = install.File();
+    mounted.Unpacked = false;
+    const std::string program = Script(NewBuild, unpacks);
+    Write(MCAppImage::PartPath(mounted, NewBuild), program);
+    CHECK(MCAppImage::Try(*MakeDisk(), mounted, Named(NewBuild, program), {}, {}).has_value());
+    CHECK_EQ(Read(seen), temporary.Path().string() + "\n");
+}
+
 TEST_CASE("AppImage: a new file that starts leaves nothing it started running, even what won't end when told to")
 {
     const MCInstall install("helpers");

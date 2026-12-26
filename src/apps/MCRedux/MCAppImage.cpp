@@ -53,6 +53,8 @@ namespace
     /// <summary>The folder a starter unpacks into, in the temporary one: this and the AppImage's MD5 in hex.</summary>
     constexpr std::string_view UnpackedPrefix = "appimage_extracted_";
     constexpr size_t UnpackedDigits = 32;
+    /// <summary>The temporary folder a program is told to use.</summary>
+    constexpr std::string_view TemporaryVariable = "TMPDIR";
 
     /// <summary>A download's name beside the AppImage: hidden, its build between the AppImage's name and this.</summary>
     constexpr std::string_view PartSuffix = ".part";
@@ -151,6 +153,56 @@ namespace
 
         return variables;
     }
+
+    /// <summary><paramref name="name"/> is <paramref name="value"/> among <paramref name="variables"/>.</summary>
+    void SetVariable(std::vector<std::string>& variables, std::string_view name, std::string_view value)
+    {
+        std::erase_if(variables,
+                      [&](std::string_view variable) { return variable.substr(0, variable.find('=')) == name; });
+        variables.push_back(std::format("{}={}", name, value));
+    }
+
+    /// <summary>
+    /// A temporary folder for a try alone, deleted with all in it after: where the new file unpacks itself to start, no
+    /// one else would clear it away (<see cref="MCAppImage::MCUnpackedCopy"/>) when it's refused, or ended by force.
+    /// </summary>
+    class MCTryFolder
+    {
+    public:
+        MCTryFolder()
+        {
+            std::error_code error;
+            std::string folder = (std::filesystem::temp_directory_path(error) / "mcredux-try-XXXXXX").string();
+
+            if (!error && mkdtemp(folder.data()) != nullptr)
+            {
+                _Path = std::move(folder);
+                return;
+            }
+
+            SDL_Log("Updater: no folder of its own for the try (%s)",
+                    error ? error.message().c_str() : std::strerror(errno));
+        }
+
+        ~MCTryFolder()
+        {
+            std::error_code error;
+
+            if (!_Path.empty() && std::filesystem::remove_all(_Path, error) == static_cast<uintmax_t>(-1))
+            {
+                SDL_Log("Updater: the try's folder, %s, isn't deleted (%s)", _Path.c_str(), error.message().c_str());
+            }
+        }
+
+        MCTryFolder(const MCTryFolder&) = delete;
+        MCTryFolder& operator=(const MCTryFolder&) = delete;
+
+        /// <summary>The folder; empty when none could be made, and the try uses everyone's.</summary>
+        const std::string& Path() const { return _Path; }
+
+    private:
+        std::string _Path;
+    };
 
     /// <summary>The words as exec takes them, good while <paramref name="words"/> is.</summary>
     std::vector<char*> Pointers(std::vector<std::string>& words)
@@ -331,12 +383,20 @@ namespace
 
     /// <summary>
     /// Starts <paramref name="program"/> for a try: in a process group of its own, with nothing to read, its output into
-    /// <paramref name="out"/> and none of the game's open files. The system's error, or 0.
+    /// <paramref name="out"/> and none of the game's open files; unpacked, into <paramref name="temporary"/> (empty:
+    /// the usual folder). The system's error, or 0.
     /// </summary>
-    int Spawn(const std::filesystem::path& program, bool unpacked, int out, pid_t& started)
+    int Spawn(const std::filesystem::path& program, bool unpacked, const std::string& temporary, int out,
+              pid_t& started)
     {
         std::vector<std::string> words = {program.string(), std::string(MCAppImage::StartsSwitch)};
         std::vector<std::string> variables = Variables(unpacked);
+
+        if (!temporary.empty())
+        {
+            SetVariable(variables, TemporaryVariable, temporary);
+        }
+
         const std::vector<char*> argv = Pointers(words);
         const std::vector<char*> envp = Pointers(variables);
         constexpr const char* Nothing = "/dev/null";
@@ -706,9 +766,18 @@ std::expected<MCAppImage::MCMark, MCAppImage::MCFailedTry> MCAppImage::Try(MCUpd
     }
 
     const MCWaitedFor waited;
+    std::optional<MCTryFolder> temporary;
+
+    if (file.Unpacked)
+    {
+        temporary.emplace();
+    }
+
+    const std::string unpacksInto = temporary ? temporary->Path() : std::string();
     pid_t child = 0;
 
-    if (const int failed = WhileBusy(waits.Busy, [&] { return Spawn(program, file.Unpacked, pipe.WriteEnd(), child); });
+    if (const int failed =
+            WhileBusy(waits.Busy, [&] { return Spawn(program, file.Unpacked, unpacksInto, pipe.WriteEnd(), child); });
         failed != 0)
     {
         // Not a program this system can run, or what runs it isn't here; any other reason is this moment's.
