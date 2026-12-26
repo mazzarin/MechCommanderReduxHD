@@ -722,7 +722,8 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
 
     try
     {
-        // The rows are the save's too: they are kept once every file is written, before the copies go.
+        // The rows are the save's too: they are kept once every file is written and is there to stay. Cut short between the
+        // two, the save leaves its files with the rows before it, which the mission's text goes over as it opens.
         std::optional<DaoTransaction> rows;
 
         if (withMission)
@@ -735,6 +736,16 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
         if (isWritten && withMission)
         {
             map->keepOrders(save);
+        }
+
+        if (const std::optional<CString> list = isWritten ? _backup->settle() : std::nullopt; list.has_value())
+        {
+            reportOpenFailure(FILE_WRITE_FAILED, *list);
+            isWritten = false;
+        }
+
+        if (isWritten && withMission)
+        {
             rows->Commit();
         }
     }
