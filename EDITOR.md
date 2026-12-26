@@ -228,6 +228,7 @@ variant.
 | Value | What it shows |
 |---|---|
 | "3 problems" | The number of problems. Click it to open the **Problems** pane. |
+| Text at the left | The function of the menu item below the pointer. When you select something on the map for a box, the text tells you what to click. |
 | Cell | The column and the row of the cell below the pointer. The [text file](#positions-on-the-map) of a mission uses these numbers. |
 | x, y | The position of the pointer, in meters from the center of the map |
 | z | The height of the ground below the pointer, in meters |
@@ -281,6 +282,8 @@ The game then shows the map in its list of maps. A new match map has one objecti
 Enemies**.
 
 ### The New Map Box
+
+![The New Map box.](docs/editor/new-map.png)
 
 | Option | Function |
 |---|---|
@@ -529,7 +532,7 @@ and it cannot use a repair bay.
 
 ### Unit Settings
 
-![The settings of a Mad Cat. Its order is to destroy a wall.](docs/editor/unit-settings.png)
+![The settings of a Bulldog with three orders. The Bulldog patrols until something hits it.](docs/editor/unit-settings.png)
 
 To open the settings, double-click the unit. The title of the box is the name of the unit.
 
@@ -606,7 +609,7 @@ To give a path:
 2. Click the **...** button.
 3. Click each point of the path on the map, in sequence. A path can have 16 points.
 4. If a point is wrong, push Backspace to remove it.
-5. Push Enter.
+5. Push Enter. To keep the previous path, push Esc.
 
 A unit cannot go to a point on water, on a cliff, on a building or in a [corner of the map](#positions-on-the-map). The
 [Problems pane](#the-problems-pane) shows such a point.
@@ -684,6 +687,8 @@ unit is in the bay, the unit waits. After the repair, it continues with its orde
 
 ### Equipment
 
+![The equipment of a Centurion.](docs/editor/equipment.png)
+
 The button below **Equipment** shows **Stock...** if the unit has the parts of its variant. It shows **Custom...** if
 you changed them.
 
@@ -743,7 +748,7 @@ zones, its command is gray.
 An objective tells a team what to do to win. A solo mission can have 8 objectives. The two teams of a match map can have
 8 together.
 
-![The Objectives box. Three of its four rows have an objective.](docs/editor/objectives.png)
+![The Objectives box of Team 1. Two of its four rows have an objective.](docs/editor/objectives.png)
 
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
@@ -802,7 +807,7 @@ For an objective that only an [event](#events) can complete, select **Decided by
 An event makes something occur during the battle. For example, a unit gets power when an enemy comes near. Or a gate
 closes when a building falls.
 
-![The Events box. The event "first light" starts 5 seconds after the start of the mission. It has four actions.](docs/editor/events.png)
+![The Events box. The event "team 1 at the depot" occurs when a unit of Team 1 comes near the headquarters. It has four actions.](docs/editor/events.png)
 
 An event has three lists. Each line of a list is a sentence.
 
@@ -988,6 +993,8 @@ If you give the player no units, the player must buy them before the battle.
 
 To set the force of the player:
 
+![The Starting Force box. The player starts with three units.](docs/editor/starting-force.png)
+
 1. Click **Mission > Starting Force...**.
 2. In **Search**, type a part of a name.
 3. Select a line below it. Then click **Add**.
@@ -1125,6 +1132,8 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 ## Save and Recover
 
 ### Open a Map
+
+![The Open Map box. The search found the map "brokenx".](docs/editor/open-map.png)
 
 1. Click **File > Open...** (Ctrl+O).
 2. To find a map, type a part of its name in **Search**.
