@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCInterfaceTypes.h"
+#include "MCGameFolder.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -657,7 +658,7 @@ namespace MCTestGame
             const std::filesystem::path root =
                 option ? MCFileSystem::FromUtf8(*option) : std::filesystem::current_path();
 
-            if (!std::filesystem::is_regular_file(root / "SYSTEM.CFG"))
+            if (!MCGameFolder::HasGameData(root))
             {
                 return false;
             }
