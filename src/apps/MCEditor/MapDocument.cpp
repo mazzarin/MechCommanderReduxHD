@@ -618,8 +618,23 @@ bool MapDocument::loadLibraries()
     objectTypesPath = objectPath;
     const CString tilesFile = dataPath + "Teditor\\Tiles.csv";
     const CString idsFile = dataPath + "Teditor\\TedIds.csv";
-    tileLibraryInstance.init(tile90Path, tilePath, tilesFile);
+
+    // EB-202 (fixed): each of the editor's files was opened for itself alone, so one that another copy of the editor was
+    // reading didn't open; without a word there were then no tiles, and the next save crashed. They're shared now, and
+    // one that doesn't open is named.
+    if (!tileLibraryInstance.init(tile90Path, tilePath, tilesFile))
+    {
+        reportOpenFailure(tilesFile);
+        return false;
+    }
+
     objectLibraryInstance.init(idsFile, objectPath, spritePath, shapes90Path, shapesPath);
+
+    if (objectLibraryInstance.moverGroups.empty())
+    {
+        reportOpenFailure(idsFile);
+        return false;
+    }
 
     if (!loadPalette(systemConfig))
     {
@@ -635,7 +650,7 @@ void MapDocument::loadTemplate()
     // Original behaviour (EB-042): the editor opens "Teditor\Template.txt" in the current folder (the data path once
     // OnNewDocument has changed to it), ignores the result, and reads every later load into the first load's buffer.
     CFile templateFile;
-    templateFile.Open(dataPath + "Teditor\\Template.txt", CFile::modeRead);
+    templateFile.Open(dataPath + "Teditor\\Template.txt", CFile::modeRead | CFile::shareDenyNone);
     const auto length = static_cast<UINT>(templateFile.GetLength());
 
     if (templateText == nullptr || length > templateCapacity)
@@ -755,7 +770,7 @@ bool MapDocument::loadPalette(CFile& config)
 
     if (fadeFound)
     {
-        file.Open(fadePath, CFile::modeRead);
+        file.Open(fadePath, CFile::modeRead | CFile::shareDenyNone);
         auto table = new uint8_t[static_cast<size_t>(file.GetLength())];
         file.Read(table, static_cast<UINT>(file.GetLength()));
         editorPaletteInstance.setFadeTable(database, table, static_cast<int32_t>(file.GetLength()));
@@ -855,7 +870,7 @@ bool MapDocument::loadPalette(CFile& config)
         // Original behaviour (EB-041): findDataFile's path is already complete, and the data path goes before it a
         // second time, so a loose palette never opens and the reads throw.
         palettePath = dataPath + palettePath;
-        file.Open(palettePath, CFile::modeRead);
+        file.Open(palettePath, CFile::modeRead | CFile::shareDenyNone);
         uint16_t header[2];
         file.Read(&header[0], sizeof(header[0]));
         file.Read(&header[1], sizeof(header[1]));
@@ -873,7 +888,7 @@ bool MapDocument::loadPalette(CFile& config)
 
     const bool initialized = editorPaletteInstance.init(rgb);
     CFileException exception;
-    file.Open(dataPath + "teditor\\logistic.pal", CFile::modeRead, &exception);
+    file.Open(dataPath + "teditor\\logistic.pal", CFile::modeRead | CFile::shareDenyNone, &exception);
     uint16_t header[2];
     file.Read(&header[0], sizeof(header[0]));
     file.Read(&header[1], sizeof(header[1]));

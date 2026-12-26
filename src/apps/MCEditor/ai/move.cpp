@@ -1085,7 +1085,7 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
 {
     CFile elvFile;
 
-    if (!elvFile.Open(elvName, CFile::modeRead))
+    if (!elvFile.Open(elvName, CFile::modeRead | CFile::shareDenyNone))
     {
         return 0;
     }

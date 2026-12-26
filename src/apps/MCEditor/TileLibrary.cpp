@@ -375,7 +375,7 @@ bool TileLibrary::init(const char* tile90File, const char* tileFile, const char*
 
     CFile csv;
 
-    if (!csv.Open(csvFile, CFile::modeRead))
+    if (!csv.Open(csvFile, CFile::modeRead | CFile::shareDenyNone))
     {
         return false;
     }
