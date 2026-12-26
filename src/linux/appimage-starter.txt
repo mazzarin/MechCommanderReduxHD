@@ -2,10 +2,10 @@
 
 The first part of the AppImage, which opens the rest of it and starts the game, isn't Redux HD's: it's the AppImage
 project's type2-runtime, release 20251108, as that project built it
-(https://github.com/AppImage/type2-runtime/releases/tag/20251108). Its source, with the scripts that build it, is at the
-same address, commit dd6cebedcbddde9c82f89b011e8e1d40b6e43868. A copy built from it, with other versions of the libraries
-below too, can take its place: put the new starter before the AppImage's own files, which begin at the byte that
---appimage-offset prints, or pack them again with appimagetool's --runtime-file.
+(https://github.com/AppImage/type2-runtime/releases/tag/20251108). Its source, with the scripts that build it, is at
+the same address, commit dd6cebedcbddde9c82f89b011e8e1d40b6e43868. A copy built from it, with other versions of the
+libraries below too, can take its place: put the new starter before the AppImage's own files, which begin at the byte
+that --appimage-offset prints, or pack them again with appimagetool's --runtime-file.
 
 Copyright (c) 2004-24 Simon Peter
 Copyright (c) 2004-23 probonopd

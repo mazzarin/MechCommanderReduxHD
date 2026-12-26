@@ -1,4 +1,6 @@
-# From Lukas-tek-no-logic's Linux build, pull request 7.
+# From Lukas-tek-no-logic's Linux build, pull request 7. It has no action to choose the game's folder again: that takes
+# a variable (MCREDUX_CHOOSE_FOLDER), and a tool that puts an AppImage in the menu writes its path in place of the "env"
+# the action would begin with.
 [Desktop Entry]
 Type=Application
 Name=MechCommander Redux HD
@@ -9,8 +11,3 @@ Icon=MCRedux
 Terminal=false
 Categories=Game;StrategyGame;
 StartupWMClass=MCRedux
-Actions=ChooseFolder;
-
-[Desktop Action ChooseFolder]
-Name=Choose the Game Folder Again
-Exec=env MCREDUX_CHOOSE_FOLDER=1 MCRedux
