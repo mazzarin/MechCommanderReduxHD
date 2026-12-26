@@ -51,13 +51,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The last three are the tests': a screen without a monitor, and Mesa's Vulkan, which draws in software.
       - name: Install the compilers, the shader tools and SDL's dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++-14 ninja-build nasm ccache glslang-tools pkg-config \
             libwayland-dev libdecor-0-dev libegl-dev libxkbcommon-dev libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libpipewire-0.3-dev libpulse-dev \
-            libasound2-dev libdbus-1-dev libibus-1.0-dev libudev-dev
+            libasound2-dev libdbus-1-dev libibus-1.0-dev libudev-dev \
+            xvfb mesa-vulkan-drivers libvulkan1
           g++-14 --version | head -1
           cmake --version | head -1
           nasm --version
@@ -91,11 +93,26 @@ jobs:
       - name: Build the libraries and the map editor
         run: cmake --build src/linux/build --target MCCore mc_editor MCEditor -- -k 0 2>&1 | tee build.log
 
+      # Without a game it says what it can do, and that it did nothing (its exit code).
+      - name: Start the map editor's program
+        run: |
+          said=$(src/linux/build/MCEditor --map) || true
+          echo "$said"
+          grep -q "Say what to do with the map." <<< "$said"
+
       - name: Build the game and the tests
         if: ${{ !cancelled() }}
         run: cmake --build src/linux/build -- -k 0 2>&1 | tee -a build.log
 
-      - name: What failed
+      # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
+      # run's summary says how many were for want of the game and how many the runner can't run, and names them.
+      - name: Test
+        timeout-minutes: 45
+        env:
+          SDL_AUDIO_DRIVER: dummy
+        run: xvfb-run -a src/linux/build/mc_tests --jobs "$(nproc)" --skips-to "$GITHUB_STEP_SUMMARY"
+
+      - name: What failed to build
         if: failure()
         run: |
           echo "== Errors"
