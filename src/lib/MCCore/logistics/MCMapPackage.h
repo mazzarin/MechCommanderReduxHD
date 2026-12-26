@@ -139,6 +139,8 @@ namespace MCMapPackage
     /// </summary>
     std::string_view NameIn(std::string_view path);
 
+    /// <summary>Whether <paramref name="text"/> can be a map's files' name in a package: a to z, 0 to 9, _ and -.</summary>
+    bool IsFileName(std::string_view text);
     /// <summary>A new map's id: its files' name and digits drawn at random.</summary>
     std::string NewId(std::string_view file);
     bool IsVersion(std::string_view text);

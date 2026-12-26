@@ -38,6 +38,9 @@ void setMapCommandFolder(const std::filesystem::path& folder);
 /// <summary>Has play start the game by <paramref name="program"/>, which takes MCTrialAsked's words.</summary>
 void setMapCommandGame(const std::filesystem::path& program);
 
+/// <summary>Has list tell of the added maps as the game does that keeps the player's files in <paramref name="folder"/>.</summary>
+void setMapCommandPlayer(const std::filesystem::path& folder);
+
 /// <summary>
 /// Runs the command <paramref name="arguments"/> (a verb, a map's name and its options) and writes what it found to
 /// <paramref name="out"/>, in UTF-8: text, or with --json one JSON document.

@@ -23,6 +23,8 @@ namespace MCAddedMaps
     inline constexpr std::string_view Folder = "Maps";
     /// <summary>The folder they're unpacked to, in the player's: only copies, made again when they're gone.</summary>
     inline constexpr std::string_view UnpackedFolder = "Unpacked maps";
+    /// <summary>In it, the lock (update/MCUpdateLock.h) each copy of the game holds shared while it runs.</summary>
+    inline constexpr std::string_view LockName = "maps.lock";
 
     /// <summary>The folders the game's files come from.</summary>
     struct MCPlaces
@@ -30,7 +32,7 @@ namespace MCAddedMaps
         std::filesystem::path Game;
         /// <summary>A launcher's, whose maps play too (MCFileSystem::SetLauncherRoot); empty without one.</summary>
         std::filesystem::path Launcher;
-        /// <summary>The player's own.</summary>
+        /// <summary>The player's own; empty when it isn't known, and which maps were in the game with it.</summary>
         std::filesystem::path User;
     };
 
@@ -121,9 +123,13 @@ namespace MCAddedMaps
 
     /// <summary>
     /// Checks the Maps folder's packages, unpacks those that are new and clears away what was unpacked of those that are
-    /// gone. In a copy of the game its updates manage, the Maps folder is made for the player to find.
+    /// gone, but while another copy of the game with the same player runs (<paramref name="isAlone"/>), which may be
+    /// playing them. In a copy of the game its updates manage, the Maps folder is made for the player to find.
     /// </summary>
-    MCStarted Start(const MCPlaces& places);
+    MCStarted Start(const MCPlaces& places, bool isAlone = true);
+
+    /// <summary>Whether there is any package to add, or any unpacked before.</summary>
+    bool HasAny(const MCPlaces& places);
 
     /// <summary>The maps the game started with, for its lists.</summary>
     void SetPlayed(std::vector<MCMap> maps);

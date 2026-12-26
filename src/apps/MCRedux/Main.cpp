@@ -407,6 +407,12 @@ namespace
         const MapCommandLine line = mapCommandLineOf(words);
         setMapCommandFolder(MapFolder(line.folder));
         setMapCommandGame(MCProgramPath());
+
+        if (auto player = PlayerFolder(); player.has_value())
+        {
+            setMapCommandPlayer(*player);
+        }
+
         return runMapCommand(line.arguments, std::cout);
     }
 #elif defined(_WIN32)
@@ -1087,8 +1093,32 @@ int main(int argc, char** argv)
     }
 
     // Port-only (Redux HD): the maps in the game folder's Maps folder, there for the game to find before it lists any.
-    MCAddedMaps::MCStarted added =
-        MCAddedMaps::Start({.Game = options->DataFolder, .Launcher = played.Launcher, .User = options->UserFolder});
+    // While another copy runs its maps stay as they are: each holds their lock for its run.
+    const MCAddedMaps::MCPlaces mapPlaces{
+        .Game = options->DataFolder, .Launcher = played.Launcher, .User = options->UserFolder};
+    const std::unique_ptr<MCUpdateLock> mapsLock =
+        MCAddedMaps::HasAny(mapPlaces)
+            ? MCUpdateLock::Open(options->UserFolder / MCAddedMaps::UnpackedFolder, MCAddedMaps::LockName)
+            : nullptr;
+    const bool isAlone = mapsLock != nullptr && mapsLock->TryExclusive();
+
+    if (mapsLock != nullptr && !isAlone)
+    {
+        // One that is starting too is soon done with them.
+        constexpr std::chrono::seconds Longest{10};
+
+        if (!mapsLock->SharedBy(std::chrono::steady_clock::now() + Longest))
+        {
+            SDL_Log("Added maps: another copy of the game still has their lock");
+        }
+    }
+
+    MCAddedMaps::MCStarted added = MCAddedMaps::Start(mapPlaces, isAlone);
+
+    if (isAlone && !mapsLock->TryShared())
+    {
+        SDL_Log("Added maps: their lock can't be kept; another copy of the game may clear them away");
+    }
 
     for (const std::string& note : added.Notes)
     {

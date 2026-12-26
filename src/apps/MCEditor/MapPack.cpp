@@ -180,6 +180,14 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
     const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
     const std::vector<std::string> authors = authorsIn(asked.author);
 
+    if (!MCMapPackage::IsFileName(file))
+    {
+        return std::unexpected(
+            std::format("A map to pack is called with the letters a to z, 0 to 9, _ and - alone: save "
+                        "{} under another name first.",
+                        MCWindows1252::Utf8Of(file)));
+    }
+
     if (authors.empty() || !std::ranges::all_of(authors, MCMapPackage::IsName))
     {
         return std::unexpected("Say who made the map: a name, or several with commas between.");

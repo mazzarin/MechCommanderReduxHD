@@ -10,6 +10,7 @@
 #include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapEditList.h"
+#include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/PictureFont.h"
@@ -875,6 +876,15 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         // The map maker has the files already: the package beside them is no matter.
         CHECK_EQ(Run({"add", package.string()}).Code, Done);
         CHECK_EQ(Run({"remove", name}).Code, Done);
+        // The Save box takes a name that a package can't have.
+        {
+            MapDocument document;
+            document.openMissions();
+            REQUIRE(document.openMission(CString(name.c_str()), true));
+            CHECK(Has(packMap(*document.map, "my yard", {.author = "Ronin", .version = "1"}, package).error(),
+                      "save my yard under another name first"));
+        }
+
         // What's kept for the packages goes with the map.
         DaoDatabase database;
         database.Open(CString(maker.DatabasePath().c_str()));

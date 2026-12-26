@@ -190,12 +190,6 @@ namespace
                IsWhole(text, [](char c) { return IsDigit(c) || (c >= 'a' && c <= 'z') || c == '-'; });
     }
 
-    bool IsFileName(std::string_view text)
-    {
-        return text.size() <= LongestFile &&
-               IsWhole(text, [](char c) { return IsDigit(c) || (c >= 'a' && c <= 'z') || c == '_' || c == '-'; });
-    }
-
     /// <summary>Whether <paramref name="text"/> is a day as 2026-12-25.</summary>
     bool IsDay(std::string_view text)
     {
@@ -1062,6 +1056,12 @@ std::string MCMapPackage::NewId(std::string_view file)
     std::string id = std::format("{}-{:08x}", Lowered(file), std::random_device{}());
     std::ranges::replace(id, '_', '-');
     return id;
+}
+
+bool MCMapPackage::IsFileName(std::string_view text)
+{
+    return text.size() <= LongestFile &&
+           IsWhole(text, [](char c) { return IsDigit(c) || (c >= 'a' && c <= 'z') || c == '_' || c == '-'; });
 }
 
 bool MCMapPackage::IsVersion(std::string_view text)

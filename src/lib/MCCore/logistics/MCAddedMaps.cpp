@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <random>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -222,21 +223,15 @@ namespace
         }
     }
 
-    /// <summary>Puts first the packages that came first, by when they were written.</summary>
-    void SortByAge(std::vector<MCMap>& maps)
-    {
-        std::ranges::stable_sort(maps, {}, [](const MCMap& map) { return WrittenAt(map.From); });
-    }
-
     std::span<const uint8_t> BytesIn(std::string_view text)
     {
         return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
     }
 
-    /// <summary>A path beside <paramref name="path"/> for what isn't whole yet.</summary>
+    /// <summary>A path beside <paramref name="path"/> for what isn't whole yet, no other copy of the game's.</summary>
     std::filesystem::path Unfinished(std::filesystem::path path)
     {
-        path += UnfinishedSuffix;
+        path += std::format(".{:08x}{}", std::random_device()(), UnfinishedSuffix);
         return path;
     }
 
@@ -390,7 +385,6 @@ namespace
     {
         const std::filesystem::path unfinished = Unfinished(folder);
         std::error_code error;
-        std::filesystem::remove_all(unfinished, error);
         std::filesystem::create_directories(unfinished, error);
         bool written = !error && WriteBytes(unfinished / MCMapPackage::ListName, BytesIn(TextOf(package.List))) &&
                        WriteRecord(unfinished, stamp, package.List.Old);
@@ -402,7 +396,8 @@ namespace
             written = written && !error && WriteBytes(path, file.Bytes);
         }
 
-        if (written)
+        // Another copy of the game may have put the same there first, and be playing it.
+        if (written && !UnpackedIn(folder).has_value())
         {
             std::filesystem::remove_all(folder, error);
             std::filesystem::rename(unfinished, folder, error);
@@ -410,7 +405,6 @@ namespace
 
         std::error_code ignored;
         std::filesystem::remove_all(unfinished, ignored);
-        // Another copy of the game may have put the same there first.
         return written && IsWhole(folder, package.List);
     }
 
@@ -607,6 +601,40 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
                               : std::move(files);
 }
 
+namespace
+{
+    /// <summary>The maps unpacked in <paramref name="entries"/>, the folder's of those unpacked before.</summary>
+    std::vector<MCUnpacked> UnpackedAmong(const std::vector<std::filesystem::path>& entries)
+    {
+        std::vector<MCUnpacked> before;
+
+        for (const std::filesystem::path& entry : entries)
+        {
+            if (std::optional<MCUnpacked> unpacked = UnpackedIn(entry); unpacked.has_value())
+            {
+                before.push_back(std::move(*unpacked));
+            }
+        }
+
+        return before;
+    }
+
+    bool WasUnpacked(const std::vector<MCUnpacked>& before, const MCMap& map)
+    {
+        return std::ranges::contains(before, map.List, &MCUnpacked::List);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="maps"/> in the order they're judged in: a map that was in the game stays, so it's the new one
+    /// that gives way, and of those the later.
+    /// </summary>
+    void PutInOrder(std::vector<MCMap>& maps, const std::vector<MCUnpacked>& before)
+    {
+        std::ranges::stable_sort(maps, {}, [](const MCMap& map) { return WrittenAt(map.From); });
+        std::ranges::stable_partition(maps, [&before](const MCMap& map) { return WasUnpacked(before, map); });
+    }
+}
+
 std::vector<MCMap> MCAddedMaps::In(const MCPlaces& places)
 {
     std::vector<MCMap> maps;
@@ -624,10 +652,9 @@ std::vector<MCMap> MCAddedMaps::In(const MCPlaces& places)
                         .Why = package.has_value() ? std::string() : package.error()});
     }
 
-    SortByAge(maps);
-
     if (!maps.empty())
     {
+        PutInOrder(maps, UnpackedAmong(EntriesOf(places.User / UnpackedFolder)));
         Judge(maps, MCMapsThere(places));
     }
 
@@ -771,7 +798,13 @@ MCResult<MCMap> MCAddedMaps::Remove(const MCPlaces& places, std::string_view nam
     return std::move(*found);
 }
 
-MCStarted MCAddedMaps::Start(const MCPlaces& places)
+bool MCAddedMaps::HasAny(const MCPlaces& places)
+{
+    return std::ranges::any_of(EntriesOf(places.Game / Folder), MCMapPackage::IsPackage) ||
+           !EntriesOf(places.User / UnpackedFolder).empty();
+}
+
+MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
 {
     MCStarted started;
     std::error_code error;
@@ -790,15 +823,7 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
     }
 
     const std::vector<std::filesystem::path> unpackedFolders = EntriesOf(unpackedFolder);
-    std::vector<MCUnpacked> before;
-
-    for (const std::filesystem::path& entry : unpackedFolders)
-    {
-        if (std::optional<MCUnpacked> unpacked = UnpackedIn(entry); unpacked.has_value())
-        {
-            before.push_back(std::move(*unpacked));
-        }
-    }
+    const std::vector<MCUnpacked> before = UnpackedAmong(unpackedFolders);
 
     for (std::filesystem::path& entry : EntriesOf(folder))
     {
@@ -828,16 +853,11 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
         started.Maps.push_back(std::move(map));
     }
 
-    const auto wasUnpacked = [&before](const MCMap& map)
-    { return std::ranges::contains(before, map.List, &MCUnpacked::List); };
-
     std::optional<MCMapsThere> there;
 
     if (!started.Maps.empty())
     {
-        // A map that was in the game stays: it's the new one that gives way.
-        SortByAge(started.Maps);
-        std::ranges::stable_partition(started.Maps, wasUnpacked);
+        PutInOrder(started.Maps, before);
         Judge(started.Maps, there.emplace(places));
     }
 
@@ -849,7 +869,7 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
         const std::filesystem::path to = unpackedFolder / name;
         const MCStamp stamp = MCStamp::Of(map.From).value_or(MCStamp{.From = MCFileSystem::ToUtf8(map.From)});
 
-        if (map.Why.empty() && !wasUnpacked(map))
+        if (map.Why.empty() && !WasUnpacked(before, map))
         {
             // Read again, and only now: one whole map in memory at a time.
             const MCResult<MCPackage> package = MCMapPackage::Read(map.From);
@@ -893,7 +913,7 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places)
 
     for (const std::filesystem::path& entry : unpackedFolders)
     {
-        if (!kept.contains(NameOf(entry)) && IsLeftOver(entry, folder))
+        if (isAlone && !kept.contains(NameOf(entry)) && IsLeftOver(entry, folder))
         {
             std::filesystem::remove_all(entry, error);
 

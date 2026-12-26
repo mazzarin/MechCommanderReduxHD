@@ -682,12 +682,28 @@ TEST_CASE("Added maps: the game starts with what's in the Maps folder, and witho
     started = MCAddedMaps::Start(game.Places);
     CHECK_EQ(FolderContents(game.Unpacked()), unpacked);
 
-    // An older file of another map with its name is left out, as the one that was there stays.
+    // An older file of another map with its name is left out, as the one that was there stays, and so the list says.
     const std::filesystem::path other = game.Maps() / "another.mcgmap";
     Write(other, Text(Packed(FactsFor(MapFile, "9", "starfall-other"), FilesFor(MapFile, "other"))));
     std::filesystem::last_write_time(other, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
     started = MCAddedMaps::Start(game.Places);
     CHECK_EQ(Played(game, started, "data\\terrain\\starfall.elv"), "data/terrain/starfall.elv");
+    const auto leftOut = [&game]
+    {
+        std::vector<std::string> names;
+
+        for (const MCAddedMaps::MCMap& map : MCAddedMaps::In(game.Places))
+        {
+            if (!map.Why.empty())
+            {
+                names.push_back(map.FileName());
+            }
+        }
+
+        return names;
+    };
+
+    CHECK_EQ(leftOut(), std::vector<std::string>{"another.mcgmap"});
     std::filesystem::remove(other);
 
     // A new version in its place, then the map maker's own work on it, which plays.
@@ -712,10 +728,16 @@ TEST_CASE("Added maps: the game starts with what's in the Maps folder, and witho
     // Until that copy is gone with its maps.
     std::filesystem::remove_all(another.Game);
 
-    // Taken out, it's gone; a folder of the player's beside the copies is left alone.
-    CHECK_EQ(MCAddedMaps::Start(game.Places).Files.size(), FilesFor(MapFile).size());
+    // Taken out, it's gone, once no other copy of the game plays it; a folder of the player's beside the copies is left
+    // alone, and one another copy is still unpacking.
+    started = MCAddedMaps::Start(game.Places);
+    CHECK_EQ(started.Files.size(), FilesFor(MapFile).size());
     Write(game.Unpacked() / "mine" / "notes.txt", "a player's");
+    Write(game.Unpacked() / "comet-1.0000beef.new" / "data" / "terrain" / "comet.elv", "half");
     std::filesystem::remove(game.Maps() / "Starfall.MCGMAP");
+    CHECK(MCAddedMaps::Start(game.Places, false).Files.empty());
+    CHECK(std::filesystem::exists(started.Files.at("data\\terrain\\starfall.elv")));
+    CHECK(std::filesystem::exists(game.Unpacked() / "comet-1.0000beef.new"));
     CHECK(MCAddedMaps::Start(game.Places).Files.empty());
     CHECK_EQ(FolderContents(game.Unpacked()),
              (std::map<std::string, std::string>{{"mine/", ""}, {"mine/notes.txt", "a player's"}}));
@@ -809,6 +831,16 @@ TEST_CASE("Added maps: a match on one compares the same as with its files copied
     const uint32_t added = look(started.Files, ofMap);
     CHECK(added != look({}, ofMap));
     CHECK(added != stockAlone);
+
+    // In a fan campaign with a file of the same path, that file is the campaign's.
+    CHECK(look(started.Files,
+               [] { return MCFileSystem::IsAddedFile("data\\missions\\warriors\\hers.fit") ? 1U : 0U; }) == 1U);
+    CHECK(look(started.Files,
+               [&room]
+               {
+                   MCFileSystem::SetCampaignRoots(room, {}, {});
+                   return MCFileSystem::IsAddedFile("data\\missions\\warriors\\hers.fit") ? 1U : 0U;
+               }) == 0U);
 
     // Another version of its script is another map.
     MCAddedFiles changed = started.Files;

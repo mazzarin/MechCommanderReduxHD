@@ -18,6 +18,19 @@ namespace
 
     constexpr uint64_t KILOBYTE = 1024;
 
+    std::filesystem::path& playerFolder()
+    {
+        static std::filesystem::path folder;
+        return folder;
+    }
+
+    MCAddedMaps::MCPlaces gamePlaces()
+    {
+        MCAddedMaps::MCPlaces places = editorPlaces();
+        places.User = playerFolder();
+        return places;
+    }
+
     std::filesystem::path pathFrom(const CommandOptions& options, const std::string& file)
     {
         return (options.startFolder / std::filesystem::path(std::u8string(file.begin(), file.end())))
@@ -131,7 +144,7 @@ CommandReport addCommand(const CommandOptions& options)
     }
 
     const std::filesystem::path from = pathFrom(options, options.name);
-    const MCMapPackage::MCResult<MCAddedMaps::MCAdded> added = MCAddedMaps::Add(editorPlaces(), from);
+    const MCMapPackage::MCResult<MCAddedMaps::MCAdded> added = MCAddedMaps::Add(gamePlaces(), from);
 
     if (!added)
     {
@@ -189,6 +202,11 @@ CommandReport removeCommand(const CommandOptions& options)
     return report;
 }
 
+void setMapCommandPlayer(const std::filesystem::path& folder)
+{
+    playerFolder() = folder;
+}
+
 CommandReport listCommand(const CommandOptions&)
 {
     if (const std::optional<std::string> why = whyNotGameFolder(); why.has_value())
@@ -196,7 +214,7 @@ CommandReport listCommand(const CommandOptions&)
         return CommandReport::notRun(*why);
     }
 
-    const std::vector<MCMap> maps = MCAddedMaps::In(editorPlaces());
+    const std::vector<MCMap> maps = MCAddedMaps::In(gamePlaces());
     CommandReport report;
     report.json["folder"] = pathText(editorPlaces().Game / MCAddedMaps::Folder);
     report.json["maps"] = MCOrderedJson::array();

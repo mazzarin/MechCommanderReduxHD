@@ -1030,7 +1030,8 @@ namespace MCFileSystem
 
     bool IsAddedFile(std::string_view gamePath)
     {
-        return AddedFiles().contains(AddedKey(gamePath));
+        // In a fan campaign none is played: its own files may have the same paths.
+        return CampaignRoot().empty() && AddedFiles().contains(AddedKey(gamePath));
     }
 
     void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
