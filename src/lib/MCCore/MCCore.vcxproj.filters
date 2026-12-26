@@ -609,6 +609,9 @@
     <ClCompile Include="logistics\MCDeploy.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCDriverNotice.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCDueArtNotice.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2555,6 +2558,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCDriverNotice.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDueArtNotice.h">

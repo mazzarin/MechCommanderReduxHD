@@ -49,7 +49,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\lib\SDL-release-3.4.12\VisualC\SDL\SDL.vcxproj">
+    <ProjectReference Include="..\..\lib\SDL-release-3.4.22\VisualC\SDL\SDL.vcxproj">
       <Project>{81ce8daf-ebb2-4761-8e45-b71abcca8c68}</Project>
     </ProjectReference>
     <ProjectReference Include="..\..\lib\MCCore\MCCore.vcxproj">

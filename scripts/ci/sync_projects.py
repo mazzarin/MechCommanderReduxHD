@@ -32,7 +32,8 @@ SKIP_DIRS = {"build", "__pycache__", ".vs"}
 PROJECTS = [
     ("lib/MCCore/MCCore.vcxproj", "tree"),
     ("apps/MCRedux/MCRedux.vcxproj", ["Main.cpp", "MCConsole.cpp", "MCConsole.h", "MCContentAtStart.cpp",
-                                      "MCContentAtStart.h", "MCCrashTrace.cpp", "MCCrashTrace.h", "MCFirstStart.cpp",
+                                      "MCContentAtStart.h", "MCCrashTrace.cpp", "MCCrashTrace.h", "MCDisplayDriver.h",
+                                      "MCDisplayDriverWin.cpp", "MCFirstStart.cpp",
                                       "MCFirstStart.h", "MCGameFolder.cpp", "MCGameFolder.h", "MCHttpGet.h",
                                       "MCHttpGetWin.cpp", "MCIceTrial.cpp", "MCIceTrial.h",
                                       "MCMcoClient.cpp", "MCMcoClient.h", "MCMcoMatch.cpp", "MCMcoMatch.h", "MCMcoProbe.cpp",

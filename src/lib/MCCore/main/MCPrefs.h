@@ -33,6 +33,12 @@ extern bool Force16MB;
 extern bool TouchpadNoticeSeen;
 
 /// <summary>
+/// Port-only (Redux HD): the graphics driver notice was shown (PREFS "GraphicsDriverNoticeSeen";
+/// logistics/MCDriverNotice.h): it never shows again.
+/// </summary>
+extern bool GraphicsDriverNoticeSeen;
+
+/// <summary>
 /// OB-245 (fixed): writes the settings file <paramref name="target"/> (a game path: MCFileSystem::SettingsToWrite's)
 /// with <paramref name="fill"/>, now, after the saves asked before (<see cref="SavePrefs"/>): made in memory, written
 /// beside it under a name of its own, then put in its place durably (PutBytesDurably), so whatever stops the write,

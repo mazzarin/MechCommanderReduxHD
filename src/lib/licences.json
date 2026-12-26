@@ -2,7 +2,7 @@
     "About": "Port-only: the code in src/lib built into the game, by folder, with its name and licence (a file in the folder, or a note for code whose licence is a line in its source). The Windows setup's licences (src/installer/windows/make_licences.ps1) and the Mac bundle's are made from it; both refuse a folder here that it doesn't name. Only: the one platform the code is built for.",
     "Ours": ["MCCore"],
     "Libraries": [
-        { "Folder": "SDL-release-3.4.12", "Name": "SDL 3.4.12", "File": "LICENSE.txt" },
+        { "Folder": "SDL-release-3.4.22", "Name": "SDL 3.4.22", "File": "LICENSE.txt" },
         { "Folder": "Sparkle-2.10.1", "Name": "Sparkle 2.10.1", "File": "LICENSE", "Only": "mac" },
         { "Folder": "dav1d-1.5.5", "Name": "dav1d 1.5.5", "File": "COPYING" },
         {

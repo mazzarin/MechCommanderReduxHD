@@ -237,6 +237,7 @@
     <ClCompile Include="logistics\MCCoopStates.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
+    <ClCompile Include="logistics\MCDriverNotice.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
     <ClCompile Include="logistics\MCGamesScreen.cpp" />
@@ -588,7 +589,7 @@
     <ClCompile Include="platform\MCGpuCounted.cpp" />
     <ClCompile Include="platform\MCGpuLimits.cpp">
       <!-- Vulkan's types, from SDL's copy of Khronos' headers, for this file alone. -->
-      <AdditionalIncludeDirectories>$(MCLibDir)SDL-release-3.4.12\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)SDL-release-3.4.22\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="platform\MCIceLink.cpp">
       <!-- libdatachannel's headers include the system socket headers (winsock2.h drags in windows.h), which must
@@ -1007,6 +1008,7 @@
     <ClInclude Include="logistics\MCCoopStates.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
+    <ClInclude Include="logistics\MCDriverNotice.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />
     <ClInclude Include="logistics\MCGamesScreen.h" />

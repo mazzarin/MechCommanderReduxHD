@@ -69,12 +69,12 @@ namespace
     /// <summary>
     /// What a screen draws nothing for: the marks over the letter before them, and the characters Unicode has no glyph for
     /// (its Default_Ignorable_Code_Point: a soft hyphen, no-width characters, directions, fillers, a picture's variations,
-    /// tags). The tags are there twice: SDL 3.4.12's SDL_StepUTF8 loses a bit of theirs, and gives C0000 on.
+    /// tags).
     /// </summary>
     constexpr std::pair<uint32_t, uint32_t> Unseen[] = {
-        {0xad, 0xad},     {0x300, 0x36f},   {0x61c, 0x61c},     {0x115f, 0x1160},  {0x17b4, 0x17b5}, {0x180b, 0x180f},
-        {0x200b, 0x200f}, {0x202a, 0x202e}, {0x2060, 0x206f},   {0x3164, 0x3164},  {0xfe00, 0xfe0f}, {0xfeff, 0xfeff},
-        {0xffa0, 0xffa0}, {0xfff0, 0xfff8}, {0xc0000, 0xc0fff}, {0xe0000, 0xe0fff}};
+        {0xad, 0xad},     {0x300, 0x36f},   {0x61c, 0x61c},   {0x115f, 0x1160}, {0x17b4, 0x17b5},
+        {0x180b, 0x180f}, {0x200b, 0x200f}, {0x202a, 0x202e}, {0x2060, 0x206f}, {0x3164, 0x3164},
+        {0xfe00, 0xfe0f}, {0xfeff, 0xfeff}, {0xffa0, 0xffa0}, {0xfff0, 0xfff8}, {0xe0000, 0xe0fff}};
     /// <summary>
     /// What a refused name's stand-in is numbered: from 20 to 87. Never a seat's number, nor 14, 18 or 88, which some would
     /// read as Nazi codes. Every 0.9.5 game gives a name the same number, so these never change.
