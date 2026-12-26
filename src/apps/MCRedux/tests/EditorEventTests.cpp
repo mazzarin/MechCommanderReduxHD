@@ -15,9 +15,11 @@
 #include "mission/MCEventsScript.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCArtillery.h"
 #include "object/MCGate.h"
 #include "terrain/MCTerrain.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -547,6 +549,10 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
     CHECK(played.Building("barn")->GetDamage() > 0.0f);
     CHECK_EQ(played.Building("apart")->GetDamage(), 0.0f);
     CHECK_EQ(Happened(2), "11");
+    // Its strike has a number of its own: in a game without the map's own, 1998's would be one of the player's.
+    CHECK(Written("zzorders.ABL").contains(std::format("callStrikeEx({}, {}", MCMapStrike::Large, MCMapStrikeTarget)));
+    CHECK(!std::ranges::contains(ArtilleryTypeTable, MCMapStrike::Large));
+    CHECK(!std::ranges::contains(ArtilleryTypeTable, MCMapStrike::Small));
 }
 
 /// <summary>

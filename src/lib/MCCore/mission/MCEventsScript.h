@@ -32,14 +32,13 @@ inline constexpr int32_t MCMapStrikeTarget = -2;
 /// <summary>callStrikeEx's strikes, for <see cref="MCMapStrikeTarget"/>.</summary>
 namespace MCMapStrike
 {
-    /// <summary>The game's object types, as 1998's scripts name them.</summary>
-    inline constexpr int32_t Large = 507;
-    inline constexpr int32_t Small = 508;
-    /// <summary>
-    /// An earthquake: its height is its radius in metres and its delay its strength in percent. No strike has this number,
-    /// so a game without earthquakes does nothing.
-    /// </summary>
+    // None is a side's strike's (MCTacticalInterface's StrikeTypes), so a game without the map's own does nothing: a
+    // strike there would be the player's, out of those they have.
+    /// <summary>An earthquake: its height is its radius in metres and its delay its strength in percent.</summary>
     inline constexpr int32_t Earthquake = 1000;
+    /// <summary>Large and small artillery.</summary>
+    inline constexpr int32_t Large = 1001;
+    inline constexpr int32_t Small = 1002;
 }
 
 /// <summary>
