@@ -169,7 +169,7 @@ BEGIN
         MENUITEM "&Zoom Out\t-", ID_TOOLS_ZOOM_OUT
         MENUITEM "Spray &Trees\tT", ID_TOOLS_SPRAY_TREES
         MENUITEM "&Erase\tE", ID_TOOLS_ERASE
-        MENUITEM "R&otate\tLeft Arrow", ID_TOOLS_ROTATE
+        MENUITEM "R&otate", ID_TOOLS_ROTATE
         MENUITEM "Raise &Vertex\tUp Arrow", ID_TOOLS_RAISE_VERTEX
         MENUITEM "Lo&wer Vertex\tDown Arrow", ID_TOOLS_LOWER_VERTEX
         MENUITEM "Make &Hilly\tH", ID_TOOLS_MAKE_HILLY
@@ -1169,7 +1169,7 @@ BEGIN
     IDS_MISSION                              "&Mission"
     IDS_THIS_MAP_CONTAINS_TOO                "This map contains too many objects to successfully run in a mission. Try removing some buildings, forest, bridges, or walls."
     IDS_SETTINGS                             "Settings"
-    IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME      "This map contains too many game play objects to successfully run in a mission.  Try removing some control buildings, Mech Bays, perimeter alrams, artillery crates or units."
+    IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME      "This map contains too many game play objects to successfully run in a mission. Try removing some control buildings, 'Mech bays, perimeter alarms, artillery crates or units."
 END
 
 STRINGTABLE
@@ -1290,14 +1290,14 @@ STRINGTABLE
 BEGIN
     ID_VIEW_GRIDLINES                        "Display the tile outlines.\nDisplay Grid"
     ID_MISSION_TIME_OF_DAY_DAY               "Set the mission by day.\nDay"
-    ID_MISSION_TIME_OF_DAY_DUSK              "Set the mission at dusk: MCRedux shows it darker with HD lighting on, and units see less.\nDusk"
-    ID_MISSION_TIME_OF_DAY_NIGHT             "Set the mission at night: MCRedux shows it dark with HD lighting on, and units see much less.\nNight"
+    ID_MISSION_TIME_OF_DAY_DUSK              "Set the mission at dusk. The game is darker with HD lighting on, and units see less.\nDusk"
+    ID_MISSION_TIME_OF_DAY_NIGHT             "Set the mission at night. The game is dark with HD lighting on, and units see much less.\nNight"
     ID_MISSION_WEATHER_CLEAR                 "Set the mission under a clear sky.\nClear"
-    ID_MISSION_WEATHER_RAIN                  "Set the mission in rain: MCRedux shows it with HD weather on, and nothing in play changes.\nRain"
-    ID_MISSION_WEATHER_DOWNPOUR              "Set the mission in a downpour: MCRedux shows heavier rain, with thunder, with HD weather on, and nothing in play changes.\nDownpour"
-    ID_MISSION_WEATHER_LIGHT_SNOW            "Set the mission in light snow: MCRedux shows flakes falling, barely settling, with HD weather on, and nothing in play changes.\nLight Snow"
-    ID_MISSION_WEATHER_SNOW                  "Set the mission in snow: MCRedux shows it settling on the ground as the mission goes, with HD weather on, and nothing in play changes.\nSnow"
-    ID_MISSION_WEATHER_BLIZZARD              "Set the mission in a blizzard: MCRedux shows driven snow soon covering the ground, with HD weather on, and nothing in play changes.\nBlizzard"
+    ID_MISSION_WEATHER_RAIN                  "Set the mission in rain. The game shows it with WEATHER on. In a match, it changes play too.\nRain"
+    ID_MISSION_WEATHER_DOWNPOUR              "Set the mission in a downpour, with thunder. The game shows it with WEATHER on. In a match, it changes play too.\nDownpour"
+    ID_MISSION_WEATHER_LIGHT_SNOW            "Set the mission in light snow, which barely settles. The game shows it with WEATHER on. In a match, it changes play too.\nLight Snow"
+    ID_MISSION_WEATHER_SNOW                  "Set the mission in snow, which settles as the mission goes. The game shows it with WEATHER on. In a match, it changes play too.\nSnow"
+    ID_MISSION_WEATHER_BLIZZARD              "Set the mission in a blizzard, which soon covers the ground. The game shows it with WEATHER on. In a match, it changes play too.\nBlizzard"
     ID_UNDO                                  "Undo the last operation.\nUndo"
     ID_REDO                                  "Redo the previously undone action.\nRedo"
     IDS_ASSIGN_A_SPECIFIC_HEIGHT             "Assign a specific height to all selected vertices.\nSet Height"
@@ -1688,12 +1688,12 @@ BEGIN
     IDS_THE_MISSION_LOAD_FAILED              "The mission load failed. %s"
     IDS_A_MULTIPLAYER_MISSION_REQUIRES       "A multiplayer mission requires at least one objective for each team. Currently Team 1 has %ld objectives and Team 2 has %ld objectives."
     IDS_YOU_MUST_ASSIGN_THREE                "You must assign three Drop Zones for each team. Currently Team 1 has %ld Drop Zones and Team 2 has %ld Drop Zones."
-    IDS_THE_S_COULD_NOT                      "The %s could not be saved because the specified combination of color %s and pilot skill %s was not in the database. Please tell Mike Lee."
-    IDS_THE_S_PARAMETER_IS                   "The %s Parameter is invalid."
+    IDS_THE_S_COULD_NOT                      "The %s could not be saved: the game has no crew for it with the colors %s and the pilot skill %s."
+    IDS_THE_S_PARAMETER_IS                   """%s"" isn't valid."
     IDS_THIS_S_IS_THE                        "This %s is the target of objective %s. If you change this alignment, the objective will become invalid and will be deleted. Continue anyway?"
-    IDS_THIS_MISSION_NEEDS_AT                "This mission needs at least one objective in order to be valid."
-    IDS_THIS_MAP_REQUIRES_AT                 "This map requires at least one Drop Zone."
-    IDS_THIS_MISSION_REQUIRES_AT             "This mission requires at least one unit."
+    IDS_THIS_MISSION_NEEDS_AT                "This mission needs at least one objective."
+    IDS_THIS_MAP_REQUIRES_AT                 "This mission needs at least one drop zone."
+    IDS_THIS_MISSION_REQUIRES_AT             "This mission needs at least one unit."
     IDS_DELETE_MISSION_S                     "Delete mission %s?"
     IDS_FAILED_TO_SAVE_S                     "Failed to save %s. %s"
     IDS_NOT_ENOUGH_MEMORY_TRY                "Not enough memory. Try zooming out."
@@ -1721,7 +1721,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_THE_S_FILE_IS                        "The %s file is already used by MechCommander. Please choose another name."
-    IDS_S_PARAMETE_LD_IS                     " %s Paramete %ld is Invalid."
+    IDS_S_PARAMETE_LD_IS                     """%s"" %ld isn't valid."
     IDS_THIS_S_IS_TARGETED_BY_A              "This %s is targeted by a %s. Deleting it will reset the %s's orders. Continue anyway?"
 END
 
