@@ -933,14 +933,14 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
 
+    std::vector<int32_t> eventMessages;
+
     // Port-only (Redux HD): the events, which every game of a match follows.
     if (events.has_value())
     {
-        std::vector<int32_t> messages;
-
         for (const std::string& message : events->Messages())
         {
-            messages.push_back(addMultiplayerEvent(message.c_str(), true));
+            eventMessages.push_back(addMultiplayerEvent(message.c_str(), true));
         }
 
         // An event at the time a unit comes in is about the battle with it in.
@@ -952,7 +952,7 @@ bool FitAbl::writeScript(short missionId)
         script.Line("            //---------------------------------------");
         script.Line("            // Events");
         script.Line("            //---------------------------------------");
-        script.Text(events->Checks(messages).c_str()).EndLine();
+        script.Text(events->Checks(eventMessages).c_str()).EndLine();
     }
 
     // Port-only (Redux HD): in every game of a match too.
@@ -1121,6 +1121,13 @@ bool FitAbl::writeScript(short missionId)
     {
         objective = Vb::Add(objective, Vb::Integer(1));
         bool delayed = false;
+
+        // Port-only (Redux HD): an event's success that waited for the objective above, which may be decided just now,
+        // comes before the end of this one's own time.
+        if (events.has_value())
+        {
+            script.Text(events->GiveWaiting(Vb::CInt(objective), eventMessages).c_str());
+        }
 
         if (!Vb::Eq((*objectives)["DelayDetermination"], Vb::Boolean(false)))
         {
