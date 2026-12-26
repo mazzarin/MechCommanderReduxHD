@@ -947,7 +947,8 @@ TEST_CASE_ISOLATED("game: a co-op copy in the game folder isn't a fan campaign's
     game.Manifest(PackId, ManifestOf(PackId, PackName, PackVersion, {}));
     const std::filesystem::path saves = MCFileSystem::GameRoot() / "data" / "savegame";
     std::filesystem::create_directories(saves);
-    std::filesystem::copy_file(kept, saves / kept.filename());
+    // (Moved, not copied: the user folder's own would be the one found.)
+    std::filesystem::rename(kept, saves / kept.filename());
     const MCTestFans::MCPackageWrites writes(PackId);
     MCFanCampaign::MCReader reader{std::string(PackId)};
     CHECK(reader.FindFileSources(GamePath(SavePath, "*", MCCoopCampaign::CopyExtension)).empty());
