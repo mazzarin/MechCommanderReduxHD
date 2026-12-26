@@ -97,6 +97,8 @@ namespace
     inline constexpr int PANE_DELTA = 8;
     inline constexpr int PANE_RANGE = 9;
     inline constexpr int PANE_AREA = 10;
+    /// <summary>Colours of the map's picture.</summary>
+    inline constexpr UINT PALETTE_ENTRIES = 0x100;
     /// <summary>The Undo and Redo items' formats and the failures' messages.</summary>
     inline constexpr UINT UNDO_FAILED = 0xe003;
     inline constexpr UINT REDO_FAILED = 0xe004;
@@ -430,6 +432,10 @@ void DreditorView::OnDraw(CDC* pDC)
     const POINT viewOrigin = origin;
     map->drawTerrain(viewOrigin, bits, bitsWidth, bitsHeight, gridlines, zoom);
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
+
+    // EB-205 (fixed): the bitmap keeps the colours it was made with. The match and solo editors have a view each, so one
+    // shown again after a map with the other set of tiles drew its map in that one's colours.
+    SetDIBColorTable(memoryDC->m_hDC, 0, PALETTE_ENTRIES, info->bmiColors);
     const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
     map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
 

@@ -1405,6 +1405,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
 - Undo takes back a new variant chosen in a 'Mech's settings.
+- A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
 - Fixed several memory, file and handle leaks.
 
 ---
