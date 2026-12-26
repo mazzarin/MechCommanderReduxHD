@@ -502,7 +502,7 @@ void MainWindow::takeMotion()
 void MainWindow::takePress(const SDL_MouseButtonEvent& button)
 {
     const Rml::Element* hovered = _ui->context().GetHoverElement();
-    _tip.clear();
+    hideTip();
 
     if (_isPopupOpen && (hovered == nullptr || hovered->Closest("#popup") == nullptr))
     {
@@ -726,7 +726,7 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
 
 void MainWindow::takeKey(const SDL_KeyboardEvent& key)
 {
-    _tip.clear();
+    hideTip();
 
     if (_panes->isHeld() && key.key == SDLK_ESCAPE)
     {
@@ -863,10 +863,13 @@ bool MainWindow::runBox(WindowBox& box)
     }
 
     closePopup();
-    _tip.clear();
+    hideTip();
     _map->pointerLeft();
     _listener.listenTo(*document);
+    addTip(*document);
+
     document->get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::None);
+
     _boxes.push_back({box, *document});
     const auto close = [this](Rml::ElementDocument* shown)
     {
@@ -940,6 +943,7 @@ std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
         }
     };
 
+    hideTip();
     showBoxes(false);
 
     while (!_isPickDone && !_failure.has_value() && !_isClosed)
@@ -954,7 +958,7 @@ std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
     }
 
     closePopup();
-    _tip.clear();
+    hideTip();
     _map->pointerLeft();
     _isPickDone = false;
     showBoxes(true);

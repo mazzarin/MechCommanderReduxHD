@@ -573,6 +573,10 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
                               "click cell {1},{2} right\n"
                               "click \"Unit Settings\"\n"
                               "expect text #title Mad Cat\n"
+                              // A path that's cut shows whole under the pointer.
+                              "move #value-2\n"
+                              "later 1\n"
+                              "expect text #tip )(\n"
                               "choose #color-box White/Red\n"
                               "choose #pilot-box Elite\n"
                               "click #variant-1\n"

@@ -60,9 +60,10 @@ namespace
                 return std::format("<select {}>{}</select>", known, choicesRml(field));
             case BoxField::Kind::Pick:
                 return std::format(
-                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\"></div><button {} class=\"push\" "
+                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\" {}=\"\"></div><button {} class=\"push\" "
                     "value=\"{}\">...</button></div>",
-                    field.id, known, PICK_BUTTON);
+                    field.id, SHOWN_WHOLE, known, PICK_BUTTON);
+
             default:
                 return std::format("<input type=\"text\" {}{}/>", known,
                                    field.longest > 0 ? std::format(" maxlength=\"{}\"", field.longest) : "");

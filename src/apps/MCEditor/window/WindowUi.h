@@ -25,6 +25,9 @@ std::string signRml(FindingTone tone);
 
 /// <summary>Picks the whole text of <paramref name="field"/>, when it's a field of one line.</summary>
 void pickTextOf(Rml::Element& field);
+/// <summary>The attribute of an element whose text is shown whole under the pointer while the element cuts it.</summary>
+inline constexpr char SHOWN_WHOLE[] = "shown-whole";
+
 /// <summary>
 /// Gives <paramref name="field"/> the keys, the text of a field of one line picked, as Windows' boxes do. A field that was
 /// off until now can have them too.
