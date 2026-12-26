@@ -67,13 +67,17 @@ namespace
     constexpr double LateMedianSeconds = 1.0;
     /// <summary>Play shorter than this counts for nothing (a match left in its first minutes, a mission restarted).</summary>
     constexpr double MinimumPlaySeconds = 120.0;
-    /// <summary>The machine's heat and power are read this often in play.</summary>
+    /// <summary>The machine's heat, power and free memory are read this often in play.</summary>
     constexpr double PowerSeconds = 5.0;
     constexpr int64_t SecondsPerDay = 86400;
     constexpr double MillisecondsPerSecond = 1000.0;
     constexpr double SecondsPerMinute = 60.0;
     /// <summary>A GB as the reports count it, as the backends count the machine's memory (a GiB).</summary>
     constexpr double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
+    constexpr double BytesPerMb = 1024.0 * 1024.0;
+    /// <summary>The world's HD art's pixels to one of the original's side: the full set's, and the 2x set's.</summary>
+    constexpr int32_t FullArtScale = 3;
+    constexpr int32_t TwoXArtScale = 2;
     /// <summary>A crash report's frames, at most.</summary>
     constexpr size_t MaxCrashFrames = 40;
     /// <summary>
@@ -384,6 +388,30 @@ namespace
         void Add(const MCLate& other) { AddCounts(Slices, other.Slices); }
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): the machine's memory available over a stretch of battle, as the system says it every
+    /// PowerSeconds (MCMemoryRoom::AvailableBytes), so a stretch short of memory throughout differs from one short for a
+    /// moment: MB, added together, how many readings, and the least of them.
+    /// </summary>
+    struct MCFreeMemory
+    {
+        double Megabytes = 0.0;
+        uint32_t Readings = 0;
+        double Least = 0.0;
+
+        void Add(const MCFreeMemory& other)
+        {
+            if (other.Readings == 0)
+            {
+                return;
+            }
+
+            Least = Readings > 0 ? std::min(Least, other.Least) : other.Least;
+            Megabytes += other.Megabytes;
+            Readings += other.Readings;
+        }
+    };
+
     /// <summary>A stretch of play measured: missions or a match.</summary>
     struct MCTally
     {
@@ -405,6 +433,7 @@ namespace
         double WeatherThinnedSeconds = 0.0;
         /// <summary>Port-only (Redux HD): the seconds a frame log was being written (MCFrameParts::Logged).</summary>
         double LoggedSeconds = 0.0;
+        MCFreeMemory FreeMemory;
         /// <summary>The least share of the HD weather's pieces thrown: 1 never thinned.</summary>
         float WeatherLeast = 1.0f;
         int32_t Thermal = 0;
@@ -429,6 +458,7 @@ namespace
             MoviesBehind += other.MoviesBehind;
             WeatherThinnedSeconds += other.WeatherThinnedSeconds;
             LoggedSeconds += other.LoggedSeconds;
+            FreeMemory.Add(other.FreeMemory);
             WeatherLeast = std::min(WeatherLeast, other.WeatherLeast);
             Thermal = std::max(Thermal, other.Thermal);
             Battery = Battery || other.Battery;
@@ -794,7 +824,7 @@ namespace
 
     /// <summary>
     /// A frame of the battle's, the HD weather's share of its pieces thrown in it <paramref name="weather"/>; and every
-    /// few seconds of them, the computer's heat and power.
+    /// few seconds of them, the computer's heat, power and free memory.
     /// </summary>
     void CountBattleFrame(double milliseconds, const MCFrameParts& parts, float weather)
     {
@@ -817,6 +847,12 @@ namespace
             tally.Thermal = std::max(tally.Thermal, power.Thermal);
             tally.Battery = tally.Battery || power.Battery;
             tally.LowPower = tally.LowPower || power.LowPower;
+
+            if (const std::optional<uint64_t> available = MCMemoryRoom::AvailableBytes(); available.has_value())
+            {
+                const double megabytes = static_cast<double>(*available) / BytesPerMb;
+                tally.FreeMemory.Add({.Megabytes = megabytes, .Readings = 1, .Least = megabytes});
+            }
         }
     }
 
@@ -1017,6 +1053,9 @@ namespace
         tally.MoviesBehind = file.Read<int32_t>("MoviesBehind").value_or(0);
         tally.WeatherThinnedSeconds = file.Read<float>("WeatherThinned").value_or(0.0f);
         tally.LoggedSeconds = file.Read<float>("Logged").value_or(0.0f);
+        tally.FreeMemory = {.Megabytes = file.Read<float>("FreeMemoryMb").value_or(0.0f),
+                            .Readings = CountKept(file.Read<int32_t>("FreeMemoryReadings").value_or(0)),
+                            .Least = file.Read<float>("FreeMemoryLeastMb").value_or(0.0f)};
         tally.WeatherLeast = file.Read<float>("WeatherLeast").value_or(1.0f);
         tally.Thermal = file.Read<int32_t>("Thermal").value_or(0);
         tally.Battery = file.Read<bool>("Battery").value_or(false);
@@ -1096,6 +1135,14 @@ namespace
         file.WriteIdLong("MoviesBehind", tally.MoviesBehind);
         file.WriteIdFloat("WeatherThinned", static_cast<float>(tally.WeatherThinnedSeconds));
         file.WriteIdFloat("Logged", static_cast<float>(tally.LoggedSeconds));
+
+        if (tally.FreeMemory.Readings > 0)
+        {
+            file.WriteIdFloat("FreeMemoryMb", static_cast<float>(tally.FreeMemory.Megabytes));
+            file.WriteIdLong("FreeMemoryReadings", KeptCount(tally.FreeMemory.Readings));
+            file.WriteIdFloat("FreeMemoryLeastMb", static_cast<float>(tally.FreeMemory.Least));
+        }
+
         file.WriteIdFloat("WeatherLeast", tally.WeatherLeast);
         file.WriteIdLong("Thermal", tally.Thermal);
         file.WriteIdBoolean("Battery", tally.Battery);
@@ -1297,7 +1344,7 @@ namespace
         return settings.Close();
     }
 
-    /// <summary>The copy's content: its release, and the release due when one is.</summary>
+    /// <summary>The copy's content: its release, the release due when one is, and its HD art's size when it has any.</summary>
     std::string ContentJson(const MCTelemetry::MCContent& content)
     {
         MCJsonObject json;
@@ -1306,6 +1353,11 @@ namespace
         if (content.Due.has_value())
         {
             json.Integer("due", static_cast<int64_t>(*content.Due));
+        }
+
+        if (content.ArtScale.has_value())
+        {
+            json.Integer("artScale", *content.ArtScale);
         }
 
         return json.Close();
@@ -1413,7 +1465,7 @@ namespace
 
     /// <summary>
     /// A tally's play: how much, the loads, the frame times, what fell back to keep up, and the computer's heat and
-    /// power.
+    /// power; and the memory it had available where the system says (Windows): on average, and at the least.
     /// </summary>
     MCJsonObject PlayJson(const MCTally& tally)
     {
@@ -1427,6 +1479,13 @@ namespace
             .Integer("thermal", tally.Thermal)
             .Flag("battery", tally.Battery)
             .Flag("lowPower", tally.LowPower);
+
+        if (const MCFreeMemory& memory = tally.FreeMemory; memory.Readings > 0)
+        {
+            play.Integer("freeMemoryMb", std::llround(memory.Megabytes / memory.Readings))
+                .Integer("leastFreeMemoryMb", std::llround(memory.Least));
+        }
+
         return play;
     }
 
@@ -2137,6 +2196,16 @@ auto MCTelemetry::ContentOf(MCUpdateDisk& disk, const std::filesystem::path& gam
 
     const std::optional<MCInstalled::MCDue> due = MCInstalled::DueFor(disk, gameFolder, record, runningBuild);
     MCContent content{.Release = record.Release, .Due = due ? std::optional(due->Release) : std::nullopt};
+
+    if (record.Sets.contains(MCContentList::Hd2xSet))
+    {
+        content.ArtScale = TwoXArtScale;
+    }
+    else if (record.Sets.contains(MCContentList::HdSet))
+    {
+        content.ArtScale = FullArtScale;
+    }
+
     std::ranges::transform(record.Packages, std::back_inserter(content.Campaigns), &MCContentList::MCPackage::Id);
     return content;
 }

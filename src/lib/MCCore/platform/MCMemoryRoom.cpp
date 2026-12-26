@@ -79,6 +79,12 @@ uint64_t MCMemoryRoom::TotalBytes()
     return system != nullptr ? system->TotalBytes() : SystemMemoryBytes();
 }
 
+std::optional<uint64_t> MCMemoryRoom::AvailableBytes()
+{
+    const std::shared_ptr<MCSystem> system = TheSystem();
+    return system != nullptr ? system->AvailableBytes() : std::nullopt;
+}
+
 void MCMemoryRoom::SetMachineBytes(std::optional<uint64_t> bytes)
 {
     MCRoomState& state = TheState();

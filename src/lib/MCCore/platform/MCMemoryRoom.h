@@ -81,6 +81,12 @@ namespace MCMemoryRoom
         virtual std::optional<uint64_t> SpareBytes() { return std::nullopt; }
 
         /// <summary>
+        /// Port-only (the reports, main/MCTelemetry.h): the memory a program could take now, the system's file cache among
+        /// it; none when the system can't say.
+        /// </summary>
+        virtual std::optional<uint64_t> AvailableBytes() { return std::nullopt; }
+
+        /// <summary>
         /// The card SDL's GPU device named <paramref name="deviceName"/> (SDL_PROP_GPU_DEVICE_NAME_STRING) runs on; none
         /// when the system can't say.
         /// </summary>
@@ -104,6 +110,12 @@ namespace MCMemoryRoom
     /// (MCSystem::TotalBytes), or SDL with none set.
     /// </summary>
     uint64_t TotalBytes();
+
+    /// <summary>
+    /// Port-only (the reports, main/MCTelemetry.h): the machine's memory available now, as the system set says
+    /// (MCSystem::AvailableBytes); none with none set, or when it can't say. On the game's thread.
+    /// </summary>
+    std::optional<uint64_t> AvailableBytes();
 
     /// <summary>
     /// Port-only (<c>-hdmemory &lt;GB&gt;</c>, SPEC-memory.md's "Done when"): the game plans as a machine with

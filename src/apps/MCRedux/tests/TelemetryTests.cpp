@@ -45,6 +45,7 @@
 #include "platform/MCVulkanShaders.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "update/MCContentList.h"
 #include "update/MCInstalled.h"
 #include "update/MCUpdateDisk.h"
 
@@ -515,6 +516,73 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
     CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":1.00,"loadSeconds")"));
 }
 
+TEST_CASE(
+    "reports: a battle says the machine's memory available, on average and at the least, kept over a restart, and "
+    "nothing where the system can't say")
+{
+    constexpr uint64_t Megabyte = uint64_t{1} << 20;
+    // Just past 12 of the readings, which come every 5 s of play.
+    constexpr double Stretch = 60.1;
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    const MCFakeMemoryScope scope(system);
+    // A mission with <first> MB available in its first half and <second> in its other.
+    const auto mission = [&system](uint64_t first, uint64_t second)
+    {
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+
+        for (const uint64_t megabytes : {first, second})
+        {
+            system->Available = megabytes * Megabyte;
+            PlayWeather(Stretch, 1.0f);
+        }
+
+        MCTelemetry::PlayEnded();
+    };
+
+    mission(3000, 1000);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("lowPower":false,"freeMemoryMb":2000,"leastFreeMemoryMb":1000})"));
+    reports.Reply(0, ServerError);
+
+    // Unsent, and the game started again: with the next mission's.
+    reports.Restart();
+    MCTelemetry::Start();
+    mission(4000, 4000);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("lowPower":false,"freeMemoryMb":3000,"leastFreeMemoryMb":1000})"));
+    reports.Reply(0, HttpOk);
+
+    // A system that can't say (a Mac's): nothing, never a 0.
+    MCTelemetry::PlayLoading("mis0101", false);
+    MCTelemetry::PlayStarted(1, false);
+    system->Available.reset();
+    PlayWeather(2 * Stretch, 1.0f);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, R"("lowPower":false})"));
+    CHECK(!Holds(reports.Log->Requests[1].second, "freeMemory"));
+}
+
+TEST_CASE("reports: Windows says the machine's memory available")
+{
+    const std::shared_ptr<MCMemoryRoom::MCSystem> system = MCMakeMemorySystem();
+    REQUIRE(system != nullptr);
+    const std::optional<uint64_t> available = system->AvailableBytes();
+#ifdef _WIN32
+    REQUIRE(available.has_value());
+#endif
+
+    if (available.has_value())
+    {
+        CHECK(*available > 0);
+        CHECK(*available < system->TotalBytes());
+    }
+}
+
 TEST_CASE("reports: an internet game's link is reported as it ends, with no address, and at most 32 a run")
 {
     MCFakeReports reports;
@@ -780,11 +848,15 @@ namespace
                         .has_value());
         }
 
-        /// <summary>The game started on the copy with <paramref name="release"/> installed (0: none, no record).</summary>
-        void Start(uint64_t release)
+        /// <summary>
+        /// The game started on the copy with <paramref name="release"/> installed (0: none, no record), of it
+        /// <paramref name="sets"/>.
+        /// </summary>
+        void Start(uint64_t release, std::set<std::string, std::less<>> sets = {})
         {
             MCInstalled::MCRecord record;
             record.Release = release;
+            record.Sets = std::move(sets);
             MCTelemetry::SetContent(MCTelemetry::ContentOf(*_Disk, _Folder.Path(), record, RunningProgram));
         }
 
@@ -846,6 +918,29 @@ TEST_CASE("reports: with no release due, each says the copy's content release al
     CHECK(Holds(sent[0].second, R"("content":{"release":8},"load":{)"));
     CHECK(Holds(sent[1].second, R"("content":{"release":8},"load":{)"));
     CHECK(Holds(sent[2].second, R"("content":{"release":9},"load":{)"));
+}
+
+TEST_CASE("reports: each says the size of the HD art the copy has, and nothing of it without HD art")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const std::vector<std::pair<std::string, std::string>>& sent = reports.Log->Requests;
+    MCReportedCopy copy("art-size");
+    const std::string game(MCContentList::GameSet);
+    const std::string full(MCContentList::HdSet);
+    const std::string twoX(MCContentList::Hd2xSet);
+
+    // The 2x set is the world's art over the full set's rest, so a copy with it has both.
+    for (const auto& sets : std::vector<std::set<std::string, std::less<>>>{{game, full}, {game, full, twoX}, {game}})
+    {
+        copy.Start(InstalledRelease, sets);
+        MCTelemetry::LoadRefused(ContentLoad);
+    }
+
+    REQUIRE_EQ(sent.size(), size_t{3});
+    CHECK(Holds(sent[0].second, R"("content":{"release":8,"artScale":3},"load":{)"));
+    CHECK(Holds(sent[1].second, R"("content":{"release":8,"artScale":2},"load":{)"));
+    CHECK(Holds(sent[2].second, R"("content":{"release":8},"load":{)"));
 }
 
 TEST_CASE("reports: a copy with no installed record says nothing of its content")

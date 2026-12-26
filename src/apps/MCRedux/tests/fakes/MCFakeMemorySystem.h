@@ -15,6 +15,8 @@ public:
     MCMemoryRoom::MCStanding Stands = MCMemoryRoom::MCStanding::Plenty;
     /// <summary>What the system says it has to spare (none: it can't say).</summary>
     std::optional<uint64_t> Spare;
+    /// <summary>The machine's memory it says is available (none: it can't say).</summary>
+    std::optional<uint64_t> Available;
     /// <summary>Whether the system can say anything of the card; its budget, and the game's use there besides HD.</summary>
     bool Reports = true;
     uint64_t Budget = 0;
@@ -32,6 +34,8 @@ public:
     MCMemoryRoom::MCStanding Standing() override { return Stands; }
 
     std::optional<uint64_t> SpareBytes() override { return Spare; }
+
+    std::optional<uint64_t> AvailableBytes() override { return Available; }
 
     uint64_t TotalBytes() override { return Total; }
 

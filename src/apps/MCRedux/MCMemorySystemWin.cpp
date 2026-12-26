@@ -115,19 +115,21 @@ namespace
 
         std::optional<uint64_t> SpareBytes() override
         {
-            MEMORYSTATUSEX memory{};
-            memory.dwLength = sizeof(memory);
+            const std::optional<MEMORYSTATUSEX> memory = Status();
 
-            if (!GlobalMemoryStatusEx(&memory))
+            if (!memory.has_value())
             {
-                LogOnce(_StatusLogged,
-                        std::format("HD caches: the memory available can't be read (error {})", GetLastError()));
                 return std::nullopt;
             }
 
-            const uint64_t plenty = std::min<uint64_t>(memory.ullTotalPhys / PlentyShare, MostPlentyMark);
+            const uint64_t plenty = std::min<uint64_t>(memory->ullTotalPhys / PlentyShare, MostPlentyMark);
             const uint64_t left = plenty / LeftOfPlentyDenominator * LeftOfPlentyNumerator;
-            return memory.ullAvailPhys > left ? memory.ullAvailPhys - left : 0;
+            return memory->ullAvailPhys > left ? memory->ullAvailPhys - left : 0;
+        }
+
+        std::optional<uint64_t> AvailableBytes() override
+        {
+            return Status().transform([](const MEMORYSTATUSEX& memory) -> uint64_t { return memory.ullAvailPhys; });
         }
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override
@@ -209,6 +211,22 @@ namespace
         }
 
     private:
+        /// <summary>The machine's memory as it stands, in all and available; none when Windows can't say.</summary>
+        std::optional<MEMORYSTATUSEX> Status()
+        {
+            MEMORYSTATUSEX memory{};
+            memory.dwLength = sizeof(memory);
+
+            if (!GlobalMemoryStatusEx(&memory))
+            {
+                LogOnce(_StatusLogged,
+                        std::format("HD caches: the memory available can't be read (error {})", GetLastError()));
+                return std::nullopt;
+            }
+
+            return memory;
+        }
+
         /// <summary>The adapter found (null: none yet, or none), held while it's asked.</summary>
         ComPtr<IDXGIAdapter3> Adapter()
         {
