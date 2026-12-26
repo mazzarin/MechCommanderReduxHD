@@ -310,11 +310,14 @@ std::optional<bool> keptExpansion(const CString& name)
 
 std::optional<std::string> whyMapNotBuilt(const CString& name)
 {
+    const CString base = EditorDataPath() + MISSIONS_FOLDER + name;
     const FileStamp text = FileStamp::of(missionTextPath(name));
-    const FileStamp built = FileStamp::of(EditorDataPath() + MISSIONS_FOLDER + name + ".fit");
+    const FileStamp built = FileStamp::of(base + ".fit");
     const std::string called = static_cast<LPCTSTR>(name);
+    // A save names the script as the mission. A finished one from elsewhere, without a text, may have another.
+    const bool hasScript = text == FileStamp() || FileStamp::of(base + ".abl") != FileStamp();
 
-    if (built == FileStamp())
+    if (built == FileStamp() || !hasScript)
     {
         return std::format("{} hasn't been built yet: --map build {} writes the files the game plays.", called, called);
     }

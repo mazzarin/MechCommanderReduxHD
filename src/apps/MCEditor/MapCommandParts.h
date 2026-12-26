@@ -198,6 +198,8 @@ struct CommandCampaign
     /// <summary>The missions built on the way, and what else there is to tell.</summary>
     std::vector<std::string> built;
     std::vector<std::string> notes;
+    /// <summary>Why a mission couldn't be built that has no mistake: a file that couldn't be written.</summary>
+    std::optional<std::string> notRun;
 };
 
 /// <summary>Whether <paramref name="name"/> is a campaign's: there's a text of one by it.</summary>

@@ -27,6 +27,9 @@
 #include "mission/MCMission.h"
 #include "object/MCForces.h"
 
+#include <nlohmann/json.hpp>
+
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -339,6 +342,32 @@ TEST_CASE(
                              "river is on the other tile set from patrol: the campaign's music and road speeds are "
                              "patrol's.\n");
         CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("frontier: nothing wrong.\n"));
+
+        // One whose script has gone isn't built, whatever else is there.
+        std::filesystem::remove(maker.DataFolder() / "Missions" / "patrol.abl");
+        CHECK(Has(Run({"campaign", "frontier"}).Text, "line 5: patrol hasn't been built yet"));
+        CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("Built patrol.\nfrontier: nothing wrong.\n"));
+
+        // A file that can't be written is no mistake of the mission's: the command couldn't run, and says which.
+        {
+            using std::filesystem::perms;
+            const std::filesystem::path objects = maker.TerrainFolder() / "patrol.obj";
+            std::filesystem::last_write_time(maker.TextPath("patrol"),
+                                             std::filesystem::file_time_type::clock::now() + std::chrono::minutes(1));
+            std::filesystem::permissions(objects, perms::owner_write, std::filesystem::perm_options::remove);
+            const Ran stopped = Run({"campaign", "frontier", "--build"});
+            const nlohmann::json json =
+                nlohmann::json::parse(Run({"campaign", "frontier", "--build", "--json"}).Text, nullptr, false);
+            std::filesystem::permissions(objects, perms::owner_write, std::filesystem::perm_options::add);
+            CHECK_EQ(stopped.Code, NotRun);
+            CHECK(Has(stopped.Text, "line 5: patrol couldn't be built. Couldn't write "));
+            CHECK(Has(stopped.Text, "patrol.obj."));
+            CHECK(!Has(stopped.Text, "--map check"));
+            REQUIRE(json.is_object());
+            CHECK(Has(json.value("error", ""), "patrol.obj."));
+        }
+
+        CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("Built patrol.\n"));
 
         // A mission left at a new one's drop weight pays for what the player's force doesn't weigh.
         REQUIRE_EQ(Run({"new", "ridge", "--solo"}).Code, Done);
