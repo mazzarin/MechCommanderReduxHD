@@ -8,6 +8,7 @@
 #include "MissionRecovery.h"
 #include "resource.h"
 #include "ui/MCRmlInput.h"
+#include "window/HeightBox.h"
 #include "window/MapBoxes.h"
 #include "window/MissionBoxes.h"
 #include "window/StartBoxes.h"
@@ -37,6 +38,7 @@ namespace
     /// <summary>How far a step of the wheel scrolls the map, in points.</summary>
     constexpr float WHEEL_STEP = 24.0f;
     constexpr int MILLISECONDS = 1000;
+    constexpr char TACTICAL_PANE[] = "tactical";
 
     // The documents' acts that are the window's (the boxes' and the library's are theirs).
     constexpr std::string_view COMMAND_ACT = "command";
@@ -325,6 +327,11 @@ void MainWindow::round()
             _document.tick();
             keepRecoveryCopy();
             checkFiles();
+
+            if (part(TACTICAL_PANE).IsVisible())
+            {
+                _tactical->tick(_document, now(), _map->isDragging() || _isTacticalHeld || _heldBar.has_value());
+            }
         });
     update();
     draw();
@@ -1072,6 +1079,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_EDIT_FIND,
         ID_VIEW_PROBLEMS,
         ID_MISSION_PREVIEW,
+        IDS_ASSIGN_A_SPECIFIC_HEIGHT,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
@@ -1085,6 +1093,13 @@ void MainWindow::showGuide()
         showMessageBox(guideNotOpenedText(GuideTopic::All).c_str(), resourceText(IDS_MCEDITOR),
                        MB_OK | MB_ICONINFORMATION);
     }
+}
+
+void MainWindow::setHeight()
+{
+    HeightBox box(*_document.map, [this] { _map->showChanges(); });
+    runBox(box);
+    mapWasChanged();
 }
 
 bool MainWindow::isFieldCommand(uint32_t command) const
@@ -1168,6 +1183,9 @@ void MainWindow::doCommand(uint32_t command)
         case ID_HELP:
             showGuide();
             break;
+        case IDS_ASSIGN_A_SPECIFIC_HEIGHT:
+            setHeight();
+            break;
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:
         case ID_VIEW_PROBLEMS:
@@ -1192,6 +1210,7 @@ void MainWindow::doCommand(uint32_t command)
 void MainWindow::mapGoes()
 {
     _map->letGo();
+    _tactical->drop();
     _isMatch = false;
 }
 

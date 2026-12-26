@@ -83,6 +83,8 @@ public:
     CommandState stateOfCommand(UINT id);
     void pickBuilding(int32_t id, int32_t side) { pickObject(id, side); }
     void pickUnit(int32_t id, int32_t sideAndVariant) { pickMover(id, sideAndVariant); }
+    /// <summary>A box changed the map: it's drawn again.</summary>
+    void showChanges() { redraw(); }
     void backToSelect() { selectTool(false, ID_TOOLS_SELECT); }
     bool popupHas(UINT id) const { return popupEnables(id); }
     CString settingText() const { return missionSetting(); }

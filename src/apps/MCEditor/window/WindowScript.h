@@ -27,6 +27,7 @@
 //     expect class #ID NAME                     a style class of an element, as "on"
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
+//     wait tactical                  goes on once the tactical map is Redux HD's of the map as it is
 //     picture FILE.png               writes the window as it shows
 //
 // A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "line #ID TEXT" of a list, "X,Y" in points, "#ID" of
@@ -66,6 +67,7 @@ private:
     Done wheel(MainWindow& window, const std::string& rest);
     static Done copy(const std::string& rest);
     Done expect(MainWindow& window, const std::string& rest);
+    Done wait(MainWindow& window, const std::string& rest);
     void fail(size_t line, const std::string& what);
 
     std::ostream& _out;
@@ -74,5 +76,7 @@ private:
     std::deque<int> _answers;
     std::deque<std::string> _files;
     std::string _lastMessage;
+    /// <summary>When a step that waits gives up, in milliseconds; none when none waits.</summary>
+    std::optional<uint64_t> _waitEnds;
     std::optional<std::string> _failure;
 };

@@ -82,6 +82,7 @@ public:
     std::expected<void, std::string> writePicture(const std::filesystem::path& file);
     WindowDocument& mapDocument() { return _document; }
     MapPanel& mapPanel() { return *_map; }
+    const TacticalPanel& tactical() const { return *_tactical; }
     LibraryPanel& library() { return *_library; }
     /// <summary>The element with the id <paramref name="id"/> in the box shown, else in the window; null for none.</summary>
     Rml::Element* find(const std::string& id);
@@ -141,6 +142,8 @@ private:
     bool takeListKey(const SDL_KeyboardEvent& key);
     /// <summary>Shows the editor's guide in the browser.</summary>
     void showGuide();
+    /// <summary>Set Height of the bar: the box for the vertices selected.</summary>
+    void setHeight();
     /// <summary>Whether <paramref name="command"/>, as Copy, is now the text field's that has the keys.</summary>
     bool isFieldCommand(uint32_t command) const;
     void takeBoxKey(const SDL_KeyboardEvent& key);

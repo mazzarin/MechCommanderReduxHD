@@ -8,12 +8,8 @@
 
 namespace
 {
-    /// <summary>The HD map is drawn over a tactical picture of a pixel a cell, twice this one's.</summary>
-    constexpr int32_t HD_PIXELS = 2;
-    /// <summary>The timer that starts the HD drawing, how long the map has been still by then, in milliseconds, and the
-    /// message that one is done.</summary>
+    /// <summary>The timer that starts the HD drawing, and the message that one is done.</summary>
     constexpr UINT_PTR HD_TIMER = 0x4844;
-    constexpr UINT HD_DELAY = 600;
     constexpr UINT WM_HD_MAP_DRAWN = WM_APP + 1;
 }
 
@@ -38,8 +34,7 @@ void TacticalMapPane::setDocument(DreditorDoc* document)
 
 void TacticalMapPane::dropMap()
 {
-    _hd = {};
-    _drawingDropped = _drawer.isBusy();
+    _hd.drop();
     refresh();
 }
 
@@ -55,10 +50,10 @@ void TacticalMapPane::setViewRect(const RECT& rect)
 
 void TacticalMapPane::refresh()
 {
-    _hdStale = true;
+    _hd.mapChanged();
 
     // The HD map stays until the next is drawn.
-    if (_hd.pixels.empty())
+    if (!_hd.isDrawn())
     {
         _shownSize = CSize(0, 0);
     }
@@ -73,7 +68,7 @@ void TacticalMapPane::refresh()
 void TacticalMapPane::awaitHdMap()
 {
     // Each change starts the wait again.
-    _hdAwaited = _document != nullptr && SetTimer(HD_TIMER, HD_DELAY, nullptr) != 0;
+    _hdAwaited = _document != nullptr && SetTimer(HD_TIMER, HdTacticalMap::DELAY, nullptr) != 0;
 }
 
 void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
@@ -85,7 +80,7 @@ void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
     }
 
     // Not in the middle of a drag, nor two at a time.
-    if (::GetCapture() != nullptr || _drawer.isBusy())
+    if (::GetCapture() != nullptr || _hd.isBusy())
     {
         return;
     }
@@ -94,35 +89,23 @@ void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
     _hdAwaited = false;
 
     // A hidden pane waits until it's shown (OnPaint).
-    if (!_hdStale || !IsWindowVisible() || !measureMap())
+    if (!_hd.isStale() || !IsWindowVisible() || !measureMap())
     {
         return;
     }
 
-    _hdStale = false;
-    std::expected<MCMapPictures::MCMapData, std::string> map = _document->mapNow();
-
-    if (!map.has_value())
+    if (!_hd.start(*_document, _size, [window = m_hWnd] { ::PostMessage(window, WM_HD_MAP_DRAWN, 0, 0); }))
     {
         // The 1998 map shows in its place.
-        TRACE("The HD tactical map: %s\n", map.error().c_str());
-        _hd = {};
         _shownSize = CSize(0, 0);
         Invalidate(FALSE);
-        return;
     }
-
-    _drawer.start(std::move(*map), static_cast<LPCTSTR>(_document->tileTablePath()),
-                  {_size.cx * HD_PIXELS, _size.cy * HD_PIXELS}, m_hWnd, WM_HD_MAP_DRAWN);
 }
 
 LRESULT TacticalMapPane::OnHdMapDrawn([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
-    HdMap drawn = _drawer.take();
-
-    if (!std::exchange(_drawingDropped, false))
+    if (_hd.take())
     {
-        _hd = std::move(drawn);
         _shownSize = CSize(0, 0);
         Invalidate(FALSE);
     }
@@ -132,7 +115,7 @@ LRESULT TacticalMapPane::OnHdMapDrawn([[maybe_unused]] WPARAM wParam, [[maybe_un
 
 void TacticalMapPane::OnDestroy()
 {
-    _drawer.take();
+    _hd.take();
     EditorPane::OnDestroy();
 }
 
@@ -156,15 +139,16 @@ void TacticalMapPane::drawShown(HDC dc, const CSize& size)
     SetStretchBltMode(memory, HALFTONE);
     SetBrushOrgEx(memory, 0, 0, nullptr);
 
-    if (!_hd.pixels.empty())
+    if (_hd.isDrawn())
     {
+        const HdMap& map = _hd.picture();
         BITMAPINFO info = {};
         info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = _hd.size.cx;
-        info.bmiHeader.biHeight = -_hd.size.cy;
+        info.bmiHeader.biWidth = map.size.cx;
+        info.bmiHeader.biHeight = -map.size.cy;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
-        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, _hd.size.cx, _hd.size.cy, _hd.pixels.data(), &info,
+        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, map.size.cx, map.size.cy, map.pixels.data(), &info,
                       DIB_RGB_COLORS, SRCCOPY);
     }
     else
@@ -218,7 +202,7 @@ void TacticalMapPane::OnPaint()
         return;
     }
 
-    if (_hdStale && !_hdAwaited)
+    if (_hd.isStale() && !_hdAwaited)
     {
         awaitHdMap();
     }

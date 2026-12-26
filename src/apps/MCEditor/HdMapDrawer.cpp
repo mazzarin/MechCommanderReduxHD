@@ -10,13 +10,15 @@ HdMapDrawer::~HdMapDrawer()
 }
 
 void HdMapDrawer::start(MCMapPictures::MCMapData map, std::string tilesFile, MCMapPictures::MCPictureSize size,
-                        HWND window, UINT message)
+                        std::function<void()> whenDone)
 {
     ASSERT(!isBusy());
     _thread = std::thread(
-        [this, map = std::move(map), tilesFile = std::move(tilesFile), size, window, message]
+        [this, map = std::move(map), tilesFile = std::move(tilesFile), size, whenDone = std::move(whenDone)]
         {
+#ifndef MC_EDITOR_PORTABLE
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
 
             try
             {
@@ -29,7 +31,8 @@ void HdMapDrawer::start(MCMapPictures::MCMapData map, std::string tilesFile, MCM
                 _drawn = {};
             }
 
-            ::PostMessage(window, message, 0, 0);
+            _isDone = true;
+            whenDone();
         });
 }
 
@@ -38,6 +41,7 @@ HdMap HdMapDrawer::take()
     if (_thread.joinable())
     {
         _thread.join();
+        _isDone = false;
     }
 
     return std::exchange(_drawn, {});
