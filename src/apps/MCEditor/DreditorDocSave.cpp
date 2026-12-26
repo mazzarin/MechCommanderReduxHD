@@ -202,10 +202,9 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             // mistaken event had the rows taken, which have no events, so all of them were lost.
             const std::optional<std::string> text = readMissionText(copy.name);
             copied = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + ".elv");
-            const bool isPut = text.has_value() && putKeptMission(*map, *text);
-            isPutWhole = isPut || !text.has_value();
+            isPutWhole = text.has_value() && putKeptMission(*map, *text);
 
-            if (!isPut && !map->loadMission(rows, copy.name))
+            if (!isPutWhole && !map->loadMission(rows, copy.name))
             {
                 return false;
             }
