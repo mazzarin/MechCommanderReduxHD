@@ -1,0 +1,268 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "EventFindings.h"
+#include "mission/MCMissionEvents.h"
+#include "mission/MCMissionSource.h"
+
+class EditorMap;
+class EditorObject;
+
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md): a condition or an action of an event as the Events box
+// changes it, without its windows (EventPartDialog): what kinds there are, the settings the picked one has, what the map
+// has to choose from for each, and what is still wrong. All of its texts are in UTF-8.
+
+/// <summary>A condition or an action.</summary>
+using EventPart = std::variant<MCEventCondition, MCEventAction>;
+
+/// <summary>What a part is, in a sentence without its full stop (mission/MCEventSentence.h).</summary>
+std::string eventPartSentence(const EventPart& part, const MCMissionSource& mission);
+
+/// <summary>A setting of a part.</summary>
+enum class EventSettingId : int32_t
+{
+    /// <summary>One building, or a place; and its cell where it is no building.</summary>
+    Place,
+    PlaceCell,
+    Things,
+    /// <summary>Whose capture or units; and the units named.</summary>
+    Force,
+    Units,
+    /// <summary>All of them or so many; and how many.</summary>
+    HowMany,
+    Number,
+    Within,
+    Clock,
+    Seconds,
+    Event,
+    Objective,
+    /// <summary>Which of two or three things it is: done or failed, on or off, open or closed.</summary>
+    State,
+    Line,
+    Team,
+    MarkerCell,
+    /// <summary>What "any of these" has.</summary>
+    Among,
+};
+
+/// <summary>How a setting is changed.</summary>
+enum class EventSettingKind : int32_t
+{
+    /// <summary>One of <see cref="EventSetting::choices"/>.</summary>
+    Choice,
+    /// <summary>A number from <see cref="EventSetting::least"/> to <see cref="EventSetting::most"/>.</summary>
+    Number,
+    /// <summary>Minutes and seconds, a text.</summary>
+    Clock,
+    Text,
+    /// <summary>Any of <see cref="EventSetting::names"/>, each with a check box.</summary>
+    Names,
+    /// <summary>A column and a row.</summary>
+    Cell,
+    /// <summary>A list of conditions, changed in a box of their own.</summary>
+    Parts,
+};
+
+/// <summary>What a setting's value may be picked from on the map.</summary>
+enum class EventPick : int32_t
+{
+    None,
+    /// <summary>A building, or a place where none stands.</summary>
+    Place,
+    Building,
+    BuildingOrWall,
+    Capturable,
+    Unit,
+};
+
+/// <summary>A building, wall or unit to choose.</summary>
+struct EventName
+{
+    std::string name;
+    /// <summary>What it is, and whose; what's wrong with it when it can't be meant.</summary>
+    std::string type;
+    std::string side;
+    bool isTicked = false;
+
+    bool operator==(const EventName&) const = default;
+};
+
+/// <summary>A setting of a part, with its value now.</summary>
+struct EventSetting
+{
+    EventSettingId id = EventSettingId::Place;
+    EventSettingKind kind = EventSettingKind::Choice;
+    std::string caption;
+    std::vector<std::string> choices;
+    std::vector<EventName> names;
+    /// <summary>The number, or the choice's place; none for no choice yet.</summary>
+    std::optional<int32_t> value;
+    int32_t least = 0;
+    int32_t most = 0;
+    std::string text;
+    std::optional<MCMapCell> cell;
+    EventPick pick = EventPick::None;
+    /// <summary>What a list with nothing to choose says in its place.</summary>
+    std::string nothing;
+
+    bool operator==(const EventSetting&) const = default;
+};
+
+/// <summary>A condition or an action while a box changes it.</summary>
+class EventPartEdit
+{
+public:
+    /// <summary>Where a part is: what decides its kinds.</summary>
+    struct Where
+    {
+        EventList list = EventList::When;
+        /// <summary>The event it's of, by its place in the mission.</summary>
+        size_t event = 0;
+        /// <summary>Whether it's one of "any of these".</summary>
+        bool isAmong = false;
+    };
+
+    /// <summary>
+    /// A new part of <paramref name="where"/>, or <paramref name="part"/>, of <paramref name="mission"/> as the box has it
+    /// now, read off <paramref name="map"/>. Both stay while it does.
+    /// </summary>
+    EventPartEdit(EditorMap& map, const MCMissionSource& mission, const Where& where,
+                  std::optional<EventPart> part = std::nullopt);
+
+    /// <summary>
+    /// Whether the box changes <paramref name="part"/>: not a kind it doesn't have here, nor a list inside "any of these".
+    /// </summary>
+    static bool canEdit(const EventPart& part, const Where& where);
+
+    /// <summary>The list of the event it's in.</summary>
+    EventList list() const { return _where.list; }
+
+    /// <summary>The kinds to choose, most used first, and which it is.</summary>
+    std::vector<std::string_view> kinds() const;
+    size_t kind() const;
+    /// <summary>Makes it the kind at <paramref name="place"/>, as it was when it was that, else with its starting values.</summary>
+    void setKind(size_t place);
+
+    /// <summary>Whether it's a condition, which may be turned round, and whether it is.</summary>
+    bool canBeNot() const;
+    bool isNot() const { return _isNot; }
+    void setNot(bool isNot) { _isNot = isNot; }
+
+    /// <summary>The settings its kind has with their values as they are, top to bottom.</summary>
+    std::vector<EventSetting> settings() const;
+    /// <summary>Sets a Choice's place or a Number, which may be out of its range: <see cref="mistake"/> says so.</summary>
+    void setValue(EventSettingId id, std::optional<int32_t> value);
+    /// <summary>Sets a Text, or what is typed for a Clock.</summary>
+    void setText(EventSettingId id, const std::string& text);
+    void setTicked(EventSettingId id, size_t name, bool isTicked);
+    void setCell(EventSettingId id, const std::optional<MCMapCell>& cell);
+    /// <summary>
+    /// Takes what stands on <paramref name="cell"/>, picked on the map for the setting: a building without a name is given
+    /// one (nameBuilding). What can't be meant is said by <see cref="mistake"/>, until the next change.
+    /// </summary>
+    void setPicked(EventSettingId id, const MCMapCell& cell);
+
+    /// <summary>"Any of these": its conditions' sentences, and changes to them.</summary>
+    std::vector<std::string> among() const;
+    bool canAddAmong() const;
+    bool canEditAmong(size_t line) const;
+    /// <summary>The edit of its condition <paramref name="line"/>, or of a new one.</summary>
+    EventPartEdit editAmong(std::optional<size_t> line) const;
+    void setAmong(std::optional<size_t> line, const EventPart& part);
+    void removeAmong(size_t line);
+
+    /// <summary>What's still wrong, a sentence; empty for nothing.</summary>
+    std::string mistake() const;
+    EventPart part() const;
+    /// <summary>What it is now, in a sentence without its full stop.</summary>
+    std::string sentence() const { return eventPartSentence(part(), _mission); }
+
+private:
+    MCEventCondition& ask() { return std::get<MCEventCondition>(_part); }
+    const MCEventCondition& ask() const { return std::get<MCEventCondition>(_part); }
+    MCEventAction& act() { return std::get<MCEventAction>(_part); }
+    const MCEventAction& act() const { return std::get<MCEventAction>(_part); }
+    bool isAct() const { return _where.list == EventList::Do; }
+    bool isMatch() const { return _mission.Kind == MCMissionKind::Match; }
+    // What a condition and an action both have.
+    std::vector<MCEventThing>& things() { return isAct() ? act().Things : ask().Things; }
+    const std::vector<MCEventThing>& things() const { return isAct() ? act().Things : ask().Things; }
+    std::vector<std::string>& units() { return isAct() ? act().Units : ask().Units; }
+    const std::vector<std::string>& units() const { return isAct() ? act().Units : ask().Units; }
+    int32_t& number() { return isAct() ? act().Number : ask().Number; }
+    int32_t number() const { return isAct() ? act().Number : ask().Number; }
+    int32_t& seconds() { return isAct() ? act().Seconds : ask().Seconds; }
+    int32_t seconds() const { return isAct() ? act().Seconds : ask().Seconds; }
+
+    /// <summary>The kind at <paramref name="place"/> with its starting values, what the map has first chosen.</summary>
+    EventPart started(size_t place) const;
+
+    // Its settings, one after the other.
+    EventSetting placeSetting(std::string caption) const;
+    EventSetting thingsSetting(std::string caption) const;
+    EventSetting unitsSetting() const;
+    EventSetting forceSetting(std::string caption) const;
+    EventSetting numberSetting(std::string caption, int32_t least, int32_t most) const;
+    EventSetting withinSetting() const;
+    EventSetting clockSetting(std::string caption, int32_t least) const;
+    EventSetting objectiveSetting() const;
+    EventSetting stateSetting(std::string caption, std::vector<std::string> choices) const;
+    EventSetting teamSetting() const;
+    void addPlace(std::vector<EventSetting>& settings, std::string caption) const;
+    void addHowMany(std::vector<EventSetting>& settings, size_t named) const;
+    std::vector<EventSetting> conditionSettings() const;
+    std::vector<EventSetting> actionSettings() const;
+
+    /// <summary>What's wrong with <paramref name="setting"/>; empty for nothing.</summary>
+    std::string mistakeOf(const EventSetting& setting) const;
+
+    /// <summary>What its kind takes of the map's buildings.</summary>
+    EventPick wanted() const;
+    /// <summary>Why it can't be about <paramref name="object"/>, a word or two; empty when it can.</summary>
+    std::string unfit(const EditorObject& object) const;
+    /// <summary>The map's building named <paramref name="name"/>; null for none.</summary>
+    const EditorObject* buildingNamed(const std::string& name) const;
+    /// <summary>Whether it's about one building or place, not a list of them.</summary>
+    bool isAtOnePlace() const;
+    /// <summary>What its list of buildings, or of units, has: the map's that fit, then those it has named itself.</summary>
+    std::vector<MCEventThing> offeredThings() const;
+    std::vector<std::string> offeredUnits() const;
+    std::vector<std::string> offeredEvents() const;
+    /// <summary>The numbers and teams of the mission's objectives.</summary>
+    std::vector<std::pair<int32_t, int32_t>> offeredObjectives() const;
+    EventName nameOf(const MCEventThing& thing) const;
+    EventName nameOfUnit(const std::string& name) const;
+    void tick(const MCEventThing& thing);
+    /// <summary>Keeps what it names now in its lists, though it may be ticked no more.</summary>
+    void see();
+
+    /// <summary>The sides a building can go to, in the order they are listed.</summary>
+    std::span<const int32_t> sidesOffered() const;
+    /// <summary>Which of its State's choices it is, and makes it one.</summary>
+    int32_t state() const;
+    void setState(int32_t choice);
+
+    EditorMap& _map;
+    const MCMissionSource& _mission;
+    Where _where;
+    EventPart _part;
+    bool _isNot = false;
+    /// <summary>The parts it was before, by their kinds' places.</summary>
+    std::map<size_t, EventPart> _kept;
+    std::vector<MCEventThing> _seenThings;
+    std::vector<std::string> _seenUnits;
+    /// <summary>What is typed for a clock while it isn't one.</summary>
+    std::optional<std::string> _badClock;
+    /// <summary>What was wrong with the last pick on the map.</summary>
+    std::string _pickMistake;
+};

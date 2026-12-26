@@ -68,6 +68,8 @@
 #define IDD_EQUIPMENT_DIALOG                  2300
 #define IDD_STARTING_FORCE_DIALOG             2301
 #define IDD_SHOP_DIALOG                       2302
+#define IDD_EVENTS_DIALOG                     2303
+#define IDD_EVENT_PART_DIALOG                 2304
 #define IDD_OBJECTIVE_MORE_DIALOG             2130
 
 // Dialog controls
@@ -225,19 +227,12 @@
 #define ID_VIEW_ZOOM_IN                            32832
 #define ID_VIEW_ZOOM_OUT                           32833
 #define ID_NO_TOOL                                 32834
-#define ID_MISSION_OBJECTIVES_TEAM_1               32843
 #define ID_MISSION_DROP_ZONES_TEAM_1               32854
 #define ID_MISSION_DROP_ZONES_TEAM_2               32855
-#define ID_KEY_F10                                 32856
-#define ID_VIEW_TACTICAL_MAP                       32857
-#define ID_MISSION_OBJECTIVES_TEAM_2               32858
 #define ID_MISSION_DESCRIPTION                     32862
 #define ID_FILE_WRITE_DISTRIBUTION_FILE_DPK        32866
 #define ID_KEY_ENTER                               32867
 #define ID_COUNT_BUILDINGS                         32868
-#define ID_MISSION_SETTINGS_TEAM_1                 32872
-#define ID_MISSION_SETTINGS_TEAM_2                 32873
-#define ID_FILE_SAVE_MAP_ONLY                      32874
 #define ID_SAVE_MAP_IMAGE                          32875
 #define ID_REDO_S                                  32880
 #define ID_CHANGE_HEIGHT                           32882
@@ -262,6 +257,16 @@
 #define ID_MISSION_PREVIEW                         32903
 #define ID_MISSION_STARTING_FORCE                  32904
 #define ID_MISSION_SHOP                            32905
+#define ID_MISSION_EVENTS                          32906
+// EB-201 fixed: these seven had the numbers of texts of the orders' and units' boxes, which the status bar showed as what
+// they do ("Regular" for the settings).
+#define ID_MISSION_OBJECTIVES_TEAM_1 32907
+#define ID_MISSION_OBJECTIVES_TEAM_2 32908
+#define ID_MISSION_SETTINGS_TEAM_1   32909
+#define ID_MISSION_SETTINGS_TEAM_2   32910
+#define ID_FILE_SAVE_MAP_ONLY        32911
+#define ID_VIEW_TACTICAL_MAP         32912
+#define ID_KEY_F10                   32913
 
 // Strings
 #define IDS_MECHCOMMANDER                                          1
@@ -357,9 +362,27 @@
 #define IDS_DESTROY_ENEMIES                                        2271
 #define IDS_LET_NO_ENEMY_LEAVE                                     2272
 #define IDS_GUARD_FORCE                                            2273
-#define IDS_DECIDED_BY_EVENTS                                      2274
 #define IDS_OBJECTIVES_D_TO_D                                      2274
 #define IDS_OBJECTIVE_TIME                                         2275
+#define IDS_DECIDED_BY_EVENTS                                      2276
+#define IDS_EVENTS                                                 2280
+#define IDS_EVENTS_NONE                                            2281
+#define IDS_EVENTS_LEAVE                                           2282
+#define IDS_EVENT_WHEN                                             2283
+#define IDS_EVENT_ONLY_IF                                          2284
+#define IDS_EVENT_DO                                               2285
+#define IDS_EVENT_ANY_OF                                           2286
+#define IDS_EVENT_WHEN_NONE                                        2287
+#define IDS_EVENT_ONLY_IF_NONE                                     2288
+#define IDS_EVENT_DO_NONE                                          2289
+#define IDS_EVENT_WHEN_KIND                                        2290
+#define IDS_EVENT_ONLY_IF_KIND                                     2291
+#define IDS_EVENT_DO_KIND                                          2292
+#define IDS_EVENT_IN_TEXT                                          2293
+#define IDS_PICK_ON_MAP                                            2294
+#define IDS_LIST_ADD                                               2295
+#define IDS_LIST_EDIT                                              2296
+#define IDS_LIST_REMOVE                                            2297
 #define IDS_THE_SPECIFIED_FILE_WAS                                 3000
 #define IDS_DIRT                                                   8000
 #define IDS_GRASS                                                  8001
@@ -559,8 +582,8 @@
 #define IDS_END_WHEN_CAPTURED       2265
 #define IDS_ORDER_NEVER_ENDS        2266
 #define IDS_ORDER_STARTS_OVER_FIRST 2267
-#define IDS_MAP_GROUND_ONLY         2290
-#define IDS_MAP_TILES_DD            2291
+#define IDS_MAP_GROUND_ONLY         2298
+#define IDS_MAP_TILES_DD            2299
 #define IDC_OPEN_SIZE               2292
 // Port-only (Redux HD): a unit's own equipment, and a solo mission's starting force and shop.
 #define IDC_EQUIPMENT                     2310
@@ -634,6 +657,32 @@
 #define IDC_OBJECTIVE_WITHDRAWN       2387
 #define IDC_OBJECTIVE_CLEAR           2388
 #define IDC_OBJECTIVE_ENDS            2389
+#define IDC_ASLEEP                    2400
+#define IDC_EVENT_LIST                2401
+#define IDC_EVENT_ADD                 2402
+#define IDC_EVENT_COPY                2403
+#define IDC_EVENT_DELETE              2404
+#define IDC_EVENT_UP                  2405
+#define IDC_EVENT_DOWN                2406
+#define IDC_EVENT_NAME                2407
+#define IDC_EVENT_AGAIN               2408
+#define IDC_EVENT_WHEN_LIST           2409
+#define IDC_EVENT_ONLY_IF_LIST        2410
+#define IDC_EVENT_DO_LIST             2411
+#define IDC_EVENT_WHEN_ADD            2412
+#define IDC_EVENT_ONLY_IF_ADD         2413
+#define IDC_EVENT_DO_ADD              2414
+#define IDC_EVENT_LINE_EDIT           2415
+#define IDC_EVENT_LINE_REMOVE         2416
+#define IDC_EVENT_LINE_UP             2417
+#define IDC_EVENT_LINE_DOWN           2418
+#define IDC_EVENT_FINDING             2419
+#define IDC_EVENT_KIND_LABEL          2420
+#define IDC_EVENT_KIND                2421
+#define IDC_EVENT_NOT                 2422
+#define IDC_EVENT_SETTINGS            2423
+#define IDC_EVENT_SETTING_FIRST       2500
+#define IDC_EVENT_SETTING_LAST        2579
 
 // Next default values for new objects
 //

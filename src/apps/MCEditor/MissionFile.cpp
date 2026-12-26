@@ -2,6 +2,7 @@
 #include "MissionFile.h"
 #include "MissionEvents.h"
 
+#include <expected>
 #include <format>
 #include <optional>
 #include <set>
@@ -18,6 +19,7 @@
 #include "StaticObject.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
+#include "mission/MCMissionEventFields.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
@@ -90,15 +92,6 @@ namespace
     void putAt(const EditorMap& map, LocationParameter& location, const MCMapCell& cell)
     {
         map.cellToWorld(cell.Col, cell.Row, &location.x, &location.y);
-    }
-
-    /// <summary>The building, turret, gate or other structure an order, a link or an objective on this cell is about.</summary>
-    EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
-    {
-        EditorObject* object = map.objectCoveringCell(cell.Col, cell.Row);
-        const bool isBuilding = object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_DROPZONE &&
-                                !isAreaFlag(object->id) && !MCIsPassedOverOnMap(objectFrame(object->id).fitId);
-        return isBuilding ? object : nullptr;
     }
 
     /// <summary>What <paramref name="link"/>'s control controls of what stands on the map.</summary>
@@ -1626,6 +1619,34 @@ std::vector<NamedUnitType> namedUnitTypes()
     return named;
 }
 
+EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
+{
+    EditorObject* object = map.objectCoveringCell(cell.Col, cell.Row);
+    const bool isBuilding = object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_DROPZONE &&
+                            !isAreaFlag(object->id) && !MCIsPassedOverOnMap(objectFrame(object->id).fitId);
+    return isBuilding ? object : nullptr;
+}
+
+std::string nameBuilding(EditorMap& map, EditorObject& building)
+{
+    const std::string type = typeNameOf(building);
+    const auto isTaken = [&map](const std::string& name)
+    {
+        return std::ranges::contains(map.objects, name, &EditorObject::name) ||
+               std::ranges::contains(map.movers, name, &EditorObject::name);
+    };
+
+    for (int32_t number = 1; building.name.empty(); number++)
+    {
+        if (std::string name = std::format("{} {}", type, number); !isTaken(name))
+        {
+            building.name = std::move(name);
+        }
+    }
+
+    return building.name;
+}
+
 std::string unitTypeNameOf(const MoverObject& unit, std::optional<int32_t> variant)
 {
     UnitType type = typeOf(unit);
@@ -1646,4 +1667,25 @@ std::string unitProfileOf(const MoverObject& unit)
 void putMission(EditorMap& map, const MCMissionSource& mission)
 {
     MissionPlacer(map, mission).put();
+}
+
+bool putKeptMission(EditorMap& map, const std::string& text)
+{
+    std::expected<MCJsonNode, MCTextMistake> root = MCJsonText::Read(text);
+
+    if (!root.has_value() || !root->Value.is_object())
+    {
+        return false;
+    }
+
+    root->Value.erase(MCMissionFields::EventsKey);
+    const MCMissionReading others = MCReadMission(MCJsonText::Written(root->Value));
+
+    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    {
+        return false;
+    }
+
+    putMission(map, MCReadMission(text).Mission);
+    return true;
 }
