@@ -3510,6 +3510,8 @@ TEST_CASE_ISOLATED("game: co-op seats: with too few MechWarriors for hire, the c
     CHECK(early() == Names{"ISIS"});
     std::ranges::find(pilots, "ISIS", &MCPurPilotData::Callsign)->get()->Status = MCPurPilotData::OffShop;
     own.Warriors.front()->Callsign = callsign;
+    // Listed by another file of theirs than the store names (Bengal Lancers' are; red before: passed over).
+    std::ranges::find(pilots, "ROOSTER", &MCPurPilotData::Callsign)->get()->FileName = "another";
     CHECK(early() == Names{"ROOSTER"});
     CHECK(early() == Names{});
 
@@ -3524,8 +3526,20 @@ TEST_CASE_ISOLATED("game: co-op seats: with too few MechWarriors for hire, the c
     CHECK_EQ(early().size(), size_t{3});
     CHECK_EQ(logistics.PurPilotList->GetVisiblePilotCount(), 3);
 
-    // No store after the last mission's: nobody more to put up.
-    logistics.CurrentMission = static_cast<int32_t>(Mission()->Scenarios.size()) - 1;
+    for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
+    {
+        pilot->Status = MCPurPilotData::OffShop;
+    }
+
+    // At the last mission nobody more, though 1998's campaign lists missions past it, and one of them has a store.
+    constexpr uint32_t MatchStoresMission = 31;
+    const uint32_t last = std::exchange(Mission()->LastScenario, MatchStoresMission);
+    REQUIRE(last < MatchStoresMission);
+    REQUIRE(MatchStoresMission < Mission()->Scenarios.size());
+    logistics.CurrentMission = static_cast<int32_t>(last);
+    // (Were it played: that store's MechWarriors have no status, which is for hire. Red before: passed over.)
+    CHECK_EQ(early().size(), size_t{3});
+    Mission()->LastScenario = last;
 
     for (const std::shared_ptr<MCPurPilotData>& pilot : pilots)
     {

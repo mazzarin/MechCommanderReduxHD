@@ -7,6 +7,7 @@
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCWeaponBans.h"
@@ -655,7 +656,9 @@ auto MCLogistics::NextPilotsForHire(size_t most, const std::set<std::string>& he
         return next;
     }
 
-    const auto missions = static_cast<int32_t>(Mission()->Scenarios.size());
+    // To the campaign's last mission: past it 1998's lists more, whose store (a match's) has every MechWarrior.
+    const auto missions =
+        static_cast<int32_t>(MCFanCampaign::PlayedScenarios(Mission()->Scenarios, Mission()->LastScenario).size());
 
     for (int32_t mission = CurrentMission + 1; mission < missions && next.size() < most; ++mission)
     {
@@ -676,19 +679,19 @@ auto MCLogistics::NextPilotsForHire(size_t most, const std::set<std::string>& he
         {
             std::string profile;
 
+            // As the mission's own shop reads them (SetUpOldPurchasing): without a status, for hire; and the one listed by
+            // the description, as a store may name another file of theirs (Bengal Lancers').
             if (purchasing.SeekBlock(std::format("Warrior{}", warrior)) != 0 ||
                 !ReadText(purchasing, "Profile", MaxPilotProfile, profile) ||
-                purchasing.Read<int32_t>("Status").value_or(MCPurPilotData::OffShop) != MCPurPilotData::ForHire)
+                purchasing.Read<int32_t>("Status").value_or(MCPurPilotData::ForHire) != MCPurPilotData::ForHire)
             {
                 continue;
             }
 
-            const auto pilot = std::ranges::find_if(PurPilotList->Pilots,
-                                                    [&profile](const std::shared_ptr<MCPurPilotData>& listed)
-                                                    {
-                                                        return listed->Status == MCPurPilotData::OffShop &&
-                                                               MCPort::StrICmp(listed->FileName, profile) == 0;
-                                                    });
+            const int32_t descIndex = MCPurPilotList::ReadPilot(profile).DescIndex;
+            const auto pilot = std::ranges::find_if(
+                PurPilotList->Pilots, [descIndex](const std::shared_ptr<MCPurPilotData>& listed)
+                { return listed->Status == MCPurPilotData::OffShop && listed->DescIndex == descIndex; });
 
             if (pilot != PurPilotList->Pilots.end() && !held.contains((*pilot)->Callsign) &&
                 !std::ranges::contains(next, *pilot))

@@ -1916,8 +1916,10 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
     TendKeeping();
 
     // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from this
-    // host (or from the one before it, where this host's save is a later one), may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
-    // fewer than one replayed and shopped in), so it's taken as this game's own line and backed up.
+    // host (or from the one before it, where this host's save is a later one; one held back already stays so, as this
+    // host's saves pass its serial without it), may have been played on apart, whatever its serial (which counts saves:
+    // a campaign further on may have had fewer than one replayed and shopped in), so it's taken as this game's own line
+    // and backed up.
     if (!_LineJudged)
     {
         // (Read once the copies asked for are written: the line is this thread's then.)
@@ -1932,7 +1934,7 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
         const auto isHosts = [this, &serial, save](std::span<const uint8_t> copy)
         {
             return std::ranges::equal(copy, _Line->Kept) &&
-                   (_Line->From == _Table.HostKey || MCSerialBefore(serial(copy), serial(save)));
+                   (_Line->From == _Table.HostKey || (!_Line->Own && MCSerialBefore(serial(copy), serial(save))));
         };
 
         _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !isHosts(*kept);

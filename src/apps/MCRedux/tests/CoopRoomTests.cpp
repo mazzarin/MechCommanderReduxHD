@@ -97,6 +97,8 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <tuple>
+
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): the co-op campaign's room, its host's and its guests':
 // SEATS, NOT IN A SEAT and the host's seat buttons, the mission from its briefing, DIFFICULTY; a returning player seated
 // by key at once, a newcomer waiting until the host seats them. With --coop-room-shots 1 and --shots <folder> the host's
@@ -2143,8 +2145,15 @@ TEST_CASE_ISOLATED("game: a co-op guest's copy further on than the room's next h
     const MCCoopSeatTable table = Session().TableShown();
     constexpr uint32_t Further = 2;
     const std::vector<uint8_t> further = NewerCopy(table.Serial + Further, MCCoopSeatKey(id));
-    const std::vector<uint8_t> next = NewerCopy(table.Serial + 1, MCCoopSeatKey(id), 0, [](MCCoopCampaign& campaign)
-                                                { campaign.Seats[IronsideSeat].Company.ResourcePoints++; });
+    const auto playedApart = [&id, &table](uint32_t past)
+    {
+        return NewerCopy(table.Serial + past, MCCoopSeatKey(id), 0,
+                         [](MCCoopCampaign& campaign) { campaign.Seats[IronsideSeat].Company.ResourcePoints++; });
+    };
+
+    // The next host's saves since theirs from before: past the copy's serial, without what it has.
+    const std::vector<uint8_t> savedSince = playedApart(Further + 1);
+    const std::vector<uint8_t> next = playedApart(Further + 2);
 
     // The first host's last save, taken and kept.
     MCCoopSeatTable first = table;
@@ -2157,15 +2166,19 @@ TEST_CASE_ISOLATED("game: a co-op guest's copy further on than the room's next h
     REQUIRE_EQ(MCCoopCampaign::KeepHostsCopy(further, false), MCCoopKept::NotNewer);
 
     // The next host's room, from the save before: held, and again in that host's room after it (a mission lost, no one's
-    // company changed: red before, taken for that host's own by then).
+    // company changed: red before, taken for that host's own by then), and in the one after that, its saves past the
+    // copy's serial by then (two seats' players swapped and back; red before, as the first was).
     MCCoopSeatTable second = table;
     second.HostKey = "the next host's";
 
-    for (const std::string_view nonce : {"its room", "its room again"})
+    for (const auto& [nonce, past, save] :
+         {std::tuple{"its room", 0u, &older}, std::tuple{"its room again", 0u, &older},
+          std::tuple{"its room, saved in since", Further + 1, &savedSince}})
     {
         const MCTest::Scope scope{std::string(nonce)};
         second.Nonce = nonce;
-        AsGuestTold(second, older);
+        second.Serial = table.Serial + past;
+        AsGuestTold(second, *save);
         MCCoopCampaign::FinishKeeping();
         CHECK(KeptBytes(id) == further);
     }
