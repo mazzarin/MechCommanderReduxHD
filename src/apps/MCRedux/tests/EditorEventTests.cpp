@@ -7,8 +7,10 @@
 #include "MCWavesMap.h"
 #include "../../MCEditor/MultiMap.h"
 
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
 #include "iface/MCBattleNotice.h"
 #include "mission/MCEarthquake.h"
@@ -18,6 +20,7 @@
 #include "object/MCArtillery.h"
 #include "object/MCGate.h"
 #include "object/MCGateType.h"
+#include "object/MCMechWarrior.h"
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
@@ -304,6 +307,31 @@ namespace
       { "do": "capture buildings", "targets": ["shut"], "primary": false }
     ],
     "team 2": [{ "do": "decided by events", "primary": false }, { "do": "decided by events", "complete previous": true }]
+  }
+}
+)";
+    /// <summary>
+    /// A building an event lets nobody capture while a unit is on its way to it, and one the events leave alone.
+    /// </summary>
+    constexpr std::string_view Refused = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events refused",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200] },
+    "mill": { "type": "Processing Plant", "at": [130, 225] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [120, 200], "side": "team 1", "orders": { "do": "none" } },
+    "foe": { "type": "Harasser", "at": [230, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": { "shut": { "when": { "time": "0:05" }, "do": { "capture": "plant", "is": "refused" } } },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy all enemies" }, { "do": "capture buildings", "targets": ["mill"], "primary": false }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
   }
 }
 )";
@@ -683,6 +711,66 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
     CHECK(played.Building("plant")->IsCaptured() != 0);
     CHECK(played.Building("plant")->IsCaptureable() == 0);
     CHECK_EQ(Stand().front(), 'W');
+}
+
+/// <summary>
+/// A unit on its way to capture what an event then lets nobody capture walks up to it, its order is over there, and what
+/// was queued after it runs. What any other script closes, as 1998's match maps do their artillery crates, it may open
+/// again: the unit waits there for that, and takes it.
+/// </summary>
+TEST_CASE_ISOLATED("game: an event's refusal ends a capture on its way, and another script's holds it as in 1998")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The most a walk here takes, and long past it.
+    constexpr int32_t WalkSeconds = 60;
+    const PlayedMission played = Start(Refused);
+    const std::shared_ptr<MCMover> taker = played.Unit("taker");
+    const std::shared_ptr<MCGameObject> plant = played.Building("plant");
+    const std::shared_ptr<MCGameObject> mill = played.Building("mill");
+    const auto captures = [&taker] { return taker->GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::Capture; };
+
+    const auto playUntil = [](int32_t most, const auto& isSo)
+    {
+        for (int32_t second = 0; second < most && !isSo(); second++)
+        {
+            Play(1);
+        }
+
+        return isSo();
+    };
+
+    const Place home = played.At("taker");
+    MCTacticalOrder back;
+    back.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    back.SetWayPoint(0, taker->GetPosition());
+    back.MoveParams.Wait = 0;
+    CHECK(plant->IsCaptureable() != 0);
+    Capture(played, "taker", "plant");
+    REQUIRE_EQ(taker->HandleTacticalOrder(back, 1, 1), 0);
+    Play(6);
+    CHECK_EQ(Happened(1), "1");
+    CHECK(plant->IsCaptureable() == 0);
+    CHECK(captures());
+    CHECK(playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(!played.IsAt("taker", home.Col, home.Row));
+    CHECK(plant->IsCaptured() == 0);
+    CHECK(playUntil(WalkSeconds, [&] { return played.IsAt("taker", home.Col, home.Row); }));
+
+    const auto setCaptureable = [&played](int32_t isOn)
+    { MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {played.Parts.at("mill"), isOn}}); };
+
+    Capture(played, "taker", "mill");
+    Play(2);
+    CHECK(captures());
+    setCaptureable(0);
+    CHECK(!playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(mill->IsCaptured() == 0);
+    setCaptureable(1);
+    CHECK(playUntil(WalkSeconds, [&mill] { return mill->IsCaptured() != 0; }));
 }
 
 /// <summary>

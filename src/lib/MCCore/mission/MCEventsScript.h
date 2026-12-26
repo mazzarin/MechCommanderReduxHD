@@ -187,6 +187,12 @@ public:
     /// <summary>The script's name of a number of the event at <paramref name="place"/>, from 0: "Event3Times".</summary>
     static std::string VariableOf(size_t place, std::string_view count);
 
+    /// <summary>
+    /// The script's name of what is 1 while an event refuses the capture of the building <paramref name="part"/>, which an
+    /// event allows or refuses: "Refused_49704". A unit on its way to it then goes on to its next order.
+    /// </summary>
+    static std::string RefusedOf(int32_t part);
+
 private:
     std::vector<MCScriptEvent> _events;
     std::vector<MCScriptObjective> _objectives;

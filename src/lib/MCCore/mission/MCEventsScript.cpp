@@ -520,6 +520,7 @@ namespace
                 }
 
                 const std::string set = std::format("setCaptureable({}, {});", part, ScriptFlag(act.IsOn));
+                _text.Line(4, std::format("{} = {};", MCEventsScript::RefusedOf(part), act.IsOn ? 0 : 1));
 
                 if (!_facts.IsMatch)
                 {
@@ -700,25 +701,25 @@ namespace
         const MCEventFacts& _facts;
     };
 
-    /// <summary>The numbers of the units <paramref name="events"/> give orders to, each once.</summary>
-    std::set<int32_t> GivenOrders(const std::vector<MCScriptEvent>& events)
+    /// <summary>The numbers of what <paramref name="events"/> do <paramref name="kind"/> to, each once.</summary>
+    std::set<int32_t> PartsOf(const std::vector<MCScriptEvent>& events, MCEventAct kind)
     {
-        std::set<int32_t> units;
+        std::set<int32_t> parts;
 
         for (const MCScriptEvent& event : events)
         {
             for (const MCScriptAct& act : event.Do)
             {
-                if (act.Act == MCEventAct::Orders)
+                if (act.Act == kind)
                 {
-                    units.insert(act.Parts.begin(), act.Parts.end());
+                    parts.insert(act.Parts.begin(), act.Parts.end());
                 }
             }
         }
 
         // One that isn't there.
-        units.erase(0);
-        return units;
+        parts.erase(0);
+        return parts;
     }
 
     /// <summary>Whether <paramref name="asks"/>, or those in them, have one <paramref name="wanted"/> says yes to.</summary>
@@ -780,6 +781,11 @@ endfunction;
 std::string MCEventsScript::VariableOf(size_t place, std::string_view count)
 {
     return std::format("Event{}{}", place + 1, count);
+}
+
+std::string MCEventsScript::RefusedOf(int32_t part)
+{
+    return std::format("Refused_{}", part);
 }
 
 MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
@@ -854,8 +860,13 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
         variables.push_back({.Type = "static integer", .Name = std::string(MCMayQuakeName), .Start = "1"});
     }
 
+    for (const int32_t part : PartsOf(_events, MCEventAct::Capture))
+    {
+        variables.push_back({.Type = "static integer", .Name = RefusedOf(part), .Start = "0"});
+    }
+
     // The units' own script reads these too.
-    for (const int32_t unit : GivenOrders(_events))
+    for (const int32_t unit : PartsOf(_events, MCEventAct::Orders))
     {
         variables.push_back({.Type = "eternal integer", .Name = MCGivenOrdersOf(unit), .Start = "0"});
         variables.push_back({.Type = "eternal integer", .Name = MCTimesToldOf(unit), .Start = "0"});
