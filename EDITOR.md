@@ -1192,8 +1192,8 @@ A name must obey these rules:
 
 **Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
-If **Save As...** replaces a map of the other type, the files of the old type go. For example, a match map in the place of
-a solo mission is only in the list of match maps.
+If **Save As...** replaces a map of the other type, the editor deletes the files of the old type. For example, if a match map
+replaces a solo mission, it is only in the list of match maps.
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -2225,7 +2225,7 @@ To use `--data` each time, make a shortcut:
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
 | "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 | "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
-| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Put the missing buildings and trees on the map again. If you have a copy of the file, use the copy. |
+| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Some buildings and trees are not on the map. Put them on the map again. If you have a copy of the file, use the copy. |
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
