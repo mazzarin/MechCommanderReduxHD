@@ -1604,3 +1604,18 @@ void putMission(EditorMap& map, const MCMissionSource& mission)
 {
     MissionPlacer(map, mission).put();
 }
+
+bool putKeptMission(EditorMap& map, const MCMissionReading& reading)
+{
+    MCMissionSource withoutEvents = reading.Mission;
+    withoutEvents.Events.clear();
+    const MCMissionReading others = MCReadMission(MCMissionText(withoutEvents));
+
+    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    {
+        return false;
+    }
+
+    putMission(map, reading.Mission);
+    return true;
+}

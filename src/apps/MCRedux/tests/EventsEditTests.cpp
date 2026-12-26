@@ -481,6 +481,34 @@ TEST_CASE("Events box: a mistake is said of its own event and line, and in the p
     CHECK_EQ(mistakes.front(), "\"one\": the mission has no time limit.");
 }
 
+TEST_CASE("Events box: a mission the editor kept comes back with its events, a mistaken one too")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-kept");
+    const Map map(MatchText);
+    EditorMap& edited = map.Get();
+    // The first waits for the second, which goes.
+    edited.events.pop_back();
+    const MCMissionSource kept = missionOf(edited);
+    const MCMissionReading reading = MCReadMission(MCMissionText(kept));
+    CHECK(!reading.Mistakes.empty());
+    putMission(edited, MCReadMission(MatchText).Mission);
+    CHECK_EQ(edited.events.size(), 2U);
+    REQUIRE(putKeptMission(edited, reading));
+    CHECK(missionOf(edited) == kept);
+
+    // Anything else that is wrong leaves the map as it is.
+    MCMissionSource wrong = kept;
+    wrong.Units.front().Type = "Nothing";
+    CHECK(!putKeptMission(edited, MCReadMission(MCMissionText(wrong))));
+    CHECK(!putKeptMission(edited, MCReadMission("{")));
+    CHECK(missionOf(edited) == kept);
+}
+
 TEST_CASE("Events box: a condition's settings are the map's own things, and say what is missing")
 {
     if (!MCEditorTestGame::HasEditor())
