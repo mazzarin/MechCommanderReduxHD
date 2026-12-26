@@ -1,30 +1,21 @@
 #pragma once
 
-#include <list>
-
-class AreaParameter;
-class BoolParameter;
-class DirectionParameter;
-class EditorMap;
-class NumberParameter;
-class Parameter;
-class PathParameter;
-class TargetParameter;
+#include "ParameterEdit.h"
 
 // The fields the order and objective dialogs make for their values, one per value with its name as a label above it
 // (the base's virtual table 0x004fd6b8; the kinds' 0x004faf98, 0x004fd358, 0x004fd8d0, 0x004fe018, 0x004fb080 and
 // 0x004fb270). The location, path and target fields pick their value on the map: they put a pick tool on the view
 // (WM_EDITOR_PICK) and take what it sends back (WM_EDITOR_PICKED). Their source file names weren't kept; the names are the
-// port's.
+// port's. Port-only (Redux HD): what they have till it's saved is a ParameterEdit's, which the other systems' fields share.
 
 /// <summary>A field for one value: the value's name as a label above it.</summary>
 /// <remarks>0x7c bytes, virtual table 0x004fd6b8 (48 slots; 46 and 47 pure).</remarks>
 class ParameterField : public CWnd
 {
 public:
-    /// <summary>A field for <paramref name="parameter"/>, not made yet.</summary>
+    /// <summary>A field for the value of <paramref name="edit"/>, not made yet.</summary>
     /// <remarks>0x0042d800.</remarks>
-    explicit ParameterField(Parameter& parameter);
+    explicit ParameterField(std::shared_ptr<ParameterEdit> edit);
     /// <remarks>0x0042d880.</remarks>
     ~ParameterField() override;
 
@@ -37,7 +28,7 @@ public:
     /// <summary>Takes the field's value into the value.</summary>
     /// <returns>Whether the field holds a value.</returns>
     /// <remarks>Virtual table slot 47.</remarks>
-    virtual bool save(EditorMap& map) = 0;
+    virtual bool save(EditorMap& map) { return _edit->save(map); }
 
 protected:
     /// <summary>
@@ -65,8 +56,8 @@ protected:
 
     /// <summary>The label (+0x3c).</summary>
     CStatic label;
-    /// <summary>The value (+0x78).</summary>
-    Parameter& parameter;
+    /// <summary>The value (+0x78) as the field changes it.</summary>
+    std::shared_ptr<ParameterEdit> _edit;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -82,19 +73,12 @@ public:
     /// <summary>A field for <paramref name="area"/>.</summary>
     /// <remarks>0x004183a0; the second argument isn't used.</remarks>
     explicit AreaField(AreaParameter& area);
+    /// <summary>A field for the area of <paramref name="edit"/>, an <see cref="AreaEdit"/>.</summary>
+    explicit AreaField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the field's dialog at <paramref name="rect"/>'s top-left, then the label.</summary>
     /// <remarks>0x00418500.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
-    /// <summary>
-    /// Takes the centre into the area.
-    /// </summary>
-    /// <returns>false when no centre was picked.</returns>
-    /// <remarks>
-    /// 0x00418560. Port: the original puts the flag on the map here too; it goes with the objective (<see
-    /// cref="putObjectives"/>).
-    /// </remarks>
-    bool save(EditorMap& map) override;
 
 protected:
     /// <remarks>0x004188b0.</remarks>
@@ -108,23 +92,21 @@ protected:
 
     /// <summary>The centre as text, "(x, y)" (+0x80).</summary>
     CString text;
-    /// <summary>The area (+0x84).</summary>
-    AreaParameter& area;
-    /// <summary>The centre picked; -1 for none (+0x88, +0x8c).</summary>
-    int32_t x = -1;
-    int32_t y = -1;
 
     DECLARE_MESSAGE_MAP()
 };
 
-/// <summary>A number's field: an edit box (or, unused, a list of All and 1-49).</summary>
+/// <summary>
+/// A number's field: an edit box. The original has another, a list of All and 1-49, for the objective to destroy all
+/// enemies, where it never shows.
+/// </summary>
 /// <remarks>0x84 bytes, virtual table 0x004fd358.</remarks>
 class NumberField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="number"/>, a list with <paramref name="list"/>.</summary>
+    /// <summary>A field for <paramref name="number"/>.</summary>
     /// <remarks>0x0042bfd0.</remarks>
-    NumberField(NumberParameter& number, bool list);
+    explicit NumberField(NumberParameter& number);
 
     /// <summary>
     /// Makes the box with the value (an edit box shows "All" as its number), then the label.
@@ -135,12 +117,6 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x0042c290.</remarks>
     bool save(EditorMap& map) override;
-
-protected:
-    /// <summary>The number (+0x7c).</summary>
-    NumberParameter& number;
-    /// <summary>The box is a list (+0x80).</summary>
-    bool list;
 };
 
 /// <summary>
@@ -157,10 +133,6 @@ public:
     /// <summary>Makes the field's dialog at <paramref name="rect"/>'s top-left, then the label.</summary>
     /// <remarks>0x0042e400.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
-    /// <summary>Replaces the path's points with the field's.</summary>
-    /// <returns>true.</returns>
-    /// <remarks>0x0042e460.</remarks>
-    bool save(EditorMap& map) override;
 
 protected:
     /// <remarks>0x0042e730.</remarks>
@@ -174,10 +146,6 @@ protected:
 
     /// <summary>The points as text, "(x, y)" each (+0x80).</summary>
     CString text;
-    /// <summary>The path (+0x84).</summary>
-    PathParameter& path;
-    /// <summary>The points (+0x90).</summary>
-    std::list<POINT> points;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -193,16 +161,12 @@ public:
     /// <summary>A field for <paramref name="target"/>, picking by <paramref name="filter"/> (MapPickFilter).</summary>
     /// <remarks>0x00431930. Port-only (Redux HD): <paramref name="either"/> picks a unit or a structure.</remarks>
     TargetField(TargetParameter& target, int32_t filter, bool either = false);
+    /// <summary>A field for the target of <paramref name="edit"/>, a <see cref="TargetEdit"/>.</summary>
+    explicit TargetField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the box (hidden without WS_VISIBLE in <paramref name="style"/>), then the label.</summary>
     /// <remarks>0x00431a30.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
-    /// <summary>
-    /// Takes the object on the picked cell (or the mover one cell down-right) as the target; none unsets it.
-    /// </summary>
-    /// <returns>true.</returns>
-    /// <remarks>0x00431d00.</remarks>
-    bool save(EditorMap& map) override;
 
 protected:
     /// <remarks>0x00431ca0.</remarks>
@@ -230,16 +194,6 @@ protected:
 
     /// <summary>The pick button (+0x7c).</summary>
     CButton button;
-    /// <summary>The target (+0xb8).</summary>
-    TargetParameter& target;
-    /// <summary>The picked cell and object id; -1 for none (+0xbc, +0xc0, +0xc4).</summary>
-    int32_t cellCol = -1;
-    int32_t cellRow = -1;
-    int32_t objectId = -1;
-    /// <summary>The pick's filter (+0xc8).</summary>
-    int32_t filter;
-    /// <summary>Port-only (Redux HD): whether a unit or a structure is picked, not the target's kind alone.</summary>
-    bool either;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -260,10 +214,6 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x00418b30.</remarks>
     bool save(EditorMap& map) override;
-
-protected:
-    /// <summary>The value (+0x7c).</summary>
-    BoolParameter& value;
 };
 
 /// <summary>A direction's field: a list of the eight directions.</summary>
@@ -282,8 +232,4 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x00419940.</remarks>
     bool save(EditorMap& map) override;
-
-protected:
-    /// <summary>The direction (+0x7c).</summary>
-    DirectionParameter& direction;
 };

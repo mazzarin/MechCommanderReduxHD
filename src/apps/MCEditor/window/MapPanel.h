@@ -3,6 +3,7 @@
 #include "window/WindowSdl.h"
 
 #include "EditorWindow.h"
+#include "MapPickTool.h"
 #include "MapView.h"
 #include "platform/MCSdlHandle.h"
 
@@ -83,7 +84,15 @@ public:
     CommandState stateOfCommand(UINT id);
     void pickBuilding(int32_t id, int32_t side) { pickObject(id, side); }
     void pickUnit(int32_t id, int32_t sideAndVariant) { pickMover(id, sideAndVariant); }
+    /// <summary>A box changed the map: it's drawn again.</summary>
+    void showChanges() { redraw(); }
     void backToSelect() { selectTool(false, ID_TOOLS_SELECT); }
+    /// <summary>
+    /// A pick on the map for a box, and its end: what was selected before it is again.
+    /// </summary>
+    /// <returns>Whether it's on: not in the middle of a drag.</returns>
+    bool startPicking(int32_t mode, std::unique_ptr<MapPickAsker> asker) { return startPick(mode, std::move(asker)); }
+    void endPicking() { doneCommand(); }
     bool popupHas(UINT id) const { return popupEnables(id); }
     CString settingText() const { return missionSetting(); }
     /// <summary>The middle of cell <paramref name="col"/>, <paramref name="row"/> in the window's pixels.</summary>

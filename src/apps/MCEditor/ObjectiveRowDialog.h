@@ -1,22 +1,20 @@
 #pragma once
 
+#include <memory>
 #include <vector>
 
-#include "ObjectiveSettings.h"
+#include "ObjectiveEdit.h"
 
-class EditorMap;
-class Objective;
 class ParameterField;
 
 /// <summary>
 /// The IDD_OBJECTIVE_ROW_DIALOG dialog: one row of the objectives dialog (<see cref="ObjectivesTeamDialog"/>), a child
 /// window with the objective's kind, description, Primary, Marker and Complete Previous boxes and a field per value.
-/// It edits a copy of the objective, which <see cref="result"/> hands back.
+/// What it edits is an <see cref="ObjectiveRowEdit"/>, which the other systems' box shares.
 /// </summary>
 /// <remarks>
 /// 0x1a8 bytes, virtual table 0x004fd480. Port-only (Redux HD): the objective's other settings are in one line under its
-/// fields, and in the box More opens (<see cref="ObjectiveMoreDialog"/>). It shows three targets, as the original's: the
-/// others a mission's text gives an objective stay as they are.
+/// fields, and in the box More opens (<see cref="ObjectiveMoreDialog"/>).
 /// </remarks>
 class ObjectiveRowDialog : public CDialog
 {
@@ -27,33 +25,19 @@ public:
         IDD = IDD_OBJECTIVE_ROW_DIALOG
     };
 
-    /// <summary>
-    /// A row for <paramref name="objective"/> (null for an empty row) of side 1 when <paramref name="otherSide"/>, else
-    /// side 2.
-    /// </summary>
+    /// <summary>The window of <paramref name="row"/>, which outlives it.</summary>
     /// <param name="isMatch">
     /// It is a match map's. EB-175 fixed: the original leaves the kinds that target units out of a match map's list, their
     /// script having asked for the players' own; the port's asks for the units named.
     /// </param>
-    /// <param name="first">The first row: no "None" kind and no Complete Previous.</param>
     /// <remarks>0x0042c3c0.</remarks>
-    ObjectiveRowDialog(Objective* objective, bool otherSide, CWnd* pParent, bool isMatch, bool first);
-    /// <summary>Deletes the fields and the copy being edited.</summary>
+    ObjectiveRowDialog(ObjectiveRowEdit& row, CWnd* pParent, bool isMatch);
     /// <remarks>0x0042c5c0.</remarks>
     ~ObjectiveRowDialog() override;
 
-    /// <summary>
-    /// Takes the fields' values and the boxes into the copy, refusing a value that isn't set (the first must be) and
-    /// two equal values.
-    /// </summary>
+    /// <summary>Takes the fields' values and the boxes into the row (<see cref="ObjectiveRowEdit::take"/>).</summary>
     /// <returns>false when refused (after a message box).</returns>
-    /// <remarks>
-    /// 0x0042cea0. Port: the original puts the copy on the map here too, before the rows after it are taken
-    /// (<see cref="putObjectives"/>).
-    /// </remarks>
     bool take(EditorMap& map);
-    /// <summary>The row's objective as it was and, once taken, as it is.</summary>
-    ObjectiveRow result() const;
 
     /// <summary>
     /// Port-only (Redux HD): leaves the keys to the dialog this is a row of, so that Tab goes through every row. The
@@ -78,14 +62,12 @@ protected:
     /// Sets the boxes for the kind (a marker for one about a place, nothing for "None") and makes a field per value across
     /// the fields' area, hiding a target's field until the one before it is set.
     /// </summary>
-    /// <remarks>
-    /// 0x0042c980. EB-174 fixed: the original has no Complete Previous for "Destroy All Enemies", where it did nothing.
-    /// </remarks>
+    /// <remarks>0x0042c980.</remarks>
     void showFields();
+    /// <summary>What the row's boxes have, for <see cref="DoDataExchange"/>.</summary>
+    void readRow();
     /// <summary>Port-only (Redux HD): shows the objective's other settings (<see cref="objectiveSettingsText"/>).</summary>
     void showSettings();
-    /// <summary>Deletes the fields and the copy being edited.</summary>
-    void deleteObjective();
 
     /// <summary>Handles ON_WM_CREATE().</summary>
     /// <remarks>0x0042c7a0.</remarks>
@@ -122,17 +104,13 @@ protected:
     /// <summary>The Primary box (+0x194).</summary>
     int primary;
     /// <summary>A field per value of the copy that the row shows (+0x198).</summary>
-    std::vector<ParameterField*> fields;
-    /// <summary>The map's objective the row shows, or null (+0x19c).</summary>
-    Objective* original;
-    /// <summary>The copy being edited (+0x1a0).</summary>
-    Objective* objective;
+    std::vector<std::unique_ptr<ParameterField>> fields;
+    /// <summary>
+    /// The row: the map's objective it shows (+0x19c), the copy being edited (+0x1a0) and whether it is the first (+0x1a5).
+    /// </summary>
+    ObjectiveRowEdit& row;
     /// <summary>Whether it is a match map's (+0x1a4: whether the unit kinds are left out).</summary>
     bool isMatch;
-    /// <summary>Whether this is the first row (+0x1a5).</summary>
-    bool first;
-    /// <summary>Whether its objective was made here, not on the map as the box opened: its kind was picked in this row.</summary>
-    bool isNew;
 
     DECLARE_MESSAGE_MAP()
 };

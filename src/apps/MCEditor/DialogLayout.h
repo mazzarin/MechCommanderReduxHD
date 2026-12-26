@@ -1,8 +1,8 @@
 #pragma once
 
-#include <algorithm>
+#include "EditorText.h"
+
 #include <cstdint>
-#include <string>
 
 // The layout of the editor's dialog boxes (Redux HD), for what the program places in them itself. Their templates follow
 // it too, which scripts/ci/dialog_layout.py checks. In dialog units, so that it grows with the font.
@@ -38,13 +38,15 @@ namespace DialogLayout
     /// <summary>The number typed in <paramref name="control"/>, <paramref name="most"/> at most; 0 for none.</summary>
     inline int32_t numberIn(const CWnd& dialog, int control, int32_t most)
     {
-        return (std::min)(static_cast<int32_t>(dialog.GetDlgItemInt(control, nullptr, FALSE)), most);
+        CString typed;
+        dialog.GetDlgItemText(control, typed);
+        return typedNumber(typed, most);
     }
 
     /// <summary>Shows <paramref name="number"/> in <paramref name="control"/>, nothing for 0.</summary>
     inline void showNumber(CWnd& dialog, int control, int32_t number)
     {
-        dialog.SetDlgItemText(control, number > 0 ? std::to_string(number).c_str() : "");
+        dialog.SetDlgItemText(control, numberFieldText(number));
     }
 
     /// <summary>

@@ -123,6 +123,43 @@ namespace
         PlaySoundA(path, nullptr, SND_FILENAME | SND_ASYNC);
     }
 
+    /// <summary>
+    /// The window a pick on the map is for: a field of a dialog box, or a box, told by messages
+    /// (<see cref="WM_EDITOR_PICKED"/>).
+    /// </summary>
+    class WindowAsker final : public MapPickAsker
+    {
+    public:
+        explicit WindowAsker(const CWnd& window) : _window(window.m_hWnd) {}
+
+        void showPrompt(const char* prompt) override { *prompt != '\0' ? showStatus(prompt) : showIdleStatus(); }
+
+        void picked(const MapPick& pick) override
+        {
+            const void* const points = pick.isPath ? pick.path.data() : &pick.point;
+            const size_t what = pick.isPath ? pick.path.size() : pick.objectId;
+            ::SendMessageA(_window, WM_EDITOR_PICKED, what, reinterpret_cast<LPARAM>(points));
+
+            // The original asks the thread for its main window and drops the answer.
+            if (const CWnd* active = CWnd::FromHandle(::GetActiveWindow()); active != nullptr)
+            {
+                ::PostMessageA(active->m_hWnd, WM_COMMAND, ID_PAINT, 0);
+            }
+        }
+
+        void left() override
+        {
+            // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
+            if (::IsWindow(_window))
+            {
+                ::PostMessageA(_window, WM_EDITOR_PICK_LEFT, 0, 0);
+            }
+        }
+
+    private:
+        HWND _window;
+    };
+
     /// <summary>Port-only (Redux HD): the text box with the keyboard, or null.</summary>
     CWnd* focusedTextBox()
     {
@@ -357,11 +394,6 @@ int32_t DreditorView::overlayOf(UINT layoutCommand) const
 bool DreditorView::isSettingObjectives() const
 {
     return objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd);
-}
-
-void DreditorView::takeBackPoint()
-{
-    static_cast<MapPickTool*>(tool)->removeLastPoint(*map());
 }
 
 void DreditorView::OnInitialUpdate()
@@ -751,15 +783,7 @@ void DreditorView::OnUpdateViewGridlines(CCmdUI* pCmdUI)
 
 void DreditorView::OnPaint()
 {
-    const bool wasPicking = isPicking();
-    stopTool();
-
-    if (wasPicking)
-    {
-        // Port: the original leaves nothing selected. The tool gets the map, as it lets go of the selection when it goes.
-        map()->select(_selectedBeforePick);
-        tool->begin(*map());
-    }
+    command(ID_PAINT);
 }
 
 void DreditorView::OnUpdatePaint(CCmdUI* pCmdUI)
@@ -1006,19 +1030,7 @@ void DreditorView::OnToolsFlatten()
 
 void DreditorView::OnKeyEscape()
 {
-    playClickSound();
-
-    if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
-    {
-        // Its end sends the command for OnPaint, as a pick's does.
-        static_cast<MapPickTool*>(tool)->giveUp(*map());
-    }
-    else if (!dragging)
-    {
-        OnPaint();
-    }
-
-    redraw();
+    command(ID_KEY_ESCAPE);
 }
 
 void DreditorView::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar)
@@ -1334,12 +1346,7 @@ void DreditorView::OnUpdateMissionObjectives(CCmdUI* pCmdUI)
 
 void DreditorView::OnKeyEnter()
 {
-    playClickSound();
-
-    if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
-    {
-        static_cast<MapPickTool*>(tool)->finish(*map());
-    }
+    command(ID_KEY_ENTER);
 }
 
 void DreditorView::OnCountBuildings()
@@ -1582,19 +1589,10 @@ void DreditorView::OnUpdateToolsRotate(CCmdUI* pCmdUI)
 
 LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
 {
-    // EB-085: the original deletes the tool during a drag too, and makes none.
-    if (dragging)
+    if (!startPick(static_cast<int32_t>(wParam), std::make_unique<WindowAsker>(*reinterpret_cast<const CWnd*>(lParam))))
     {
         return 0;
     }
-
-    _selectedBeforePick = map()->selection();
-    delete tool;
-    tool = new MapPickTool(static_cast<int32_t>(wParam), *reinterpret_cast<const CWnd*>(lParam));
-    toolCommand = ORDERS_PATH_COMMAND;
-    // Port: the original stays in select mode, and a command (Backspace for a path's last point) then works on the
-    // selection: it erased the unit whose settings wait for the pick.
-    selectMode = false;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.
     if (objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd))

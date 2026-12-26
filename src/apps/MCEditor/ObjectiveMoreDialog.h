@@ -1,14 +1,11 @@
 #pragma once
 
-#include <cstdint>
-
-class AreaParameter;
-class Objective;
+#include "ObjectiveEdit.h"
 
 /// <summary>
 /// Port-only (Redux HD): the IDD_OBJECTIVE_MORE_DIALOG box, behind a row's More in the Objectives box: how many an
 /// objective is about, of what type or force, its time limit, its reward and the rest (ObjectiveSettings.h), in the words
-/// of a mission's text. What its kind hasn't is grey.
+/// of a mission's text. What its kind hasn't is grey (<see cref="ObjectiveMoreEdit"/>).
 /// </summary>
 class ObjectiveMoreDialog : public CDialog
 {
@@ -19,8 +16,7 @@ public:
     };
 
     /// <summary>
-    /// The settings of <paramref name="objective"/>, which OK changes, in a match map when <paramref name="isMatch"/>: it
-    /// has no allies, no types of unit (its players choose theirs) and no rewards.
+    /// The settings of <paramref name="objective"/>, which OK changes, in a match map when <paramref name="isMatch"/>.
     /// </summary>
     ObjectiveMoreDialog(Objective& objective, bool isMatch, CWnd* pParent);
 
@@ -36,13 +32,14 @@ protected:
     afx_msg void OnChoice();
 
 private:
-    /// <summary>The objective's area, null for one that has none.</summary>
-    AreaParameter* areaOf();
+    using Setting = ObjectiveMoreEdit::Setting;
+
+    /// <summary>Enables a control for <paramref name="setting"/>, or not.</summary>
+    void offer(int control, Setting setting);
     /// <summary>The type of unit chosen, empty for any.</summary>
     CString typeChosen() const;
 
-    Objective& _objective;
-    bool _isMatch;
+    ObjectiveMoreEdit _edit;
     CComboBox _typeList;
     CComboBox _forceList;
     CComboBox _whoList;

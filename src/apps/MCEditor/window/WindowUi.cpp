@@ -160,7 +160,8 @@ void UiListener::ProcessEvent(Rml::Event& event)
                 _acts.push_back({.name = element->GetAttribute<Rml::String>(ACT, ""),
                                  .value = element->GetAttribute<Rml::String>(VALUE, ""),
                                  .kind = event.GetId(),
-                                 .typed = event.GetParameter<Rml::String>("value", "")});
+                                 .typed = event.GetParameter<Rml::String>("value", ""),
+                                 .button = event.GetParameter<int>("button", UiAct::LEFT_BUTTON)});
             }
 
             return;

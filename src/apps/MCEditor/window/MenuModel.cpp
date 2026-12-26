@@ -205,6 +205,24 @@ std::vector<MenuEntry> menuBarOf(bool forMatch, const CommandTest& has)
     return menus;
 }
 
+std::string menuTextOf(const std::vector<MenuEntry>& menus, uint32_t command)
+{
+    for (const MenuEntry& entry : menus)
+    {
+        if (entry.kind == MenuEntry::Kind::Item && entry.command == command)
+        {
+            return entry.text;
+        }
+
+        if (std::string text = menuTextOf(entry.entries, command); !text.empty())
+        {
+            return text;
+        }
+    }
+
+    return {};
+}
+
 void addRecentMaps(std::vector<MenuEntry>& menus, const std::vector<std::string>& names)
 {
     const auto file = std::ranges::find(menus, FILE_MENU, &MenuEntry::text);

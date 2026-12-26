@@ -3,7 +3,6 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
-#include "EditorStatusBar.h"
 #include "EditorTile.h"
 #include "EditorUtil.h"
 #include "LinkTool.h"
@@ -29,21 +28,19 @@ namespace
     /// <summary>The colours of the path's lines between points and of the line to the cursor.</summary>
     inline constexpr COLORREF PATH_LINE_COLOR = 0xff;
     inline constexpr COLORREF CURSOR_LINE_COLOR = 0;
-    /// <summary>The command the active window gets when the pick is done (ID_PAINT: back to the select tool).</summary>
-    inline constexpr WPARAM DONE_COMMAND = ID_PAINT;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
 }
 
-MapPickTool::MapPickTool(int32_t mode, const CWnd& window)
-    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window.m_hWnd)
+MapPickTool::MapPickTool(int32_t mode, std::unique_ptr<MapPickAsker> asker)
+    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), _asker(std::move(asker))
 {
-    showStatus(prompt());
+    _asker->showPrompt(prompt());
 }
 
 MapPickTool::~MapPickTool()
 {
-    showIdleStatus();
+    _asker->showPrompt("");
 
     // The view drops its tool before its map goes (closeMapDialogs).
     if (_marked.has_value())
@@ -51,10 +48,9 @@ MapPickTool::~MapPickTool()
         _marked->get().clearMarks();
     }
 
-    // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
-    if (!picked && ::IsWindow(window))
+    if (!picked)
     {
-        ::PostMessageA(window, WM_EDITOR_PICK_LEFT, 0, 0);
+        _asker->left();
     }
 }
 
@@ -107,19 +103,11 @@ EditorAction* MapPickTool::end()
     if (kind() == PICK_PATH)
     {
         // EB-204 fixed: the original sends nothing for no points, and the box that asked never comes back.
-        std::vector<POINT> points(path.begin(), path.end());
-        ::SendMessageA(window, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
+        _asker->picked({.isPath = true, .path = {path.begin(), path.end()}});
     }
     else
     {
-        POINT point = {x, y};
-        ::SendMessageA(window, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
-    }
-
-    // The original asks the thread for its main window and drops the answer.
-    if (CWnd* active = CWnd::FromHandle(::GetActiveWindow()); active != nullptr)
-    {
-        ::PostMessageA(active->m_hWnd, WM_COMMAND, DONE_COMMAND, 0);
+        _asker->picked({.objectId = pickedId, .point = {x, y}});
     }
 
     return nullptr;

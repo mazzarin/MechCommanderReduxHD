@@ -1,11 +1,12 @@
 #pragma once
 
 #include <list>
+#include <memory>
+#include <vector>
 
 #include "EditorTool.h"
 #include "lib/MCOptionalRef.h"
 
-class CWnd;
 class EditorObject;
 class LinkMarker;
 
@@ -24,6 +25,40 @@ inline constexpr UINT WM_EDITOR_PICKED = WM_USER + 262;
 inline constexpr LONG NOTHING_PICKED = -1;
 /// <summary>Port-only (Redux HD): posted to the window that asked when another tool took the pick's place.</summary>
 inline constexpr UINT WM_EDITOR_PICK_LEFT = WM_USER + 264;
+
+/// <summary>What was picked on the map.</summary>
+struct MapPick
+{
+    /// <summary>Whether it's a path: its points then are in <see cref="path"/>.</summary>
+    bool isPath = false;
+    /// <summary>The object's id; 0 for a place.</summary>
+    uint32_t objectId = 0;
+    /// <summary>A place's map position, an object's cell.</summary>
+    POINT point = {NOTHING_PICKED, NOTHING_PICKED};
+    /// <summary>The points' map positions.</summary>
+    std::vector<POINT> path;
+
+    /// <summary>Whether the pick was given up: what the box had stays.</summary>
+    bool isNothing() const { return isPath ? path.empty() : point.x == NOTHING_PICKED; }
+};
+
+/// <summary>Port-only (Redux HD): who a pick is for: a box, through its window.</summary>
+class MapPickAsker
+{
+public:
+    virtual ~MapPickAsker() = default;
+    /// <summary>
+    /// Says what to click, as the box that asked is hidden meanwhile and nothing else does; empty once the pick is over.
+    /// </summary>
+    virtual void showPrompt(const char* prompt) = 0;
+    /// <summary>
+    /// Takes what was picked. The view is to go back to the select tool, though not in this call, as the pick's tool makes
+    /// it.
+    /// </summary>
+    virtual void picked(const MapPick& pick) = 0;
+    /// <summary>Another tool takes the pick's place: nothing was picked.</summary>
+    virtual void left() = 0;
+};
 
 /// <summary>What a pick tool picks: the low word of its mode.</summary>
 enum MapPickKind : int32_t
@@ -72,9 +107,9 @@ enum MapPickFilter : int32_t
 int32_t ordersTargetFilter(int32_t orders, int32_t side);
 
 /// <summary>
-/// The tool that picks a value on the map for the window that asked: a click picks a location, structure or unit; for a
+/// The tool that picks a value on the map for the box that asked: a click picks a location, structure or unit; for a
 /// path each click adds a point (a line follows the cursor from the last) until Enter or the 16th point. The
-/// value goes to the window (<see cref="WM_EDITOR_PICKED"/>), and the view goes back to the select tool.
+/// value goes to the box (<see cref="MapPickAsker"/>), and the view goes back to the select tool.
 /// </summary>
 /// <remarks>0x1343c bytes, virtual table 0x00502468 (11 slots).</remarks>
 class MapPickTool : public CursorTool
@@ -86,12 +121,12 @@ public:
     /// <summary>The most points a path takes: the one past it ends the pick.</summary>
     static constexpr size_t MAX_PATH_POINTS = 0xf;
 
-    /// <summary>A tool picking by <paramref name="mode"/> (kind and filter) for <paramref name="window"/>.</summary>
+    /// <summary>A tool picking by <paramref name="mode"/> (kind and filter) for <paramref name="asker"/>.</summary>
     /// <remarks>0x0046f700.</remarks>
-    MapPickTool(int32_t mode, const CWnd& window);
+    MapPickTool(int32_t mode, std::unique_ptr<MapPickAsker> asker);
     /// <remarks>
     /// 0x0046f7d0. Port: a path's lines go with it, which the original leaves on the map. Port-only (Redux HD): the status
-    /// bar's prompt goes, and the window hears of a pick that has no answer (<see cref="WM_EDITOR_PICK_LEFT"/>).
+    /// bar's prompt goes, and the box hears of a pick that has no answer (<see cref="MapPickAsker::left"/>).
     /// </remarks>
     ~MapPickTool() override;
 
@@ -99,10 +134,7 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x0046f840.</remarks>
     bool begin(EditorMap& map) override;
-    /// <summary>
-    /// When the pick is done, sends the value to the window and has the active window go back to the select tool
-    /// (ID_PAINT).
-    /// </summary>
+    /// <summary>When the pick is done, gives the value to the box that asked.</summary>
     /// <returns>null.</returns>
     /// <remarks>0x0046f860.</remarks>
     EditorAction* end() override;
@@ -185,8 +217,8 @@ private:
     int32_t mode;
     /// <summary>The path's points in map units (+0x828).</summary>
     std::list<POINT> path;
-    /// <summary>The window the value goes to (+0x830).</summary>
-    HWND window;
+    /// <summary>Who the value goes to (+0x830, a window).</summary>
+    std::unique_ptr<MapPickAsker> _asker;
     /// <summary>The location cursor's image (+0x834), 0xff transparent.</summary>
     uint8_t pickImage[IMAGE_WIDTH * IMAGE_HEIGHT] = {};
     /// <summary>The line from the path's last point to the cursor (+0x13434); the map's marks own it.</summary>

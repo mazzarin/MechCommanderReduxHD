@@ -96,8 +96,6 @@ protected:
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
-    /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
-    MapSelection _selectedBeforePick;
     /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
     GuideTopic clickedTopic = GuideTopic::Select;
     /// <summary>The request for the WM_MOUSELEAVE that hides the tool's cursor (+0x8c0).</summary>
@@ -135,7 +133,6 @@ protected:
     int32_t overlayOf(UINT layoutCommand) const override;
     bool toolsPaused() const override;
     bool isSettingObjectives() const override;
-    void takeBackPoint() override;
     void drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
     /// <summary>Puts a step's name and whether it can be taken in the Undo or Redo item.</summary>
     void showStep(CCmdUI* pCmdUI);

@@ -22,6 +22,7 @@ class MainWindow final
     : private MapPanelOwner
     , private WindowDocumentOwner
     , private PieceTaker
+    , private WindowBoxHost
 {
 public:
     struct Options
@@ -81,6 +82,7 @@ public:
     /// <summary>Writes the window as it shows now to the PNG file <paramref name="file"/>.</summary>
     std::expected<void, std::string> writePicture(const std::filesystem::path& file);
     WindowDocument& mapDocument() { return _document; }
+    WindowBoxHost& boxHost() { return *this; }
     MapPanel& mapPanel() { return *_map; }
     LibraryPanel& library() { return *_library; }
     /// <summary>The element with the id <paramref name="id"/> in the box shown, else in the window; null for none.</summary>
@@ -141,6 +143,10 @@ private:
     bool takeListKey(const SDL_KeyboardEvent& key);
     /// <summary>Shows the editor's guide in the browser.</summary>
     void showGuide();
+    /// <summary>Mission > Objectives: the box of the side <paramref name="command"/> is about.</summary>
+    void showObjectives(uint32_t command);
+    /// <summary>A box put another mission's part on the map: the map shows it, and is to be saved.</summary>
+    void boxChangedMap();
     /// <summary>Whether <paramref name="command"/>, as Copy, is now the text field's that has the keys.</summary>
     bool isFieldCommand(uint32_t command) const;
     void takeBoxKey(const SDL_KeyboardEvent& key);
@@ -150,9 +156,8 @@ private:
     void update();
     void draw();
     void fail(const std::string& what);
-    /// <summary>Shows <paramref name="box"/> and waits until it's done.</summary>
-    /// <returns>Whether it was accepted.</returns>
-    bool runBox(WindowBox& box);
+    /// <summary>Whether a box is shown, which then takes everything: none is while a value of its is picked on the map.</summary>
+    bool isBoxShown() const { return !_boxes.empty() && !_isPicking; }
 
     // Maps to start with.
 
@@ -228,6 +233,10 @@ private:
     void mapNamed(const std::filesystem::path& file) override;
     std::optional<CString> askPath() override;
 
+    // WindowBoxHost.
+    bool runBox(WindowBox& box) override;
+    std::optional<MapPick> pickOnMap(int32_t mode) override;
+
     // PieceTaker.
     void takePiece(UINT command) override { _map->doCommand(command); }
     void takeBuilding(int32_t id, int32_t side) override;
@@ -285,6 +294,9 @@ private:
     std::vector<std::filesystem::path> _recentHere;
     bool _isMatch = false;
     bool _isPopupOpen = false;
+    bool _isPicking = false;
+    /// <summary>The pick has come to its end, and the box that waits for it goes on.</summary>
+    bool _isPickDone = false;
     bool _isClosing = false;
     bool _isClosed = false;
     /// <summary>The element the pointer rests on, by what's said of it, and since when.</summary>

@@ -10,6 +10,7 @@
 #include "ui/MCRmlInput.h"
 #include "window/MapBoxes.h"
 #include "window/MissionBoxes.h"
+#include "window/ObjectiveBoxes.h"
 #include "window/StartBoxes.h"
 #include "window/WindowNumbers.h"
 
@@ -334,10 +335,10 @@ void MainWindow::round()
         fail(std::format("The window can't be shown: {}", SDL_GetError()));
     }
 
-    // A box that's done goes first.
-    const bool isBoxDone = !_boxes.empty() && _boxes.back().box.get().isDone();
+    // A box or a pick that's done goes first.
+    const bool isWaitOver = _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
 
-    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isBoxDone)
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver)
     {
         _options.whenIdle();
     }
@@ -445,7 +446,7 @@ void MainWindow::take(const SDL_Event& event)
 bool MainWindow::isOverMap() const
 {
     const Rml::Element* hovered = _ui->context().GetHoverElement();
-    return _boxes.empty() && hovered != nullptr && hovered == &part("map-view");
+    return !isBoxShown() && hovered != nullptr && hovered == &part("map-view");
 }
 
 void MainWindow::takeMotion()
@@ -495,7 +496,7 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
         _ui->context().ProcessMouseButtonDown(number, MCRmlInput::ModifiersOf(SDL_GetModState()));
     }
 
-    if (button.button != SDL_BUTTON_LEFT || !_boxes.empty())
+    if (button.button != SDL_BUTTON_LEFT || isBoxShown())
     {
         return;
     }
@@ -691,9 +692,15 @@ void MainWindow::takeKey(const SDL_KeyboardEvent& key)
         }
     }
 
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         takeBoxKey(key);
+        return;
+    }
+
+    if (_isPicking && (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER))
+    {
+        _map->doCommand(ID_KEY_ENTER);
         return;
     }
 
@@ -756,7 +763,7 @@ void MainWindow::takeActs()
 
 void MainWindow::takeAct(const UiAct& act)
 {
-    if (!_boxes.empty())
+    if (isBoxShown())
     {
         WindowBox& box = _boxes.back().box;
 
@@ -830,6 +837,78 @@ bool MainWindow::runBox(WindowBox& box)
     }
 
     return box.isAccepted() && !_failure.has_value();
+}
+
+std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
+{
+    /// <summary>What the pick came to, and whether its tool is still the tool.</summary>
+    struct Answer
+    {
+        MapPick pick;
+        bool isLeft = false;
+    };
+
+    class Asker final : public MapPickAsker
+    {
+    public:
+        Asker(MainWindow& window, Answer& answer) : _window(window), _answer(answer) {}
+        void showPrompt(const char* prompt) override { _window.showStatus(prompt); }
+
+        void picked(const MapPick& pick) override
+        {
+            _answer.pick = pick;
+            _window._isPickDone = true;
+        }
+
+        void left() override
+        {
+            _window._isPickDone = true;
+            _answer.isLeft = true;
+        }
+
+    private:
+        MainWindow& _window;
+        Answer& _answer;
+    };
+
+    Answer answer;
+    _isPickDone = false;
+
+    if (!_map->startPicking(mode, std::make_unique<Asker>(*this, answer)))
+    {
+        return std::nullopt;
+    }
+
+    const auto showBoxes = [this](bool isShown)
+    {
+        _isPicking = !isShown;
+
+        for (const OpenedBox& opened : _boxes)
+        {
+            isShown ? opened.document.get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::Keep)
+                    : opened.document.get().Hide();
+        }
+    };
+
+    showBoxes(false);
+
+    while (!_isPickDone && !_failure.has_value() && !_isClosed)
+    {
+        round();
+    }
+
+    // The tool goes before this does, as it tells the answer's place of its end.
+    if (!answer.isLeft)
+    {
+        _map->endPicking();
+    }
+
+    closePopup();
+    _tip.clear();
+    _map->pointerLeft();
+    _isPickDone = false;
+    showBoxes(true);
+    return answer.pick.isNothing() ? std::nullopt : std::optional(std::move(answer.pick));
 }
 
 void MainWindow::close()
@@ -1051,6 +1130,25 @@ std::optional<CString> MainWindow::askPath()
     return runBox(box) ? std::optional(box.path()) : std::nullopt;
 }
 
+void MainWindow::showObjectives(uint32_t command)
+{
+    const int32_t side =
+        command == ID_MISSION_OBJECTIVES_TEAM_2 ? SideObjectivesEdit::TEAM_2 : SideObjectivesEdit::TEAM_1;
+    ObjectivesBox box(*this, *_document.map, side, menuTextOf(_menus, command).c_str());
+
+    if (runBox(box) && box.isChanged())
+    {
+        boxChangedMap();
+    }
+}
+
+void MainWindow::boxChangedMap()
+{
+    _document.SetModifiedFlag(TRUE);
+    _map->showChanges();
+    _tactical->refresh();
+}
+
 bool MainWindow::hasCommand(uint32_t command)
 {
     constexpr uint32_t OWN_COMMANDS[] = {
@@ -1068,6 +1166,8 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_VIEW_STANDARD_TOOLBAR,
         ID_VIEW_DARK_THEME,
         ID_HELP,
+        ID_MISSION_OBJECTIVES_TEAM_1,
+        ID_MISSION_OBJECTIVES_TEAM_2,
         ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
         ID_EDIT_FIND,
         ID_VIEW_PROBLEMS,
@@ -1167,6 +1267,10 @@ void MainWindow::doCommand(uint32_t command)
         }
         case ID_HELP:
             showGuide();
+            break;
+        case ID_MISSION_OBJECTIVES_TEAM_1:
+        case ID_MISSION_OBJECTIVES_TEAM_2:
+            showObjectives(command);
             break;
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:

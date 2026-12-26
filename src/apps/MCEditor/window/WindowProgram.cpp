@@ -262,7 +262,17 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
         script = std::move(*read);
         asked.showMessage = [&script](const EditorMessage& message) { return script->answer(message); };
         asked.askFile = [&script](const SaveAsked& file) { return script->chooseFile(file); };
-        asked.whenIdle = [&script, &window] { script->step(*window); };
+        asked.whenIdle = [&script, &window, first = options.whenOpen]() mutable
+        {
+            // It may show a box, which the script's steps are then in.
+            if (const auto open = std::exchange(first, {}); open)
+            {
+                open(*window);
+                return;
+            }
+
+            script->step(*window);
+        };
     }
 
     auto made = MainWindow::make(std::move(asked));

@@ -1,0 +1,45 @@
+<rml>
+<head>
+    <title>Objectives</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 1040dp; max-width: 97%; }
+        .heads, .row { display: flex; flex-direction: row; align-items: center; }
+        .heads { padding-bottom: 6dp; border-bottom: 1dp var(--line); color: var(--dim); }
+        .row { position: relative; height: 70dp; margin-top: 14dp; }
+        .kind { flex: 0 0 170dp; }
+        .words { flex: 0 1 200dp; min-width: 120dp; margin-left: 12dp; }
+        .row input.text, .row select { width: 100%; }
+        .checks { flex: 0 0 146dp; margin-left: 14dp; }
+        .values { flex: 1 1 0; display: flex; flex-direction: row; margin: 0 12dp; }
+        .values .field { position: relative; flex: 0 1 120dp; margin-right: 8dp; min-width: 74dp; }
+        .values .label { position: absolute; top: -21dp; left: 0; margin: 0; white-space: nowrap; }
+        .row > .push { flex: 0 0 76dp; min-width: 76dp; margin: 0; }
+        .settings { position: absolute; left: 554dp; right: 0; bottom: 0; height: 18dp; overflow: hidden; white-space: nowrap;
+                    text-overflow: ellipsis; color: var(--dim); }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div id="caption" class="caption"></div>
+            <div class="inside">
+                <div class="heads">
+                    <div class="kind">Objective</div>
+                    <div class="words">Description</div>
+                    <div class="checks"></div>
+                    <div class="values"><div>Parameters</div></div>
+                </div>
+                <div id="rows"></div>
+            </div>
+            <div class="foot">
+                <button id="others" class="push start" act="others"></button>
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

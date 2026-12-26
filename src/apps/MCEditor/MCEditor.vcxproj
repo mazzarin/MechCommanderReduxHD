@@ -220,6 +220,7 @@
     <ClCompile Include="NewMapModel.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
+    <ClCompile Include="ObjectiveEdit.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveMarks.cpp" />
     <ClCompile Include="ObjectiveMoreDialog.cpp" />
@@ -232,6 +233,7 @@
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
+    <ClCompile Include="ParameterEdit.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
     <ClCompile Include="PasteTool.cpp" />
@@ -340,6 +342,10 @@
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\BoxFields.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\EditorSettings.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -393,6 +399,10 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\NumberField.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\ObjectiveBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -567,6 +577,7 @@
     <ClInclude Include="NewMapModel.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
+    <ClInclude Include="ObjectiveEdit.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
     <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
@@ -578,6 +589,7 @@
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
+    <ClInclude Include="ParameterEdit.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />
     <ClInclude Include="PictureCanvas.h" />
@@ -647,6 +659,7 @@
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\BoxFields.h" />
     <ClInclude Include="window\EditorSettings.h" />
     <ClInclude Include="window\FileBoxes.h" />
     <ClInclude Include="window\FindPanel.h" />
@@ -661,6 +674,7 @@
     <ClInclude Include="window\MenuModel.h" />
     <ClInclude Include="window\MissionBoxes.h" />
     <ClInclude Include="window\NumberField.h" />
+    <ClInclude Include="window\ObjectiveBoxes.h" />
     <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ProblemsPanel.h" />
     <ClInclude Include="window\ScrollArea.h" />

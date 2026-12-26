@@ -14,6 +14,7 @@
 //     click PLACE [right|double]     clicks there
 //     move PLACE                     moves the pointer there
 //     drag PLACE to PLACE            presses at the first, lets go at the second
+//     choose #ID TEXT                chooses the line TEXT of a drop-down list
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
 //     file FILE                      the file chosen in the system's box that comes next, "none" to cancel it
@@ -62,6 +63,7 @@ private:
 
     Done run(MainWindow& window, const Step& step);
     Done click(MainWindow& window, std::string rest);
+    Done choose(MainWindow& window, std::string rest);
     Done drag(MainWindow& window, const std::string& rest);
     Done wheel(MainWindow& window, const std::string& rest);
     static Done copy(const std::string& rest);

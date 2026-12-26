@@ -78,14 +78,15 @@ body { width: 100%; height: 100%; }
 #library-kinds { flex: 0 0 auto; margin: 9dp 12dp 0 12dp; }
 #library-choices { flex: 0 0 auto; margin: 0 12dp; }
 .choices { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 9dp; }
-#library-tiles { flex: 1 1 0; margin: 9dp 0 0 12dp; overflow: auto; }
+/* Its letters are the names': the rows' heights are measured in them. */
+#library-tiles { flex: 1 1 0; margin: 9dp 0 0 12dp; overflow: auto; font-size: 11dp; }
 #library-tiles .content { position: relative; display: block; width: 100%; }
-.heading { color: var(--dim); line-height: 16dp; white-space: nowrap; }
+.heading { color: var(--dim); font-size: 13dp; line-height: 16dp; white-space: nowrap; }
 .tile { cursor: pointer; }
 .tile .picture { position: relative; box-sizing: border-box; background-color: var(--tile); border: 1dp transparent;
                  border-radius: 4dp; }
 .tile .picture img { position: absolute; margin: -1dp 0 0 -1dp; }
-.tile .name { font-size: 11dp; line-height: 14dp; margin-top: 3dp; text-align: center; overflow: hidden; }
+.tile .name { line-height: 14dp; margin-top: 3dp; text-align: center; overflow: hidden; }
 .tile:hover .picture { border-color: var(--under-edge); }
 .tile.on .picture { border: 2dp var(--accent); }
 .tile.on .picture img { margin: -2dp 0 0 -2dp; }
@@ -95,7 +96,7 @@ body { width: 100%; height: 100%; }
 
 #status { flex: 0 0 24dp; display: flex; flex-direction: row; background-color: var(--bar); border-top: 1dp var(--line);
           font-size: 12dp; line-height: 24dp; white-space: nowrap; overflow: hidden; }
-#status-text { flex: 1 1 0; padding: 0 10dp; overflow: hidden; height: 24dp; }
+#status-text { flex: 1 1 0; padding: 0 10dp; overflow: hidden; text-overflow: ellipsis; height: 24dp; }
 #map-problems { flex: 0 0 auto; padding: 0 10dp; color: var(--warning); cursor: pointer; }
 #place { flex: 0 0 auto; display: flex; flex-direction: row; color: var(--dim); }
 #place > div { flex: 0 0 auto; padding: 0 8dp; border-left: 1dp var(--line); height: 24dp; }

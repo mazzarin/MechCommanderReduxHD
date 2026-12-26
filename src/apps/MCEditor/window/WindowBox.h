@@ -1,10 +1,29 @@
 #pragma once
 
+#include "MapPickTool.h"
 #include "window/WindowUi.h"
 
 // Port-only (Redux HD): the editor's dialog boxes on the systems without MFC. A box is a document over the window, which
 // takes nothing else until it's done: MainWindow::run waits for it as DoModal does, so what asks something in a box is
 // written as it is with MFC.
+
+class WindowBox;
+
+/// <summary>What a box asks of the window it's in.</summary>
+class WindowBoxHost
+{
+public:
+    virtual ~WindowBoxHost() = default;
+    /// <summary>Shows <paramref name="box"/> over those open, and waits until it's done.</summary>
+    /// <returns>Whether it was accepted.</returns>
+    virtual bool runBox(WindowBox& box) = 0;
+    /// <summary>
+    /// Has the map maker pick on the map what <paramref name="mode"/> says (<see cref="MapPickTool"/>), and waits until
+    /// it's done. The boxes open aren't shown meanwhile.
+    /// </summary>
+    /// <returns>What was picked; none for a pick given up.</returns>
+    virtual std::optional<MapPick> pickOnMap(int32_t mode) = 0;
+};
 
 class WindowBox
 {
