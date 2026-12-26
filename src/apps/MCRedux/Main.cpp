@@ -1129,6 +1129,14 @@ int main(int argc, char** argv)
 
     MCFileSystem::SetAddedFiles(added.Files);
     MCAddedMaps::SetPlayed(std::move(added.Maps));
+    std::map<std::string, std::filesystem::path, std::less<>> addedCampaigns;
+
+    for (MCAddedMaps::MCCampaign& campaign : added.Campaigns)
+    {
+        addedCampaigns.emplace(std::move(campaign.Id), std::move(campaign.Folder));
+    }
+
+    MCFanCampaign::SetAdded(std::move(addedCampaigns));
 
     if (MCFileSystem::SetSettingsRoot(options->SettingsFolder))
     {

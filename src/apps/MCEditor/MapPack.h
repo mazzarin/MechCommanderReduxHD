@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
@@ -40,3 +41,27 @@ MCAddedMaps::MCPlaces editorPlaces();
 /// <returns>The package's list; or why it wasn't written, in sentences in UTF-8.</returns>
 std::expected<MCMapPackage::MCList, std::string> packMap(const EditorMap& map, const CString& name,
                                                          const MapPackAsked& asked, const std::filesystem::path& to);
+
+/// <summary>A campaign's package, its missions added one after another, each while it's the map open.</summary>
+class CampaignPack
+{
+public:
+    /// <summary>
+    /// Adds the files of mission <paramref name="map"/>, which a save wrote as <paramref name="name"/>'s: all of the first
+    /// one's, and of a later one's not what its player starts with.
+    /// </summary>
+    /// <returns>Why it can't be in the package, in UTF-8.</returns>
+    std::expected<void, std::string> add(const EditorMap& map, const CString& name, bool isFirst);
+
+    /// <summary>
+    /// Writes the package <paramref name="to"/>, and keeps what it was asked for campaign <paramref name="name"/>'s next one;
+    /// <paramref name="expansion"/> as MCMapPackage::MCCampaignFacts has it.
+    /// </summary>
+    std::expected<MCMapPackage::MCList, std::string> write(const MCCampaignSource& campaign, bool expansion,
+                                                           const CString& name, const MapPackAsked& asked,
+                                                           const std::filesystem::path& to) const;
+
+private:
+    std::vector<MCMapPackage::MCMapFile> _files;
+    std::vector<std::string> _needs;
+};

@@ -839,7 +839,7 @@ code
 
             for (const MCScriptUnitOrders& unit : units)
             {
-                most = std::max(most, unit.Bays.size());
+                most = (std::max)(most, unit.Bays.size());
             }
 
             PutIn(head, "{Bays}", std::to_string(most));

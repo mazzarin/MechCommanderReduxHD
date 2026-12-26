@@ -2,12 +2,14 @@
 
 // Port-only (Redux HD): a map in one file to send to other players, .mcgmap: an ordinary zip of the map's files with
 // their list, map.json, whose words are a fan campaign's campaign.json's (main/MCFanCampaign.h) where they mean the same.
-// The game adds one from its Maps folder (logistics/MCAddedMaps.h); the map editor writes one. 1998's .dpk, which its
-// editor wrote for the same, is read too. A package comes from a stranger: all of it is checked in memory before any of
+// A campaign of single-player missions is one too: its missions' files, and their order in its list. The game adds one
+// from its Maps folder (logistics/MCAddedMaps.h); the map editor writes one. 1998's .dpk, which its editor wrote for the
+// same, is read too. A package comes from a stranger: all of it is checked in memory before any of
 // it is used. Only the standard library and other files as plain: the map editor builds it (MCEditor.vcxproj), and
 // mc_tests tests it on every platform.
 
 #include "lib/MCSha256.h"
+#include "mission/MCCampaignSource.h"
 
 #include <cstdint>
 #include <expected>
@@ -29,17 +31,36 @@ namespace MCMapPackage
     /// <summary>The most files a package has, and bytes unpacked: the largest map made so far has 3 million.</summary>
     inline constexpr size_t MostFiles = 1000;
     inline constexpr uint64_t MostBytes = 64ull << 20;
+    /// <summary>A campaign's: MCCampaignLimit::Missions maps of about 30 files and 3 million bytes each.</summary>
+    inline constexpr size_t MostCampaignFiles = 4000;
+    inline constexpr uint64_t MostCampaignBytes = 384ull << 20;
     /// <summary>The longest name of a map or of an author, in bytes of UTF-8.</summary>
     inline constexpr size_t LongestName = 96;
 
     /// <summary>What was made, or why it couldn't be: sentences for a player, which name the thing.</summary>
     template <typename T> using MCResult = std::expected<T, std::string>;
 
-    /// <summary>The kinds of map, by MCMissionWords::Kinds.</summary>
+    /// <summary>What a package holds: a map, by MCMissionWords::Kinds, or a campaign.</summary>
     enum class MCKind : uint8_t
     {
         Match,
-        Solo
+        Solo,
+        Campaign
+    };
+
+    /// <summary>What a campaign's package says besides.</summary>
+    struct MCCampaignFacts
+    {
+        /// <summary>What it's about, in a sentence or two; or nothing.</summary>
+        std::string Summary;
+        /// <summary>
+        /// Whether it starts on Desperate Measures' ground (Cermak), whose music and roads all of it then has; else
+        /// MechCommander's.
+        /// </summary>
+        bool Expansion = false;
+        std::vector<MCCampaignOperation> Operations;
+
+        bool operator==(const MCCampaignFacts&) const = default;
     };
 
     /// <summary>What a package says of its map.</summary>
@@ -59,6 +80,8 @@ namespace MCMapPackage
         std::vector<std::string> Authors;
         /// <summary>What it needs of a game that plays it, by a room packet's words (MCMatchNeedsOf).</summary>
         std::vector<std::string> Needs;
+        /// <summary>A campaign's; empty for a map.</summary>
+        MCCampaignFacts Campaign;
 
         bool operator==(const MCFacts&) const = default;
     };
@@ -129,8 +152,14 @@ namespace MCMapPackage
     /// </summary>
     std::vector<std::string> ArchivedIn(const std::filesystem::path& archive);
 
-    /// <summary>Whether a file at <paramref name="path"/>, in small letters, is one of map <paramref name="file"/>'s own.</summary>
-    bool IsMapsOwn(std::string_view path, std::string_view file, MCKind kind);
+    /// <summary>The path of campaign <paramref name="facts"/>' start: its first mission's, with the company it gives.</summary>
+    std::string StartOf(const MCFacts& facts);
+
+    /// <summary>
+    /// The paths map <paramref name="file"/> may have files of its own at, in small letters: its start's first. Those of
+    /// the units and pilots its mission names aren't called after it.
+    /// </summary>
+    std::vector<std::string> OwnPathsOf(std::string_view file, MCKind kind);
     /// <summary>The folders of the game a map has files in, each with its last slash: <c>data/terrain/</c>.</summary>
     std::span<const std::string_view> Folders();
     /// <summary>
@@ -141,8 +170,10 @@ namespace MCMapPackage
 
     /// <summary>Whether <paramref name="text"/> can be a map's files' name in a package: a to z, 0 to 9, _ and -.</summary>
     bool IsFileName(std::string_view text);
-    /// <summary>A new map's id: its files' name and digits drawn at random.</summary>
-    std::string NewId(std::string_view file);
+    /// <summary>Whether <paramref name="text"/> can be the id of a map's or a campaign's package.</summary>
+    bool IsIdOf(std::string_view text, MCKind kind);
+    /// <summary>A new map's or campaign's id: its files' name and digits drawn at random.</summary>
+    std::string NewId(std::string_view file, MCKind kind = MCKind::Match);
     bool IsVersion(std::string_view text);
     /// <summary>Whether version <paramref name="a"/> comes before <paramref name="b"/>: "1.9" before "1.10".</summary>
     bool IsEarlier(std::string_view a, std::string_view b);
@@ -152,6 +183,8 @@ namespace MCMapPackage
     bool IsName(std::string_view text);
     /// <summary>"Ronin", "Ronin and magicX"; empty without any.</summary>
     std::string AuthorsOf(const MCFacts& facts);
+    /// <summary>Names in a sentence: "Ronin, magicX and NimoStar".</summary>
+    std::string NamesOf(std::span<const std::string> names);
 
     /// <summary><paramref name="text"/> in small letters, a to z.</summary>
     std::string Lowered(std::string_view text);

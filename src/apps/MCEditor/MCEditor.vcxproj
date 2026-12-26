@@ -153,6 +153,7 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapCommand.cpp" />
+    <ClCompile Include="MapCommandCampaign.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
     <ClCompile Include="MapCommandPack.cpp" />
@@ -871,7 +872,7 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
   </ItemGroup>
-  <!-- A mission's text (mission/MCMissionSource.h, lib/MCJsonText.h) and 1998's letters (platform/MCWindows1252.h),
+  <!-- A mission's and a campaign's text (mission/MCMissionSource.h, lib/MCJsonText.h) and 1998's letters (platform/MCWindows1252.h),
        shared from MCCore, which the editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\lib\MCJsonText.cpp">
@@ -884,6 +885,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCCampaignSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCEventsScript.cpp">
@@ -906,6 +910,7 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionOrderFields.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionOrders.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionSource.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCCampaignSource.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCEventsScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCScriptPlace.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
@@ -916,6 +921,9 @@
        MCCore's own stdafx.h, and is libsodium's, below. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCMapPackage.cpp">
@@ -929,6 +937,7 @@
       <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCSafePath.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCSha256.h" />

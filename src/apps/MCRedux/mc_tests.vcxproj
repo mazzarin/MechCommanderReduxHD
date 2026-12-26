@@ -981,6 +981,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\CampaignMenuTests.cpp" />
+    <ClCompile Include="tests\CampaignPlayTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\CampaignSourceTests.cpp" />
     <ClCompile Include="tests\ClassicRoomTests.cpp" />
     <ClCompile Include="tests\ClassicStage.cpp" />
     <ClCompile Include="tests\ClassicTests.cpp" />

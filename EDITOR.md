@@ -38,6 +38,7 @@ without it.
 - [Save and Recover](#save-and-recover)
 - [Preview in Redux HD](#preview-in-redux-hd)
 - [Give a Map to Other Players](#give-a-map-to-other-players)
+- [Make a Campaign](#make-a-campaign)
 - [Limits and Compatibility](#limits-and-compatibility)
 - [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game)
 
@@ -65,6 +66,7 @@ without it.
 |---|---|---|
 | A match map | Two teams of players. You can add units that the computer controls. | **Multiplayer Mission Editor** |
 | A solo mission | One player against the computer | **Solo Mission Editor** |
+| A [campaign](#make-a-campaign) | One player against the computer, in many solo missions | A text file and the map command |
 
 A *map* is the ground and the things on it. A *mission* is the data for one battle: the units, the drop zones, the
 objectives and the settings. The editor usually saves the two together. The [glossary](#glossary) gives the other terms.
@@ -1254,6 +1256,83 @@ The original game cannot open a `.mcgmap` file. For its players, select **MCX Di
 
 Redux HD also opens `.dpk` files. Put them in `Maps`.
 
+## Make a Campaign
+
+A campaign is a sequence of your solo missions. The player goes from one mission to the next with the same units, pilots
+and resource points. You write the sequence in a text file. Then [the map command](#the-map-command) makes one package of
+the campaign, which you send to other players.
+
+1. Make each [solo mission](#make-a-solo-mission). Save it.
+2. Open a text editor, such as Notepad.
+3. Write the name of the campaign, and the file names of the missions in their sequence:
+
+   ```json
+   { "format": 1, "name": "Frontier", "missions": ["patrol", "river"] }
+   ```
+
+4. Save the text as `Data\Missions\NAME.campaign.json` in the game folder. For example, `frontier.campaign.json`.
+5. Do the command `--map campaign NAME --build`. It writes the files of the missions that are not up to date. Then it
+   examines the campaign.
+6. Repair the mistakes that the command shows. Then do the command again.
+7. Do the command `--map pack NAME --author "your name"`. It writes `NAME.mcgmap` in the current folder.
+
+To play the campaign, put the package in the folder `Maps`, as you [add a map](#add-a-map-to-your-game). The campaign is
+in **CAMPAIGNS**, below the other campaigns. The player can save, load and continue it as the campaigns of the game.
+
+If you take the package out of `Maps`, the campaign is not in **CAMPAIGNS** after the next start. The game keeps the
+saves. If you put the package in again, the player can continue.
+
+### What the Player Has
+
+The first mission gives the units, the pilots, the parts, the shop, the resource points and the technology base. The
+game ignores these settings in the other missions. The command shows you which missions have a force or a shop that the
+game does not use.
+
+- The player keeps the units and the pilots that remain after each mission.
+- The [reward](#objectives) of each objective increases the resource points.
+- The drop weight that the player does not use also increases the resource points, by 200 for each ton. The
+  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission.
+- The shop has the same things for all of the campaign. A mission does not add to it.
+- The music and the speed on roads agree with the ground of the first mission, Port Arthur or Cermak.
+- After the last mission, the game goes to the main menu.
+
+### Operations
+
+The game puts the missions of a campaign in groups, the *operations*. To make an operation, put its missions in square
+brackets:
+
+```json
+{
+  "format": 1,
+  "name": "Frontier",
+  "summary": "Three days on the border, with one company.",
+  "missions": ["patrol", "river", ["relief", "convoy"]],
+  "operations": ["Border", "Relief"]
+}
+```
+
+This campaign has two operations. "Border" has the missions `patrol` and `river`. "Relief" has `relief` and `convoy`.
+
+| Part | Contents |
+|---|---|
+| `"format"` | Always 1 |
+| `"name"` | The name in **CAMPAIGNS**, with a maximum of 40 characters. The game cannot have a campaign with the same name. |
+| `"summary"` | One or two sentences for the page of the campaign, with a maximum of 300 characters. You can omit it. |
+| `"missions"` | The file names of 1 to 100 of your solo missions. A mission can be in the campaign only one time. |
+| `"operations"` | The names of the operations, with a maximum of 40 characters each. You can omit it. Then an operation has only its number. |
+
+### Mistakes in a Campaign
+
+The command shows each mistake with its line:
+
+```
+frontier: 2 mistakes.
+  frontier.campaign.json, line 5: There is no map called rivr; did you mean river?
+  frontier.campaign.json, line 6: yard is a match map, and a campaign has single-player missions
+```
+
+A campaign and a map cannot have the same file name.
+
 ## Limits and Compatibility
 
 | Item | Match map | Solo mission |
@@ -1855,12 +1934,13 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 | `show NAME --at 180,180 --size 60` | Shows one area, with its ground and its heights. |
 | `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
-| `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. |
+| `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
 | `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
-| `pack NAME` | Writes a [map package](#give-a-map-to-other-players), which you can send to other players. |
+| `pack NAME` | Writes a [package](#give-a-map-to-other-players) of a map or of a campaign, which you can send to other players. |
+| `campaign NAME` | Examines the text of a [campaign](#make-a-campaign) and each of its missions. |
 | `add FILE`, `remove NAME`, `list` | Puts a map package in the folder `Maps`, removes it, or shows the packages in the folder. |
 
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
@@ -1875,6 +1955,7 @@ name with spaces in quotation marks. You cannot change a map of the game. Make a
 | `--ground sand` | `new` | The first surface: `grass` or `dirt` for Port Arthur, `sand` or `ash` for Cermak |
 | `--water 10`, `--forest 20`, `--hills 30` | `new` | The coverage, as in [The New Map Box](#the-new-map-box). Without these options, the ground is flat and empty. |
 | `--seed 7` | `new` | A number from 1 to 1,000,000. A different number gives different positions to the water, the forest and the hills. |
+| `--check`, `--build` | `campaign` | `--check` examines the campaign, which the command does without an option also. `--build` first does the work of `build` for each mission that is not up to date. |
 | `--solo` | `new` | Makes a solo mission. Without this option, the map is a match map. |
 | `--data "C:\Games\MCG"` | All | The game folder |
 | `--json` | All | Gives the result as JSON, for a program or an AI assistant |
@@ -2148,6 +2229,7 @@ These functions are not in the 1998 editor:
 - A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
 - 20 more buildings and objects, 24 more vehicles, and Elementals for solo missions
 - [Map packages](#give-a-map-to-other-players), with an author and a version, that a player puts in one folder
+- [Campaigns](#make-a-campaign) of your solo missions, in one package
 - A preview in the game
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales

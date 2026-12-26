@@ -4,7 +4,8 @@
 // the game's folder. The folder is the list: what's in it is added, and what's taken out of it is gone. The game unpacks
 // each to the player's own folder as it starts and finds its files there by their game paths (MCFileSystem's
 // SetAddedFiles), so nothing of a map goes into the game's own folders; one whose files would stand in for others is left
-// out. Only the standard library and other files as plain: the map editor's command adds and removes them too
+// out. A campaign's files are there while it's played alone: it's unpacked as the game's fan campaigns are
+// (main/MCFanCampaign.h), and stands in for nothing else. Only the standard library and other files as plain: the map editor's command adds and removes them too
 // (MCEditor.vcxproj), and mc_tests tests it on every platform.
 
 #include "logistics/MCMapPackage.h"
@@ -80,6 +81,8 @@ namespace MCAddedMaps
         /// <summary>The archives' files, and the names they go by in each folder: "data/terrain/swamp".</summary>
         std::set<std::string, std::less<>> _Archived;
         std::set<std::string, std::less<>> _Names;
+        /// <summary>The ids of the game's own fan campaigns.</summary>
+        std::set<std::string, std::less<>> _Campaigns;
     };
 
     /// <summary>The packages in the Maps folder, each checked, and judged as the game does.</summary>
@@ -111,10 +114,19 @@ namespace MCAddedMaps
     /// <returns>The package that was there.</returns>
     MCMapPackage::MCResult<MCMap> Remove(const MCPlaces& places, std::string_view name);
 
+    /// <summary>A campaign of the player's, unpacked.</summary>
+    struct MCCampaign
+    {
+        std::string Id;
+        std::filesystem::path Folder;
+    };
+
     /// <summary>The added maps as the game starts with them.</summary>
     struct MCStarted
     {
         std::vector<MCMap> Maps;
+        /// <summary>The campaigns among them that are in the game.</summary>
+        std::vector<MCCampaign> Campaigns;
         /// <summary>Their files on the disk, by their game paths (<c>data\terrain\starfall.elv</c>), in small letters.</summary>
         std::map<std::string, std::filesystem::path, std::less<>> Files;
         /// <summary>What to log, a sentence each.</summary>

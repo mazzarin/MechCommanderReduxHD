@@ -8,6 +8,7 @@
 #include "lib/MCPacketFile.h"
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCMapPackage.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "network/MCGameDataHash.h"
@@ -38,6 +39,7 @@ namespace
     using MCMapPackage::MostFiles;
     using MCMapPackage::NewId;
     using MCMapPackage::NextVersion;
+    using MCMapPackage::StartOf;
     using MCMapPackage::TextOf;
     using MCMapPackage::Zip;
 
@@ -92,6 +94,34 @@ namespace
         return std::move(*zip);
     }
 
+    /// <summary>A campaign of three missions in two operations, the first without a name.</summary>
+    MCFacts CampaignFacts()
+    {
+        MCFacts facts = FactsFor("frontier");
+        facts.Name = "Frontier";
+        facts.Kind = MCKind::Campaign;
+        facts.Campaign = {
+            .Summary = "Three days on the border, with one company.",
+            .Operations = {{.Name = "", .Missions = {"patrol", "river"}}, {.Name = "Relief", .Missions = {"convoy"}}}};
+        return facts;
+    }
+
+    /// <summary>The files campaign <paramref name="facts"/> can't be without: its missions', and the first's start.</summary>
+    std::vector<MCMapFile> CampaignFiles(const MCFacts& facts)
+    {
+        std::vector<MCMapFile> files;
+
+        for (const std::string& mission : MCCampaignMissions(facts.Campaign.Operations))
+        {
+            std::ranges::copy_if(FilesFor(mission, "", MCKind::Solo), std::back_inserter(files),
+                                 [&](const MCMapFile& file)
+                                 { return !file.Path.ends_with(".sol") || file.Path == StartOf(facts); });
+            files.push_back({.Path = std::format("data/missions/{}.txt", mission), .Bytes = BytesOf("Orders")});
+        }
+
+        return files;
+    }
+
     /// <summary>A package's list and files as a stranger may write them: whatever is in it.</summary>
     struct MCForged
     {
@@ -99,10 +129,11 @@ namespace
         std::vector<std::pair<std::string, std::string>> Files;
 
         /// <summary>A right one, to spoil.</summary>
-        static MCForged Right()
+        static MCForged Right() { return Right(FactsFor(MapFile), FilesFor(MapFile)); }
+
+        static MCForged Right(const MCFacts& facts, const std::vector<MCMapFile>& files)
         {
-            const std::vector<MCMapFile> files = FilesFor(MapFile);
-            const MCResult<MCPackage> package = FromBytes(Packed(FactsFor(MapFile), files));
+            const MCResult<MCPackage> package = FromBytes(Packed(facts, files));
             REQUIRE(package.has_value());
             MCForged forged{.List = MCOrderedJson::parse(TextOf(package->List))};
 
@@ -344,7 +375,8 @@ TEST_CASE("Map package: a list that doesn't fit its files is refused")
     CHECK(Has(spoiled([](MCForged& it) { it.List["id"] = "../x"; }), "\"id\""));
     CHECK(Has(spoiled([](MCForged& it) { it.List["name"] = "Star\x1b[2Jfall"; }), "\"name\""));
     CHECK(Has(spoiled([](MCForged& it) { it.List["name"] = std::string(LongestName + 1, 'x'); }), "\"name\""));
-    CHECK(Has(spoiled([](MCForged& it) { it.List["kind"] = "campaign"; }), "\"kind\""));
+    CHECK(Has(spoiled([](MCForged& it) { it.List["kind"] = "tournament"; }), "\"kind\""));
+    CHECK(Has(spoiled([](MCForged& it) { it.List["kind"] = "campaign"; }), "\"slot\""));
     CHECK(Has(spoiled([](MCForged& it) { it.List["file"] = "a/b"; }), "\"file\""));
     CHECK(Has(spoiled([](MCForged& it) { it.List["authors"] = {""}; }), "\"authors\""));
     CHECK(Has(spoiled([](MCForged& it) { it.List["made"] = "yesterday"; }), "\"made\""));
@@ -362,7 +394,7 @@ TEST_CASE("Map package: a list that doesn't fit its files is refused")
 
                       for (const MCOrderedJson& file : it.List["files"])
                       {
-                          if (file["path"] != Ground)
+                          if (file["path"].get<std::string>() != Ground)
                           {
                               files.push_back(file);
                               bytes += file["bytes"].get<uint64_t>();
@@ -930,4 +962,197 @@ TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")
     CHECK_EQ(FolderContents(folder), (std::map<std::string, std::string>{{"my notes.txt", "a player's"}}));
     REQUIRE(MCAddedMaps::Remove(game.Places, "old").has_value());
     CHECK_EQ(game.InMaps(), std::vector<std::string>{"Starfall unpacked"});
+}
+
+TEST_CASE("Map package: a name the game writes a launch's files by is refused")
+{
+    // A mission called so would be played in place of every mission, and a unit so in place of the player's.
+    const auto refused = [](const MCFacts& facts, std::vector<MCMapFile> files)
+    {
+        const MCResult<std::vector<uint8_t>> zip = Zip(facts, std::move(files));
+        return zip.has_value() ? std::string() : zip.error();
+    };
+
+    CHECK_EQ(refused(FactsFor("bridge"), FilesFor("bridge")),
+             "data/missions/bridge.abl has a name the game keeps for itself.");
+    MCForged forged = MCForged::Right();
+    forged.Add("data/missions/profiles/mech0000.fit", "x");
+    CHECK_EQ(forged.Refused(), "data/missions/profiles/mech0000.fit has a name the game keeps for itself.");
+
+    for (const std::string_view path : {"data/missions/profiles/mech0000.fit", "data/missions/profiles/part12.fit",
+                                        "data/missions/warriors/warr0011.fit"})
+    {
+        std::vector<MCMapFile> files = FilesFor(MapFile);
+        files.push_back({.Path = std::string(path), .Bytes = BytesOf("a weaker unit")});
+        CHECK_EQ(refused(FactsFor(MapFile), files), std::format("{} has a name the game keeps for itself.", path));
+    }
+
+    std::vector<MCMapFile> files = FilesFor(MapFile);
+    files.push_back({.Path = "data/missions/profiles/mechanic.fit", .Bytes = BytesOf("a unit")});
+    files.push_back({.Path = "data/missions/warriors/bridge.fit", .Bytes = BytesOf("a pilot")});
+    CHECK_EQ(refused(FactsFor(MapFile), files), "");
+}
+
+TEST_CASE("Campaign package: a campaign packed is read back as it was, and a map's list says nothing of one")
+{
+    const MCFacts facts = CampaignFacts();
+    const MCResult<MCPackage> read = FromBytes(Packed(facts, CampaignFiles(facts)));
+    REQUIRE(read.has_value());
+    CHECK(read->List.Facts == facts);
+    CHECK_EQ(StartOf(read->List.Facts), "data/savegame/patrol.sol");
+    // The list a game reads is the one the editor wrote.
+    const MCResult<MCMapPackage::MCList> list = ListOf(TextOf(read->List));
+    REQUIRE(list.has_value());
+    CHECK(list->Facts == facts);
+
+    const MCResult<MCPackage> map = FromBytes(Packed(FactsFor(MapFile), FilesFor(MapFile)));
+    REQUIRE(map.has_value());
+    const MCOrderedJson json = MCOrderedJson::parse(TextOf(map->List));
+    CHECK(!json.contains("operations"));
+    CHECK(!json.contains("slot"));
+    CHECK(!json.contains("summary"));
+
+    // Its id names the folder of its saves, so it's short and never one of the game's own campaigns'.
+    const std::string id = NewId("a_campaign_with_quite_a_long_name", MCKind::Campaign);
+    CHECK(MCFanCampaign::IsId(id));
+    CHECK_EQ(id.size(), 32);
+
+    // It starts with a letter or a digit, whatever its file's name does.
+    CHECK(NewId("_-test", MCKind::Campaign).starts_with("test-"));
+    CHECK(MCMapPackage::IsIdOf(NewId("_", MCKind::Campaign), MCKind::Campaign));
+}
+
+TEST_CASE("Campaign package: one that isn't right is refused")
+{
+    const auto spoiled = [](const std::function<void(MCForged&)>& spoil)
+    {
+        const MCFacts facts = CampaignFacts();
+        MCForged forged = MCForged::Right(facts, CampaignFiles(facts));
+        spoil(forged);
+        return forged.Refused();
+    };
+
+    const auto listed = [&spoiled](std::string_view key, const MCOrderedJson& value)
+    { return spoiled([&](MCForged& it) { it.List[std::string(key)] = value; }); };
+
+    CHECK_EQ(spoiled([](MCForged&) {}), "");
+
+    // Files outside, and those the game makes of the list itself.
+    CHECK(Has(spoiled([](MCForged& it) { it.Add("../patrol.fit", "x"); }), "\"..\""));
+    CHECK(Has(spoiled([](MCForged& it) { it.Add("/data/missions/patrol.txt", "x"); }), "/data/missions/patrol.txt"));
+    CHECK(Has(spoiled([](MCForged& it) { it.Add("setup.exe", "MZ"); }), "setup.exe"));
+
+    for (const std::string_view path :
+         {"campaign.json", "data/missions/mechcmdr1.fit", "data/missions/xpur.fit", "data/savegame/start0.pkk",
+          "data/savegame/river.sol", "data/missions/stranger.fit", "data/art/logo.tga"})
+    {
+        CHECK(Has(spoiled([&path](MCForged& it) { it.Add(std::string(path), "x"); }), path));
+    }
+
+    // A mission it hasn't the files of, and one it doesn't play.
+    CHECK(Has(spoiled([](MCForged& it) { it.List["operations"][1]["missions"].push_back("relief"); }),
+              "relief.fit, which the game needs"));
+    CHECK(Has(spoiled([](MCForged& it) { it.List["operations"].erase(1); }),
+              "data/missions/convoy.abl isn't a file of the campaign frontier's missions"));
+
+    // Its list's own members.
+    CHECK(Has(listed("id", "exodus"), "\"id\""));
+    CHECK(Has(listed("id", "darkest-hours"), "\"id\""));
+    CHECK(Has(listed("id", "a-very-long-campaign-id-00000001f"), "\"id\""));
+    CHECK(Has(listed("id", "-00000001"), "\"id\""));
+    CHECK(Has(listed("slot", "third"), "\"slot\""));
+    CHECK(Has(listed("summary", "Two\nlines"), "\"summary\""));
+    CHECK(Has(listed("summary", std::string(MCCampaignLimit::Summary + 1, 'x')), "\"summary\""));
+    CHECK(Has(listed("name", "A \" quote"), "\"name\""));
+    CHECK(Has(listed("operations", MCOrderedJson::array()), "\"operations\""));
+    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", MCOrderedJson::array()}}}), "\"operations\""));
+    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"patrol", "river", "patrol"}}}}), "\"operations\""));
+    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"../patrol"}}}}), "\"operations\""));
+    CHECK(Has(listed("operations", {{{"name", "A \"\r\nl Scenario0Operation"}, {"missions", {"patrol"}}}}),
+              "\"operations\""));
+    CHECK(Has(listed("operations", {"patrol"}), "\"operations\""));
+    CHECK(Has(listed("kind", "solo"), "isn't a file of the map frontier"));
+
+    // Larger than any campaign: more files, and more bytes than it holds.
+    CHECK(Has(spoiled([](MCForged& it) { it.List["files"][0]["bytes"] = MCMapPackage::MostCampaignBytes + 1; }),
+              "more than a campaign can"));
+    CHECK(Has(spoiled(
+                  [](MCForged& it)
+                  {
+                      for (size_t i = 0; i <= MCMapPackage::MostCampaignFiles; i++)
+                      {
+                          it.Add(std::format("data/missions/warriors/a{}.fit", i), "x");
+                      }
+                  }),
+              "more than a campaign can"));
+}
+
+TEST_CASE("Added campaigns: one is unpacked for the game to play, beside maps with its missions' names, and taken out")
+{
+    const MCGameToAddTo game("campaign");
+    std::filesystem::create_directories(game.Places.Game / "Redux update");
+    const MCFacts facts = CampaignFacts();
+    // A solo mission of the player's own by a mission's name, and another added: a campaign's are its own.
+    Write(game.Places.Game / "data" / "terrain" / "patrol.elv", "the player's own");
+    const std::filesystem::path sent = game.Sent("frontier.mcgmap", Packed(facts, CampaignFiles(facts)));
+    REQUIRE(MCAddedMaps::Add(game.Places, sent).has_value());
+
+    MCFacts river = FactsFor("river", "1", "river-00000009");
+    river.Kind = MCKind::Solo;
+    Write(game.Maps() / "river.mcgmap", Text(Packed(river, FilesFor("river", "alone", MCKind::Solo))));
+    MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
+    REQUIRE_EQ(started.Campaigns.size(), 1);
+    CHECK_EQ(started.Campaigns[0].Id, facts.Id);
+    CHECK_EQ(Played(game, started, "data\\terrain\\river.elv"), "data/terrain/river.elvalone");
+    CHECK_EQ(Played(game, started, "data\\terrain\\patrol.elv"), "the player's own");
+    CHECK(!started.Files.contains("data\\missions\\mechcmdr1.fit"));
+
+    // As the game's own fan campaigns are: a description, its missions in order, its shop and its start.
+    const std::filesystem::path folder = started.Campaigns[0].Folder;
+    const MCOrderedJson described = MCOrderedJson::parse(Read(folder / "campaign.json"));
+    CHECK_EQ(described["id"].get<std::string>(), facts.Id);
+    REQUIRE_EQ(described["campaigns"].size(), 1);
+    CHECK_EQ(described["campaigns"][0]["missions"].get<int32_t>(), 3);
+    CHECK_EQ(described["campaigns"][0]["summary"].get<std::string>(), facts.Campaign.Summary);
+    const std::string master = Read(folder / "data" / "missions" / "mechcmdr1.fit");
+    CHECK(Has(master, "ul LastScenario = 2"));
+    CHECK(Has(master, "st Scenario2 = \"convoy\""));
+    CHECK(Has(master, "l Scenario2Operation = 2\r\nl Scenario2Mission = 1\r\nst Scenario2OperationName = \"Relief\""));
+    CHECK(!Has(master, "Scenario0OperationName"));
+    CHECK_EQ(Read(folder / "data" / "missions" / "xmechcmdr1.fit"), master);
+    CHECK(Has(Read(folder / "data" / "missions" / "purchase.fit"), "[Mission2]"));
+    CHECK_EQ(Read(folder / "data" / "savegame" / "start0.pkk"), "data/savegame/patrol.sol");
+    CHECK_EQ(Read(folder / "data" / "savegame" / "xstart0.pkk"), "data/savegame/patrol.sol");
+    // Not a single-player mission of its own.
+    CHECK(!std::filesystem::exists(folder / "data" / "savegame" / "patrol.sol"));
+
+    // The next start finds it unpacked, and makes it again when one of the game's files of it is another.
+    const std::map<std::string, std::string> unpacked = FolderContents(game.Unpacked());
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Campaigns.size(), 1);
+    CHECK_EQ(FolderContents(game.Unpacked()), unpacked);
+    Write(folder / "data" / "missions" / "mechcmdr1.fit", "spoiled");
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Campaigns.size(), 1);
+    CHECK_EQ(FolderContents(game.Unpacked()), unpacked);
+
+    // The game's own by its id wins, and the list says why the other is out.
+    std::filesystem::create_directories(game.Places.Game / "Campaigns" / facts.Id);
+    started = MCAddedMaps::Start(game.Places);
+    CHECK(started.Campaigns.empty());
+    CHECK(std::ranges::any_of(started.Notes, [](const std::string& note)
+                              { return Has(note, "The game has a campaign of its own by its id"); }));
+    std::filesystem::remove(game.Places.Game / "Campaigns" / facts.Id);
+
+    // One with a mission by the name of a map of the game's is refused.
+    MCFacts taken = CampaignFacts();
+    taken.Id = "frontier-00000002";
+    taken.Campaign.Operations[0].Missions[1] = StockMap;
+    const std::filesystem::path other = game.Sent("other.mcgmap", Packed(taken, CampaignFiles(taken)));
+    const MCResult<MCAddedMaps::MCAdded> refused = MCAddedMaps::Add(game.Places, other);
+    REQUIRE(!refused.has_value());
+    CHECK(Has(refused.error(), StockMap));
+
+    REQUIRE(MCAddedMaps::Remove(game.Places, "frontier").has_value());
+    started = MCAddedMaps::Start(game.Places);
+    CHECK(started.Campaigns.empty());
+    CHECK(!std::filesystem::exists(folder));
 }

@@ -4,6 +4,7 @@
 #include "logistics/MCAddedMaps.h"
 
 #include "lib/MCJsonText.h"
+#include "logistics/MCCampaignFiles.h"
 #include "platform/MCUtf8Path.h"
 
 #include <algorithm>
@@ -27,6 +28,8 @@ namespace
 {
     /// <summary>The folder a copy of the game its updates manage has (MCContentList::UpdateFolder).</summary>
     constexpr std::string_view ManagedFolder = "Redux update";
+    /// <summary>The folder of the game's own fan campaigns, each by its id (MCFanCampaign::Folder).</summary>
+    constexpr std::string_view CampaignsFolder = "Campaigns";
     constexpr std::string_view ArchiveExtension = ".fst";
     constexpr std::string_view SaveFolder = "data/savegame/";
     /// <summary>What an unpacked map's folder says of the package it was unpacked from.</summary>
@@ -119,6 +122,12 @@ namespace
     /// <summary>Why <paramref name="list"/>'s map can't be added beside <paramref name="other"/>'s, another map.</summary>
     std::optional<std::string> WhyNotBeside(const MCList& list, const MCList& other)
     {
+        // A campaign's files are there while it plays, and no other map's then.
+        if (list.Facts.Kind == MCKind::Campaign || other.Facts.Kind == MCKind::Campaign)
+        {
+            return std::nullopt;
+        }
+
         std::map<std::string_view, MCSha256::MCDigest> files;
         std::set<std::string> names;
 
@@ -267,16 +276,51 @@ namespace
         MCList List;
     };
 
-    /// <summary>Whether <paramref name="folder"/> has every file of <paramref name="list"/>, by their sizes.</summary>
+    std::optional<std::string> TextAt(const std::filesystem::path& path)
+    {
+        const std::optional<std::vector<uint8_t>> bytes = MCMapPackage::BytesOf(path);
+        return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
+    }
+
+    /// <summary>Where in its folder file <paramref name="path"/> of <paramref name="list"/> is unpacked to.</summary>
+    std::vector<std::string_view> PathsUnpacked(const MCList& list, std::string_view path)
+    {
+        if (list.Facts.Kind != MCKind::Campaign || path != MCMapPackage::StartOf(list.Facts))
+        {
+            return {path};
+        }
+
+        const std::span<const std::string_view> starts = MCCampaignFiles::StartPaths();
+        return {starts.begin(), starts.end()};
+    }
+
+    /// <summary>The files the game makes of <paramref name="list"/> itself: a campaign's.</summary>
+    std::vector<MCCampaignFiles::MCTextFile> MadeOf(const MCList& list)
+    {
+        return list.Facts.Kind == MCKind::Campaign ? MCCampaignFiles::MadeOf(list)
+                                                   : std::vector<MCCampaignFiles::MCTextFile>();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="folder"/> has every file of <paramref name="list"/>, by their sizes, and those made of it as
+    /// this game makes them.
+    /// </summary>
     bool IsWhole(const std::filesystem::path& folder, const MCList& list)
     {
-        return std::ranges::all_of(list.Files,
-                                   [&folder](const MCListedFile& file)
-                                   {
-                                       std::error_code error;
-                                       return std::filesystem::file_size(folder / file.Path, error) == file.Bytes &&
-                                              !error;
-                                   });
+        const auto isThere = [&folder, &list](const MCListedFile& file)
+        {
+            return std::ranges::all_of(PathsUnpacked(list, file.Path),
+                                       [&](std::string_view path)
+                                       {
+                                           std::error_code error;
+                                           return std::filesystem::file_size(folder / path, error) == file.Bytes &&
+                                                  !error;
+                                       });
+        };
+
+        return std::ranges::all_of(list.Files, isThere) &&
+               std::ranges::all_of(MadeOf(list), [&folder](const MCCampaignFiles::MCTextFile& made)
+                                   { return TextAt(folder / made.Path) == made.Text; });
     }
 
     /// <summary>The name of the folder a map is unpacked to: other files, another folder.</summary>
@@ -284,12 +328,6 @@ namespace
     {
         const std::string hash = MCSha256::Hex(MCSha256::Of(MCMapPackage::TextOf(list)));
         return std::format("{}-{}", list.Facts.File, std::string_view(hash).substr(0, FolderDigits));
-    }
-
-    std::optional<std::string> TextAt(const std::filesystem::path& path)
-    {
-        const std::optional<std::vector<uint8_t>> bytes = MCMapPackage::BytesOf(path);
-        return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
     }
 
     /// <summary>What the unpacked map in <paramref name="folder"/> was unpacked from.</summary>
@@ -389,11 +427,24 @@ namespace
         bool written = !error && WriteBytes(unfinished / MCMapPackage::ListName, BytesIn(TextOf(package.List))) &&
                        WriteRecord(unfinished, stamp, package.List.Old);
 
+        const auto write = [&](std::string_view to, std::span<const uint8_t> bytes)
+        {
+            const std::filesystem::path path = unfinished / to;
+            std::filesystem::create_directories(path.parent_path(), error);
+            written = written && !error && WriteBytes(path, bytes);
+        };
+
         for (const MCMapFile& file : package.Files)
         {
-            const std::filesystem::path path = unfinished / file.Path;
-            std::filesystem::create_directories(path.parent_path(), error);
-            written = written && !error && WriteBytes(path, file.Bytes);
+            for (const std::string_view to : PathsUnpacked(package.List, file.Path))
+            {
+                write(to, file.Bytes);
+            }
+        }
+
+        for (const MCCampaignFiles::MCTextFile& made : MadeOf(package.List))
+        {
+            write(made.Path, BytesIn(made.Text));
         }
 
         // Another copy of the game may have put the same there first, and be playing it.
@@ -463,6 +514,11 @@ MCMapsThere::MCMapsThere(const MCPlaces& places)
 
     AddArchives(places.Game);
 
+    for (const std::filesystem::path& campaign : EntriesOf(places.Game / CampaignsFolder))
+    {
+        _Campaigns.insert(MCMapPackage::Lowered(NameOf(campaign)));
+    }
+
     // A launcher's maps are archives, with their room files loose.
     if (!places.Launcher.empty())
     {
@@ -498,13 +554,20 @@ void MCMapsThere::AddArchives(const std::filesystem::path& folder)
 
 std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
 {
+    const bool isCampaign = list.Facts.Kind == MCKind::Campaign;
+
+    if (isCampaign && _Campaigns.contains(list.Facts.Id))
+    {
+        return std::format("The game has a campaign of its own by its id, {}.", list.Facts.Id);
+    }
+
     for (const MCListedFile& file : list.Files)
     {
         const std::string place = PlaceOf(file.Path);
         const bool isTaken = !place.empty() && _Names.contains(place);
 
-        // A .dpk's files go by a made-up name, which says nothing to a player.
-        if (isTaken && !list.Old)
+        // A .dpk's files go by a made-up name, which says nothing to a player, and a campaign's by its missions'.
+        if (isTaken && !list.Old && !isCampaign)
         {
             return std::format("The game has a map called {} already.", list.Facts.File);
         }
@@ -513,6 +576,12 @@ std::optional<std::string> MCMapsThere::WhyNot(const MCList& list) const
         {
             return std::format("The game has its own {} already.", file.Path);
         }
+    }
+
+    // It plays its own files, whatever maps are loose in the game's folder.
+    if (isCampaign)
+    {
+        return std::nullopt;
     }
 
     for (const MCListedFile& file : list.Files)
@@ -549,11 +618,11 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         }
     };
 
-    for (const auto& loose : _Loose)
+    for (const std::string& path : MCMapPackage::OwnPathsOf(lowered, kind))
     {
-        if (MCMapPackage::IsMapsOwn(loose.first, lowered, kind))
+        if (const auto loose = _Loose.find(path); loose != _Loose.end())
         {
-            take(loose);
+            take(*loose);
         }
     }
 
@@ -897,6 +966,12 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
                                             map.List.Facts.Version.empty() ? "" : ", version ",
                                             map.List.Facts.Version));
 
+        if (map.List.Facts.Kind == MCKind::Campaign)
+        {
+            started.Campaigns.push_back({.Id = map.List.Facts.Id, .Folder = to});
+            continue;
+        }
+
         for (const MCListedFile& file : map.List.Files)
         {
             // The same file copied in by hand is the game folder's own still, as a match's other player may have it.
@@ -936,7 +1011,8 @@ void MCAddedMaps::SetPlayed(std::vector<MCMap> maps)
 std::string MCAddedMaps::AuthorsOf(std::string_view file)
 {
     const std::string lowered = MCMapPackage::Lowered(file);
-    const auto map = std::ranges::find_if(Played(), [&lowered](const MCMap& map)
-                                          { return map.Why.empty() && map.List.Facts.File == lowered; });
+    const auto map = std::ranges::find_if(
+        Played(), [&lowered](const MCMap& map)
+        { return map.Why.empty() && map.List.Facts.Kind != MCKind::Campaign && map.List.Facts.File == lowered; });
     return map == Played().end() ? std::string() : MCMapPackage::AuthorsOf(map->List.Facts);
 }
