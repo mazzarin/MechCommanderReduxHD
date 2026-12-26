@@ -114,11 +114,11 @@ set_source_files_properties(${MC_SRC}/lib/bc7enc_rdo/ert.cpp PROPERTIES COMPILE_
 
 include(${MC_SRC}/cmake/game.cmake)
 
-# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads over curl, and
-# the AppImage's updates.
+# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads over curl, the
+# AppImage's updates, and the search of the home folder for a copy of the game.
 # TODO: the rooms over curl, the memory, the system's certificates and the reports. MCRedux and mc_tests compile without
 # them and don't link; each file is added here as it's written.
-set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES})
+set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES} ${MC_HOME_SEARCH_SOURCES})
 
 add_executable(MCRedux ${MCREDUX_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)
@@ -128,7 +128,8 @@ target_link_libraries(MCRedux PRIVATE MCCore CURL::libcurl)
 # Port-only: the map editor's program beside the game's, as MCEditor.exe is on Windows: its core, and so the map command
 # (--map, apps/MCEditor/MapCommand.h), without its windows.
 add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
-                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
+                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp ${MC_SRC}/apps/MCRedux/MCAppImage.cpp
+                        ${MC_HOME_SEARCH_SOURCES})
 target_link_libraries(MCEditor PRIVATE mc_editor MCCore)
 
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_LINUX_BACKEND})

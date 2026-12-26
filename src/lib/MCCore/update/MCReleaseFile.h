@@ -35,6 +35,8 @@ namespace MCReleaseFile
     /// <summary>The platforms' names in <c>release.json</c>.</summary>
     constexpr std::string_view MacPlatform = "mac";
     constexpr std::string_view WindowsPlatform = "windows";
+    /// <summary>64-bit Intel and AMD: its program is the AppImage.</summary>
+    constexpr std::string_view LinuxPlatform = "linux";
 
     /// <summary>The bytes of an Ed25519 signature.</summary>
     constexpr size_t EdSignatureBytes = 64;
@@ -117,7 +119,7 @@ namespace MCReleaseFile
         /// <summary>Its content list's SHA-256 (its name on the host) and size.</summary>
         MCSha256::MCDigest List{};
         uint64_t ListSize = 0;
-        /// <summary>Each platform's program ("mac", "windows").</summary>
+        /// <summary>Each platform's program ("mac", "windows", "linux").</summary>
         std::map<std::string, MCProgram, std::less<>> Programs;
         /// <summary>The epoch of the key list it was taken under (<see cref="Check"/> sets it: release.json has none).</summary>
         uint64_t Epoch = 0;
@@ -144,7 +146,9 @@ namespace MCReleaseFile
     {
         /// <summary>The release's number.</summary>
         uint64_t Release = 0;
-        /// <summary>Its program's build on each platform ("mac", "windows"): a copy running an older one is below it.</summary>
+        /// <summary>
+        /// Its program's build on each platform ("mac", "windows", "linux"): a copy running an older one is below it.
+        /// </summary>
         std::map<std::string, uint64_t, std::less<>> Builds;
 
         bool operator==(const MCRequired&) const = default;

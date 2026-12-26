@@ -344,8 +344,7 @@ std::string MCAppImage::StartsText(uint64_t build)
     return std::format("{}\n", build);
 }
 
-std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk& disk,
-                                                                   const std::filesystem::path& program)
+std::expected<MCAppImage::MCFile, std::string> MCAppImage::Of(MCUpdateDisk& disk, const std::filesystem::path& program)
 {
     const char* const named = std::getenv(AppImageVariable);
     const char* const opened = std::getenv(AppDirVariable);
@@ -379,13 +378,22 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk&
         return std::unexpected(std::format("the AppImage {} can't be looked at", named));
     }
 
-    if (access(file.Path.parent_path().c_str(), W_OK | X_OK) != 0)
-    {
-        return std::unexpected(std::format("the folder of {} can't be written to ({})", named, std::strerror(errno)));
-    }
-
     file.Size = at.Size;
     file.Written = at.Written;
+    return file;
+}
+
+std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk& disk,
+                                                                   const std::filesystem::path& program)
+{
+    auto file = Of(disk, program);
+
+    if (file && access(file->Path.parent_path().c_str(), W_OK | X_OK) != 0)
+    {
+        return std::unexpected(std::format("the folder of {} can't be written to ({})",
+                                           MCFileSystem::ToUtf8(file->Path), std::strerror(errno)));
+    }
+
     return file;
 }
 

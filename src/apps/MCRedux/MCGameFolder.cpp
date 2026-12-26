@@ -1,5 +1,9 @@
 // Built without the precompiled header: macOS's CoreGraphics and MCCore's Win32 stand-ins (MCWin32Defs.h) cannot meet.
 #include "MCGameFolder.h"
+#ifdef __linux__
+#include "MCAppImage.h"
+#include "MCHomeSearch.h"
+#endif
 #include "gui/MCGuiStartup.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCContentList.h"
@@ -35,9 +39,16 @@ namespace
     /// <summary>What makes a folder the game's: its data's settings, and the original's program beside them.</summary>
     constexpr std::string_view GameDataFile = "SYSTEM.CFG";
     constexpr std::string_view GameProgramFile = "MCX.EXE";
-#if defined(__APPLE__)
-    /// <summary>The game folder the Mac's package puts beside the app (tools/bundle's layout).</summary>
+#if !defined(_WIN32)
+    /// <summary>
+    /// The game folder the Mac's package puts beside the app (tools/bundle's layout), and Linux's download in the player's
+    /// own folder.
+    /// </summary>
     constexpr std::string_view InstalledGameFolder = "MechCommander Gold";
+#endif
+#if defined(__linux__)
+    /// <summary>The environment variable that asks for the game's folder again when it's set (and not empty).</summary>
+    constexpr const char* ChooseVariable = "MCREDUX_CHOOSE_FOLDER";
 #endif
     /// <summary>
     /// The file in the user folder that marks the original's VirtualStore files as carried over: the store's path,
@@ -46,8 +57,6 @@ namespace
     constexpr std::string_view CarriedOverFile = "carriedover.txt";
     /// <summary>How deep a chosen folder that isn't an install is searched (a folder of games, a CD, a Wine drive).</summary>
     constexpr int ChosenFolderDepth = 4;
-    /// <summary>How deep a Wine drive is searched: Program Files\MicroProse\MCX, where the installer puts it, is 3.</summary>
-    constexpr int WineDriveDepth = 4;
     /// <summary>How deep /Applications and ~/Applications are searched: a folder of games in them is 2.</summary>
     constexpr int ApplicationsDepth = 2;
     /// <summary>The most folders one search reads, so a vast folder (a whole disk) can't stall the start.</summary>
@@ -232,7 +241,7 @@ namespace
 
                 if (std::filesystem::is_directory(path, error) && !std::filesystem::is_symlink(path, error))
                 {
-                    Search(path, WineDriveDepth);
+                    Search(path, MCGameFolder::WineDriveDepth);
                 }
             }
         }
@@ -265,30 +274,6 @@ namespace
         }
 
         return {};
-    }
-
-    /// <summary>Adds the installs of <paramref name="more"/> that <paramref name="found"/> lacks, in order.</summary>
-    void AddNew(std::vector<std::filesystem::path>& found, const std::vector<std::filesystem::path>& more)
-    {
-        std::vector<std::filesystem::path> known;
-
-        for (const std::filesystem::path& install : found)
-        {
-            std::error_code error;
-            known.push_back(std::filesystem::weakly_canonical(install, error));
-        }
-
-        for (const std::filesystem::path& install : more)
-        {
-            std::error_code error;
-            const std::filesystem::path canonical = std::filesystem::weakly_canonical(install, error);
-
-            if (std::ranges::find(known, canonical) == known.end())
-            {
-                known.push_back(canonical);
-                found.push_back(install);
-            }
-        }
     }
 
 #if defined(_WIN32)
@@ -378,6 +363,8 @@ namespace
 
 #if defined(__APPLE__)
         text += "\n\nTo choose again later, hold Option (\xE2\x8C\xA5) while MechCommander Redux opens.";
+#elif defined(__linux__)
+        text += std::format("\n\nTo choose again later, start MechCommander Redux with {}=1 set.", ChooseVariable);
 #endif
         return text;
     }
@@ -536,6 +523,45 @@ bool MCGameFolder::IsInstall(const std::filesystem::path& folder)
     return HasFile(folder, GameProgramFile) && HasGameData(folder);
 }
 
+std::filesystem::path MCGameFolder::ProgramFolder()
+{
+    // SDL keeps the base path (null when it can't tell).
+    const char* basePath = SDL_GetBasePath();
+    const std::filesystem::path folder = basePath != nullptr ? FromUtf8(basePath) : std::filesystem::path();
+
+#if defined(__linux__)
+    if (const auto appImage = MCAppImage::Of(*MakeDisk(), folder))
+    {
+        return appImage->Path.parent_path();
+    }
+#endif
+
+    return folder;
+}
+
+void MCGameFolder::AddNew(std::vector<std::filesystem::path>& found, const std::vector<std::filesystem::path>& more)
+{
+    std::vector<std::filesystem::path> known;
+
+    for (const std::filesystem::path& install : found)
+    {
+        std::error_code error;
+        known.push_back(std::filesystem::weakly_canonical(install, error));
+    }
+
+    for (const std::filesystem::path& install : more)
+    {
+        std::error_code error;
+        const std::filesystem::path canonical = std::filesystem::weakly_canonical(install, error);
+
+        if (std::ranges::find(known, canonical) == known.end())
+        {
+            known.push_back(canonical);
+            found.push_back(install);
+        }
+    }
+}
+
 std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth)
 {
     std::vector<std::filesystem::path> found;
@@ -559,9 +585,18 @@ std::filesystem::path MCGameFolder::InstallFolder()
 #if defined(__APPLE__)
     const std::filesystem::path bundle = AppBundle();
     return bundle.empty() ? std::filesystem::path() : bundle.parent_path() / InstalledGameFolder;
+#elif defined(__linux__)
+    const auto player = PlayerFolder();
+
+    if (!player)
+    {
+        SDL_Log("The game's download has no folder: %s", player.error().c_str());
+        return {};
+    }
+
+    return *player / InstalledGameFolder;
 #else
-    const char* basePath = SDL_GetBasePath();
-    return basePath != nullptr ? FromUtf8(basePath) : std::filesystem::path();
+    return ProgramFolder();
 #endif
 }
 
@@ -709,6 +744,28 @@ std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
             AddNew(found, {folder});
         }
     }
+#elif defined(__linux__)
+    // The program's own folder and those in it.
+    if (const std::filesystem::path folder = ProgramFolder(); !folder.empty())
+    {
+        AddNew(found, FindInstalls(folder, 1));
+    }
+
+    // The game downloaded before.
+    if (const std::filesystem::path install = InstallFolder(); !install.empty() && IsInstall(install))
+    {
+        AddNew(found, {install});
+    }
+
+    if (const char* prefix = SDL_getenv("WINEPREFIX"); prefix != nullptr && *prefix != '\0')
+    {
+        AddNew(found, MCHomeSearch::FindInPrefix(FromUtf8(prefix)));
+    }
+
+    if (const char* home = SDL_getenv("HOME"); home != nullptr && *home != '\0')
+    {
+        AddNew(found, MCHomeSearch::Find(FromUtf8(home)));
+    }
 #endif
 
     return found;
@@ -847,6 +904,10 @@ bool MCGameFolder::ChoiceRequested()
 {
 #if defined(__APPLE__)
     return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskAlternate) != 0;
+#elif defined(__linux__)
+    // Neither X11 nor Wayland tells a program without a window which keys are held.
+    const char* choose = SDL_getenv(ChooseVariable);
+    return choose != nullptr && *choose != '\0';
 #else
     return false;
 #endif

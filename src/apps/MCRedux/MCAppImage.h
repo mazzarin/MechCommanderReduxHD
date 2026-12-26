@@ -55,9 +55,15 @@ namespace MCAppImage
     };
 
     /// <summary>
-    /// The AppImage that <paramref name="program"/>, the program running, started from, asked as the game starts. None,
-    /// and why, when an update can't replace it: the program doesn't lie in an AppImage (APPIMAGE then names another
-    /// program's: a launcher that is one hands its own down), or its folder can't be written to.
+    /// The AppImage that <paramref name="program"/> (the program running, or its folder) started from, whether or not an
+    /// update can replace it, asked as the game starts: the file may be moved later. None, and why, when the program
+    /// doesn't lie in an AppImage (APPIMAGE then names another program's: a launcher that is one hands its own down).
+    /// </summary>
+    std::expected<MCFile, std::string> Of(MCUpdateDisk& disk, const std::filesystem::path& program);
+
+    /// <summary>
+    /// The AppImage an update replaces: the one <paramref name="program"/> started from (<see cref="Of"/>). None, and why,
+    /// when there's none, or its folder can't be written to.
     /// </summary>
     std::expected<MCFile, std::string> Running(MCUpdateDisk& disk, const std::filesystem::path& program);
 

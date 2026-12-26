@@ -37,7 +37,7 @@ namespace
     using MCUpdater::MCStage;
 
     constexpr std::string_view Group = "mc_appimage_tests";
-    constexpr std::string_view LinuxPlatform = "linux";
+    using MCReleaseFile::LinuxPlatform;
     constexpr std::string_view AppImageName = "Redux HD.AppImage";
     constexpr std::string_view ProgramsAddress = "https://example.test/linux";
     constexpr uint64_t OldBuild = 500;
@@ -317,11 +317,19 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
 
         // A launcher that is an AppImage hands its own name down: it would be the launcher that's replaced.
         CHECK(!MCAppImage::Running(*disk, elsewhere.Path()).has_value());
+        CHECK(!MCAppImage::Of(*disk, elsewhere.Path()).has_value());
 
         std::filesystem::permissions(install.Folder.Path(),
                                      std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
         CHECK(!MCAppImage::Running(*disk, program).has_value());
+        // No update goes in there, but RESTART still starts that file.
+        const auto kept = MCAppImage::Of(*disk, program);
         std::filesystem::permissions(install.Folder.Path(), OwnersOwn);
+        REQUIRE(kept.has_value());
+        CHECK(kept->Path == install.Path());
+        CHECK(kept->Unpacked);
+        // The program's folder, as the game's search asks.
+        CHECK(MCAppImage::Of(*disk, program.parent_path() / "").has_value());
     }
 
     {
