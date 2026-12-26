@@ -1376,6 +1376,9 @@ TEST_CASE("reports: the graphics driver's error is its call and result alone, ou
              std::string("vkMapMemory VK_ERROR_MEMORY_MAP_FAILED"));
     CHECK_EQ(MCTelemetry::DriverError("vkGetFenceStatus: VK_ERROR_DEVICE_LOST"),
              std::string("vkGetFenceStatus VK_ERROR_DEVICE_LOST"));
+    // SDL 3.4.22 names this one call in quotes.
+    CHECK_EQ(MCTelemetry::DriverError(R"(a movie's picture: "vkCreateImageView" VK_ERROR_OUT_OF_DEVICE_MEMORY)"),
+             std::string("vkCreateImageView VK_ERROR_OUT_OF_DEVICE_MEMORY"));
     CHECK_EQ(MCTelemetry::DriverError("Jane's ground: Unable to bind memory for texture! (4096 x 16384)"),
              std::string("Unable to bind memory for texture!"));
 
@@ -1476,6 +1479,29 @@ TEST_CASE("reports: a crash says its campaign, a package only by an id the relea
         SetGlobalLog({});
         MCTelemetry::PlayLoading("mc2mp_03", false);
         CHECK(Holds(crash(), R"("campaign":"expansion"})"));
+
+        // Its results, which have no logistics either (red before: no campaign), until the mission is let go.
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        const auto end = []
+        {
+            MCTelemetry::PlayLoading("mc2mp_03", false);
+            MCTelemetry::PlayStarted(1, true);
+            MCTelemetry::PlayEnded();
+        };
+
+        end();
+        const std::string results = crash();
+        CHECK(Holds(results, R"("phase":"results")"));
+        CHECK(Holds(results, R"("campaign":"expansion")"));
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        end();
+        MCTelemetry::Frame(0.0);
+        MCTelemetry::PlayEnded();
+        CHECK(!Holds(crash(), R"("campaign")"));
         CurPlanet = 0;
         SetGlobalLog(logistics);
         CHECK(Holds(crash(), R"("campaign":"original")"));

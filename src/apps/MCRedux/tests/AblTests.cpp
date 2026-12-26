@@ -727,6 +727,52 @@ TEST_CASE("game: every retail mission's ABL compiles: its libraries, its script 
 }
 
 /// <summary>
+/// OB-319 (fixed): the turrets' timer of Operation 3's second mission and of RIZZ0301, the fan mission made from it (whose
+/// script the tests' game folder hasn't): the lines of both that set and read it, as they stand in the two files, name the
+/// timer of its own, and the ambush's name what they did.
+/// </summary>
+TEST_CASE(
+    "abl scanner: Operation 3's turrets' timer is its own where it's set and where it's read, in the fan copy too")
+{
+    constexpr std::string_view Lines = "settimer(scenario_timer_1,70.0);\r\n"
+                                       "if (checkObjectiveStatus(2) == success) and "
+                                       "(CheckTimer(scenario_timer_1) == 0.0) then\r\n"
+                                       "SetTimer(TIMER1,135.0);\r\n"
+                                       "if (checktimer(timer1) < 20.0) then\r\n";
+    const std::vector<std::string> wanted = {"settimer scenario_timer_2", "checktimer scenario_timer_2",
+                                             "settimer timer1", "checktimer timer1"};
+    const std::vector<std::string> asWritten = {"settimer scenario_timer_1", "checktimer scenario_timer_1",
+                                                "settimer timer1", "checktimer timer1"};
+
+    for (const auto& [file, timers] : {std::pair{"mis0301", wanted}, std::pair{"rizz0301", wanted},
+                                       std::pair{"RizZ0301", wanted}, std::pair{"mis0302", asWritten}})
+    {
+        const MCTest::Scope entry(file);
+        MCAblScope abl;
+        const std::string path = std::format("data\\missions\\{}.abl", file);
+        abl.Add(path, Lines);
+        MCAblDirectives directives;
+        MCAblScanner scanner(directives, false);
+        REQUIRE(scanner.Open(path));
+        std::vector<std::string> named;
+
+        for (scanner.Next(); scanner.Token() != MCAblToken::Eof; scanner.Next())
+        {
+            if (const std::string call(scanner.Word());
+                scanner.Token() == MCAblToken::Identifier && (call == "settimer" || call == "checktimer"))
+            {
+                scanner.Next();
+                REQUIRE_EQ(scanner.Token(), MCAblToken::LParen);
+                scanner.Next();
+                named.push_back(std::format("{} {}", call, scanner.Word()));
+            }
+        }
+
+        CHECK(named == timers);
+    }
+}
+
+/// <summary>
 /// OB-281 (fixed): Gold's salvage rig convoy (MCX0202): each of its escorts' unit names (getVehicleID(force, group,
 /// member)) names a rig of the convoy, the mission's Clan group 1, by its slot; 1998's tests "is my rig captured?" named
 /// the group by its unit list number (CLAN_STAR1, 166), units no mission has, so never passed.

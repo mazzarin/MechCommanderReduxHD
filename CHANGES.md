@@ -478,6 +478,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
   way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
   the orders you had queued after never came.
+- A unit you order to attack in a campaign whose rules stop it far from its target (Darkest Hours' and Prometheus's 150 m,
+  where 1998's say 70) comes as near as its own weapons need (OB-321). The original stopped every unit at the rules'
+  distance, so one with only short-range weapons circled out of their reach and never fired. 1998's campaigns and
+  multiplayer play as before.
 
 ### Logistics and Menus
 
@@ -646,6 +650,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
   (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
   battle.
+- **Redux HD.** A click just under a short scroll thumb, as a long chat's in CLASSIC's menus, scrolls down (OB-320). In
+  the original, and in 0.9.5, it scrolled up. The thumb dragged to the foot of its track shows the last line, however long
+  the list. Before, a very long one stopped short of it.
 - **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
   Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
   and a strike you were aiming was called. The strike waits for you to pick its target again.
@@ -807,8 +814,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
   hands over, which the second try left out.
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
-  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
-  done at once. If they come back before the host answers, they keep their seat.
+  replaced ("Replace Kestrel") and asks first, saying that the newcomer takes over the seat's 'Mechs, pilots and RP. It
+  read "Seat 3" and was done at once. If they come back before the host answers, they keep their seat.
 - **Redux HD.** In a co-op campaign every player starts with the campaign's full starting resource points, and three
   players who finish a mission earn 40% of its points each. A share of each left three players short of what one player
   or two could buy.

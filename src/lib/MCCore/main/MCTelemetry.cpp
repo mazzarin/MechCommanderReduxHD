@@ -1214,12 +1214,12 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): the black box says where the player is, the campaign whose data plays and the screen shown,
     /// written only as either changes (each frame's, on the game's thread). A mission has no logistics, which it lets go
-    /// of as it starts: its campaign is the one it was started from.
+    /// of as it starts, nor have its results: their campaign is the one it was started from.
     /// </summary>
     void NotePlace()
     {
         MCBlackBox& box = Box.get();
-        std::string_view campaign = InMenus(box.Phase) ? std::string_view() : FieldText(box.Campaign);
+        std::string_view campaign = box.Phase == MCPhase::Menus ? std::string_view() : FieldText(box.Campaign);
 
         if (const std::optional<MCFanCampaign::MCPlayed>& played = MCFanCampaign::InPlay(); played.has_value())
         {
@@ -2303,9 +2303,9 @@ auto MCTelemetry::DriverError(std::string_view words) -> std::string
 
     for (size_t gap = words.find(ResultPrefix); gap != std::string_view::npos; gap = words.find(ResultPrefix, gap + 1))
     {
-        // "vkQueueSubmit VK_...", and the fences' "vkGetFenceStatus: VK_...".
+        // "vkQueueSubmit VK_...", the fences' "vkGetFenceStatus: VK_..." and a texture's view's, its call in quotes.
         std::string_view before = words.substr(0, gap);
-        before.remove_suffix(before.ends_with(':') ? 1 : 0);
+        before.remove_suffix(before.ends_with(':') || before.ends_with('"') ? 1 : 0);
         const std::string_view call = before.substr(before.find_last_not_of(NameLetters) + 1);
         const std::string_view after = words.substr(gap + 1);
 
