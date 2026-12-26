@@ -494,18 +494,18 @@ TEST_CASE("Events box: a mission the editor kept comes back with its events, a m
     // The first waits for the second, which goes.
     edited.events.pop_back();
     const MCMissionSource kept = missionOf(edited);
-    const MCMissionReading reading = MCReadMission(MCMissionText(kept));
-    CHECK(!reading.Mistakes.empty());
+    const std::string text = MCMissionText(kept);
+    CHECK(!MCReadMission(text).Mistakes.empty());
     putMission(edited, MCReadMission(MatchText).Mission);
     CHECK_EQ(edited.events.size(), 2U);
-    REQUIRE(putKeptMission(edited, reading));
+    REQUIRE(putKeptMission(edited, text));
     CHECK(missionOf(edited) == kept);
 
     // Anything else that is wrong leaves the map as it is.
     MCMissionSource wrong = kept;
     wrong.Units.front().Type = "Nothing";
-    CHECK(!putKeptMission(edited, MCReadMission(MCMissionText(wrong))));
-    CHECK(!putKeptMission(edited, MCReadMission("{")));
+    CHECK(!putKeptMission(edited, MCMissionText(wrong)));
+    CHECK(!putKeptMission(edited, text.substr(0, text.size() / 2)));
     CHECK(missionOf(edited) == kept);
 }
 
@@ -615,9 +615,9 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     any.removeAmong(0);
     any.removeAmong(0);
     CHECK_EQ(any.mistake(), "Add a condition.");
-    CHECK_EQ(any.settings().front().caption, "One of these is enough");
-    any.setNot(true);
     CHECK_EQ(any.settings().front().caption, "None of these may be so");
+    any.setNot(false);
+    CHECK_EQ(any.settings().front().caption, "One of these is enough");
 }
 
 TEST_CASE("Events box: an action's settings are the map's own things, and say what is missing")
