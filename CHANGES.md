@@ -402,7 +402,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   vehicles and MechWarriors (**Mission > Starting Force**) and shop (**Mission > Shop**). The original needed the
   mission's files changed by hand, and wrote over them at the next save.
 - **Redux HD.** A mission has up to eight objectives, each with its number, time limit, marker and reward, and more
-  kinds of them: hold buildings, guard or destroy so many units, or decided by events.
+  kinds of them: hold buildings, guard or destroy so many units, or decided by events. Each target of an objective has a
+  line of its own, and the box is as high as its rows need.
 - **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
   unit comes near, a time is reached or an objective is done, the game shows a message, wakes or brings in units, gives
   them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or decides an
@@ -426,7 +427,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   about the tool in use. Windows 10 and 11 can't show the original's help file.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
-- **Redux HD.** The pointer moves smoothly over large maps. The original draws the whole map again for each movement.
+- **Redux HD.** The pointer moves smoothly over large maps, and drawing and erasing on them is faster. The original draws the
+  whole map again for each movement.
 - **Redux HD.** The editor has a new icon at every size Windows shows: the original's map, grid and mark, from the HD art.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
@@ -1249,6 +1251,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   stopping every later save of the map. It was linked twice, which the mission database refuses.
 - Closing the editor after changing only a unit's settings (its orders, pilot, paint scheme, side or variant) or a
   building's side now asks to save them. The original closed without asking and lost them.
+- Closing the editor while a tool is in use asks to save what the tool did.
 - Closing the editor after a save that was refused (a match map without its drop zones, say) or that failed now asks to
   save, and the changes can still be undone. The original took the map for saved, and closing lost the work. So does
   closing after **Save Map Only**, which doesn't save the mission's units, objectives or settings, or after showing the
@@ -1366,7 +1369,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
 - While you pick something on the map for a box, the status bar says what to click and how to go back. Esc then brings the
   box back as it was. The original emptied the field, and before a path's first point the unit's settings didn't come back.
-- Tab goes through every row of the objectives. It went round in one.
+- Tab goes through every row of the objectives, and gets to the buttons that pick a target. It went round in one row, past
+  the buttons.
 - Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
   windmill's had no sails.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
@@ -1379,6 +1383,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   values, they did nothing.
 - The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
+- **Redux HD.** The tactical map's outline is where the map is when a match map is opened after a single-player mission, or
+  the other way round. It stayed where the one before had it until you scrolled.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
   `Template.txt` broke every later lookup, so every template texture after it blocked all its cells. The cell maps now
