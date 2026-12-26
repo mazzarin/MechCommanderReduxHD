@@ -75,8 +75,8 @@ namespace MCMemoryRoom
         virtual MCStanding Standing() = 0;
 
         /// <summary>
-        /// Port-only: how much more memory the art may take with the system still short of low by a margin (Windows':
-        /// halfway between its marks for plenty and low); under 0, how much it should give back to leave that margin; none
+        /// Port-only: how much more memory the art may take with the system still short of low by a margin (Windows': a
+        /// quarter of the way from its mark for low to its mark for plenty); under 0, how much it should give back to leave that margin; none
         /// when the system can't say.
         /// </summary>
         virtual std::optional<int64_t> SpareBytes() { return std::nullopt; }

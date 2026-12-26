@@ -76,16 +76,17 @@ namespace
     constexpr uint64_t MostPlentyMark = uint64_t{2560} << 20;
 
     /// <summary>
-    /// What the art leaves available, of the mark for plenty: halfway to the mark for low, so what other programs take
-    /// from one moment to the next doesn't make memory low.
+    /// What the art leaves available, of the mark for plenty: a quarter of the way up to it from the mark for low, so what
+    /// other programs take from one moment to the next doesn't make memory low. Measured on 26 Dec: halfway up, a PC short
+    /// of memory all battle froze one or two times in each of three plays, and never at a quarter.
     /// </summary>
-    constexpr uint64_t LeftOfPlentyNumerator = 3;
-    constexpr uint64_t LeftOfPlentyDenominator = 4;
+    constexpr uint64_t LeftOfPlentyNumerator = 5;
+    constexpr uint64_t LeftOfPlentyDenominator = 8;
 
     /// <summary>
     /// Windows' answers: its low-memory notification, its high-memory one and neither, as they stand (either missing: the
-    /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past halfway
-    /// between its marks. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
+    /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past a quarter
+    /// of the way from its mark for low to its mark for plenty. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
     /// against what the process uses there (Vulkan's allocations among it).
     /// </summary>
     class MCWinMemory final : public MCMemoryRoom::MCSystem
