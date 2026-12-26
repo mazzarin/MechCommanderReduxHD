@@ -241,7 +241,8 @@ public:
     bool canWriteSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Port-only (Redux HD): the files a save of kind <paramref name="save"/> to <paramref name="path"/> writes, with
-    /// <paramref name="withMission"/> the mission's too, but for the database and Redux HD's own pictures.
+    /// <paramref name="withMission"/> the mission's too, and those of the one it takes the place of that go with it, but for
+    /// the database and Redux HD's own pictures.
     /// </summary>
     std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
@@ -379,6 +380,11 @@ protected:
     /// program changed it, or when it has mistakes and the map isn't what it says.
     /// </summary>
     bool mayReplaceText(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a save as <paramref name="name"/> writes no briefing over another mission's
+    /// (MissionKind.h); one it would is said.
+    /// </summary>
+    bool mayTakeBriefings(const CString& name);
     /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
     void noteFiles();
     /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>

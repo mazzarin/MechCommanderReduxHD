@@ -605,6 +605,110 @@ TEST_CASE("Mission file: a map of the game opens out of its archives, and a save
     CHECK(!missions.FindFirst("[MissionName] = 'myyard'"));
 }
 
+namespace
+{
+    /// <summary>
+    /// A new single-player mission in <paramref name="document"/>, as small as one can be saved: a drop zone and an enemy.
+    /// </summary>
+    void MakeSolo(MapDocument& document)
+    {
+        constexpr int32_t ZoneCell = 100;
+        constexpr int32_t EnemyCell = 200;
+        constexpr int32_t EnemySide = 2;
+        const std::optional<bool> made =
+            document.makeMap(false, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+        REQUIRE(made.has_value() && *made);
+        REQUIRE(document.map->addObject(
+            new StaticObject(makeObjectId(0, 0, 0, OBJECT_CLASS_DROPZONE), ZoneCell, ZoneCell, EnemySide)));
+        REQUIRE(document.map->addMover(
+            new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), EnemyCell, EnemyCell, EnemySide, 0)));
+        document.map->missionText.title = "The Patrol";
+    }
+
+}
+
+/// <summary>
+/// The letters 1998's editor puts before a match map's name make its briefings another mission's files: cross.txt is team
+/// 2's of ross. And a mission saved over one of the other kind left that one's start, which the game went on listing.
+/// </summary>
+TEST_CASE("Mission file: a save keeps another mission's briefing, and takes the old kind's files away")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-kinds");
+    game.TakeStockMap(YardMap);
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    const std::filesystem::path saves = game.DataFolder() / "SaveGame";
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    MakeSolo(document);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("cross")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("isoss")), "saved\n");
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    // By its row alone, as a mission of 1998's editor is known.
+    std::filesystem::remove(game.TextPath("cross"));
+    REQUIRE(std::filesystem::exists(saves / "plain.sol"));
+    REQUIRE(std::filesystem::exists(missions / "campaignplain.fit"));
+
+    const std::string yard(Yard);
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(yard).Mission);
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("ross")),
+             "not saved\ncross.txt is the briefing of cross. Save ross under another name.\n");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("oss")),
+             "not saved\nisoss.txt is the briefing of isoss. Save oss under another name.\n");
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // A match map in a single-player mission's place, and the other way round.
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "plain.mpk"));
+    CHECK(std::filesystem::exists(missions / "cplain.txt"));
+    CHECK(!std::filesystem::exists(saves / "plain.sol"));
+    CHECK(!std::filesystem::exists(missions / "campaignplain.fit"));
+    CHECK(!std::filesystem::exists(missions / "plain.txt"));
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("ark")), "saved\n");
+    MakeSolo(document);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("cark")),
+             "not saved\ncark.txt is the briefing of ark. Save cark under another name.\n");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("plain")), "saved\n");
+    CHECK(std::filesystem::exists(saves / "plain.sol"));
+    CHECK(!std::filesystem::exists(saves / "plain.mpk"));
+    CHECK(!std::filesystem::exists(missions / "isplain.txt"));
+    CHECK(!std::filesystem::exists(missions / "cplain.txt"));
+
+    // Two single-player missions called so are two: deleting one takes nothing of the other's.
+    const std::string briefing = Bytes(missions / "cross.txt");
+    CHECK(!briefing.empty());
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("ross")), "saved\n");
+    deleteMap(document.database, "ross");
+    CHECK(!std::filesystem::exists(missions / "ross.txt"));
+    CHECK(Bytes(missions / "cross.txt") == briefing);
+    // One whose files are gone has its row alone, as a delete by the original's Save box left it: it has no briefing.
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("cgone")), "saved\n");
+
+    for (const auto& [file, bytes] : FilesIn(game.DataFolder()))
+    {
+        if (std::filesystem::path(file).stem() == "cgone")
+        {
+            std::filesystem::remove(game.DataFolder() / file);
+        }
+    }
+
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(yard).Mission);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath("gone")), "saved\n");
+
+    // A match map's two go with it.
+    deleteMap(document.database, "ark");
+    CHECK(!std::filesystem::exists(missions / "isark.txt"));
+    CHECK(!std::filesystem::exists(missions / "cark.txt"));
+}
+
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
 {
     if (!MCEditorTestGame::HasEditor())

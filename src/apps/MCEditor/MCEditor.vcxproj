@@ -189,6 +189,7 @@
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
     <ClCompile Include="MissionForceEdit.cpp" />
+    <ClCompile Include="MissionKind.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionReadBack.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
@@ -416,6 +417,7 @@
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />
     <ClInclude Include="MissionForceEdit.h" />
+    <ClInclude Include="MissionKind.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionReadBack.h" />
     <ClInclude Include="MissionRecordSet.h" />

@@ -7,7 +7,9 @@
 #include "EditorTestFiles.h"
 #include "MCTestMenus.h"
 
+#include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/MapCommand.h"
+#include "../../MCEditor/MapDelete.h"
 
 #include "gui/MCScreenChange.h"
 #include "logistics/MCAddedMaps.h"
@@ -353,12 +355,25 @@ TEST_CASE(
             "ridge has a new mission's drop weight, 990 tons. The game pays for each ton the player doesn't use, so "
             "set it in each mission.\n"));
 
+        // Called as a match map's, river, would be: another mission's.
+        WriteBytes(maker.DataFolder() / "Missions" / "criver.txt", "Another's");
         CHECK_EQ(Run({"pack", "frontier"}).Text,
                  "Say who made the campaign: --author \"a name\". It's kept for its next packages.\n");
         const Ran packed = Run({"pack", "frontier", "--author", "Wren", "--out", package.string()});
         CHECK_EQ(packed.Code, Done);
         CHECK(Has(packed.Text, "frontier 1, Frontier Days by Wren, a campaign, "));
         CHECK(Has(Run({"pack", "frontier", "--out", package.string()}).Text, "frontier 2, Frontier Days by Wren"));
+
+        // No map takes its name, and one that has it from before doesn't take what its packages are known by with it.
+        CHECK_EQ(Run({"new", "frontier", "--solo"}).Text, "frontier is a campaign's name too. Choose another name.\n");
+        const std::filesystem::path record = maker.DataFolder() / "Missions" / "frontier.package.json";
+        const std::string kept = Bytes(record);
+        CHECK(!kept.empty());
+        DaoDatabase database;
+        database.Open(CString(maker.DatabasePath().string().c_str()));
+        deleteMap(database, "frontier");
+        database.Close();
+        CHECK(Bytes(record) == kept);
 
         // Players' saves of it are the original's: a version that starts on the expansion's ground stays there.
         const std::filesystem::path third = sent.Path() / "third.mcgmap";
@@ -401,6 +416,7 @@ TEST_CASE(
     CHECK(paths.contains("data/savegame/patrol.sol"));
     CHECK(!paths.contains("data/savegame/river.sol"));
     CHECK(paths.contains("data/missions/river.txt"));
+    CHECK(!paths.contains("data/missions/criver.txt"));
     CHECK(paths.contains("data/terrain/river.elv"));
     // The company's Commando with equipment of its own, and none of the second mission's.
     CHECK_EQ(std::ranges::count_if(paths,

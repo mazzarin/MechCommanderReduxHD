@@ -13,6 +13,8 @@ namespace
 {
     /// <summary>A map file's extension.</summary>
     const char* const MAP_EXTENSION = ".fit";
+    /// <summary>Said of a name one of the map maker's campaigns has (isCampaignName).</summary>
+    const char* const CAMPAIGNS_NAME = "%s is a campaign's name too. Choose another name.";
 
     /// <summary>The game folder the editor works in (the original's Paths\DataPath), without a backslash.</summary>
     CString settingsDataPath()
@@ -112,6 +114,14 @@ void SaveDialog::OnOK()
     {
         CString message;
         message.Format(IDS_THE_S_FILE_IS, static_cast<const char*>(mapPath));
+        refuse(message);
+        return;
+    }
+
+    if (_saving && isCampaignName(mapPath))
+    {
+        CString message;
+        message.Format(CAMPAIGNS_NAME, static_cast<const char*>(mapPath));
         refuse(message);
         return;
     }

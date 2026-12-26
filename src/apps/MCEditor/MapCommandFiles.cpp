@@ -11,6 +11,7 @@
 #include "MapName.h"
 #include "MapProblems.h"
 #include "MissionFile.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
@@ -229,6 +230,11 @@ namespace
             return std::format("{} is {}. Choose another name.", name,
                                isAddedMap(files, name) ? "an added map, in the Maps folder"
                                                        : "a map of the game's own");
+        }
+
+        if (known == maps.end() && isCampaignName(name.c_str()))
+        {
+            return std::format("{} is a campaign's name too. Choose another name.", name);
         }
 
         return known != maps.end() ? std::optional(std::format("There is a map called {0} already: --map edit {0} "
@@ -735,6 +741,17 @@ CommandReport newCommand(const CommandOptions& options)
     }
 
     CommandMap& open = **made;
+
+    if (const std::optional<BriefingOwner> other =
+            briefingOfAnother(open.document.database, name, open.map().isMatchMap());
+        other.has_value())
+    {
+        return CommandReport::notRun(
+            std::format("{}'s briefing would be {}, which is the briefing of {}. Choose another "
+                        "name.",
+                        options.name, utf8(other->file), utf8(other->mission)));
+    }
+
     // A copy's mission comes with it, in its text's own words where it has one.
     const std::string text = open.document.writtenText();
     open.name = options.name;

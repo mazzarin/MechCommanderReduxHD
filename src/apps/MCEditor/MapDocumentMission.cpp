@@ -8,6 +8,7 @@
 #include "GameFiles.h"
 #include "MapName.h"
 #include "MissionFile.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
@@ -39,6 +40,8 @@ namespace
     constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
     /// <summary>Asked before Save As writes over a mission's text that has no map yet.</summary>
     constexpr const char* TEXT_WITHOUT_MAP = "%s is there already, without a map.\n\nReplace it with this mission's?";
+    /// <summary>Said of a save whose briefing would go over another mission's.</summary>
+    constexpr const char* ANOTHERS_BRIEFING = "%s is the briefing of %s. Save %s under another name.";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -392,6 +395,21 @@ std::array<FileStamp, 3> MapDocument::fileStamps() const
     const CString base = withoutExtension(m_strPathName);
     return {FileStamp::of(base + ELEVATIONS_EXTENSION.data()), FileStamp::of(base + ".obj"),
             FileStamp::of(missionTextPath(mapNameOf(base)))};
+}
+
+bool MapDocument::mayTakeBriefings(const CString& name)
+{
+    const std::optional<BriefingOwner> other = briefingOfAnother(database, name, map->isMatchMap());
+
+    if (other.has_value())
+    {
+        CString message;
+        message.Format(ANOTHERS_BRIEFING, static_cast<LPCTSTR>(other->file), static_cast<LPCTSTR>(other->mission),
+                       static_cast<LPCTSTR>(name));
+        ask(message, MB_OK | MB_ICONWARNING);
+    }
+
+    return !other.has_value();
 }
 
 void MapDocument::noteFiles()

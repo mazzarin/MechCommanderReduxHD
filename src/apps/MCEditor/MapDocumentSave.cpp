@@ -11,6 +11,7 @@
 #include "MissionEvents.h"
 #include "MissionFile.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
@@ -30,6 +31,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <vector>
 
 // The saves of a map and its mission that need no window (0x0044a880-0x0044c990): the working files, the map's files, the
 // pathfinding maps built from them, the mission's files and what's asked first. DreditorDocSave.cpp has the rest.
@@ -109,6 +111,20 @@ namespace
         SayOfSave(message);
     }
 
+    /// <summary>Deletes <paramref name="files"/>, which are there.</summary>
+    /// <returns>Whether they all went; the first that didn't is said.</returns>
+    bool deleteFiles(const std::vector<CString>& files)
+    {
+        const auto kept = std::ranges::find_if(files, [](const CString& file) { return DeleteFileA(file) == FALSE; });
+
+        if (kept != files.end())
+        {
+            reportOpenFailure(FILE_WRITE_FAILED, *kept);
+        }
+
+        return kept == files.end();
+    }
+
     /// <summary>
     /// Counts the use of every tile of <paramref name="map"/>, which 1998's editor did only of those its view had drawn: a
     /// save lists the tiles in use for the game to read ahead (EditorMap::writePreload).
@@ -184,6 +200,9 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
         const std::vector<EditorSaveFile> missionFiles = map->missionFiles(database, name, save);
         files.insert(files.end(), missionFiles.begin(), missionFiles.end());
         files.push_back({missionTextPath(name), EditorFileWrite::Replaced});
+        std::ranges::transform(filesOfOtherKind(database, name, map->isMatchMap()), std::back_inserter(files),
+                               [](const CString& file)
+                               { return EditorSaveFile{.path = file, .how = EditorFileWrite::Replaced}; });
 
         // The mission's FIT and script, FitAbl's files.
         if (save == MissionSave::Full)
@@ -215,12 +234,18 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if (withMission && (!checkMission(name) || !mayReplaceText(name)))
+    if (withMission && (!mayTakeBriefings(name) || !checkMission(name) || !mayReplaceText(name)))
     {
         return false;
     }
 
-    const bool isSaved = writeMap(base) && (!withMission || (writeMission(database, name, save) && saveText(name)));
+    // Asked while the rows and the text are still those of the mission it takes the place of.
+    const std::vector<CString> ofOtherKind =
+        withMission ? filesOfOtherKind(database, name, map->isMatchMap()) : std::vector<CString>();
+    const bool isSaved =
+        writeMap(base) &&
+        (!withMission || (writeMission(database, name, save) && saveText(name) && deleteFiles(ofOtherKind)));
+
     // What a save that failed part way wrote is no other program's change.
     noteFiles();
     return isSaved;

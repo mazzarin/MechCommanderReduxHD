@@ -4,6 +4,7 @@
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
 #include "lib/MCJsonText.h"
@@ -205,6 +206,13 @@ namespace
         if (!files.has_value())
         {
             return std::unexpected(std::format("{} can't be packed. {}", file, files.error()));
+        }
+
+        // FilesOf gives the briefings of both kinds, and those of the other are another mission's.
+        for (const CString& briefing : briefingFilesOf(file.c_str(), kind != MCKind::Match))
+        {
+            std::erase_if(*files, [&briefing](const MCMapFile& packed)
+                          { return packed.Path.ends_with(std::string("/") + briefing.GetString()); });
         }
 
         for (const std::string& needed : own)

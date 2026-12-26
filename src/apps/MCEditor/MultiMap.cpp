@@ -2,6 +2,7 @@
 #include "MultiMap.h"
 #include "DaoDatabase.h"
 #include "EditorObject.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
@@ -82,7 +83,8 @@ namespace
     std::pair<CString, CString> dispatchPaths(const CString& name)
     {
         const CString folder = dataPath() + "\\Data\\Missions\\";
-        return {folder + "is" + (name + ".txt"), folder + "c" + (name + ".txt")};
+        const std::vector<CString> files = briefingFilesOf(name, true);
+        return {folder + files.front(), folder + files.back()};
     }
 
     /// <summary>A match map's save game, <paramref name="name"/>.mpk.</summary>

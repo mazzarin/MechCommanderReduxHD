@@ -11,6 +11,7 @@
 #include "MapProblems.h"
 #include "MissionEvents.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "MissionStock.h"
 #include "MoverObject.h"
@@ -146,7 +147,7 @@ namespace
     /// <summary>A solo mission's dispatch text.</summary>
     CString dispatchPathOf(const CString& name)
     {
-        return dataPath() + "\\Data\\Missions\\" + name + ".txt";
+        return dataPath() + "\\Data\\Missions\\" + briefingFilesOf(name, false).front();
     }
 
     /// <summary>A solo mission's campaign file. Original behaviour: under the current folder, not the data path.</summary>

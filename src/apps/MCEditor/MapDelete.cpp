@@ -5,15 +5,32 @@
 #include "EditorMap.h"
 #include "MapPack.h"
 #include "MissionForce.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
 #include "OwnScript.h"
 #include "UnitRecord.h"
 
+#include <algorithm>
+#include <iterator>
+#include <optional>
+#include <vector>
+
 void deleteMap(DaoDatabase& database, const CString& name)
 {
     const CString data = EditorDataPath() + "\\Data\\";
     const CString missions = data + "Missions\\";
+    // Asked while its text and row are there to say.
+    const std::optional<bool> kind = isMatchMission(database, name);
+    std::vector<CString> ownBriefings;
+
+    for (const bool isMatch : {true, false})
+    {
+        if (kind.value_or(isMatch) == isMatch)
+        {
+            std::ranges::move(ownBriefingsOf(database, name, isMatch), std::back_inserter(ownBriefings));
+        }
+    }
 
     for (const char* extension : EDITOR_MAP_FILE_EXTENSIONS)
     {
@@ -25,18 +42,29 @@ void deleteMap(DaoDatabase& database, const CString& name)
         DeleteFile(missions + name + suffix);
     }
 
-    // No backslash after "Campaign", as in the original.
-    for (const CString& file : {"Campaign" + name + ".fit", name + ".txt", "is" + name + ".txt", "c" + name + ".txt"})
+    // The original deletes NAME.txt, isNAME.txt and cNAME.txt whichever kind it is: cross.txt with the mission ross.
+    for (const CString& briefing : ownBriefings)
     {
-        DeleteFile(missions + file);
+        DeleteFile(briefing);
+    }
+
+    for (const bool isMatch : {true, false})
+    {
+        for (const CString& file : launchFilesOf(name, isMatch))
+        {
+            DeleteFile(file);
+        }
     }
 
     DeleteFile(missionTextPath(name));
     DeleteFile(ownScriptPath(name));
-    DeleteFile(mapPackPath(name));
     deleteOwnFiles(name, {});
-    DeleteFile(data + "SaveGame\\" + name + ".mpk");
-    DeleteFile(data + "SaveGame\\" + name + ".sol");
+
+    // A campaign called the same keeps what its packages are known by.
+    if (!keptExpansion(name).has_value())
+    {
+        DeleteFile(mapPackPath(name));
+    }
 
     MissionRecordSet rows(&database);
     rows.Open(dbOpenDynaset, nullptr, 0);
