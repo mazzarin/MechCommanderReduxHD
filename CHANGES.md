@@ -1331,6 +1331,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Objectives: "After Last Action" works for every kind, those about units can be used in a match, holding a building works,
   a time limit and resource points of an objective's own are saved, and a second action about the allies looks at the
   allies. The original's did nothing, or stopped the mission's script.
+- A side's first objective waits for none, though "After Last Action" is on, as once the objectives before it are removed.
+  The original's waited for one that wasn't there, or team 2's for team 1's last.
 - "Allow enemies" on an area to reach says what it does. It said the opposite.
 - A mission with a building to salvage can be saved.
 - A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original

@@ -340,6 +340,48 @@ TEST_CASE_ISOLATED("game: an editor's objective waits for the one before it")
 }
 
 /// <summary>
+/// The first of a side's objectives has none to wait for, once those before it are gone: its script waits neither for one
+/// that isn't there nor for the other team's last, and it keeps its setting for an undo that brings them back.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a side's first objective waits for none")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("editor-first");
+    const MCMissionReading reading = MCReadMission(Turns);
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    EditorMap& map = *document.map;
+    Objective& second = **std::next(map.objectives.begin());
+    REQUIRE(second.afterLastAction != 0);
+    map.objectives.back()->afterLastAction = second.afterLastAction;
+    const auto script = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(PlayedMap), true));
+        CHECK_EQ(MCEditorTestGame::Said(), "");
+        std::ifstream file(game.DataFolder() / "Missions" / std::format("{}.ABL", PlayedMap), std::ios::binary);
+        REQUIRE(file.is_open());
+        return std::string{std::istreambuf_iterator<char>(file), {}};
+    };
+
+    const auto waitsFor = [](int32_t objective) { return std::format("if ((Objective_{}_Decided) AND ", objective); };
+    const std::string whole = script();
+    CHECK(whole.contains(waitsFor(0)));
+    CHECK(!whole.contains(waitsFor(1)));
+    map.loseObjective(*map.objectives.front());
+    const std::string cut = script();
+    CHECK(!cut.contains(waitsFor(-1)));
+    CHECK(!cut.contains(waitsFor(0)));
+    CHECK(second.afterLastAction != 0);
+}
+
+/// <summary>
 /// A type of unit goes to the script as the number the game knows it by, the Mechs table's for a mech's variants; and
 /// allies that move after another objective are the allies (EB-104: the player's force was checked).
 /// </summary>
