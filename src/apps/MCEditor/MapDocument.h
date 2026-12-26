@@ -408,6 +408,11 @@ protected:
     /// saved over runs in this mission.
     /// </summary>
     bool mayTakeOwnScript(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a full save as <paramref name="name"/> writes its units' orders over no script that
+    /// somebody wrote (EditorMap::mayWriteOrdersScript); one it would is said.
+    /// </summary>
+    bool mayWriteOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
     void noteFiles();
     /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>

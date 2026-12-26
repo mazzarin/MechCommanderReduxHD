@@ -1202,6 +1202,70 @@ TEST_CASE("Editor core: a third side that fights alongside a team is mended at t
     CHECK_EQ(unmended(), "");
 }
 
+/// <summary>
+/// The units' orders that no brain of 1998's can do go in a script a save writes, by a name a script of the map maker's
+/// own can have too: the save stops before it writes a file.
+/// </summary>
+TEST_CASE("Editor core: a save doesn't write the units' orders over a script somebody wrote")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Units",
+  "drop zones": [[60, 60]],
+  "units": {
+    "scripted": { "type": "Bulldog", "at": [100, 100], "side": "enemy", "script": "CopiedOrders" },
+    "mended": { "type": "Bulldog", "at": [120, 120], "side": "enemy", "orders": { "do": "guard" }, "repairs at": 40 }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr std::string_view Own = "module Lookout : integer;\n";
+    const MCEditorTestGame game("taken-orders");
+    // Named in letters of its own, which are one file's name to the game.
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "copiedOrders.abl";
+    MCEditorTestFiles::WriteBytes(script, std::string(Own));
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    putMission(*document.map, reading.Mission);
+
+    CHECK(!document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "CopiedOrders.abl is a script that the editor didn't write, and this mission's "
+                                       "orders need that name. Give the script another name.\n");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+    CHECK(!std::filesystem::exists(std::filesystem::path(game.MapPath(CopyName).GetString())));
+
+    // With no orders that need it, it stays as it is.
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->repairsAt = 0;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+
+    // One that a save wrote is written again.
+    std::filesystem::remove(script);
+
+    for (EditorObject* const unit : document.map->movers)
+    {
+        static_cast<MoverObject*>(unit)->script.clear();
+        static_cast<MoverObject*>(unit)->repairsAt = 40;
+    }
+
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK(document.saveAll(game.MapPath(CopyName), true));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
 TEST_CASE("Editor core: Find finds a unit by its name in the mission")
 {
     if (!MCEditorTestGame::HasEditor())
