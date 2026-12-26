@@ -1152,6 +1152,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech icon part for a location without armor no longer divides by zero when it picks its colour. It shows red, as
   in the original.
 - The health bar over popup turrets and gates is green, yellow and red again instead of black.
+- The health bar of a mech without weapons shows its health. The original divided zero by zero for it.
 - A Light Transport is named as one in battle (Lt. Transport), as the store names it (OB-309). The original called it
   an Armored Car on the info page, its tag and the results, though it carries no weapons.
 - Buildings, trees, mechs and vehicles scrolled into view from any edge are drawn from the first frame any of them
@@ -1333,6 +1334,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
   leaves open.
 - A distribution file no longer holds the name of a folder on your computer.
+- A solo mission in a `.dpk` with another name than the mission's can be played. The game looked for a file the `.dpk`
+  had by its own name.
 - The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
 - While you pick something on the map for a box, the status bar says what to click and how to go back. Esc then brings the
   box back as it was. The original emptied the field, and before a path's first point the unit's settings didn't come back.

@@ -410,7 +410,12 @@ const TargetParameter* UnitBrain::goneWall(EditorMap& map)
 
 bool UnitBrain::isScripted() const
 {
-    return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT;
+    // 1998's script of a patrol there and back reads outside a path of one point, which ends the game.
+    const bool isPatrolOfOnePoint =
+        type == BRAIN_PATROL && static_cast<const PathBrain&>(*this).path.points.size() == 1;
+    // Its scripts take no engage radius past its editor's longest.
+    const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
+    return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const

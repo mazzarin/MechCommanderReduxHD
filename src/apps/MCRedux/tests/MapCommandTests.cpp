@@ -1116,7 +1116,7 @@ TEST_CASE("Map command: play tells what a mission does as it starts, what falls,
 }
 
 /// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one beside the map's
-/// edge that leaves over it, one that fights.</summary>
+/// edge that leaves over it, one that fights; and one that waits until it is damaged, which nothing does.</summary>
 TEST_CASE("Map command: a single-player mission's Elementals follow their orders, fight and withdraw")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -1140,6 +1140,8 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
                 "orders": [{ "do": "go to", "path": [[186, 150]] }, { "do": "sentry" }] },
     "leaver": { "type": "Elemental", "at": [280, 135], "side": "enemy", "orders": { "do": "withdraw" } },
     "over": { "type": "Elemental", "at": [250, 258], "side": "enemy", "orders": { "do": "withdraw" } },
+    "waiter": { "type": "Elemental", "at": [240, 100], "side": "enemy",
+                "orders": [{ "do": "none", "until": { "damaged to": 1 } }, { "do": "withdraw" }] },
     "hunter": { "type": "Elemental", "at": [180, 220], "side": "enemy", "orders": { "do": "attack" } },
     "prey": { "type": "Harasser", "at": [186, 220], "side": "allied", "orders": { "do": "sentry" } }
   },
@@ -1153,16 +1155,16 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
     REQUIRE_EQ(ran.Code, Done);
     const nlohmann::json json = ran.Json();
-    CHECK(EventOf(json, "next order")["name"] == "walker");
-    const auto withdrew = [&json](std::string_view name)
+    const auto happened = [&json](std::string_view what, std::string_view name)
     {
-        return std::ranges::any_of(
-            json["events"], [name](const nlohmann::json& event)
-            { return event.value("what", "") == "withdrew" && event.value("name", "") == name; });
+        return std::ranges::any_of(json["events"], [what, name](const nlohmann::json& event)
+                                   { return event.value("what", "") == what && event.value("name", "") == name; });
     };
 
-    CHECK(withdrew("leaver"));
-    CHECK(withdrew("over"));
+    CHECK(happened("next order", "walker"));
+    CHECK(happened("withdrew", "leaver"));
+    CHECK(happened("withdrew", "over"));
+    CHECK(!happened("next order", "waiter"));
     // One of the two that meet is lost.
     CHECK((EventOf(json, "was destroyed")["name"] == "hunter" || EventOf(json, "was destroyed")["name"] == "prey"));
     // What a unit can be is told by the kind of map.
@@ -1349,14 +1351,43 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         // The map maker has the files already: the package beside them is no matter.
         CHECK_EQ(Run({"add", package.string()}).Code, Done);
+        // A unit runs a script that came with another map, as this one's does with its loose copy gone; whoever has this
+        // map alone would lack it.
+        std::filesystem::remove(lookout);
+        const std::string lacking =
+            "A unit runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors. "
+            "If another map brought it, copy it there first.";
+        CHECK_EQ(Run({"pack", name, "--out", (sent.Path() / "lacking.mcgmap").string()}).Text,
+                 std::format("yard can't be packed. {}\n", lacking));
         CHECK_EQ(Run({"remove", name}).Code, Done);
         // The Save box takes a name that a package can't have.
         {
             MapDocument document;
             document.openMissions();
             REQUIRE(document.openMission(CString(name.c_str()), true));
-            // A distribution file for the original game has the unit's script too.
-            CHECK_EQ(std::string(unitScriptsToPack(*document.map)), "data\\missions\\warriors\\lookoutorders.abl\n");
+            // A distribution file for the original game has the unit's script too, and what that and the map maker's own
+            // part include; but the map's own files go by another name there.
+            const auto listed = [&]
+            {
+                const std::expected<CString, std::string> scripts = unitScriptsToPack(*document.map, name.c_str());
+                return scripts.has_value() ? std::string(*scripts) : scripts.error();
+            };
+
+            CHECK_EQ(listed(), lacking);
+            WriteBytes(lookout, "module Lookout : integer;\n#include_ \"Watch.abi\"\n");
+            CHECK_EQ(listed(),
+                     "data/missions/warriors/lookoutorders.abl includes data/missions/warriors/watch.abi, which "
+                     "isn't there.");
+            WriteBytes(lookout.parent_path() / "Watch.abi", "");
+            WriteBytes(lookout.parent_path() / "Shared.abi", "");
+            WriteBytes(ownPart, "#include \"data\\missions\\warriors\\Shared.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data\\missions\\warriors\\lookoutorders.abl\n"
+                               "data\\missions\\warriors\\watch.abi\n"
+                               "data\\missions\\warriors\\shared.abi\n");
+            WriteBytes(ownPart, "#include_ \"yard_VAR.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data/missions/yard_own.abi includes data/missions/yard_var.abi, which can't go in a "
+                               "package: a map's scripts may include files in data/missions/warriors/.");
+            WriteBytes(ownPart, OwnPart);
             CHECK(Has(packMap(*document.map, "my yard", {.author = "Wren", .version = "1"}, package).error(),
                       "save my yard under another name first"));
         }

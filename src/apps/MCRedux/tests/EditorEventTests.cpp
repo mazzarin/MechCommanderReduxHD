@@ -697,7 +697,7 @@ TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
 /// A building only an event gives to the third side makes a match map need what one placed there does: a game that has no
 /// third side mustn't play it.
 /// </summary>
-TEST_CASE_ISOLATED("a match map whose events have a third side's building or a disaster needs a game that has them")
+TEST_CASE_ISOLATED("a match map needs a game that has what its events and its units' orders do")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -722,6 +722,25 @@ TEST_CASE_ISOLATED("a match map whose events have a third side's building or a d
     CHECK_EQ(needs(Watched) & MCMatchFeature::Disasters, 0U);
     CHECK_EQ(needs(With(Watched, Given, R"("earthquake": "hill")")) & MCMatchFeature::Disasters,
              MCMatchFeature::Disasters);
+
+    // A unit that withdraws, by its own orders or an event's, and a vehicle that is mended; not a 'Mech, nor any other
+    // order.
+    constexpr std::string_view Own = R"("side": "team 2", "orders": { "do": "none" })";
+    CHECK_EQ(needs(Watched) & MCMatchFeature::EditorOrders, 0U);
+    CHECK_EQ(needs(With(Watched, Own, R"("side": "team 2", "orders": { "do": "withdraw" })")) &
+                 MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, Given, R"("orders": { "do": "withdraw" }, "for": "prey")")) &
+                 MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, Given, R"("orders": { "do": "sentry" }, "for": "prey")")) &
+                 MCMatchFeature::EditorOrders,
+             0U);
+    CHECK_EQ(needs(With(Watched, Own, R"("side": "team 2", "repairs at": 50)")) & MCMatchFeature::EditorOrders,
+             MCMatchFeature::EditorOrders);
+    CHECK_EQ(needs(With(Watched, R"("type": "Sedan")", R"("type": "Mad Cat W", "repairs at": 50)")) &
+                 MCMatchFeature::EditorOrders,
+             0U);
 }
 
 bool MCWavesMap::CanMake()

@@ -646,8 +646,8 @@ These orders also end without a condition:
 |---|---|
 | **Go To** | The unit is at the end of its path. |
 | **Patrol (loop)**, **Patrol (linear)** | The unit did all its **Rounds**. In one round of **Patrol (linear)**, the unit goes to the end of the path and to its start again. |
-| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target. |
-| **Guard**, **Escort** | Weapons destroy the structure or the unit. |
+| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target, or the target withdraws. The order also ends if the unit cannot attack the target from the nearest position that it can go to. |
+| **Guard**, **Escort** | Weapons destroy the structure or the unit. **Escort** also ends when the unit withdraws. |
 | **Ambush** | A weapon hits the unit, or an enemy is nearer than 125 m. |
 
 **Attack**, **Sentry**, **None** and a patrol with 0 **Rounds** continue until a condition occurs. If one of them has an
@@ -704,8 +704,9 @@ To find a part, type a part of its name in **Search**. The top of the box shows 
 You can change the weapons, the sensor, the ECM and the probe. A weapon always has its ammunition. You cannot
 change the armor, the engine, the heat sinks and the jump jets of the variant.
 
-The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. If
-the unit cannot have the parts, the box shows the cause and **OK** is gray.
+The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. A 'Mech
+must also have room for the weapons and their ammunition. If the unit cannot have the parts, the box shows the cause and
+**OK** is gray.
 
 To change many units in one step, first select them all. They must have the same type and the same variant. Then
 double-click one of them.
@@ -1720,6 +1721,7 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
 
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
+The computer units start their list of orders again from its first order.
 
 #### Conditions
 
@@ -1754,7 +1756,7 @@ the table shows a building, you can also write the position of a wall or a bridg
 | `"wait": "0:30"` | The actions after this one start 30 seconds later. |
 | `"wake": ["guard 1"]` | The units get power. They must have `"comes in at": "asleep"`. |
 | `"bring in": ["relief 1"]` | The units come into the battle. They must have `"comes in at": "never"`. |
-| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). |
+| `"orders": { ... }`, `"for": ["guard 1"]` | The units stop their orders and do these. Write one order or a list. Refer to [Orders in the File](#orders-in-the-file). An order that can have a `"target"` must have one here. `"destroy structure"` must have a `"target"` or a `"wall"`. |
 | `"say": "The gate is open."` | A line of text shows in the chat. In a solo mission, it shows above the battle. |
 | `"voice": "objective complete"` | The computer speaks one of its lines. |
 | `"alarm": "on"` | The alarm of the base starts. `"off"` stops it. |
@@ -2334,8 +2336,9 @@ endfunction;
    `"script": "lookout"`.
 5. Save the map.
 
-If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package then contains
-them.
+If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package or the `.dpk`
+file then contains them. If the script came with a map from a different person, also put a copy of it in that folder. If you
+do not, the editor cannot write the package.
 
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.

@@ -430,10 +430,10 @@ namespace
     public:
         /// <summary>
         /// An editor of <paramref name="text"/>, whose outermost object's member <paramref name="moved"/> has its own members
-        /// in a new order; empty for none. <paramref name="dropsSpelledOut"/>: MCChange's.
+        /// in a new order; empty for none. <paramref name="isAnother"/>: MCChange's.
         /// </summary>
-        MCJsonEditor(std::string_view text, std::string_view moved, bool dropsSpelledOut)
-            : _text(text), _moved(moved), _dropsSpelledOut(dropsSpelledOut)
+        MCJsonEditor(std::string_view text, std::string_view moved, MCJsonText::MCIsAnother isAnother)
+            : _text(text), _moved(moved), _isAnother(std::move(isAnother))
         {
         }
 
@@ -471,25 +471,17 @@ namespace
             return depth == 1 && !_moved.empty() && node.Key == _moved;
         }
 
-        /// <summary>Whether an object may be another kind of thing in <paramref name="after"/> (MCChange).</summary>
-        static bool MayBeAnother(const MCOrderedJson& before, const MCOrderedJson& after)
-        {
-            return before.size() != after.size() ||
-                   std::ranges::any_of(before.items(),
-                                       [&after](const auto& item)
-                                       {
-                                           const auto now = after.find(item.key());
-                                           return now == after.end() ||
-                                                  (!now->is_structured() && !MCJsonText::Same(item.value(), *now));
-                                       });
-        }
-
         /// <summary>
         /// What <paramref name="before"/> and <paramref name="after"/> call the member the text calls
         /// <paramref name="key"/>: another name only when neither has that one, and one of them has it in other capitals.
         /// </summary>
         static std::string NameIn(const std::string& key, const MCOrderedJson& before, const MCOrderedJson& after)
         {
+            if (before.contains(key) || after.contains(key))
+            {
+                return key;
+            }
+
             const auto letter = [](char byte)
             { return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + ('a' - 'A')) : byte; };
 
@@ -497,8 +489,7 @@ namespace
             {
                 for (const auto& item : values.get().items())
                 {
-                    if (!before.contains(key) && !after.contains(key) &&
-                        std::ranges::equal(item.key(), key, {}, letter, letter))
+                    if (std::ranges::equal(item.key(), key, {}, letter, letter))
                     {
                         return item.key();
                     }
@@ -639,7 +630,7 @@ namespace
             std::vector<MCPiece> old = Pieces(node, closing);
             std::vector<MCPiece> kept;
             std::vector<std::string> keys;
-            const bool drops = _dropsSpelledOut && MayBeAnother(before, after);
+            const bool drops = _isAnother && _isAnother(before, after);
             bool changed = false;
 
             for (size_t i = 0; i < node.Items.size(); i++)
@@ -870,7 +861,7 @@ namespace
 
         std::string_view _text;
         std::string_view _moved;
-        bool _dropsSpelledOut;
+        MCJsonText::MCIsAnother _isAnother;
     };
 }
 
@@ -892,14 +883,26 @@ std::expected<MCJsonNode, MCTextMistake> MCJsonText::Read(std::string_view text)
     }
 }
 
+MCTextPlaces::MCTextPlaces(std::string_view text) : _text(text)
+{
+    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n', end + 1))
+    {
+        _lineStarts.push_back(end + 1);
+    }
+}
+
+MCTextPlace MCTextPlaces::Of(size_t offset) const
+{
+    const auto next = std::ranges::upper_bound(_lineStarts, offset);
+    const size_t start = next == _lineStarts.begin() ? 0 : *std::prev(next);
+    const auto letters =
+        std::ranges::count_if(_text.substr(start, offset - start), [](char byte) { return !IsRestOfLetter(byte); });
+    return {.Line = static_cast<int32_t>(next - _lineStarts.begin()) + 1, .Column = static_cast<int32_t>(letters) + 1};
+}
+
 MCTextPlace MCJsonText::PlaceOf(std::string_view text, size_t offset)
 {
-    const std::string_view before = text.substr(0, offset);
-    const size_t end = before.rfind('\n');
-    const std::string_view line = before.substr(end == std::string_view::npos ? 0 : end + 1);
-    const auto letters = std::ranges::count_if(line, [](char byte) { return !IsRestOfLetter(byte); });
-    return {.Line = static_cast<int32_t>(std::ranges::count(before, '\n')) + 1,
-            .Column = static_cast<int32_t>(letters) + 1};
+    return MCTextPlaces(text).Of(offset);
 }
 
 std::string MCJsonText::OnOneLine(const MCOrderedJson& value)
@@ -988,7 +991,7 @@ std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& befo
     }
 
     return std::string(text.substr(0, read->Start)) +
-           MCJsonEditor(text, isMoved ? how.Ordered : std::string_view(), how.DropsSpelledOut)
+           MCJsonEditor(text, isMoved ? how.Ordered : std::string_view(), how.IsAnother)
                .Value(*read, before, after, 0) +
            std::string(text.substr(read->End));
 }

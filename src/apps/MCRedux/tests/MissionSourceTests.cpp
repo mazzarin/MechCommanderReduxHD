@@ -736,11 +736,34 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    // Minutes and seconds go as far as minutes do.
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"120:30\""), "");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"999:00\""), "");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"999:01\""),
+             "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    CHECK_EQ(MistakesWith("\"3:00\"", "\"100:00\""),
+             "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
+             "\"3:00\", up to \"99:59\", or \"asleep\" or \"never\"");
     CHECK_EQ(MistakesWith("[31, 341], \"side\": \"team 2\"", "[31, 341], \"side\": \"neutral\""),
              "31: shadow: a unit has a side, not \"neutral\"");
     CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"Pad \u732b 2\""),
              "5: \"title\" has a letter the game can't show: \"\u732b\"");
     CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"D\u00e9p\u00f4t \u2122\""), "");
+    // A name's length is its letters', not its bytes'.
+    const auto named = [](size_t letters)
+    {
+        std::string name = "\"";
+
+        for (size_t letter = 0; letter < letters; letter++)
+        {
+            name += "\u00e9";
+        }
+
+        return MistakesWith("\"guard 1\"", name + "\"");
+    };
+
+    CHECK_EQ(named(MCMissionLimit::Name), "");
+    CHECK_EQ(named(MCMissionLimit::Name + 1), "25: a name in \"units\" has 1 to 40 characters");
     CHECK_EQ(MistakesWith("\"small artillery\": 2", "\"briefing\": { \"title\": \"Ours\" }"),
              "11: team 1's title is the mission's own \"title\"");
     CHECK_EQ(MistakesWith("\"name\": \"Garrison\"", "\"name\": \" Garrison\""),
@@ -951,6 +974,16 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "36: sent: no unit is named \"later\"; did you mean \"late\"?");
     CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),
              "36: sent: \"attack\" never ends, so the orders after it are never done; give it an \"until\"");
+    // A unit is given an event's orders to do something about one thing: it says which.
+    CHECK_EQ(MistakesWith(", \"target\": \"tower\" }]", " }]", text), "36: sent: \"guard\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"escort\" }]", text),
+             "36: sent: \"escort\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy unit\" }]", text),
+             "36: sent: \"destroy unit\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy structure\" }]", text),
+             "36: sent: \"destroy structure\" needs a \"target\" or a \"wall\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy structure\", \"wall\": [102, 69] }]", text),
+             "");
     CHECK_EQ(MistakesWith("\"wait\": \"0:10\"", "\"wiat\": \"0:10\"", text),
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }
@@ -1260,6 +1293,47 @@ TEST_CASE(
     const std::string moved = MCMissionText(mission, text);
     text.replace(text.find("[[90, 90]]"), 10, "[[90, 91]]");
     CHECK_EQ(moved, text);
+}
+
+TEST_CASE("what a thing of another kind drops, no other thing does")
+{
+    const std::string text = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Pad",
+  // By day, for the shadows.
+  "time of day": "day",
+  "units": {
+    // The guard.
+    "guard": { "type": "Bulldog", "at": [203, 300], "side": "team 1", /* the pad */ "orders": { "do": "go to", "path": [[90, 90]], "delay": 0 } }
+  },
+  "objectives": { "team 1": [{ "do": "destroy all enemies", "reward": 0 /* none in a match */ }] }
+}
+)";
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(reading.Mistakes.empty() ? "" : reading.Mistakes.front().What, "");
+    MCMissionSource mission = reading.Mission;
+    mission.Title = "The Pad";
+    mission.Units[0].At.Col = 204;
+    mission.Units[0].Orders = {.Do = MCUnitOrder::Sentry};
+    mission.Objectives[0][0].Description = "Win";
+    std::string wanted = text;
+    const auto put = [&wanted](std::string_view was, std::string_view now)
+    { wanted.replace(wanted.find(was), was.size(), now); };
+    put("Pad", "The Pad");
+    put("203", "204");
+    put(R"("do": "go to", "path": [[90, 90]], "delay": 0)", R"("do": "sentry")");
+    put(R"(enemies", )", R"(enemies", "description": "Win", )");
+    CHECK_EQ(MCMissionText(mission, text), wanted);
+}
+
+TEST_CASE("a text that can't be changed to say its mission is written anew")
+{
+    // What only a match has, spelled out though it's empty, in the text of what is now a solo mission.
+    const std::string text = "{\n  \"format\": 1,\n  \"kind\": \"match\",\n  \"match options\": {}\n}\n";
+    REQUIRE(MCReadMission(text).Mistakes.empty());
+    const MCMissionSource mission{.Kind = MCMissionKind::Solo};
+    CHECK_EQ(MCMissionText(mission, text), MCMissionText(mission));
 }
 
 TEST_CASE("a match option written in capitals changes and goes as any other")
