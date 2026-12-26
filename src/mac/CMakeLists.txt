@@ -489,7 +489,8 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
