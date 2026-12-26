@@ -1780,6 +1780,15 @@ auto MCLogistics::GetCurrentMission() -> void
         LocalDropSlot.fill(false);
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op mission's places are its own
+    // alone, the same on every game: none a mission read before on this one left.
+    if (MCCoopIds::Played())
+    {
+        DropZonePositions = {};
+        DeploySlotPlacements = {};
+        CoopThirdLanceShared = false;
+    }
+
     Assert(numDropZones < 7, 0, "Too many drop zones");
 
     // Port fix: a seventh or later zone wrote past the drop zone tables; it is left out.

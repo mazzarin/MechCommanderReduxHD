@@ -248,6 +248,7 @@ namespace
     constexpr std::string_view EscortLeftPort = "29920";
     constexpr std::string_view LeftForMatchPort = "29233";
     constexpr std::string_view HandedOverPort = "29234";
+    constexpr std::string_view OwnPlacesPort = "29235";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -6909,6 +6910,56 @@ TEST_CASE_ISOLATED("game: two co-op players share a mission's third lance, two p
     ironside->Leave();
     REQUIRE(SettleUntil([&game] { return game.SessionManager->OtherIds().empty(); }));
     CHECK((game.PlayedOptions().Features & MCMatchFeature::CoopLances) == 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op mission read has its own drop
+/// zones and places alone, whatever mission this game read before: every game of the room has the same. Red before: the
+/// zones past its own kept the last one's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op mission's drop zones and places are its own, none left from the one before")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(OwnPlacesPort);
+    MCLogistics& logistics = *GlobalLog();
+    constexpr float Left = 1234.0f;
+    // Every zone's and place's numbers after 1-1 (one zone) is read over ones that say <paramref name="before"/>.
+    const auto readOver = [&logistics](float before)
+    {
+        for (size_t zone = 0; zone < MCLogistics::MaxDropZones; zone++)
+        {
+            logistics.DropZonePositions[zone] = {.X = before, .Y = before};
+            logistics.DeploySlotPlacements[zone].fill({.OffsetX = before, .OffsetY = before, .Rotation = before});
+        }
+
+        const std::string planned = std::exchange(logistics.MpMissionName, "mis0101");
+        logistics.GetCurrentMission();
+        logistics.MpMissionName = planned;
+        std::vector<float> numbers;
+
+        for (size_t zone = 0; zone < MCLogistics::MaxDropZones; zone++)
+        {
+            numbers.insert(numbers.end(), {logistics.DropZonePositions[zone].X, logistics.DropZonePositions[zone].Y});
+
+            for (const MCLogistics::DeploySlotInfo& place : logistics.DeploySlotPlacements[zone])
+            {
+                numbers.insert(numbers.end(), {place.OffsetX, place.OffsetY, place.Rotation});
+            }
+        }
+
+        return numbers;
+    };
+
+    const std::vector<float> fresh = readOver(0.0f);
+    CHECK(readOver(Left) == fresh);
+    CHECK(!std::ranges::contains(fresh, Left));
 }
 
 /// <summary>
