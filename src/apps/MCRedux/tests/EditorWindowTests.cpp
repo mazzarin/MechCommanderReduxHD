@@ -10,6 +10,7 @@
 #include "../../MCEditor/MapFeaturesModel.h"
 #include "../../MCEditor/MapListText.h"
 #include "../../MCEditor/MapView.h"
+#include "../../MCEditor/MarkedMatch.h"
 #include "../../MCEditor/MissionSettingsEdit.h"
 #include "../../MCEditor/PlaceObjectTool.h"
 #include "../../MCEditor/RotateTool.h"
@@ -18,10 +19,12 @@
 #include "../../MCEditor/window/MenuModel.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <format>
 #include <map>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -255,12 +258,130 @@ TEST_CASE("Editor window: Map Features lists, finds and picks what can be placed
     CHECK_EQ(grouped, model.found().size());
     model.pickFound(0);
     CHECK(model.page() == model.found().front().piece.page);
+    model.update([](size_t match) { return match == 0; });
     CHECK(model.found().front().isPicked);
     CHECK(model.showsChoices());
     model.search("nothing is called this");
     CHECK(model.found().empty());
     model.search("");
     CHECK(!model.isSearching());
+}
+
+namespace
+{
+#include "MapFeaturesTable.inc"
+
+    /// <summary>How many <paramref name="tiles"/> there are, and the first and last one's name where they have some.</summary>
+    std::string EndsOf(std::span<const MapFeaturesModel::Tile> tiles)
+    {
+        const auto nameOf = [](const MapFeaturesModel::Tile& tile)
+        {
+            CString name = tile.piece.name;
+            name.Trim();
+            return std::string(name.GetString());
+        };
+
+        if (tiles.empty() || nameOf(tiles.front()).empty())
+        {
+            return std::to_string(tiles.size());
+        }
+
+        return tiles.size() == 1
+                   ? std::format("1, {}", nameOf(tiles.front()))
+                   : std::format("{}, {} to {}", tiles.size(), nameOf(tiles.front()), nameOf(tiles.back()));
+    }
+
+    /// <summary>What every page of <paramref name="model"/> lists, as MapFeaturesTable.inc has it.</summary>
+    std::string PagesOf(MapFeaturesModel& model)
+    {
+        std::string pages;
+
+        for (int32_t page = 0; page < static_cast<int32_t>(PiecePage::Count); page++)
+        {
+            const auto shown = static_cast<PiecePage>(page);
+            model.showPage(shown);
+            pages += std::format("{}\n", pageName(shown).GetString());
+            std::string choices;
+
+            for (const auto* offered : {&model.sides(), &model.variants()})
+            {
+                for (const MapFeaturesModel::Choice& choice : *offered)
+                {
+                    choices += std::format("{}{}", choices.empty() ? "" : ", ", choice.label.GetString());
+                }
+            }
+
+            pages += choices.empty() ? "" : std::format("  ({})\n", choices);
+
+            // A page without kinds is one.
+            for (size_t kind = 0; kind < (std::max)(model.kinds().size(), size_t{1}); kind++)
+            {
+                model.showPage(shown, static_cast<int32_t>(kind));
+                const std::string name =
+                    model.kinds().empty() ? "" : std::format("{}: ", model.kinds()[kind].name.GetString());
+                pages += std::format("  {}{}\n", name, EndsOf(model.tiles()));
+            }
+        }
+
+        return pages;
+    }
+
+    /// <summary>What <paramref name="model"/> finds for each of the table's searches.</summary>
+    std::string MatchesOf(MapFeaturesModel& model)
+    {
+        std::string matches;
+
+        for (const char* typed : {"turret", "mad cat", "wall", "elemental", "nothing is called this"})
+        {
+            model.search(typed);
+            matches += std::format("\"{}\"\n", typed);
+
+            for (const MapFeaturesModel::Group& group : model.groups())
+            {
+                matches += std::format("  {}: {}\n", group.heading,
+                                       EndsOf(std::span(model.found()).subspan(group.first, group.count)));
+            }
+        }
+
+        return matches;
+    }
+}
+
+/// <summary>
+/// Map Features' lists are Windows' pane's too: each page and search has the kinds, pictures, order and choices the pane's
+/// own had, and a 'Mech's variant is J at first.
+/// </summary>
+TEST_CASE("Editor window: Map Features has the pages and matches of the editor before")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-features-table");
+
+    for (const bool isCermak : {false, true})
+    {
+        useTileSet(isCermak);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.makeMap(!isCermak, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0})
+                    .value_or(false));
+        PickedPieces taker;
+        MapFeaturesModel model(taker);
+        taker.Model = &model;
+        model.start(!isCermak);
+        constexpr int32_t J = 2;
+        CHECK_EQ(model.variant(), J);
+        CHECK_EQ(PagesOf(model), std::string(isCermak ? CermakPages : PortArthurPages));
+
+        if (!isCermak)
+        {
+            CHECK_EQ(MatchesOf(model), std::string(PortArthurMatches));
+        }
+    }
+
+    useTileSet(false);
 }
 
 /// <summary>
@@ -396,6 +517,115 @@ TEST_CASE_ISOLATED(
 
     CHECK_EQ(different, "");
     CHECK_EQ(byWindow.size(), byTools.size());
+}
+
+/// <summary>
+/// The mark that the arrows move over the matches goes to the nearest picture of the next row, stays at the ends, and is
+/// gone over the first row.
+/// </summary>
+TEST_CASE("Editor window: the arrows mark the nearest match of the next row")
+{
+    // Three in a row, one under them, then two under another heading.
+    constexpr std::array<MarkedMatch::Place, 6> Places = {{{0, 0}, {72, 0}, {144, 0}, {0, 82}, {0, 199}, {72, 199}}};
+    const auto placeOf = [&](size_t match) { return Places[match]; };
+    MarkedMatch marked;
+    const auto move = [&](bool isDown)
+    {
+        marked.moveRow(isDown, Places.size(), placeOf);
+        return marked.index();
+    };
+
+    CHECK_EQ(marked.picked(), 0U);
+    CHECK(!move(false).has_value());
+    marked.moveNext(true, Places.size());
+    CHECK(!marked.index().has_value());
+    marked.moveRow(true, 0, placeOf);
+    CHECK(!marked.index().has_value());
+
+    CHECK(move(true) == 0U);
+    marked.moveNext(false, Places.size());
+    CHECK(marked.index() == 0U);
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    CHECK_EQ(marked.picked(), 2U);
+    CHECK(move(true) == 3U);
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    CHECK(marked.index() == 5U);
+    CHECK(move(true) == 5U);
+    CHECK(move(false) == 3U);
+    CHECK(move(false) == 0U);
+    CHECK(!move(false).has_value());
+}
+
+/// <summary>
+/// Map Features' search plays from the keys as Windows' does and EDITOR.md says: the arrows and Page Down mark a match and
+/// scroll to it, Enter picks it and gives the keys back to the map, and Esc empties the search.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a match of Map Features' search is marked and picked by the keys")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // More matches than show at once, each of another name.
+    constexpr std::string_view Search = "tank";
+    constexpr size_t FewestMatches = 20;
+    const MCEditorTestGame game("window-search-keys");
+    MakeOwnMap(game);
+    std::vector<std::string> names;
+
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(std::string(OwnMap).c_str()), true));
+        PickedPieces taker;
+        MapFeaturesModel model(taker);
+        taker.Model = &model;
+        model.start(true);
+        model.search(CString(std::string(Search).c_str()));
+
+        for (size_t match = 0; match < model.found().size(); match++)
+        {
+            names.emplace_back(model.found()[match].piece.name.GetString());
+        }
+    }
+
+    REQUIRE(names.size() >= FewestMatches);
+    const auto expectMarked = [](const std::string& name) { return std::format("expect tile marked {}\n", name); };
+    std::string script = std::format("menu File > Open...\ntype {}\nkey Enter\nkey Cmd+Shift+F\nkey Down Arrow\n"
+                                     "expect tile marked\ntype {}\nexpect tile marked\n",
+                                     OwnMap, Search);
+    script += "key Down Arrow\n" + expectMarked(names[0]) + "key Right Arrow\n" + expectMarked(names[1]) +
+              "key Left Arrow\n" + expectMarked(names[0]) + "key Up Arrow\nexpect tile marked\n";
+
+    // To the end by pages: the last match shows. Then a letter more takes the mark away.
+    for (size_t page = 0; page < names.size(); page++)
+    {
+        script += "key PageDown\n";
+    }
+
+    for (size_t match = 0; match < names.size(); match++)
+    {
+        script += "key Right Arrow\n";
+    }
+
+    script +=
+        expectMarked(names.back()) +
+        "type s\nexpect tile marked\nkey Backspace\nexpect tile marked\n"
+        "key Down Arrow\nkey Right Arrow\nkey Enter\n" +
+        std::format("expect tile on {}\nexpect value #library-search {}\n", names[1], Search) +
+        // The keys are the map's again: Esc puts the piece away and leaves the search, then empties it from the box.
+        "key Esc\nexpect tile on\n" + std::format("expect value #library-search {}\n", Search) +
+        // Without a mark Enter picks the first, and a second Enter doesn't put it back.
+        "key Cmd+Shift+F\nkey Up Arrow\n" +
+        std::format("key Up Arrow\nkey Enter\nexpect tile on {0}\nkey Cmd+Shift+F\nkey Enter\n"
+                    "expect tile on {0}\n",
+                    names[0]) +
+        "key Cmd+Shift+F\nkey Esc\nexpect class #library-clear hidden\n";
+    RunWindow(game, script);
 }
 
 /// <summary>

@@ -3,6 +3,7 @@
 #include "PieceCatalog.h"
 #include "network/MCNameSearch.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -10,8 +11,10 @@
 
 struct CommandState;
 
-// Port-only (Redux HD): what Map Features offers and what is picked in it, apart from the window that shows it: its pages,
-// their kinds, the sides and variants, and the search through them all.
+// Port-only (Redux HD): what Map Features offers and what is picked in it, apart from the window that shows it
+// (MapFeaturesPane on Windows, window/LibraryPanel): its pages, their kinds, the sides and variants, and the search
+// through them all. 1998's was a floating tool bar (0x00527db0 on) of four by four pictures; the commands, messages and
+// choices are its.
 
 /// <summary>What takes the pieces picked: the view of the map.</summary>
 class PieceTaker
@@ -44,6 +47,7 @@ public:
     /// <summary>The matches of a page's kind, under its heading.</summary>
     struct Group
     {
+        /// <summary>The page's name, then the kind's, in UTF-8.</summary>
         std::string heading;
         size_t first = 0;
         size_t count = 0;
@@ -60,7 +64,10 @@ public:
 
     /// <summary>Shows the first page, of a match's map or a solo one: another map's pieces may be others.</summary>
     void start(bool forMatch);
-    /// <summary>Shows page <paramref name="page"/>, putting back what was picked.</summary>
+    /// <summary>
+    /// Shows page <paramref name="page"/> at kind <paramref name="kind"/> if it has it, else at its first, putting back
+    /// what was picked.
+    /// </summary>
     void showPage(PiecePage page, int32_t kind = 0);
     /// <summary>Shows the page <paramref name="delta"/> after this one, or before; 0 draws its pictures again.</summary>
     void cyclePage(int32_t delta);
@@ -74,16 +81,24 @@ public:
     void pickFound(size_t index);
     void setSide(int32_t side);
     void setVariant(int32_t variant);
-    /// <summary>Asks the view again which pieces can be picked and which one is.</summary>
+    /// <summary>
+    /// Asks the view again which of the page's pieces can be picked and which one is, and the same of the matches that
+    /// <paramref name="isShown"/> says show: with much of the map selected, each takes a walk over it. A window asks again
+    /// as it gets the time, and after each step here.
+    /// </summary>
     /// <returns>Whether any of it changed.</returns>
-    bool update();
+    bool update(const std::function<bool(size_t)>& isShown);
     /// <summary>The picture of match <paramref name="index"/>, drawn the first time it shows.</summary>
     const Thumbnail& foundPicture(size_t index);
+    /// <summary>Whether a match drawn has no picture: the same search again leaves it out, as its page does.</summary>
+    bool hasLostMatch() const { return _hasLostMatch; }
 
     /// <summary>The data of the piece picked, or of the one with command <paramref name="command"/>; else -1.</summary>
     int32_t pickedData() const;
     int32_t dataOf(UINT command) const;
 
+    /// <summary>Whether <see cref="start"/> has shown a page yet.</summary>
+    bool isStarted() const { return _isStarted; }
     PiecePage page() const { return _page; }
     const std::vector<PieceKind>& kinds() const { return _kinds; }
     int32_t kind() const { return _kind; }
@@ -107,6 +122,10 @@ public:
 private:
     void fillCatalogue();
     void fillKind(int32_t kind);
+    /// <summary>Asks the view about <paramref name="tile"/>.</summary>
+    /// <returns>Whether its state changed.</returns>
+    bool ask(Tile& tile);
+    bool askPage();
     void takeChoicesOf(int32_t kind);
     void freeKindsShapes();
     void unpick();
@@ -114,6 +133,9 @@ private:
     void pickUnit(const Tile& tile);
     void pickAgain();
     bool hasSides() const { return _page == PiecePage::Buildings || _page == PiecePage::Units; }
+
+    /// <summary>A 'Mech's variant at first: J, the last of A, W and J.</summary>
+    static constexpr int32_t FIRST_VARIANT = 2;
 
     PieceTaker& _taker;
     bool _isForMatch = false;
@@ -126,9 +148,10 @@ private:
     std::vector<Tile> _tiles;
     int32_t _side = 0;
     bool _canChooseSide = true;
-    int32_t _variant = 0;
+    int32_t _variant = FIRST_VARIANT;
     bool _canChooseVariant = true;
     bool _isSearching = false;
+    bool _hasLostMatch = false;
     /// <summary>Every page's pieces, their names and their pictures, once a search has begun.</summary>
     std::vector<Piece> _catalogue;
     std::vector<MCSearchName> _names;

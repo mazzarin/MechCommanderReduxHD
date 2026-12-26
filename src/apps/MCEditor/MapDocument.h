@@ -26,6 +26,11 @@ struct MCMissionReading;
 class MoverObject;
 class UnitBrain;
 
+namespace MCMapPictures
+{
+    struct MCMapData; // terrain/MCMapPictures.h
+}
+
 /// <summary>Port-only (Redux HD): a map there is to open.</summary>
 struct MapListing
 {
@@ -350,6 +355,11 @@ public:
     void keepMovement(const CString& name, const CString& elvName, std::string_view fit);
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
+    /// <summary>
+    /// Port-only (Redux HD): the map as it is now, as its HD tactical map is drawn from it: what a save would write,
+    /// kept in memory; what went wrong otherwise.
+    /// </summary>
+    std::expected<MCMapPictures::MCMapData, std::string> mapNow();
     /// <summary>
     /// The full save: makes Data\Missions and its WARRIORS folder, checks its files can be written
     /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),

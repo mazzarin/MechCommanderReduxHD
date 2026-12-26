@@ -35,7 +35,6 @@
 #include "TileLibrary.h"
 #include "ToolFactory.h"
 #include "UndoList.h"
-#include "VertexTool.h"
 #include "ViewTools.h"
 #include "X87Extended.h"
 #include "resource.h"
@@ -78,8 +77,6 @@ namespace
         WM_SETCURSOR,   WM_EDITOR_SELECT_OBJECT, WM_EDITOR_SELECT_MOVER, WM_EDITOR_CENTRE_ON_TACTICAL};
     /// <summary>The caption of the views' message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
-    /// <summary>The Raise and Lower tools' steps (0x004faed4, 0x004faed8).</summary>
-    inline constexpr int32_t RAISE_STEP = 1;
     /// <summary>The last commands the building and unit buttons' update ranges cover.</summary>
     inline constexpr int32_t OBJECT_COMMANDS_LAST = 202;
     inline constexpr int32_t MOVER_COMMANDS_LAST = 300;
@@ -1569,8 +1566,7 @@ void DreditorView::OnIdsAssignASpecificHeight()
     }
 
     playClickSound();
-    VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
-    SetHeightDialog dialog(*map(), mover, this);
+    SetHeightDialog dialog(*map(), this);
     dialog.DoModal();
     mapChanged();
 }
@@ -1734,9 +1730,11 @@ void DreditorView::OnTerrainCommand(UINT nID)
 
 void DreditorView::OnOverlayCommand(UINT nID)
 {
+    // The one in use is put away, which changes nothing in the frame.
+    const bool isPutAway = toolCommand == static_cast<int32_t>(nID);
     overlayCommand(nID);
 
-    if (auto* frame = static_cast<CFrameWnd*>(AfxGetApp()->GetMainWnd()); frame != nullptr)
+    if (auto* frame = static_cast<CFrameWnd*>(AfxGetApp()->GetMainWnd()); frame != nullptr && !isPutAway)
     {
         frame->RecalcLayout(TRUE);
     }

@@ -13,7 +13,7 @@
 namespace
 {
     constexpr int32_t NO_PICK = -1;
-    /// <summary>A 'Mech's variants: A, B and C.</summary>
+    /// <summary>A 'Mech's variants, A, W and J: their names are strings one after another.</summary>
     constexpr int32_t VARIANT_COUNT = 3;
     /// <summary>What stands between a page's name and its kind's over the matches: a single right angle quote.</summary>
     constexpr char HEADING_SEPARATOR[] = " \u203a ";
@@ -31,11 +31,10 @@ namespace
 void MapFeaturesModel::start(bool forMatch)
 {
     _isForMatch = forMatch;
-    _isSearching = false;
-    _catalogue.clear();
-    _found.clear();
-    // The view starts with the select tool, so nothing has to be put back.
+    search(CString());
+    // The view starts with the select tool, so nothing has to be put back; the shapes were the last map's.
     _isStarted = false;
+    _page = PiecePage::Terrains;
     showPage(PiecePage::Terrains);
 }
 
@@ -101,6 +100,7 @@ void MapFeaturesModel::search(const CString& typed)
     _found.clear();
     _foundPieces.clear();
     _groups.clear();
+    _hasLostMatch = false;
     _isSearching = !words.IsEmpty();
 
     if (!_isSearching)
@@ -136,11 +136,11 @@ void MapFeaturesModel::search(const CString& typed)
     for (const std::vector<size_t>& group : groups)
     {
         const std::string& kind = _names[group.front()].Kind;
-        std::string heading = static_cast<LPCTSTR>(pageName(_catalogue[group.front()].page));
+        std::string heading = MCWindows1252::Utf8Of(static_cast<LPCTSTR>(pageName(_catalogue[group.front()].page)));
 
         if (!kind.empty())
         {
-            heading += HEADING_SEPARATOR + kind;
+            heading += HEADING_SEPARATOR + MCWindows1252::Utf8Of(kind);
         }
 
         _groups.push_back({.heading = std::move(heading), .first = _found.size(), .count = group.size()});
@@ -151,8 +151,6 @@ void MapFeaturesModel::search(const CString& typed)
             _foundPieces.push_back(match);
         }
     }
-
-    update();
 }
 
 const Thumbnail& MapFeaturesModel::foundPicture(size_t index)
@@ -189,6 +187,7 @@ const Thumbnail& MapFeaturesModel::foundPicture(size_t index)
             {
                 // Its page doesn't show it either, as when its art can't be read: the next search doesn't find it.
                 _names[i] = {};
+                _hasLostMatch = true;
             }
         }
 
@@ -217,7 +216,7 @@ void MapFeaturesModel::pickFound(size_t index)
     }
 
     // The page's pieces as the view has them now: usable or not, picked or not.
-    update();
+    askPage();
     const auto tile =
         std::ranges::find_if(_tiles, [&piece](const Tile& entry) { return entry.piece.command == piece.command; });
 
@@ -336,7 +335,6 @@ void MapFeaturesModel::fillKind(int32_t kind)
     }
 
     takeChoicesOf(_kind);
-    update();
 }
 
 void MapFeaturesModel::takeChoicesOf(int32_t kind)
@@ -442,7 +440,7 @@ void MapFeaturesModel::pick(size_t index)
         pickUnit(tile);
     }
 
-    update();
+    askPage();
 }
 
 void MapFeaturesModel::pickAgain()
@@ -455,12 +453,12 @@ void MapFeaturesModel::pickAgain()
     }
 
     _version++;
-    update();
+    askPage();
 }
 
 void MapFeaturesModel::setSide(int32_t side)
 {
-    if (_canChooseSide && side != _side)
+    if (_canChooseSide)
     {
         _side = side;
         pickAgain();
@@ -469,29 +467,49 @@ void MapFeaturesModel::setSide(int32_t side)
 
 void MapFeaturesModel::setVariant(int32_t variant)
 {
-    if (_canChooseVariant && variant != _variant)
+    if (_canChooseVariant)
     {
         _variant = variant;
         pickAgain();
     }
 }
 
-bool MapFeaturesModel::update()
+bool MapFeaturesModel::ask(Tile& tile)
+{
+    const CommandState state = _taker.stateOfPiece(tile.piece.command);
+    // Two kinds' pictures may share a command: only the page's own is picked.
+    const bool isPicked =
+        state.isChecked && tile.piece.page == _page && tile.piece.kind == (_kinds.empty() ? 0 : _kind);
+    const bool isChanged = state.isEnabled != tile.isEnabled || isPicked != tile.isPicked;
+    tile.isEnabled = state.isEnabled;
+    tile.isPicked = isPicked;
+    _version += isChanged ? 1 : 0;
+    return isChanged;
+}
+
+bool MapFeaturesModel::askPage()
 {
     bool isChanged = false;
-    const auto ask = [&](Tile& tile)
-    {
-        const CommandState state = _taker.stateOfPiece(tile.piece.command);
-        // Two kinds' pictures may share a command: only the page's own is picked.
-        const bool isPicked =
-            state.isChecked && tile.piece.page == _page && tile.piece.kind == (_kinds.empty() ? 0 : _kind);
-        isChanged = isChanged || state.isEnabled != tile.isEnabled || isPicked != tile.isPicked;
-        tile.isEnabled = state.isEnabled;
-        tile.isPicked = isPicked;
-    };
 
-    std::ranges::for_each(_tiles, ask);
-    std::ranges::for_each(_found, ask);
-    _version += isChanged ? 1 : 0;
+    for (Tile& tile : _tiles)
+    {
+        isChanged |= ask(tile);
+    }
+
+    return isChanged;
+}
+
+bool MapFeaturesModel::update(const std::function<bool(size_t)>& isShown)
+{
+    bool isChanged = askPage();
+
+    for (size_t i = 0; i < _found.size(); i++)
+    {
+        if (isShown(i))
+        {
+            isChanged |= ask(_found[i]);
+        }
+    }
+
     return isChanged;
 }
