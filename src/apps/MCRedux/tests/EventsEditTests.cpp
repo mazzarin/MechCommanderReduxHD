@@ -587,6 +587,9 @@ TEST_CASE("Events box: a condition's settings are the map's own things, and say 
     any.removeAmong(0);
     any.removeAmong(0);
     CHECK_EQ(any.mistake(), "Add a condition.");
+    CHECK_EQ(any.settings().front().caption, "One of these is enough");
+    any.setNot(true);
+    CHECK_EQ(any.settings().front().caption, "None of these may be so");
 }
 
 TEST_CASE("Events box: an action's settings are the map's own things, and say what is missing")

@@ -688,8 +688,9 @@ std::vector<EventSetting> EventPartEdit::conditionSettings() const
             settings.push_back(numberSetting("Chance (%)", 1, MCMissionLimit::Percent));
             break;
         case MCEventAsk::AnyOf:
-            settings.push_back(
-                {.id = EventSettingId::Among, .kind = EventSettingKind::Parts, .caption = "One of these is enough"});
+            settings.push_back({.id = EventSettingId::Among,
+                                .kind = EventSettingKind::Parts,
+                                .caption = _isNot ? "None of these may be so" : "One of these is enough"});
             break;
         case MCEventAsk::Not:
             break;
