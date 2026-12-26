@@ -1306,6 +1306,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A right click does nothing while you pick something on the map, and a unit can't be rotated from its menu while its
   settings are open: they could be left with a unit that was gone.
 - Taking another tool while you pick a path takes the path's lines off the map.
+- **Mission > Objectives** waits while you pick something on the map. It closed the box that waited for the pick, and what
+  you had changed in it was lost.
+- What was selected before a pick on the map is selected again after it. The pick left nothing selected.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
 - The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
