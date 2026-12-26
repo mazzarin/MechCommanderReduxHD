@@ -71,6 +71,8 @@ struct MCUnscriptedUnit
 {
     MCMapPiece Unit;
     std::string Script;
+    /// <summary>Its name has a letter that no script's can, there or not.</summary>
+    bool IsMisnamed = false;
 };
 
 /// <summary>A drop zone on ground its units can't walk on.</summary>

@@ -286,10 +286,13 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
 
     for (const MCUnscriptedUnit& unit : map.UnscriptedUnits)
     {
-        problems.push_back({MCMapProblemKind::UnscriptedUnit,
-                            std::format("{} runs the script \"{}\", which isn't in Data\\Missions\\Warriors.",
-                                        WithArticle(unit.Unit.Name), unit.Script),
-                            unit.Unit});
+        problems.push_back(
+            {MCMapProblemKind::UnscriptedUnit,
+             std::format("{} runs the script \"{}\"{}", WithArticle(unit.Unit.Name), unit.Script,
+                         unit.IsMisnamed ? ". A script's name can have only the letters A to Z, numbers, "
+                                           "spaces, \"-\", \".\" and \"_\"."
+                                         : ", which isn't in Data\\Missions\\Warriors."),
+             unit.Unit});
     }
 
     for (const MCUnmendedUnit& unit : map.UnmendedUnits)

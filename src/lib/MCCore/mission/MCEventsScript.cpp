@@ -801,7 +801,7 @@ std::string MCEventsScript::RefusedOf(int32_t part)
 }
 
 MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
-                               bool isMatch)
+                               const std::vector<int32_t>& awaited, bool isMatch)
     : _events(std::move(events)), _objectives(std::move(objectives)), _isMatch(isMatch)
 {
     for (const MCScriptEvent& event : _events)
@@ -829,13 +829,18 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
         }
     }
 
-    // A match's objectives ask the host's game what was captured, and the next host's must say the same.
+    // A match's objectives and orders ask the host's game what was captured, and the next host's must say the same.
     for (const MCScriptObjective& objective : _objectives)
     {
         if (_isMatch)
         {
             AddHeld(objective.Captures, _held);
         }
+    }
+
+    if (_isMatch)
+    {
+        AddHeld(awaited, _held);
     }
 
     std::ranges::sort(_waiting);

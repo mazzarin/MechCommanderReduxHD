@@ -1198,7 +1198,10 @@ namespace
             }
         }
 
-        /// <summary>Notes a target to capture that the game can't: a turret, a gate, a rock.</summary>
+        /// <summary>
+        /// Notes a target to capture that the game can't: a turret, a gate, a rock; and of the units, any but a vehicle,
+        /// which alone a script lets be captured (setCaptureable, MCAblEffects).
+        /// </summary>
         void checkCapture(std::string_view path, std::string_view who, std::string_view name)
         {
             const MCOptionalRef<const MCMissionBuilding> building = _mission.FindBuilding(name);
@@ -1207,6 +1210,14 @@ namespace
             if (object != nullptr && !objectLibrary->isCapturable(object->id))
             {
                 note(path, std::format("{}: a \"{}\" can't be captured", who, objectTypeName(object->id)));
+            }
+
+            const MCOptionalRef<const MCMissionUnitSource> unit = _mission.FindUnit(name);
+            const std::optional<UnitType> type = unit.has_value() ? _names.findType(unit->get().Type) : std::nullopt;
+
+            if (type.has_value() && (type->type->objectClass != OBJECT_CLASS_VEHICLE || type->type->isInfantry))
+            {
+                note(path, std::format("{}: a \"{}\" can't be captured", who, type->name()));
             }
         }
 

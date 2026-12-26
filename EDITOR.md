@@ -1121,6 +1121,7 @@ Click a problem to select its cause on the map.
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
+| "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
@@ -1666,7 +1667,7 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 | `"damaged to"` | 1 to 99, the part of its health in percent |
 | `"destroyed"` | The name of a building or a unit |
 | `"wall destroyed"` | The position of a wall or a bridge |
-| `"captured"` | The name of a building |
+| `"captured"` | The name of a building or a vehicle |
 
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
@@ -1739,6 +1740,10 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
 computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
 counts its **Rounds** again from the first round.
+
+In a map with 232 computer units, each unit can have approximately 250 orders, with the orders that events give to it. If
+one unit has more, all the units start again from their first order in the game of the next host. A map with fewer units
+has room for more orders.
 
 #### Conditions
 
@@ -2034,7 +2039,7 @@ again](#change-the-file).
 
 Two commands do not change the same map at the same time. The second command waits for a maximum of 10 seconds. If the
 first command does not stop in that time, the second command changes nothing, and its text tells you this. The editor also
-does not save or delete a map while a command changes it.
+does not open, save or delete a map while a command changes it.
 
 If you stop a command while it writes a map, the files of the map can be incomplete. The next command restores them, and
 its text tells you this.
@@ -2278,7 +2283,7 @@ To use `--data` each time, make a shortcut:
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. If there is a recovery copy, open it. If there is none, make your last changes again. |
 | "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
-| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then save again. |
+| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then try again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
@@ -2365,7 +2370,8 @@ endfunction;
 ### A Script for a Unit
 
 1. Write the script. The archive `MISSION.FST` contains the scripts of the 1998 units.
-2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Do not end its name with `Orders`.
+2. Put it in the folder `Data\Missions\Warriors`, with the extension `.abl`. Its name can have only the letters A to Z,
+   numbers, spaces, `-`, `.` and `_`. Do not end the name with `Orders`.
 3. Open the [settings of the unit](#unit-settings).
 4. In **Own script**, type the name of the file without `.abl`. In the text file of the mission, write
    `"script": "lookout"`.

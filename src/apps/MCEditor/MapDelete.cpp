@@ -163,10 +163,12 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): deletes the rows of the missions called <paramref name="name"/> and <paramref name="files"/>.
-    /// When one of them stays, all the rows do; the files are the caller's to put back.
+    /// When one of them stays, all the rows do; the files, whose copies are in <paramref name="backup"/>, are the caller's
+    /// to put back.
     /// </summary>
     /// <returns>What couldn't be deleted.</returns>
-    std::optional<CString> deleteAll(DaoDatabase& database, const CString& name, const std::vector<CString>& files)
+    std::optional<CString> deleteAll(DaoDatabase& database, const CString& name, const std::vector<CString>& files,
+                                     SaveBackup& backup)
     {
         try
         {
@@ -174,6 +176,13 @@ namespace
             deleteRows(database, name);
             std::optional<CString> kept = deleteFiles(files);
 
+            if (!kept.has_value())
+            {
+                kept = backup.settle();
+            }
+
+            // Last: a delete cut short before this leaves rows without a map, which the list doesn't show and a new map
+            // called so takes over. The other way round the map would be back without its mission.
             if (!kept.has_value())
             {
                 transaction.Commit();
@@ -216,7 +225,7 @@ bool deleteMap(DaoDatabase& database, const CString& name)
 
         if (!kept.has_value())
         {
-            kept = deleteAll(database, name, files);
+            kept = deleteAll(database, name, files, backup);
 
             if (!kept.has_value())
             {

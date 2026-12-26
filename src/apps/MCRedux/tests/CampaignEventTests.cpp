@@ -384,7 +384,10 @@ namespace
 
 namespace
 {
-    /// <summary>Two plants, one for the allies to take and one for the player, each with an event for either.</summary>
+    /// <summary>
+    /// Two plants, one for the allies to take and one for the player, each with an event for either; and an enemy's two
+    /// trucks, which only orders wait to see captured: an ally's own, and those an event gives another.
+    /// </summary>
     constexpr std::string_view Captors = R"text({
   "format": 1,
   "kind": "solo",
@@ -396,13 +399,33 @@ namespace
   },
   "units": {
     "friend": { "type": "Bulldog", "at": [150, 200], "side": "allied", "orders": { "do": "none" } },
+    "waiter": {
+      "type": "Bulldog", "at": [100, 200], "side": "allied",
+      "orders": [
+        { "do": "none", "until": { "captured": "truck" } },
+        { "do": "go to", "path": [[115, 200]], "speed": "run" }
+      ]
+    },
+    "told": { "type": "Bulldog", "at": [100, 230], "side": "allied", "orders": { "do": "none" } },
+    "truck": { "type": "Sedan", "at": [160, 270], "side": "enemy", "orders": { "do": "none" } },
+    "second truck": { "type": "Sedan", "at": [180, 270], "side": "enemy", "orders": { "do": "none" } },
     "foe": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
   },
   "events": {
     "mill, player": { "when": { "captured": "mill", "by": "player" }, "do": { "alarm": "on" } },
     "mill, allies": { "when": { "captured": "mill", "by": "allied" }, "do": { "alarm": "on" } },
     "depot, player": { "when": { "captured": "depot", "by": "player" }, "do": { "alarm": "on" } },
-    "depot, allies": { "when": { "captured": "depot", "by": "allied" }, "do": { "alarm": "on" } }
+    "depot, allies": { "when": { "captured": "depot", "by": "allied" }, "do": { "alarm": "on" } },
+    "wait": {
+      "when": { "time": "0:01" },
+      "do": {
+        "orders": [
+          { "do": "none", "until": { "captured": "second truck" } },
+          { "do": "go to", "path": [[115, 230]], "speed": "run" }
+        ],
+        "for": ["told"]
+      }
+    }
   },
   "objectives": [{ "do": "destroy all enemies" }]
 }
@@ -466,6 +489,21 @@ TEST_CASE_ISOLATED("Map editor: a solo mission's events tell the player's captur
     Capture(played, Players, "depot");
     Play(15);
     CHECK_EQ(Happened(), "0110");
+
+    // A vehicle is captured too, and the orders that wait for it go on.
+    CHECK(played.IsAt("waiter", 100.0f, 200.0f));
+    CHECK(played.IsAt("told", 100.0f, 230.0f));
+
+    for (const std::string_view truck : {"truck", "second truck"})
+    {
+        CHECK_EQ(played.Unit(truck)->IsCaptured(), 0);
+        Capture(played, Players, truck);
+        Play(25);
+        CHECK(played.Unit(truck)->IsCaptured() != 0);
+    }
+
+    CHECK(played.IsAt("waiter", 115.0f, 200.0f));
+    CHECK(played.IsAt("told", 115.0f, 230.0f));
 }
 
 /// <summary>What the events are held to: 1998's own script.</summary>

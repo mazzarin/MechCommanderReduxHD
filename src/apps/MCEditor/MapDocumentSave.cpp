@@ -212,20 +212,20 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
                                [](const CString& file)
                                { return EditorSaveFile{.path = file, .how = EditorFileWrite::Replaced}; });
 
+        // The map maker's own script comes with the mission to another name, and to its own if it isn't there yet.
+        if (const std::optional<std::vector<uint8_t>> script = ownScript().value_or(std::nullopt);
+            script.has_value() && (missionName().CompareNoCase(name) != 0 || FileBytes(ownScriptPath(name)) != script))
+        {
+            files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
+            files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});
+        }
+
         // The mission's FIT and script, FitAbl's files.
         if (save == MissionSave::Full)
         {
             for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
             {
                 files.push_back({dataPath + MISSIONS_FOLDER + "\\" + name + suffix, EditorFileWrite::Alone});
-            }
-
-            // The map maker's own script comes with the mission to a name that doesn't have it yet.
-            if (const std::optional<std::vector<uint8_t>> script = ownScript().value_or(std::nullopt);
-                script.has_value() && FileBytes(ownScriptPath(name)) != script)
-            {
-                files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
-                files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});
             }
         }
     }
@@ -248,10 +248,7 @@ bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSav
     if (withMission)
     {
         files.push_back({dataPath + TEDITOR_FOLDER + "\\" + FITABL_FILE, EditorFileWrite::Shared});
-    }
 
-    if (withMission && save == MissionSave::Full)
-    {
         // Taken for none, the map maker's own script would be left out of the mission's, or written over.
         for (const CString& script : {ownScriptPath(missionName()), ownScriptPath(mapNameOf(withoutExtension(path)))})
         {
@@ -650,9 +647,10 @@ bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave s
     try
     {
         // A file it couldn't write stops the save before the first is written, not halfway. The files are copied once every
-        // question is answered: another program may write them while one waits.
+        // question is answered: another program may write them while one waits, or while the save waits for its turn.
+        const std::array<FileStamp, 3> asked = stampsOf(withoutExtension(path));
         isSaved = canWriteSave(path, withMission, save) && mayBeSaved(path, withMission, save) &&
-                  SayAfter([&] { return writeWhole(path, withMission, save); });
+                  SayAfter([&] { return writeWhole(path, withMission, save, asked); });
     }
     catch (CException* exception)
     {
@@ -670,7 +668,8 @@ bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave s
     return isSaved;
 }
 
-bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave save)
+bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave save,
+                             const std::array<FileStamp, 3>& asked)
 {
     const CString name = mapNameOf(withoutExtension(path));
     const std::optional<MapTurn> turn = takeMapTurn(name, WINDOW_TURN_WAIT);
@@ -684,6 +683,11 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
     if (!putBackCutShort(name))
     {
         isPutBack = false;
+        return false;
+    }
+
+    if (!isAsAsked(withoutExtension(path), asked, withMission))
+    {
         return false;
     }
 
@@ -722,7 +726,8 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
 
     try
     {
-        // The rows are the save's too: they are kept once every file is written, before the copies go.
+        // The rows are the save's too: they are kept once every file is written and is there to stay. Cut short between the
+        // two, the save leaves its files with the rows before it, which the mission's text goes over as it opens.
         std::optional<DaoTransaction> rows;
 
         if (withMission)
@@ -735,6 +740,16 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
         if (isWritten && withMission)
         {
             map->keepOrders(save);
+        }
+
+        if (const std::optional<CString> list = isWritten ? _backup->settle() : std::nullopt; list.has_value())
+        {
+            reportOpenFailure(FILE_WRITE_FAILED, *list);
+            isWritten = false;
+        }
+
+        if (isWritten && withMission)
+        {
             rows->Commit();
         }
     }
@@ -764,7 +779,10 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
 
 bool MapDocument::writeSave(const CString& path, bool withMission, MissionSave save)
 {
-    if (!saveMap(path, withMission, save) || (save == MissionSave::Full && !writeRest(path, withMission)))
+    const CString name = mapNameOf(withoutExtension(path));
+
+    if (!saveMap(path, withMission, save) || (withMission && !writeOwnScript(name)) ||
+        (save == MissionSave::Full && !writeRest(path, withMission)))
     {
         return false;
     }
@@ -775,9 +793,27 @@ bool MapDocument::writeSave(const CString& path, bool withMission, MissionSave s
     }
 
     // Last, once the mission that takes its place is whole.
-    const CString name = mapNameOf(withoutExtension(path));
-
     return deleteFiles(filesOfOtherKind(database, name, map->isMatchMap()));
+}
+
+bool MapDocument::writeOwnScript(const CString& name)
+{
+    // Read again, for a question may have waited: one that's gone unread since isn't one the mission hasn't.
+    const std::expected<std::optional<std::vector<uint8_t>>, CString> script = ownScript();
+
+    if (!script.has_value())
+    {
+        reportOpenFailure(FILE_READ_FAILED, script.error());
+        return false;
+    }
+
+    if (!copyOwnScript(*script, name))
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, ownScriptPath(name));
+        return false;
+    }
+
+    return true;
 }
 
 bool MapDocument::writeRest(const CString& path, bool withMission)
@@ -885,21 +921,6 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         writer.capturable = partsToCapture(*map);
         writer.allowedLater = partsAllowedLater(*map);
         writer.takenSides = sidesOfTaken(*map);
-
-        // Read again, for a question may have waited: one that's gone unread since isn't one the mission hasn't.
-        const std::expected<std::optional<std::vector<uint8_t>>, CString> script = ownScript();
-
-        if (!script.has_value())
-        {
-            reportOpenFailure(FILE_READ_FAILED, script.error());
-            return false;
-        }
-
-        if (!copyOwnScript(*script, name))
-        {
-            reportOpenFailure(FILE_WRITE_FAILED, ownScriptPath(name));
-            return false;
-        }
 
         writer.ownScript = ownScriptOf(name);
 

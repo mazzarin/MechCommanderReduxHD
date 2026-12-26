@@ -976,7 +976,9 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"until\": { \"destroyed\": \"late\" }", text),
              "36: sent: a unit's orders can't wait for its own end\n36: sent: \"go to\" needs a \"path\"");
     CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"path\": [[90, 90]], \"until\": { \"captured\": \"late\" }", text),
-             "36: sent: no building is named \"late\"");
+             "36: sent: a unit's orders can't wait for its own end");
+    CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"path\": [[90, 90]], \"until\": { \"captured\": \"towre\" }", text),
+             "36: sent: no building or unit is named \"towre\"; did you mean \"tower\"?");
     CHECK_EQ(MistakesWith("\"for\": \"late\"", "\"for\": \"later\"", text),
              "36: sent: no unit is named \"later\"; did you mean \"late\"?");
     CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),

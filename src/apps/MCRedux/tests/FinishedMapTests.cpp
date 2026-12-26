@@ -563,7 +563,38 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
             std::filesystem::rename(missions / "ground_OWN.old", missions / "ground_OWN.abi");
         }
 
-        for (const std::string_view copy : {"mycopy", "saved", "ground"})
+        // Another's script that has the name isn't taken for it.
+        {
+            const std::filesystem::path theirs = missions / "theirs_OWN.abi";
+            WriteBytes(theirs, "// theirs\n");
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("theirs"), false));
+            document.nameDocument(game.MapPath("theirs"));
+
+            for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+            {
+                answerNextEditorMessage(IDNO);
+                CHECK(!document.saveWhole(game.MapPath("theirs"), true, save));
+                CHECK_EQ(Bytes(theirs), "// theirs\n");
+            }
+
+            answerNextEditorMessage(IDYES);
+            CHECK(document.saveWhole(game.MapPath("theirs"), true, MissionSave::Full));
+        }
+
+        // Quick Save leaves all of the mission for the next time the map is open.
+        for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(save == MissionSave::Quick ? OwnMap : "quick"), true));
+            CHECK(document.saveWhole(game.MapPath("quick"), true, save));
+            CHECK_EQ(Bytes(missions / "quick_OWN.abi"), OwnPart);
+        }
+
+        for (const std::string_view copy : {"mycopy", "saved", "ground", "theirs", "quick"})
         {
             CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
             CHECK(Bytes(missions / std::format("{}.ABL", copy)).contains(" OwnPass;"));

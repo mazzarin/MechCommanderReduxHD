@@ -151,12 +151,17 @@ bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CStr
            ReplaceFileBytes(ownScriptPath(name), *script);
 }
 
+bool isUnitScriptName(std::string_view script)
+{
+    // As MCMapProblemsOf says them.
+    static constexpr std::string_view OTHER_LETTERS = "-. ";
+    return std::ranges::all_of(script,
+                               [](char letter) { return isNameLetter(letter) || OTHER_LETTERS.contains(letter); });
+}
+
 bool UnitScripts::has(const std::string& script)
 {
-    static constexpr std::string_view OTHER_LETTERS = "-. ";
-
-    if (!std::ranges::all_of(script,
-                             [](char letter) { return isNameLetter(letter) || OTHER_LETTERS.contains(letter); }))
+    if (!isUnitScriptName(script))
     {
         return false;
     }

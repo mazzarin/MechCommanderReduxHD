@@ -69,12 +69,41 @@ namespace
         }
 
         /// <summary>
+        /// The part numbers of what the units' orders, their own and those an event gives them, wait to see captured; 0 for
+        /// each that waits for nothing.
+        /// </summary>
+        std::vector<int32_t> awaitedByOrders() const
+        {
+            std::vector<int32_t> parts;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                for (const MCEventAction& act : event.Do)
+                {
+                    std::ranges::transform(scriptOrdersOf(_map, act.Orders), std::back_inserter(parts),
+                                           &MCScriptOrder::UntilCaptured);
+                }
+            }
+
+            for (const EditorObject* object : _map.movers)
+            {
+                const UnitBrain& first = *static_cast<const MoverObject&>(*object).brain;
+                parts.push_back(targetPart(_map, first.until.captured));
+                std::ranges::transform(first.then, std::back_inserter(parts),
+                                       [this](const std::unique_ptr<UnitBrain>& order)
+                                       { return targetPart(_map, order->until.captured); });
+            }
+
+            return parts;
+        }
+
+        /// <summary>
         /// The part numbers of what the events and the units' orders wait to see captured, and of what an event refuses
         /// (partsToCapture): that may be captured until then.
         /// </summary>
         std::vector<int32_t> toCapture() const
         {
-            std::vector<int32_t> parts;
+            std::vector<int32_t> parts = awaitedByOrders();
             const std::vector<int32_t> later = allowedLater();
 
             for (const MCMissionEvent& event : _mission.Events)
@@ -88,19 +117,7 @@ namespace
                     {
                         std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
                     }
-
-                    std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
-                                           { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
                 }
-            }
-
-            for (const EditorObject* object : _map.movers)
-            {
-                const UnitBrain& first = *static_cast<const MoverObject&>(*object).brain;
-                parts.push_back(targetPart(_map, first.until.captured));
-                std::ranges::transform(first.then, std::back_inserter(parts),
-                                       [this](const std::unique_ptr<UnitBrain>& order)
-                                       { return targetPart(_map, order->until.captured); });
             }
 
             std::erase_if(parts, [&later](int32_t part) { return std::ranges::contains(later, part); });
@@ -561,9 +578,8 @@ namespace
             {
                 const auto isSame = [this, &thing = things[i]](const MCEventThing& other)
                 {
-                    return thing == other ||
-                           (thing.Cell.has_value() && other.Cell.has_value() && wallAt(*thing.Cell).has_value() &&
-                            wallAt(*thing.Cell) == wallAt(*other.Cell));
+                    return thing == other || (thing.Cell.has_value() && other.Cell.has_value() && isWall(*thing.Cell) &&
+                                              tileOf(*thing.Cell) == tileOf(*other.Cell));
                 };
 
                 const auto last = things.begin() + static_cast<std::ptrdiff_t>(i);
@@ -579,12 +595,18 @@ namespace
             }
         }
 
-        /// <summary>The number the game knows a cell's wall or bridge by; none without one.</summary>
-        std::optional<int32_t> wallAt(const MCMapCell& at) const
+        bool isWall(const MCMapCell& at) const
         {
-            return _map.isCellInGrid(at.Col, at.Row) && _map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE
-                       ? std::optional(_map.wallPartId(at.Col, at.Row))
-                       : std::nullopt;
+            return _map.isCellInGrid(at.Col, at.Row) && _map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE;
+        }
+
+        /// <summary>
+        /// The tile a cell is on, which has one wall or bridge at most. Its number would tell two apart as well, but takes a
+        /// look at every object of the map (EditorMap::wallPartId).
+        /// </summary>
+        static MCMapCell tileOf(const MCMapCell& at)
+        {
+            return {.Col = at.Col / MAP_CELLS_PER_TILE, .Row = at.Row / MAP_CELLS_PER_TILE};
         }
 
         /// <summary>What stands where the building <paramref name="name"/> is; null for nothing.</summary>
@@ -738,17 +760,22 @@ std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionRea
 
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
 {
-    if (map.events.empty())
+    const MCMissionSource mission = missionOf(map);
+    EventNumbers numbers(map, mission);
+    const bool isMatch = mission.Kind == MCMissionKind::Match;
+    std::vector<int32_t> awaited = numbers.awaitedByOrders();
+
+    // Without events, a match's script still tells what was captured for the orders that wait for it: the next host's
+    // game goes by that.
+    if (map.events.empty() && (!isMatch || std::ranges::all_of(awaited, [](int32_t part) { return part == 0; })))
     {
         return std::nullopt;
     }
 
-    const MCMissionSource mission = missionOf(map);
-    EventNumbers numbers(map, mission);
     std::vector<MCScriptEvent> events;
     std::ranges::transform(mission.Events, std::back_inserter(events),
                            [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
-    return MCEventsScript(std::move(events), numbers.objectives(), mission.Kind == MCMissionKind::Match);
+    return MCEventsScript(std::move(events), numbers.objectives(), awaited, isMatch);
 }
 
 std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit)
