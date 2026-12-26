@@ -17,69 +17,10 @@
 #include "resource.h"
 
 #include <memory>
-#include <span>
 #include <vector>
 
 // The document's saves (0x00448670, 0x0044d110-0x0044d950): the save commands, the recovery copy and the saved maps' HD
 // pictures. MapDocumentSave.cpp has what they write.
-
-namespace
-{
-    /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
-    std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
-    {
-        // The magic and the table's end, then where each packet begins.
-        constexpr size_t TABLE_START = 8;
-        const auto offsetAt = [&](size_t at)
-        {
-            uint32_t offset = 0;
-            std::memcpy(&offset, &bytes[at], sizeof(offset));
-            return static_cast<size_t>(offset);
-        };
-
-        std::vector<std::vector<uint8_t>> packets;
-
-        if (bytes.size() < TABLE_START)
-        {
-            return packets;
-        }
-
-        const size_t tableEnd = (std::min)(offsetAt(sizeof(uint32_t)), bytes.size());
-
-        for (size_t at = TABLE_START; at + sizeof(uint32_t) <= tableEnd; at += sizeof(uint32_t))
-        {
-            const size_t next = at + sizeof(uint32_t);
-            const size_t end = next < tableEnd ? (std::min)(offsetAt(next), bytes.size()) : bytes.size();
-            const size_t begin = (std::min)(offsetAt(at), end);
-            packets.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(begin),
-                                 bytes.begin() + static_cast<ptrdiff_t>(end));
-        }
-
-        return packets;
-    }
-
-}
-
-std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
-{
-    // What's said of a missing template.fit is for a save.
-    const QuietSave quiet;
-    MapFileBytes files;
-    files.gTiles = tileSetStringOffset == GTILES_OFFSET;
-    files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
-    files.objectBlocks =
-        packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
-
-    if (movementNow() == nullptr)
-    {
-        return std::unexpected(std::string("the map's movement map can't be made"));
-    }
-
-    CMemFile datFile(MEMORY_FILE_GROWTH);
-    _movement->write(&datFile);
-    files.dat = bytesOf(datFile);
-    return mapDataOf(files, objectTypesPath);
-}
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {

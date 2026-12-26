@@ -147,7 +147,7 @@ On a Mac, you can do these tasks in the window of the editor:
 - Make a [new map](#the-new-map-box) for a match or for a solo mission.
 - Open a map of the game or a map of yours, with its mission or without it.
 - Look at the map and the **Tactical Map**.
-- Change the ground: paint terrain, put roads, walls and bridges, and change the height with the tools.
+- Change the ground: paint terrain, put roads, walls and bridges, and change the height.
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
 - Set the [objectives](#objectives) of each team.
@@ -164,8 +164,10 @@ On a Mac, you can do these tasks in the window of the editor:
 The window on a Mac has these differences:
 
 - **File > Open Recent** shows the last 4 maps.
-- The editor keeps the size of the window, the theme and the open panes for the next start. You cannot move the panes.
-  Use the **View** menu to open and close them.
+- The editor keeps the size of the window, the theme and the positions of the panes for the next start.
+- You can [move and close the panes](#move-and-close-the-panes). But a pane is always attached to an edge of the map or to
+  another pane, and its title does not have a pin.
+- The box of **Mission > Description** shows 8 lines of the text. To see more lines, turn the wheel of the mouse.
 - If you start the editor again for the same game folder, a message tells you that the editor is open.
 - **Write Distribution File...** asks for **Made by**, **Version** and the type of the file first. Then it asks for the
   folder and the name. There is no sound. The status bar shows "Wrote" and the name of the file.
@@ -293,7 +295,9 @@ variant.
 - To hide a pane at the edge of the window, click the pin in its title.
 - To show a pane or a toolbar again, click its name in the **View** menu.
 
-The editor keeps the positions for the next start. It keeps different positions for each scale of Windows.
+To stop the movement of a pane or of an edge on a Mac, push Esc before you release the button of the mouse.
+
+The editor keeps the positions for the next start. On Windows, it keeps different positions for each scale of the screen.
 
 ### Light and Dark Themes
 

@@ -389,6 +389,20 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (const bool isPress = step.verb == "press"; isPress || step.verb == "release")
+    {
+        const auto point = pointOf(window, step.rest);
+
+        if (!point)
+        {
+            return std::unexpected(point.error());
+        }
+
+        moveTo(*point);
+        pressAt(*point, SDL_BUTTON_LEFT, isPress);
+        return {};
+    }
+
     if (step.verb == "choose")
     {
         return choose(window, step.rest);
@@ -453,6 +467,11 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return expect(window, step.rest);
     }
 
+    if (step.verb == "wait")
+    {
+        return wait(window, step.rest);
+    }
+
     if (step.verb == "picture")
     {
         return window.writePicture(step.rest);
@@ -465,6 +484,34 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
     }
 
     return std::unexpected(std::format("there is no step {}", step.verb));
+}
+
+WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& rest)
+{
+    constexpr uint64_t LONGEST_WAIT = 30000;
+
+    if (rest != "tactical")
+    {
+        return std::unexpected(std::format("there is nothing to wait for named {}", rest));
+    }
+
+    if (window.tactical().isHd())
+    {
+        _waitEnds.reset();
+        return {};
+    }
+
+    const uint64_t now = SDL_GetTicks();
+    _waitEnds = _waitEnds.value_or(now + LONGEST_WAIT);
+
+    if (now >= *_waitEnds)
+    {
+        return std::unexpected("the tactical map isn't drawn in HD");
+    }
+
+    // The same step comes next.
+    _next--;
+    return {};
 }
 
 WindowScript::Done WindowScript::click(MainWindow& window, std::string rest)

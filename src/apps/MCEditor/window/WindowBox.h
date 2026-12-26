@@ -50,7 +50,8 @@ public:
         return std::nullopt;
     }
 
-    void cancel() { end(false); }
+    /// <summary>Its Cancel button, and Escape.</summary>
+    virtual void cancel() { end(false); }
     bool isDone() const { return _isDone; }
     bool isAccepted() const { return _isAccepted; }
 

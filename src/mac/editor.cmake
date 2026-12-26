@@ -5,8 +5,8 @@
 set(MC_EDITOR_WINDOW_DIR ${MC_EDITOR_DIR}/window)
 set(MC_EDITOR_WINDOW_SOURCES)
 
-foreach(name BoxFields EditorSettings FileBoxes FindPanel ForceBoxes FormBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
-             MissionBoxes NumberField ObjectiveBoxes PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
+foreach(name BoxFields EditorSettings FileBoxes FindPanel ForceBoxes FormBox HeightBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
+             MissionBoxes NumberField ObjectiveBoxes PaneFrame PaneLayout PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
              WindowBox WindowDocument WindowProgram WindowScript WindowUi)
   list(APPEND MC_EDITOR_WINDOW_SOURCES ${MC_EDITOR_WINDOW_DIR}/${name}.cpp)
 endforeach()
@@ -56,6 +56,7 @@ add_dependencies(MCEditor mc_editor_ui)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowPaneTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 # Its boxes' headers include each other from the editor's folder.

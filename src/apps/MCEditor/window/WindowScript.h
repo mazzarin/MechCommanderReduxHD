@@ -14,6 +14,8 @@
 //     click PLACE [right|double]     clicks there
 //     move PLACE                     moves the pointer there
 //     drag PLACE to PLACE            presses at the first, lets go at the second
+//     press PLACE                    presses there, and holds for the moves after it
+//     release PLACE                  lets go there
 //     choose #ID TEXT                chooses the line TEXT of a drop-down list
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
@@ -29,6 +31,7 @@
 //     expect whole #ID                          that an element's text isn't cut
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
+//     wait tactical                  goes on once the tactical map is Redux HD's of the map as it is
 //     picture FILE.png               writes the window as it shows
 //
 // A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "line #ID TEXT" of a list, "X,Y" in points, "#ID" of
@@ -69,6 +72,7 @@ private:
     Done wheel(MainWindow& window, const std::string& rest);
     static Done copy(const std::string& rest);
     Done expect(MainWindow& window, const std::string& rest);
+    Done wait(MainWindow& window, const std::string& rest);
     void fail(size_t line, const std::string& what);
 
     std::ostream& _out;
@@ -77,5 +81,7 @@ private:
     std::deque<int> _answers;
     std::deque<std::string> _files;
     std::string _lastMessage;
+    /// <summary>When a step that waits gives up, in milliseconds; none when none waits.</summary>
+    std::optional<uint64_t> _waitEnds;
     std::optional<std::string> _failure;
 };
