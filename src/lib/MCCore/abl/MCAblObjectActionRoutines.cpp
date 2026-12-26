@@ -32,6 +32,7 @@
 #include "object/MCForces.h"
 #include "object/MCContactSystem.h"
 #include "object/MCBigGameObject.h"
+#include "object/MCElemental.h"
 #include "object/MCGate.h"
 #include "object/MCGateType.h"
 #include "object/MCMoverGroup.h"
@@ -809,6 +810,43 @@ namespace
                                   ArmorFactor(armor[3]));
     }
 
+    /// <summary>
+    /// getunitstatus of a 'Mech or ground vehicle, <paramref name="weaponShare"/> of its weapons' effect left.
+    /// </summary>
+    auto MoverStatus(MCMover& mover, float weaponShare) -> double
+    {
+        const float armorStatus =
+            mover.ObjectClass == MCObjectClass::BattleMech ? MechStatus(mover) : VehicleStatus(mover);
+        // Port fix: wounds past 6 index past the table in the original.
+        const int32_t wounds = std::clamp(X87Ftol(mover.GetPilot()->Wounds), 0, 6);
+        const float pilotShare = mover.IsDestroyed() || mover.IsDisabled() ? 0.0f : WoundEffectiveness[wounds];
+        return pilotShare * armorStatus * weaponShare;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): what the unit whose script runs has left of itself (MCOwnStrength), which
+    /// <see cref="ExecHbGetUnitStatus"/> can't say of an Elemental, nor of a 'Mech without weapons.
+    /// </summary>
+    auto OwnStrength(MCGameObject& unit) -> double
+    {
+        switch (unit.ObjectClass)
+        {
+            case MCObjectClass::BattleMech:
+            case MCObjectClass::GroundVehicle:
+            {
+                auto& mover = static_cast<MCMover&>(unit);
+                return MoverStatus(mover, mover.WeaponsLeft());
+            }
+            case MCObjectClass::Elemental:
+            {
+                const auto& elemental = static_cast<const MCElemental&>(unit);
+                return static_cast<double>(std::max(elemental.CurHealth, 0)) / std::max(elemental.MaxHealth, 1);
+            }
+            default:
+                return 0.0;
+        }
+    }
+
     /// <summary>The share of <paramref name="damageLevel"/> the damage leaves (at least 0).</summary>
     auto HealthLeft(MCGameObject& object, uint32_t damageLevel) -> double
     {
@@ -842,6 +880,15 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
+
+    if (abl.Top().Integer == MCOwnStrength)
+    {
+        const std::shared_ptr<MCGameObject> self = abl.Brain.Object();
+        abl.Top().Real = self != nullptr ? static_cast<float>(OwnStrength(*self) * 100.0) : 0.0f;
+        abl.GetCodeToken();
+        return MCAblTypeId::Real;
+    }
+
     std::shared_ptr<MCBaseObject> baseObject = ScriptObject(abl.Top().Integer);
     abl.Top().Integer = 0;
 
@@ -856,35 +903,11 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
             case MCObjectClass::BattleMech:
             case MCObjectClass::GroundVehicle:
             {
-                const auto mover = std::static_pointer_cast<MCMover>(object);
-                float weaponShare;
-                float armorStatus;
-
-                if (object->ObjectClass == MCObjectClass::BattleMech)
-                {
-                    weaponShare = mover->WeaponEffectiveness / mover->MaxWeaponEffectiveness;
-                    armorStatus = MechStatus(*mover);
-                }
-                else
-                {
-                    weaponShare = mover->MaxWeaponEffectiveness == 0.0f
-                                      ? 1.0f
-                                      : mover->WeaponEffectiveness / mover->MaxWeaponEffectiveness;
-                    armorStatus = VehicleStatus(*mover);
-                }
-
-                // Port fix: wounds past 6 index past the table in the original.
-                int32_t wounds = std::clamp(X87Ftol(object->GetPilot()->Wounds), 0, 6);
-                float pilotShare = WoundEffectiveness[wounds];
-
-                if (object->IsDestroyed() || object->IsDisabled())
-                {
-                    status = 0.0f * armorStatus * weaponShare;
-                }
-                else
-                {
-                    status = pilotShare * armorStatus * weaponShare;
-                }
+                auto& mover = static_cast<MCMover&>(*object);
+                // Original behaviour: a 'Mech without weapons divides 0 by 0 (the scripts rate their targets by it).
+                status = MoverStatus(mover, object->ObjectClass == MCObjectClass::BattleMech
+                                                ? mover.WeaponEffectiveness / mover.MaxWeaponEffectiveness
+                                                : mover.WeaponsLeft());
                 break;
             }
 
@@ -1164,12 +1187,16 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
             else
             {
                 const auto mover = std::static_pointer_cast<MCMover>(moverObject);
+                // Port-only (Redux HD): the original's bay keeps a unit whose way in or out was blocked, which has no
+                // order left, until it gets another; a map maker's script waits on the bay's answer, for ever.
+                const bool isLeftThere = (params & MCMendsVehicles) != 0 && LockObject(bay->RefitBuddy) == mover &&
+                                         mover->GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::None;
 
                 if (bay->GetAlignment() != mover->GetAlignment())
                 {
                     result = 9;
                 }
-                else if (LockObject(bay->RefitBuddy))
+                else if (LockObject(bay->RefitBuddy) && !isLeftThere)
                 {
                     result = (LockObject(bay->RefitBuddy) != mover) ? 4 : 3;
                 }
@@ -1182,7 +1209,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
                     {
                         result = 2;
                     }
-                    else if (LockObject(mover->RefitBuddy))
+                    else if (LockObject(mover->RefitBuddy) && !isLeftThere)
                     {
                         result = 5;
                     }

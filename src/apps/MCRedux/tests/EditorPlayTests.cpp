@@ -7,6 +7,7 @@
 
 #include "../../MCEditor/UnitBrain.h"
 
+#include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
@@ -356,6 +357,265 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     {
         CheckRepairs(true);
     }
+}
+
+namespace
+{
+    /// <summary>Orders that end other than by being done, each beside what ends it.</summary>
+    constexpr std::string_view Endings = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Endings",
+  "description": "Orders that come to an end.",
+  "third side": { "name": "Garrison", "fights": "alongside team 1" },
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "plant": { "type": "Processing Plant", "at": [230, 250] } },
+  "units": {
+    "still": {
+      "type": "Bulldog", "at": [115, 135], "side": "team 1", "orders": { "do": "patrol linear", "path": [[125, 135]] }
+    },
+    "leaver": { "type": "Bulldog", "at": [60, 165], "side": "team 1", "orders": { "do": "withdraw" } },
+    "mourner": {
+      "type": "Bulldog", "at": [100, 165], "side": "team 1",
+      "orders": [
+        { "do": "none", "until": { "destroyed": "leaver" } },
+        { "do": "go to", "path": [[115, 165]], "speed": "run" }
+      ]
+    },
+    "chaser": {
+      "type": "Bulldog", "at": [100, 225], "side": "team 2",
+      "orders": [
+        { "do": "destroy unit", "target": "leaver" },
+        { "do": "go to", "path": [[120, 225]], "speed": "run" }
+      ]
+    },
+    "escort": {
+      "type": "Bulldog", "at": [65, 185], "side": "team 1",
+      "orders": [
+        { "do": "escort", "target": "leaver", "direction": "behind" },
+        { "do": "go to", "path": [[85, 190]], "speed": "run" }
+      ]
+    },
+    "riser": {
+      "type": "Mad Cat W", "at": [230, 110], "side": "team 1", "orders": { "do": "none", "until": { "seconds": 5 } }
+    },
+    "mark": { "type": "Sedan", "at": [240, 110], "side": "team 2", "orders": { "do": "none" } },
+    "harmless": {
+      "type": "Mad Cat W", "at": [205, 250], "side": "team 1", "equipment": {},
+      "orders": [
+        { "do": "destroy structure", "target": "plant" },
+        { "do": "go to", "path": [[205, 235]], "speed": "run" }
+      ]
+    },
+    "bare": {
+      "type": "Mad Cat W", "at": [140, 100], "side": "team 1", "equipment": {},
+      "orders": [
+        { "do": "none", "until": { "damaged to": 1 } },
+        { "do": "go to", "path": [[155, 100]], "speed": "run" }
+      ]
+    },
+    "ghost": { "type": "Sedan", "at": [285, 180], "side": "team 2", "orders": { "do": "none" } },
+    "seeker": {
+      "type": "Mad Cat W", "at": [205, 180], "side": "team 1",
+      "orders": [
+        { "do": "destroy unit", "target": "ghost", "speed": "run" },
+        { "do": "go to", "path": [[205, 200]], "speed": "run" }
+      ]
+    },
+    "far eye": { "type": "Bulldog", "at": [170, 140], "side": "team 1", "orders": { "do": "sentry", "engage": 1000 } },
+    "partner": {
+      "type": "Bulldog", "at": [145, 270], "side": "third side",
+      "orders": [
+        { "do": "none", "until": { "enemy within": 200 } },
+        { "do": "go to", "path": [[145, 255]], "speed": "run" }
+      ]
+    },
+    "mate": { "type": "Bulldog", "at": [150, 270], "side": "team 1", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+namespace
+{
+    /// <summary>Lets no unit on the ground within <paramref name="tiles"/> of <paramref name="place"/>.</summary>
+    void CloseGround(MCVector3D place, int32_t tiles)
+    {
+        // Each cell's passable bit (MCMapTile::Cells).
+        constexpr uint32_t EveryCell = 0x55554000;
+        int32_t row = 0;
+        int32_t col = 0;
+        MCScenarioMap::WorldToMapTilePos(place, row, col);
+        MCScenarioMap& map = GameMap();
+
+        for (int32_t tileR = row - tiles; tileR <= row + tiles; tileR++)
+        {
+            for (int32_t tileC = col - tiles; tileC <= col + tiles; tileC++)
+            {
+                if (map.OnMap(tileR, tileC))
+                {
+                    map.TileAt(tileR, tileC).Cells &= ~EveryCell;
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// An order ends when what it is about has withdrawn, or when it can't be done, and the next begins; past the last the
+/// unit fights again. Nothing else ends one: not an ally near, nor the damage a unit without weapons hasn't taken.
+/// </summary>
+TEST_CASE_ISOLATED("game: orders of a map maker's units end when what they are about is gone or can't be done")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Endings);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+
+    // Nowhere to stand within any weapon's range of it.
+    constexpr int32_t OutOfReach = 14;
+    CloseGround(played.Unit("ghost")->Position, OutOfReach);
+
+    Play(25);
+    CHECK(played.Unit("leaver")->HasWithdrawn());
+    CHECK(played.IsAt("still", 125.0f, 135.0f));
+    CHECK(played.IsAt("mourner", 115.0f, 165.0f));
+    CHECK(played.Unit("mark")->IsDestroyed() != 0);
+
+    Play(60);
+    CHECK(played.IsAt("chaser", 120.0f, 225.0f));
+    CHECK(played.IsAt("escort", 85.0f, 190.0f));
+    CHECK(played.IsAt("harmless", 205.0f, 235.0f));
+    CHECK_EQ(played.Building("plant")->IsDestroyed(), 0);
+    CHECK(played.IsAt("bare", 140.0f, 100.0f));
+    CHECK(played.Unit("bare")->GetTotalEffectiveness() > 0.0f);
+    CHECK(played.IsAt("seeker", 205.0f, 200.0f));
+    CHECK_EQ(played.Unit("ghost")->IsDestroyed(), 0);
+    CHECK(played.IsAt("partner", 145.0f, 270.0f));
+
+    // As far as the map maker said, not to where a unit stops following what it fights.
+    constexpr size_t EngageRadiusCell = 2;
+    const std::shared_ptr<MCMechWarrior> pilot = played.Unit("far eye")->GetPilot();
+    REQUIRE(pilot != nullptr);
+    CHECK_EQ(pilot->Memory[EngageRadiusCell].Real, 1000.0f);
+}
+
+namespace
+{
+    /// <summary>Units whose orders their repairs come between.</summary>
+    constexpr std::string_view Interrupted = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Interrupted",
+  "description": "Repairs in the middle of an order.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [240, 150] },
+    "mech bay": { "type": "Mech Repair Bay", "at": [150, 140], "side": "team 1" },
+    "close bay": { "type": "Vehicle Repair Bay", "at": [100, 200], "side": "team 1" },
+    "other bay": { "type": "Vehicle Repair Bay", "at": [205, 210], "side": "team 1" }
+  },
+  "units": {
+    "breaker": {
+      "type": "Mad Cat W", "at": [225, 150], "side": "team 1", "repairs at": 90,
+      "orders": [
+        { "do": "destroy structure", "target": "plant", "speed": "run" },
+        { "do": "go to", "path": [[225, 170]], "speed": "run" }
+      ]
+    },
+    "holder": {
+      "type": "Mad Cat W", "at": [120, 120], "side": "team 1", "repairs at": 90,
+      "orders": [
+        { "do": "sentry", "until": { "damaged to": 90 } },
+        { "do": "go to", "path": [[120, 140]], "speed": "run" }
+      ]
+    },
+    "limper": {
+      "type": "Bulldog", "at": [150, 200], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry", "speed": "run" }
+    },
+    "taker": { "type": "Bulldog", "at": [220, 270], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>
+    /// Plays until <paramref name="is"/>, asked each second for <paramref name="seconds"/> at most; whether it came to be.
+    /// </summary>
+    template <typename Condition> bool PlayUntil(int32_t seconds, Condition&& is)
+    {
+        for (int32_t second = 0; second < seconds; second++)
+        {
+            if (is())
+            {
+                return true;
+            }
+
+            Play(1);
+        }
+
+        return is();
+    }
+}
+
+/// <summary>
+/// A unit mended in the middle of an order goes back to what it was attacking; one whose order lasts until it is damaged
+/// goes on to its next; and one on its way to a bay the enemy takes turns to another.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after repairs")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t MostSeconds = 120;
+    const PlayedMission played = GiveMap(Interrupted);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    const std::shared_ptr<MCGameObject> plant = played.Building("plant");
+    REQUIRE(PlayUntil(MostSeconds, [&] { return plant->GetDamage() > 0.0f; }));
+    REQUIRE_EQ(plant->IsDestroyed(), 0);
+
+    for (const std::string_view name : {"breaker", "holder", "limper"})
+    {
+        Hurt(*played.Unit(name));
+    }
+
+    // On its way, and the bay is another side's.
+    constexpr float Underway = 140.0f;
+    CHECK(PlayUntil(MostSeconds, [&] { return played.At("limper").Col < Underway; }));
+    played.Building("close bay")->SetAlignment(played.Unit("taker")->GetAlignment());
+    float nearest = Underway;
+    const auto isMended = [&](std::string_view name)
+    {
+        nearest = (std::min)(nearest, played.At("limper").Col);
+        return IsWhole(*played.Unit(name));
+    };
+
+    CHECK(PlayUntil(MostSeconds, [&] { return isMended("limper"); }));
+    CHECK(PlayUntil(MostSeconds, [&] { return isMended("breaker"); }));
+    CHECK(PlayUntil(MostSeconds, [&] { return isMended("holder"); }));
+    // The one it was on its way to is at column 100.
+    CHECK(nearest > 125.0f);
+    CHECK_EQ(plant->IsDestroyed(), 0);
+
+    CHECK(PlayUntil(MostSeconds, [&] { return plant->IsDestroyed() != 0; }));
+    Play(30);
+    CHECK(played.IsAt("breaker", 225.0f, 170.0f));
+    CHECK(played.IsAt("holder", 120.0f, 140.0f));
 }
 
 /// <summary>

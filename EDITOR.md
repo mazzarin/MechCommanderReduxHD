@@ -645,8 +645,8 @@ These orders also end without a condition:
 |---|---|
 | **Go To** | The unit is at the end of its path. |
 | **Patrol (loop)**, **Patrol (linear)** | The unit did all its **Rounds**. In one round of **Patrol (linear)**, the unit goes to the end of the path and to its start again. |
-| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target. |
-| **Guard**, **Escort** | Weapons destroy the structure or the unit. |
+| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target, or the target withdraws. The order also ends if the unit cannot attack the target from the nearest position that it can go to. |
+| **Guard**, **Escort** | Weapons destroy the structure or the unit. **Escort** also ends when the unit withdraws. |
 | **Ambush** | A weapon hits the unit, or an enemy is nearer than 125 m. |
 
 **Attack**, **Sentry**, **None** and a patrol with 0 **Rounds** continue until a condition occurs. If one of them has an
