@@ -309,7 +309,7 @@ namespace
 )";
     /// <summary>
     /// When an event is judged, and what is so then: a success that waits for the objective above it, given at once or by
-    /// its deadline.
+    /// its deadline; an "only if" as the "when" is true again; a unit that withdrew; and a side without units.
     /// </summary>
     constexpr std::string_view Judged = R"({
   "format": 1,
@@ -321,6 +321,7 @@ namespace
   },
   "units": {
     "visitor": { "type": "Bulldog", "at": [150, 120], "side": "team 1", "orders": { "do": "none" } },
+    "leaver": { "type": "Bulldog", "at": [60, 165], "side": "team 2", "orders": { "do": "withdraw" } },
     "keeper": { "type": "Bulldog", "at": [100, 185], "side": "team 2", "orders": { "do": "none" } }
   },
   "events": {
@@ -333,6 +334,20 @@ namespace
     "with it": {
       "when": { "time": "0:06" },
       "only if": [{ "objective": 2, "of": "team 2", "is": "done" }, { "objective": 3, "of": "team 2", "is": "done" }],
+      "do": { "voice": "objective complete" }
+    },
+    "visit": {
+      "when": { "near": [110, 230], "within": 50, "who": ["visitor"] },
+      "only if": { "time": "0:10" },
+      "do": { "voice": "objective complete" }
+    },
+    "gone": { "when": { "units left": ["leaver"], "at most": 0 }, "do": { "voice": "objective complete" } },
+    "not near": {
+      "when": { "not": { "near": [60, 165], "within": 2000, "who": ["leaver"] } },
+      "do": { "voice": "objective complete" }
+    },
+    "nobody": {
+      "when": { "near": "guarded", "within": 100, "who": "third side", "at least": "all" },
       "do": { "voice": "objective complete" }
     }
   },
@@ -672,7 +687,8 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
 
 /// <summary>
 /// An event is judged the moment its "when" is true, by what is so then: a success before it counts at once if the
-/// objective above is decided, and by that objective's deadline if it isn't.
+/// objective above is decided, and by that objective's deadline if it isn't; and a unit that withdrew is neither left nor
+/// near.
 /// </summary>
 TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, and a success that waited counts in time")
 {
@@ -687,6 +703,10 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
         First,
         Second,
         WithIt,
+        Visit,
+        Gone,
+        NotNear,
+        Nobody,
     };
 
     const PlayedMission played = Start(Judged);
@@ -699,6 +719,20 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
         }
     };
 
+    const auto putVisitor = [&played](float col, float row)
+    {
+        const std::shared_ptr<MCMover> visitor = played.Unit("visitor");
+        MCVector3D place = visitor->Position;
+        place.X = col * CellSize - played.HalfSize;
+        place.Y = played.HalfSize - row * CellSize;
+        visitor->SetPosition(place);
+    };
+
+    CHECK_EQ(times(Gone), 0);
+    CHECK_EQ(times(NotNear), 0);
+    // A side without units is near no place.
+    CHECK_EQ(times(Nobody), 0);
+
     playUntil(5.5f);
     CHECK_EQ(Stand(), "..W...");
 
@@ -706,6 +740,29 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
     playUntil(7.0f);
     CHECK_EQ(Stand(), "..WWW.");
     CHECK_EQ(times(WithIt), 1);
+
+    // Both times it came before its time: it stays there past it, and the event doesn't happen till it comes again.
+    playUntil(9.4f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(9.6f);
+    CHECK_EQ(CountOf(Visit, MCEventCount::Stops), 1);
+    putVisitor(150.0f, 120.0f);
+    playUntil(9.8f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(12.0f);
+    CHECK_EQ(CountOf(Visit, MCEventCount::Stops), 2);
+    CHECK_EQ(times(Visit), 0);
+    putVisitor(150.0f, 120.0f);
+    playUntil(12.4f);
+    putVisitor(110.0f, 230.0f);
+    playUntil(13.0f);
+    CHECK_EQ(times(Visit), 1);
+
+    playUntil(19.0f);
+    CHECK(played.Unit("leaver")->HasWithdrawn());
+    CHECK_EQ(times(Gone), 1);
+    CHECK_EQ(times(NotNear), 1);
+    CHECK_EQ(times(Nobody), 0);
 
     // The first objective is won as its time ends, and the second, whose own ends too, with it: that wins team 1 the
     // match, and team 2 loses what it has left.

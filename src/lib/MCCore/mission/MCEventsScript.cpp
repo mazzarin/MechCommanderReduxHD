@@ -18,6 +18,8 @@ namespace
     /// <summary>The part of an event that says its "only if" stopped it; the first of its "do".</summary>
     constexpr int32_t StoppedPart = 0;
     constexpr int32_t FirstPart = 1;
+    /// <summary>Which of those two an event with an "only if" does next (its Judged): not known, as its "when" is untrue.</summary>
+    constexpr int32_t NotJudged = -1;
     /// <summary>
     /// How long an event that can happen again rests before it does, in seconds: units on the edge of an area would have
     /// the host send a message every time the script runs. Whether its "when" was untrue since is looked at meanwhile.
@@ -242,9 +244,11 @@ namespace
                 return;
             }
 
-            Count(ask.Who.Parts,
-                  [&ask](int32_t part) { return std::format("inArea({}, Place, {}.0, 1)", part, ask.Within); });
-            Met(std::format("Count >= {}", Wanted(ask.Number, ask.Who.Parts)));
+            // A unit that withdrew is still where it left the map.
+            Count(ask.Who.Parts, [&ask](int32_t part)
+                  { return std::format("(inArea({0}, Place, {1}.0, 1)) AND (NOT Withdrew({0}))", part, ask.Within); });
+            // Of a side without units too, one must be there.
+            Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
         }
 
         void UnitsLeft(const MCScriptAsk& ask)
@@ -717,15 +721,25 @@ namespace
         return units;
     }
 
-    /// <summary>Whether <paramref name="asks"/> count the units left.</summary>
-    bool AsksUnitsLeft(const std::vector<MCScriptAsk>& asks)
+    /// <summary>Whether <paramref name="asks"/>, or those in them, have one <paramref name="wanted"/> says yes to.</summary>
+    template <typename Wanted> bool AnyAsks(const std::vector<MCScriptAsk>& asks, const Wanted& wanted)
     {
-        return std::ranges::any_of(asks, [](const MCScriptAsk& ask)
-                                   { return ask.Ask == MCEventAsk::UnitsLeft || AsksUnitsLeft(ask.Among); });
+        return std::ranges::any_of(asks, [&wanted](const MCScriptAsk& ask)
+                                   { return wanted(ask) || AnyAsks(ask.Among, wanted); });
     }
 
+    /// <summary>Whether a unit withdrew: it stays on the map, awake and unharmed, and its pilot alone is marked.</summary>
+    constexpr std::string_view WithdrewFunction = R"(function Withdrew(integer Unit) : boolean;
+
+    code
+        // 2 is a pilot whose unit has withdrawn.
+        return(getWarriorStatus(getPilotId(Unit)) == 2);
+
+endfunction;
+)";
+
     /// <summary>
-    /// The units of a force still in play, and whether one unit is: neither destroyed, gone nor yet to come in.
+    /// The units of a force still in play, and whether one unit is: neither destroyed, withdrawn nor yet to come in.
     /// </summary>
     constexpr std::string_view UnitsLeftFunction = R"(function UnitsLeft(integer Unit) : integer;
 
@@ -755,7 +769,7 @@ function UnitLeft(integer Unit) : boolean;
             Place[0] = 0.0;
             Place[1] = 0.0;
             Place[2] = 0.0;
-            return(inArea(Unit, Place, 1000000.0, 1));
+            return((inArea(Unit, Place, 1000000.0, 1)) AND (NOT Withdrew(Unit)));
         endif;
         return(UnitsLeft(Unit) > 0);
 
@@ -810,6 +824,12 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
                                              MCEventCount::Why, MCEventCount::Unmet})
         {
             variables.push_back({.Type = "static integer", .Name = VariableOf(i, count), .Start = "0"});
+        }
+
+        if (!_events[i].OnlyIf.empty())
+        {
+            variables.push_back(
+                {.Type = "static integer", .Name = VariableOf(i, "Judged"), .Start = std::to_string(NotJudged)});
         }
 
         variables.push_back({.Type = "static real", .Name = VariableOf(i, "Began"), .Start = "0.0"});
@@ -880,8 +900,20 @@ std::string MCEventsScript::Functions() const
     const MCEventFacts facts{
         .Objectives = _objectives, .Held = _held, .IsMatch = _isMatch, .HasWaiting = !_waiting.empty()};
 
-    if (std::ranges::any_of(_events, [](const MCScriptEvent& event)
-                            { return AsksUnitsLeft(event.When) || AsksUnitsLeft(event.OnlyIf); }))
+    const auto anyAsks = [this](const auto& wanted)
+    {
+        return std::ranges::any_of(_events, [&wanted](const MCScriptEvent& event)
+                                   { return AnyAsks(event.When, wanted) || AnyAsks(event.OnlyIf, wanted); });
+    };
+
+    const bool isAskedOfLeft = anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::UnitsLeft; });
+
+    if (isAskedOfLeft || anyAsks([](const MCScriptAsk& ask) { return ask.Ask == MCEventAsk::Near; }))
+    {
+        text.Line(0, WithdrewFunction);
+    }
+
+    if (isAskedOfLeft)
     {
         text.Line(0, UnitsLeftFunction);
     }
@@ -927,10 +959,8 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
     MCScriptText text;
 
     // A message, and what this game does of it; without one, a solo mission's own call.
-    const auto send = [&](int32_t level, size_t event, int32_t part)
+    const auto send = [&](int32_t level, size_t event, std::string_view value)
     {
-        const std::string value = std::to_string(part);
-
         if (_isMatch)
         {
             text.Line(level, MCScriptEventSend(messages[_held.size() + event], value) + ";");
@@ -982,25 +1012,37 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
             text.Line(3, "if (isServer) then");
         }
 
-        text.Line(inHost, CanWaitAgain(event)
-                              ? std::format("if (({} == 0) AND (gametime >= {} + {}.0)) then", stage, at, RestSeconds)
-                              : std::format("if ({} == 0) then", stage));
-        text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
+        const std::string isRested = std::format("gametime >= {} + {}.0", at, RestSeconds);
 
         if (event.OnlyIf.empty())
         {
-            send(inHost + 2, i, FirstPart);
+            text.Line(inHost, event.Again ? std::format("if (({} == 0) AND ({})) then", stage, isRested)
+                                          : std::format("if ({} == 0) then", stage));
+            text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
+            send(inHost + 2, i, std::to_string(FirstPart));
+            text.Line(inHost + 1, "endif;");
         }
         else
         {
-            text.Line(inHost + 2, std::format("if ({}) then", VariableOf(i, "Allowed")));
-            send(inHost + 3, i, FirstPart);
-            text.Line(inHost + 2, "else");
-            send(inHost + 3, i, StoppedPart);
+            // Its "only if" is asked as the "when" comes true, even while it rests, and the answer kept till it has.
+            const std::string judged = VariableOf(i, "Judged");
+            text.Line(inHost, std::format("if ({} == 0) then", stage));
+            text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
+            text.Line(inHost + 2, std::format("if ({} == {}) then", judged, NotJudged));
+            text.Line(inHost + 3, std::format("{} = {};", judged, StoppedPart));
+            text.Line(inHost + 3, std::format("if ({}) then", VariableOf(i, "Allowed")));
+            text.Line(inHost + 4, std::format("{} = {};", judged, FirstPart));
+            text.Line(inHost + 3, "endif;");
             text.Line(inHost + 2, "endif;");
+            text.Line(inHost + 2, std::format("if ({}) then", isRested));
+            send(inHost + 3, i, judged);
+            text.Line(inHost + 3, std::format("{} = {};", judged, NotJudged));
+            text.Line(inHost + 2, "endif;");
+            text.Line(inHost + 1, "else");
+            text.Line(inHost + 2, std::format("{} = {};", judged, NotJudged));
+            text.Line(inHost + 1, "endif;");
         }
 
-        text.Line(inHost + 1, "endif;");
         text.Line(inHost, "endif;");
         int32_t part = FirstPart;
 
@@ -1011,7 +1053,7 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
                 text.Line(inHost, std::format("if (({} == {}) AND (gametime >= {} + {}.0)) then", stage, part, at,
                                               act.Seconds));
                 part++;
-                send(inHost + 1, i, part);
+                send(inHost + 1, i, std::to_string(part));
                 text.Line(inHost, "endif;");
             }
         }
