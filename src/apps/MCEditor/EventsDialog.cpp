@@ -94,6 +94,7 @@ ON_BN_CLICKED(IDC_EVENT_LINE_REMOVE, &EventsDialog::OnRemoveLine)
 ON_BN_CLICKED(IDC_EVENT_LINE_UP, &EventsDialog::OnLineUp)
 ON_BN_CLICKED(IDC_EVENT_LINE_DOWN, &EventsDialog::OnLineDown)
 ON_MESSAGE(WM_EDITOR_PICKED, &EventsDialog::OnPicked)
+ON_MESSAGE(WM_EDITOR_PICK_LEFT, &EventsDialog::OnPickLeft)
 ON_MESSAGE(WM_OPEN_DRAFT, &EventsDialog::OnOpenDraft)
 END_MESSAGE_MAP()
 
@@ -664,9 +665,20 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+LRESULT EventsDialog::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    // Not when Mission > Events has it back already.
+    if (!_isClosed && !IsWindowVisible())
+    {
+        comeBack();
+    }
+
+    return 0;
+}
+
 void EventsDialog::comeBack()
 {
-    // The pick may have been given up for another tool, and the map changed since.
+    // The map may have changed since the pick was asked for.
     _edit.refresh();
     showLines();
     showState();
