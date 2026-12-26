@@ -128,7 +128,7 @@ BOOL EventsDialog::OnInitDialog()
     holdEditor(true);
     // The first thing to do: the list, or adding to an empty one.
     CWnd* const first = _edit.events().empty() ? GetDlgItem(IDC_EVENT_ADD) : &_events;
-    first->SetFocus();
+    GotoDlgCtrl(first);
     return FALSE;
 }
 
