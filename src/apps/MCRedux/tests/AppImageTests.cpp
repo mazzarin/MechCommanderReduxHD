@@ -8,10 +8,13 @@
 
 #include "../MCAppImage.h"
 #include "../MCAppImageBackend.h"
+#include "../MCHttpGet.h"
+#include "../MCSteamVariables.h"
 #include "MCContentFixture.h"
 #include "MCCrashDisk.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCTest.h"
+#include "MCTestHost.h"
 #include "MCTestMenus.h"
 #include "MCTestVariable.h"
 #include "RemadeScreens.h"
@@ -20,6 +23,7 @@
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCUpdater.h"
 #include "update/MCContentUpdater.h"
+#include "update/MCHttpSource.h"
 #include "update/MCUpdateLock.h"
 
 #include <cerrno>
@@ -229,7 +233,7 @@ namespace
         void Publish(std::string_view bytes, uint64_t issue = 1, uint64_t build = NewBuild, bool forced = false,
                      std::optional<MCSha256::MCDigest> hash = std::nullopt) const
         {
-            const std::string name = std::format("Redux-HD-{}.AppImage", build);
+            const std::string name = HostedName(build);
             Write(Host.Path() / "linux" / name, bytes);
             MCReleaseFile::MCRelease entry{.Number = 2,
                                            .Version = std::string(NewVersion),
@@ -239,7 +243,7 @@ namespace
             entry.Programs[std::string(LinuxPlatform)] = {.Build = build,
                                                           .Size = bytes.size(),
                                                           .Sha256 = hash.value_or(MCSha256::Of(bytes)),
-                                                          .Url = std::format("{}/{}", ProgramsAddress, name)};
+                                                          .Url = std::format("{}/{}", Programs, name)};
             MCReleaseFile::MCReleases releases{.Format = 1, .Issue = issue, .Current = entry};
 
             if (forced)
@@ -263,8 +267,12 @@ namespace
 
         bool Armed() const { return MCContentSwap::Waiting(*MakeDisk(), Game.Path()) == true; }
 
+        static std::string HostedName(uint64_t build) { return std::format("Redux-HD-{}.AppImage", build); }
+
         KeyPair Root{20};
         KeyPair ReleaseKey{21};
+        /// <summary>The folder release.json says the program is in.</summary>
+        std::string Programs{ProgramsAddress};
         MCScratchFolder User;
         MCInstall Install;
         std::string ListText;
@@ -277,6 +285,24 @@ namespace
             Write(Host.Path() / "keys.json", KeyList(Root, 1, {ReleaseKey.Public}));
             Write(Game.Path() / "Redux update" / "installed.json", MCInstalled::Text(Installed));
         }
+    };
+
+    /// <summary>The updater forgets its content and its program's backend as this ends.</summary>
+    class MCUpdaterSet
+    {
+    public:
+        MCUpdaterSet() = default;
+
+        ~MCUpdaterSet()
+        {
+            MCUpdater::PauseWork(false);
+            MCUpdater::ClearContent();
+            MCUpdater::SetBackend(nullptr);
+            MCUpdater::SetQuit(nullptr);
+        }
+
+        MCUpdaterSet(const MCUpdaterSet&) = delete;
+        MCUpdaterSet& operator=(const MCUpdaterSet&) = delete;
     };
 
     /// <summary>The updater as a start of the AppImage has it, for the test's length.</summary>
@@ -307,17 +333,6 @@ namespace
             MCUpdater::SetQuit([log = Log] { log->Quits++; });
         }
 
-        ~MCStart()
-        {
-            MCUpdater::PauseWork(false);
-            MCUpdater::ClearContent();
-            MCUpdater::SetBackend(nullptr);
-            MCUpdater::SetQuit(nullptr);
-        }
-
-        MCStart(const MCStart&) = delete;
-        MCStart& operator=(const MCStart&) = delete;
-
         struct MCLog
         {
             /// <summary>The program's downloads begun, the bytes the next is cut after, and the game's quits.</summary>
@@ -327,6 +342,9 @@ namespace
         };
 
         std::shared_ptr<MCLog> Log = std::make_shared<MCLog>();
+
+    private:
+        MCUpdaterSet _Set;
     };
 
     MCStage Stage()
@@ -339,9 +357,9 @@ namespace
         return MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown);
     }
 
-    bool UntilDone()
+    bool UntilDone(std::chrono::seconds wait = MCTestUpdater::WorkWait)
     {
-        return FramesUntil([] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed; });
+        return FramesUntil([] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed; }, wait);
     }
 
     /// <summary>The start's check, then INSTALL at what it found.</summary>
@@ -409,6 +427,87 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
     const MCVariable folder("APPDIR", std::nullopt);
     const MCVariable file("APPIMAGE", std::nullopt);
     CHECK(!MCAppImage::Running(program).has_value());
+}
+
+TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that ran from it, and no other folder does")
+{
+    const MCInstall install("unpacked");
+    const MCScratchFolder temporary(Group, "unpacked-temporary");
+    const std::string name = "appimage_extracted_0123456789abcdef0123456789abcdef";
+    const std::string program = "usr/bin/MCRedux";
+    const MCVariable file("APPIMAGE", install.Path().string());
+    const MCVariable keep("NO_CLEANUP", std::nullopt);
+    // Makes the folder, with the program in it, and says it's where the AppImage is open.
+    const auto unpack = [&](std::string_view folder)
+    {
+        std::filesystem::path made = temporary.Path() / folder;
+        Write(made / program, "the game");
+        Write(made / "usr/bin/ui/menu.rml", "a menu");
+        return made;
+    };
+
+    const std::filesystem::path copy = unpack(name);
+    const auto left = [&]
+    {
+        return std::distance(std::filesystem::directory_iterator(temporary.Path()),
+                             std::filesystem::directory_iterator());
+    };
+
+    {
+        const MCVariable opened("APPDIR", copy.string());
+
+        {
+            MCAppImage::MCUnpackedCopy editor(copy / program);
+
+            {
+                const MCAppImage::MCUnpackedCopy game(copy / program);
+            }
+
+            CHECK(std::filesystem::exists(copy / program));
+            editor.Clear();
+            CHECK_EQ(left(), 0);
+            // Unpacked again meanwhile, by the program this one becomes: it's no longer this one's.
+            unpack(name);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+
+        {
+            const MCVariable kept("NO_CLEANUP", "1");
+            const MCAppImage::MCUnpackedCopy game(copy / program);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+        // A program of another folder's, started by one from the AppImage.
+        const std::filesystem::path elsewhere = install.Folder.Path() / "MCRedux";
+        Write(elsewhere, "the game");
+
+        {
+            const MCAppImage::MCUnpackedCopy game(elsewhere);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+
+        {
+            const MCAppImage::MCUnpackedCopy game(copy / program);
+        }
+
+        CHECK_EQ(left(), 0);
+    }
+
+    // Unpacked by hand (--appimage-extract), or under a name that only begins as a starter's: the player's own.
+    for (const std::string_view own :
+         {"squashfs-root", "appimage_extracted_mine", "appimage_extracted_0123456789abcdef0123456789abcdef.old"})
+    {
+        const std::filesystem::path folder = unpack(own);
+        const MCVariable opened("APPDIR", folder.string());
+
+        {
+            const MCAppImage::MCUnpackedCopy game(folder / program);
+        }
+
+        CHECK(std::filesystem::exists(folder / program));
+    }
 }
 
 TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, no helper's variables, unpacked when "
@@ -486,6 +585,42 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
     {
         CHECK(Gone(id));
     }
+}
+
+TEST_CASE(
+    "AppImage: what a new file unpacks to be tried goes after it, refused, hung or in; a mounted one has the usual "
+    "temporary folder")
+{
+    const MCInstall install("try-unpacks");
+    const MCScratchFolder temporary(Group, "try-unpacks-temporary");
+    const MCVariable usual("TMPDIR", temporary.Path().string());
+    const std::filesystem::path numbers = install.Folder.Path() / "numbers";
+    const std::filesystem::path seen = install.Folder.Path() / "seen";
+    const std::string unpacks = std::format(
+        "mkdir \"$TMPDIR/unpacked\"\necho data > \"$TMPDIR/unpacked/file\"\necho \"$TMPDIR\" > '{}'", seen.string());
+    const auto left = [&]
+    {
+        return std::distance(std::filesystem::directory_iterator(temporary.Path()),
+                             std::filesystem::directory_iterator());
+    };
+
+    CHECK(!Tried(install, Script(NewBuild, unpacks), {}).has_value());
+    CHECK(Read(seen).starts_with((temporary.Path() / "mcredux-try-").string()));
+    CHECK_EQ(left(), 0);
+    CHECK(Tried(install, Script(NewBuild, unpacks + "\nexit 1"), {}).has_value());
+    CHECK_EQ(left(), 0);
+    CHECK(Tried(install, Script(NewBuild, unpacks + std::format("\ntrap '' TERM\necho \"$$ $$\" > '{}'\nsleep 100",
+                                                                numbers.string())))
+              .has_value());
+    CHECK(Gone(Numbers(numbers)[0]));
+    CHECK_EQ(left(), 0);
+
+    MCAppImage::MCFile mounted = install.File();
+    mounted.Unpacked = false;
+    const std::string program = Script(NewBuild, unpacks);
+    Write(MCAppImage::PartPath(mounted, NewBuild), program);
+    CHECK(MCAppImage::Try(*MakeDisk(), mounted, Named(NewBuild, program), {}, {}).has_value());
+    CHECK_EQ(Read(seen), temporary.Path().string() + "\n");
 }
 
 TEST_CASE("AppImage: a new file that starts leaves nothing it started running, even what won't end when told to")
@@ -1093,6 +1228,215 @@ TEST_CASE("AppImage: RESTART makes the game's own process the new file: the same
     CHECK_EQ(code, 0);
     CHECK_EQ(Read(seen), std::format("{}:--data:a folder:--again:closed:none:1\n", game));
     CHECK_EQ(startAgain(install.Folder.Path() / "gone.AppImage").second, NotStarted);
+}
+
+TEST_CASE("AppImage: Steam's overlay and libraries are taken out of their lists, and nothing else is")
+{
+    using MCSteamVariables::WithoutOverlay;
+    using MCSteamVariables::WithoutRuntime;
+    // As Steam writes them: an empty name first, and the overlay for both kinds of program.
+    CHECK_EQ(WithoutOverlay(":/home/a/Steam/ubuntu12_32/gameoverlayrenderer.so:/home/a/Steam/ubuntu12_64/"
+                            "gameoverlayrenderer.so"),
+             std::string());
+    CHECK_EQ(WithoutOverlay("libgamemodeauto.so.0 /s/gameoverlayrenderer.so:/opt/mine.so"),
+             std::string("libgamemodeauto.so.0:/opt/mine.so"));
+    CHECK_EQ(WithoutOverlay("/opt/mygameoverlayrenderer.so /opt/b.so"),
+             std::string("/opt/mygameoverlayrenderer.so /opt/b.so"));
+    CHECK_EQ(WithoutOverlay(""), std::string());
+
+    constexpr std::string_view Runtime = "/home/a/Steam/ubuntu12_32/steam-runtime";
+    CHECK_EQ(WithoutRuntime(std::format("{0}/pinned_libs_64:/usr/lib:{0}/lib/x86_64-linux-gnu:{0}", Runtime), Runtime),
+             std::string("/usr/lib"));
+    CHECK_EQ(WithoutRuntime(std::format("{0}-mine/lib:/usr/lib:{0}/lib", Runtime), std::format("{}/", Runtime)),
+             std::format("{}-mine/lib:/usr/lib", Runtime));
+    // Steam's libraries turned off, or a container's: what's in the list isn't Steam's folder's.
+    CHECK_EQ(WithoutRuntime(":/usr/lib;0/lib", "0"), std::string(":/usr/lib;0/lib"));
+    CHECK_EQ(WithoutRuntime("/usr/lib/pressure-vessel/lib", Runtime), std::string("/usr/lib/pressure-vessel/lib"));
+}
+
+TEST_CASE_ISOLATED("AppImage: what the game opens has the system's variables, not Steam's; started again, the game has "
+                   "Steam's")
+{
+    const std::string overlay = "/steam/ubuntu12_64/gameoverlayrenderer.so";
+    const std::string libraries = "/steam/runtime/pinned_libs_64:/steam/runtime/usr/lib";
+    const MCVariable runtime("STEAM_RUNTIME", "/steam/runtime");
+    const MCVariable preload("LD_PRELOAD", ":" + overlay + ":/opt/mine.so");
+    const MCVariable folders("LD_LIBRARY_PATH", libraries);
+    // What SDL gives a browser: the process's variables as they are then.
+    const auto given = [](const char* name) -> std::optional<std::string>
+    {
+        const std::unique_ptr<SDL_Environment, decltype(&SDL_DestroyEnvironment)> variables(SDL_CreateEnvironment(true),
+                                                                                            SDL_DestroyEnvironment);
+        const char* const value = SDL_GetEnvironmentVariable(variables.get(), name);
+        return value == nullptr ? std::nullopt : std::optional<std::string>(value);
+    };
+
+    // And zenity's question: SDL's own copy, made before or after.
+    CHECK(SDL_getenv("LD_LIBRARY_PATH") != nullptr);
+    const MCSteamVariables::MCTakenOut steam;
+    CHECK(given("LD_PRELOAD") == "/opt/mine.so");
+    CHECK(!given("LD_LIBRARY_PATH").has_value());
+    CHECK(SDL_getenv("LD_LIBRARY_PATH") == nullptr);
+    steam.PutBack();
+    CHECK(given("LD_PRELOAD") == ":" + overlay + ":/opt/mine.so");
+    CHECK(given("LD_LIBRARY_PATH") == libraries);
+}
+
+namespace
+{
+    /// <summary>Every file in <paramref name="folder"/>, by its path in it, as a host's.</summary>
+    std::map<std::string, std::string, std::less<>> FilesIn(const std::filesystem::path& folder)
+    {
+        std::map<std::string, std::string, std::less<>> files;
+
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+        {
+            if (entry.is_regular_file())
+            {
+                files.emplace(entry.path().lexically_relative(folder).generic_string(), Read(entry.path()));
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>
+    /// Holds the download at <paramref name="part"/> open for writing, writing nothing, from its first byte to
+    /// <paramref name="more"/> after its last of <paramref name="size"/>: meanwhile Linux won't run it.
+    /// </summary>
+    void HoldOpen(const std::filesystem::path& part, uint64_t size, std::chrono::milliseconds more)
+    {
+        const auto until = std::chrono::steady_clock::now() + 60s;
+        int file = -1;
+        struct stat at{};
+
+        while ((file < 0 || fstat(file, &at) != 0 || static_cast<uint64_t>(at.st_size) < size) &&
+               std::chrono::steady_clock::now() < until)
+        {
+            file = file < 0 ? open(part.c_str(), O_WRONLY | O_CLOEXEC) : file;
+            std::this_thread::sleep_for(1ms);
+        }
+
+        std::this_thread::sleep_for(more);
+
+        if (file >= 0)
+        {
+            close(file);
+        }
+    }
+
+    std::chrono::milliseconds MillisecondsOption(std::string_view name)
+    {
+        const auto given = MCTest::Option(name);
+        return std::chrono::milliseconds(given ? std::stoll(std::string(*given)) : 0);
+    }
+}
+
+/// <summary>
+/// Tool (src/linux/test_update.sh), from an AppImage with this program in it:
+/// <c>--update-to &lt;AppImage&gt; --update-build &lt;n&gt; --update-go &lt;file&gt;</c>. The AppImage named, build
+/// n, is hosted on this machine and signed with a test's keys; the game's updater finds it, downloads it with the
+/// system's transfer, tries it and puts it in this one's place. How that went is printed ("update: ..."). Once the file
+/// named by <c>--update-go</c> is there, this program is read again from the file it runs from, which has been
+/// replaced, and RESTART makes this process the new AppImage. <c>--update-held &lt;ms&gt;</c> holds the download open
+/// for writing that long after its last byte; where the update fails for it, RETRY does it again.
+/// <c>--update-answer &lt;ms&gt;</c> is how long the new version is waited for.
+/// </summary>
+TEST_CASE("tool: --update-to puts the AppImage it names in place of the one this runs from, then starts it")
+{
+    const auto next = MCTest::Option("update-to");
+
+    if (!next.has_value())
+    {
+        return;
+    }
+
+    const auto say = [](std::string_view line) { std::cout << line << "\n" << std::flush; };
+    const auto build = MCTest::Option("update-build");
+    const auto go = MCTest::Option("update-go");
+    REQUIRE(build.has_value());
+    REQUIRE(go.has_value());
+#ifdef __linux__
+    // The program itself, inside the AppImage: it was started by the AppImage's name.
+    const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe");
+#else
+    const std::filesystem::path program = MCTest::Program();
+#endif
+    // As the game does: held, and cleared before RESTART.
+    MCAppImage::MCUnpackedCopy unpacked(program);
+    const auto file = MCAppImage::Running(program);
+    say(file ? std::format("from: {} {}", file->Unpacked ? "unpacked" : "mounted", std::getenv("APPDIR"))
+             : file.error());
+    REQUIRE(file.has_value());
+    const auto own = MCSha256::OfFile(program);
+    REQUIRE(own.has_value());
+
+    const std::string bytes = Read(std::filesystem::path(*next));
+    const uint64_t newBuild = std::stoull(std::string(*build));
+    REQUIRE(!bytes.empty());
+    MCTestHosts::MCTestHost programs({{MCHostedAppImage::HostedName(newBuild), bytes}});
+    MCHostedAppImage release("update-to");
+    release.Programs = programs.Address();
+    release.Programs.pop_back();
+    release.Publish(bytes, 1, newBuild);
+    MCTestHosts::MCTestHost content(FilesIn(release.Host.Path()));
+
+    MCAppImage::MCWaits waits;
+
+    if (const auto answer = MillisecondsOption("update-answer"); answer > 0ms)
+    {
+        waits.Answer = answer;
+    }
+
+    const MCUpdaterSet set;
+    MCUpdater::SetBackend(MCAppImageBackend::Make(
+        *file, release.Game.Path(), std::string(RunningShown),
+        [](std::string_view folder) { return MCHttpSource::Make(folder, MCMakeHttpGet); }, waits));
+    MCUpdater::SetContent(release.Setup(),
+                          [address = content.Address()]() -> std::unique_ptr<MCContentStage::MCSource>
+                          {
+                              auto source = MCHttpSource::Make(address, MCMakeHttpGet);
+                              REQUIRE(source.has_value());
+                              return std::move(*source);
+                          });
+
+    constexpr auto Longest = 120s;
+    const auto held = MillisecondsOption("update-held");
+    std::optional<std::jthread> holder;
+
+    if (held > 0ms)
+    {
+        holder.emplace(HoldOpen, MCAppImage::PartPath(*file, newBuild), bytes.size(), held);
+    }
+
+    FindAndInstall();
+    REQUIRE(UntilDone(Longest));
+
+    if (holder && Stage() == MCStage::Failed)
+    {
+        say(std::format("first: {}", PageText()));
+        holder.reset();
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(UntilDone(Longest));
+    }
+
+    const bool in = Stage() == MCStage::Ready;
+    REQUIRE_EQ(release.Armed(), in);
+    say(std::format("update: {}", PageText()));
+    REQUIRE(FramesUntil([&] { return std::filesystem::exists(std::filesystem::path(*go)); }, Longest));
+    // The version running reads on from its own file, which has no name any more.
+    REQUIRE(MCSha256::OfFile(program) == own);
+    say("still whole");
+
+    if (in)
+    {
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(MCUpdater::RestartWanted());
+        std::fflush(nullptr);
+        unpacked.Clear();
+        const std::vector<std::string> arguments = {program.string()};
+        REQUIRE_EQ(MCAppImage::StartAgain(file->Path, file->Unpacked, arguments, {}), std::string());
+    }
 }
 
 #endif

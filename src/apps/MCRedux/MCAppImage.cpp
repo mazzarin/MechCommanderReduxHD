@@ -6,6 +6,7 @@
 #include <SDL3/SDL_log.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <csignal>
@@ -15,6 +16,7 @@
 #include <format>
 #include <optional>
 #include <spawn.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <system_error>
@@ -46,6 +48,13 @@ namespace
     /// <summary>An AppImage's starter unpacks it with this set, and mounts nothing.</summary>
     constexpr std::string_view UnpackVariable = "APPIMAGE_EXTRACT_AND_RUN";
     constexpr std::string_view VariableOn = "=1";
+    /// <summary>Set, the starter keeps what it unpacks.</summary>
+    constexpr const char* KeepVariable = "NO_CLEANUP";
+    /// <summary>The folder a starter unpacks into, in the temporary one: this and the AppImage's MD5 in hex.</summary>
+    constexpr std::string_view UnpackedPrefix = "appimage_extracted_";
+    constexpr size_t UnpackedDigits = 32;
+    /// <summary>The temporary folder a program is told to use.</summary>
+    constexpr std::string_view TemporaryVariable = "TMPDIR";
 
     /// <summary>A download's name beside the AppImage: hidden, its build between the AppImage's name and this.</summary>
     constexpr std::string_view PartSuffix = ".part";
@@ -81,6 +90,44 @@ namespace
 #endif
     }
 
+    /// <summary>
+    /// Where the AppImage <paramref name="program"/> lies in is open, mounted or unpacked, links resolved. None, and
+    /// why, when it lies in none.
+    /// </summary>
+    std::expected<std::filesystem::path, std::string> OpenFolder(const std::filesystem::path& program)
+    {
+        const char* const named = std::getenv(AppImageVariable);
+        const char* const opened = std::getenv(AppDirVariable);
+
+        if (named == nullptr || *named == '\0' || opened == nullptr || *opened == '\0')
+        {
+            return std::unexpected("this copy doesn't run from an AppImage");
+        }
+
+        // Links resolved: the program's path, its folder's and the file's are the real ones, whatever they were started
+        // by.
+        std::error_code error;
+        std::filesystem::path folder = std::filesystem::canonical(opened, error);
+        const std::filesystem::path running =
+            error ? std::filesystem::path() : std::filesystem::canonical(program, error);
+
+        if (error || std::ranges::mismatch(folder, running).in1 != folder.end())
+        {
+            return std::unexpected(std::format("the AppImage {} is another program's", named));
+        }
+
+        return folder;
+    }
+
+    /// <summary>Whether <paramref name="folder"/>'s name is one a starter gives what it unpacks.</summary>
+    bool NamedByStarter(const std::filesystem::path& folder)
+    {
+        const std::string name = folder.filename().string();
+        return name.starts_with(UnpackedPrefix) && name.size() == UnpackedPrefix.size() + UnpackedDigits &&
+               std::ranges::all_of(std::string_view(name).substr(UnpackedPrefix.size()),
+                                   [](unsigned char digit) { return std::isxdigit(digit) != 0; });
+    }
+
     /// <summary>This process's variables, as the new file is to have them.</summary>
     std::vector<std::string> Variables(bool unpacked)
     {
@@ -106,6 +153,56 @@ namespace
 
         return variables;
     }
+
+    /// <summary><paramref name="name"/> is <paramref name="value"/> among <paramref name="variables"/>.</summary>
+    void SetVariable(std::vector<std::string>& variables, std::string_view name, std::string_view value)
+    {
+        std::erase_if(variables,
+                      [&](std::string_view variable) { return variable.substr(0, variable.find('=')) == name; });
+        variables.push_back(std::format("{}={}", name, value));
+    }
+
+    /// <summary>
+    /// A temporary folder for a try alone, deleted with all in it after: where the new file unpacks itself to start, no
+    /// one else would clear it away (<see cref="MCAppImage::MCUnpackedCopy"/>) when it's refused, or ended by force.
+    /// </summary>
+    class MCTryFolder
+    {
+    public:
+        MCTryFolder()
+        {
+            std::error_code error;
+            std::string folder = (std::filesystem::temp_directory_path(error) / "mcredux-try-XXXXXX").string();
+
+            if (!error && mkdtemp(folder.data()) != nullptr)
+            {
+                _Path = std::move(folder);
+                return;
+            }
+
+            SDL_Log("Updater: no folder of its own for the try (%s)",
+                    error ? error.message().c_str() : std::strerror(errno));
+        }
+
+        ~MCTryFolder()
+        {
+            std::error_code error;
+
+            if (!_Path.empty() && std::filesystem::remove_all(_Path, error) == static_cast<uintmax_t>(-1))
+            {
+                SDL_Log("Updater: the try's folder, %s, isn't deleted (%s)", _Path.c_str(), error.message().c_str());
+            }
+        }
+
+        MCTryFolder(const MCTryFolder&) = delete;
+        MCTryFolder& operator=(const MCTryFolder&) = delete;
+
+        /// <summary>The folder; empty when none could be made, and the try uses everyone's.</summary>
+        const std::string& Path() const { return _Path; }
+
+    private:
+        std::string _Path;
+    };
 
     /// <summary>The words as exec takes them, good while <paramref name="words"/> is.</summary>
     std::vector<char*> Pointers(std::vector<std::string>& words)
@@ -286,12 +383,20 @@ namespace
 
     /// <summary>
     /// Starts <paramref name="program"/> for a try: in a process group of its own, with nothing to read, its output into
-    /// <paramref name="out"/> and none of the game's open files. The system's error, or 0.
+    /// <paramref name="out"/> and none of the game's open files; unpacked, into <paramref name="temporary"/> (empty:
+    /// the usual folder). The system's error, or 0.
     /// </summary>
-    int Spawn(const std::filesystem::path& program, bool unpacked, int out, pid_t& started)
+    int Spawn(const std::filesystem::path& program, bool unpacked, const std::string& temporary, int out,
+              pid_t& started)
     {
         std::vector<std::string> words = {program.string(), std::string(MCAppImage::StartsSwitch)};
         std::vector<std::string> variables = Variables(unpacked);
+
+        if (!temporary.empty())
+        {
+            SetVariable(variables, TemporaryVariable, temporary);
+        }
+
         const std::vector<char*> argv = Pointers(words);
         const std::vector<char*> envp = Pointers(variables);
         constexpr const char* Nothing = "/dev/null";
@@ -437,25 +542,16 @@ std::optional<MCAppImage::MCMark> MCAppImage::Look(const std::filesystem::path& 
 
 std::expected<MCAppImage::MCFile, std::string> MCAppImage::Of(const std::filesystem::path& program)
 {
+    const auto folder = OpenFolder(program);
+
+    if (!folder)
+    {
+        return std::unexpected(folder.error());
+    }
+
     const char* const named = std::getenv(AppImageVariable);
-    const char* const opened = std::getenv(AppDirVariable);
-
-    if (named == nullptr || *named == '\0' || opened == nullptr || *opened == '\0')
-    {
-        return std::unexpected("this copy doesn't run from an AppImage");
-    }
-
-    // Links resolved: the program's path, its folder's and the file's are the real ones, whatever they were started by.
     std::error_code error;
-    const std::filesystem::path folder = std::filesystem::canonical(opened, error);
-    const std::filesystem::path running = error ? std::filesystem::path() : std::filesystem::canonical(program, error);
-
-    if (error || std::ranges::mismatch(folder, running).in1 != folder.end())
-    {
-        return std::unexpected(std::format("the AppImage {} is another program's", named));
-    }
-
-    MCFile file{.Path = std::filesystem::canonical(named, error), .Mark = {}, .Unpacked = !Mounted(folder)};
+    MCFile file{.Path = std::filesystem::canonical(named, error), .Mark = {}, .Unpacked = !Mounted(*folder)};
 
     if (error)
     {
@@ -484,6 +580,65 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(const std::fi
     }
 
     return file;
+}
+
+MCAppImage::MCUnpackedCopy::MCUnpackedCopy(const std::filesystem::path& program)
+{
+    const auto folder = OpenFolder(program);
+
+    if (!folder || Mounted(*folder) || !NamedByStarter(*folder) || std::getenv(KeepVariable) != nullptr)
+    {
+        return;
+    }
+
+    const int held = open(folder->c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat at{};
+
+    if (held < 0 || fstat(held, &at) != 0 || at.st_uid != getuid() || flock(held, LOCK_SH | LOCK_NB) != 0)
+    {
+        SDL_Log("The game's unpacked copy, %s, isn't this game's to delete", MCFileSystem::ToUtf8(*folder).c_str());
+
+        if (held >= 0)
+        {
+            close(held);
+        }
+
+        return;
+    }
+
+    _Folder = *folder;
+    _Held = held;
+}
+
+void MCAppImage::MCUnpackedCopy::Clear()
+{
+    if (_Held < 0)
+    {
+        return;
+    }
+
+    if (flock(_Held, LOCK_EX | LOCK_NB) == 0)
+    {
+        // Under another name first: the same version started now unpacks anew, not into what's being deleted.
+        std::filesystem::path going = _Folder;
+        going += std::format(".{}", getpid());
+        std::error_code error;
+        std::filesystem::rename(_Folder, going, error);
+
+        if (!error)
+        {
+            std::filesystem::remove_all(going, error);
+        }
+
+        if (error)
+        {
+            SDL_Log("The game's unpacked copy, %s, isn't deleted (%s)", MCFileSystem::ToUtf8(_Folder).c_str(),
+                    error.message().c_str());
+        }
+    }
+
+    close(_Held);
+    _Held = -1;
 }
 
 MCAppImage::MCThere MCAppImage::There(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted, const MCLooks& look)
@@ -611,9 +766,18 @@ std::expected<MCAppImage::MCMark, MCAppImage::MCFailedTry> MCAppImage::Try(MCUpd
     }
 
     const MCWaitedFor waited;
+    std::optional<MCTryFolder> temporary;
+
+    if (file.Unpacked)
+    {
+        temporary.emplace();
+    }
+
+    const std::string unpacksInto = temporary ? temporary->Path() : std::string();
     pid_t child = 0;
 
-    if (const int failed = WhileBusy(waits.Busy, [&] { return Spawn(program, file.Unpacked, pipe.WriteEnd(), child); });
+    if (const int failed =
+            WhileBusy(waits.Busy, [&] { return Spawn(program, file.Unpacked, unpacksInto, pipe.WriteEnd(), child); });
         failed != 0)
     {
         // Not a program this system can run, or what runs it isn't here; any other reason is this moment's.

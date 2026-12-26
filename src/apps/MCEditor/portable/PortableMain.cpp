@@ -1,5 +1,6 @@
 // Built without the precompiled header: MCGameFolder.h's macOS and the editor's Windows stand-ins can't meet.
 #include "../MapCommand.h"
+#include "../../MCRedux/MCAppImage.h"
 #include "../../MCRedux/MCGameFolder.h"
 #include "../../MCRedux/MCRestart.h"
 
@@ -60,6 +61,10 @@ namespace
 
 int main(int argc, char* argv[])
 {
+#ifdef __linux__
+    // Held until the command is done: the games it starts run from the same unpacked copy.
+    const MCAppImage::MCUnpackedCopy unpacked(MCProgramPath());
+#endif
     const std::vector<std::string_view> words(argv + 1, argv + argc);
     const MapCommandLine line = mapCommandLineOf(words);
     setMapCommandFolder(gameFolder(line.folder));
