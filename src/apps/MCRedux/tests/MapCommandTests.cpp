@@ -251,10 +251,11 @@ TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
     CHECK_EQ(refused({"build", "achilles"}),
              "achilles is a map of the game's own, which stays as it is. Make a copy to change: --map new NAME --from "
              "achilles\n");
-    CHECK_EQ(refused({"new", "../yard"}), "A map's name is 1 to 8 letters, digits and underscores, and starts with a "
+    CHECK_EQ(refused({"new", "../yard"}), "A map's name is 1 to 16 letters, digits and underscores, and starts with a "
                                           "letter: \"../yard\" isn't one.\n");
-    CHECK_EQ(refused({"new", "farmyards"}), "A map's name is 1 to 8 letters, digits and underscores, and starts with a "
-                                            "letter: \"farmyards\" isn't one.\n");
+    CHECK_EQ(refused({"new", "farmyard_for_four"}),
+             "A map's name is 1 to 16 letters, digits and underscores, and starts with a "
+             "letter: \"farmyard_for_four\" isn't one.\n");
     CHECK_EQ(refused({"new", "Achilles"}), "Achilles is a map of the game's own. Choose another name.\n");
     // The game writes every mission's start by this name.
     CHECK_EQ(refused({"new", "Bridge"}), "Bridge is a map of the game's own. Choose another name.\n");
@@ -434,6 +435,70 @@ TEST_CASE("Map command: check tells of the drop zones that put any of their unit
         warnings("north", "north"),
         "  (warning) Move these drop zones, or change the direction of their squares: [33, 179] and [180, 180]. Some "
         "of their units start where units cannot go.\n");
+}
+
+/// <summary>A unit on a closed cell walks off it in the game when an open one shares a side with it.</summary>
+TEST_CASE("Map command: check tells of the units that can't move, not of those that walk off closed ground")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-stuck");
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    // Three tiles of wall, round the open one from [180, 180].
+    REQUIRE_EQ(Edit(game, R"([{ "lay": "Heavy Wall", "area": [177, 177, 182, 179] },
+                              { "lay": "Heavy Wall", "area": [177, 180, 179, 182] }])")
+                   .Code,
+               Done);
+    const auto place = [&game](std::string_view units)
+    {
+        WriteBytes(game.TextPath(OwnMap), std::format(R"({{
+  "format": 1,
+  "kind": "solo",
+  "title": "Stuck",
+  "drop zones": [{{ "at": [200, 220] }}],
+  "units": {{ {} }},
+  "objectives": [{{ "do": "destroy all enemies" }}]
+}}
+)",
+                                                      units));
+    };
+
+    const auto unitAt = [](std::string_view name, int32_t col, int32_t row)
+    { return std::format(R"("{}": {{ "type": "Mad Cat A", "at": [{}, {}], "side": "enemy" }})", name, col, row); };
+    const auto warnings = [&](int32_t col, int32_t row)
+    {
+        place(unitAt("guard", col, row));
+        const std::string said = Run({"check", std::string(OwnMap)}).Text;
+        const size_t at = said.find("A Mad Cat is where it can't move.");
+        return at == std::string::npos ? std::string() : said.substr(at, said.find('\n', at) - at);
+    };
+
+    // Beside open ground, inside the wall, and with open ground at a corner alone.
+    CHECK_EQ(warnings(177, 177), "");
+    CHECK_EQ(warnings(178, 178), "A Mad Cat is where it can't move. \"guard\" [178, 178]");
+    CHECK_EQ(warnings(179, 179), "A Mad Cat is where it can't move. \"guard\" [179, 179]");
+    CHECK_EQ(warnings(180, 180), "");
+
+    // A save says it once, by the cells the status bar shows.
+    const auto saved = [&](const std::string& units)
+    {
+        place(units);
+        const Ran built = Run({"build", std::string(OwnMap)});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        const size_t at = built.Text.find("The map is saved.");
+        return at == std::string::npos ? std::string() : built.Text.substr(at);
+    };
+
+    CHECK_EQ(saved(unitAt("guard", 177, 177)), "");
+    CHECK_EQ(saved(unitAt("guard", 178, 178)),
+             "The map is saved. The Mad Cat at cell 178, 178 cannot move in the game. Move it to ground that units can "
+             "enter.\n");
+    CHECK_EQ(saved(unitAt("guard", 178, 178) + ", " + unitAt("other", 179, 179)),
+             "The map is saved. These units cannot move in the game. Move them to ground that units can enter.\n\n"
+             "Mad Cat at cell 178, 178\nMad Cat at cell 179, 179\n");
 }
 
 TEST_CASE("Map command: a new map, changed, given a mission and built, is the map its files say")

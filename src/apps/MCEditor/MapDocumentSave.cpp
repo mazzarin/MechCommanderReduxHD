@@ -33,6 +33,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -53,6 +54,10 @@ namespace
     /// <summary>Port-only (Redux HD): what's said of a map that the map command writes.</summary>
     const char* const MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Nothing was saved: save it again when that has finished.";
+    /// <summary>Port-only (Redux HD): what's said of more than one unit that can't move, and the most it names.</summary>
+    const char* const UNITS_CANNOT_MOVE =
+        "The map is saved. These units cannot move in the game. Move them to ground that units can enter.\n";
+    constexpr size_t MOST_UNITS_NAMED = 8;
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
@@ -1025,15 +1030,37 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
 void MapDocument::warnStuckMovers()
 {
-    for (const MCMapPiece& mover : stuckUnits(*map, *map->scenarioMap))
+    const std::vector<MCMapPiece> stuck = stuckUnits(*map, *map->scenarioMap);
+
+    if (stuck.empty())
     {
-        int32_t x = 0;
-        int32_t y = 0;
-        map->cellToWorld(mover.Col, mover.Row, &x, &y);
-        CString message;
-        message.Format(IDS_THE_S_AT_LD, mover.Name.c_str(), static_cast<long>(x), static_cast<long>(y));
-        AfxMessageBox(message, MB_OK, 0);
+        return;
     }
+
+    CString message;
+
+    if (stuck.size() == 1)
+    {
+        message.Format(IDS_THE_S_AT_LD, stuck.front().Name.c_str(), stuck.front().Col, stuck.front().Row);
+    }
+    else
+    {
+        std::string text = UNITS_CANNOT_MOVE;
+
+        for (const MCMapPiece& mover : stuck | std::views::take(MOST_UNITS_NAMED))
+        {
+            text += std::format("\n{} at cell {}, {}", mover.Name, mover.Col, mover.Row);
+        }
+
+        if (stuck.size() > MOST_UNITS_NAMED)
+        {
+            text += std::format("\nand {} more. The Problems pane shows them all.", stuck.size() - MOST_UNITS_NAMED);
+        }
+
+        message = text.c_str();
+    }
+
+    AfxMessageBox(message, MB_OK, 0);
 }
 
 bool MapDocument::saveUnder(const CString& path)

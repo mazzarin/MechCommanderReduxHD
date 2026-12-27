@@ -14,6 +14,9 @@
 #include "network/MCMapUnits.h"
 #include "platform/MCWindows1252.h"
 
+#include <algorithm>
+#include <array>
+
 namespace
 {
     /// <summary>A movement map tile's cell bits: two a cell from bit 14, the first whether it can be walked on.</summary>
@@ -590,11 +593,20 @@ std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
 
 std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& movement)
 {
+    // EB-211 fixed: the original says it of every unit on a closed cell. In the game one walks off it to an open cell
+    // that shares a side with its own; a corner isn't enough (played on a shore: 29 of 29 walked, and 0 of 38).
+    constexpr std::array<MCMapCell, 4> BESIDE = {{{.Col = -1}, {.Col = 1}, {.Row = -1}, {.Row = 1}}};
+    const auto isOpen = [&](int32_t col, int32_t row)
+    { return map.isCellInGrid(col, row) && !isCellBlocked(movement, col, row); };
+
     std::vector<MCMapPiece> stuck;
 
     for (const EditorObject* mover : map.movers)
     {
-        if (isCellBlocked(movement, mover->cellCol, mover->cellRow))
+        const auto isOpenAt = [&](const MCMapCell& by)
+        { return isOpen(mover->cellCol + by.Col, mover->cellRow + by.Row); };
+
+        if (isCellBlocked(movement, mover->cellCol, mover->cellRow) && std::ranges::none_of(BESIDE, isOpenAt))
         {
             stuck.push_back(pieceOf(*mover, objectLibrary->moverName(mover->id)));
         }

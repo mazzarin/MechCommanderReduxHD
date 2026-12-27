@@ -175,6 +175,10 @@ TEST_CASE("Editor window: a name to save a map by is refused, asked about or tak
     CHECK(fresh.question.IsEmpty());
     CHECK(std::string(fresh.path.GetString()).ends_with("fresh_1.fit"));
 
+    // As long as the longest of the game's own maps, and one letter more.
+    CHECK(saveNameOf("farmyard_at_noon").refusal.IsEmpty());
+    CHECK(refusal("farmyard_for_four").contains("16"));
+
     const SaveName taken = saveNameOf("mine");
     CHECK(!taken.path.IsEmpty());
     CHECK(std::string(taken.question.GetString()).contains("mine"));

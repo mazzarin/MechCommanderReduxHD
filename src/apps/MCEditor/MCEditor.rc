@@ -1753,7 +1753,7 @@ BEGIN
     IDS_THE_MAXIMUM_NUMBER_OF                "The maximum number of turrets for this mission is %ld."
     IDS_A_PLAYER_MAY_ONLY                    "A player may only have %ld Drop Zones."
     IDS_THIS_S_IS_TARGETED                   "This %s is targeted by an enemy %s. Changing its alignment will reset the enemy %s's order. Continue anyway?"
-    IDS_THE_S_AT_LD                          "The %s at (%ld,%ld) is placed in an invalid area. It will not be able to move in the game."
+    IDS_THE_S_AT_LD                          "The map is saved. The %s at cell %d, %d cannot move in the game. Move it to ground that units can enter."
 END
 
 STRINGTABLE

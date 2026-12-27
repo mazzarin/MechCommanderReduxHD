@@ -1245,7 +1245,7 @@ Click a problem to select its cause on the map.
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
 | "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
-| "...is where it can't move." | Move the unit to a position from which it can move. |
+| "...is where it can't move." | Move the unit to ground that units can enter, or to a cell beside that ground. Two cells are not beside each other if they touch only at a corner. |
 | "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
@@ -1317,7 +1317,7 @@ list. Make sure that the file is not read-only and that no other program uses it
 
 A name must obey these rules:
 
-- It has 1 to 8 characters.
+- It has 1 to 16 characters.
 - It contains only letters, numbers and underscores.
 - It starts with a letter.
 - It is not the name of a map of the game.
@@ -2466,7 +2466,8 @@ To use `--data` each time, make a shortcut:
 | "The editor does not know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
 | "The Redux HD briefing map and minimap of...weren't drawn..." | You can use the map. The game shows the 1998 pictures. |
 | "The Redux HD briefing map of...was saved without these marks..." | Two marks are at the same position, or a mark is at the edge of the map. Move these things. Then save again. |
-| "The...is placed in an invalid area..." | The unit cannot move from its position. Move it to different ground. |
+| "The map is saved. The...at cell...cannot move in the game..." | Move the unit to ground that units can enter. The status bar shows the cell below the pointer. |
+| "The map is saved. These units cannot move in the game..." | Move each unit to ground that units can enter. To find a unit, double-click its line in the **Problems** pane. |
 | A picture in **Map Features** is gray | Push Esc to cancel the selection. |
 | **Undo**, **Cut** and **Paste** do not operate | Close the settings of the unit or the **Objectives** box. |
 | The incorrect team wins a match | Open the map. Then save it again. This corrects a map on which the two teams have different numbers of primary objectives. |

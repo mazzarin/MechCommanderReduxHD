@@ -388,9 +388,11 @@ public:
     /// <summary>Saves it all as <paramref name="path"/>, which it's then named.</summary>
     bool saveUnder(const CString& path);
     /// <summary>
-    /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
+    /// Says which units can't move from where they start, in one message, by the cells the status bar shows.
     /// </summary>
-    /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
+    /// <remarks>
+    /// Part of 0x0044b560 (0x0044bb4d-0x0044bc63), which says each in a message of its own, by the game's units.
+    /// </remarks>
     void warnStuckMovers();
     /// <summary>
     /// Names the document <paramref name="path"/> (MFC's SetPathName): the map just opened, or saved there (EB-140).
