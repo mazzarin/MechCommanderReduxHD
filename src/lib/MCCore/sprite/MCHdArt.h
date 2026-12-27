@@ -412,9 +412,8 @@ namespace MCHdArt
     /// nothing. Never a frame asked for in the frame before or since: those are being drawn.
     /// </summary>
     /// <returns>
-    /// On shared memory, the most the GPU's HD pictures may take this frame in bytes of their own: all of them while their
-    /// pages fit the room, and as much less as the pages take past it (the renderer keeps them to the smaller of it and the
-    /// card's); none on a card of its own.
+    /// On shared memory, the room the GPU's HD pictures have this frame (the renderer keeps them to the smaller of it
+    /// and the card's); none on a card of its own.
     /// </returns>
     std::optional<uint64_t> NextFrame(bool memoryShort);
 
