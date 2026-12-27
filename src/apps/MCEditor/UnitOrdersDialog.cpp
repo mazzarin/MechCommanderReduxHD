@@ -19,6 +19,7 @@ namespace
     inline constexpr int END_CONTROLS[] = {IDC_END_AFTER_LABEL, IDC_END_AFTER, IDC_END_WHEN_HIT,
                                            IDC_END_ENEMY_LABEL, IDC_END_ENEMY, IDC_END_HEALTH_LABEL,
                                            IDC_END_HEALTH};
+    /// <summary>The label and the field of how often the order goes round.</summary>
     inline constexpr int ROUNDS_CONTROLS[] = {IDC_ROUNDS_LABEL, IDC_ROUNDS};
     /// <summary>The controls of how the unit follows and chooses its enemies, in their order.</summary>
     inline constexpr int ENEMY_CONTROLS[] = {IDC_CHASE_LABEL, IDC_CHASE, IDC_LEAST_VALUE_LABEL, IDC_LEAST_VALUE};
@@ -99,6 +100,8 @@ BOOL UnitOrdersDialog::OnInitDialog()
         SendDlgItemMessage(control, EM_LIMITTEXT, OrderEdit::LONGEST_NUMBER, 0);
     }
 
+    alignLabels(ROUNDS_CONTROLS);
+    alignLabels(ENEMY_CONTROLS);
     DialogLayout::fillList(kindList, orderKindNames(), order->kind());
     DialogLayout::fillList(moveSpeedList, OrderEdit::speeds(), 0);
     show(*order);
@@ -189,6 +192,17 @@ CRect UnitOrdersDialog::fieldPlace(int control, const OrderEdit::Place& place)
     return {left, row.top, left + (place.columns - 1) * step + first.Width(), row.bottom};
 }
 
+void UnitOrdersDialog::alignLabels(std::span<const int> controls)
+{
+    for (size_t i = 0; i + 1 < controls.size(); i += 2)
+    {
+        CRect field;
+        GetDlgItem(controls[i + 1])->GetWindowRect(&field);
+        ScreenToClient(&field);
+        GetDlgItem(controls[i])->MoveWindow(ParameterField::labelPlace(field, *this));
+    }
+}
+
 void UnitOrdersDialog::makeFields()
 {
     const auto& edits = order->fields();
@@ -208,11 +222,7 @@ void UnitOrdersDialog::makeFields()
 
 void UnitOrdersDialog::showEnd()
 {
-    for (const int control : ROUNDS_CONTROLS)
-    {
-        GetDlgItem(control)->ShowWindow(order->hasRounds() ? SW_SHOW : SW_HIDE);
-    }
-
+    showLast(ROUNDS_CONTROLS, order->hasRounds());
     showLast(END_CONTROLS, order->canEnd());
     SetDlgItemText(IDC_ROUNDS, order->rounds);
     SetDlgItemText(IDC_END_AFTER, order->endAfter);

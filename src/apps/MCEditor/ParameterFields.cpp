@@ -21,8 +21,8 @@ namespace
     inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
     inline constexpr UINT TARGET_BUTTON_ID = 0x75;
-    /// <summary>The check box, under its label.</summary>
-    inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX;
+    /// <summary>The check box, under its label. Port: Tab gets to it, as to the button.</summary>
+    inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX;
     /// <summary>The direction list.</summary>
     inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | DROP_DOWN_STYLE;
 
@@ -84,12 +84,17 @@ BOOL ParameterField::SetOccDialogInfo([[maybe_unused]] _AFX_OCC_DIALOG_INFO* pOc
     return TRUE;
 }
 
-BOOL ParameterField::createLabel(const RECT& rect, CWnd* parent)
+CRect ParameterField::labelPlace(const RECT& rect, const CWnd& dialog)
 {
     CRect above = rect;
-    above.bottom = rect.top - DialogLayout::down(*parent, DialogLayout::CLOSE_GAP);
-    above.top = above.bottom - DialogLayout::down(*parent, DialogLayout::TEXT_HEIGHT);
-    label.Create(_edit->name(), LABEL_STYLE, above, parent, LABEL_ID);
+    above.bottom = rect.top - DialogLayout::down(dialog, DialogLayout::CLOSE_GAP);
+    above.top = above.bottom - DialogLayout::down(dialog, DialogLayout::TEXT_HEIGHT);
+    return above;
+}
+
+BOOL ParameterField::createLabel(const RECT& rect, CWnd* parent)
+{
+    label.Create(_edit->name(), LABEL_STYLE, labelPlace(rect, *parent), parent, LABEL_ID);
     label.SendMessage(WM_SETFONT, fontOf(*parent), TRUE);
     return TRUE;
 }

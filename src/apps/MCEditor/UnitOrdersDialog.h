@@ -92,6 +92,11 @@ protected:
     /// with each order.
     /// </summary>
     void showLast(std::span<const int> controls, bool isShown);
+    /// <summary>
+    /// Puts the labels <paramref name="controls"/>, each before its field, where the order's own fields have theirs: a label
+    /// placed by its template can be a pixel off beside them.
+    /// </summary>
+    void alignLabels(std::span<const int> controls);
     /// <summary>The place of a field at <paramref name="place"/> of the row <paramref name="control"/> is in.</summary>
     CRect fieldPlace(int control, const OrderEdit::Place& place);
 

@@ -37,6 +37,8 @@ public:
     /// Port-only (Redux HD): shows the field in <paramref name="rect"/>, or hides it; the keys stay where they are.
     /// </summary>
     void place(const RECT& rect, bool isShown);
+    /// <summary>Port-only (Redux HD): where the label of a field in <paramref name="rect"/> of a dialog is.</summary>
+    static CRect labelPlace(const RECT& rect, const CWnd& dialog);
     /// <summary>Port-only (Redux HD): leaves out its label: the first field's names them all.</summary>
     void hideLabel() { label.ShowWindow(SW_HIDE); }
     /// <summary>Port-only (Redux HD): gives the field the keys.</summary>
