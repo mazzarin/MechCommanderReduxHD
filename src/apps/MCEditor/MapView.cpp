@@ -1730,11 +1730,16 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
 
     EditorMap& editorMap = *map();
 
-    // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay,
-    // which 1998's list lacks), or a structure linked to a control structure.
-    if (editorMap.objectiveFor(*object) == nullptr && objectLibrary->canHaveSide(object->id))
+    // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay
+    // and a plant in use, which 1998's list lacks), or a structure linked to a control structure: what a power station
+    // feeds has its own.
+    if (editorMap.objectiveFor(*object) == nullptr &&
+        (objectLibrary->canHaveSide(object->id) || editorMap.isPlantInUse(*object)))
     {
-        if (editorMap.controlLinkWith(*object) == nullptr || editorMap.controlLinkFor(*object) != nullptr)
+        const auto givesItsSide = [object](const ControlLink* link)
+        { return !link->isPower() && link->isLinked(*object); };
+
+        if (std::ranges::none_of(editorMap.controlLinks, givesItsSide) || editorMap.controlLinkFor(*object) != nullptr)
         {
             return popup;
         }

@@ -22,10 +22,10 @@ namespace
     /// <summary>The side a remade set's structures take when its control structure is gone.</summary>
     inline constexpr int32_t DEFAULT_SIDE = 1;
 
-    /// <summary>The object id's class.</summary>
+    /// <summary>The object's class where links are made (<see cref="ObjectLibrary::linkClass"/>).</summary>
     int32_t classOf(const EditorObject& object)
     {
-        return objectIdClass(object.id);
+        return objectLibrary->linkClass(object.id);
     }
 }
 
@@ -131,9 +131,9 @@ bool LinkAction::undo()
 
                 for (const POINT& linked : cells)
                 {
-                    // EB-160 (fixed): a power station's turret controls keep their own side, as linking leaves them.
+                    // EB-160 (fixed): what a power station feeds keeps its own side, as linking leaves it.
                     if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y);
-                        structure != nullptr && classOf(*structure) != OBJECT_CLASS_TURRET_CONTROL)
+                        structure != nullptr && controller != nullptr && ControlLink::givesSide(classOf(*controller)))
                     {
                         structure->side = side;
                     }
@@ -272,8 +272,8 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
             return true;
         }
 
-        // A power station goes on taking turret controls; any other control structure is taken instead.
-        if (controllerClass != OBJECT_CLASS_POWER_STATION || classOf(*target) != OBJECT_CLASS_TURRET_CONTROL)
+        // A power station goes on taking the controls it feeds; any other control structure is taken instead.
+        if (!ControlLink::controls(controllerClass, classOf(*target)))
         {
             release(map);
         }
@@ -342,10 +342,11 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    // Port: the control structure that has it. The original takes the first set that names it, which for a turret control may
-    // be its own, so two power stations had it.
-    const auto owner = std::ranges::find_if(map.controlLinks, [links, target](const ControlLink* other)
-                                            { return other != links && other->isLinked(*target); });
+    // Port: the control structure that has it, or the power station for one. The original takes the first set that names it,
+    // which for a turret control may be its own, so two power stations had it.
+    const auto owner = std::ranges::find_if(
+        map.controlLinks, [links, target](const ControlLink* other)
+        { return other != links && other->isPower() == links->isPower() && other->isLinked(*target); });
 
     if (owner != map.controlLinks.end())
     {

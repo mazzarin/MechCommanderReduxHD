@@ -1115,6 +1115,7 @@ namespace
             FoundBuilding* const owner = named(control);
 
             if (_places.contains(&object) || owner == nullptr ||
+                !ControlLink::givesSide(objectIdClass(owner->object->id)) ||
                 !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
             {
                 _buildings[buildingAt(object)].side = side;
@@ -1174,7 +1175,7 @@ namespace
                 const auto name = partsOf(_script.lines[check.line].text, "if(isdead(@))then");
                 FoundBuilding* const station = name.has_value() ? named(name->front()) : nullptr;
 
-                if (station != nullptr && objectIdClass(station->object->id) == OBJECT_CLASS_POWER_STATION)
+                if (station != nullptr && objectLibrary->linkClass(station->object->id) == OBJECT_CLASS_POWER_STATION)
                 {
                     readStation(*station, check);
                 }
@@ -1186,61 +1187,65 @@ namespace
 
         void readStation(FoundBuilding& station, const ScriptCheck& check)
         {
-            std::set<const EditorObject*> turnedOff;
-            std::set<const EditorObject*> ofItsControls;
+            std::vector<EditorObject*> turnedOff;
+            size_t others = 0;
 
             for (const ScriptCheck& off : check.then)
             {
                 const auto id = partsOf(_script.lines[off.line].text, "setobjectactive(?,false)");
                 EditorObject* const object = id.has_value() ? buildingOf(id->front()).value_or(nullptr) : nullptr;
 
-                if (object == nullptr)
+                if (object == nullptr || std::ranges::contains(turnedOff, object))
                 {
                     continue;
                 }
 
-                turnedOff.insert(object);
+                if (ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(object->id)))
+                {
+                    turnedOff.push_back(object);
+                }
+                else
+                {
+                    others++;
+                }
+            }
 
-                if (ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(object->id)) &&
-                    !std::ranges::contains(station.controlled, object))
+            // Linked to a control, it turns off what that has too.
+            std::set<const EditorObject*> ofItsControls;
+
+            for (const FoundBuilding& control : _buildings)
+            {
+                if (std::ranges::contains(turnedOff, control.object))
+                {
+                    ofItsControls.insert(control.controlled.begin(), control.controlled.end());
+                }
+            }
+
+            for (EditorObject* const object : turnedOff)
+            {
+                if (!ofItsControls.contains(object) && !std::ranges::contains(station.controlled, object))
                 {
                     station.controlled.push_back(object);
                 }
             }
 
-            // It turns off its controls' turrets with them. The 1998 editor left out the control itself at times.
-            for (const FoundBuilding& control : _buildings)
+            const auto more = std::ranges::count_if(ofItsControls, [&turnedOff](const EditorObject* building)
+                                                    { return !std::ranges::contains(turnedOff, building); });
+
+            if (more > 0)
             {
-                const auto isOff = [&turnedOff](const EditorObject* turret) { return turnedOff.contains(turret); };
-
-                if (!ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(control.object->id)) ||
-                    control.controlled.empty() || !std::ranges::all_of(control.controlled, isOff))
-                {
-                    continue;
-                }
-
-                if (!std::ranges::contains(station.controlled, control.object))
-                {
-                    note("The power station at {} turns off the turrets of the turret control at {}, but not the "
-                         "control. Your copy turns off the control too.",
-                         placeName(*station.object), placeName(*control.object));
-                    _noted.emplace(std::format("if isdead(#{})", _map.objectPartId(*station.object)),
-                                   std::format("setobjectactive(#{},false)", _map.objectPartId(*control.object)));
-                    station.controlled.push_back(control.object);
-                }
-
-                ofItsControls.insert(control.controlled.begin(), control.controlled.end());
+                note("The power station at {} turns off a control, but not all that the control has. Your copy turns "
+                     "off {} "
+                     "more.",
+                     placeName(*station.object), counted(static_cast<size_t>(more), "building", "buildings"));
             }
-
-            ofItsControls.insert(station.controlled.begin(), station.controlled.end());
-            const auto others = std::ranges::count_if(turnedOff, [&ofItsControls](const EditorObject* building)
-                                                      { return !ofItsControls.contains(building); });
 
             if (others > 0)
             {
-                note("The power station at {} turns off {} that its turret controls do not have. Your copy will not do "
+                note("The power station at {} turns off {} that a power station can't be linked to. Your copy will not "
+                     "do "
                      "that.",
-                     placeName(*station.object), counted(static_cast<size_t>(others), "building", "buildings"));
+                     placeName(*station.object), counted(others, "building", "buildings"));
             }
         }
 

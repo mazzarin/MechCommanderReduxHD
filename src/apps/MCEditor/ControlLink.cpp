@@ -131,6 +131,11 @@ bool ControlLink::givesSide(int32_t controllerClass)
     return isControllerClass(controllerClass) && controllerClass != OBJECT_CLASS_POWER_STATION;
 }
 
+bool ControlLink::isPower() const
+{
+    return objectLibrary->linkClass(id) == OBJECT_CLASS_POWER_STATION;
+}
+
 bool ControlLink::controls(int32_t controllerClass, int32_t targetClass)
 {
     switch (controllerClass)
@@ -145,7 +150,8 @@ bool ControlLink::controls(int32_t controllerClass, int32_t targetClass)
         }
         case OBJECT_CLASS_POWER_STATION:
         {
-            return targetClass == OBJECT_CLASS_TURRET_CONTROL;
+            return targetClass == OBJECT_CLASS_TURRET_CONTROL || targetClass == OBJECT_CLASS_SENSOR_CONTROL ||
+                   targetClass == OBJECT_CLASS_TURRET || targetClass == OBJECT_CLASS_SENSOR_TOWER;
         }
         case OBJECT_CLASS_SENSOR_CONTROL:
         {

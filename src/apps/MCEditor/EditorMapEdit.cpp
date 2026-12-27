@@ -609,10 +609,10 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             for (ControlLink* link : controlLinks)
             {
-                if (link->isFor(object) || link->isLinked(object))
+                // A control's and a power station's.
+                if (link->isLinked(object))
                 {
                     link->removeLinked(object);
-                    break;
                 }
             }
         }
@@ -733,6 +733,12 @@ ControlLink* EditorMap::controlLinkFor(const EditorObject& controller)
     }
 
     return nullptr;
+}
+
+bool EditorMap::isPlantInUse(const EditorObject& object)
+{
+    const ControlLink* const link = objectLibrary->isIdlePlant(object.id) ? controlLinkFor(object) : nullptr;
+    return link != nullptr && !link->linked.empty();
 }
 
 ControlLink* EditorMap::controlLinkWith(const EditorObject& object)
@@ -890,7 +896,7 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     }
 
     // A control structure's links follow it; a linked structure is linked again on its new cell.
-    ControlLink* relink = nullptr;
+    std::vector<ControlLink*> relink;
     const int32_t objectClass = objectIdClass(object.id);
     // Port: not what covers its old cell, as in the original: a building's links went with a unit beside it.
     EditorObject* structure = isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE ? nullptr : &object;
@@ -914,9 +920,8 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
         {
             if (link != own && link->isLinked(*structure))
             {
-                relink = link;
+                relink.push_back(link);
                 link->removeLinked(*structure);
-                break;
             }
         }
 
@@ -933,9 +938,9 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     object.cellRow = row;
     refillCells(oldCol, oldRow);
 
-    if (relink != nullptr)
+    for (ControlLink* const link : relink)
     {
-        relink->addLinked(*structure);
+        link->addLinked(*structure);
     }
 
     return true;

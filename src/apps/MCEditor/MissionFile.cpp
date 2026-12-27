@@ -103,7 +103,8 @@ namespace
         {
             EditorObject* object = buildingOn(map, {.Col = linked.cellCol, .Row = linked.cellRow});
 
-            if (object != nullptr && ControlLink::controls(objectIdClass(control.id), objectIdClass(object->id)) &&
+            if (object != nullptr &&
+                ControlLink::controls(objectLibrary->linkClass(control.id), objectIdClass(object->id)) &&
                 !std::ranges::contains(controlled, object))
             {
                 controlled.push_back(object);
@@ -114,11 +115,11 @@ namespace
     }
 
     /// <summary>
-    /// Whether what <paramref name="control"/> controls takes its side: a power station's turret controls keep theirs.
+    /// Whether what <paramref name="control"/> controls takes its side: what a power station feeds keeps its own.
     /// </summary>
     bool givesItsSide(const EditorObject& control)
     {
-        return ControlLink::givesSide(objectIdClass(control.id));
+        return ControlLink::givesSide(objectLibrary->linkClass(control.id));
     }
 
     bool isMech(const EditorObject& unit)
@@ -349,7 +350,7 @@ namespace
             };
 
             return isMissionStructure(objectIdClass(building.id)) || objectLibrary->isVehicleBay(building.id) ||
-                   std::ranges::any_of(_map.objectives, captures) ||
+                   _map.isPlantInUse(building) || std::ranges::any_of(_map.objectives, captures) ||
                    (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
                    std::ranges::any_of(_map.movers, waitsFor);
         }
@@ -372,7 +373,7 @@ namespace
             {
                 EditorObject* control = buildingOn(_map, {.Col = link->cellCol, .Row = link->cellRow});
 
-                if (control == nullptr || !ControlLink::isControllerClass(objectIdClass(control->id)))
+                if (control == nullptr || !ControlLink::isControllerClass(objectLibrary->linkClass(control->id)))
                 {
                     continue;
                 }
@@ -1050,6 +1051,7 @@ namespace
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
                      !isMissionStructure(objectIdClass(object->id)) && !objectLibrary->isVehicleBay(object->id) &&
+                     !(objectLibrary->isIdlePlant(object->id) && !building.Controls.empty()) &&
                      !_mission.IsToCapture(building.Name) && !_mission.IsTaken(building.Name))
             {
                 note(path + "/side",
@@ -1073,7 +1075,7 @@ namespace
                 const EditorObject* controlled = target.has_value() ? _names.findBuilding(target->get()) : nullptr;
 
                 if (controlled != nullptr &&
-                    !ControlLink::controls(objectIdClass(control->id), objectIdClass(controlled->id)))
+                    !ControlLink::controls(objectLibrary->linkClass(control->id), objectIdClass(controlled->id)))
                 {
                     note(std::format("buildings/{}/controls/{}", building.Name, i),
                          std::format("{}: a \"{}\" can't control a \"{}\" ({})", building.Name,

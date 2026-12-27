@@ -1933,12 +1933,12 @@ bool EditorMap::loadStructureLinks(DaoDatabase& database, long missionId)
                 continue;
             }
 
-            if (ControlLink::controls(objectIdClass(structure->id), objectIdClass(target->id)))
+            if (ControlLink::controls(objectLibrary->linkClass(structure->id), objectIdClass(target->id)))
             {
                 link->addLinked(*target);
 
-                // A power station's turret controls keep their own side.
-                if (objectIdClass(target->id) != OBJECT_CLASS_TURRET_CONTROL)
+                // What a power station feeds keeps its own side.
+                if (ControlLink::givesSide(objectLibrary->linkClass(structure->id)))
                 {
                     target->side = structures.m_Alignment;
                 }
@@ -1951,7 +1951,37 @@ bool EditorMap::loadStructureLinks(DaoDatabase& database, long missionId)
         }
     } while (structures.FindNext(filter));
 
+    dropFedTwice();
     return loaded;
+}
+
+void EditorMap::dropFedTwice()
+{
+    for (ControlLink* station : controlLinks)
+    {
+        if (!station->isPower())
+        {
+            continue;
+        }
+
+        for (const ControlLink* control : controlLinks)
+        {
+            const EditorObject* const structure = objectCoveringCell(control->cellCol, control->cellRow);
+
+            if (control->isPower() || structure == nullptr || !station->isLinked(*structure))
+            {
+                continue;
+            }
+
+            for (const LinkedStructure& linked : control->linked)
+            {
+                if (const EditorObject* fed = objectCoveringCell(linked.cellCol, linked.cellRow); fed != nullptr)
+                {
+                    station->removeLinked(*fed);
+                }
+            }
+        }
+    }
 }
 
 bool EditorMap::loadDropZones(DaoDatabase& database, long missionId)

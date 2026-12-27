@@ -67,8 +67,8 @@ p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
 p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
 p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
 b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
-p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
-b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,Idle Plant,0,1,1,1
+b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,Idle Plant,0,1,1,1
 g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
 b,498,459,Activation Marker,Incidental,NULL,0,2,l,NULL,0,0,0,1
 b,641,597,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
@@ -614,6 +614,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         }
 
         const bool isVehicleBay = std::strcmp(field, "Vehicle Bay") == 0;
+        const bool isIdlePlant = std::strcmp(field, "Idle Plant") == 0;
         next(field);
         const int32_t profile = std::atoi(field);
         next(field);
@@ -639,6 +640,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         type.destroyable = destroyable;
         type.showOnTacMap = showOnTacMap;
         type.isVehicleBay = isVehicleBay;
+        type.isIdlePlant = isIdlePlant;
         type.isInfantry = isInfantry;
         // The ids are worked out after the frame was stored, so they only reach the next row's frame (and the spray
         // can list); loadShapes sets the real ones.
@@ -1560,6 +1562,16 @@ bool ObjectLibrary::isCapturable(uint32_t id)
 bool ObjectLibrary::isVehicleBay(uint32_t id)
 {
     return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isVehicleBay;
+}
+
+bool ObjectLibrary::isIdlePlant(uint32_t id)
+{
+    return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isIdlePlant;
+}
+
+int32_t ObjectLibrary::linkClass(uint32_t id)
+{
+    return isIdlePlant(id) ? OBJECT_CLASS_POWER_STATION : objectIdClass(id);
 }
 
 bool ObjectLibrary::isInfantry(uint32_t id)

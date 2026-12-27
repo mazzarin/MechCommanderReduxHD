@@ -685,6 +685,11 @@ public:
     /// <summary>The links of <paramref name="controller"/> (<see cref="ControlLink::isFor"/>), or null.</summary>
     /// <remarks>0x0045b2b0.</remarks>
     ControlLink* controlLinkFor(const EditorObject& controller);
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="object"/> is a plant that stands still with something linked to it, a
+    /// power station then (<see cref="ObjectLibrary::isIdlePlant"/>).
+    /// </summary>
+    bool isPlantInUse(const EditorObject& object);
     /// <summary>The links <paramref name="object"/> is the controller of or linked in, or null.</summary>
     /// <remarks>0x0045b2f0.</remarks>
     ControlLink* controlLinkWith(const EditorObject& object);
@@ -748,6 +753,10 @@ public:
     /// <returns>Whether every linked structure was found.</returns>
     /// <remarks>0x0045c110.</remarks>
     bool loadStructureLinks(DaoDatabase& database, long missionId);
+    /// <summary>
+    /// Port-only: takes from each power station's set what a control in the set has: the mission has rows for those too.
+    /// </summary>
+    void dropFedTwice();
     /// <summary>Places the mission's drop zones (PlayerEntryPoints): the first three of side 2, the rest of side 1.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ae60.</remarks>

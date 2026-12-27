@@ -22,6 +22,7 @@
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapFind.h"
 #include "../../MCEditor/MapOverlay.h"
+#include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MissionText.h"
 #include "../../MCEditor/MoverObject.h"
@@ -1143,6 +1144,141 @@ TEST_CASE("Editor tools: a turret linked after an undo is its control's")
     CHECK(map.controlLinkFor(gun) == nullptr);
     CHECK(action->undo());
     CHECK(map.controlLinkFor(control) == nullptr);
+}
+
+namespace
+{
+    /// <summary>
+    /// A plant that stands still, with a turret that has a control too, one that has none, a sensor tower and a sensor
+    /// control; and a power station with the turret control.
+    /// </summary>
+    constexpr std::string_view Power = R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Power",
+  "description": "Plants and what they feed.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "station": { "type": "Main Power", "at": [140, 120], "side": "team 2", "controls": ["guns"] },
+    "guns": { "type": "Turret Control", "at": [140, 150], "side": "third side", "controls": ["gun one", "gun two"] },
+    "plant": {
+      "type": "Auxiliary Power (Off)", "at": [200, 120], "side": "third side",
+      "controls": ["gun one", "lone gun", "mast", "sensors"]
+    },
+    "sensors": { "type": "Sensor Control", "at": [200, 150], "side": "team 1", "controls": ["far mast"] },
+    "gun one": { "type": "Missile Turret", "at": [150, 160] },
+    "gun two": { "type": "Missile Turret", "at": [156, 160] },
+    "far mast": { "type": "Sensor Tower", "at": [220, 160] },
+    "lone gun": { "type": "Missile Turret", "at": [210, 130], "side": "team 2" },
+    "mast": { "type": "Sensor Tower", "at": [220, 130] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP";
+
+    using Cells = std::set<std::pair<int32_t, int32_t>>;
+
+    /// <summary>The cells of what is linked to the building at <paramref name="col"/>, <paramref name="row"/>.</summary>
+    Cells LinkedTo(EditorMap& map, int32_t col, int32_t row)
+    {
+        const EditorObject* const control = map.objectCoveringCell(col, row);
+        REQUIRE(control != nullptr);
+        const ControlLink* const link = map.controlLinkFor(*control);
+        Cells cells;
+
+        for (const LinkedStructure& linked : link != nullptr ? link->linked : std::list<LinkedStructure>())
+        {
+            cells.emplace(linked.cellCol, linked.cellRow);
+        }
+
+        return cells;
+    }
+}
+
+/// <summary>
+/// What a power station feeds by itself, whether that has a control or not, is kept in the mission's rows, and no more: what
+/// a control in its set has is written with them. A plant that stands still is a power station with links.
+/// </summary>
+TEST_CASE("Map editor: a power station's turrets and sensors are linked again as they were when the map is opened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "power";
+    const MCEditorTestGame game("editor-power");
+    const MCMissionReading reading = MCReadMission(Power);
+    REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+    {
+        MapDocument document;
+        MCEditorPlay::MakeMap(document, reading.Mission);
+        REQUIRE_EQ(MCEditorPlay::LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        CHECK(missionOf(*document.map).Buildings.size() == reading.Mission.Buildings.size());
+        REQUIRE(document.saveAll(game.MapPath(Name), true));
+        REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    }
+
+    std::filesystem::remove(game.DataFolder() / "Missions" / "power.mission.json");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(CString(Name), true));
+    EditorMap& map = *document.map;
+    CHECK((LinkedTo(map, 140, 120) == Cells{{140, 150}}));
+    CHECK((LinkedTo(map, 140, 150) == Cells{{150, 160}, {156, 160}}));
+    CHECK((LinkedTo(map, 200, 120) == Cells{{150, 160}, {210, 130}, {220, 130}, {200, 150}}));
+    CHECK((LinkedTo(map, 200, 150) == Cells{{220, 160}}));
+    // Each on its own side, but for what a control has.
+    CHECK_EQ(map.objectCoveringCell(210, 130)->side, MCMapSide::Team2);
+    CHECK_EQ(map.objectCoveringCell(150, 160)->side, MCMapSide::Third);
+    CHECK_EQ(map.objectCoveringCell(200, 120)->side, MCMapSide::Third);
+}
+
+/// <summary>A turret linked to a power plant keeps its control and its side; each link is undone and unlinked by itself.</summary>
+TEST_CASE("Editor tools: a turret has a control and a power station")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-plant", MCEditorPlay::With(Workshop, R"("control": {)",
+                                                       R"MAP("plant": { "type": "Main Power (Off)", "at": [200, 150] },
+    "control": {)MAP"));
+    EditorMap& map = opened.Map();
+    const EditorObject& plant = opened.Get("plant");
+    const EditorObject& gun = opened.Get("gun");
+    const EditorObject& control = opened.Get("control");
+    const int32_t side = gun.side;
+    CHECK(!map.isPlantInUse(plant));
+    LinkTool link(opened.Document, true);
+    link.begin(map);
+
+    for (const EditorObject* object : {&plant, &gun})
+    {
+        const POINT at = ViewOf(map, *object);
+        CHECK(link.canApply(map, at.x, at.y, 0));
+        CHECK(link.apply(map, at.x, at.y, 0));
+    }
+
+    const std::unique_ptr<EditorAction> linking(link.end());
+    REQUIRE(linking != nullptr);
+    const auto has = [&](const EditorObject& one)
+    { return map.controlLinkFor(one) != nullptr && map.controlLinkFor(one)->isLinked(gun); };
+    CHECK(has(plant));
+    CHECK(has(control));
+    CHECK(map.isPlantInUse(plant));
+    CHECK_EQ(gun.side, side);
+    CHECK(linking->undo());
+    CHECK(!has(plant));
+    CHECK(has(control));
+    CHECK(linking->redo());
+    CHECK(has(plant));
+    CHECK_EQ(gun.side, side);
 }
 
 /// <summary>

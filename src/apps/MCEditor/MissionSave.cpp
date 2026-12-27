@@ -1010,9 +1010,15 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
                 continue;
             }
 
-            const int32_t controllerClass = objectIdClass(controller->id);
+            const int32_t controllerClass = objectLibrary->linkClass(controller->id);
 
             if (controllerClass == 0 || !ControlLink::isControllerClass(controllerClass))
+            {
+                continue;
+            }
+
+            // A plant that stands still is scenery until it feeds something.
+            if (link->linked.empty() && objectLibrary->isIdlePlant(controller->id))
             {
                 continue;
             }
@@ -1024,6 +1030,15 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
             const long controllerId = structures.m_StructureID;
             std::vector<POINT> cells(static_cast<size_t>(link->linkedCount()));
             link->getLinkedCells(cells.data(), static_cast<int32_t>(cells.size()));
+            // Once each: a power station may feed a turret by itself and by its control.
+            std::set<const EditorObject*> written;
+            const auto addOnce = [&](const EditorObject& structure)
+            {
+                if (written.insert(&structure).second)
+                {
+                    addStructureLink(database, structure, controllerId);
+                }
+            };
 
             for (const POINT& linkedCell : cells)
             {
@@ -1034,14 +1049,14 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
                     continue;
                 }
 
-                addStructureLink(database, *linked, controllerId);
+                addOnce(*linked);
 
                 if (controllerClass != OBJECT_CLASS_POWER_STATION)
                 {
                     continue;
                 }
 
-                // A power station also controls the turrets of the turret controls it is linked to.
+                // A power station also controls what the controls it is linked to have: their turrets or sensor towers.
                 for (ControlLink* controls : controlLinks)
                 {
                     if (!controls->isFor(*linked))
@@ -1054,11 +1069,11 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
 
                     for (const POINT& turretCell : turretCells)
                     {
-                        const EditorObject* turret = objectCoveringCell(turretCell.x, turretCell.y);
+                        const EditorObject* fed = objectCoveringCell(turretCell.x, turretCell.y);
 
-                        if (turret != nullptr && objectIdClass(turret->id) == OBJECT_CLASS_TURRET)
+                        if (fed != nullptr && ControlLink::controls(objectIdClass(linked->id), objectIdClass(fed->id)))
                         {
-                            addStructureLink(database, *turret, controllerId);
+                            addOnce(*fed);
                         }
                     }
 
@@ -1079,7 +1094,7 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
 
             if (objectClass == OBJECT_CLASS_TURRET &&
                 std::ranges::any_of(controlLinks, [&](const ControlLink* link)
-                                    { return link->isFor(*object) || link->isLinked(*object); }))
+                                    { return !link->isPower() && (link->isFor(*object) || link->isLinked(*object)); }))
             {
                 continue;
             }

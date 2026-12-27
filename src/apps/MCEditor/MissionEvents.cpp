@@ -153,7 +153,7 @@ namespace
                 const EditorObject* object = _map.objectCoveringCell(building.At.Col, building.At.Row);
 
                 if (building.Side.has_value() && object != nullptr && !isMissionStructure(objectIdClass(object->id)) &&
-                    !_mission.IsToCapture(building.Name))
+                    !_map.isPlantInUse(*object) && !_mission.IsToCapture(building.Name))
                 {
                     sides.emplace_back(partOf({.Name = building.Name, .Cell = std::nullopt}),
                                        scriptSideOf(*building.Side));

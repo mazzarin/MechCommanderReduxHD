@@ -177,6 +177,8 @@ struct ObjectType
     bool showOnTacMap;
     /// <summary>Port-only (Redux HD): the "Type" column says "Vehicle Bay" (<see cref="ObjectLibrary::isVehicleBay"/>).</summary>
     bool isVehicleBay = false;
+    /// <summary>Port-only (Redux HD): the "Type" column says "Idle Plant" (<see cref="ObjectLibrary::isIdlePlant"/>).</summary>
+    bool isIdlePlant = false;
     /// <summary>Port-only (Redux HD): the "Type" column says "Infantry" (<see cref="ObjectLibrary::isInfantry"/>).</summary>
     bool isInfantry = false;
 };
@@ -324,6 +326,16 @@ public:
     /// is theirs: a script of the mission's puts one on its side (sidesOfTaken).
     /// </summary>
     bool isVehicleBay(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the building of type <paramref name="id"/> is a power plant that stands still. 1998's list
+    /// lacks them, so no class is theirs: one is a power station once something is linked to it.
+    /// </summary>
+    bool isIdlePlant(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the class of <paramref name="id"/> where links are made: its own, a power station's for a
+    /// plant that stands still.
+    /// </summary>
+    int32_t linkClass(uint32_t id);
     /// <summary>
     /// Port-only (Redux HD): the unit of type <paramref name="id"/> is on foot, an Elemental, which 1998's list lacks. The
     /// editor treats it as a vehicle, but it fights only in solo missions (a match doesn't send its moves), always has the

@@ -388,6 +388,69 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     }
 }
 
+/// <summary>
+/// A plant that stands still turns off what is linked to it once it is destroyed, a control with what that has, and nothing
+/// else: not the control of a turret that is linked to it by itself, nor that control's other turrets.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's power plant turns off what is linked to it and no more")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Plant = R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Plant",
+  "description": "What a plant feeds.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "plant": {
+      "type": "Auxiliary Power (Off)", "at": [200, 120], "side": "third side",
+      "controls": ["gun one", "lone gun", "mast", "sensors"]
+    },
+    "guns": { "type": "Turret Control", "at": [140, 150], "side": "third side", "controls": ["gun one", "gun two"] },
+    "sensors": { "type": "Sensor Control", "at": [200, 150], "side": "third side", "controls": ["far mast"] },
+    "gun one": { "type": "Missile Turret", "at": [150, 160] },
+    "gun two": { "type": "Missile Turret", "at": [156, 160] },
+    "far mast": { "type": "Sensor Tower", "at": [220, 160] },
+    "lone gun": { "type": "Missile Turret", "at": [210, 130], "side": "third side" },
+    "mast": { "type": "Sensor Tower", "at": [220, 130] },
+    "other mast": { "type": "Sensor Tower", "at": [240, 130] }
+  },
+  "events": { "it falls": { "when": { "time": "0:04" }, "do": [{ "destroy": "plant" }] } },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP";
+    const PlayedMission played = GiveMap(Plant);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    const auto working = [&played]
+    {
+        std::string names;
+
+        for (const std::string_view name :
+             {"guns", "gun one", "gun two", "sensors", "far mast", "lone gun", "mast", "other mast"})
+        {
+            if (played.Building(name)->GetAwake() != 0)
+            {
+                names += std::format("{}{}", names.empty() ? "" : ", ", name);
+            }
+        }
+
+        return names;
+    };
+
+    Play(2);
+    CHECK_EQ(working(), "guns, gun one, gun two, sensors, far mast, lone gun, mast, other mast");
+    Play(6);
+    CHECK_EQ(working(), "guns, gun two, other mast");
+}
+
 namespace
 {
     /// <summary>

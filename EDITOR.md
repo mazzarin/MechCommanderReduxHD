@@ -552,7 +552,7 @@ A control building controls the buildings that you link to it.
 | Turret control | Turrets |
 | Gate control | Gates |
 | Sensor control | Sensor towers |
-| Power station | Turret controls |
+| Power station | Turret controls, sensor controls, turrets and sensor towers |
 
 To link buildings:
 
@@ -561,8 +561,15 @@ To link buildings:
 3. Click each building that it must control.
 4. Click the control building again to stop.
 
-A building can have only one control. A linked building goes to the side of its control. But a turret control keeps its
-side when you link it to a power station.
+A building can have only one control. A linked building goes to the side of its control.
+
+A power station gives power to the buildings that you link to it. When it is destroyed, they stop:
+
+- A building can have a control and a power station. It can have only one power station.
+- A building keeps its side when you link it to a power station.
+- When you link a control to a power station, the buildings of that control stop too.
+- When you link a turret or a sensor tower to a power station, its control does not stop.
+- **Main Power (Off)** and **Auxiliary Power (Off)** are power stations too, if you link buildings to them.
 
 During the battle, the linked buildings also go to the new side of their control. For example, a unit captures a turret
 control. Its turrets then fight for the team of that unit. An [event](#events) that changes the side of a control does
@@ -1688,7 +1695,7 @@ The other buildings stay on the map, but the file does not have them.
 | `"type"` | The name of the building in **Map Features**. You must write it. |
 | `"at"` | The position of the building. You must write it. |
 | `"side"` | For a match map, `"team 1"`, `"team 2"`, `"third side"` or `"neutral"`. For a solo mission, `"allied"`, `"enemy"` or `"neutral"`. The start value is `"neutral"`. |
-| `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control. |
+| `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
 
 You can set `"salvage"` only in this file. No box of the editor shows it.

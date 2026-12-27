@@ -71,6 +71,7 @@ public:
     /// Whether a controller of class <paramref name="controllerClass"/> controls objects of class
     /// <paramref name="targetClass"/>: turret controls turrets, gate controls gates, power stations turret controls,
     /// sensor controls sensor towers.
+    /// Port-only (Redux HD): power stations sensor controls too, and turrets and sensor towers by themselves.
     /// </summary>
     /// <remarks>0x00450270.</remarks>
     static bool controls(int32_t controllerClass, int32_t targetClass);
@@ -79,6 +80,11 @@ public:
     /// station's turret controls keep theirs.
     /// </summary>
     static bool givesSide(int32_t controllerClass);
+    /// <summary>
+    /// Port-only: whether these are a power station's. A building has one control and one power station at the most: what
+    /// it obeys, and what it stops without.
+    /// </summary>
+    bool isPower() const;
 
     /// <summary>The controller's object id.</summary>
     uint32_t id;
