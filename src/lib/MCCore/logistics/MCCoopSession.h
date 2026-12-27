@@ -14,6 +14,7 @@
 #include "lib/MCRandomId.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopStates.h"
+#include "logistics/MCCoopTrade.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "mission/MCMissionResults.h"
 #include "network/MCCoopSeatMessages.h"
@@ -608,6 +609,69 @@ public:
     /// (<see cref="MCCoopTopUp"/>) said in everyone's chat, once.
     /// </summary>
     void TellTopUps();
+
+    // ---- TRADE (the workspace's SPEC-coop.md, "Trades and ComStar"): MCCoopSessionTrades.cpp ----
+
+    /// <summary>
+    /// What a player reads when their trade wasn't made (<see cref="MCCoopTradeAct::Refused"/>), and the lines everyone's
+    /// chat has of the others: an offer out, a gift, a swap, an offer declined, taken back, and one gone.
+    /// </summary>
+    static constexpr std::string_view TradeRefusedText = "The trade wasn't made: something in it has changed.";
+    static constexpr std::string_view TradeOfferedFormat = "{} offers {} a trade.";
+    static constexpr std::string_view TradeGivenFormat = "{} gives {}: {}.";
+    static constexpr std::string_view TradeSwappedFormat = "{} and {} trade: {} for {}.";
+    static constexpr std::string_view TradeDeclinedFormat = "{} declines {}'s trade.";
+    static constexpr std::string_view TradeTakenBackFormat = "{} takes back the trade offered to {}.";
+    static constexpr std::string_view TradeOffFormat = "{}'s trade with {} is off.";
+    /// <summary>What ComStar charged this game's seat for the last mission.</summary>
+    static constexpr std::string_view DebtGrownFormat = "Your debt to ComStar grows by {} RP to {} RP.";
+
+    /// <summary>Whether this planning has TRADE: this game's seat is in it, and every game in the room has trades.</summary>
+    bool TradesHere() const;
+
+    /// <summary>
+    /// Another player's seat's company for TRADE to show, as the host last told it: a guest reads one it hasn't yet, but
+    /// for under its player's hand. None for this game's own seat, or no such seat.
+    /// </summary>
+    MCOptionalRef<const MCCoopCompany> SeatToShow(size_t seat);
+
+    /// <summary>A trade out as an offer, and the players it's between (the host's: gone as either leaves their seat).</summary>
+    struct MCOffer
+    {
+        MCCoopTrade Trade;
+        uint32_t Maker = 0;
+        uint32_t Other = 0;
+    };
+
+    /// <summary>The offers out in this planning, by their makers' seats.</summary>
+    const std::map<size_t, MCOffer>& Offers() const { return _Trades.Offers; }
+
+    /// <summary>
+    /// This game's player's word on a trade: one made (its number and maker filled in here), one accepted, declined or
+    /// taken back. The host's own does it at once; a guest's goes to the host. The trade's number; none when it can't be said now:
+    /// TRADE isn't here, or the last word's answer hasn't come.
+    /// </summary>
+    std::optional<uint32_t> SayOfTrade(MCCoopTradeAct act, MCCoopTrade trade);
+    /// <summary>Whether this game's last word on a trade is still to be answered.</summary>
+    bool TradeUnanswered() const { return _Trades.Said.has_value(); }
+    /// <summary>What was last said of this game's own trade <paramref name="number"/>; none when nothing yet, or of an older one.</summary>
+    std::optional<MCCoopTradeAct> WordOnOwnTrade(uint32_t number) const;
+
+    /// <summary>
+    /// How many times what TRADE shows of the others has changed: an offer made or gone, a state of a seat taken (a screen
+    /// showing them reads them again as it moves).
+    /// </summary>
+    uint64_t TradesChanged() const { return _Trades.Changes; }
+
+    /// <summary>A trade's message: a guest's word, or the host's (MCMPMessageType::CoopTradeAsk, CoopTradeTold).</summary>
+    static void TakeTrade(uint32_t from, MCCoopTradeAct act, const MCCoopTrade& trade);
+
+    /// <summary>
+    /// The planning's trades each frame (MCPlanningActions::Tend), a guest's too: what ComStar charged for the last mission
+    /// is said, once; and the host, once its screens hold nothing, does what waited for that, and offers that no longer
+    /// stand go.
+    /// </summary>
+    void TendTrades();
     /// <summary>A guest: whether a state of seat <paramref name="seat"/> waits behind its busy screen (<see cref="TakeHeldSeatStates"/>).</summary>
     bool HoldsStateOf(size_t seat) const;
 
@@ -737,6 +801,11 @@ public:
     /// shop alone. False when no save could be made of it (logged): the seat and the shop are read back as they were.
     /// </summary>
     bool HoldChange(size_t seat);
+    /// <summary>
+    /// <see cref="HoldChange"/> of every one of <paramref name="seats"/> together, in one save's serial (a trade's two): all
+    /// of them, or none, each then as it was.
+    /// </summary>
+    bool HoldChanges(std::span<const size_t> seats);
     /// <summary>The seat put into GlobalLog() for the planning, while it is (<see cref="PutOwnSeatIn"/>).</summary>
     std::optional<size_t> OwnSeatIn;
     /// <summary>
@@ -811,6 +880,41 @@ private:
         /// <summary>The logistics the seat was taken out of; none when it wasn't in.</summary>
         std::shared_ptr<MCLogistics> _Logistics;
     };
+
+    /// <summary>What a planning knows of its trades (the workspace's SPEC-coop.md, "Trades and ComStar").</summary>
+    struct MCTradesOut
+    {
+        std::map<size_t, MCOffer> Offers;
+        /// <summary>How many trades this game's player has made: the last one's number.</summary>
+        uint32_t Made = 0;
+        /// <summary>This game's last word on a trade, not yet answered.</summary>
+        std::optional<std::pair<MCCoopTradeAct, MCCoopTrade>> Said;
+        /// <summary>What was last said of this game's own last trade.</summary>
+        std::optional<std::pair<uint32_t, MCCoopTradeAct>> OwnWord;
+        /// <summary><see cref="TradesChanged"/>.</summary>
+        uint64_t Changes = 0;
+        /// <summary>The host's: words on its own seat's trades that wait for its screen to hold nothing, oldest first.</summary>
+        std::deque<std::pair<MCCoopTradeAct, MCCoopTrade>> Waiting;
+    };
+
+    /// <summary>What <paramref name="seat"/> holds, as the planning has it: this game's own in GlobalLog(), or its company.</summary>
+    MCCoopHoldings HoldingsOf(size_t seat) const;
+    /// <summary>The host's: a player's word on a trade done, or put to wait, and answered.</summary>
+    void DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade);
+    /// <summary>The host's: a trade made: done at once when it asks for nothing, else out as an offer.</summary>
+    void MakeTrade(const MCCoopTrade& trade);
+    /// <summary>The host's: a trade done between its two seats, saved and sent; false, nothing done, when it can't be.</summary>
+    bool DoTrade(const MCCoopTrade& trade);
+    /// <summary>The host's: whether an offer's players still sit where they did, and hold all it names.</summary>
+    bool StillStands(const MCOffer& offer) const;
+    /// <summary>The host's: its word on a trade, told to every game, this one's too, with <paramref name="line"/> in their chat.</summary>
+    void TellOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade, std::string_view line = {});
+    /// <summary>The host's word on a trade taken on this game.</summary>
+    void HearOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade);
+    /// <summary>The name of <paramref name="seat"/>'s player, as a chat line has it.</summary>
+    std::string TraderName(size_t seat) const;
+    /// <summary>What ComStar has charged this game's seat since the planning before, said once (<see cref="TendTrades"/>).</summary>
+    void TellComStar();
 
     /// <summary>The session's (MultiPlayer()'s), made for a host or a guest when there is none.</summary>
     static MCOptionalRef<MCCoopSession> Make(bool hosting);
@@ -1160,6 +1264,17 @@ private:
         size_t Seat = 0;
         int32_t Points = 0;
     };
+
+    MCTradesOut _Trades;
+    /// <summary>A seat's account with ComStar as a planning ended: the campaign's and the seat's it is, for the next one's word.</summary>
+    struct MCComStarSeen
+    {
+        std::string CampaignId;
+        size_t Seat = 0;
+        MCComStarAccount Account;
+    };
+
+    std::optional<MCComStarSeen> _ComStarSeen;
 
     std::vector<MCTopUp> _TopUps;
     /// <summary>The campaign they're of.</summary>

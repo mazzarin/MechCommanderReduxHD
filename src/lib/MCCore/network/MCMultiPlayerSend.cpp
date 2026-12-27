@@ -740,6 +740,18 @@ void MCMultiPlayer::SendCoopOrder(const MCCoopOrder& order)
     SendEachToServer(*this, {MCCoopOrderMessage(order)});
 }
 
+void MCMultiPlayer::SendCoopTrade(MCCoopTradeAct act, const MCCoopTrade& trade)
+{
+    if (MCCoopTradeAsked(act))
+    {
+        SendEachToServer(*this, {MCCoopTradeMessage(act, trade)});
+    }
+    else
+    {
+        SendEach(*this, {MCCoopTradeMessage(act, trade)}, true);
+    }
+}
+
 void MCMultiPlayer::SendCoopDigest()
 {
     SendEach(*this, MCCoopDigestMessages(CoopObjectivesDigest(), CoopUnitDigests()), false);

@@ -265,6 +265,7 @@
     <ClCompile Include="logistics\MCClassicMatch.cpp" />
     <ClCompile Include="logistics\MCClassicPainter.cpp" />
     <ClCompile Include="logistics\MCClassicParts.cpp" />
+    <ClCompile Include="logistics\MCComStar.cpp" />
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
     <ClCompile Include="logistics\MCCoopHostWindow.cpp" />
     <ClCompile Include="logistics\MCCoopOrders.cpp" />
@@ -274,7 +275,9 @@
     <ClCompile Include="logistics\MCCoopRoomView.cpp" />
     <ClCompile Include="logistics\MCCoopRows.cpp" />
     <ClCompile Include="logistics\MCCoopSession.cpp" />
+    <ClCompile Include="logistics\MCCoopSessionTrades.cpp" />
     <ClCompile Include="logistics\MCCoopStates.cpp" />
+    <ClCompile Include="logistics\MCCoopTrade.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDriverNotice.cpp" />
@@ -332,6 +335,7 @@
     <ClCompile Include="logistics\MCSoloMenu.cpp" />
     <ClCompile Include="logistics\MCSoloMissions.cpp" />
     <ClCompile Include="logistics\MCStore.cpp" />
+    <ClCompile Include="logistics\MCTradeTable.cpp" />
     <ClCompile Include="logistics\MCUnitLimits.cpp" />
     <ClCompile Include="logistics\MCUpdateModel.cpp" />
     <ClCompile Include="logistics\MCUpdateScreen.cpp" />
@@ -1056,6 +1060,8 @@
     <ClInclude Include="logistics\MCClassicPainter.h" />
     <ClInclude Include="logistics\MCClassicParts.h" />
     <ClInclude Include="logistics\MCClassicTokens.h" />
+    <ClInclude Include="logistics\MCComStar.h" />
+    <ClInclude Include="logistics\MCComStarAccount.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />
     <ClInclude Include="logistics\MCCoopHostWindow.h" />
     <ClInclude Include="logistics\MCCoopOrders.h" />
@@ -1066,6 +1072,7 @@
     <ClInclude Include="logistics\MCCoopRows.h" />
     <ClInclude Include="logistics\MCCoopSession.h" />
     <ClInclude Include="logistics\MCCoopStates.h" />
+    <ClInclude Include="logistics\MCCoopTrade.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDriverNotice.h" />
@@ -1118,6 +1125,7 @@
     <ClInclude Include="logistics\MCSoloMenu.h" />
     <ClInclude Include="logistics\MCSoloMissions.h" />
     <ClInclude Include="logistics\MCStore.h" />
+    <ClInclude Include="logistics\MCTradeTable.h" />
     <ClInclude Include="logistics\MCUnitLimits.h" />
     <ClInclude Include="logistics\MCUpdateModel.h" />
     <ClInclude Include="logistics\MCUpdateScreen.h" />

@@ -273,7 +273,18 @@ enum class MCMPMessageType : uint16_t
     /// to an MCO player (<c>MCMPMcoHandedOnMessage</c>), to each Redux HD guest just before the room ends
     /// (network/MCRoomEnd.h's ToMco): its quiet seat there is kept (network/MCMcoSeats.h). A build without it ignores it.
     /// </summary>
-    McoHandedOn = 91
+    McoHandedOn = 91,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a co-op guest's trade to the host, made,
+    /// accepted, declined or taken back (<c>MCMPCoopTradeMessage</c>, network/MCCoopSeatMessages.h). This and the next only
+    /// where every game has MCMatchFeature::CoopTrades.
+    /// </summary>
+    CoopTradeAsk = 92,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): what a co-op host says of a trade, to every
+    /// guest: it's out as an offer, or how it ended (<c>MCMPCoopTradeMessage</c>).
+    /// </summary>
+    CoopTradeTold = 93
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -1137,6 +1148,38 @@ struct MCMPCoopOrderMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPCoopOrderMessage) == 0x28);
+
+/// <summary>
+/// Port-only (Redux HD): a co-op trade (MCMPMessageType::CoopTradeAsk, CoopTradeTold): its number (its maker's count), the
+/// resource points given and asked for, what is said of it (MCCoopTradeAct), the seat that made it and the one it's to,
+/// then <see cref="Gives"/> things given and <see cref="Asks"/> asked for (<c>MCMPCoopTradedEntry</c>).
+/// </summary>
+struct MCMPCoopTradeMessage : public MCFIGuaranteedMessageHeader
+{
+    uint32_t Number = 0;
+    int32_t GivesPoints = 0;
+    int32_t AsksPoints = 0;
+    uint8_t Act = 0;
+    uint8_t From = 0;
+    uint8_t To = 0;
+    uint8_t Gives = 0;
+    uint8_t Asks = 0;
+};
+
+static_assert(sizeof(MCMPCoopTradeMessage) == 0x19);
+
+/// <summary>
+/// Port-only (Redux HD): a thing in a co-op trade: its kind (MCCoopThing), its number in the seat that has it (a part's: its
+/// master component) and how many.
+/// </summary>
+struct MCMPCoopTradedEntry
+{
+    uint32_t Thing = 0;
+    uint16_t Count = 0;
+    uint8_t Kind = 0;
+};
+
+static_assert(sizeof(MCMPCoopTradedEntry) == 0x07);
 
 #pragma pack(pop)
 

@@ -39,6 +39,7 @@ namespace
         MCCoopOp::RepairMech,  MCCoopOp::RepairForce,     MCCoopOp::MoveKnob,    MCCoopOp::RefitMech,
         MCCoopOp::RefitForce,  MCCoopOp::FitPart,         MCCoopOp::TakeOutPart, MCCoopOp::MovePilot,
         MCCoopOp::RefitSpares, MCCoopOp::StripUnrepaired, MCCoopOp::SaveTaken,   MCCoopOp::StateWanted,
+        MCCoopOp::Borrow,      MCCoopOp::PayBack,         MCCoopOp::Lease,       MCCoopOp::ReturnLease,
     });
     static_assert(NumberedInOrder(Ops), "a co-op order's number changed: other builds read it as another order");
     static_assert(Ops.size() == MCCoopOps, "a new co-op order goes last in MCCoopOp and in this list");
@@ -774,4 +775,114 @@ std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message)
                        .OtherName = std::move(*otherName),
                        .Place = static_cast<MCCoopBayList>(head.Place),
                        .Value = head.Value};
+}
+
+namespace
+{
+    static_assert(sizeof(MCMPCoopTradeMessage) + MCCoopMostTraded * sizeof(MCMPCoopTradedEntry) <=
+                      MCMultiPlayer::MaxWireMessage,
+                  "a co-op trade of the most things is longer than a message carries");
+    static_assert(NumberedInOrder(std::to_array({MCCoopThing::Mech, MCCoopThing::Vehicle, MCCoopThing::MechWarrior,
+                                                 MCCoopThing::Part})),
+                  "a traded thing's number changed: other builds read it as another");
+    static_assert(NumberedInOrder(std::to_array({MCCoopTradeAct::Make, MCCoopTradeAct::Accept, MCCoopTradeAct::Decline,
+                                                 MCCoopTradeAct::TakeBack, MCCoopTradeAct::Out, MCCoopTradeAct::Done,
+                                                 MCCoopTradeAct::Declined, MCCoopTradeAct::TakenBack,
+                                                 MCCoopTradeAct::Off, MCCoopTradeAct::Refused})),
+                  "what's said of a trade changed its number: other builds read it as another");
+
+    /// <summary>The message <paramref name="act"/> goes in: a player's word to the host, or the host's to everyone.</summary>
+    MCMPMessageType TradeMessageOf(MCCoopTradeAct act)
+    {
+        return MCCoopTradeAsked(act) ? MCMPMessageType::CoopTradeAsk : MCMPMessageType::CoopTradeTold;
+    }
+
+    /// <summary>The next <paramref name="count"/> things of a trade's <paramref name="message"/> from <paramref name="at"/>; none when malformed.</summary>
+    std::optional<std::vector<MCCoopTraded>> ReadTraded(std::span<const uint8_t> message, size_t& at, uint8_t count)
+    {
+        std::vector<MCCoopTraded> things;
+
+        for (uint8_t i = 0; i < count; i++)
+        {
+            const std::optional<MCMPCoopTradedEntry> entry = ReadNextLinkup<MCMPCoopTradedEntry>(message, at);
+            const auto kind = entry.has_value() ? static_cast<MCCoopThing>(entry->Kind) : MCCoopThing::Mech;
+
+            if (!entry.has_value() || kind > MCCoopThing::Part || entry->Count == 0 ||
+                (kind == MCCoopThing::Part ? entry->Thing > std::numeric_limits<uint8_t>::max()
+                                           : entry->Thing == 0 || entry->Count != 1))
+            {
+                return std::nullopt;
+            }
+
+            things.push_back({.Kind = kind, .Thing = entry->Thing, .Count = entry->Count});
+        }
+
+        return things;
+    }
+}
+
+std::vector<uint8_t> MCCoopTradeMessage(MCCoopTradeAct act, const MCCoopTrade& trade)
+{
+    const size_t things = trade.Gives.Things.size() + trade.Asks.Things.size();
+    Assert(things <= MCCoopMostTraded, static_cast<int32_t>(things),
+           " MCCoopSeatMessages: a trade of more things than a message carries ");
+    MCMPCoopTradeMessage head;
+    head.Header = GuaranteedHeader(TradeMessageOf(act));
+    head.Number = trade.Number;
+    head.GivesPoints = trade.Gives.Points;
+    head.AsksPoints = trade.Asks.Points;
+    head.Act = static_cast<uint8_t>(act);
+    head.From = trade.From;
+    head.To = trade.To;
+    head.Gives = static_cast<uint8_t>(trade.Gives.Things.size());
+    head.Asks = static_cast<uint8_t>(trade.Asks.Things.size());
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, head);
+
+    for (const MCCoopTradeSide* side : {&trade.Gives, &trade.Asks})
+    {
+        for (const MCCoopTraded& thing : side->Things)
+        {
+            AppendLinkupMessage(bytes, MCMPCoopTradedEntry{.Thing = thing.Thing,
+                                                           .Count = thing.Count,
+                                                           .Kind = static_cast<uint8_t>(thing.Kind)});
+        }
+    }
+
+    return bytes;
+}
+
+std::optional<std::pair<MCCoopTradeAct, MCCoopTrade>> MCReadCoopTrade(std::span<const uint8_t> message)
+{
+    if (message.size() < sizeof(MCMPCoopTradeMessage))
+    {
+        return std::nullopt;
+    }
+
+    const auto head = ReadLinkupMessage<MCMPCoopTradeMessage>(message);
+    const auto act = static_cast<MCCoopTradeAct>(head.Act);
+
+    if (act > MCCoopTradeAct::Refused ||
+        (head.Header & FIMSG_TYPE_MASK) != static_cast<uint16_t>(TradeMessageOf(act)) || head.Number == 0 ||
+        head.GivesPoints < 0 || head.AsksPoints < 0 || head.From >= MCCoopMostSeats || head.To >= MCCoopMostSeats ||
+        head.From == head.To || size_t{head.Gives} + head.Asks > MCCoopMostTraded)
+    {
+        return std::nullopt;
+    }
+
+    size_t at = sizeof(MCMPCoopTradeMessage);
+    std::optional<std::vector<MCCoopTraded>> gives = ReadTraded(message, at, head.Gives);
+    std::optional<std::vector<MCCoopTraded>> asks =
+        gives.has_value() ? ReadTraded(message, at, head.Asks) : std::nullopt;
+
+    if (!asks.has_value() || at != message.size())
+    {
+        return std::nullopt;
+    }
+
+    return std::pair(act, MCCoopTrade{.Number = head.Number,
+                                      .From = head.From,
+                                      .To = head.To,
+                                      .Gives = {.Things = std::move(*gives), .Points = head.GivesPoints},
+                                      .Asks = {.Things = std::move(*asks), .Points = head.AsksPoints}});
 }

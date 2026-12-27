@@ -189,6 +189,11 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopPackages = 33554432;
     /// <summary>
+    /// No map's need, nor a co-op room's (Port-only; the workspace's SPEC-coop.md, "Trades and ComStar"): the build has
+    /// co-op's TRADE: its players' trades and ComStar's orders. In force in a planning whose every game has it.
+    /// </summary>
+    inline constexpr uint32_t CoopTrades = 67108864;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -198,11 +203,11 @@ namespace MCMatchFeature
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
     /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
-    /// co-op's lances, its mission's roster, and co-op's fan campaigns.
+    /// co-op's lances, its mission's roster, co-op's fan campaigns, and its trades.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
                                           McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots |
-                                          CoopLances | CoopRoster | CoopPackages;
+                                          CoopLances | CoopRoster | CoopPackages | CoopTrades;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its

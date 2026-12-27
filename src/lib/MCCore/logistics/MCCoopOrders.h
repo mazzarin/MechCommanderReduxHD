@@ -110,4 +110,12 @@ namespace MCCoopOrders
     std::optional<MCCoopAnswer> RefitSpares(MCCoopBayList place, int16_t mech);
     /// <summary>1998's refit question's OK on the 'Mech (MCMechBay::StripUnrepaired).</summary>
     std::optional<MCCoopAnswer> StripUnrepaired(MCCoopBayList place, int16_t mech);
+
+    // ComStar's (the workspace's SPEC-coop.md, "Trades and ComStar"; logistics/MCComStar.h), each as an order alone: the
+    // screens give them through MCPlanningActions.
+
+    /// <summary>The order that borrows <paramref name="points"/> from ComStar.</summary>
+    MCCoopOrder BorrowOf(int32_t points);
+    /// <summary>The order that pays ComStar back <paramref name="points"/>.</summary>
+    MCCoopOrder PayBackOf(int32_t points);
 }

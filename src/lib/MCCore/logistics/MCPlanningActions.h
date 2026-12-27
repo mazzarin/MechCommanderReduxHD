@@ -16,6 +16,7 @@
 #include "lib/MCOptionalRef.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCStore.h"
+#include "logistics/MCTradeTable.h"
 #include "network/MCCoopSeatMessages.h"
 
 #include <expected>
@@ -175,6 +176,13 @@ namespace MCPlanningActions
     MCActed<void> FirePilot(MCLogWarrior& warrior);
     MCActed<void> SellParts(MCLogInventoryItem& sold, int32_t quantity);
 
+    // ---- MCComStar's (logistics/MCComStar.h): the seat's account, a guest's an order each ----
+
+    MCActed<void> Borrow(int32_t points);
+    MCActed<void> PayBack(int32_t points);
+    MCActed<void> Lease();
+    MCActed<void> ReturnLease();
+
     // ---- MCMechBay's (logistics/MCMechBay.h) ----
 
     /// <summary>
@@ -327,5 +335,7 @@ namespace MCPlanningActions
         MCOpenUnit Unit;
         /// <summary>The unit the 'MECH BAY works on: a force's row picked, in MODERN one just out of the force too.</summary>
         MCOpenUnit Worked;
+        /// <summary>Port-only (Redux HD): what co-op's TRADE has on its table.</summary>
+        MCTradeTable Trade;
     };
 }

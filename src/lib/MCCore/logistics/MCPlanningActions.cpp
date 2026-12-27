@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -391,6 +393,14 @@ namespace
                 return "wasn't fitted";
             case MCCoopOp::TakeOutPart:
                 return "wasn't taken out";
+            case MCCoopOp::Borrow:
+                return "weren't lent";
+            case MCCoopOp::PayBack:
+                return "weren't paid back";
+            case MCCoopOp::Lease:
+                return "wasn't leased";
+            case MCCoopOp::ReturnLease:
+                return "wasn't returned";
             case MCCoopOp::SaveTaken:
             case MCCoopOp::StateWanted:
                 break;
@@ -492,6 +502,10 @@ namespace
             case MCCoopOp::LeaveForce:
             case MCCoopOp::PilotOut:
             case MCCoopOp::TakeOutPart:
+            case MCCoopOp::Borrow:
+            case MCCoopOp::PayBack:
+            case MCCoopOp::Lease:
+            case MCCoopOp::ReturnLease:
             case MCCoopOp::SaveTaken:
             case MCCoopOp::StateWanted:
                 break;
@@ -740,6 +754,8 @@ void MCPlanningActions::Tend()
     {
         session->get().TellTopUps();
     }
+
+    session->get().TendTrades();
 
     MCDeploy::ReadyOnceAnswered();
 
@@ -993,6 +1009,68 @@ MCPlanningActions::MCActed<void> MCPlanningActions::SellParts(MCLogInventoryItem
     }
 
     return Sold(MCStore::Sell(sold, quantity));
+}
+
+// MCComStar's
+
+namespace
+{
+    /// <summary>The Mad Cat ComStar leases, as a refusal names it.</summary>
+    constexpr std::string_view LeasedName = "The Mad Cat";
+
+    /// <summary>
+    /// <paramref name="act"/> on the seat's account with ComStar, which it <paramref name="can"/> do now: a guest's order
+    /// <paramref name="order"/> on <paramref name="thing"/> first.
+    /// </summary>
+    MCPlanningActions::MCActed<void> OnAccount(bool can, const MCCoopOrder& order, std::string thing,
+                                               const std::function<bool()>& act)
+    {
+        if (!can)
+        {
+            return std::unexpected(MCPlanningActions::MCAway::Refused);
+        }
+
+        if (MCPlanningActions::Guest())
+        {
+            Send(order, std::move(thing));
+        }
+
+        if (!act())
+        {
+            return std::unexpected(MCPlanningActions::MCAway::Refused);
+        }
+
+        Changed();
+        return {};
+    }
+
+    /// <summary><paramref name="points"/> as a refusal names them ("5,000 RP").</summary>
+    std::string PointsNamed(int32_t points)
+    {
+        return std::format("{} RP", MCGroupedPoints(points));
+    }
+}
+
+MCPlanningActions::MCActed<void> MCPlanningActions::Borrow(int32_t points)
+{
+    return OnAccount(points > 0 && points <= MCComStar::MostToBorrow(), MCCoopOrders::BorrowOf(points),
+                     PointsNamed(points), [points] { return MCComStar::Borrow(points); });
+}
+
+MCPlanningActions::MCActed<void> MCPlanningActions::PayBack(int32_t points)
+{
+    return OnAccount(points > 0 && points <= MCComStar::MostToPayBack(), MCCoopOrders::PayBackOf(points),
+                     PointsNamed(points), [points] { return MCComStar::PayBack(points); });
+}
+
+MCPlanningActions::MCActed<void> MCPlanningActions::Lease()
+{
+    return OnAccount(MCComStar::CanLease(), {.Op = MCCoopOp::Lease}, std::string(LeasedName), &MCComStar::Lease);
+}
+
+MCPlanningActions::MCActed<void> MCPlanningActions::ReturnLease()
+{
+    return OnAccount(MCComStar::Leasing(), {.Op = MCCoopOp::ReturnLease}, std::string(LeasedName), &MCComStar::Return);
 }
 
 // MCMechBay's

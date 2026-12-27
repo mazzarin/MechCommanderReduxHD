@@ -431,10 +431,21 @@ enum class MCCoopOp : uint8_t
     /// counts for nothing. Only to a host that sends changes.
     /// </summary>
     StateWanted = 23,
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Trades and ComStar"): ComStar (logistics/MCComStar.h) lends the seat Name's
+    /// resource points (in digits). This and the three after it only where every game has MCMatchFeature::CoopTrades.
+    /// </summary>
+    Borrow = 24,
+    /// <summary>Pays ComStar back Name's resource points (in digits).</summary>
+    PayBack = 25,
+    /// <summary>Leases ComStar's 'Mech, which takes the seat's next number (First).</summary>
+    Lease = 26,
+    /// <summary>Ends the lease begun with the 'Mech numbered Unit, which goes back if the seat has it still.</summary>
+    ReturnLease = 27,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
-inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::StateWanted) + 1;
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::ReturnLease) + 1;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what became of a guest's copy of the campaign
@@ -512,3 +523,93 @@ std::vector<uint8_t> MCCoopOrderMessage(const MCCoopOrder& order);
 
 /// <summary>Port-only (Redux HD): the order a CoopOrder message makes; none when malformed.</summary>
 std::optional<MCCoopOrder> MCReadCoopOrder(std::span<const uint8_t> message);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): the kinds of thing a co-op trade moves. Sent as
+/// its number (MCCoopOp).
+/// </summary>
+enum class MCCoopThing : uint8_t
+{
+    Mech = 0,
+    Vehicle = 1,
+    MechWarrior = 2,
+    Part = 3,
+};
+
+/// <summary>Port-only (Redux HD): one line of a co-op trade: a unit or a MechWarrior of a seat's, or copies of a part.</summary>
+struct MCCoopTraded
+{
+    MCCoopThing Kind = MCCoopThing::Mech;
+    /// <summary>Its number in the seat that has it (MCLogPart::SeatNumber, MCLogWarrior::SeatNumber); a part's master component.</summary>
+    uint32_t Thing = 0;
+    /// <summary>How many: one, but for parts.</summary>
+    uint16_t Count = 1;
+
+    bool operator==(const MCCoopTraded&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): what one side of a co-op trade hands over.</summary>
+struct MCCoopTradeSide
+{
+    std::vector<MCCoopTraded> Things;
+    int32_t Points = 0;
+
+    bool Empty() const { return Things.empty() && Points == 0; }
+    bool operator==(const MCCoopTradeSide&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): a co-op trade: what seat <see cref="From"/>'s player gives <see cref="To"/>'s, and asks for it.</summary>
+struct MCCoopTrade
+{
+    /// <summary>Its maker's count of its trades, this one's (from 1): what's said of it names it.</summary>
+    uint32_t Number = 0;
+    uint8_t From = 0;
+    uint8_t To = 0;
+    MCCoopTradeSide Gives;
+    MCCoopTradeSide Asks;
+
+    bool operator==(const MCCoopTrade&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): what is said of a co-op trade: a player's word to the host first, then the host's to everyone. Sent
+/// as its number (MCCoopOp).
+/// </summary>
+enum class MCCoopTradeAct : uint8_t
+{
+    /// <summary>Its maker makes it: done at once when it asks for nothing, else out as an offer.</summary>
+    Make = 0,
+    /// <summary>The player it's to accepts the offer, or declines it; its maker takes it back.</summary>
+    Accept = 1,
+    Decline = 2,
+    TakeBack = 3,
+    /// <summary>The host's: the offer is out, in place of any other of its maker's.</summary>
+    Out = 4,
+    /// <summary>The trade is done: both seats' states went before it.</summary>
+    Done = 5,
+    /// <summary>The offer was declined, or taken back.</summary>
+    Declined = 6,
+    TakenBack = 7,
+    /// <summary>The offer is off: something in it changed hands or place, or a player left.</summary>
+    Off = 8,
+    /// <summary>The trade was never made: one of the seats hasn't what it names, or no room for it.</summary>
+    Refused = 9,
+};
+
+/// <summary>Port-only (Redux HD): whether <paramref name="act"/> is a player's word to the host, else the host's to everyone.</summary>
+constexpr bool MCCoopTradeAsked(MCCoopTradeAct act)
+{
+    return act <= MCCoopTradeAct::TakeBack;
+}
+
+/// <summary>Port-only (Redux HD): the most things a co-op trade names, both its sides' together: a message holds them.</summary>
+inline constexpr size_t MCCoopMostTraded = 60;
+
+/// <summary>
+/// Port-only (Redux HD): the message saying <paramref name="act"/> of <paramref name="trade"/> (at most MCCoopMostTraded
+/// things): a guest's (CoopTradeAsk) or the host's (CoopTradeTold), as the act is one's or the other's.
+/// </summary>
+std::vector<uint8_t> MCCoopTradeMessage(MCCoopTradeAct act, const MCCoopTrade& trade);
+
+/// <summary>Port-only (Redux HD): what a CoopTradeAsk or CoopTradeTold message says; none when malformed.</summary>
+std::optional<std::pair<MCCoopTradeAct, MCCoopTrade>> MCReadCoopTrade(std::span<const uint8_t> message);

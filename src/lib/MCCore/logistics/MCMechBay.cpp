@@ -499,14 +499,18 @@ bool MCMechBay::RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs)
     return false;
 }
 
+bool MCMechBay::IsPart(uint8_t masterID)
+{
+    const MCComponentForm form = ComponentForm(masterID);
+    return IsWeapon(form) || IsEquipment(form) || form == MCComponentForm::Jammer;
+}
+
 bool MCMechBay::ItemsDamaged(const MCLogMech& mech)
 {
     // Any weapon, equipment or jammer copy damaged.
     for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
     {
-        const MCComponentForm form = ComponentForm(item->MasterID);
-
-        if (!IsWeapon(form) && !IsEquipment(form) && form != MCComponentForm::Jammer)
+        if (!IsPart(item->MasterID))
         {
             continue;
         }
@@ -1379,4 +1383,17 @@ void MCMechBay::LeaveForce(MCLogVehicle& vehicle)
 std::shared_ptr<MCLogInventoryItem> MCMechBay::AddSpare(uint8_t masterID)
 {
     return GlobalLog()->ComponentInventory->AddSpare(masterID);
+}
+
+void MCMechBay::AddSpares(uint8_t masterID, int32_t copies)
+{
+    const MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+    std::shared_ptr<MCLogInventoryItem> spare = spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
+
+    if (spare == nullptr)
+    {
+        spare = AddSpare(masterID);
+    }
+
+    spare->Count += copies;
 }

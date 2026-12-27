@@ -4,6 +4,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
@@ -1703,6 +1704,9 @@ namespace MCMissionLogisticsBridge
         {
             file.WriteIdULong(MCLogistics::NextSeatNumberEntry, logistics.NextSeatNumber);
         }
+
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): and its account with ComStar.
+        MCComStar::Write(file, logistics.ComStar);
 
         file.WriteBlock("ResourcePoints");
         file.WriteIdULong("numPoints", static_cast<uint32_t>(ResourcePoints));

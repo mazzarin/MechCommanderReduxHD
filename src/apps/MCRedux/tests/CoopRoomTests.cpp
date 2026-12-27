@@ -31,6 +31,7 @@
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopRoomModel.h"
 #include "logistics/MCCoopRoomView.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCGamesScreen.h"
@@ -503,17 +504,20 @@ namespace
     class MCPlanningRoom
     {
     public:
+        /// <param name="lacking">The features the guests' builds lack.</param>
         MCPlanningRoom(std::string_view port, std::span<const std::string_view> names,
-                       std::optional<size_t> takesChanges = std::nullopt)
+                       std::optional<size_t> takesChanges = std::nullopt, uint32_t lacking = 0)
         {
             HostKeptRoom(port, names);
 
             for (size_t seat = IronsideSeat; seat < names.size(); seat++)
             {
-                _Guests.push_back(JoinAndAsk(port, names[seat], MCTestGuest::CoopSecretFor(seat),
-                                             seat == takesChanges ? MCMatchFeature::Supported : TakesWholeStates));
+                _Guests.push_back(
+                    JoinAndAsk(port, names[seat], MCTestGuest::CoopSecretFor(seat),
+                               (seat == takesChanges ? MCMatchFeature::Supported : TakesWholeStates) & ~lacking));
                 _Guests.back()->Watch(MCMPMessageType::CoopSeatState);
                 _Guests.back()->Watch(MCMPMessageType::CoopSeatChange);
+                _Guests.back()->Watch(MCMPMessageType::CoopTradeTold);
                 REQUIRE_EQ(Session().Campaign.SeatOf(_Guests.back()->Id()), std::optional(seat));
             }
 
@@ -591,9 +595,9 @@ namespace
         /// Seat <paramref name="seat"/> as a guest's game makes it of the state the host sent last, which is that seat's: put
         /// together from its messages and read by the guest's own reading (MCCoopSession::ReadSeatState: its save, given
         /// what it leaves out). Read as another game reads it: the shop in GlobalLog() is the one its save holds
-        /// (<see cref="MCCoopHostSide::MCShopAside"/>).
+        /// (<see cref="MCCoopHostSide::MCShopAside"/>). With <paramref name="before"/>, the state that many before the last.
         /// </summary>
-        MCCoopCompany AsSent(size_t seat) const
+        MCCoopCompany AsSent(size_t seat, uint32_t before = 0) const
         {
             std::optional<std::pair<MCCoopImageHead, std::vector<uint8_t>>> sent;
             const auto whole = [&]
@@ -608,7 +612,7 @@ namespace
 
                     if (std::vector<uint8_t> bytes;
                         assembly.Take(std::move(*piece), bytes, head) == MCCoopAssembly::MCTaken::Whole &&
-                        head.Revision == Session().Revision)
+                        head.Revision == Session().Revision - before)
                     {
                         sent.emplace(head, std::move(bytes));
                     }
@@ -4067,6 +4071,32 @@ namespace
     /// <summary>The list for what the store sells now: that 'Mech, its first vehicle, MechWarrior and part.</summary>
     std::vector<MCListed> ListFromStore();
 
+    /// <summary>ComStar's orders, a co-op seat's alone (its things numbered): each done, and each refused.</summary>
+    std::vector<MCListed> ComStarsList()
+    {
+        using enum MCCoopOp;
+        constexpr int32_t Lent = 5'000;
+        const auto lease = [](const MCLogistics& logistics)
+        { return MCCoopOrder{.Op = Lease, .First = logistics.NextSeatNumber}; };
+        const auto points = [](const MCCoopOrder& order) { return [order](const MCLogistics&) { return order; }; };
+        return {{"points lent", points(MCCoopOrders::BorrowOf(Lent))},
+                {"more than ComStar lends", points(MCCoopOrders::BorrowOf(MCComStar::MostOwed))},
+                {"some paid back", points(MCCoopOrders::PayBackOf(Lent / 2))},
+                {"more than is owed", points(MCCoopOrders::PayBackOf(Lent))},
+                {"a Mad Cat leased", lease},
+                {"a second one", lease},
+                {"the lease ended", [](const MCLogistics& logistics)
+                 { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased}; }}};
+    }
+
+    /// <summary><see cref="ListFromStore"/>, then <see cref="ComStarsList"/>.</summary>
+    std::vector<MCListed> EveryOrdersList()
+    {
+        std::vector<MCListed> list = ListFromStore();
+        std::ranges::move(ComStarsList(), std::back_inserter(list));
+        return list;
+    }
+
     /// <summary>
     /// The list done in single player and as a guest's orders, every kind of order in it: a part bought, too many refused,
     /// one sold; two 'Mechs bought, one put in the force and a MechWarrior hired and put aboard; a 'Mech repaired, its
@@ -4563,6 +4593,8 @@ namespace
         lines.Thing("seat");
         lines.Add("ResourcePoints", ResourcePoints);
         lines.Add("NextSeatNumber", logistics.NextSeatNumber);
+        lines.Add("ComStar's owed", logistics.ComStar.Owed);
+        lines.Add("ComStar's leased", logistics.ComStar.Leased);
         const auto each = [&lines](std::string_view list, const auto& things, const auto& add)
         {
             for (size_t row = 0; row < things.size(); row++)
@@ -4633,13 +4665,14 @@ namespace
     /// Checks that seat <paramref name="seat"/> as the host holds it, its shop with it, is what a guest of
     /// <paramref name="room"/> makes of the state sent last (that seat's), field by field; and with
     /// <paramref name="saved"/> (an order done: a refused purchase's number used up waits for the next save), that the
-    /// guest's save of it is the host's to the byte, as the copies they keep are.
+    /// guest's save of it is the host's to the byte, as the copies they keep are. With <paramref name="before"/>, the state
+    /// that many before the last.
     /// </summary>
-    void CheckGuestsHoldAsHost(const MCPlanningRoom& room, size_t seat, bool saved)
+    void CheckGuestsHoldAsHost(const MCPlanningRoom& room, size_t seat, bool saved, uint32_t before = 0)
     {
         const std::vector<std::string> hosts = FieldsOfHosts(seat);
         const MCCoopHostSide::MCShopAside shop;
-        MCCoopCompany company = room.AsSent(seat);
+        MCCoopCompany company = room.AsSent(seat, before);
         {
             const MCCoopSeatInUse inUse(company);
             CheckSameFields(hosts, "the host", EveryField(), "the guest");
@@ -5350,7 +5383,7 @@ TEST_CASE_ISOLATED("game: after every kind of co-op order the host's seat is, fi
         uint64_t guestsRead = 0;
         std::set<MCCoopOp> done;
 
-        for (const MCListed& listed : ListFromStore())
+        for (const MCListed& listed : EveryOrdersList())
         {
             const MCTest::Scope scope(listed.What);
             MCCoopAnswer answer = MCCoopAnswer::None;
@@ -5382,9 +5415,14 @@ TEST_CASE_ISOLATED("game: after every kind of co-op order the host's seat is, fi
             CHECK_EQ(MCCoopCompany::ImagesRead() - imagesRead, ++guestsRead);
         }
 
-        // Every kind done once at least (SaveTaken is no operation).
-        for (uint8_t op = 0; op < static_cast<uint8_t>(MCCoopOp::SaveTaken); op++)
+        // Every kind done once at least (SaveTaken and StateWanted are no operations).
+        for (uint8_t op = 0; op < MCCoopOps; op++)
         {
+            if (op == static_cast<uint8_t>(MCCoopOp::SaveTaken) || op == static_cast<uint8_t>(MCCoopOp::StateWanted))
+            {
+                continue;
+            }
+
             const MCTest::Scope scope(std::format("operation {}", op));
             CHECK(done.contains(static_cast<MCCoopOp>(op)));
         }
@@ -8791,4 +8829,513 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest plays 2-1 with its held '
     commander->SetNumSmallStrikes(1);
     MCTacticalInterface::CallStrike(SmallStrikeObject, own->GetPosition(), nullptr, false, false, 0);
     CHECK_EQ(commander->NumSmallStrikes, 0);
+}
+
+// ---- Trades and ComStar (the workspace's SPEC-coop.md) ----
+
+namespace
+{
+    constexpr std::string_view TradePort = "29532";
+    constexpr std::string_view OffersPort = "29534";
+    constexpr std::string_view NoTradesPort = "29536";
+    constexpr std::string_view ComStarPort = "29538";
+    constexpr std::string_view GuestsTradePort = "29540";
+
+    /// <summary>The trades <paramref name="room"/>'s guest of seat <paramref name="seat"/> was told, with the word on each.</summary>
+    std::vector<std::pair<MCCoopTradeAct, uint32_t>> TradesTold(const MCPlanningRoom& room, size_t seat)
+    {
+        std::vector<std::pair<MCCoopTradeAct, uint32_t>> told;
+
+        for (const std::vector<uint8_t>& message : room.Sent(seat, MCMPMessageType::CoopTradeTold))
+        {
+            const auto trade = MCReadCoopTrade(message);
+            REQUIRE(trade.has_value());
+            told.emplace_back(trade->first, trade->second.Number);
+        }
+
+        return told;
+    }
+
+    /// <summary>The last word the guests of <paramref name="room"/> were told, both alike, once it's on trade <paramref name="number"/>.</summary>
+    MCCoopTradeAct LastTold(const MCPlanningRoom& room, uint32_t number)
+    {
+        std::optional<MCCoopTradeAct> word;
+        const auto told = [&]
+        {
+            const auto one = TradesTold(room, IronsideSeat);
+            const auto other = TradesTold(room, KestrelSeat);
+
+            if (one.empty() || one != other || one.back().second != number)
+            {
+                return false;
+            }
+
+            word = one.back().first;
+            return true;
+        };
+
+        REQUIRE(SettleUntil(told));
+        return *word;
+    }
+
+    /// <summary>One <paramref name="kind"/> thing numbered <paramref name="number"/>, given or asked for.</summary>
+    MCCoopTraded One(MCCoopThing kind, uint32_t number)
+    {
+        return {.Kind = kind, .Thing = number};
+    }
+
+    /// <summary>What every seat holds between them: a line for each unit, MechWarrior and part, and the points, none by its seat or number.</summary>
+    std::vector<std::string> AllHeld()
+    {
+        std::vector<std::string> held;
+        std::map<uint8_t, int32_t> parts;
+        int64_t points = 0;
+
+        for (size_t seat = 0; seat < Session().Campaign.Seats.size(); seat++)
+        {
+            std::optional<MCCoopSeatInUse> inUse;
+
+            if (Session().OwnSeatIn != seat)
+            {
+                inUse.emplace(CompanyOf(seat));
+            }
+
+            const MCLogistics& logistics = *GlobalLog();
+
+            for (const MCLogMechList& list : {std::cref(*logistics.MechList), std::cref(*logistics.ForceMechList)})
+            {
+                for (const std::shared_ptr<MCLogMech>& mech : list.Mechs)
+                {
+                    held.push_back(std::format("'Mech {} armour {}", mech->FileName, mech->Armor[0].CurArmor));
+                }
+            }
+
+            for (const MCLogVehicleList& list :
+                 {std::cref(*logistics.VehicleList), std::cref(*logistics.ForceVehicleList)})
+            {
+                for (const std::shared_ptr<MCLogVehicle>& vehicle : list.Vehicles)
+                {
+                    held.push_back(std::format("vehicle {}", vehicle->FileName));
+                }
+            }
+
+            for (const MCLogWarriorList& list :
+                 {std::cref(*logistics.WarriorList), std::cref(*logistics.AssignedWarriorList)})
+            {
+                for (const std::shared_ptr<MCLogWarrior>& pilot : list.Warriors)
+                {
+                    held.push_back(std::format("MechWarrior {}", pilot->Callsign));
+                }
+            }
+
+            for (const std::shared_ptr<MCLogInventoryItem>& item : logistics.ComponentInventory->Items)
+            {
+                parts[item->MasterID] += item->Count;
+            }
+
+            points += ResourcePoints;
+        }
+
+        for (const auto& [part, count] : parts)
+        {
+            held.push_back(std::format("part {} x{}", part, count));
+        }
+
+        held.push_back(std::format("points {}", points));
+        std::ranges::sort(held);
+        return held;
+    }
+
+    /// <summary>Seat <paramref name="seat"/>, a guest's, given a spare vehicle, MechWarrior, 'Mech (worn) and copies of a part to trade, and points.</summary>
+    struct MCToTrade
+    {
+        explicit MCToTrade(size_t seat, int32_t points = PlentyOfPoints)
+        {
+            {
+                const MCCoopSeatInUse inUse(CompanyOf(seat));
+                MCLogistics& logistics = *GlobalLog();
+                const std::shared_ptr<MCLogVehicle> vehicle =
+                    logistics.VehicleList->AddVehicle(VehicleProfiles.front(), false, true, false);
+                const auto hired =
+                    std::ranges::find(logistics.PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+                REQUIRE(hired != logistics.PurPilotList->Pilots.end());
+                (*hired)->Status = MCPurPilotData::ForHire;
+                ResourcePoints = std::numeric_limits<int32_t>::max() / 2;
+                MCStore::HirePilot(**hired, 0);
+                MasterID = logistics.PurchaseComponents->Items.front()->MasterID;
+                MCMechBay::AddSpare(MasterID)->Count = Copies;
+                logistics.NumberHoldings();
+                logistics.ReIndexInventory();
+                ResourcePoints = points;
+                Vehicle = vehicle->SeatNumber;
+                Pilot = logistics.WarriorList->Warriors.back()->SeatNumber;
+                Callsign = logistics.WarriorList->Warriors.back()->Callsign;
+            }
+
+            Mech = GiveTwoAlike(seat).first;
+        }
+
+        static constexpr int32_t Copies = 3;
+        uint32_t Mech = 0;
+        uint32_t Vehicle = 0;
+        uint32_t Pilot = 0;
+        std::string Callsign;
+        uint8_t MasterID = 0;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a gift of every kind of thing is done at once,
+/// a swap once the other player accepts, a guest's with a guest and with the host: each thing in one seat alone, nothing made or lost
+/// between them, the MechWarrior for hire to none, and every seat the guests read the host's field by field.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op trade moves 'Mechs, vehicles, MechWarriors, parts and points between seats, none lost")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Points = 500;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const MCPlanningRoom room(TradePort, ThreeSeats);
+    const MCToTrade has(IronsideSeat);
+    const std::vector<std::string> before = AllHeld();
+
+    // Ironside to Kestrel, for nothing: done as it's asked.
+    MCCoopTrade gift{.Number = 1,
+                     .From = static_cast<uint8_t>(IronsideSeat),
+                     .To = static_cast<uint8_t>(KestrelSeat),
+                     .Gives = {.Things = {One(MCCoopThing::Mech, has.Mech),
+                                          One(MCCoopThing::Vehicle, has.Vehicle),
+                                          One(MCCoopThing::MechWarrior, has.Pilot),
+                                          {.Kind = MCCoopThing::Part, .Thing = has.MasterID, .Count = 2}},
+                               .Points = Points}};
+    const int32_t kestrels = CompanyOf(KestrelSeat).ResourcePoints;
+    MCCoopSession::TakeTrade(room.Player(IronsideSeat), MCCoopTradeAct::Make, gift);
+    CHECK_EQ(LastTold(room, 1), MCCoopTradeAct::Done);
+    CheckGuestsHoldAsHost(room, IronsideSeat, true, 1);
+    CheckGuestsHoldAsHost(room, KestrelSeat, true);
+    CHECK(AllHeld() == before);
+    const MCCoopCompany& kestrel = CompanyOf(KestrelSeat);
+    const MCCoopCompany& ironside = CompanyOf(IronsideSeat);
+    REQUIRE(!kestrel.MechList->Mechs.empty());
+    const MCLogMech& worn = *kestrel.MechList->Mechs.back();
+    CHECK_EQ(worn.Armor[0].CurArmor, WornArmour);
+    CHECK(worn.SeatNumber != 0);
+    CHECK(!std::ranges::contains(NumbersIn(ironside.MechList->Mechs), has.Mech));
+    CHECK(std::ranges::contains(kestrel.WarriorList->Warriors, has.Callsign, &MCLogWarrior::Callsign));
+    CHECK(!std::ranges::contains(ironside.WarriorList->Warriors, has.Callsign, &MCLogWarrior::Callsign));
+    CHECK_EQ(kestrel.ResourcePoints, kestrels + Points);
+    CHECK_EQ(ironside.ResourcePoints, PlentyOfPoints - Points);
+    const auto entry = std::ranges::find(GlobalLog()->PurPilotList->Pilots, has.Callsign, &MCPurPilotData::Callsign);
+    REQUIRE(entry != GlobalLog()->PurPilotList->Pilots.end());
+    CHECK_EQ((*entry)->Status, MCPurPilotData::Hired);
+
+    // Ironside's whole 'Mech for the host's points: done once the host accepts.
+    ResourcePoints = PlentyOfPoints;
+    Session().OwnSeatChanged();
+    const std::vector<std::string> then = AllHeld();
+    REQUIRE(!ironside.MechList->Mechs.empty());
+    const size_t hosts = GlobalLog()->MechList->Mechs.size();
+    const MCCoopTrade swap{.Number = 2,
+                           .From = static_cast<uint8_t>(IronsideSeat),
+                           .To = static_cast<uint8_t>(*Session().OwnSeatIn),
+                           .Gives = {.Things = {One(MCCoopThing::Mech, ironside.MechList->Mechs.back()->SeatNumber)}},
+                           .Asks = {.Points = Points}};
+    MCCoopSession::TakeTrade(room.Player(IronsideSeat), MCCoopTradeAct::Make, swap);
+    CHECK_EQ(LastTold(room, 2), MCCoopTradeAct::Out);
+    REQUIRE_EQ(Session().Offers().size(), size_t{1});
+    CHECK(Session().Offers().at(IronsideSeat).Trade == swap);
+    CHECK(AllHeld() == then);
+    REQUIRE(Session().SayOfTrade(MCCoopTradeAct::Accept, swap).has_value());
+    CHECK_EQ(LastTold(room, 2), MCCoopTradeAct::Done);
+    CHECK(Session().Offers().empty());
+    CHECK(!Session().TradeUnanswered());
+    CHECK_EQ(GlobalLog()->MechList->Mechs.size(), hosts + 1);
+    CHECK_EQ(ResourcePoints, PlentyOfPoints - Points);
+    CHECK(AllHeld() == then);
+    CheckGuestsHoldAsHost(room, IronsideSeat, true, 1);
+    CheckGuestsHoldAsHost(room, *Session().OwnSeatIn, true);
+
+    // The host's own gift, and its line in everyone's chat.
+    REQUIRE_EQ(Session().SayOfTrade(MCCoopTradeAct::Make,
+                                    {.To = static_cast<uint8_t>(KestrelSeat), .Gives = {.Points = Points}}),
+               std::optional(uint32_t{1}));
+    CHECK_EQ(LastTold(room, 1), MCCoopTradeAct::Done);
+    CHECK((Session().WordOnOwnTrade(1) == std::optional(MCCoopTradeAct::Done)));
+    CHECK_EQ(kestrel.ResourcePoints, kestrels + 2 * Points);
+    CHECK_EQ(TimesNoticed(std::format(MCCoopSession::TradeGivenFormat, HostName, KestrelName, "500 RP")), 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): an offer stands until it's answered, taken
+/// back or replaced by its maker's next, and goes everywhere as soon as it couldn't be done: a thing in it sold or in the
+/// force, points spent, a player gone. One the seats don't hold, or one answered by another's player or as it isn't, is
+/// refused, nothing moved.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op offer goes everywhere once it's answered, replaced or couldn't be done any more")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Points = 500;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(OffersPort, ThreeSeats);
+    const MCToTrade has(IronsideSeat);
+    CompanyOf(KestrelSeat).ResourcePoints = Points;
+    Session().SeatChanged(KestrelSeat);
+    const std::vector<std::string> before = AllHeld();
+    const auto offerOf = [](uint32_t number, const MCCoopTraded& thing, int32_t asks = Points)
+    {
+        return MCCoopTrade{.Number = number,
+                           .From = static_cast<uint8_t>(IronsideSeat),
+                           .To = static_cast<uint8_t>(KestrelSeat),
+                           .Gives = {.Things = {thing}},
+                           .Asks = {.Points = asks}};
+    };
+
+    const auto say = [&room](size_t seat, MCCoopTradeAct act, const MCCoopTrade& trade)
+    {
+        MCCoopSession::TakeTrade(room.Player(seat), act, trade);
+        return LastTold(room, trade.Number);
+    };
+
+    const MCCoopTraded mech = One(MCCoopThing::Mech, has.Mech);
+    const MCCoopTraded vehicle = One(MCCoopThing::Vehicle, has.Vehicle);
+
+    // Not there, more than there is, more points than the other has.
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(1, One(MCCoopThing::Mech, has.Vehicle + 1000))),
+             MCCoopTradeAct::Refused);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make,
+                 offerOf(2, {.Kind = MCCoopThing::Part, .Thing = has.MasterID, .Count = 1000})),
+             MCCoopTradeAct::Refused);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(3, mech, Points + 1)), MCCoopTradeAct::Refused);
+    CHECK(Session().Offers().empty());
+
+    // Out: another's word on it, and an answer to one that isn't it, do nothing.
+    const MCCoopTrade first = offerOf(4, mech);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, first), MCCoopTradeAct::Out);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Accept, first), MCCoopTradeAct::Refused);
+    CHECK_EQ(say(KestrelSeat, MCCoopTradeAct::TakeBack, first), MCCoopTradeAct::Refused);
+    CHECK_EQ(say(KestrelSeat, MCCoopTradeAct::Accept, offerOf(4, mech, 1)), MCCoopTradeAct::Refused);
+    CHECK_EQ(Session().Offers().size(), size_t{1});
+
+    // Declined; taken back; replaced, an answer to the one before refused.
+    CHECK_EQ(say(KestrelSeat, MCCoopTradeAct::Decline, first), MCCoopTradeAct::Declined);
+    CHECK(Session().Offers().empty());
+    CHECK_EQ(say(KestrelSeat, MCCoopTradeAct::Accept, first), MCCoopTradeAct::Refused);
+    const MCCoopTrade second = offerOf(5, mech);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, second), MCCoopTradeAct::Out);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::TakeBack, second), MCCoopTradeAct::TakenBack);
+    const MCCoopTrade third = offerOf(6, mech);
+    const MCCoopTrade fourth = offerOf(7, vehicle);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, third), MCCoopTradeAct::Out);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, fourth), MCCoopTradeAct::Out);
+    REQUIRE_EQ(Session().Offers().size(), size_t{1});
+    CHECK(Session().Offers().at(IronsideSeat).Trade == fourth);
+    CHECK_EQ(say(KestrelSeat, MCCoopTradeAct::Accept, third), MCCoopTradeAct::Refused);
+    CHECK(AllHeld() == before);
+
+    // A thing of it put in the force, sold; the other's points spent: off everywhere.
+    const std::string vehicleFile = VehiclesIn(*CompanyOf(IronsideSeat).VehicleList).back();
+    MCCoopOrder joins{
+        .Op = MCCoopOp::JoinForce, .Kind = MCCoopUnitKind::Vehicle, .Unit = has.Vehicle, .Name = vehicleFile};
+    CHECK_EQ(room.Order(IronsideSeat, joins).Answer, MCCoopAnswer::Done);
+    CHECK_EQ(LastTold(room, 7), MCCoopTradeAct::Off);
+    CHECK(Session().Offers().empty());
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(8, mech)), MCCoopTradeAct::Out);
+    CHECK_EQ(
+        room.Order(IronsideSeat, MechOrderOf(MCCoopOp::SellMech, has.Mech, SpareFile(IronsideSeat, has.Mech))).Answer,
+        MCCoopAnswer::Done);
+    CHECK_EQ(LastTold(room, 8), MCCoopTradeAct::Off);
+    const MCCoopTraded pilot = One(MCCoopThing::MechWarrior, has.Pilot);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(9, pilot)), MCCoopTradeAct::Out);
+    CompanyOf(KestrelSeat).ResourcePoints = 0;
+    Session().SeatChanged(KestrelSeat);
+    CHECK_EQ(LastTold(room, 9), MCCoopTradeAct::Off);
+
+    // Its other player gone: off, and nothing for one who isn't there.
+    CompanyOf(KestrelSeat).ResourcePoints = Points;
+    Session().SeatChanged(KestrelSeat);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(10, pilot)), MCCoopTradeAct::Out);
+    const uint32_t ironside = room.Player(IronsideSeat);
+    room.Leave(KestrelSeat);
+    REQUIRE(SettleUntil([] { return Session().Offers().empty(); }));
+    const auto toldIronside = [&room] { return TradesTold(room, IronsideSeat).back(); };
+    REQUIRE(SettleUntil([&] { return toldIronside() == std::pair(MCCoopTradeAct::Off, uint32_t{10}); }));
+    MCCoopSession::TakeTrade(ironside, MCCoopTradeAct::Make, offerOf(11, pilot, 0));
+    REQUIRE(SettleUntil([&] { return toldIronside() == std::pair(MCCoopTradeAct::Refused, uint32_t{11}); }));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): with a game in the room whose build has no
+/// trades nobody trades; ComStar's orders are the seat's own, and a debt grows whatever the room's builds.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room with a game that has no trades trades nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const MCPlanningRoom room(NoTradesPort, ThreeSeats, std::nullopt, MCMatchFeature::CoopTrades);
+    CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
+    Session().SeatChanged(IronsideSeat);
+    const std::vector<std::string> before = AllHeld();
+    CHECK(!Session().TradesHere());
+    CHECK(!Session().SayOfTrade(MCCoopTradeAct::Make, {.To = 1, .Gives = {.Points = 1}}).has_value());
+    MCCoopSession::TakeTrade(room.Player(IronsideSeat), MCCoopTradeAct::Make,
+                             {.Number = 1, .From = 1, .To = 2, .Gives = {.Points = 1}});
+    CHECK_EQ(LastTold(room, 1), MCCoopTradeAct::Refused);
+    CHECK(AllHeld() == before);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): after a won mission each player who finished
+/// it owes ComStar its interest and lease more, one who was away nothing; the next planning tells each player their own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op win adds ComStar's interest and lease to its finishers' debts, and tells them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Owed = 10'000;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(ComStarPort, ThreeSeats);
+
+    for (const size_t seat : {size_t{0}, IronsideSeat, KestrelSeat})
+    {
+        {
+            const MCCoopSeatInUse inUse(CompanyOf(seat));
+            REQUIRE(MCComStar::Borrow(Owed));
+            REQUIRE((seat == IronsideSeat || MCComStar::Lease()));
+        }
+
+        Session().SeatChanged(seat);
+    }
+
+    MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
+    after.Finishers = {0, IronsideSeat};
+    Session().AfterMission = std::move(after);
+    MCCoopSession::ApplyResults();
+    CHECK_EQ(CompanyOf(0).ComStar.Owed, 26'500);
+    CHECK_EQ(CompanyOf(IronsideSeat).ComStar.Owed, 11'500);
+    CHECK_EQ(CompanyOf(KestrelSeat).ComStar.Owed, Owed);
+    CHECK(CompanyOf(KestrelSeat).ComStar.Leased != 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a guest's screen borrows, pays back, leases and
+/// ends the lease at once on its own view, each an order the host does, the seat the host's after each answer; what can't
+/// be done now sends nothing. Its word on a trade goes to the host, one at a time, and the host's answer clears it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the host, on its own screen at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Lent = 5'000;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(GuestsTradePort);
+    ironside->Watch(MCMPMessageType::CoopTradeAsk);
+    static_cast<void>(SeatForOrders());
+    const MCAsGuestOf guest(*ironside);
+    MCCoopHostSide::MCHostsGame host;
+    const MCComStarAccount& account = GlobalLog()->ComStar;
+    const int32_t held = ResourcePoints;
+    const auto answered = [&host]
+    {
+        const std::vector<std::string> shown = EveryField();
+        CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+        CheckSameFields(shown, "the guest's screen", EveryField(), "the host's answer");
+    };
+
+    CHECK(!MCPlanningActions::PayBack(1).has_value());
+    CHECK(!MCPlanningActions::ReturnLease().has_value());
+    CHECK(MCPlanningActions::OrdersOut().empty());
+    REQUIRE(MCPlanningActions::Borrow(Lent).has_value());
+    CHECK_EQ(ResourcePoints, held + Lent);
+    CHECK_EQ(account.Owed, Lent);
+    answered();
+    REQUIRE(MCPlanningActions::PayBack(Lent).has_value());
+    CHECK_EQ(account.Owed, 0);
+    answered();
+    REQUIRE(MCPlanningActions::Lease().has_value());
+    CHECK(MCComStar::LeasedMech() != nullptr);
+    CHECK(!MCPlanningActions::Lease().has_value());
+    answered();
+    CHECK(MCComStar::LeasedMech() != nullptr);
+    REQUIRE(MCPlanningActions::ReturnLease().has_value());
+    CHECK(!MCComStar::Leasing());
+    answered();
+
+    // Its word on a trade: one out at a time, the host's answer its own.
+    MCCoopSession& session = Session();
+    const auto host0 = static_cast<uint8_t>(0);
+    const MCCoopTrade trade{.To = host0, .Gives = {.Points = 1}, .Asks = {.Points = 2}};
+    const std::optional<uint32_t> number = session.SayOfTrade(MCCoopTradeAct::Make, trade);
+    REQUIRE(number.has_value());
+    CHECK(session.TradeUnanswered());
+    CHECK(!session.SayOfTrade(MCCoopTradeAct::Make, trade).has_value());
+    MCCoopTrade made = trade;
+    made.Number = *number;
+    made.From = static_cast<uint8_t>(*session.OwnSeatIn);
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::Out, made);
+    CHECK(!session.TradeUnanswered());
+    CHECK((session.WordOnOwnTrade(*number) == std::optional(MCCoopTradeAct::Out)));
+    CHECK_EQ(session.Offers().size(), size_t{1});
+    CHECK_EQ(session.SayOfTrade(MCCoopTradeAct::TakeBack, made), number);
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::TakenBack, made);
+    CHECK(session.Offers().empty());
+    CHECK(!session.TradeUnanswered());
+
+    // One refused says so to its maker alone.
+    REQUIRE(session.SayOfTrade(MCCoopTradeAct::Make, trade).has_value());
+    made.Number++;
+    CHECK_EQ(TimesNoticed(MCCoopSession::TradeRefusedText), 0);
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::Refused, made);
+    CHECK_EQ(TimesNoticed(MCCoopSession::TradeRefusedText), 1);
+    CHECK(session.Offers().empty());
+
+    // What a won mission added to its debt is said once as the next planning starts, and nothing when it added nothing.
+    constexpr int32_t Added = 750;
+    const auto planAgain = [&session](int32_t added)
+    {
+        const size_t own = *session.OwnSeatIn;
+        MCCoopSession::TakeOwnSeatOut();
+        session.Campaign.Seats[own].Company.ComStar.Owed += added;
+        // (The host's to change: its state of the seat is what a planning starts from.)
+        session.Hosting = true;
+        session.SeatChanged(own);
+        session.Hosting = false;
+        REQUIRE(MCCoopSession::PutOwnSeatIn());
+        MCPlanningActions::Tend();
+        MCPlanningActions::Tend();
+    };
+
+    const std::string grown = std::format(MCCoopSession::DebtGrownFormat, Added, MCGroupedPoints(Lent + Added));
+    GlobalLog()->ComStar.Owed = Lent;
+    planAgain(0);
+    CHECK_EQ(TimesNoticed(grown), 0);
+    planAgain(Added);
+    CHECK_EQ(TimesNoticed(grown), 1);
 }

@@ -8,6 +8,7 @@
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
 #include "lib/MCZstd.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopStates.h"
@@ -2089,6 +2090,242 @@ TEST_CASE("co-op: the salvage message says who got what, and a malformed one is 
     const std::optional<std::vector<MCCoopSpoil>> read = MCReadCoopSpoils(MCCoopSpoilsMessage(many));
     REQUIRE(read.has_value());
     CHECK_EQ(read->size(), MCCoopMostSpoils);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a co-op trade's message carries both sides
+/// whole, a player's word and the host's each in its own type; one malformed (cut short, padded, a seat with itself or past
+/// the most, a thing twice or none of it, less than no points, a word in the other's type) is refused.
+/// </summary>
+TEST_CASE("co-op: a trade's message carries both its sides, and a malformed one is refused")
+{
+    const MCCoopTrade trade{.Number = 7,
+                            .From = 1,
+                            .To = 2,
+                            .Gives = {.Things = {{.Kind = MCCoopThing::Mech, .Thing = 513},
+                                                 {.Kind = MCCoopThing::Part, .Thing = 12, .Count = 300}},
+                                      .Points = 0},
+                            .Asks = {.Things = {{.Kind = MCCoopThing::MechWarrior, .Thing = 4}}, .Points = 1'250'000}};
+
+    for (uint8_t act = 0; act <= static_cast<uint8_t>(MCCoopTradeAct::Refused); act++)
+    {
+        const auto word = static_cast<MCCoopTradeAct>(act);
+        const std::vector<uint8_t> message = MCCoopTradeMessage(word, trade);
+        CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCCoopTradeAsked(word) ? MCMPMessageType::CoopTradeAsk
+                                                                                  : MCMPMessageType::CoopTradeTold));
+        CHECK(MCReadCoopTrade(message) == std::optional(std::pair(word, trade)));
+    }
+
+    const std::vector<uint8_t> message = MCCoopTradeMessage(MCCoopTradeAct::Make, trade);
+    CHECK(!MCReadCoopTrade(Padded(message)).has_value());
+    CHECK(!MCReadCoopTrade(CutShort(message)).has_value());
+
+    // The word the other's, or none there is.
+    for (const uint8_t act : {static_cast<uint8_t>(MCCoopTradeAct::Done), uint8_t{200}})
+    {
+        std::vector<uint8_t> wrong = message;
+        wrong[offsetof(MCMPCoopTradeMessage, Act)] = act;
+        CHECK(!MCReadCoopTrade(wrong).has_value());
+    }
+
+    const auto changed = [&trade](const auto& change)
+    {
+        MCCoopTrade bad = trade;
+        change(bad);
+        return MCReadCoopTrade(MCCoopTradeMessage(MCCoopTradeAct::Make, bad));
+    };
+
+    CHECK(changed([](MCCoopTrade& same) { same.Asks = {}; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.Number = 0; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.To = bad.From; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.To = static_cast<uint8_t>(MCCoopMostSeats); }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.Asks.Points = -1; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.Gives.Things[1].Count = 0; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.Gives.Things[0].Thing = 0; }).has_value());
+    CHECK(!changed([](MCCoopTrade& bad) { bad.Gives.Things[0].Kind = static_cast<MCCoopThing>(9); }).has_value());
+
+    // The longest there can be is one message.
+    MCCoopTrade most = trade;
+    most.Gives.Things.clear();
+    most.Asks.Things.clear();
+
+    for (uint32_t thing = 1; thing <= MCCoopMostTraded; thing++)
+    {
+        most.Gives.Things.push_back({.Kind = MCCoopThing::Mech, .Thing = thing});
+    }
+
+    CHECK(MCReadCoopTrade(MCCoopTradeMessage(MCCoopTradeAct::Make, most)) ==
+          std::optional(std::pair(MCCoopTradeAct::Make, most)));
+}
+
+namespace
+{
+    /// <summary>Numbers <paramref name="company"/>'s things as a co-op campaign's seat's are.</summary>
+    void GiveNumbers(MCCoopCompany& company)
+    {
+        const MCCoopSeatInUse inUse(company);
+        GlobalLog()->NextSeatNumber = std::max(GlobalLog()->NextSeatNumber, uint32_t{1});
+        GlobalLog()->GiveSeatNumbers();
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a seat's account with ComStar: points lent and
+/// paid back, no more than owed or held; 15% interest and a lease's 15,000 a mission; the Mad Cat A a spare as any other,
+/// one at a time, given back as it stands for nothing, the lease ended whether the seat has it still or not.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mission adds its interest and the lease")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Lent = 20'000;
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    MCCoopCompany& company = campaign.Seats[1].Company;
+    GiveNumbers(company);
+    const MCComStarAccount& account = company.ComStar;
+    const int32_t held = company.ResourcePoints;
+    const auto onSeat = [&company](const auto& act)
+    {
+        const MCCoopSeatInUse inUse(company);
+        return act();
+    };
+
+    // Points: no less than one, no more than owed or held.
+    CHECK(!onSeat([] { return MCComStar::Borrow(0) || MCComStar::Borrow(MCComStar::MostOwed + 1); }));
+    CHECK(!onSeat([] { return MCComStar::PayBack(1); }));
+    REQUIRE(onSeat([] { return MCComStar::Borrow(Lent); }));
+    CHECK_EQ(company.ResourcePoints, held + Lent);
+    CHECK_EQ(account.Owed, Lent);
+    CHECK_EQ(onSeat([] { return MCComStar::MostToBorrow(); }), MCComStar::MostOwed - Lent);
+    CHECK(!onSeat([] { return MCComStar::PayBack(Lent + 1); }));
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, 23'000);
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, 26'450);
+    CHECK_EQ(MCComStar::Interest(3), 0);
+    CHECK_EQ(MCComStar::Interest(4), 1);
+    company.ResourcePoints = 100;
+    CHECK_EQ(onSeat([] { return MCComStar::MostToPayBack(); }), 100);
+    company.ComStar.Owed = 0;
+
+    // The lease: a new Mad Cat A, a spare as any other, and no second while it runs.
+    const auto mechs = [&company] { return company.MechList->Mechs.size(); };
+    const size_t before = mechs();
+    REQUIRE(onSeat([] { return MCComStar::Lease(); }));
+    CHECK_EQ(mechs(), before + 1);
+    CHECK(!onSeat([] { return MCComStar::Lease(); }));
+    CHECK_EQ(mechs(), before + 1);
+    const std::shared_ptr<MCLogMech> leased = onSeat([] { return MCComStar::LeasedMech(); });
+    REQUIRE(leased != nullptr);
+    CHECK_EQ(leased->CurTonnage, 75.0f);
+    CHECK(onSeat([&leased] { return MCStore::Offer(*leased).Why; }) == MCStore::MCRefusal::None);
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, 32'250);
+
+    // Given back: nothing more owed.
+    REQUIRE(onSeat([] { return MCComStar::Return(); }));
+    CHECK_EQ(mechs(), before);
+    CHECK_EQ(account.Owed, 32'250);
+    CHECK(!onSeat([] { return MCComStar::Return(); }));
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, 37'088);
+
+    // Damaged, and in the force with a MechWarrior: taken as it stands, the force's row closed up, the MechWarrior a spare.
+    company.ComStar.Owed = 0;
+    const size_t force = company.ForceMechList->Mechs.size();
+    const size_t aboard = company.AssignedWarriorList->Warriors.size();
+    const size_t pilots = company.WarriorList->Warriors.size();
+    REQUIRE(onSeat([] { return MCComStar::Lease(); }));
+    REQUIRE(onSeat(
+        []
+        {
+            const std::shared_ptr<MCLogMech> mech = MCComStar::LeasedMech();
+            mech->Armor[0].CurArmor -= 1;
+            return MCMechBay::JoinForce(*mech);
+        }));
+    CHECK_EQ(company.ForceMechList->Mechs.size(), force + 1);
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == company.ForceMechList->Mechs.back());
+    REQUIRE(onSeat([] { return MCComStar::Return(); }));
+    CHECK_EQ(company.ForceMechList->Mechs.size(), force);
+    CHECK_EQ(company.AssignedWarriorList->Warriors.size() + company.WarriorList->Warriors.size(), aboard + pilots);
+    CHECK_EQ(mechs(), before);
+    CHECK_EQ(account.Owed, 0);
+
+    // Sold as any other: its lease runs on till it's ended.
+    REQUIRE(onSeat([] { return MCComStar::Lease(); }));
+    const std::shared_ptr<MCLogMech> sold = onSeat([] { return MCComStar::LeasedMech(); });
+    REQUIRE(sold != nullptr);
+    CHECK_EQ(onSeat([&sold] { return MCStore::Sell(*sold); }), MCStore::MCRefusal::None);
+    CHECK_EQ(mechs(), before);
+    CHECK(onSeat([] { return MCComStar::Leasing(); }));
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == nullptr);
+    MCComStar::AfterMission(company);
+    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
+    REQUIRE(onSeat([] { return MCComStar::Return(); }));
+    CHECK_EQ(mechs(), before);
+    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a seat's account is in its save, and a seat
+/// with nothing on it saves the bytes it saved before there was one; figures no game gives are held to the rules'.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a seat's account with ComStar round-trips, and an empty one isn't in the bytes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    MCCoopCompany& company = campaign.Seats[1].Company;
+    GiveNumbers(company);
+    constexpr std::string_view Entries = "ComStar";
+    const auto image = [&company]
+    {
+        std::expected<std::vector<uint8_t>, std::string> made = company.Image();
+        REQUIRE(made.has_value());
+        return *made;
+    };
+
+    const auto saysComStar = [&Entries](const std::vector<uint8_t>& bytes)
+    { return !std::ranges::search(bytes, Entries, {}, [](uint8_t byte) { return static_cast<char>(byte); }).empty(); };
+    const std::vector<uint8_t> empty = image();
+    CHECK(!saysComStar(empty));
+
+    {
+        const MCCoopSeatInUse inUse(company);
+        REQUIRE(MCComStar::Borrow(12'345));
+        REQUIRE(MCComStar::Lease());
+    }
+
+    const std::vector<uint8_t> kept = image();
+    CHECK(saysComStar(kept));
+    std::expected<MCCoopCompany, std::string> read = MCCoopCompany::FromImage(kept);
+    REQUIRE(read.has_value());
+    CHECK(read->ComStar == company.ComStar);
+    CHECK_EQ(read->ComStar.Owed, 12'345);
+
+    {
+        const MCCoopSeatInUse inUse(*read);
+        CHECK(MCComStar::LeasedMech() != nullptr);
+    }
+
+    // An account settled is none: as the seat was, but for the number its lease used.
+    company.ComStar.Owed = -1;
+    std::expected<MCCoopCompany, std::string> bad = MCCoopCompany::FromImage(image());
+    REQUIRE(bad.has_value());
+    CHECK_EQ(bad->ComStar.Owed, 0);
+
+    // Single player's own campaign has no account.
+    CHECK(GlobalLog()->ComStar == MCComStarAccount{});
 }
 
 namespace

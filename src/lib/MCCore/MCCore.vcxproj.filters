@@ -585,6 +585,9 @@
     <ClCompile Include="logistics\MCClassicParts.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCComStar.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopCampaign.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -612,7 +615,13 @@
     <ClCompile Include="logistics\MCCoopSession.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopSessionTrades.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCCoopStates.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCoopTrade.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCCoopUnsaved.cpp">
@@ -766,6 +775,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCStore.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCTradeTable.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCUnitLimits.cpp">
@@ -2569,6 +2581,12 @@
     <ClInclude Include="logistics\MCClassicTokens.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCComStar.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCComStarAccount.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCCoopCampaign.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2597,6 +2615,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopStates.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCoopTrade.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCoopUnsaved.h">
@@ -2753,6 +2774,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCStore.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCTradeTable.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCUnitLimits.h">
