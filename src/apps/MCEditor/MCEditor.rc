@@ -230,6 +230,9 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM "Building &Settings", ID_BUILDING_SETTINGS
+        MENUITEM "Link &Buildings to This", ID_LINK_BUILDINGS_TO_THIS
+        MENUITEM "&Link to a Control or Power Station", ID_LINK_TO_CONTROL
+        MENUITEM "Remove Lin&ks", ID_REMOVE_LINKS
         MENUITEM SEPARATOR
         MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
@@ -250,6 +253,9 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM "Building &Settings", ID_BUILDING_SETTINGS
+        MENUITEM "Link &Buildings to This", ID_LINK_BUILDINGS_TO_THIS
+        MENUITEM "&Link to a Control or Power Station", ID_LINK_TO_CONTROL
+        MENUITEM "Remove Lin&ks", ID_REMOVE_LINKS
         MENUITEM SEPARATOR
         MENUITEM "C&ut\tCtrl+X", ID_EDIT_CUT
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY

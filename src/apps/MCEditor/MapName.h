@@ -11,6 +11,12 @@ inline constexpr int MAP_NAME_LIMIT = 16;
 /// <summary>Whether <paramref name="name"/>, in any case, is one of the game's own maps' and missions', kept from a save.</summary>
 bool isGameMapName(const char* name);
 
+/// <summary>
+/// In the names of the working files of the cell display (MapDocument::workingPath), which aren't maps: no map's name can
+/// have it.
+/// </summary>
+inline constexpr char WORKING_MARK = '~';
+
 /// <summary>What comes before a single-player mission's name in the file of its own campaign, in Data\Missions.</summary>
 inline constexpr const char* CAMPAIGN_FILE_START = "campaign";
 /// <summary>

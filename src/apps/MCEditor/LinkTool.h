@@ -102,6 +102,8 @@ public:
 /// structure takes it (a line follows the cursor from it), clicks on the structures it controls link them to it, and a
 /// click on it again lets it go. Unlinking: a click on a control structure removes its links, on a linked structure
 /// takes it out of its links.
+/// Port-only (Redux HD): the first click can be on the structure to link instead, and the next on what controls it, which
+/// is then taken: the two are linked in either order.
 /// </summary>
 /// <remarks>0x834 bytes, virtual table 0x004fabec (11 slots).</remarks>
 class LinkTool : public CursorTool
@@ -155,7 +157,26 @@ public:
     /// <remarks>0x0040c650.</remarks>
     void track(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
 
+    /// <summary>
+    /// Port-only (Redux HD): takes <paramref name="structure"/> as a first click does, for the menu of a right click: the
+    /// control structure whose links the next clicks make, or, with <paramref name="asControl"/> false, a structure to link
+    /// to the one clicked next.
+    /// </summary>
+    void take(EditorMap& map, const EditorObject& structure, bool asControl);
+    /// <summary>
+    /// Port-only (Redux HD): removes every link of <paramref name="structure"/>, what it controls and what controls it.
+    /// Between <see cref="begin"/> and <see cref="end"/>, as a click's.
+    /// </summary>
+    void removeLinks(EditorMap& map, const EditorObject& structure);
+
 private:
+    /// <summary>The click on what controls the structure taken (<see cref="isControlAwaited"/>).</summary>
+    bool applyToControl(EditorMap& map, EditorObject& target);
+    /// <summary>Takes <paramref name="target"/>, a control structure, with its links, made when it has none.</summary>
+    void takeControl(EditorMap& map, const EditorObject& target);
+    /// <summary>Links <paramref name="target"/> to the control structure taken.</summary>
+    /// <returns>false when that one is gone.</returns>
+    bool linkToTaken(EditorMap& map, EditorObject& target);
     /// <summary>Lets the control structure taken go: no class, the line off the map and deleted.</summary>
     /// <remarks>Inlined in <see cref="apply"/>.</remarks>
     void release(EditorMap& map);
@@ -167,6 +188,8 @@ private:
 
     /// <summary>The class of the control structure taken, -1 for none (+0x810).</summary>
     int32_t controllerClass = -1;
+    /// <summary>Port-only (Redux HD): the structure taken is one to link, and the next click is on what controls it.</summary>
+    bool isControlAwaited = false;
     /// <summary>The line (+0x814), made when a control structure is first taken.</summary>
     LinkMarker* marker = nullptr;
     /// <summary>The view position the line starts at (+0x818, +0x81c).</summary>

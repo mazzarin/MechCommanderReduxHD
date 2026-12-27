@@ -32,6 +32,7 @@
 #include "X87Extended.h"
 #include "resource.h"
 
+#include <array>
 #include <bit>
 #include <memory>
 #include <optional>
@@ -751,6 +752,41 @@ void MapView::linkCommand(int32_t command, bool link)
         delete tool;
         tool = new LinkTool(mapDocument(), link);
         toolCommand = command;
+    }
+
+    redraw();
+}
+
+void MapView::linkClicked(UINT id)
+{
+    if (clickedObject == nullptr || !mayEditSelection())
+    {
+        return;
+    }
+
+    playClickSound();
+
+    if (id == ID_REMOVE_LINKS)
+    {
+        LinkTool unlink(mapDocument(), false);
+        unlink.begin(*map());
+        unlink.removeLinks(*map(), *clickedObject);
+
+        if (EditorAction* const action = unlink.end(); action != nullptr)
+        {
+            undoList->push(action);
+            mapChanged();
+        }
+
+        refreshEnabling = true;
+    }
+    else
+    {
+        delete tool;
+        auto* const linker = new LinkTool(mapDocument(), true);
+        tool = linker;
+        toolCommand = ID_TOOLS_LINK_BUILDINGS;
+        linker->take(*map(), *clickedObject, id == ID_LINK_BUILDINGS_TO_THIS);
     }
 
     redraw();
@@ -1741,6 +1777,24 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
     }
 
     EditorMap& editorMap = *map();
+    const int32_t linkClass = objectLibrary->linkClass(object->id);
+    const auto isLinkOf = [object](const ControlLink* link)
+    { return link->isLinked(*object) || (link->isFor(*object) && !link->linked.empty()); };
+    const std::array<std::pair<UINT, bool>, 3> links = {
+        {{ID_LINK_BUILDINGS_TO_THIS, ControlLink::isControllerClass(linkClass)},
+         {ID_LINK_TO_CONTROL, ControlLink::canBeControlled(linkClass)},
+         {ID_REMOVE_LINKS, std::ranges::any_of(editorMap.controlLinks, isLinkOf)}}};
+    bool hasLinks = false;
+
+    for (const auto& [command, isShown] : links)
+    {
+        hasLinks = hasLinks || isShown;
+
+        if (!isShown)
+        {
+            popup.removed.push_back(command);
+        }
+    }
 
     // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay
     // and a plant in use, which 1998's list lacks), or a structure linked to a control structure: what a power station
@@ -1760,7 +1814,7 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
     // The sides, and the separator below them when Rotate and Building Settings are gone. Port-only (Redux HD): by
     // command, as a match map's menu has a third side's too; the separator is then the first item.
     popup.removed.insert(popup.removed.end(), {ID_ALLIED, ID_ENEMY, ID_THIRD_SIDE, ID_NEUTRAL});
-    popup.startsWithSeparator = !turns && !hasSettings;
+    popup.startsWithSeparator = !turns && !hasSettings && !hasLinks;
     return popup;
 }
 
@@ -1771,7 +1825,8 @@ bool MapView::popupEnables(UINT command) const
         return canPasteObjects();
     }
 
-    if (command == ID_ROTATE_BUILDING || command == ID_BUILDING_SETTINGS || command == ID_DROP_ZONE_SETTINGS)
+    if (command == ID_ROTATE_BUILDING || command == ID_BUILDING_SETTINGS || command == ID_DROP_ZONE_SETTINGS ||
+        command == ID_LINK_BUILDINGS_TO_THIS || command == ID_LINK_TO_CONTROL || command == ID_REMOVE_LINKS)
     {
         return canEditObjects();
     }
@@ -1816,6 +1871,19 @@ bool MapView::waitsForPick(UINT id)
                                          ID_MISSION_MATCH_OPTIONS,
                                          ID_MISSION_PREVIEW};
     return std::ranges::contains(WAITING_COMMANDS, id) || (id >= ID_FILE_MRU_FIRST && id <= ID_FILE_MRU_FILE16);
+}
+
+UINT MapView::settingsAt(const POINT& point)
+{
+    // Another tool's second click is its own: two on a control with the Link tool take it and let it go.
+    if (toolCommand != ID_TOOLS_SELECT || !canEditObjects() || !clickForMenu(point) || clickedObject == nullptr)
+    {
+        return 0;
+    }
+
+    const UINT id =
+        objectIdClass(clickedObject->id) == OBJECT_CLASS_DROPZONE ? ID_DROP_ZONE_SETTINGS : ID_BUILDING_SETTINGS;
+    return stateOf(id).isEnabled ? id : 0;
 }
 
 EditorObject* MapView::unitNear(const POINT& point) const
@@ -2068,6 +2136,10 @@ CommandState MapView::stateOf(UINT id)
                         canEditObjects() && clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)};
         case ID_DROP_ZONE_SETTINGS:
             return {.isEnabled = canEditObjects() && !selectedDropZones(*map()).empty()};
+        case ID_LINK_BUILDINGS_TO_THIS:
+        case ID_LINK_TO_CONTROL:
+        case ID_REMOVE_LINKS:
+            return {.isEnabled = canEditObjects() && clickedObject != nullptr};
         case ID_MISSION_DROP_ZONES_TEAM_1:
             return {.isEnabled = dropZonesOf(PLAYER_SIDE) <= MAX_DROP_ZONES, .isChecked = isTool};
         case ID_MISSION_DROP_ZONES_TEAM_2:
@@ -2283,6 +2355,11 @@ bool MapView::command(UINT id)
             break;
         case ID_ROTATE_BUILDING:
             rotateClicked();
+            break;
+        case ID_LINK_BUILDINGS_TO_THIS:
+        case ID_LINK_TO_CONTROL:
+        case ID_REMOVE_LINKS:
+            linkClicked(id);
             break;
         case ID_COUNT_BUILDINGS:
             countBuildingsCommand();

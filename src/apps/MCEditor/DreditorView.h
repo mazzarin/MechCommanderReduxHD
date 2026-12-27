@@ -511,6 +511,11 @@ protected:
     afx_msg void OnUpdateRotateBuilding(CCmdUI* pCmdUI);
 
     /// <summary>
+    /// Port-only (Redux HD): handles ON_COMMAND_RANGE(ID_LINK_BUILDINGS_TO_THIS, ID_REMOVE_LINKS), a building's right click.
+    /// </summary>
+    afx_msg void OnLinkClicked(UINT nID);
+
+    /// <summary>
     /// Port-only (Redux HD): handles ON_COMMAND(ID_BUILDING_SETTINGS), a building's right click: the box of its name for the
     /// player and its animation.
     /// </summary>
@@ -523,7 +528,7 @@ protected:
     afx_msg void OnDropZoneSettings();
 
     /// <summary>
-    /// Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS) and (ID_DROP_ZONE_SETTINGS).
+    /// Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS), (ID_DROP_ZONE_SETTINGS) and the links'.
     /// </summary>
     afx_msg void OnUpdateObjectSettings(CCmdUI* pCmdUI);
 

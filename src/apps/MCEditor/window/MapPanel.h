@@ -112,6 +112,8 @@ public:
     /// <returns>Whether it's on: not in the middle of a drag.</returns>
     bool startPicking(int32_t mode, std::unique_ptr<MapPickAsker> asker) { return startPick(mode, std::move(asker)); }
     void endPicking() { doneCommand(); }
+    /// <summary>The command of the settings that a double click at <paramref name="point"/> opens (MapView::settingsAt).</summary>
+    UINT settingsAt(SDL_FPoint point);
     /// <summary>The unit at <paramref name="point"/> of the window's pixels, and the one last clicked for its menu; null for none.</summary>
     MoverObject* unitAt(SDL_FPoint point) const;
     MoverObject* unitOfMenu() const;

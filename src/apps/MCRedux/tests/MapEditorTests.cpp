@@ -1783,8 +1783,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                     "Team 2 [14, 15] and Team 2 [17, 18]. Some of their units start where units cannot "
                                     "go.",
                                     "The path of an Atlas has a point at [17, 18], where units can't go.",
-                                    "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
-                                    "can't go.",
+                                    "In the event \"Reinforce\", the path of a Mad Cat has a point at [19, 20], where "
+                                    "units can't go.",
                                     "A Gate Control isn't linked to a gate.",
                                 }));
     CHECK(problems[0].Piece == cat);

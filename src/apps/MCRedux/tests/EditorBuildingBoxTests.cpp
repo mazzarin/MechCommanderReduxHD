@@ -152,6 +152,106 @@ TEST_CASE_ISOLATED("Building settings: the pointer links a turret to a power sta
 }
 
 /// <summary>
+/// A right click links too, from either building: a turret to the control or the power station clicked next, or the
+/// buildings clicked next to a control, till Escape. With the Link tool the first click can be on either as well. Remove
+/// Links takes all of a building's away in one step to undo.
+/// </summary>
+TEST_CASE_ISOLATED("Building settings: a building's menu links it, from either end, and removes its links")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    using Names = std::vector<std::string>;
+    const auto controlledBy = [](const MCMissionSource& mission, std::string_view name)
+    {
+        const auto found = mission.FindBuilding(name);
+        REQUIRE(found.has_value());
+        Names controls = found->get().Controls;
+        std::ranges::sort(controls);
+        return controls;
+    };
+
+    const auto menuOf = [](POINT cell, std::string_view item)
+    { return std::format("click cell {},{} right\nclick \"{}\"\n", cell.x, cell.y, item); };
+    const auto clickOn = [](POINT cell) { return std::format("click cell {},{}\n", cell.x, cell.y); };
+    constexpr std::string_view ToThis = "Link Buildings to This";
+    constexpr std::string_view ToControl = "Link to a Control or Power Station";
+    constexpr std::string_view Remove = "Remove Links";
+
+    // The control's own turret to the station, then the station takes the next click too.
+    const MCMissionSource fromGun =
+        SavedBy("building-link-from-gun", Mission, menuOf(Gun, ToControl) + clickOn(Station) + "key Esc\n");
+    CHECK((controlledBy(fromGun, "station") == Names{"gun", "guns", "lone gun"}));
+    CHECK((controlledBy(fromGun, "guns") == Names{"gun"}));
+
+    const std::string fromStation = menuOf(LoneGun, Remove) + menuOf(Station, ToThis) + clickOn(Gun) +
+                                    clickOn(LoneGun) + "key Esc\n" + clickOn(Gun);
+    const MCMissionSource linked = SavedBy("building-link-from-station", Mission, fromStation);
+    CHECK((controlledBy(linked, "station") == Names{"gun", "guns", "lone gun"}));
+
+    // The turret first with the tool itself, and a turret that has no use for a gate.
+    const MCMissionSource either =
+        SavedBy("building-link-either", Mission,
+                "menu Tools > Link Buildings\n" + clickOn(LoneGun) + clickOn(Gate) + clickOn(Control) + "key Esc\n");
+    CHECK((controlledBy(either, "guns") == Names{"gun", "lone gun"}));
+    CHECK((controlledBy(either, "station") == Names{"guns", "lone gun"}));
+
+    // What it controls, and what it's controlled by.
+    const std::string bare = menuOf(Control, Remove);
+    const MCMissionSource removed = SavedBy("building-link-removed", Mission, bare);
+    CHECK(controlledBy(removed, "guns").empty());
+    CHECK((controlledBy(removed, "station") == Names{"lone gun"}));
+
+    const MCMissionSource undone = SavedBy("building-link-removed-undo", Mission, bare + "key Cmd+Z\n");
+    CHECK((controlledBy(undone, "guns") == Names{"gun"}));
+    CHECK((controlledBy(undone, "station") == Names{"guns", "lone gun"}));
+}
+
+/// <summary>A building's menu has just the links it can have, and none to remove when it has none.</summary>
+TEST_CASE_ISOLATED("Building settings: a building's menu has the links it can have")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const OwnGame own("building-link-menus", Mission);
+    const auto menuAt = [](POINT cell, std::string_view items)
+    { return std::format("click cell {},{} right\n{}key Esc\n", cell.x, cell.y, items); };
+    const auto has = [](std::string_view item) { return std::format("expect text #popup {}\n", item); };
+    RunWindow(own.Game, OpenedAndSaved(
+                            menuAt(Station, has("Link Buildings to This") + has("Remove Links")) +
+                            menuAt(Gun, has("Link to a Control or Power Station") + has("Remove Links")) +
+                            menuAt(Control, has("Link Buildings to This") + has("Link to a Control or Power Station")) +
+                            menuAt(Gate, has("Link to a Control or Power Station"))));
+}
+
+/// <summary>
+/// A double click on a building opens its settings, as on a unit, with the Select tool alone: with the Link tool the two
+/// clicks take a control and let it go. One on a building without settings opens nothing.
+/// </summary>
+TEST_CASE_ISOLATED("Building settings: a double click on a building opens them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCMissionSource named = SavedBy("building-double-click", Mission,
+                                          std::format("click cell {},{} double\n"
+                                                      "expect text #caption Building Settings - Main Power (Off)\n"
+                                                      "type The plant\nkey Enter\n"
+                                                      "menu Tools > Link Buildings\n"
+                                                      "click cell {},{} double\n"
+                                                      "expect menu checked Tools > Link Buildings\n"
+                                                      "key Esc\n",
+                                                      Station.x, Station.y, Control.x, Control.y));
+    CHECK_EQ(named.FindBuilding("station")->get().Label, "The plant");
+}
+
+/// <summary>
 /// What a building has to set: a name where the game shows one, an animation where its type has some; a unit nothing.
 /// </summary>
 TEST_CASE("Building settings: a building has a name or animations, as its type")

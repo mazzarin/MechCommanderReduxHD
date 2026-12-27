@@ -272,6 +272,9 @@
 #define ID_KEY_F10                   32913
 #define ID_BUILDING_SETTINGS         32914
 #define ID_DROP_ZONE_SETTINGS        32915
+#define ID_LINK_BUILDINGS_TO_THIS    32916
+#define ID_LINK_TO_CONTROL           32917
+#define ID_REMOVE_LINKS              32918
 
 // Strings
 #define IDS_MECHCOMMANDER                                          1

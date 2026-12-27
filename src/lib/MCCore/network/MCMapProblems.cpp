@@ -344,12 +344,12 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
 
     for (const MCBlockedPoint& point : map.BlockedPoints)
     {
-        const std::string path =
-            point.Event.empty() ? std::format("The path of {}", InSentence(point.Unit.Name))
-                                : std::format("The path \"{}\" gives {}", point.Event, InSentence(point.Unit.Name));
-        problems.push_back(
-            {MCMapProblemKind::BlockedPoint,
-             std::format("{} has a point at [{}, {}], where units can't go.", path, point.Col, point.Row), point.Unit});
+        const std::string where =
+            point.Event.empty() ? std::string("The") : std::format("In the event \"{}\", the", point.Event);
+        problems.push_back({MCMapProblemKind::BlockedPoint,
+                            std::format("{} path of {} has a point at [{}, {}], where units can't go.", where,
+                                        InSentence(point.Unit.Name), point.Col, point.Row),
+                            point.Unit});
     }
 
     if (map.MovementMissing)

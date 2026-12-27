@@ -93,9 +93,9 @@ protected:
 
 public:
     /// <summary>The items of a right click's menu that aren't always on (<see cref="popupEnables"/>).</summary>
-    static constexpr std::array<UINT, 7> POPUP_EDIT_COMMANDS = {
-        ID_EDIT_CUT,        ID_EDIT_COPY,         ID_EDIT_DUPLICATE,    ID_EDIT_PASTE,
-        ID_ROTATE_BUILDING, ID_BUILDING_SETTINGS, ID_DROP_ZONE_SETTINGS};
+    static constexpr std::array<UINT, 10> POPUP_EDIT_COMMANDS = {
+        ID_EDIT_CUT,          ID_EDIT_COPY,          ID_EDIT_DUPLICATE,         ID_EDIT_PASTE,      ID_ROTATE_BUILDING,
+        ID_BUILDING_SETTINGS, ID_DROP_ZONE_SETTINGS, ID_LINK_BUILDINGS_TO_THIS, ID_LINK_TO_CONTROL, ID_REMOVE_LINKS};
 
     MapView(const MapView&) = delete;
     MapView& operator=(const MapView&) = delete;
@@ -247,6 +247,12 @@ protected:
     PopupMenu popupOf(EditorObject* object, UINT missionMenu, UINT buildingMenu) const;
     /// <summary>Whether its <paramref name="command"/>, one of Cut, Copy, Paste, Duplicate and Rotate, can act.</summary>
     bool popupEnables(UINT command) const;
+    /// <summary>
+    /// Port-only (Redux HD): the command of the settings that a double click at <paramref name="point"/> opens with the
+    /// Select tool, the building's or the drop zone's there, which is then the menu's (<see cref="clickForMenu"/>); 0 for
+    /// none.
+    /// </summary>
+    UINT settingsAt(const POINT& point);
     /// <summary>The unit at or beside <paramref name="point"/>, whose settings a double click opens; null for none.</summary>
     EditorObject* unitNear(const POINT& point) const;
 
@@ -330,6 +336,11 @@ protected:
     void duplicateCommand();
     /// <summary>The object of the popup menu goes to <paramref name="side"/>, with what it controls.</summary>
     void setClickedSide(int32_t side);
+    /// <summary>
+    /// The menu of a building's right click: the Link tool with it taken already (ID_LINK_BUILDINGS_TO_THIS as a control,
+    /// ID_LINK_TO_CONTROL as one to link), or its links removed.
+    /// </summary>
+    void linkClicked(UINT id);
     /// <summary>The object of the popup menu is turned.</summary>
     void rotateClicked();
     void timeOfDayCommand(UINT id);

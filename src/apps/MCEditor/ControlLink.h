@@ -75,6 +75,8 @@ public:
     /// </summary>
     /// <remarks>0x00450270.</remarks>
     static bool controls(int32_t controllerClass, int32_t targetClass);
+    /// <summary>Port-only (Redux HD): whether some class of controller controls objects of <paramref name="targetClass"/>.</summary>
+    static bool canBeControlled(int32_t targetClass);
     /// <summary>
     /// Port-only: whether what a controller of class <paramref name="controllerClass"/> controls has its side: a power
     /// station's turret controls keep theirs.

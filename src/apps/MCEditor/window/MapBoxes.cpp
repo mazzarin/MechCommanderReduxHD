@@ -245,6 +245,7 @@ void SaveBox::opened(Rml::ElementDocument& document)
 void SaveBox::listMaps()
 {
     _names = GameFiles(EditorDataPath() + "\\").looseNames(MAPS_FOLDER, MAP_EXTENSION);
+    std::erase_if(_names, [](const std::string& name) { return name.contains(WORKING_MARK); });
     _picked.reset();
     _list.setLines(_names.size(), LINE_HEIGHT);
 }

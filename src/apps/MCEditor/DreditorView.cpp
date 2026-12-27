@@ -695,6 +695,8 @@ ON_UPDATE_COMMAND_UI(ID_TOOLS_ROTATE, &DreditorView::OnUpdateToolsRotate)
 ON_MESSAGE(WM_EDITOR_PICK, &DreditorView::OnPickOnMap)
 ON_COMMAND(ID_ROTATE_BUILDING, &DreditorView::OnRotateBuilding)
 ON_UPDATE_COMMAND_UI(ID_ROTATE_BUILDING, &DreditorView::OnUpdateRotateBuilding)
+ON_COMMAND_RANGE(ID_LINK_BUILDINGS_TO_THIS, ID_REMOVE_LINKS, &DreditorView::OnLinkClicked)
+ON_UPDATE_COMMAND_UI_RANGE(ID_LINK_BUILDINGS_TO_THIS, ID_REMOVE_LINKS, &DreditorView::OnUpdateObjectSettings)
 ON_COMMAND(ID_BUILDING_SETTINGS, &DreditorView::OnBuildingSettings)
 ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS, &DreditorView::OnUpdateObjectSettings)
 ON_COMMAND(ID_DROP_ZONE_SETTINGS, &DreditorView::OnDropZoneSettings)
@@ -1270,6 +1272,15 @@ void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
         return;
     }
 
+    // Port-only (Redux HD): the building under the pointer, or the unit there or beside it. The box opens after this message,
+    // which the button's release follows.
+    if (const UINT settings = settingsAt(toMapPixels(point)); settings != 0)
+    {
+        PostMessageA(WM_COMMAND, settings);
+        Default();
+        return;
+    }
+
     if (EditorObject* const mover = unitNear(toMapPixels(point)); mover != nullptr)
     {
         openUnitSettings(static_cast<MoverObject&>(*mover));
@@ -1648,6 +1659,11 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
 void DreditorView::OnUpdateRotateBuilding(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(stateOf(pCmdUI->m_nID).isEnabled);
+}
+
+void DreditorView::OnLinkClicked(UINT nID)
+{
+    command(nID);
 }
 
 void DreditorView::OnBuildingSettings()

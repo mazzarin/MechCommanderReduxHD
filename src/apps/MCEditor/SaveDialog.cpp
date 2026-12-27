@@ -71,8 +71,13 @@ BOOL SaveDialog::OnInitDialog()
         more = finder.FindNextFile();
         CString name = finder.GetFileName();
         name = name.Left(name.GetLength() - static_cast<int>(std::strlen(MAP_EXTENSION)));
-        _list.InsertItem(LVIF_TEXT, count, name, 0, 0, 0, 0);
-        count++;
+
+        // Port: the original lists the working files of the cell display too.
+        if (name.Find(WORKING_MARK) == -1)
+        {
+            _list.InsertItem(LVIF_TEXT, count, name, 0, 0, 0, 0);
+            count++;
+        }
     } while (more);
 
     return TRUE;

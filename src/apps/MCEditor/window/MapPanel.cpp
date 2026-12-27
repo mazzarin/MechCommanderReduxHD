@@ -61,6 +61,9 @@ namespace
         ID_NEUTRAL,
         ID_THIRD_SIDE,
         ID_ROTATE_BUILDING,
+        ID_LINK_BUILDINGS_TO_THIS,
+        ID_LINK_TO_CONTROL,
+        ID_REMOVE_LINKS,
         ID_KEY_ESCAPE,
     };
 
@@ -392,6 +395,11 @@ bool MapPanel::doCommand(UINT id)
 MoverObject* MapPanel::unitAt(SDL_FPoint point) const
 {
     return map() != nullptr ? static_cast<MoverObject*>(unitNear(toMap(point))) : nullptr;
+}
+
+UINT MapPanel::settingsAt(SDL_FPoint point)
+{
+    return map() != nullptr ? MapView::settingsAt(toMap(point)) : 0;
 }
 
 MoverObject* MapPanel::unitOfMenu() const

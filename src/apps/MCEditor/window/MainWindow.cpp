@@ -584,6 +584,13 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
             return;
         }
 
+        // The building under the pointer, or the unit there or beside it.
+        if (const UINT settings = isDouble ? _map->settingsAt(_pointer) : 0; settings != 0)
+        {
+            doCommand(settings);
+            return;
+        }
+
         if (MoverObject* const unit = isDouble ? _map->unitAt(_pointer) : nullptr; unit != nullptr)
         {
             showUnitSettings(*unit);

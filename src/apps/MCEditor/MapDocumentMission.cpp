@@ -43,11 +43,6 @@ namespace
     constexpr std::string_view ELEVATIONS_EXTENSION = ".elv";
     constexpr const char* OBJECTS_EXTENSION = ".obj";
     constexpr const char* BUILDINGS_EXTENSION = ".bdg";
-    /// <summary>
-    /// In the names of the working files of the cell display (MapDocument::workingPath), which aren't maps; and what those
-    /// of a map without a name were called up to 0.9.5, as a map can be.
-    /// </summary>
-    constexpr char WORKING_MARK = '~';
     constexpr std::string_view OLD_WORKING_FILE = "working";
     /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
     constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";

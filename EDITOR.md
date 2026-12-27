@@ -529,8 +529,8 @@ If you change the side of a control building, its linked buildings change with i
 
 ### Building Settings
 
-To open the settings, right-click the building. Then click **Building Settings**. The menu does not show it for a building
-that has no settings.
+To open the settings, double-click the building with the **Select** tool. You can also right-click the building. Then click
+**Building Settings**. The menu does not show it for a building that has no settings.
 
 | Field | Function |
 |---|---|
@@ -568,12 +568,25 @@ A control building controls the buildings that you link to it.
 | Sensor control | Sensor towers |
 | Power station | Turret controls, sensor controls, turrets and sensor towers |
 
-To link buildings:
+To link one building to its control or its power station:
+
+1. Right-click the building. Then click **Link to a Control or Power Station**. A dashed line connects it to the pointer.
+2. Click the control or the power station.
+3. Push Esc to stop.
+
+To link many buildings to one control building:
+
+1. Right-click the control building. Then click **Link Buildings to This**.
+2. Click each building that it must control.
+3. Push Esc to stop.
+
+You can also use the tool:
 
 1. Click **Tools > Link Buildings** (L). Dashed lines show the links that the map has.
-2. Click the control building. A dashed line connects it to the pointer.
+2. Click the control building.
 3. Click each building that it must control.
-4. Click the control building again to stop.
+
+With the tool, you can also click a turret, a gate or a sensor tower first. Then click its control or its power station.
 
 A building can have only one control. A linked building goes to the side of its control.
 
@@ -590,7 +603,9 @@ During the battle, the linked buildings also go to the new side of their control
 control. Its turrets then fight for the team of that unit. An [event](#events) that changes the side of a control does
 the same.
 
-To remove a link:
+To remove all the links of a building, right-click it. Then click **Remove Links**.
+
+To remove links with the tool:
 
 1. Click **Tools > Unlink Buildings** (U).
 2. Click the linked building. To remove all the links of a control building, click the control building.
@@ -853,7 +868,8 @@ for each of them. The arrow points in the direction that the unit faces.
 If one of the four starts where units cannot go, the [Problems pane](#the-problems-pane) shows a warning. In a map of the
 game, it shows this only for the drop zones that you change.
 
-To change this direction or the square, right-click the drop zone. Then click **Drop Zone Settings**:
+To change this direction or the square, double-click the drop zone with the **Select** tool. You can also right-click it.
+Then click **Drop Zone Settings**:
 
 | Field | Function |
 |---|---|
@@ -1248,7 +1264,7 @@ Click a problem to select its cause on the map.
 | "...is where it can't move." | Move the unit to ground that units can enter, or to a cell beside that ground. Two cells are not beside each other if they touch only at a corner. |
 | "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
-| "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
+| "In the event "Reinforce", the path of...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "...has no primary objective, so..." | Set the option **Primary** of one of the [objectives](#objectives) of that team or mission. |

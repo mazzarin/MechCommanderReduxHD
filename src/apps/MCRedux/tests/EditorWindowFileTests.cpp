@@ -897,4 +897,32 @@ TEST_CASE_ISOLATED("Editor window: Preview starts the game on the map once it's 
     CHECK_EQ(started.size(), size_t{2});
 }
 
+/// <summary>
+/// The Save box lists the maps, not the working files of the cell display beside them: Windows' short name of one can be
+/// another map's file, which deleting its line would take.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: the Save box lists no working file of the cell display")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-save-list");
+    MakeOwnMap(game);
+
+    for (const char* name : {"other.fit", "other~working.fit"})
+    {
+        MCEditorTestFiles::WriteBytes(game.TerrainFolder() / name, "");
+    }
+
+    const std::string open = OpenOwnMap + "menu File > Save As...\nclick line #save-list other\n";
+    CHECK_EQ(SaidBy(game, open + "key Esc\n"), "");
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, open + "click line #save-list other~working\n");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.script = script}, said), 1);
+    CHECK(said.str().contains("there is no line #save-list other~working in the window"));
+}
+
 #endif
