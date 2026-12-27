@@ -2871,6 +2871,9 @@
     <ClInclude Include="mission\MCDifficultySettings.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCDropZone.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCEarthquake.h">
       <Filter>mission</Filter>
     </ClInclude>

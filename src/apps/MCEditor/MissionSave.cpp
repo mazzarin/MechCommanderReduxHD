@@ -814,10 +814,15 @@ bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
             cellToWorld(zone->cellCol, zone->cellRow, &x, &y);
             zones.m_PlayerEntryPointX = x;
             zones.m_PlayerEntryPointY = y;
-            zones.m_Formation = DROP_ZONE_FORMATION;
+            // Redux HD: 1998's "Diamond" at 0 degrees is the square that goes south; one that goes another way, or whose
+            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets).
+            const auto& [facing, square] = zone->formation;
+            zones.m_Formation = zone->formation == MCDropZoneFormation{}
+                                    ? CString(DROP_ZONE_FORMATION)
+                                    : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(square)]).c_str());
             zones.m_Slots = DROP_ZONE_SLOTS;
             zones.m_MissionID = missionId;
-            zones.m_Rotation = 0;
+            zones.m_Rotation = MCDropZone::DegreesOf(facing);
             zones.m_Spacing = DROP_ZONE_SPACING;
             zones.Update();
         }

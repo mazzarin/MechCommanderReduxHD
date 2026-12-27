@@ -97,6 +97,7 @@
     <ClCompile Include="DreditorDoc.cpp" />
     <ClCompile Include="DreditorDocSave.cpp" />
     <ClCompile Include="DreditorView.cpp" />
+    <ClCompile Include="DropZoneEdit.cpp" />
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
@@ -505,6 +506,7 @@
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
     <ClInclude Include="DreditorView.h" />
+    <ClInclude Include="DropZoneEdit.h" />
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
@@ -1158,6 +1160,7 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCScriptPlace.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCBuildingLabels.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCDropZone.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,

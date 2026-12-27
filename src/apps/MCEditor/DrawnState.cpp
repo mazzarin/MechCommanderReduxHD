@@ -28,7 +28,8 @@ namespace
     void addObject(DrawnState& state, const EditorObject& object)
     {
         state.add(object.id, both(object.cellCol, object.cellRow), object.side, object.selected,
-                  reinterpret_cast<uintptr_t>(object.shapeSlot));
+                  reinterpret_cast<uintptr_t>(object.shapeSlot),
+                  both(object.formation.Facing, object.formation.Square));
     }
 
     /// <summary>

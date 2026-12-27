@@ -607,9 +607,10 @@ namespace
             {
                 const size_t team = zone->side == TEAM_1_SIDE || _mission.Kind == MCMissionKind::Solo ? 0 : 1;
 
-                if (std::vector<MCMapCell>& zones = _mission.DropZones[team]; zones.size() < MCMissionLimit::DropZones)
+                if (std::vector<MCMissionDropZone>& zones = _mission.DropZones[team];
+                    zones.size() < MCMissionLimit::DropZones)
                 {
-                    zones.push_back(cellOf(*zone));
+                    zones.push_back({.At = cellOf(*zone), .Formation = zone->formation});
                 }
             }
         }
@@ -1133,7 +1134,7 @@ namespace
 
                 for (size_t i = 0; i < _mission.DropZones[team].size(); i++)
                 {
-                    takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i]);
+                    takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i].At);
                 }
             }
         }
@@ -1608,10 +1609,11 @@ namespace
             {
                 const uint32_t shape = team == 0 ? 0 : 1;
 
-                for (const MCMapCell& at : _mission.DropZones[team])
+                for (const auto& [at, formation] : _mission.DropZones[team])
                 {
                     auto zone = std::make_unique<StaticObject>(shape << 16 | OBJECT_CLASS_DROPZONE << 1, at.Col, at.Row,
                                                                sideOfTeam(team));
+                    zone->formation = formation;
 
                     if (_map.addObject(zone.get()))
                     {

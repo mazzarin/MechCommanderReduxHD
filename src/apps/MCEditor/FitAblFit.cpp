@@ -3,6 +3,7 @@
 #include "EditorThirdSide.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
+#include "mission/MCDropZone.h"
 
 // FitAbl's .FIT writer (0x11011fb0-0x11026bd0): the mission's settings, drop zones, objectives, warriors, parts,
 // commander groups, trains and elemental carriers, from the mission database.
@@ -22,26 +23,21 @@ namespace
     /// <summary>The Vehicles table's VehicleType of an elemental.</summary>
     inline constexpr short ELEMENTAL_VEHICLE_TYPE = 3;
 
-    /// <summary>A drop zone slot's offset in spacings: X or Y, 1-based slot, or literal 0 (printed as "0").</summary>
-    struct SlotOffsets
+    /// <summary>The square of a formation's slots 1-3 at a rotation, in spacings (MCDropZone::Squares).</summary>
+    struct SlotSquare
     {
         /// <summary>The rotation it is for.</summary>
         short rotation;
-        /// <summary>Slots 1-3's X and Y multipliers of the spacing; 0 prints the literal "0".</summary>
-        std::array<short, 6> multipliers;
+        /// <summary>The way it goes (MCMissionWords::Ways).</summary>
+        size_t way;
     };
 
-    /// <summary>The Diamond formation's slot offsets by rotation (0x11016bb4-0x1101c484).</summary>
-    const std::array<SlotOffsets, 8> DIAMOND_OFFSETS = {{
-        {0, {0, -100, 100, 0, 100, -100}},
-        {45, {-71, 71, -71, -71, -142, 0}},
-        {90, {-100, 0, 0, -100, -100, -100}},
-        {135, {-71, -71, 71, -71, 0, -142}},
-        {-45, {71, 71, -71, 71, 0, 142}},
-        {-90, {100, 0, 0, 100, 100, 100}},
-        {-135, {71, -71, 71, 71, 142, 0}},
-        {180, {0, -100, 100, 0, 100, -100}},
-    }};
+    /// <summary>
+    /// The Diamond formation's slot offsets by rotation (0x11016bb4-0x1101c484): the square goes away from the way its
+    /// units face, but for 0 degrees', which goes the way they face.
+    /// </summary>
+    const std::array<SlotSquare, 8> DIAMOND_SQUARES = {
+        {{0, 0}, {45, 5}, {90, 6}, {135, 7}, {-45, 3}, {-90, 2}, {-135, 1}, {180, 0}}};
 
     /// <summary>A Column or Line formation's step between slots (X, Y in spacings) by rotation.</summary>
     struct FormationStep
@@ -1166,17 +1162,29 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
     auto writeOffset = [&](const char* axis, int slot, const COleVariant& offset)
     { fit.Line(join(CString("f Offset") + axis + static_cast<char>('0' + slot) + " = ", offset)); };
 
-    if (Vb::Eq(formation, Vb::String("Diamond")))
+    const bool diamond = Vb::Eq(formation, Vb::String("Diamond"));
+    // Redux HD: a square named by the way it goes, whichever way its units face (EditorMap::writeDropZones).
+    auto square =
+        static_cast<size_t>(std::ranges::find_if(MCMissionWords::Ways, [&](std::string_view way)
+                                                 { return Vb::Eq(formation, Vb::String(std::string(way).c_str())); }) -
+                            MCMissionWords::Ways.begin());
+
+    if (diamond)
     {
-        const auto entry = std::find_if(DIAMOND_OFFSETS.begin(), DIAMOND_OFFSETS.end(), [&](const SlotOffsets& item)
-                                        { return Vb::Eq(rotation, Vb::Integer(item.rotation)); });
+        const auto entry = std::ranges::find_if(DIAMOND_SQUARES, [&](const SlotSquare& item)
+                                                { return Vb::Eq(rotation, Vb::Integer(item.rotation)); });
 
         // A rotation not in the table writes no offsets.
-        if (entry == DIAMOND_OFFSETS.end())
+        if (entry == DIAMOND_SQUARES.end())
         {
             return;
         }
 
+        square = entry->way;
+    }
+
+    if (square < MCDropZone::Squares.size())
+    {
         fit.Line("f OffsetX0 = 0");
         fit.Line("f OffsetY0 = 0");
         writeRotation(0);
@@ -1184,9 +1192,12 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
 
         for (int slot = 1; slot <= 3; ++slot)
         {
+            const MCDropZone::Offset& offset = MCDropZone::Squares[square][static_cast<size_t>(slot) - 1];
+
             for (int axis = 0; axis < 2; ++axis)
             {
-                const short multiplier = entry->multipliers[(slot - 1) * 2 + axis];
+                // In spacings; 0 prints the literal "0".
+                const auto multiplier = static_cast<short>(axis == 0 ? offset.X : offset.Y);
                 const char* name = axis == 0 ? "X" : "Y";
 
                 if (multiplier == 0)

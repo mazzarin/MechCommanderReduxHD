@@ -322,11 +322,11 @@ namespace
         {
             for (size_t team = 0; team < _mission.DropZones.size(); team++)
             {
-                for (const MCMapCell& zone : _mission.DropZones[team])
+                for (const auto& [at, formation] : _mission.DropZones[team])
                 {
                     const double radius = (std::max)(ZONE_RADIUS * _cell, ZONE_RADIUS_LEAST);
-                    _canvas.zone(middle(zone), radius, teamColor(team));
-                    _names.take(PictureCanvas::around(middle(zone), radius));
+                    _canvas.zone(middle(at), radius, teamColor(team), formation.Facing);
+                    _names.take(PictureCanvas::around(middle(at), radius));
                 }
             }
         }
@@ -527,8 +527,8 @@ namespace
                 if (!_mission.DropZones[team].empty())
                 {
                     const int32_t side = team == 0 ? MCMapSide::Team1 : MCMapSide::Team2;
-                    _legend.push_back(
-                        {Mark::Zone, sideColor(side), std::format("drop zone, {}", sideName(_map, side))});
+                    _legend.push_back({Mark::Zone, sideColor(side),
+                                       std::format("drop zone, {}, the way its units face", sideName(_map, side))});
                 }
             }
 
@@ -589,7 +589,7 @@ namespace
                         _canvas.unit(at, RADIUS - 1, item.color, 0);
                         break;
                     case Mark::Zone:
-                        _canvas.zone(at, RADIUS, item.color);
+                        _canvas.zone(at, RADIUS - 1, item.color, 0);
                         break;
                     case Mark::Objective:
                         _canvas.ring(at, RADIUS, 2.0, item.color);

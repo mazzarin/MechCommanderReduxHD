@@ -15,7 +15,7 @@ endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool BuildingLooks BuildingSettingsEdit ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DrawnState DropZoneRecord EditorAction EditorFiles EditorGuide
+foreach(name BrushTool BuildingLooks BuildingSettingsEdit ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DrawnState DropZoneEdit DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit EventSettingsLayout EventsBoxEdit FileNumbers FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HdMapDrawer HdTacticalMap HeightEdit HillTool IconPaths JetDatabase KeptMovement

@@ -593,27 +593,81 @@ namespace
             return x.has_value() && y.has_value() ? groundAt(*x, *y) : std::nullopt;
         }
 
-        /// <summary>
-        /// Whether the places of drop zone <paramref name="block"/> for a force's mechs are the ones a save writes: the
-        /// corners of a square of 100 map units, all facing the same way.
-        /// </summary>
-        bool isEditorsZone(const std::string& block)
+        /// <summary>A number of <paramref name="block"/>, <paramref name="start"/> for one it hasn't.</summary>
+        double numberIn(const std::string& block, std::string_view key, size_t unit, double start)
         {
-            constexpr double Side = 100.0;
-            constexpr std::array<std::pair<double, double>, 4> Places{
-                {{0.0, 0.0}, {0.0, -Side}, {Side, 0.0}, {Side, -Side}}};
-            bool isIt = _fit.whole(block, "NumSlots", static_cast<int32_t>(Places.size())) ==
-                        static_cast<int32_t>(Places.size());
+            return _fit.number(block, std::format("{}{}", key, unit)).value_or(start);
+        }
 
-            for (size_t place = 0; place < Places.size(); place++)
+        /// <summary>
+        /// How many times the size of the editor's the square of <paramref name="block"/>'s units is, if it goes
+        /// <paramref name="way"/>.
+        /// </summary>
+        std::optional<double> spacingOf(const std::string& block, size_t way)
+        {
+            // A place is in whole units of the world.
+            constexpr double Near = 1.0;
+            const MCDropZone::Square& square = MCDropZone::Squares[way];
+            std::array<std::pair<double, double>, MCDropZone::Others> places;
+
+            for (size_t i = 0; i < places.size(); i++)
             {
-                const auto [x, y] = Places[place];
-                isIt = isIt && _fit.number(block, std::format("OffsetX{}", place)).value_or(x) == x &&
-                       _fit.number(block, std::format("OffsetY{}", place)).value_or(y) == y &&
-                       _fit.number(block, std::format("Rotation{}", place)).value_or(0.0) == 0.0;
+                places[i] = {numberIn(block, "OffsetX", i + 1, square[i].X),
+                             numberIn(block, "OffsetY", i + 1, square[i].Y)};
             }
 
-            return isIt;
+            const double spacing = std::hypot(places[0].first, places[0].second) / std::hypot(square[0].X, square[0].Y);
+            const bool isSquare = std::ranges::equal(places, square,
+                                                     [spacing](const auto& place, const MCDropZone::Offset& offset)
+                                                     {
+                                                         return std::abs(place.first - spacing * offset.X) <= Near &&
+                                                                std::abs(place.second - spacing * offset.Y) <= Near;
+                                                     });
+            return isSquare && spacing > 0.0 ? std::optional(spacing) : std::nullopt;
+        }
+
+        /// <summary>
+        /// The way the square of <paramref name="block"/>'s units goes; notes in <paramref name="isExact"/> one the editor
+        /// hasn't.
+        /// </summary>
+        int32_t squareIn(const std::string& block, bool& isExact)
+        {
+            constexpr int32_t Units = static_cast<int32_t>(MCDropZone::Others) + 1;
+            const bool isWhole = _fit.whole(block, "NumSlots", Units) == Units &&
+                                 numberIn(block, "OffsetX", 0, 0.0) == 0.0 && numberIn(block, "OffsetY", 0, 0.0) == 0.0;
+
+            for (size_t way = 0; way < MCDropZone::Squares.size(); way++)
+            {
+                if (const std::optional<double> spacing = spacingOf(block, way); spacing.has_value())
+                {
+                    isExact = isExact && isWhole && *spacing == 1.0;
+                    return static_cast<int32_t>(way);
+                }
+            }
+
+            isExact = false;
+            return 0;
+        }
+
+        /// <summary>
+        /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face
+        /// another, or between two.
+        /// </summary>
+        int32_t facingIn(const std::string& block, bool& isExact)
+        {
+            const double first = numberIn(block, "Rotation", 0, 0.0);
+            const auto ways = static_cast<int32_t>(MCMissionWords::Ways.size());
+            const auto nearest = static_cast<int32_t>(
+                std::lround(std::remainder(first, MCDropZone::WholeTurn) / MCDropZone::DegreesAWay));
+            const int32_t facing = (nearest + ways) % ways;
+
+            for (size_t unit = 0; unit <= MCDropZone::Others; unit++)
+            {
+                const double apart = numberIn(block, "Rotation", unit, first) - MCDropZone::DegreesOf(facing);
+                isExact = isExact && std::remainder(apart, MCDropZone::WholeTurn) == 0.0;
+            }
+
+            return facing;
         }
 
         /// <summary>The first half of the drop zones are team 1's, the rest team 2's: three each.</summary>
@@ -621,7 +675,8 @@ namespace
         {
             constexpr int32_t MostZones = static_cast<int32_t>(TEAMS * MCMissionLimit::DropZones);
             const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
-            bool isEditors = true;
+            bool hasPlaces = true;
+            bool hasDirections = true;
 
             for (int32_t zone = 0; zone < limited(count, 0, MostZones, "The number of drop zones"); zone++)
             {
@@ -634,14 +689,21 @@ namespace
                     continue;
                 }
 
-                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(*cell);
-                isEditors = isEditors && isEditorsZone(block);
+                const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
+                                                    .Square = squareIn(block, hasPlaces)};
+                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
+                    {.At = *cell, .Formation = formation});
             }
 
-            if (!isEditors)
+            if (!hasPlaces)
             {
-                note("The 'Mechs in the drop zones have special positions or directions. Your copy has the standard "
-                     "ones.");
+                note(
+                    "The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.");
+            }
+
+            if (!hasDirections)
+            {
+                note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
             }
 
             if (const int32_t tune = _fit.whole(MUSIC_BLOCK, "scenarioTuneNum"); tune != 0)

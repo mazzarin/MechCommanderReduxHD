@@ -452,6 +452,11 @@ public:
     /// </summary>
     void drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color, int32_t size,
                      int32_t margin);
+    /// <summary>
+    /// Port-only (Redux HD): an arrow in <paramref name="color"/> for each of the four units of the drop zone
+    /// <paramref name="zone"/>, where it stands and the way it faces.
+    /// </summary>
+    void drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& zone, COLORREF color);
     /// <summary>Port-only (Redux HD): the view positions of <see cref="drawObjectBox"/>'s box.</summary>
     RECT objectBox(const EditorObject& object, int32_t zoom, int32_t margin);
     /// <summary>Port-only (Redux HD): the view positions of <see cref="drawTileBox"/>'s box.</summary>

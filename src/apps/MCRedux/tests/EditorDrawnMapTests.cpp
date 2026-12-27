@@ -16,6 +16,7 @@
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/Parameter.h"
+#include "../../MCEditor/StaticObject.h"
 
 #include <algorithm>
 #include <functional>
@@ -240,6 +241,7 @@ TEST_CASE("Map editor: the map is drawn again as what it shows changes, and not 
     objective.setParameter(PARAMETER_SLOTS - 2, target);
     auto* mech = new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), building.cellCol + 9, building.cellRow,
                                 MCMapSide::Team1, 0);
+    auto* zone = new StaticObject(OBJECT_CLASS_DROPZONE << 1, building.cellCol, building.cellRow + 9, MCMapSide::Team1);
     const COLORREF markColor = vertexMarkColor;
     const COLORREF lineColor = linkLineColor;
 
@@ -271,6 +273,9 @@ TEST_CASE("Map editor: the map is drawn again as what it shows changes, and not 
         {"a building's side", [&] { building.side = MCMapSide::Team2; }},
         {"a building selected", [&] { building.selected = true; }},
         {"a building let go", [&] { building.selected = false; }},
+        {"drop zone", [&] { REQUIRE(map.addObject(zone)); }},
+        {"its facing", [&] { zone->formation.Facing = 3; }},
+        {"its square", [&] { zone->formation.Square = 4; }},
         {"vertex",
          [&]
          {
