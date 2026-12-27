@@ -2039,6 +2039,51 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
 }
 
 /// <summary>
+/// On shared memory the pictures' room counts what their pages take, a third more than the pictures here: while memory is
+/// low they go until the system has what it was short of, not only until the pictures' own bytes fit.
+/// </summary>
+TEST_CASE_ISOLATED("hd art: on shared memory the pictures give back what the system is short of, their pages counted")
+{
+    constexpr int64_t MB = int64_t{1} << 20;
+    constexpr int64_t Pictures = 900 * MB;
+    constexpr int64_t Short = 192 * MB;
+    constexpr int32_t Steps = 40;
+    const auto pagesOf = [](int64_t pictures) { return pictures * 4 / 3; };
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    system->Total = uint64_t{4} << 30;
+    system->Budget = uint64_t{4} << 30;
+    system->SharesMemory = true;
+    MCFakeMemoryScope memory(system);
+    MCTestClock clock;
+    MCMemoryRoom::MCReader reader{"Test GPU", clock.Reads()};
+    MCMemoryLedger::MCShare pages{MCMemoryLedger::MCHolder::GpuHdPictures};
+    int64_t pictures = Pictures;
+    pages.Set({.Payload = pictures, .Allocated = pagesOf(pictures)});
+    MCHdArt::NextFrame(reader.Frame(static_cast<uint64_t>(pictures)).MemoryShort);
+
+    for (int32_t step = 0; step < Steps; ++step)
+    {
+        // What the pages gave back is the system's, which is low until it has what it was short of.
+        system->Spare = pagesOf(Pictures) - pagesOf(pictures) - Short;
+        system->Stands = *system->Spare < 0 ? MCMemoryRoom::MCStanding::Low : MCMemoryRoom::MCStanding::Between;
+        const bool isShort = reader.Frame(static_cast<uint64_t>(pictures)).MemoryShort;
+        const std::optional<uint64_t> room = MCHdArt::NextFrame(isShort);
+        REQUIRE(room.has_value());
+        // The renderer lets go of the pictures past their room, so much a frame (MCVulkanRenderer::TrimHdPictures).
+        const int64_t most = static_cast<int64_t>(MCMemoryRoom::TrimmedBytesPerFrame);
+        pictures = std::max(std::min(pictures, static_cast<int64_t>(*room)), pictures - most);
+        pages.Set({.Payload = pictures, .Allocated = pagesOf(pictures)});
+        clock.Now += MCMemoryRoom::LowStepInterval;
+    }
+
+    std::cout << std::format("  gave back {} MB of the {} MB the system was short of\n",
+                             (pagesOf(Pictures) - pagesOf(pictures)) / MB, Short / MB);
+    CHECK(pagesOf(Pictures) - pagesOf(pictures) >= Short);
+    // And not many more than that.
+    CHECK(pagesOf(Pictures) - pagesOf(pictures) <= 2 * Short);
+}
+
+/// <summary>
 /// A part of an HD frame copies into another (MCHdArt::CopyArea): its HD pixels, as RGBA or as whole BC7 blocks, and
 /// its indices, the rest of the target as it was. A part outside either frame, frames of another scale or format, and
 /// BC7 blocks holding more than one original pixel (at 2x) are refused, nothing copied. A blank frame is the size its
@@ -7196,6 +7241,47 @@ TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks
     CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
     pack.CutShapes();
     pack.CheckDrawnFromTheHold();
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only: a reader that found its run held, and so reads nothing, still hands its frame over when the hold gives the
+/// run back before it unpacks it: the draw after would wait on the disk otherwise.
+/// </summary>
+TEST_CASE("hd art: a frame read ahead from the hold comes though the hold gives its run back meanwhile")
+{
+    constexpr size_t Stream = 1;
+    constexpr uint64_t EightGb = uint64_t{8} << 30;
+    // Half of it is the game itself, so the art's room is none.
+    constexpr uint64_t NoRoom = 2 * MCMemoryRoom::GameItselfBytes;
+    const ReaderScope readers({.Readers = 1});
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    const MCFakeMemoryScope memory(system);
+    system->Total = EightGb;
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces{{StreamKind::Heads}, {StreamKind::Packet}};
+    const HoldPack pack("hold-race", pieces);
+    pack.Open();
+    HoldAndWait();
+    REQUIRE_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+    const size_t ahead = MCHdArt::FramesReadAhead();
+    const size_t reads = MCHdArt::ReaderReads();
+
+    MCHdArt::HoldTakenRuns(true);
+    pack.Ask(Stream, MCHdArt::ReadAs::Set);
+    MCHdArt::WaitForHeldRun();
+    system->Total = NoRoom;
+    MCHdArt::NextFrame(false);
+    CHECK_EQ(MCHdArt::HeldBytes(), 0u);
+    system->Total = EightGb;
+    MCHdArt::HoldTakenRuns(false);
+    MCHdArt::WaitForReadAhead();
+    MCHdArt::KeepReadAhead();
+    CHECK_EQ(MCHdArt::FramesReadAhead(), ahead + 1);
+    CHECK_EQ(MCHdArt::ReaderReads(), reads);
+
     MCHdArt::LetGoHold();
     GHdArt = previous;
 }

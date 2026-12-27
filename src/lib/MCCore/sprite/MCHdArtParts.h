@@ -1406,6 +1406,9 @@ namespace MCHdArtParts
     size_t RoomFor(MCHdArt::ReadAs as);
     std::vector<FrameAsk> PacketAsks(std::span<const MCHdArt::PacketAhead> packets);
 
+    // MCHdArtFill.cpp: the mission's pictures put on the GPU
+    double PagesShare(const State& state);
+
     // MCHdArtHold.cpp: the mission held in memory
     void NoteLoadFolder(const std::filesystem::path& folder);
     void NoteBriefingFillFolders(State& state, std::span<const std::filesystem::path> folders);

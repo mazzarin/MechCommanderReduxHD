@@ -1737,7 +1737,9 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
         GiveBackHold(holdOver);
     }
 
-    return plan.PictureBytes;
+    // The room is what their pages take, and the renderer counts the pictures' own bytes.
+    return plan.PictureBytes.transform(
+        [&state](uint64_t bytes) { return static_cast<uint64_t>(static_cast<double>(bytes) / PagesShare(state)); });
 }
 
 size_t MCHdArt::CachedBytes()
