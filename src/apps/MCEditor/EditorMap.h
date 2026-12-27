@@ -949,10 +949,10 @@ public:
     /// </summary>
     std::vector<MCMissionEvent> events;
     /// <summary>
-    /// Port-only (Redux HD): the drop zones that a finished map came with. The problems check asks less of them than of
-    /// new and changed ones (MapProblems.cpp). Empty for a map maker's own mission.
+    /// Port-only (Redux HD): the drop zones of each team that a finished map came with. The problems check asks less of
+    /// them than of new and changed ones (MapProblems.cpp). None for a map maker's own mission, which a save makes it.
     /// </summary>
-    std::vector<MCMissionDropZone> finishedDropZones;
+    std::array<std::vector<MCMissionDropZone>, 2> finishedDropZones;
     /// <summary>Port-only (Redux HD): where the units that withdraw go (WaysOut.h), as a save of the mission finds it.</summary>
     std::vector<MCScriptPlace> waysOut;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>

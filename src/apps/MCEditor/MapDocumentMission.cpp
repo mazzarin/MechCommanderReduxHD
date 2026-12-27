@@ -509,10 +509,7 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         if (finished.has_value() || isPackedText)
         {
-            for (const std::vector<MCMissionDropZone>& zones : missionOf(*map).DropZones)
-            {
-                map->finishedDropZones.insert(map->finishedDropZones.end(), zones.begin(), zones.end());
-            }
+            map->finishedDropZones = missionOf(*map).DropZones;
         }
 
         if (isPackedText && ownPart.isNamed && !isPartThere)

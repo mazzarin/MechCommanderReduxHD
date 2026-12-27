@@ -506,7 +506,8 @@ TEST_CASE("Map editor: the selected ground isn't changed while a unit's settings
     view.IsPaused = true;
     CHECK(!view.stateOf(IDS_ASSIGN_A_SPECIFIC_HEIGHT).isEnabled);
 
-    for (const UINT id : {ID_RAISE, ID_LOWER, ID_TERRAIN_WATER, ID_TOOLS_DAMAGE})
+    for (const UINT id : {ID_RAISE, ID_LOWER, ID_TOOLS_FLATTEN, ID_TOOLS_MAKE_HILLY, ID_TERRAIN_WATER,
+                          ID_TOOLS_SPRAY_TREES, ID_TOOLS_DAMAGE})
     {
         const int32_t refusals = view.Refusals;
         view.command(id);

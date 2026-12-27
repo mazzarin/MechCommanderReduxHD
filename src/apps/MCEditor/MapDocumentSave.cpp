@@ -829,6 +829,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
     // Nothing names those of the save before any more.
     if (withMission && save == MissionSave::Full)
     {
+        map->finishedDropZones = {};
         deleteOwnFiles(name, map->ownFiles(name));
     }
 

@@ -581,6 +581,7 @@ TEST_CASE("Finished map: a drop zone's units on closed ground are told of where 
     };
 
     CHECK(!isTold());
+    const int32_t square = (*zone)->formation.Square;
     (*zone)->formation.Facing = 2;
     CHECK(!isTold());
     (*zone)->cellRow--;
@@ -592,6 +593,17 @@ TEST_CASE("Finished map: a drop zone's units on closed ground are told of where 
     CHECK(isTold());
     (*zone)->formation.Square = 6;
     CHECK(!isTold());
+    (*zone)->formation.Square = square;
+    CHECK(!isTold());
+    // Another team's zone in its place isn't the one the map came with.
+    (*zone)->side = MCMapSide::Team2;
+    CHECK(std::ranges::any_of(document.findProblems().list, [](const MCMapProblem& problem)
+                              { return problem.Sentence.starts_with("Move the Team 2 drop zone at ["); }));
+    (*zone)->side = MCMapSide::Team1;
+    CHECK(!isTold());
+    // Saved, it's the map maker's own, as it is when it's opened again.
+    REQUIRE(document.saveAll(game.MapPath("yard"), true));
+    CHECK(isTold());
 }
 
 /// An added map's script may include others that its package brings. A copy takes the script alone, and says so.

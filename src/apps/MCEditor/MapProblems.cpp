@@ -457,8 +457,9 @@ namespace
 
             const auto places = map.dropZonePlaces(*zone);
 
-            if (std::ranges::any_of(map.finishedDropZones, isTheZone) ? isClosed(places.front())
-                                                                      : std::ranges::any_of(places, isClosed))
+            if (std::ranges::any_of(map.finishedDropZones[teamOf(zone->side)], isTheZone)
+                    ? isClosed(places.front())
+                    : std::ranges::any_of(places, isClosed))
             {
                 const int32_t team = static_cast<int32_t>(teamOf(zone->side)) + 1;
                 blocked.push_back({.Zone = pieceOf(*zone, ""), .Team = isMatch ? team : 0});

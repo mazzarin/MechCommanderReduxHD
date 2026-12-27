@@ -673,7 +673,7 @@ void MapView::hillCommand(int32_t command, bool flatten)
             selectMode = false;
         }
     }
-    else
+    else if (mayEditSelection())
     {
         VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
         CWaitCursor wait;
@@ -1331,6 +1331,11 @@ void MapView::sprayTreesCommand()
 
     if (selectMode && map()->tilesSelected)
     {
+        if (!mayEditSelection())
+        {
+            return;
+        }
+
         // The original makes the tool (0x260c4 bytes) on the stack.
         auto sprayer = std::make_unique<SprayTreesTool>();
         EditorMap& editorMap = *map();
