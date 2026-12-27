@@ -58,6 +58,8 @@ namespace
     constexpr std::string_view MissionFileKind = "mission file";
     constexpr std::string_view BriefingKind = "briefing";
     constexpr std::string_view ScriptKind = "script";
+    /// <summary>What a mistake in its scripts is said of (MCScriptFaultText).</summary>
+    constexpr std::string_view ItsScript = "Its script";
     /// <summary>The campaigns, and their own names in CAMPAIGNS.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
@@ -696,6 +698,8 @@ auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::strin
             return std::format(NoScriptNameFormat, stop.File);
         case MCSoloFault::NoScript:
             return absent(ScriptKind);
+        case MCSoloFault::BadScript:
+            return MCScriptFaultText(ItsScript, stop.Script.value_or(MCScriptFault{}));
     }
 
     return {};

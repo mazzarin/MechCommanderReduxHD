@@ -1,8 +1,10 @@
-#include "stdafx.h"
 #include "abl/MCAblSymbolTable.h"
 #include "abl/MCAblToken.h"
-#include "lib/MCFatal.h"
-#include "main/MCGameContext.h"
+
+#include <algorithm>
+#include <cstring>
+#include <iterator>
+#include <ranges>
 
 namespace
 {
@@ -301,19 +303,6 @@ auto MCAblSymbolTable::MakeStringType(int32_t length) -> MCAblTypeId
     type.Array.ElementType = MCAblTypeId::Char;
     type.Array.ElementCount = length + 1;
     return type.Id;
-}
-
-auto AblSymbols() -> MCAblSymbolTable&
-{
-    const std::shared_ptr<MCAblSymbolTable> symbols = MCGameContext::Current().AblSymbols();
-
-    if (symbols == nullptr)
-    {
-        Fatal(0, " ABL: compiling before ABLi_init ");
-    }
-
-    // The context keeps it until AblClose.
-    return *symbols;
 }
 
 auto MCAblSymbolTable::AddCodeSegment(const std::vector<char>& code) -> MCAblSegmentId

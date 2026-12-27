@@ -641,6 +641,16 @@ void MCSoloScreen::PressMain()
         return;
     }
 
+    // Port-only (Redux HD): a mistake in its scripts would end the game as it loads: its page says which, and PLAY is off.
+    if (std::optional<MCSaves::MCSoloStop> stop = MCSaves::ScriptsStop(picked->get().Solo, choice.Package);
+        stop.has_value())
+    {
+        _Choices[static_cast<size_t>(_Chosen)].Missions[static_cast<size_t>(_Picked)].Solo.Stop = std::move(*stop);
+        ShowChoice();
+        Changed();
+        return;
+    }
+
     // Its package's data first (the release's own for MechCommander Gold's and the player's), as CAMPAIGNS' CONTINUE.
     MCMainMenuScreens::Play(*this, picked->get().Solo.Name, false, "solo mission", choice.Package);
 }

@@ -4,6 +4,32 @@
 #include "abl/MCAblScanner.h"
 #include "abl/MCAblSymbolTable.h"
 
+#include <array>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>What bounds a script's variables.</summary>
+namespace MCAblLimit
+{
+    /// <summary>
+    /// Items in the runtime stack: the original's 0xa000 bytes of 4-byte items. Kept: the overflow error is what stops a
+    /// runaway recursion.
+    /// </summary>
+    inline constexpr int32_t StackItems = 0xa000 / 4;
+    /// <summary>The largest block a script's variables may take (port's limit on the script heap).</summary>
+    inline constexpr int32_t BlockBytes = 16 << 20;
+}
+
+/// <summary>
+/// Why an eternal variable of <paramref name="type"/> has no room after <paramref name="eternals"/> others; None when it
+/// has.
+/// </summary>
+MCAblSyntaxError MCAblEternalFault(int32_t eternals, const MCAblType& type);
+
 /// <summary>What a compile needs to know besides the file.</summary>
 struct MCAblCompileOptions
 {
@@ -13,6 +39,13 @@ struct MCAblCompileOptions
     bool PrintAndAssert = false;
     /// <summary>Whether statement markers carry the file and line (IncludeDebugInfo).</summary>
     bool DebugInfo = false;
+    /// <summary>Reads the module's file and those it includes.</summary>
+    MCAblSourceReader Read;
+    /// <summary>
+    /// Makes room for an eternal variable of a type at the bottom of the runtime's stack: its stack item, or why there's
+    /// none (<see cref="MCAblEternalFault"/>).
+    /// </summary>
+    std::function<std::expected<int32_t, MCAblSyntaxError>(const MCAblType&)> DeclareEternal;
 };
 
 /// <summary>A module or library compiled: what its registry entry and its instances need.</summary>
@@ -41,7 +74,7 @@ struct MCAblCompiledModule
 
 /// <summary>
 /// The ABL compiler (the original's abldecl, ablexpr, ablstmt and the compiling half of ablrtn): parses a module or
-/// library from its source, checks it, enters its symbols in <see cref="AblSymbols"/> and crunches each routine into
+/// library from its source, checks it, enters its symbols in a symbol table and crunches each routine into
 /// a code segment. One compiler compiles one file; <see cref="Compile"/> makes it.
 /// </summary>
 /// <remarks>
@@ -56,13 +89,14 @@ class MCAblCompiler
 {
 public:
     /// <summary>
-    /// Compiles <paramref name="fileName"/> into the symbol table of the current context (which must exist: AblInit).
+    /// Compiles <paramref name="fileName"/> into <paramref name="symbols"/>.
     /// </summary>
     /// <returns>
     /// The module, or the syntax error that ended the compile (<c>SourceFileOpen</c> at line 0 when the file itself
     /// won't open).
     /// </returns>
-    static std::expected<MCAblCompiledModule, MCAblCompileError> Compile(std::string_view fileName,
+    static std::expected<MCAblCompiledModule, MCAblCompileError> Compile(MCAblSymbolTable& symbols,
+                                                                         std::string_view fileName,
                                                                          const MCAblCompileOptions& options);
 
     MCAblCompiler(const MCAblCompiler&) = delete;
@@ -291,6 +325,8 @@ private:
 
     /// <summary>The table compiled into, borrowed for the compile (the compiler lives only inside Compile).</summary>
     MCAblSymbolTable& _Symbols;
+    /// <summary>What it's compiled with, borrowed likewise.</summary>
+    const MCAblCompileOptions& _Options;
     MCAblLibraryId _Library = MCAblLibraryId::None;
     MCAblDirectives _Directives;
     MCAblScanner _Scanner;

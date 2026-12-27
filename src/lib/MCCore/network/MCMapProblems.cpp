@@ -211,6 +211,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::TooManyPlayObjects:
         case MCMapProblemKind::EventMistake:
         case MCMapProblemKind::UnscriptedUnit:
+        case MCMapProblemKind::ScriptMistake:
             return true;
         default:
             return false;

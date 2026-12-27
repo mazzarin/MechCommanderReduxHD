@@ -393,7 +393,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCAblRuntime& o) -> void
     MC_SAVED(MissionMessageCode);
     MC_SAVED(MissionMessageParam);
     MC_REBUILT(_Symbols, Compiled);
-    MC_REBUILT(_Modules, Compiled);
+    MC_REBUILT(_Registry, Compiled);
     MC_REBUILT(_Instances, Compiled);
     MC_REBUILT(_InstanceCount, Compiled);
     MC_REBUILT(_Libraries, Compiled);

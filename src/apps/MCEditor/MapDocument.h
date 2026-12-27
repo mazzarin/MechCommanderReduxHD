@@ -5,6 +5,7 @@
 #include "MapState.h"
 #include "MissionTextFile.h"
 #include "SaveBackup.h"
+#include "ScriptMistake.h"
 #include "UndoList.h"
 #include "network/MCMapProblems.h"
 
@@ -321,6 +322,11 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): where the map's units that withdraw go, for its mission's script. Without a movement map none
+    /// are known.
+    /// </summary>
+    void findWaysOut();
     /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
     /// <returns>Whether it was written; one that wasn't is said.</returns>
     bool saveText(const CString& name);
@@ -348,6 +354,11 @@ public:
     MapProblems findProblems();
     /// <summary>Port-only (Redux HD): the state <see cref="findProblems"/> works from; another when it may find others.</summary>
     ProblemsState problemsState() const;
+    /// <summary>
+    /// Port-only (Redux HD): the mistake in the map maker's own scripts that would stop the game as it loads the mission as
+    /// it is now, a sentence; none without one. For a mission that a save would write.
+    /// </summary>
+    std::optional<std::string> scriptMistake();
     /// <summary>
     /// Port-only (Redux HD): takes from the open map's own movement map (<paramref name="name"/>, a path without an
     /// extension) what the editor would make otherwise (KeptMovement), if the file is of its ground
@@ -534,6 +545,9 @@ protected:
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
     std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
     MapState _movementState;
+    /// <summary>Port-only (Redux HD): what <see cref="scriptMistake"/> last found, and of what; none before it looked.</summary>
+    ScriptLook _scriptLook;
+    std::optional<ProblemsState> _scriptsLookedAt;
 
 private:
     /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
@@ -579,6 +593,11 @@ private:
     bool writeOwnScript(const CString& name);
     /// <summary>What a full save writes after <see cref="saveMap"/>.</summary>
     bool writeRest(const CString& path, bool withMission);
+    /// <summary>
+    /// Port-only (Redux HD): whether the map maker's own scripts let mission <paramref name="name"/>, just written, start in
+    /// the game; if not, says why.
+    /// </summary>
+    bool ownScriptsRun(const CString& name);
     /// <summary>A unit's orders that a save cleared.</summary>
     struct ClearedOrders
     {

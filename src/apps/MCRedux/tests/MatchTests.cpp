@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCMenusPictures.h"
+#include "MCMissionModules.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
@@ -4597,6 +4598,7 @@ namespace
         REQUIRE(MCTestGame::StartLogistics());
         JoinRoomOfThree(folder, WavesPort, name);
         IntoTheBattle();
+        MCCheckLoadedAsListed(MCWavesMap::Name, MCMissionStart::MatchWithUnits);
         CHECK(!IsAwake(map.First));
         Say(WordOf(folder, InBattleWord, name), "1");
         PlayTo("the first wave", [&map] { return IsAwake(map.First); });
@@ -4649,6 +4651,7 @@ namespace
         OpenRoomForThree(folder, WavesPort, Places, ended, MCWavesMap::Name);
         BeginPlanning();
         IntoTheBattle();
+        MCCheckLoadedAsListed(MCWavesMap::Name, MCMissionStart::MatchWithUnits);
         WaitForWord(folder, InBattleWord, GuestName, ended);
         WaitForWord(folder, InBattleWord, ThirdName, ended);
 

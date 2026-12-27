@@ -430,6 +430,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A mission is kept as a text file beside its map (`NAME.mission.json`), which you can read, change, compare
   and share. The map editor's `--map` command makes, checks, changes, pictures and tries out a map without its window,
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
+- **Redux HD.** The scripts you write for a mission and its units are compiled as the game compiles them: **Problems** and
+  `--map check` say the file, the line and the mistake, and a mission isn't saved with one.
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
   first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there:
@@ -494,6 +496,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
 - **Redux HD.** Picking up a MechWarrior in CLASSIC's PURCHASING or 'MECH BAY no longer ends the game with "Unknown Sound
   File Format!" when the MechWarrior's voice has no line for it, as in DSC Raid. The MechWarrior says nothing.
+- **Redux HD.** A mission whose script has a mistake no longer ends the game as it loads. SOLO MISSIONS and a match's room
+  say which script, which line and what's wrong, and don't start it. They compile the scripts as the mission's load does,
+  so any mission that loads still starts.
 
 ### Combat
 

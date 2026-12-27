@@ -180,6 +180,8 @@ enum class MCMapProblemKind
     // An event is about something that isn't there.
     EventMistake,
     UnscriptedUnit,
+    // A script of the map maker's own ends the game as the mission loads (mission/MCMissionScripts.h).
+    ScriptMistake,
     // An event can't happen, or none decides an objective that waits for one.
     EventWarning,
     // A side has objectives, and none is primary.

@@ -120,6 +120,9 @@
     <ClCompile Include="abl\MCAblModule.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblModuleRegistry.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblObjectActionRoutines.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -931,6 +934,9 @@
     <ClCompile Include="mission\MCMissionResults.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCMissionScripts.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionSource.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -962,6 +968,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScenarioPart.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCScriptCheck.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScriptPlace.cpp">
@@ -2086,6 +2095,9 @@
     <ClInclude Include="abl\MCAblModule.h">
       <Filter>abl</Filter>
     </ClInclude>
+    <ClInclude Include="abl\MCAblModuleRegistry.h">
+      <Filter>abl</Filter>
+    </ClInclude>
     <ClInclude Include="abl\MCAblRoutineList.h">
       <Filter>abl</Filter>
     </ClInclude>
@@ -2916,6 +2928,9 @@
     <ClInclude Include="mission\MCMissionResults.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionScripts.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMissionSource.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2947,6 +2962,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenarioReading.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCScriptCheck.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScriptPlace.h">

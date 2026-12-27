@@ -1198,6 +1198,7 @@
     <ClCompile Include="tests\ScreenChangeTests.cpp" />
     <ClCompile Include="tests\ScreenFlowTests.cpp" />
     <ClCompile Include="tests\ScreenInput.cpp" />
+    <ClCompile Include="tests\ScriptCheckTests.cpp" />
     <ClCompile Include="tests\SdlPresenterResetTests.cpp" />
     <ClCompile Include="tests\ServiceSignalingTests.cpp" />
     <ClCompile Include="tests\ServicesTests.cpp" />

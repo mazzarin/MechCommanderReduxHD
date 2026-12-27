@@ -2399,7 +2399,7 @@ TEST_CASE("Editor core: a unit's own script is looked for again as it comes and 
     CHECK(document.problemsState() == without);
 
     // Another program's, so the map is as it was.
-    MCEditorTestFiles::WriteBytes(script, "module lookout : integer;\n");
+    MCEditorTestFiles::WriteBytes(script, MCEditorTestFiles::UnitScript());
     CHECK(document.problemsState() != without);
     CHECK_EQ(ProblemsOf(document, MCMapProblemKind::UnscriptedUnit), "");
     std::filesystem::remove(script);
@@ -2488,11 +2488,11 @@ TEST_CASE("Editor core: a save doesn't write the units' orders over a script som
   "objectives": [{ "do": "destroy all enemies" }]
 }
 )";
-    constexpr std::string_view Own = "module Lookout : integer;\n";
+    const std::string own = MCEditorTestFiles::UnitScript();
     const MCEditorTestGame game("taken-orders");
     // Named in letters of its own, which are one file's name to the game.
     const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "copiedOrders.abl";
-    MCEditorTestFiles::WriteBytes(script, std::string(Own));
+    MCEditorTestFiles::WriteBytes(script, own);
     const MCMissionReading reading = MCReadMission(Text);
     REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
     MapDocument document;
@@ -2502,7 +2502,7 @@ TEST_CASE("Editor core: a save doesn't write the units' orders over a script som
     CHECK(!document.saveAll(game.MapPath(CopyName), true));
     CHECK_EQ(MCEditorTestGame::Said(), "CopiedOrders.abl is a script that the editor didn't write, and this mission's "
                                        "orders need that name. Give the script another name.\n");
-    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), own);
     CHECK(!std::filesystem::exists(std::filesystem::path(game.MapPath(CopyName).GetString())));
 
     // With no orders that need it, it stays as it is.
@@ -2513,7 +2513,7 @@ TEST_CASE("Editor core: a save doesn't write the units' orders over a script som
 
     CHECK(document.saveAll(game.MapPath(CopyName), true));
     CHECK_EQ(MCEditorTestGame::Said(), "");
-    CHECK_EQ(MCEditorTestFiles::Bytes(script), std::string(Own));
+    CHECK_EQ(MCEditorTestFiles::Bytes(script), own);
 
     // One that a save wrote is written again.
     std::filesystem::remove(script);

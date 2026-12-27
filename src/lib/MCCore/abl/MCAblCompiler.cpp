@@ -1,22 +1,28 @@
-#include "stdafx.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblCode.h"
 #include "abl/MCAblTokenLists.h"
 #include "abl/MCAblCallCompiler.h"
-#include "lib/MCFatal.h"
-#include "main/MCGameContext.h"
 
-auto MCAblCompiler::Compile(std::string_view fileName, const MCAblCompileOptions& options)
-    -> std::expected<MCAblCompiledModule, MCAblCompileError>
+#include <algorithm>
+#include <cstring>
+#include <utility>
+
+auto MCAblEternalFault(int32_t eternals, const MCAblType& type) -> MCAblSyntaxError
 {
-    const std::shared_ptr<MCAblSymbolTable> symbols = MCGameContext::Current().AblSymbols();
-
-    if (symbols == nullptr)
+    if (eternals >= MCAblLimit::StackItems)
     {
-        Fatal(0, " ABL: compiling before ABLi_init ");
+        return MCAblSyntaxError::RuntimeStackOverflow;
     }
 
-    MCAblCompiler compiler(*symbols, options);
+    return type.Form == MCAblTypeForm::Array && (type.Size <= 0 || type.Size > MCAblLimit::BlockBytes)
+               ? MCAblSyntaxError::ValueOutOfRange
+               : MCAblSyntaxError::None;
+}
+
+auto MCAblCompiler::Compile(MCAblSymbolTable& symbols, std::string_view fileName, const MCAblCompileOptions& options)
+    -> std::expected<MCAblCompiledModule, MCAblCompileError>
+{
+    MCAblCompiler compiler(symbols, options);
 
     try
     {
@@ -35,9 +41,10 @@ auto MCAblCompiler::Compile(std::string_view fileName, const MCAblCompileOptions
 
 MCAblCompiler::MCAblCompiler(MCAblSymbolTable& symbols, const MCAblCompileOptions& options)
     : _Symbols(symbols)
+    , _Options(options)
     , _Library(options.Library)
     , _Directives{options.PrintAndAssert, options.PrintAndAssert, true}
-    , _Scanner(_Directives, options.Library != MCAblLibraryId::None)
+    , _Scanner(_Directives, options.Library != MCAblLibraryId::None, options.Read)
     , _Code(options.DebugInfo)
 {
 }

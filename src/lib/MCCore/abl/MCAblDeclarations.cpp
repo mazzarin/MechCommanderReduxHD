@@ -1,8 +1,6 @@
-#include "stdafx.h"
 #include "abl/MCAblCompiler.h"
+#include "abl/MCAblCode.h"
 #include "abl/MCAblTokenLists.h"
-#include "abl/MCAblRuntime.h"
-#include "lib/MCFatal.h"
 
 // The declarations: const, type and var blocks (with static and eternal variables), and the types they build
 // (enumerations, arrays, strings as char arrays). The original's abldecl.cpp.
@@ -453,7 +451,13 @@ auto MCAblCompiler::VarDeclarations(MCAblSymbol& routine) -> void
                 case MCAblStorage::Static:
                 {
                     // The original's limit (the scenario's AblMaxStaticVariables) is gone. Arrays record their
-                    // byte size (MCAblModule allocates them); scalars 0.
+                    // byte size (MCAblModule allocates them); scalars 0. One past the script heap was fatal as the
+                    // module started, its line unsaid.
+                    if (typeInfo.Form == MCAblTypeForm::Array && size > MCAblLimit::BlockBytes)
+                    {
+                        SyntaxError(MCAblSyntaxError::ValueOutOfRange);
+                    }
+
                     data.Offset = static_cast<int32_t>(_StaticSizes.size());
                     _StaticSizes.push_back(typeInfo.Form == MCAblTypeForm::Array ? size : 0);
                     break;
@@ -461,7 +465,14 @@ auto MCAblCompiler::VarDeclarations(MCAblSymbol& routine) -> void
                 case MCAblStorage::Eternal:
                 {
                     // An item at the bottom of the runtime stack (an array's item holds its block's address).
-                    data.Offset = AblRuntime()->DeclareEternal(typeInfo);
+                    const std::expected<int32_t, MCAblSyntaxError> item = _Options.DeclareEternal(typeInfo);
+
+                    if (!item.has_value())
+                    {
+                        SyntaxError(item.error());
+                    }
+
+                    data.Offset = *item;
                     break;
                 }
             }

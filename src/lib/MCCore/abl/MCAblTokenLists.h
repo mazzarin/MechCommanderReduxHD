@@ -2,6 +2,8 @@
 
 #include "abl/MCAblToken.h"
 
+#include <array>
+
 // The token sets the ABL compiler expects at each point (the original's zero-terminated token lists, by their names).
 
 /// <summary>The sets of tokens MCAblCompiler synchronizes on and tests for.</summary>

@@ -183,14 +183,29 @@ bool UnitScripts::has(const std::string& script)
     return known->second;
 }
 
-std::vector<std::string> looseUnitScripts(const EditorMap& map)
+std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& name,
+                                          const std::set<std::string>& others)
 {
-    std::set<std::string> paths;
+    std::set<std::string> paths = others;
     std::ranges::transform(unitScriptsOf(map), std::inserter(paths, paths.end()),
                            [](const std::string& script) { return MCMapPackage::Lowered(unitScriptPath(script)); });
-    std::vector<std::string> loose;
-    std::ranges::copy_if(paths, std::back_inserter(loose), isLooseFile);
+    paths.insert(MCMapPackage::Lowered(static_cast<LPCTSTR>("data\\missions\\" + name + OWN_SCRIPT_SUFFIX)));
+    std::vector<OwnScriptFile> loose;
+
+    for (const std::string& path : paths)
+    {
+        if (isLooseFile(path))
+        {
+            loose.push_back({.path = path, .stamp = FileStamp::of(EditorDataPath() + "\\" + path.c_str())});
+        }
+    }
+
     return loose;
+}
+
+bool hasOwnScripts(const EditorMap& map, const CString& name)
+{
+    return !unitScriptsOf(map).empty() || ownScriptOf(name).isThere;
 }
 
 std::expected<CString, std::string> unitScriptsToPack(const EditorMap& map, const CString& name)

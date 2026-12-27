@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "abl/MCAblRuntime.h"
-#include "abl/MCAblCompiler.h"
 #include "abl/MCAblDebugger.h"
 #include "abl/MCAblSymbolTable.h"
 #include "lib/MCFatal.h"
@@ -30,18 +29,6 @@ namespace
     {
         return static_cast<int32_t>(index) * 8;
     }
-}
-
-auto MCAblModuleEntry::TotalStaticSize() const -> int32_t
-{
-    int32_t total = static_cast<int32_t>(StaticSizes.size()) * 4;
-
-    for (const int32_t size : StaticSizes)
-    {
-        total += size;
-    }
-
-    return total;
 }
 
 auto MCAblBrainContext::Group() const -> std::shared_ptr<MCMoverGroup>
@@ -86,6 +73,10 @@ auto MCAblRuntime::Create(std::shared_ptr<MCAblSymbolTable> symbols, const MCAbl
 
 MCAblRuntime::MCAblRuntime(Key, std::shared_ptr<MCAblSymbolTable> symbols, const MCAblOptions& options)
     : _Symbols(std::move(symbols))
+    , _Registry(*_Symbols, {.PrintAndAssert = options.Debug,
+                            .DebugInfo = options.DebugInfo || options.Debug,
+                            .Read = ReadSource,
+                            .DeclareEternal = [this](const MCAblType& type) { return DeclareEternal(type); }})
     , _DebugInfo(options.DebugInfo || options.Debug)
     , _Stack(static_cast<size_t>(MaxStackItems))
 {
@@ -111,63 +102,56 @@ MCAblRuntime::~MCAblRuntime()
     }
 }
 
-auto MCAblRuntime::CompileAndRegister(std::string_view fileName, MCAblLibraryId library) -> int32_t
+namespace
 {
-    // The registry holds the names lower-cased (the original lower-cased the caller's string in place).
-    const std::string lowerName = LowerCase(fileName);
-
-    for (size_t i = 0; i < _Modules.size(); i++)
+    /// <summary>What <paramref name="compiled"/> gives; a syntax error ends the game, as in MCX.EXE.</summary>
+    auto OrFatal(const std::expected<int32_t, MCAblCompileError>& compiled) -> int32_t
     {
-        if (lowerName == _Modules[i].FileName)
+        if (!compiled.has_value())
         {
-            return static_cast<int32_t>(i);
-        }
-    }
-
-    auto compiled = MCAblCompiler::Compile(lowerName, {library, _Debugger != nullptr, _DebugInfo});
-
-    if (!compiled)
-    {
-        // The module's own file won't open: the original returned openSourceFile's code, not a handle.
-        if (compiled.error().Code == MCAblSyntaxError::SourceFileOpen && compiled.error().LineNumber == 0)
-        {
-            return -3;
+            Fatal(0, compiled.error().Message());
         }
 
-        // A syntax error ends the game, as in MCX.EXE.
-        Fatal(0, compiled.error().Message());
+        return *compiled;
+    }
+}
+
+auto MCAblRuntime::ReadSource(std::string_view fileName) -> std::optional<std::string>
+{
+    MCFile file;
+
+    if (file.Open(fileName) != 0)
+    {
+        return std::nullopt;
     }
 
-    // The original's registry held the scenario's AblMaxRegisteredModules; the port's grows.
-    MCAblModuleEntry& entry = _Modules.emplace_back();
-    entry.FileName = lowerName;
-    entry.Module = compiled->Module;
-    entry.SourceFiles = std::move(compiled->SourceFiles);
-    entry.LibrariesUsed = std::move(compiled->LibrariesUsed);
-    entry.StaticSizes = std::move(compiled->StaticSizes);
-    entry.RoutinesCalled = std::move(compiled->RoutinesCalled);
-    return static_cast<int32_t>(_Modules.size()) - 1;
+    std::string text(file.FileSize(), '\0');
+
+    if (!text.empty())
+    {
+        file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size()));
+    }
+
+    file.Close();
+    return text;
 }
 
 auto MCAblRuntime::PreProcess(std::string_view sourceFileName) -> int32_t
 {
-    return CompileAndRegister(sourceFileName, MCAblLibraryId::None);
+    return OrFatal(_Registry.PreProcess(sourceFileName));
 }
 
 auto MCAblRuntime::LoadLibrary(std::string_view sourceFileName) -> int32_t
 {
-    // The library's symbols record the place it takes among the libraries.
-    const auto libraryId = static_cast<MCAblLibraryId>(_Libraries.size() + 1);
-    const int32_t moduleHandle = CompileAndRegister(sourceFileName, libraryId);
+    const int32_t moduleHandle = OrFatal(_Registry.LoadLibrary(sourceFileName));
 
-    // Anything but the module just registered (a library compiled before, or a file that won't open) fails.
-    if (moduleHandle < ModuleCount() - 1)
+    if (moduleHandle == MCAblModuleRegistry::NoLibrary)
     {
-        return -1;
+        return MCAblModuleRegistry::NoLibrary;
     }
 
     auto library = std::make_shared<MCAblModule>(MCAblModule::Key{});
-    library->_Library = libraryId;
+    library->_Library = _Registry.LastLibrary();
     library->Attach(*this, moduleHandle);
     // The original named it with the caller's string, which the compile had lower-cased in place.
     library->SetName(LowerCase(sourceFileName));
@@ -220,11 +204,11 @@ auto MCAblRuntime::Unregister(int32_t id) -> void
     }
 }
 
-auto MCAblRuntime::DeclareEternal(const MCAblType& type) -> int32_t
+auto MCAblRuntime::DeclareEternal(const MCAblType& type) -> std::expected<int32_t, MCAblSyntaxError>
 {
-    if (_EternalCount >= MaxStackItems)
+    if (const MCAblSyntaxError fault = MCAblEternalFault(_EternalCount, type); fault != MCAblSyntaxError::None)
     {
-        Fatal(0, MCAblRuntimeErrorText(MCAblRuntimeError::StackOverflow));
+        return std::unexpected(fault);
     }
 
     const int32_t offset = _EternalCount++;
@@ -442,7 +426,7 @@ auto MCAblRuntime::BeginModuleExecution(MCAblModule& module, std::span<MCAblPara
 {
     SetModule(module.shared_from_this());
     _Routine = MCAblSymbolId::None;
-    const MCAblSymbol& moduleIdPtr = Symbol(_Modules[static_cast<size_t>(module._Handle)].Module);
+    const MCAblSymbol& moduleIdPtr = Symbol(Module(module._Handle).Module);
     _ExecutionCount++;
     _FileNumber = -1;
     // The item above the eternals stays unused: the frame starts one higher.
@@ -864,7 +848,7 @@ auto MCAblRuntime::Execute(const MCAblSymbol& routineIdPtr) -> void
     const MCAblSymbolId thisRoutineIdPtr = _Routine;
     _Routine = routineIdPtr.Id;
     RoutineEntry(routineIdPtr);
-    CallModuleInit(Symbol(_Modules[static_cast<size_t>(_Module->_Handle)].Module));
+    CallModuleInit(Symbol(Module(_Module->_Handle).Module));
     GetCodeToken();
     ExecStatement();
     _ExitWithReturn = false;
@@ -932,6 +916,19 @@ MCAblBrainScope::~MCAblBrainScope()
 auto AblRuntime() -> std::shared_ptr<MCAblRuntime>
 {
     return MCGameContext::Current().AblRuntime();
+}
+
+auto AblSymbols() -> MCAblSymbolTable&
+{
+    const std::shared_ptr<MCAblSymbolTable> symbols = MCGameContext::Current().AblSymbols();
+
+    if (symbols == nullptr)
+    {
+        Fatal(0, " ABL: compiling before ABLi_init ");
+    }
+
+    // The context keeps it until AblClose.
+    return *symbols;
 }
 
 auto AblInit(const MCAblOptions& options) -> void

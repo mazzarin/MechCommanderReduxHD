@@ -34,6 +34,15 @@ namespace MCEditorTestFiles
         REQUIRE(file.good());
     }
 
+    /// <summary>
+    /// A unit's script of the map maker's own, which does nothing: <paramref name="head"/> after its first line, as the
+    /// files it includes. A save reads it as the game does, so it's a whole one.
+    /// </summary>
+    inline std::string UnitScript(std::string_view head = {})
+    {
+        return std::string("module Lookout : integer;\n").append(head).append("code\n    return(0);\nendmodule.\n");
+    }
+
     /// <summary>A file or folder without some of its owner's rights, for as long as this is there.</summary>
     class WithoutRights
     {

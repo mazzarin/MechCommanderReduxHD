@@ -615,10 +615,10 @@ TEST_CASE("Finished map: a copy tells which files its script includes that only 
     }
 
     // One of the game's, one that the package brings, with another in it, and one the maker of the copy has too.
-    static constexpr std::string_view OwnPart = "#include_ \"misconst.abi\"\n"
-                                                "#include \"data\\missions\\warriors\\helper.abi\"\n"
+    static constexpr std::string_view OwnPart = "#include \"data\\missions\\warriors\\helper.abi\"\n"
                                                 "#include \"data\\missions\\warriors\\shared.abi\"\n"
-                                                "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+                                                "function OwnPass;\nconst\n#include_ \"misconst.abi\"\n"
+                                                "code\n    Flag1 = TRUE;\nendfunction;\n";
     std::string packed;
 
     {

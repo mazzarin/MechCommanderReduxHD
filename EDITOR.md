@@ -1260,6 +1260,7 @@ Click a problem to select its cause on the map.
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
 | "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
+| "The script...has a mistake on line..." | Correct that line of the file. Refer to [Find a Mistake in a Script](#find-a-mistake-in-a-script). |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to ground that units can enter, or to a cell beside that ground. Two cells are not beside each other if they touch only at a corner. |
 | "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
@@ -2651,12 +2652,16 @@ H is 7,680 for a map of 120 tiles, 11,520 for 180 tiles and 15,360 for 240 tiles
 
 ### Find a Mistake in a Script
 
-The editor does not examine your scripts. The game stops on a script that has a mistake. The command
-[`play`](#play-without-a-player) then shows the file, the line and the mistake:
+The editor reads your scripts as the game does. The [Problems pane](#the-problems-pane) and the command
+[`check`](#the-map-command) show the file, the line and the mistake:
 
 ```
-SYNTAX ERROR data\missions\relief_OWN.abi [line 9] - (type 13) Undefined identifier
+The script relief_OWN.abi has a mistake on line 9: undefined identifier.
 ```
+
+Correct that line. Then you can save the mission. Until then, **File > Save Map Only** saves the map without its mission.
+
+A script can be correct and not do what you want. To see what it does, [play the map](#play-without-a-player).
 
 ## What the Editor Writes for Scripts
 

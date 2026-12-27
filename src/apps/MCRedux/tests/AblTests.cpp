@@ -41,7 +41,7 @@ namespace
         /// <summary>Compiles <paramref name="gamePath"/> as a module.</summary>
         static std::expected<MCAblCompiledModule, MCAblCompileError> Compile(std::string_view gamePath)
         {
-            return MCAblCompiler::Compile(gamePath, {});
+            return MCCompileModule(gamePath);
         }
 
         /// <summary>Compiles <paramref name="text"/> as module <c>data\missions\test.abl</c>.</summary>
@@ -66,6 +66,9 @@ namespace
         MCTestContextScope _Scope;
         MCMemoryFileSource& _Files;
     };
+
+    /// <summary>The game's files, which a scanner reads by reference.</summary>
+    const MCAblSourceReader ReadSource = MCAblRuntime::ReadSource;
 
     /// <summary>The syntax error <paramref name="result"/> ended with (fails the test if it compiled).</summary>
     MCAblCompileError ErrorOf(const std::expected<MCAblCompiledModule, MCAblCompileError>& result)
@@ -95,7 +98,7 @@ namespace
     struct MCScanFixture
     {
         MCAblDirectives Directives;
-        MCAblScanner Scanner{Directives, false};
+        MCAblScanner Scanner{Directives, false, ReadSource};
 
         MCScanFixture(MCAblScope& scope, std::string_view text)
         {
@@ -699,7 +702,7 @@ TEST_CASE("game: every retail mission's ABL compiles: its libraries, its script 
         for (const std::string& module : modules)
         {
             MCTest::Scope moduleEntry(module);
-            auto compiled = MCAblCompiler::Compile(module, {});
+            auto compiled = MCCompileModule(module);
 
             if (!compiled)
             {
@@ -752,7 +755,7 @@ TEST_CASE(
         const std::string path = std::format("data\\missions\\{}.abl", file);
         abl.Add(path, Lines);
         MCAblDirectives directives;
-        MCAblScanner scanner(directives, false);
+        MCAblScanner scanner(directives, false, ReadSource);
         REQUIRE(scanner.Open(path));
         std::vector<std::string> named;
 
@@ -805,7 +808,7 @@ TEST_CASE("game: Gold's salvage rig escorts ask after the rigs of their own conv
     {
         MCTest::Scope entry(escort);
         MCAblDirectives directives;
-        MCAblScanner scanner(directives, false);
+        MCAblScanner scanner(directives, false, ReadSource);
         REQUIRE(scanner.Open(std::format("data\\missions\\warriors\\{}.abl", escort)));
         const auto next = [&scanner]()
         {

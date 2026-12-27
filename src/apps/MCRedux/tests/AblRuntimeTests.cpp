@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "TestGame.h"
+#include "MCMissionModules.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblDebugger.h"
 #include "abl/MCAblRoutineList.h"
@@ -573,7 +574,7 @@ TEST_CASE("abl routines: every standard routine's call checks its arguments")
                                   "    char[8] text;\r\ncode\r\n    {};\r\nendmodule.\r\n",
                                   next, call));
         ++next;
-        auto compiled = MCAblCompiler::Compile(path, {});
+        auto compiled = MCCompileModule(path);
         return compiled ? MCAblSyntaxError::None : compiled.error().Code;
     };
 

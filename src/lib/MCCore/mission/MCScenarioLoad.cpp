@@ -36,6 +36,7 @@
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenarioReading.h"
+#include "mission/MCScriptCheck.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCMultiPlayer.h"
@@ -1121,22 +1122,12 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
 
 auto MCScenario::LoadScript(MCFitIniFile& file) -> void
 {
-    if (file.SeekBlock("ABLibraries") == 0)
+    // Port-only (Redux HD): read as the check before it reads them (mission/MCScriptCheck.h).
+    for (const std::string& libraryName : MCLibrariesOf(MCMissionEntriesOf(file)))
     {
-        for (int32_t libraryNumber = 0;; libraryNumber++)
+        if (AblLoadLibrary(GamePath(MissionPath, libraryName, ".abx")) != 0)
         {
-            const MCFitResult<std::string> libraryName =
-                file.Read<std::string>(std::format("Library{}", libraryNumber));
-
-            if (!libraryName)
-            {
-                break;
-            }
-
-            if (AblLoadLibrary(GamePath(MissionPath, *libraryName, ".abx")) != 0)
-            {
-                Fatal(0, std::format(" Cannot load ABL Library {} ", *libraryName));
-            }
+            Fatal(0, std::format(" Cannot load ABL Library {} ", libraryName));
         }
     }
 

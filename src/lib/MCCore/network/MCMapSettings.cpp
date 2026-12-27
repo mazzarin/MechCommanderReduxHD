@@ -3,6 +3,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
+#include "mission/MCScriptCheck.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapUnits.h"
@@ -24,6 +25,8 @@ namespace
     /// <summary>A time limit as the room and CHOOSE MAP write it ("15:00").</summary>
     constexpr std::string_view TimeFormat = "{}:{:02}";
     constexpr uint32_t SecondsAMinute = 60;
+    /// <summary>What a mistake in a map's scripts is said of (MCScriptFaultText).</summary>
+    constexpr std::string_view MapsScript = "This map's script";
     /// <summary>
     /// The mission's parts' block and keys, its warriors' block and its brain parameter file's key there
     /// (MCReadComputerUnits'), and a pilot's section in that file (MCReadBrainParameters').
@@ -276,6 +279,20 @@ std::optional<MCMissionSettings> MCReadMissionSettings(std::string_view mission,
     MCMissionSettings own = MCMissionSettingsOf(file, open);
     file.Close();
     return own;
+}
+
+std::optional<MCScriptFault> MCMapScriptFault(std::string_view mission, uint32_t needs)
+{
+    // A co-op room's mission starts as single player's.
+    return MCCheckMissionScripts(mission, (needs & MCMatchFeature::Coop) != 0 ? MCMissionStart::Mission
+                                          : (needs & MCMatchFeature::ComputerUnits) != 0
+                                              ? MCMissionStart::MatchWithUnits
+                                              : MCMissionStart::Match);
+}
+
+std::string MCMapScriptFaultText(const MCScriptFault& fault)
+{
+    return MCScriptFaultText(MapsScript, fault);
 }
 
 uint32_t MCNeedsOf(const MCMissionSettings& own, uint32_t packetNeeds)

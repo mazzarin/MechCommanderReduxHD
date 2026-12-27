@@ -1725,11 +1725,11 @@ TEST_CASE("Mission file: a map's delete leaves a script written by hand, whateve
     OpenYard(document, game);
     putMission(*document.map, MCReadMission(Yard).Mission);
     static_cast<MoverObject*>(document.map->movers.front())->script = ordersScriptOf("mine");
-    constexpr std::string_view Own = "module Lookout : integer;\n";
-    WriteBytes(script, Own);
+    const std::string own = UnitScript();
+    WriteBytes(script, own);
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
     CHECK(deleteMap(document.database, "mine"));
-    CHECK_EQ(Bytes(script), Own);
+    CHECK_EQ(Bytes(script), own);
 
     // One that a save wrote goes with it.
     static_cast<MoverObject*>(document.map->movers.front())->script.clear();
@@ -1739,6 +1739,75 @@ TEST_CASE("Mission file: a map's delete leaves a script written by hand, whateve
     REQUIRE(std::filesystem::exists(script));
     CHECK(deleteMap(document.database, "mine"));
     CHECK(!std::filesystem::exists(script));
+}
+
+/// <summary>
+/// A script of the map maker's own is read as the game reads it: a mistake in it, or in a file it includes, is a problem of
+/// the map until it's mended there, and stops a save of the mission, whose files stay the last save's. The map saves.
+/// </summary>
+TEST_CASE(
+    "Mission file: a mistake in a unit's own script is a problem until it's mended, and only the map saves with it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("script-mistake");
+    // The game's own scripts: without its libraries the editor can't tell how any runs.
+    game.TakeUnitArchive();
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    const std::string mission = Bytes(missions / "mine.fit");
+    REQUIRE(!mission.empty());
+
+    const auto problem = [&document]
+    {
+        std::string lines;
+
+        for (const MCMapProblem& found : document.findProblems().list)
+        {
+            lines += found.Kind == MCMapProblemKind::ScriptMistake ? found.Sentence : "";
+        }
+
+        return lines;
+    };
+
+    CHECK_EQ(problem(), "");
+
+    // Each as another program writes it: the map is as it was.
+    const std::filesystem::path script = missions / "Warriors" / "lookout.abl";
+    const std::filesystem::path rules = missions / "Warriors" / "Rules.abi";
+    WriteBytes(script, UnitScript("#include_ \"Rules.abi\"\n"));
+    static_cast<MoverObject*>(document.map->movers.front())->script = "lookout";
+    constexpr std::string_view Missing =
+        "The script lookout.abl has a mistake on line 2: the file it includes is missing.";
+    CHECK_EQ(problem(), Missing);
+    const ProblemsState missing = document.problemsState();
+    WriteBytes(rules, "const\n    LAST = 5\n");
+    CHECK(document.problemsState() != missing);
+    const std::string wrong = problem();
+    CHECK(wrong.starts_with("The script "));
+    CHECK(wrong != Missing);
+
+    CHECK_EQ(SavedAndSaid(document, path),
+             std::format("not saved\n{}\nCorrect the script, then save again. Save Map Only "
+                         "saves the map without it.\n",
+                         wrong));
+    CHECK_EQ(Bytes(missions / "mine.fit"), mission);
+    CHECK(document.saveAll(path, false));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    WriteBytes(rules, "const\n    LAST = 5;\n");
+    CHECK_EQ(problem(), "");
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+    CHECK(Bytes(missions / "mine.fit") != mission);
 }
 
 /// <summary>

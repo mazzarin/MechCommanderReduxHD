@@ -3810,6 +3810,57 @@ namespace
 }
 
 /// <summary>
+/// Port-only (Redux HD): a room on a map whose script has a mistake says which and holds its start, a guest's as its
+/// host's: MCRoomModel::LoadMission works it out in every game. Back on another map, nothing is held. Red before: every
+/// game in the room ended as the match loaded.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room holds its start on a map whose script has a mistake, and says which")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    static constexpr std::string_view Mistaken = "zzwrong";
+    constexpr std::string_view MistakeHostAddress = "127.0.0.1:28147";
+    const auto put = [](std::string_view extension, std::string text)
+    {
+        MCFileSystem::PutImage(GamePath(MissionPath, Mistaken, extension), [text = std::move(text)]
+                               { return std::optional(std::vector<uint8_t>(text.begin(), text.end())); });
+    };
+
+    put(".fit", std::format("FITini\r\n[Script]\r\nst ScenarioScript = \"{}\"\r\nFITend\r\n", Mistaken));
+    put(".abl", "module Wrong : integer;\r\ncode\r\n    retrun(0);\r\nendmodule.\r\n");
+    const MCNeedsMap map(PlainMission, "ZZWRONG",
+                         [&](std::string& facts)
+                         {
+                             const size_t name = facts.find(MCMissionNameKey);
+                             REQUIRE(name != std::string::npos);
+                             const size_t open = facts.find('"', name);
+                             const size_t close = facts.find('"', open + 1);
+                             facts.replace(open + 1, close - open - 1, Mistaken);
+                         });
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(MistakeHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Mistaken game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+    room.LoadMission("ZZWRONG");
+    REQUIRE(SettleUntil([&] { return !room.MapHeld.empty(); }));
+    CHECK_EQ(room.MapHeld, std::string("This map's script zzwrong.abl has a mistake on line 3: undefined identifier."));
+    CHECK(!room.CanStart);
+
+    room.LoadMission(PlainMission);
+    CHECK(!MultiPlayer()->RoomMap.Fault.has_value());
+    REQUIRE(SettleUntil([&] { return room.MapHeld.empty(); }));
+    MCFileSystem::ClearPutImages();
+}
+
+/// <summary>
 /// Port-only (Redux HD): a room whose map needs Redux HD's new match features (its room packet's Needs) lets in only
 /// games that have them, and holds its start while anyone in it lacks one. CHOOSE MAP reads the needs; a map needing
 /// what this build doesn't know isn't listed. EVE's game, an older build's (its join says nothing), is in the room

@@ -289,7 +289,7 @@ TEST_CASE("Map command: a campaign's mission is refused once a script its units 
     scripted.replace(scripted.find(Orders), Orders.size(), R"("script": "lookout")");
     WriteBytes(maker.TextPath("patrol"), scripted);
     const std::filesystem::path script = maker.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
-    WriteBytes(script, "module lookout : integer;\n");
+    WriteBytes(script, UnitScript());
     REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
     CHECK_EQ(Run({"campaign", "frontier"}).Code, Done);
     std::filesystem::remove(script);

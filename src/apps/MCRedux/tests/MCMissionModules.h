@@ -6,6 +6,8 @@
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
 #include "lib/MCFitIniFile.h"
+#include "main/MCGamePaths.h"
+#include "mission/MCScriptCheck.h"
 
 #include <algorithm>
 #include <format>
@@ -17,6 +19,15 @@
 
 // The ABL a retail mission loads, as its scenario loads it: its libraries, then its script, then each of its warriors'
 // brains (once per file).
+
+/// <summary>Compiles <paramref name="path"/>, a module, as the runtime does, without registering it.</summary>
+inline std::expected<MCAblCompiledModule, MCAblCompileError> MCCompileModule(std::string_view path)
+{
+    return MCAblCompiler::Compile(
+        AblSymbols(), path,
+        {.Read = MCAblRuntime::ReadSource,
+         .DeclareEternal = [](const MCAblType& type) { return AblRuntime()->DeclareEternal(type); }});
+}
 
 /// <summary>The ABL files a mission loads: its libraries (.abx), then its script and its warriors' brains (.abl).</summary>
 struct MCMissionModules
@@ -32,6 +43,36 @@ inline std::string MCLowerPath(std::string path)
 {
     std::ranges::transform(path, path.begin(), [](char ch) { return static_cast<char>(std::tolower(ch)); });
     return path;
+}
+
+/// <summary>
+/// The mission just loaded, <paramref name="mission"/> ("mis0401"), compiled the scripts its check lists for a start as
+/// <paramref name="start"/>, in its order (mission/MCScriptCheck.h): what one takes, the other does.
+/// </summary>
+inline void MCCheckLoadedAsListed(std::string_view mission, MCMissionStart start)
+{
+    MCFitIniFile fit;
+    REQUIRE_EQ(fit.Open(GamePath(MissionPath, mission, ".fit")), 0);
+    const MCMissionScripts listed =
+        MCMissionScriptsOf(MCMissionEntriesOf(fit), {.Mission = MissionPath, .Units = WarriorPath}, start);
+    std::string expected;
+    std::string loaded;
+
+    for (const std::vector<std::string>& scripts : {listed.Libraries, {listed.Mission}, listed.Units})
+    {
+        for (const std::string& script : scripts)
+        {
+            // A unit's that isn't there is passed over.
+            expected += MCAblRuntime::ReadSource(script).has_value() ? MCLowerPath(script) + "\n" : "";
+        }
+    }
+
+    for (int32_t module = 0; module < AblRuntime()->ModuleCount(); module++)
+    {
+        loaded += AblRuntime()->Module(module).FileName + "\n";
+    }
+
+    CHECK_EQ(loaded, expected);
 }
 
 /// <summary>
@@ -123,7 +164,7 @@ inline std::vector<MCAblRoutineKey> MCMissionCalls(const std::string& mission)
     for (const std::string& module : loaded->Modules)
     {
         MCTest::Scope scope(module);
-        auto compiled = MCAblCompiler::Compile(module, {});
+        auto compiled = MCCompileModule(module);
         CHECK(compiled.has_value());
 
         if (compiled.has_value())

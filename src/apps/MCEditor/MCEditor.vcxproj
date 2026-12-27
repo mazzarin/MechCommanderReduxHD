@@ -317,6 +317,7 @@
     <ClCompile Include="SaveBackup.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SaveName.cpp" />
+    <ClCompile Include="ScriptMistake.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
@@ -683,6 +684,7 @@
     <ClInclude Include="SaveBackup.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SaveName.h" />
+    <ClInclude Include="ScriptMistake.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />
@@ -1178,6 +1180,56 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCBuildingLabels.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCDropZone.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
+  </ItemGroup>
+  <!-- The scripts' compiler and the check of a mission's scripts with it (abl/MCAblModuleRegistry.h,
+       mission/MCMissionScripts.h), shared from MCCore, which the editor doesn't link: plain C++, without the precompiled
+       header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblCallCompiler.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblCodeWriter.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblCompiler.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblDeclarations.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblErrors.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblExpressions.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblModuleRegistry.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblScanner.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblStatements.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\abl\MCAblSymbolTable.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionScripts.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblCallCompiler.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblCode.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblCodeWriter.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblCompiler.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblErrors.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblModuleRegistry.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblScanner.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblSymbol.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblSymbolTable.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblToken.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\abl\MCAblTokenLists.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionScripts.h" />
   </ItemGroup>
   <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,
        which the editor doesn't link: plain C++, without the precompiled header, with what a script includes

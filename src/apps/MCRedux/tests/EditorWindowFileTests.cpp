@@ -779,7 +779,7 @@ TEST_CASE("Editor window: the units' scripts are looked for now and then, not wi
 
     // Another program adds a script: seen at the next look.
     const uint64_t added = Start + Rounds * Round;
-    there.scripts = {"lookout.abl"};
+    there.scripts = {{.path = "lookout.abl", .stamp = {}}};
     const std::vector<uint64_t> due = dueFrom(added);
     REQUIRE_EQ(due.size(), size_t{1});
     CHECK(due.front() <= added + 2 * ProblemsWatch::INTERVAL);

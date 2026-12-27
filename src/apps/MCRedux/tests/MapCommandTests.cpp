@@ -1590,6 +1590,57 @@ TEST_CASE("Map command: play has the game play a map added from a package")
     CHECK(Has(played.Text, "walker"));
 }
 
+TEST_CASE("Map command: a mistake in the map maker's own scripts is a problem of the map, and stops a build")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-own-scripts");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--water", "5", "--forest", "10", "--hills", "20"}).Code, Done);
+    REQUIRE_EQ(Edit(game, YardList).Code, Done);
+    std::string mission(YardMission);
+    const std::string_view asItComes = R"("type": "Mad Cat A", )";
+    mission.replace(mission.find(asItComes), asItComes.size(), R"("type": "Mad Cat A", "script": "lookout", )");
+    WriteBytes(game.TextPath(name), mission);
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    const std::filesystem::path lookout = missions / "Warriors" / "lookout.abl";
+    const std::filesystem::path ownPart = missions / "yard_OWN.abi";
+    const std::filesystem::path room = game.DataFolder() / "SaveGame" / "yard.mpk";
+    std::filesystem::create_directories(lookout.parent_path());
+    const auto stopsAt = [&](std::string_view problem)
+    {
+        const MCTest::Scope scope{std::string(problem)};
+        const Ran checked = Run({"check", name});
+        CHECK_EQ(checked.Code, HasMistakes);
+        CHECK(Has(checked.Text, std::format("\n  {}\n", problem)));
+        const Ran built = Run({"build", name});
+        CHECK_EQ(built.Code, HasMistakes);
+        CHECK(Has(built.Text, "Nothing was written.\n"));
+        CHECK(!std::filesystem::exists(room));
+    };
+
+    // Each compiled with the rest, as the game does: Flag1 is the mission's own script's.
+    WriteBytes(lookout,
+               "module Lookout : integer;\ncode\n    if (Flag1) then\n        retrun(1);\n    endif;\nendmodule.\n");
+    stopsAt("The script lookout.abl has a mistake on line 4: undefined identifier.");
+    WriteBytes(lookout, UnitScript());
+    WriteBytes(ownPart, "function OwnPass;\ncode\n    Fleg1 = TRUE;\nendfunction;\n");
+    stopsAt("The script yard_OWN.abi has a mistake on line 3: undefined identifier.");
+    WriteBytes(ownPart, "#include_ \"mine.abi\"\nfunction OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n");
+    stopsAt("The script yard_OWN.abi has a mistake on line 1: the file it includes is missing.");
+
+    // Mended, it's built.
+    WriteBytes(missions / "mine.abi", "// Nothing yet\n");
+    CHECK_EQ(Run({"check", name}).Code, Done);
+    CHECK_EQ(Run({"build", name}).Code, Done);
+    CHECK(std::filesystem::exists(room));
+}
+
 TEST_CASE("Map command: a built map is packed, and another game adds it, lists it, plays its files and removes it")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -1623,7 +1674,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         const std::filesystem::path ownPart = maker.DataFolder() / "Missions" / "yard_OWN.abi";
         constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
         std::filesystem::create_directories(lookout.parent_path());
-        WriteBytes(lookout, "module Lookout : integer;\n");
+        WriteBytes(lookout, UnitScript());
         WriteBytes(ownPart, OwnPart);
         REQUIRE_EQ(Run({"build", name}).Code, Done);
         CHECK(Bytes(ownPart) == OwnPart);
@@ -1788,7 +1839,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
             };
 
             CHECK_EQ(listed(), lacking);
-            WriteBytes(lookout, "module Lookout : integer;\n#include_ \"Watch.abi\"\n");
+            WriteBytes(lookout, UnitScript("#include_ \"Watch.abi\"\n"));
             CHECK_EQ(listed(),
                      "data/missions/warriors/lookoutorders.abl includes data/missions/warriors/watch.abi, which "
                      "isn't there.");
