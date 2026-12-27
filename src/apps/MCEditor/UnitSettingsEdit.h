@@ -66,11 +66,21 @@ public:
 
     /// <summary>A 'Mech's variant, from A.</summary>
     int32_t variant = 0;
-    int32_t paintScheme = 0;
-    int32_t pilot = 0;
     static std::vector<CString> variants();
     static std::vector<CString> paintSchemes();
     std::vector<CString> pilots() const;
+    /// <summary>
+    /// Its paint scheme's and its pilot's places in those lists. The unit can have one that is in neither: a vehicle's rank.
+    /// </summary>
+    int32_t paintScheme() const { return _paintScheme; }
+    int32_t pilot() const { return _pilot; }
+    /// <summary>
+    /// Chooses line <paramref name="line"/> of <see cref="paintSchemes"/>. One that isn't there, as a list without a choice
+    /// gives, leaves the unit's.
+    /// </summary>
+    void choosePaintScheme(int32_t line);
+    /// <summary>Chooses line <paramref name="line"/> of <see cref="pilots"/> the same way. A vehicle's crew has no other.</summary>
+    void choosePilot(int32_t line);
 
     /// <summary>When it comes into play.</summary>
     enum class Entry : uint8_t
@@ -194,6 +204,8 @@ private:
     int32_t _alignment;
     /// <summary>The side whose targets the orders pick: the unit's, as chosen.</summary>
     int32_t _targetsSide;
+    int32_t _paintScheme;
+    int32_t _pilot;
     std::vector<ListedOrder> _orders;
     size_t _shown = 0;
     std::optional<std::vector<MCNamedCount>> _equipment;

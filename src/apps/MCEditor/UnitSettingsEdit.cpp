@@ -98,6 +98,8 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     , _title(objectLibrary->moverName(mover.id))
     , _alignment(alignmentOf(mover.side, map.isMatchMap()))
     , _targetsSide(side())
+    , _paintScheme(mover.paintScheme)
+    , _pilot(mover.rank)
     , _equipment(mover.equipment)
 {
     for (EditorObject* object : map.movers)
@@ -113,8 +115,6 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
         variant = static_cast<MechObject&>(mover).variant;
     }
 
-    paintScheme = mover.paintScheme;
-    pilot = mover.rank;
     entry = entryOf(mover.entryTime);
 
     if (entry == Entry::ComesIn)
@@ -216,6 +216,22 @@ std::vector<CString> UnitSettingsEdit::paintSchemes()
 std::vector<CString> UnitSettingsEdit::pilots() const
 {
     return textsFrom(IDS_RANK_VEHICLE_CREW, isMech() ? RANK_COUNT : 1);
+}
+
+void UnitSettingsEdit::choosePaintScheme(int32_t line)
+{
+    if (line >= 0 && line < PAINT_SCHEME_COUNT)
+    {
+        _paintScheme = line;
+    }
+}
+
+void UnitSettingsEdit::choosePilot(int32_t line)
+{
+    if (isMech() && line >= 0 && line < RANK_COUNT)
+    {
+        _pilot = line;
+    }
 }
 
 CString UnitSettingsEdit::orderLine(size_t index) const
@@ -422,8 +438,8 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
     // The side it's on already stays, also one that has no line of its own.
     const bool isOnOwnSide = _alignment == alignmentOf(_mover.side, _map.isMatchMap());
     UnitSettings settings{.side = isOnOwnSide ? _mover.side : side(),
-                          .rank = pilot,
-                          .paintScheme = paintScheme,
+                          .rank = _pilot,
+                          .paintScheme = _paintScheme,
                           .entryTime = *entryTaken,
                           .repairsAt = typedNumber(repairsAt, MCMissionLimit::Percent),
                           .focusFire = focusFire,

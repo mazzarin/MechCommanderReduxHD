@@ -126,8 +126,8 @@ void UnitSettingsBox::fill()
     showAlignment();
 
     _fields.attach(*find(TITLE).GetOwnerDocument());
-    _fields.show(choiceOf(COLOR, "Color", UnitSettingsEdit::paintSchemes(), _edit.paintScheme));
-    BoxField pilot = choiceOf(PILOT, "Pilot", _edit.pilots(), _edit.pilot);
+    _fields.show(choiceOf(COLOR, "Color", UnitSettingsEdit::paintSchemes(), _edit.paintScheme()));
+    BoxField pilot = choiceOf(PILOT, "Pilot", _edit.pilots(), _edit.pilot());
     pilot.isEnabled = _edit.isMech();
     _fields.show(pilot);
 
@@ -354,8 +354,7 @@ bool UnitSettingsBox::key(SDL_Keycode key)
 void UnitSettingsBox::change(const BoxFieldChange& change)
 {
     OrderEdit& order = _edit.order();
-    const std::pair<const char*, int32_t&> choices[] = {
-        {COLOR, _edit.paintScheme}, {PILOT, _edit.pilot}, {ENGAGE_RADIUS, order.radius}, {TACTIC, order.tactic}};
+    const std::pair<const char*, int32_t&> choices[] = {{ENGAGE_RADIUS, order.radius}, {TACTIC, order.tactic}};
     const std::pair<const char*, CString&> numbers[] = {{ROUNDS, order.rounds},
                                                         {END_AFTER, order.endAfter},
                                                         {END_AT_ENEMY, order.endAtEnemy},
@@ -367,6 +366,18 @@ void UnitSettingsBox::change(const BoxFieldChange& change)
     {
         _edit.changeKind(change.chosen);
         showOrders();
+        return;
+    }
+
+    if (change.id == COLOR)
+    {
+        _edit.choosePaintScheme(change.chosen);
+        return;
+    }
+
+    if (change.id == PILOT)
+    {
+        _edit.choosePilot(change.chosen);
         return;
     }
 

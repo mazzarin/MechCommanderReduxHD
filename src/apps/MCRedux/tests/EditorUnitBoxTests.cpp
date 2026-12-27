@@ -536,7 +536,7 @@ TEST_CASE("Unit settings: one undo takes back all that an OK gave")
     MoverObject& hunter = open.UnitAt(Hunter);
     MissionStock stock;
     UnitSettingsEdit first(open.Map(), hunter);
-    first.paintScheme = 3;
+    first.choosePaintScheme(3);
     CHECK_EQ(StepsOf(first), 1);
     const std::string before = open.Text();
     const int32_t rank = hunter.rank;
@@ -544,8 +544,8 @@ TEST_CASE("Unit settings: one undo takes back all that an OK gave")
     Asked yes;
     UnitSettingsEdit edit(open.Map(), hunter);
     CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)) == SideChange::OrdersReset);
-    edit.paintScheme = 1;
-    edit.pilot = 4;
+    edit.choosePaintScheme(1);
+    edit.choosePilot(4);
     edit.variant = 1;
     edit.entry = UnitSettingsEdit::Entry::ComesIn;
     edit.entryTime = "2:30";
@@ -789,8 +789,8 @@ TEST_CASE("Unit settings: when a unit comes in, and what else it has")
     edit.entryTime = "2:30";
     edit.repairsAt = "40";
     edit.script = "  ownway ";
-    edit.pilot = 4;
-    edit.paintScheme = 2;
+    edit.choosePilot(4);
+    edit.choosePaintScheme(2);
     CHECK_EQ(StepsOf(edit), 1);
     CHECK_EQ(hunter.entryTime, 150);
     CHECK_EQ(hunter.repairsAt, 40);
@@ -809,6 +809,55 @@ TEST_CASE("Unit settings: when a unit comes in, and what else it has")
     CHECK(!car.isMech());
     REQUIRE_EQ(car.pilots().size(), size_t{1});
     CHECK_EQ(Text(car.pilots().front()), "Vehicle Crew");
+}
+
+/// <summary>
+/// A list without a choice, or a vehicle's one line of its crew, leaves a unit's rank and paint as the mission has them, so an
+/// OK of a box left as it was is no change.
+/// </summary>
+TEST_CASE("Unit settings: a rank or a paint that isn't in its list stays")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t NoChoice = -1;
+    constexpr int32_t Rank = 4;
+    constexpr int32_t OtherPaint = 99;
+    OpenMap open("unit-not-listed");
+
+    for (const POINT& cell : {Car, Hunter})
+    {
+        MoverObject& unit = open.UnitAt(cell);
+        unit.rank = Rank;
+        unit.paintScheme = OtherPaint;
+        const std::string before = open.Text();
+        UnitSettingsEdit edit(open.Map(), unit);
+        CHECK_EQ(edit.pilot(), Rank);
+        CHECK_EQ(edit.paintScheme(), OtherPaint);
+        edit.choosePilot(NoChoice);
+        edit.choosePilot(static_cast<int32_t>(edit.pilots().size()));
+        edit.choosePaintScheme(NoChoice);
+        edit.choosePaintScheme(static_cast<int32_t>(UnitSettingsEdit::paintSchemes().size()));
+
+        if (!edit.isMech())
+        {
+            edit.choosePilot(0);
+        }
+
+        CHECK_EQ(StepsOf(edit), 0);
+        CHECK_EQ(unit.rank, Rank);
+        CHECK_EQ(unit.paintScheme, OtherPaint);
+        CHECK_EQ(open.Text(), before);
+    }
+
+    UnitSettingsEdit mech(open.Map(), open.UnitAt(Hunter));
+    mech.choosePilot(0);
+    mech.choosePaintScheme(0);
+    CHECK_EQ(StepsOf(mech), 1);
+    CHECK_EQ(open.UnitAt(Hunter).rank, 0);
+    CHECK_EQ(open.UnitAt(Hunter).paintScheme, 0);
 }
 
 /// <summary>
@@ -1200,8 +1249,8 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
 
     OpenMap open("unit-settings");
     UnitSettingsEdit edit(open.Map(), open.UnitAt(Hunter));
-    edit.paintScheme = 1;
-    edit.pilot = 4;
+    edit.choosePaintScheme(1);
+    edit.choosePilot(4);
     edit.variant = 1;
     edit.entry = UnitSettingsEdit::Entry::ComesIn;
     edit.entryTime = "2:30";

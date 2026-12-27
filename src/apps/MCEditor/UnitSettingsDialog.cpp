@@ -136,8 +136,8 @@ BOOL UnitSettingsDialog::OnInitDialog()
     showEntryTime();
     showUnitNumber();
     showEquipment();
-    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
-    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot);
+    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme());
+    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot());
 
     ordersDialog = std::make_unique<UnitOrdersDialog>(edit.order(), this, [this](int32_t kind)
                                                       { changeOrder([this, kind] { edit.changeKind(kind); }); });
@@ -278,8 +278,8 @@ void UnitSettingsDialog::read()
         edit.variant = variant;
     }
 
-    edit.paintScheme = paintSchemeList.GetCurSel();
-    edit.pilot = pilotList.GetCurSel();
+    edit.choosePaintScheme(paintSchemeList.GetCurSel());
+    edit.choosePilot(pilotList.GetCurSel());
     edit.entry = static_cast<UnitSettingsEdit::Entry>(entryChoice);
     GetDlgItemText(IDC_ENTRY_TIME, edit.entryTime);
     GetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
