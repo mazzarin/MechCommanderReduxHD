@@ -26,7 +26,7 @@ public:
     CString mapPath;
 
 protected:
-    /// <summary>Binds the list and the name (at most 8 characters).</summary>
+    /// <summary>Binds the list and the name (at most MAP_NAME_LIMIT characters).</summary>
     /// <remarks>0x00425120.</remarks>
     void DoDataExchange(CDataExchange* pDX) override;
     /// <summary>

@@ -516,8 +516,8 @@ TEST_CASE("Editor window: an order's delay is at most the longest there is")
     CHECK_EQ(saved("99999999999999999999"), int64_t{MCMissionLimit::DelaySeconds});
 }
 
-/// <summary>A listed file's name is no more of a map's than one typed: the game has room for eight characters.</summary>
-TEST_CASE("Editor window: a name over eight characters is refused, from the list too")
+/// <summary>A listed file's name is no more of a map's than one typed: it has as many characters as the longest of the game's own maps at most.</summary>
+TEST_CASE("Editor window: a name over sixteen characters is refused, from the list too")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -525,10 +525,10 @@ TEST_CASE("Editor window: a name over eight characters is refused, from the list
     }
 
     const MCEditorTestGame game("save-long");
-    CHECK(saveNameOf("longmap1").refusal.IsEmpty());
-    const SaveName refused = saveNameOf("longmap01");
+    CHECK(saveNameOf("farmyard_at_noon").refusal.IsEmpty());
+    const SaveName refused = saveNameOf("farmyard_for_four");
     CHECK(refused.path.IsEmpty());
-    CHECK(std::string(refused.refusal.GetString()).contains('8'));
+    CHECK(std::string(refused.refusal.GetString()).contains("16"));
 }
 
 /// <summary>The Open box shows the picture of the map it names, whatever the box before it showed.</summary>
