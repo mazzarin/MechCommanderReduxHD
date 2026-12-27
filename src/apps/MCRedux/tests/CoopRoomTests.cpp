@@ -10059,8 +10059,9 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     ClassicClick(TradeLease);
     CHECK_EQ(spares(), unleased);
     SettleTable(table, MCStage::ComStar);
-    // A double click leases it once: RETURN, in LEASE's place, takes no press at once.
-    ClassicClick(TradeLease);
+    // A double click leases it once: RETURN, in LEASE's place, takes no press at once. (No frames between the two: on a
+    // slow machine they'd take the half second.)
+    MCClassicStage::StageClick(TradeLease.first, TradeLease.second);
     ClassicClick(TradeLease);
     CHECK_EQ(spares(), unleased + 1);
     SettleTable(table, MCStage::ComStar);

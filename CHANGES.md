@@ -1186,6 +1186,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   is saved meanwhile. Before, nothing happened.
 - **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's
   change came in just before. Before, it could be let go at once.
+- **Redux HD.** Co-op has TRADE, right of the 'MECH BAY: give the other players 'Mechs, vehicles, MechWarriors, parts and RP,
+  or offer them for theirs. What's in the force or needed by the mission stays. A gift is theirs at once; an offer waits for
+  their ACCEPT, and goes if what's in it does. TRADE shows when every player's game has it.
+- **Redux HD.** In TRADE, ComStar lends co-op's players RP at 15% interest a mission won, and leases each a Mad Cat for
+  15,000 RP a mission, added to what they owe. Both go on until the player ends them.
 
 ### Graphics and Text
 

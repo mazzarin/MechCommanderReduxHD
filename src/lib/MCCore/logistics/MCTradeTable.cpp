@@ -570,14 +570,12 @@ bool MCTradeTable::Trade()
     }
 
     const size_t seat = *Seat();
-    MCCoopSession& session = *MCCoopSession::Current();
-    const std::optional<uint32_t> number = session.SayOfTrade(MCCoopTradeAct::Make, Made());
+    const std::optional<uint32_t> number = MCCoopSession::Current()->get().SayOfTrade(MCCoopTradeAct::Make, Made());
 
-    // The host's own gift is done by now: off the table at once, or a second click gave it again.
+    // (Its word may be in already, the host's own trade done at once: Press and Follow read it by the number.)
     if (number.has_value())
     {
         _Drafts[seat].Made = *number;
-        DropDone(session);
     }
 
     _Seen.reset();
@@ -686,6 +684,12 @@ std::string MCTradeTable::NoRoomText() const
 
 bool MCTradeTable::Press(MCButton button)
 {
+    // (A gift done since the table was last followed is off it: a second click in the same frame gave it again.)
+    if (const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current(); session.has_value())
+    {
+        DropDone(*session);
+    }
+
     if (!Settled() || !CanPress(button))
     {
         return false;
