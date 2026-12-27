@@ -100,6 +100,8 @@ OrderEdit::OrderEdit(UnitBrain& order, int32_t side) : _order(order)
     endsWhenHit = until.hit;
     endAtEnemy = numberFieldText(until.enemyWithin);
     endAtHealth = numberFieldText(until.damagedTo);
+    chase = numberFieldText(order.chase);
+    leastValue = numberFieldText(order.leastValue);
 
     if (canEnd())
     {
@@ -196,6 +198,8 @@ void OrderEdit::take(EditorMap& map)
         }
 
         _order.run.value = isRunning;
+        _order.chase = typedNumber(chase, MCMissionLimit::EngageMost);
+        _order.leastValue = typedNumber(leastValue, MCMissionLimit::TargetValue);
     }
 
     for (const auto* edits : {&_fields, &_endFields})
@@ -236,4 +240,18 @@ std::optional<OrderEdit::Unset> OrderEdit::unset() const
     }
 
     return std::nullopt;
+}
+
+CString OrderEdit::wrongChaseOf(const UnitBrain& order)
+{
+    const auto least = static_cast<int32_t>(
+        std::clamp<long>(order.engageRadius.value, MCMissionLimit::ChaseLeast, MCMissionLimit::EngageMost));
+    CString wrong;
+
+    if (order.chase > 0 && order.chase < least)
+    {
+        wrong.Format(least > MCMissionLimit::ChaseLeast ? IDS_ORDER_CHASE_ENGAGE : IDS_ORDER_CHASE_LEAST, least);
+    }
+
+    return wrong;
 }

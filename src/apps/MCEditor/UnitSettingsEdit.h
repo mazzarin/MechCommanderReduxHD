@@ -89,6 +89,8 @@ public:
     /// <summary>How much of it is left, in percent, when it goes for repairs, as it's typed; empty for never.</summary>
     CString repairsAt;
     static const int32_t LONGEST_REPAIRS_AT;
+    /// <summary>Whether it prefers the enemy that most units of its side fire at.</summary>
+    bool focusFire = false;
     /// <summary>The script it runs in place of its orders.</summary>
     CString script;
     static const int32_t LONGEST_SCRIPT;
@@ -141,6 +143,8 @@ public:
             Order,
             /// <summary>Its value <see cref="field"/>.</summary>
             OrderValue,
+            /// <summary>How far it follows an enemy in it.</summary>
+            OrderChase,
         };
 
         CString message;
@@ -173,10 +177,15 @@ private:
     /// <summary>The entry chosen, by the mission's numbers (MCUnitEntry); none for a time that isn't one.</summary>
     std::optional<int32_t> entryNow() const;
     /// <summary>
-    /// Whether the orders can be done: every value is set, none waits for the unit itself, and none that never ends has one
-    /// after it. The first that can't is shown.
+    /// Whether the orders can be done: every value is set, none waits for the unit itself, none that never ends has one
+    /// after it, and each follows an enemy as far as it can. The first that can't is shown.
     /// </summary>
     std::optional<Refusal> checkOrders();
+    /// <summary>
+    /// What's wrong with how far <paramref name="order"/> follows an enemy; empty when it's right, and for what one of the
+    /// unit's orders had already: the game follows as far as it engages then.
+    /// </summary>
+    CString wrongChaseOf(const UnitBrain& order) const;
     /// <summary>Whether the unit can have its own equipment with the variant chosen.</summary>
     std::optional<Refusal> checkEquipment() const;
     /// <summary>Gives the units the equipment the box set, and this one its variant, one step to undo.</summary>

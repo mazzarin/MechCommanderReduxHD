@@ -615,6 +615,7 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | **Goes for repairs at (%)** | When the unit goes to a repair bay. Refer to [Repairs](#repairs). |
 | **Own script** | The name of a script that you wrote for the unit. Refer to [Write Scripts](#write-scripts). |
+| **Focus fire** | The unit prefers the enemy that most units of its side fire at. Refer to [Focus Fire](#focus-fire). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
 The other fields show the order that you select in the list:
@@ -625,6 +626,8 @@ The other fields show the order that you select in the list:
 | **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short** (150 m), **Medium** (350 m) or **Long** (650 m) |
 | **Tactic** | How the unit attacks, such as **Attack rear**, **Fire from long** or **Flank left**. |
 | **Move Speed** | **Walk** or **Run** |
+| **Chase (blank for 650 m)** | How far the unit goes after an enemy, 275 to 10,000 meters. It cannot be less than the **Engage Radius**. |
+| **Least Enemy Value** | The unit attacks only an enemy that has this value or more, 1 to 10,000. If it is blank, the unit attacks all enemies. Refer to [The Value of an Enemy](#the-value-of-an-enemy). |
 
 If the unit is a target of objectives, a new alignment removes them. If the unit is the target of a different unit, that
 unit gets the order **Attack**. The editor asks you first, and does this when you click **OK**. If the orders of the unit
@@ -758,7 +761,10 @@ unit is in the bay, the unit waits. After the repair, it continues with its orde
 Each unit selects its own target, usually the enemy that is nearest to it. A unit that focuses its fire prefers the enemy
 that most units of its side fire at. A group with this setting is more dangerous: it destroys its first targets sooner.
 
-To set it, write `"focus fire": true` for the unit in [the mission file](#units-in-the-file).
+1. Open the settings of the unit.
+2. Select **Focus fire**.
+3. Click **OK**.
+4. Do this for each unit of the group.
 
 - The unit prefers only an enemy that its weapons can hit from its position. It does not go to a different enemy for this.
 - The preference is not absolute. A unit can stay on an enemy that is much nearer to it.
@@ -1786,8 +1792,6 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
 
-You can set `"chase"` and `"least value"` only in this file. No box of the editor shows them.
-
 #### The Value of an Enemy
 
 A unit attacks the enemy that has the highest value. A 'Mech has a value of some thousands, a turret 50, and most vehicles
@@ -1799,7 +1803,7 @@ The game multiplies the value:
 - by 2 if the unit attacks that enemy now
 - by 1.5 if the enemy attacks the unit
 
-For example, a unit with a `"least value"` of 200 attacks 'Mechs, but no small vehicle or turret that is not near it.
+For example, a unit with a **Least Enemy Value** of 200 attacks 'Mechs, but no small vehicle or turret that is not near it.
 
 ### Objectives in the File
 

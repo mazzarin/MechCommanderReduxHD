@@ -684,6 +684,13 @@
 #define IDC_EVENT_SETTINGS            2423
 #define IDC_REPAIRS_AT                2424
 #define IDC_UNIT_SCRIPT               2425
+#define IDC_FOCUS_FIRE                2426
+#define IDC_CHASE_LABEL               2427
+#define IDC_CHASE                     2428
+#define IDC_LEAST_VALUE_LABEL         2429
+#define IDC_LEAST_VALUE               2430
+#define IDS_ORDER_CHASE_LEAST         2431
+#define IDS_ORDER_CHASE_ENGAGE        2432
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 

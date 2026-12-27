@@ -32,7 +32,8 @@
         .cells .field { white-space: nowrap; }
         .cells .check { margin-top: 24dp; }
         #order-description { height: 36dp; margin-bottom: 14dp; color: var(--dim); }
-        #script { width: 210dp; margin: 0 0 0 10dp; }
+        #script { width: 231dp; margin: 0 0 0 10dp; }
+        #focus-fire { margin-left: 12dp; }
     </style>
 </head>
 <body>
@@ -87,6 +88,7 @@
                         </div>
                         <div class="cells">
                             <div id="end-destroyed" class="field column"></div><div id="end-captured" class="field column"></div>
+                            <div id="chase" class="field column"></div><div id="least-value" class="field column last"></div>
                         </div>
                     </div>
                 </div>
@@ -94,6 +96,7 @@
             <div class="foot">
                 <div id="unit-number" class="beside"></div>
                 <div>Own script</div><input type="text" id="script" act="script"/>
+                <div id="focus-fire"></div>
                 <div class="space"></div>
                 <button id="ok" class="push first" act="ok">OK</button>
                 <button id="cancel" class="push" act="cancel">Cancel</button>

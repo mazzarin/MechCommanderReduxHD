@@ -25,6 +25,7 @@ namespace
     constexpr char REPAIRS_AT[] = "repairs-at";
     constexpr char REPAIRS_NAME[] = "repairs-name";
     constexpr char SCRIPT[] = "script";
+    constexpr char FOCUS_FIRE[] = "focus-fire";
     constexpr char UNIT_NUMBER[] = "unit-number";
     constexpr char ORDERS[] = "orders";
     constexpr char ORDER_ADD[] = "order-add";
@@ -43,6 +44,8 @@ namespace
     constexpr char END_WHEN_HIT[] = "end-when-hit";
     constexpr char END_AT_ENEMY[] = "end-at-enemy";
     constexpr char END_AT_HEALTH[] = "end-at-health";
+    constexpr char CHASE[] = "chase";
+    constexpr char LEAST_VALUE[] = "least-value";
     /// <summary>The fields of its own values, and those of what is destroyed or captured for it to end.</summary>
     constexpr const char* VALUES[] = {"value-0", "value-1", "value-2"};
     constexpr const char* END_TARGETS[] = {"end-destroyed", "end-captured"};
@@ -135,6 +138,8 @@ void UnitSettingsBox::fill()
     allow(REPAIRS_AT, !_edit.isInfantry());
     enable(REPAIRS_NAME, !_edit.isInfantry());
     put(SCRIPT, _edit.script, static_cast<size_t>(UnitSettingsEdit::LONGEST_SCRIPT));
+    _fields.show(
+        {.id = FOCUS_FIRE, .kind = BoxField::Kind::Check, .name = "Focus fire", .chosen = _edit.focusFire ? 1 : 0});
     showEntry();
 
     _orders.attach(find(ORDERS), ORDER_COLUMNS);
@@ -214,8 +219,11 @@ void UnitSettingsBox::showOrder()
         BoxField field = canEnd ? boxFieldOf(*order.endFields()[i], END_TARGETS[i]) : BoxField{.id = END_TARGETS[i]};
         field.isShown = canEnd;
         _fields.show(field);
-        takeColumns(find(END_TARGETS[i]), OrderEdit::END_FIELD_COLUMNS);
     }
+
+    const bool hasEnemies = order.hasCommonValues();
+    _fields.show(numberOfOrder(CHASE, "Chase (blank for 650 m)", order.chase, hasEnemies));
+    _fields.show(numberOfOrder(LEAST_VALUE, "Least Enemy Value", order.leastValue, hasEnemies));
 }
 
 void UnitSettingsBox::showOrders()
@@ -351,7 +359,9 @@ void UnitSettingsBox::change(const BoxFieldChange& change)
     const std::pair<const char*, CString&> numbers[] = {{ROUNDS, order.rounds},
                                                         {END_AFTER, order.endAfter},
                                                         {END_AT_ENEMY, order.endAtEnemy},
-                                                        {END_AT_HEALTH, order.endAtHealth}};
+                                                        {END_AT_HEALTH, order.endAtHealth},
+                                                        {CHASE, order.chase},
+                                                        {LEAST_VALUE, order.leastValue}};
 
     if (change.id == KIND)
     {
@@ -369,6 +379,12 @@ void UnitSettingsBox::change(const BoxFieldChange& change)
     if (change.id == END_WHEN_HIT)
     {
         order.endsWhenHit = change.chosen != 0;
+        return;
+    }
+
+    if (change.id == FOCUS_FIRE)
+    {
+        _edit.focusFire = change.chosen != 0;
         return;
     }
 
@@ -447,5 +463,9 @@ void UnitSettingsBox::accept()
     else if (refusal->at == At::OrderValue)
     {
         _fields.focus(VALUES[refusal->field]);
+    }
+    else if (refusal->at == At::OrderChase)
+    {
+        _fields.focus(CHASE);
     }
 }

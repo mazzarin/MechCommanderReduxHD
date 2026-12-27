@@ -487,6 +487,85 @@ TEST_CASE("Unit settings: when a unit comes in, and what else it has")
     CHECK_EQ(Text(car.pilots().front()), "Vehicle Crew");
 }
 
+/// <summary>
+/// Whether it focuses its fire, how far each order follows an enemy and what one must be worth: kept with the unit, and a chase
+/// that ends nearer than the order's attack is refused.
+/// </summary>
+TEST_CASE("Unit settings: a unit's focus fire, and how its orders follow and choose their enemies")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Medium = 2;
+    constexpr int32_t Long = 3;
+    constexpr size_t Last = 2;
+    OpenMap open("unit-enemies");
+    MoverObject& hunter = open.UnitAt(Hunter);
+    UnitSettingsEdit edit(open.Map(), hunter);
+    CHECK(!edit.focusFire);
+    edit.focusFire = true;
+    CHECK_EQ(SaidOf(edit.accept()), "");
+    CHECK(edit.isChanged());
+    CHECK(hunter.focusFire);
+    CHECK(open.Text().contains("\"focus fire\": true"));
+
+    // The last order is refused with another shown, and shows then.
+    UnitSettingsEdit chasing(open.Map(), hunter);
+    CHECK(chasing.focusFire);
+    chasing.showOrder(Last);
+    CHECK_EQ(Text(chasing.order().chase), "");
+    CHECK_EQ(Text(chasing.order().leastValue), "");
+    chasing.order().radius = Medium;
+    chasing.order().chase = "100";
+    chasing.order().leastValue = "99999";
+    chasing.showOrder(0);
+    const auto refused = chasing.accept();
+    CHECK_EQ(SaidOf(refused),
+             "Type 350 or more for Chase, or leave it blank. It cannot be less than the Engage Radius.");
+    CHECK(refused->at == At::OrderChase);
+    CHECK_EQ(chasing.shownOrder(), Last);
+    chasing.order().radius = 0;
+    CHECK_EQ(SaidOf(chasing.accept()), "Type 275 or more for Chase, or leave it blank.");
+    chasing.order().chase = "275";
+    CHECK_EQ(SaidOf(chasing.accept()), "");
+    CHECK(chasing.isChanged());
+    const std::string after = open.Text();
+    CHECK(after.contains("\"chase\": 275"));
+    CHECK(after.contains(std::format("\"least value\": {}", MCMissionLimit::TargetValue)));
+
+    // Not another as it's accepted again as it is; blank again, it's as it was before.
+    UnitSettingsEdit same(open.Map(), hunter);
+    same.showOrder(Last);
+    CHECK_EQ(Text(same.order().chase), "275");
+    CHECK_EQ(SaidOf(same.accept()), "");
+    CHECK(!same.isChanged());
+    CHECK_EQ(open.Text(), after);
+
+    // A radius past the chase it has is refused; one the mission's text had so isn't, for the game follows as far.
+    UnitSettingsEdit farther(open.Map(), hunter);
+    farther.showOrder(Last);
+    farther.order().radius = Long;
+    CHECK(SaidOf(farther.accept()).starts_with("Type 650 or more for Chase"));
+    hunter.brain->then.back()->engageRadius.value = 650.0f;
+    const std::string kept = open.Text();
+    UnitSettingsEdit nearer(open.Map(), hunter);
+    CHECK_EQ(SaidOf(nearer.accept()), "");
+    CHECK(!nearer.isChanged());
+    CHECK_EQ(open.Text(), kept);
+    UnitSettingsEdit without(open.Map(), hunter);
+    without.showOrder(Last);
+    without.order().chase = "";
+    without.order().leastValue = "";
+    without.focusFire = false;
+    CHECK_EQ(SaidOf(without.accept()), "");
+    CHECK(without.isChanged());
+    CHECK(!open.Text().contains("chase"));
+    CHECK(!open.Text().contains("least value"));
+    CHECK(!open.Text().contains("focus fire"));
+}
+
 /// <summary>Its variant and equipment are one step to undo; those selected with it, of its type, get its equipment too.</summary>
 TEST_CASE("Unit settings: the equipment goes to those selected, in one step")
 {
@@ -562,98 +641,117 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
 
     {
         const OwnGame own("unit-window");
-        RunWindow(own.Game,
-                  std::format("menu File > Open...\n"
-                              "type {0}\n"
-                              "key Enter\n"
-                              // A vehicle's.
-                              "click cell {3},{4} double\n"
-                              "expect text #title Harasser\n"
-                              "expect class #variant-0 off\n"
-                              "expect class #pilot-box off\n"
-                              "expect class #order-add push\n"
-                              "expect class #order-remove off\n"
-                              "expect text #sides Third side\n"
-                              // No is no: it's still its side's.
-                              "answer no\n"
-                              "click #side-1\n"
-                              "expect message is the target of objective\n"
-                              "expect class #side-0 on\n"
-                              "key Esc\n"
-                              "expect menu off Edit > Undo\n"
-                              "click cell {1},{2} right\n"
-                              "click \"Unit Settings\"\n"
-                              "expect text #title Mad Cat\n"
-                              // A path that's cut shows whole under the pointer.
-                              "move #value-2\n"
-                              "later 1\n"
-                              "expect text #tip )(\n"
-                              "choose #color-box White/Red\n"
-                              "choose #pilot-box Elite\n"
-                              "click #variant-1\n"
-                              "expect class #variant-1 on\n"
-                              "expect class #variant-0 radio\n"
-                              "click #entry-1\n"
-                              "type soon\n"
-                              "click #repairs-at\n"
-                              "type 4x\n"
-                              "type 0\n"
-                              "expect value #repairs-at 40\n"
-                              "answer ok\n"
-                              "key Enter\n"
-                              "expect message Comes in at takes a time\n"
-                              "key Cmd+A\n"
-                              "type 2:30\n"
-                              // The patrol goes three rounds; the order after it is another.
-                              "expect class #rounds-box text\n"
-                              "click #rounds-box\n"
-                              "type 3\n"
-                              "click line #orders Destroy Unit\n"
-                              "expect text #value-2 Harasser\n"
-                              "choose #kind-box Go To\n"
-                              "expect text #orders 2. Go To\n"
-                              "choose #move-speed-box Run\n"
-                              "answer ok\n"
-                              "click #ok\n"
-                              "expect message Path (Enter to Finish)\n"
-                              "click #value-2-box\n"
-                              "expect status Click each point\n"
-                              "click cell {5},{6}\n"
-                              // No point on a unit, nor its settings; elsewhere a double click is one point.
-                              "click cell {3},{4} double\n"
-                              "click cell {7},{8} double\n"
-                              "key Enter\n"
-                              "expect text #title Mad Cat\n"
-                              "click #end-when-hit-box\n"
-                              "click #end-after-box\n"
-                              "type 60\n"
-                              "click #end-destroyed-box\n"
-                              "expect status Click \n"
-                              "click cell {3},{4}\n"
-                              "expect text #end-destroyed Harasser\n"
-                              // One more, then not.
-                              "click #order-add\n"
-                              "expect text #orders 3. Go To\n"
-                              "click #order-remove\n"
-                              "click line #orders Attack\n"
-                              "click #order-up\n"
-                              "expect text #orders 2. Attack\n"
-                              "click #order-down\n"
-                              "choose #engage-radius-box Long\n"
-                              "choose #tactic-box Attack rear\n"
-                              "click #equipment\n"
-                              "expect text #title Equipment - Mad Cat W\n"
-                              "click line #unit-parts Sensor\n"
-                              "click \"Cancel\"\n"
-                              "expect text #equipment Stock...\n"
-                              "click \"OK\"\n"
-                              "expect menu on Edit > Undo\n"
-                              "key Cmd+S\n",
-                              OwnMap, Hunter.x, Hunter.y, Truck.x, Truck.y, First.x, First.y, Second.x, Second.y),
-                  "message: This Harasser is the target of objective Destroy Units. If you change this alignment, the "
-                  "objective will become invalid and will be deleted. Continue anyway?\n"
-                  "message: Comes in at takes a time such as 3:00.\n"
-                  "message: \"Path (Enter to Finish)\" isn't valid.\n");
+        RunWindow(
+            own.Game,
+            std::format("menu File > Open...\n"
+                        "type {0}\n"
+                        "key Enter\n"
+                        // A vehicle's.
+                        "click cell {3},{4} double\n"
+                        "expect text #title Harasser\n"
+                        "expect class #variant-0 off\n"
+                        "expect class #pilot-box off\n"
+                        "expect class #order-add push\n"
+                        "expect class #order-remove off\n"
+                        // It does nothing: it follows nobody.
+                        "expect class #chase hidden\n"
+                        "expect class #least-value hidden\n"
+                        "expect text #sides Third side\n"
+                        // No is no: it's still its side's.
+                        "answer no\n"
+                        "click #side-1\n"
+                        "expect message is the target of objective\n"
+                        "expect class #side-0 on\n"
+                        "key Esc\n"
+                        "expect menu off Edit > Undo\n"
+                        "click cell {1},{2} right\n"
+                        "click \"Unit Settings\"\n"
+                        "expect text #title Mad Cat\n"
+                        // A path that's cut shows whole under the pointer.
+                        "move #value-2\n"
+                        "later 1\n"
+                        "expect text #tip )(\n"
+                        "choose #color-box White/Red\n"
+                        "choose #pilot-box Elite\n"
+                        "click #variant-1\n"
+                        "expect class #variant-1 on\n"
+                        "expect class #variant-0 radio\n"
+                        "click #entry-1\n"
+                        "type soon\n"
+                        "click #repairs-at\n"
+                        "type 4x\n"
+                        "type 0\n"
+                        "expect value #repairs-at 40\n"
+                        "click #focus-fire-box\n"
+                        "expect class #focus-fire-box on\n"
+                        "answer ok\n"
+                        "key Enter\n"
+                        "expect message Comes in at takes a time\n"
+                        "key Cmd+A\n"
+                        "type 2:30\n"
+                        // The patrol goes three rounds; the order after it is another.
+                        "expect class #rounds-box text\n"
+                        "click #rounds-box\n"
+                        "type 3\n"
+                        "click line #orders Destroy Unit\n"
+                        "expect text #value-2 Harasser\n"
+                        "choose #kind-box Go To\n"
+                        "expect text #orders 2. Go To\n"
+                        "choose #move-speed-box Run\n"
+                        "answer ok\n"
+                        "click #ok\n"
+                        "expect message Path (Enter to Finish)\n"
+                        "click #value-2-box\n"
+                        "expect status Click each point\n"
+                        "click cell {5},{6}\n"
+                        // No point on a unit, nor its settings; elsewhere a double click is one point.
+                        "click cell {3},{4} double\n"
+                        "click cell {7},{8} double\n"
+                        "key Enter\n"
+                        "expect text #title Mad Cat\n"
+                        "click #end-when-hit-box\n"
+                        "click #end-after-box\n"
+                        "type 60\n"
+                        "click #end-destroyed-box\n"
+                        "expect status Click \n"
+                        "click cell {3},{4}\n"
+                        "expect text #end-destroyed Harasser\n"
+                        // One more, then not.
+                        "click #order-add\n"
+                        "expect text #orders 3. Go To\n"
+                        "click #order-remove\n"
+                        "click line #orders Attack\n"
+                        "click #order-up\n"
+                        "expect text #orders 2. Attack\n"
+                        "click #order-down\n"
+                        "choose #engage-radius-box Long\n"
+                        "choose #tactic-box Attack rear\n"
+                        "click #least-value-box\n"
+                        "type 200\n"
+                        "click #chase-box\n"
+                        "type 300\n"
+                        "click line #orders Go To\n"
+                        "answer ok\n"
+                        "click #ok\n"
+                        "expect message Type 650 or more for Chase\n"
+                        "expect text #orders 3. Attack\n"
+                        "key Cmd+A\n"
+                        "type 900\n"
+                        "expect value #least-value-box 200\n"
+                        "click #equipment\n"
+                        "expect text #title Equipment - Mad Cat W\n"
+                        "click line #unit-parts Sensor\n"
+                        "click \"Cancel\"\n"
+                        "expect text #equipment Stock...\n"
+                        "click \"OK\"\n"
+                        "expect menu on Edit > Undo\n"
+                        "key Cmd+S\n",
+                        OwnMap, Hunter.x, Hunter.y, Truck.x, Truck.y, First.x, First.y, Second.x, Second.y),
+            "message: This Harasser is the target of objective Destroy Units. If you change this alignment, the "
+            "objective will become invalid and will be deleted. Continue anyway?\n"
+            "message: Comes in at takes a time such as 3:00.\n"
+            "message: \"Path (Enter to Finish)\" isn't valid.\n"
+            "message: Type 650 or more for Chase, or leave it blank. It cannot be less than the Engage Radius.\n");
         MapDocument document;
         REQUIRE(document.openMissions() != nullptr);
         REQUIRE(document.openMission(CString(std::string(OwnMap).c_str()), true));
@@ -668,6 +766,7 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
     edit.entry = UnitSettingsEdit::Entry::ComesIn;
     edit.entryTime = "2:30";
     edit.repairsAt = "40";
+    edit.focusFire = true;
     edit.order().rounds = "3";
     edit.showOrder(1);
     edit.changeKind(BRAIN_GOTO);
@@ -680,6 +779,8 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
     edit.showOrder(2);
     edit.order().radius = 3;
     edit.order().tactic = 1;
+    edit.order().chase = "900";
+    edit.order().leastValue = "200";
     REQUIRE_EQ(SaidOf(edit.accept()), "");
     CHECK(edit.isChanged());
     CHECK_EQ(byWindow, open.Text());

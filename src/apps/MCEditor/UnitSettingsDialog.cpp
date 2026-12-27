@@ -114,6 +114,7 @@ BOOL UnitSettingsDialog::OnInitDialog()
     // Port-only (Redux HD): how much of it is left when it goes for repairs.
     SendDlgItemMessage(IDC_REPAIRS_AT, EM_LIMITTEXT, UnitSettingsEdit::LONGEST_REPAIRS_AT, 0);
     SetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
+    CheckDlgButton(IDC_FOCUS_FIRE, edit.focusFire ? BST_CHECKED : BST_UNCHECKED);
 
     if (edit.isInfantry())
     {
@@ -293,6 +294,7 @@ void UnitSettingsDialog::read()
     edit.entry = static_cast<UnitSettingsEdit::Entry>(entryChoice);
     GetDlgItemText(IDC_ENTRY_TIME, edit.entryTime);
     GetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
+    edit.focusFire = IsDlgButtonChecked(IDC_FOCUS_FIRE) != BST_UNCHECKED;
     GetDlgItemText(IDC_UNIT_SCRIPT, edit.script);
     ordersDialog->read();
 }
@@ -351,6 +353,10 @@ void UnitSettingsDialog::OnOK()
     else if (refusal->at == At::OrderValue)
     {
         ordersDialog->focusField(refusal->field);
+    }
+    else if (refusal->at == At::OrderChase)
+    {
+        ordersDialog->focusChase();
     }
 }
 

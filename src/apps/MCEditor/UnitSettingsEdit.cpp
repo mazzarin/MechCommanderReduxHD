@@ -137,6 +137,7 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     }
 
     repairsAt = numberFieldText(mover.repairsAt);
+    focusFire = mover.focusFire;
     script = mover.script.c_str();
 
     // The unit's own orders, copied.
@@ -368,6 +369,16 @@ std::optional<int32_t> UnitSettingsEdit::entryNow() const
     }
 }
 
+CString UnitSettingsEdit::wrongChaseOf(const UnitBrain& order) const
+{
+    const auto isAsBefore = [&order](const UnitBrain& before)
+    { return before.chase == order.chase && before.engageRadius.value == order.engageRadius.value; };
+    const UnitBrain& first = *_mover.brain;
+    const bool wasThere = isAsBefore(first) || std::ranges::any_of(first.then, [&isAsBefore](const auto& next)
+                                                                   { return isAsBefore(*next); });
+    return wasThere ? CString() : OrderEdit::wrongChaseOf(order);
+}
+
 std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
 {
     for (size_t i = 0; i < _orders.size(); i++)
@@ -389,6 +400,10 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
         else if (i == 0 && order.type == BRAIN_START_OVER)
         {
             refusal.message = resourceText(IDS_ORDER_STARTS_OVER_FIRST);
+        }
+        else if (const CString wrong = wrongChaseOf(order); !wrong.IsEmpty())
+        {
+            refusal = {.message = wrong, .at = Refusal::At::OrderChase};
         }
 
         if (!isUnset && refusal.message.IsEmpty())
@@ -483,7 +498,8 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
     typed.Trim();
     std::string scriptTaken(static_cast<LPCTSTR>(typed));
     _isChanged = _isChanged || _mover.rank != pilot || _mover.paintScheme != paintScheme || _mover.side != side() ||
-                 _mover.entryTime != *entryTaken || _mover.repairsAt != repairs || _mover.script != scriptTaken;
+                 _mover.entryTime != *entryTaken || _mover.repairsAt != repairs || _mover.focusFire != focusFire ||
+                 _mover.script != scriptTaken;
 
     // EB-153 fixed: what refers to the unit goes with its side here, by the leave given as the side was chosen. The original
     // takes it away then, so that Cancel doesn't bring it back, and only the first objective of several.
@@ -497,6 +513,7 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
     _mover.side = side();
     _mover.entryTime = *entryTaken;
     _mover.repairsAt = repairs;
+    _mover.focusFire = focusFire;
     _mover.script = std::move(scriptTaken);
     return std::nullopt;
 }

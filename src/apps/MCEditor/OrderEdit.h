@@ -58,8 +58,14 @@ public:
     bool endsWhenHit = false;
     CString endAtEnemy;
     CString endAtHealth;
+    /// <summary>
+    /// How far away it follows an enemy, in metres, and what one must be worth before it attacks it, as typed; empty for as
+    /// without. An order with the common values has them.
+    /// </summary>
+    CString chase;
+    CString leastValue;
 
-    /// <summary>The most characters of a number of what ends an order.</summary>
+    /// <summary>The most characters of a number of an order.</summary>
     static constexpr int32_t LONGEST_NUMBER = 5;
 
     /// <summary>
@@ -86,8 +92,6 @@ public:
     /// in the last column. A path takes all the columns that would stay empty, a target's name one of them.
     /// </summary>
     std::vector<Place> places() const;
-    /// <summary>The columns each of the <see cref="endFields"/> takes, one after the other: they share their row.</summary>
-    static constexpr int32_t END_FIELD_COLUMNS = COLUMNS / 2;
     /// <summary>Whether it's a patrol, which goes round a number of times.</summary>
     bool hasRounds() const { return kind() == BRAIN_CIRCLE || kind() == BRAIN_PATROL; }
     /// <summary>Whether something can end it: to leave the map, or to begin again, is the last a unit does.</summary>
@@ -111,6 +115,11 @@ public:
 
     /// <summary>The first of its own values that isn't set, once taken; none when all are.</summary>
     std::optional<Unset> unset() const;
+    /// <summary>
+    /// What's wrong with how far <paramref name="order"/> follows an enemy: nearer than the scripts take, or than it attacks
+    /// one. Empty when it's right.
+    /// </summary>
+    static CString wrongChaseOf(const UnitBrain& order);
 
 private:
     /// <summary>The value of field <paramref name="field"/>; null for one the order hasn't.</summary>

@@ -20,6 +20,8 @@ namespace
                                            IDC_END_ENEMY_LABEL, IDC_END_ENEMY, IDC_END_HEALTH_LABEL,
                                            IDC_END_HEALTH};
     inline constexpr int ROUNDS_CONTROLS[] = {IDC_ROUNDS_LABEL, IDC_ROUNDS};
+    /// <summary>The controls of how the unit follows and chooses its enemies, in their order.</summary>
+    inline constexpr int ENEMY_CONTROLS[] = {IDC_CHASE_LABEL, IDC_CHASE, IDC_LEAST_VALUE_LABEL, IDC_LEAST_VALUE};
 
     /// <summary>Fills <paramref name="list"/> with <paramref name="lines"/>, line <paramref name="chosen"/> chosen.</summary>
     void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
@@ -105,7 +107,7 @@ BOOL UnitOrdersDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
 
-    for (const int control : {IDC_ROUNDS, IDC_END_AFTER, IDC_END_ENEMY, IDC_END_HEALTH})
+    for (const int control : {IDC_ROUNDS, IDC_END_AFTER, IDC_END_ENEMY, IDC_END_HEALTH, IDC_CHASE, IDC_LEAST_VALUE})
     {
         SendDlgItemMessage(control, EM_LIMITTEXT, OrderEdit::LONGEST_NUMBER, 0);
     }
@@ -157,6 +159,7 @@ void UnitOrdersDialog::show(OrderEdit& newOrder)
     showCommon();
     makeFields();
     showEnd();
+    showEnemies();
     SetRedraw(TRUE);
     RedrawWindow(nullptr, nullptr, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
 
@@ -223,14 +226,7 @@ void UnitOrdersDialog::showEnd()
         GetDlgItem(control)->ShowWindow(order->hasRounds() ? SW_SHOW : SW_HIDE);
     }
 
-    for (const int control : END_CONTROLS)
-    {
-        // After the order's own fields for Tab too.
-        CWnd* shown = GetDlgItem(control);
-        shown->SetWindowPos(&CWnd::wndBottom, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
-        shown->ShowWindow(order->canEnd() ? SW_SHOW : SW_HIDE);
-    }
-
+    showLast(END_CONTROLS, order->canEnd());
     SetDlgItemText(IDC_ROUNDS, order->rounds);
     SetDlgItemText(IDC_END_AFTER, order->endAfter);
     CheckDlgButton(IDC_END_WHEN_HIT, order->endsWhenHit ? BST_CHECKED : BST_UNCHECKED);
@@ -242,15 +238,27 @@ void UnitOrdersDialog::showEnd()
         endFields.push_back(std::make_unique<TargetField>(edit));
     }
 
-    // The next row, as far below as this one is below the order's own.
-    const int apart = fieldPlace(IDC_END_AFTER, {}).top - fieldPlace(IDC_ROUNDS, {}).top;
-
     for (size_t i = 0; i < endFields.size(); i++)
     {
-        CRect place = fieldPlace(IDC_END_AFTER, {.column = static_cast<int32_t>(i) * OrderEdit::END_FIELD_COLUMNS,
-                                                 .columns = OrderEdit::END_FIELD_COLUMNS});
-        place.OffsetRect(0, apart);
-        endFields[i]->createField(FIELD_STYLE, place, this, FIRST_END_FIELD + static_cast<UINT>(i));
+        endFields[i]->createField(FIELD_STYLE, fieldPlace(IDC_CHASE, {.column = static_cast<int32_t>(i)}), this,
+                                  FIRST_END_FIELD + static_cast<UINT>(i));
+    }
+}
+
+void UnitOrdersDialog::showEnemies()
+{
+    showLast(ENEMY_CONTROLS, order->hasCommonValues());
+    SetDlgItemText(IDC_CHASE, order->chase);
+    SetDlgItemText(IDC_LEAST_VALUE, order->leastValue);
+}
+
+void UnitOrdersDialog::showLast(std::span<const int> controls, bool isShown)
+{
+    for (const int control : controls)
+    {
+        CWnd* const shown = GetDlgItem(control);
+        shown->SetWindowPos(&CWnd::wndBottom, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        shown->ShowWindow(isShown ? SW_SHOW : SW_HIDE);
     }
 }
 
@@ -264,6 +272,8 @@ void UnitOrdersDialog::read()
     order->endsWhenHit = IsDlgButtonChecked(IDC_END_WHEN_HIT) != BST_UNCHECKED;
     GetDlgItemText(IDC_END_ENEMY, order->endAtEnemy);
     GetDlgItemText(IDC_END_HEALTH, order->endAtHealth);
+    GetDlgItemText(IDC_CHASE, order->chase);
+    GetDlgItemText(IDC_LEAST_VALUE, order->leastValue);
 
     for (const auto* made : {&fields, &endFields})
     {
@@ -283,4 +293,9 @@ void UnitOrdersDialog::focusField(size_t field)
     {
         fields[field]->SetFocus();
     }
+}
+
+void UnitOrdersDialog::focusChase()
+{
+    GetDlgItem(IDC_CHASE)->SetFocus();
 }
