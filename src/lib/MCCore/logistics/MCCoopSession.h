@@ -629,6 +629,9 @@ public:
     /// <summary>Whether this planning has TRADE: this game's seat is in it, and every game in the room has trades.</summary>
     bool TradesHere() const;
 
+    /// <summary>The seats whose players are in the session now (this game's own always), in seat order.</summary>
+    std::vector<size_t> SeatsHere() const;
+
     /// <summary>
     /// Another player's seat's company for TRADE to show, as the host last told it: a guest reads one it hasn't yet, but
     /// for under its player's hand. None for this game's own seat, or no such seat.
@@ -901,6 +904,8 @@ private:
     MCCoopHoldings HoldingsOf(size_t seat) const;
     /// <summary>The host's: a player's word on a trade done, or put to wait, and answered.</summary>
     void DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade);
+    /// <summary>The host's: the word <paramref name="act"/> on a trade refused, told to the player whose word it is alone.</summary>
+    void RefuseTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade);
     /// <summary>The host's: a trade made: done at once when it asks for nothing, else out as an offer.</summary>
     void MakeTrade(const MCCoopTrade& trade);
     /// <summary>The host's: a trade done between its two seats, saved and sent; false, nothing done, when it can't be.</summary>
@@ -1166,8 +1171,6 @@ private:
     void ReadSeatBack(size_t seat);
     /// <summary>A guest: the campaign it holds is the host's as of serial <paramref name="serial"/>; never an older one's.</summary>
     void FollowSerial(uint32_t serial);
-    /// <summary>The host: the seats whose players are in the session now (its own always), in seat order.</summary>
-    std::vector<size_t> SeatsHere() const;
     /// <summary>
     /// The host: a won mission's results gathered into <paramref name="after"/>, each seat's file written (<see
     /// cref="GatherResults"/>).

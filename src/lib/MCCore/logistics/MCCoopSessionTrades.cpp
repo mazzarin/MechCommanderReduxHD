@@ -13,13 +13,16 @@
 
 namespace
 {
-    /// <summary>The most words on the host's own trades that wait for its screen (each one a guest's or the host's click).</summary>
-    constexpr size_t MostWaiting = 64;
-
     /// <summary>Whether <paramref name="trade"/> is between <paramref name="seat"/> and another.</summary>
     bool IsOf(const MCCoopTrade& trade, std::optional<size_t> seat)
     {
         return seat == size_t{trade.From} || seat == size_t{trade.To};
+    }
+
+    /// <summary>The seat whose player says <paramref name="act"/>: a maker of their own trade, else the one it's made to.</summary>
+    size_t SpeakerOf(MCCoopTradeAct act, const MCCoopTrade& trade)
+    {
+        return act == MCCoopTradeAct::Make || act == MCCoopTradeAct::TakeBack ? trade.From : trade.To;
     }
 
     /// <summary>Whether the two are one maker's one trade.</summary>
@@ -119,14 +122,11 @@ void MCCoopSession::TakeTrade(uint32_t from, MCCoopTradeAct act, const MCCoopTra
         return;
     }
 
-    // A maker's word is on their own trade, an answer on one made to them.
-    const bool makers = act == MCCoopTradeAct::Make || act == MCCoopTradeAct::TakeBack;
-
-    if (session.Campaign.SeatOf(from) != size_t{makers ? trade.From : trade.To})
+    if (session.Campaign.SeatOf(from) != SpeakerOf(act, trade))
     {
         SDL_Log("Co-op: player %u's word %u on trade %u refused: not one of the seat they sit in", from,
                 static_cast<uint32_t>(act), trade.Number);
-        session.TellOfTrade(MCCoopTradeAct::Refused, trade);
+        MultiPlayer()->SendCoopTrade(MCCoopTradeAct::Refused, trade, from);
         return;
     }
 
@@ -145,9 +145,12 @@ std::string MCCoopSession::TraderName(size_t seat) const
 
 bool MCCoopSession::StillStands(const MCOffer& offer) const
 {
-    const MCCoopSeat& from = Campaign.Seats[offer.Trade.From];
-    const MCCoopSeat& to = Campaign.Seats[offer.Trade.To];
-    return from.Present && from.Player == offer.Maker && to.Present && to.Player == offer.Other &&
+    // (A player who left the briefing keeps their seat till the room is next made: gone from the session is gone.)
+    const std::vector<size_t> here = SeatsHere();
+    return std::ranges::contains(here, size_t{offer.Trade.From}) &&
+           std::ranges::contains(here, size_t{offer.Trade.To}) &&
+           Campaign.Seats[offer.Trade.From].Player == offer.Maker &&
+           Campaign.Seats[offer.Trade.To].Player == offer.Other &&
            MCCoopTrades::WhyNot(offer.Trade, HoldingsOf(offer.Trade.From), HoldingsOf(offer.Trade.To)) ==
                MCCoopTrades::MCWhyNot::None;
 }
@@ -155,10 +158,20 @@ bool MCCoopSession::StillStands(const MCOffer& offer) const
 void MCCoopSession::DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
 {
     // The host's own seat's change hands only with nothing in the player's (a MechWarrior held isn't a spare meanwhile).
-    // Each word after one that waits waits its turn.
-    if (OwnSeatIn.has_value() && IsOf(trade, OwnSeatIn) &&
-        (MCPlanningActions::HandBusy() || !_Trades.Waiting.empty()) && _Trades.Waiting.size() < MostWaiting)
+    // Each word after one that waits waits its turn, one a player: a game says its next once its last is answered.
+    if (OwnSeatIn.has_value() && IsOf(trade, OwnSeatIn) && (MCPlanningActions::HandBusy() || !_Trades.Waiting.empty()))
     {
+        const size_t speaker = SpeakerOf(act, trade);
+
+        if (std::ranges::any_of(_Trades.Waiting, [speaker](const auto& waiting)
+                                { return SpeakerOf(waiting.first, waiting.second) == speaker; }))
+        {
+            SDL_Log("Co-op: a word on seat %u's trade %u refused: seat %zu's last one still waits", trade.From,
+                    trade.Number, speaker);
+            RefuseTradeWord(act, trade);
+            return;
+        }
+
         _Trades.Waiting.emplace_back(act, trade);
         return;
     }
@@ -167,7 +180,7 @@ void MCCoopSession::DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
     {
         SDL_Log("Co-op: a word on seat %u's trade %u refused: there's no planning with trades", trade.From,
                 trade.Number);
-        TellOfTrade(MCCoopTradeAct::Refused, trade);
+        RefuseTradeWord(act, trade);
         return;
     }
 
@@ -183,7 +196,7 @@ void MCCoopSession::DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
     if (offer == _Trades.Offers.end() || offer->second.Trade != trade)
     {
         SDL_Log("Co-op: a word on seat %u's trade %u refused: it isn't out", trade.From, trade.Number);
-        TellOfTrade(MCCoopTradeAct::Refused, trade);
+        RefuseTradeWord(act, trade);
         return;
     }
 
@@ -204,6 +217,18 @@ void MCCoopSession::DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
                          : std::format(TradeTakenBackFormat, TraderName(trade.From), TraderName(trade.To)));
 }
 
+void MCCoopSession::RefuseTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
+{
+    if (const size_t speaker = SpeakerOf(act, trade); OwnSeatIn == speaker)
+    {
+        HearOfTrade(MCCoopTradeAct::Refused, trade);
+    }
+    else if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
+    {
+        MultiPlayer()->SendCoopTrade(MCCoopTradeAct::Refused, trade, Campaign.Seats[speaker].Player);
+    }
+}
+
 void MCCoopSession::MakeTrade(const MCCoopTrade& trade)
 {
     const MCOffer offer{
@@ -213,7 +238,7 @@ void MCCoopSession::MakeTrade(const MCCoopTrade& trade)
     {
         SDL_Log("Co-op: seat %u's trade %u with seat %u refused: the seats don't hold all it names", trade.From,
                 trade.Number, trade.To);
-        TellOfTrade(MCCoopTradeAct::Refused, trade);
+        RefuseTradeWord(MCCoopTradeAct::Make, trade);
         return;
     }
 

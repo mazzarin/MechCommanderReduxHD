@@ -81,9 +81,9 @@ bool MCTradeTable::ReadPartners(const MCCoopSession& session)
 {
     std::vector<MCPartner> partners;
 
-    for (size_t seat = 0; seat < session.Campaign.Seats.size(); ++seat)
+    for (const size_t seat : session.SeatsHere())
     {
-        if (session.Campaign.Seats[seat].Present && session.OwnSeatIn != seat)
+        if (session.OwnSeatIn != seat)
         {
             partners.push_back({.Seat = seat, .Name = session.Campaign.Seats[seat].Name});
         }

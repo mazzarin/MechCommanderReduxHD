@@ -2250,7 +2250,7 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
             return MCMechBay::JoinForce(*mech);
         }));
     CHECK_EQ(company.ForceMechList->Mechs.size(), force + 1);
-    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == company.ForceMechList->Mechs.back());
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == company.ForceMechList->Mechs.front());
     REQUIRE(onSeat([] { return MCComStar::Return(); }));
     CHECK_EQ(company.ForceMechList->Mechs.size(), force);
     CHECK_EQ(company.AssignedWarriorList->Warriors.size() + company.WarriorList->Warriors.size(), aboard + pilots);
@@ -2296,7 +2296,11 @@ TEST_CASE_ISOLATED("game: co-op save: a seat's account with ComStar round-trips,
     };
 
     const auto saysComStar = [&Entries](const std::vector<uint8_t>& bytes)
-    { return !std::ranges::search(bytes, Entries, {}, [](uint8_t byte) { return static_cast<char>(byte); }).empty(); };
+    {
+        return std::ranges::any_of(PacketsIn(bytes), [&Entries](const std::vector<uint8_t>& packet)
+                                   { return std::string(packet.begin(), packet.end()).contains(Entries); });
+    };
+
     const std::vector<uint8_t> empty = image();
     CHECK(!saysComStar(empty));
 
