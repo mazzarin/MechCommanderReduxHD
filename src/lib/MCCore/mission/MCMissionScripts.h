@@ -65,7 +65,7 @@ MCMissionScripts MCMissionScriptsOf(const MCMissionEntries& mission, const MCScr
 /// <summary>Why a mission's scripts end the game as it loads.</summary>
 struct MCScriptFault
 {
-    /// <summary>The script at fault, or the file it includes, without its folder ("zerogcity.abl"); empty: the mission names none.</summary>
+    /// <summary>The script at fault, or the file it includes, without its folder ("relief.abl"); empty: the mission names none.</summary>
     std::string File;
     /// <summary>The line of the mistake; 0 for a file that isn't there.</summary>
     int32_t Line = 0;
@@ -84,6 +84,6 @@ std::optional<MCScriptFault> MCScriptFaultOf(const MCMissionScripts& scripts, co
 
 /// <summary>
 /// <paramref name="fault"/> in a sentence after "Its script", "This map's script" or "The script" (<paramref name="whose"/>):
-/// "Its script zerogcity.abl has a mistake on line 9: undefined identifier."
+/// "Its script relief.abl has a mistake on line 9: undefined identifier."
 /// </summary>
 std::string MCScriptFaultText(std::string_view whose, const MCScriptFault& fault);
