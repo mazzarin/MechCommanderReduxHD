@@ -2039,48 +2039,69 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
 }
 
 /// <summary>
-/// On shared memory the pictures' room counts what their pages take, a third more than the pictures here: while memory is
-/// low they go until the system has what it was short of, not only until the pictures' own bytes fit.
+/// On shared memory the pictures' room counts what their pages take: a third more than the pictures here, three quarters
+/// more, or no more. While they fit it none goes. While memory is low they go until the system has what it was short of.
 /// </summary>
 TEST_CASE_ISOLATED("hd art: on shared memory the pictures give back what the system is short of, their pages counted")
 {
     constexpr int64_t MB = int64_t{1} << 20;
-    constexpr int64_t Pictures = 900 * MB;
+    constexpr uint64_t EightGb = uint64_t{8} << 30;
+    constexpr int64_t Pictures = 1400 * MB;
     constexpr int64_t Short = 192 * MB;
-    constexpr int32_t Steps = 40;
-    const auto pagesOf = [](int64_t pictures) { return pictures * 4 / 3; };
-    const auto system = std::make_shared<MCFakeMemorySystem>();
-    system->Total = uint64_t{4} << 30;
-    system->Budget = uint64_t{4} << 30;
-    system->SharesMemory = true;
-    MCFakeMemoryScope memory(system);
-    MCTestClock clock;
-    MCMemoryRoom::MCReader reader{"Test GPU", clock.Reads()};
-    MCMemoryLedger::MCShare pages{MCMemoryLedger::MCHolder::GpuHdPictures};
-    int64_t pictures = Pictures;
-    pages.Set({.Payload = pictures, .Allocated = pagesOf(pictures)});
-    MCHdArt::NextFrame(reader.Frame(static_cast<uint64_t>(pictures)).MemoryShort);
+    constexpr int64_t Fitting = 256 * MB;
+    constexpr int32_t FramesAStep = 60;
+    constexpr int32_t Frames = 20 * FramesAStep;
+    constexpr int64_t Hundred = 100;
 
-    for (int32_t step = 0; step < Steps; ++step)
+    for (const int64_t pagesPercent : {133, 175, 100})
     {
-        // What the pages gave back is the system's, which is low until it has what it was short of.
-        system->Spare = pagesOf(Pictures) - pagesOf(pictures) - Short;
-        system->Stands = *system->Spare < 0 ? MCMemoryRoom::MCStanding::Low : MCMemoryRoom::MCStanding::Between;
-        const bool isShort = reader.Frame(static_cast<uint64_t>(pictures)).MemoryShort;
-        const std::optional<uint64_t> room = MCHdArt::NextFrame(isShort);
-        REQUIRE(room.has_value());
-        // The renderer lets go of the pictures past their room, so much a frame (MCVulkanRenderer::TrimHdPictures).
-        const int64_t most = static_cast<int64_t>(MCMemoryRoom::TrimmedBytesPerFrame);
-        pictures = std::max(std::min(pictures, static_cast<int64_t>(*room)), pictures - most);
-        pages.Set({.Payload = pictures, .Allocated = pagesOf(pictures)});
-        clock.Now += MCMemoryRoom::LowStepInterval;
-    }
+        MCTest::Scope scope(std::format("pages of {}% of the pictures", pagesPercent));
+        const auto system = std::make_shared<MCFakeMemorySystem>();
+        system->Total = EightGb;
+        system->Budget = EightGb;
+        system->SharesMemory = true;
+        MCFakeMemoryScope memory(system);
+        const auto pagesOf = [pagesPercent](int64_t pictures) { return pictures * pagesPercent / Hundred; };
+        MCTestClock clock;
+        MCMemoryRoom::MCReader reader{"Test GPU", clock.Reads()};
+        MCMemoryLedger::MCShare pages{MCMemoryLedger::MCHolder::GpuHdPictures};
+        int64_t pictures = Pictures;
 
-    std::cout << std::format("  gave back {} MB of the {} MB the system was short of\n",
-                             (pagesOf(Pictures) - pagesOf(pictures)) / MB, Short / MB);
-    CHECK(pagesOf(Pictures) - pagesOf(pictures) >= Short);
-    // And not many more than that.
-    CHECK(pagesOf(Pictures) - pagesOf(pictures) <= 2 * Short);
+        // A frame: the renderer lets go of the pictures past their room, so much a frame
+        // (MCVulkanRenderer::TrimHdPictures).
+        const auto frame = [&]
+        {
+            pages.Set({.Payload = pictures, .Allocated = pagesOf(pictures)});
+            const bool isShort = reader.Frame(static_cast<uint64_t>(pictures)).MemoryShort;
+            const std::optional<uint64_t> room = MCHdArt::NextFrame(isShort);
+            REQUIRE(room.has_value());
+            const int64_t most = static_cast<int64_t>(MCMemoryRoom::TrimmedBytesPerFrame);
+            pictures = std::max(std::min(pictures, static_cast<int64_t>(*room)), pictures - most);
+            clock.Now += MCMemoryRoom::LowStepInterval / FramesAStep;
+        };
+
+        // A little to spare, less than the plan's: they fit the room they have.
+        system->Spare = Fitting;
+        system->Stands = MCMemoryRoom::MCStanding::Between;
+        frame();
+        CHECK(MCMemoryRoom::ArtRoom().Limited);
+        CHECK_EQ(pictures, Pictures);
+
+        for (int32_t i = 0; i < Frames; ++i)
+        {
+            // What the pages gave back is the system's, which is low until it has what it was short of.
+            system->Spare = pagesOf(Pictures) - pagesOf(pictures) - Short;
+            system->Stands = *system->Spare < 0 ? MCMemoryRoom::MCStanding::Low : MCMemoryRoom::MCStanding::Between;
+            frame();
+        }
+
+        const int64_t back = pagesOf(Pictures) - pagesOf(pictures);
+        std::cout << std::format("  pages of {}%: gave back {} MB of the {} MB the system was short of\n", pagesPercent,
+                                 back / MB, Short / MB);
+        CHECK(back >= Short);
+        // And not many more than that.
+        CHECK(back <= 2 * Short);
+    }
 }
 
 /// <summary>

@@ -803,14 +803,14 @@ namespace
         std::vector<std::pair<int32_t, std::shared_ptr<const std::vector<uint8_t>>>> streams;
         // Port-only: the bytes of the run found held, by where they lie, which its frames come from though the hold gives
         // them back meanwhile.
-        std::vector<std::pair<int32_t, MCFastFile::Held>> held;
+        std::unordered_map<int32_t, MCFastFile::Held> held;
         const auto isHeld = [&file, &held](const AheadRead& read)
         {
             std::optional<MCFastFile::Held> found = file.HeldOf(read.Entry.Index);
 
             if (found.has_value())
             {
-                held.emplace_back(EntryOf(read).Offset, std::move(*found));
+                held.try_emplace(EntryOf(read).Offset, std::move(*found));
             }
 
             return found.has_value();
@@ -977,7 +977,7 @@ namespace
 
             if (stream == nullptr)
             {
-                const auto found = std::ranges::find(held, entry.Offset, &decltype(held)::value_type::first);
+                const auto found = held.find(entry.Offset);
                 const std::optional<MCFastFile::Held> now =
                     found != held.end() ? std::optional(found->second) : file.HeldOf(asked.Index);
                 std::span<const uint8_t> stored;

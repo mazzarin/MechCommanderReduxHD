@@ -1737,9 +1737,16 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
         GiveBackHold(holdOver);
     }
 
-    // The room is what their pages take, and the renderer counts the pictures' own bytes.
-    return plan.PictureBytes.transform(
-        [&state](uint64_t bytes) { return static_cast<uint64_t>(static_cast<double>(bytes) / PagesShare(state)); });
+    if (!plan.PictureBytes.has_value())
+    {
+        return std::nullopt;
+    }
+
+    // The room is what their pages take, and the renderer counts the pictures' own bytes: as many of those go as the pages
+    // take past the room.
+    const MCMemoryLedger::MCFigures pictures = MCMemoryLedger::Of(MCMemoryLedger::MCHolder::GpuHdPictures);
+    const uint64_t over = Less(static_cast<uint64_t>(std::max<int64_t>(pictures.Allocated, 0)), *plan.PictureBytes);
+    return over == 0 ? *plan.PictureBytes : Less(static_cast<uint64_t>(std::max<int64_t>(pictures.Payload, 0)), over);
 }
 
 size_t MCHdArt::CachedBytes()

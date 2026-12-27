@@ -155,16 +155,6 @@ namespace MCHdArtParts
         frame.Colors = {};
         return picture;
     }
-
-    /// <summary>
-    /// Port-only (SPEC-memory.md: "the plan's own error, which the ledger measures"): how many times their own bytes the HD
-    /// pictures take on the GPU, in the pages they share: as last measured (MeasurePagesShare); until the first,
-    /// PagesShareFirst.
-    /// </summary>
-    double PagesShare(const State& state)
-    {
-        return state.GpuPagesShare.value_or(PagesShareFirst);
-    }
 }
 
 namespace
@@ -199,6 +189,16 @@ namespace
     {
         return !state.GpuFillOn || state.Ahead.Slots == nullptr ||
                ((state.OpeningDone || state.OpeningAtRoom) && GpuReadsDone(state.Ahead));
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-memory.md: "the plan's own error, which the ledger measures"): how many times their own bytes the HD
+    /// pictures take on the GPU, in the pages they share: as last measured (MeasurePagesShare); until the first,
+    /// PagesShareFirst.
+    /// </summary>
+    double PagesShare(const State& state)
+    {
+        return state.GpuPagesShare.value_or(PagesShareFirst);
     }
 
     /// <summary>
@@ -1213,7 +1213,7 @@ MCHdArt::GpuFill MCHdArt::GpuFillNow()
     std::scoped_lock lock(ahead.Lock);
     return GpuFill{.Fits = state.GpuFits,
                    .MissionBytes = state.GpuMissionBytes,
-                   .PagesShare = PagesShare(state),
+                   .PagesShare = state.GpuPagesShare.value_or(PagesShareFirst),
                    .Asked = ahead.GpuReads,
                    .Staged = ahead.GpuStaged,
                    .Up = state.GpuUp,
