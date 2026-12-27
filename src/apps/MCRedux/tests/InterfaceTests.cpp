@@ -27,6 +27,9 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectType.h"
 #include "platform/MCDisplay.h"
+#include "sprite/MCHdArt.h"
+#include "sprite/MCMechActor.h"
+#include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrain.h"
 
 #include <numbers>
@@ -1268,6 +1271,77 @@ namespace
         FAIL_CHECK(std::format("no open cell {} world units away", away));
         return from;
     }
+}
+
+/// <summary>
+/// Port-only (SPEC-first-use.md): an enemy 'Mech's jump to come has its frames read ahead (MCMechActor::MovesAhead) as a
+/// player's has, the take-off's at the facing it jumps from first of all; ordered to walk, or nothing, the enemy's
+/// moves ask for nothing there.
+/// </summary>
+TEST_CASE_ISOLATED("game: an enemy 'Mech's jump to come is read ahead, its walk not")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    const std::shared_ptr<MCTeam> enemies = MCBusyBattle::EnemyTeam();
+    REQUIRE(enemies != nullptr);
+    std::shared_ptr<MCBattleMech> mech;
+
+    for (const std::shared_ptr<MCMover>& mover : enemies->GetRoster())
+    {
+        if (mech = std::dynamic_pointer_cast<MCBattleMech>(mover);
+            mech != nullptr && mech->CanJump() != 0 && mech->GetPilot() != nullptr)
+        {
+            break;
+        }
+
+        mech = nullptr;
+    }
+
+    REQUIRE(mech != nullptr);
+    MCMechActor& actor = static_cast<MCMechActor&>(*mech->Appearance);
+    REQUIRE(actor.MechTree != nullptr);
+    std::vector<MCHdArt::PacketAhead> starts;
+    std::vector<MCHdArt::PacketAhead> soon;
+    std::vector<MCHdArt::PacketAhead> later;
+    std::vector<MCHdArt::PacketAhead> opening;
+    constexpr float WithinReach = 0.75f;
+    const MCVector3D goal = OpenPointAway(mech->GetPosition(), WithinReach * mech->GetJumpRange());
+    const auto orderedTo = [&](MCTacticalOrderCode code)
+    {
+        const MCWayPathPoint point{goal, true};
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Self, code, 0);
+        order.InitWayPath(std::span(&point, 1));
+        mech->GetPilot()->CurTacOrder = order;
+        mech->GetPilot()->MoveOrders.Path[0] = nullptr;
+        return actor.MovesAhead(*mech, starts, soon, later, opening);
+    };
+
+    // A walk there: where it goes is known, and nothing asked for.
+    const MCMovesAsked walk = orderedTo(MCTacticalOrderCode::MoveToPoint);
+    CHECK(!mech->MoveAhead().Facings.empty());
+    CHECK(!walk.Jump);
+    CHECK(!walk.FirstSteps.has_value());
+    CHECK((starts.empty() && soon.empty() && later.empty() && opening.empty()));
+
+    // A jump there.
+    const MCMovesAsked jump = orderedTo(MCTacticalOrderCode::JumpToPoint);
+    CHECK(mech->MoveAhead().Landing.has_value());
+    CHECK(jump.Jump);
+    CHECK(!jump.FirstSteps.has_value());
+    CHECK(opening.empty());
+    constexpr int32_t JumpGesture = 20;
+    const std::optional<MCGesturePacket> legs = actor.MechTree->GesturePacket(JumpGesture, 0, actor.LegsFacing(*mech));
+    REQUIRE(legs.has_value());
+    const std::filesystem::path takeOff =
+        MCHdArt::FolderOf(MCHdArt::MechShapeKey{SpriteManager()->PartFileName(MCMechPart::Legs, true),
+                                                actor.MechTree->FileNumbers[MCMechPart::Legs], legs->Packet});
+    REQUIRE(!starts.empty());
+    CHECK(starts.front().Folder == takeOff);
 }
 
 /// <summary>

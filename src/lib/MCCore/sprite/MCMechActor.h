@@ -211,7 +211,8 @@ public:
     /// frames: MCHdArt::ReadAs::Starts), <paramref name="soon"/> (whole) and <paramref name="later"/> (whole, as sets);
     /// standing with nowhere to go yet, its first steps whichever way it's sent (and a jump's take-off where it can
     /// jump) to <paramref name="opening"/> (MCHdArt::ReadAs::Opening: read after the load's own and the sets as a mission
-    /// opens, never waited for), its first steps once while it stands so.
+    /// opens, never waited for), its first steps once while it stands so. For another side's mech, a jump ordered or on
+    /// its path alone, and what follows it.
     /// </summary>
     /// <returns>What it asked for in place of ReadAhead's own asks.</returns>
     MCMovesAsked MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhead>& starts,

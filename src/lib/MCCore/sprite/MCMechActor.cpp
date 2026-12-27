@@ -2553,16 +2553,19 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
 {
     MCMovesAsked asked;
 
-    // The player's side's mechs: those the player moves and jumps.
-    if (HomeTeam() == nullptr || mech.GetAlignment() != HomeTeam()->Alignment)
-    {
-        return asked;
-    }
-
     const MCMoveAhead ahead = mech.MoveAhead();
 
     // With no pilot it never moves again.
     if (ahead.Goal == 0)
+    {
+        return asked;
+    }
+
+    // The player's side's mechs: those the player moves and jumps. Of the others, a jump to come alone: its first frame
+    // follows the stand it stops in by a few refreshes, too late to read it then (two at 240 Hz, 27 Dec).
+    const bool players = HomeTeam() != nullptr && mech.GetAlignment() == HomeTeam()->Alignment;
+
+    if (!players && !ahead.Landing.has_value())
     {
         return asked;
     }
@@ -2611,12 +2614,12 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
 
     // The legs' way to the path's next turn: each facing it passes, along the path's facings up to and with the first
     // that turns it (a turn in place to the path, or the next corner), and the seconds before it turns there. Walking,
-    // a mech turns 720 degrees a second: a corner's facings are drawn a few frames each.
+    // a mech turns 720 degrees a second: a corner's facings are drawn a few frames each. None for another side's mech.
     std::vector<float> way;
     float turnsIn = 0.0f;
     float facing = legsNow;
 
-    for (size_t step = 0; step < ahead.Facings.size(); ++step)
+    for (size_t step = 0; players && step < ahead.Facings.size(); ++step)
     {
         const float next = ahead.Facings[step];
         const std::vector<float> turn = TurnWay(facing, next);
