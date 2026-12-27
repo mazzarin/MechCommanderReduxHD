@@ -745,6 +745,29 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
     CHECK(Bytes(game.DataFolder() / "Missions" / "mycopy.ABL").contains(" OwnPass;"));
 
+    // So does one it includes by its folder too, as the game takes it, and not another by the script's own name.
+    const std::string scriptFile = std::format("data\\missions\\{}.abl", ScriptName);
+    const auto script = std::ranges::find(packed, scriptFile, &FastEntry::Name);
+    REQUIRE(script != packed.end());
+    std::string words(script->Data.begin(), script->Data.end());
+    constexpr std::string_view Included = "#include_ \"mybase_OWN.abi\"";
+    const size_t include = words.find(Included);
+    REQUIRE(include != std::string::npos);
+    words.replace(include, Included.size(), "#include \"data\\missions\\mybase_OWN.abi\"");
+    script->Data.assign(words.begin(), words.end());
+    WriteBytes(maps / "sent.dpk", dpk(room));
+    WriteBytes(game.DataFolder() / "Missions" / std::format("{}_OWN.abi", ScriptName), "// theirs\n");
+    CHECK_EQ(Run({"new", "bypath", "--from", OwnMap}).Code, Done);
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "bypath_OWN.abi"), OwnPart);
+    CHECK(!Bytes(game.TextPath("bypath")).contains("is missing"));
+
+    // Without the file, a copy has none, and the notes say so.
+    std::erase_if(packed, [](const FastEntry& entry) { return entry.Name == "data\\missions\\mybase_own.abi"; });
+    WriteBytes(maps / "sent.dpk", dpk(room));
+    CHECK_EQ(Run({"new", "without", "--from", OwnMap}).Code, Done);
+    CHECK(!std::filesystem::exists(game.DataFolder() / "Missions" / "without_OWN.abi"));
+    CHECK(Bytes(game.TextPath("without")).contains("The script file \"mybase_own.abi\" is missing."));
+
     // A single-player one is a ground to the editor, which reads only the match maps' finished missions.
     const MCEditorTestGame other("finished-dpk-solo");
     other.TakeUnitArchive();
@@ -806,6 +829,29 @@ TEST_CASE("Finished map: a map in the game's archives with its mission's text op
     REQUIRE(!room.empty());
     REQUIRE(!settings.empty());
     packed.push_back({.Name = "data\\missions\\mybase.mission.json", .Data = {text.begin(), text.end()}});
+
+    // Without the script that the mission's includes, it opens with a note.
+    {
+        std::vector<FastEntry> fewer = packed;
+        std::erase_if(fewer, [](const FastEntry& entry) { return entry.Name == "data\\missions\\mybase_own.abi"; });
+        REQUIRE_EQ(fewer.size() + 1, packed.size());
+        const std::vector<uint8_t> without = BuildFastFile(fewer);
+        const MCEditorTestGame game("finished-archived-without");
+        game.TakeUnitArchive();
+        WriteBytes(game.DataFolder().parent_path() / "MYBASE.FST", std::string(without.begin(), without.end()));
+        WriteBytes(game.DataFolder() / "savegame" / "mybase.mpk", room);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> maps = document.listMaps();
+        const MapListing* const listed = ByRoom(maps, OwnMap);
+        REQUIRE(listed != nullptr);
+        REQUIRE(document.openMission(listed->name, true, listed->room));
+        REQUIRE(document.readBackNotes.has_value());
+        CHECK(*document.readBackNotes ==
+              std::vector<std::string>{
+                  "The script uses the file \"mybase_OWN.abi\", which is missing. Your copy will not have it."});
+    }
+
     const std::vector<uint8_t> archive = BuildFastFile(packed);
     const MCEditorTestGame game("finished-archived");
     game.TakeUnitArchive();

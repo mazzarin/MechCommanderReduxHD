@@ -398,9 +398,10 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // A packed map's own script is packed as its mission is, by the name its script includes it by: without it, a save
         // under another name would leave it out of the mission.
         const bool isPackedText = text.has_value() && !isLooseText;
-        const std::string scriptPath = "Data\\Missions\\" + ownPartOf(readerOf(files), played);
-        const bool isPacked =
-            (!hasFiles || isPackedText || finished.has_value()) && files.sizeOf(scriptPath).has_value();
+        const OwnPart ownPart = ownPartOf(readerOf(files), played);
+        const std::string scriptPath = "Data\\Missions\\" + ownPart.file;
+        const bool isPartThere = isFileName(ownPart.file) && files.sizeOf(scriptPath).has_value();
+        const bool isPacked = (!hasFiles || isPackedText || finished.has_value()) && isPartThere;
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
 
         if (isPacked && !script.has_value())
@@ -447,6 +448,12 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             {
                 ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
             }
+        }
+        else if (isPackedText && ownPart.isNamed && !isPartThere)
+        {
+            // Reading the files back, above, says so of any file of the script's.
+            readBackNotes = {std::format(
+                "The script uses the file \"{}\", which is missing. Your copy will not have it.", ownPart.file)};
         }
 
         showEditor(match);
