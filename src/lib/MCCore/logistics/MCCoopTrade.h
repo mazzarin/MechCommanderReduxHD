@@ -86,6 +86,13 @@ namespace MCCoopTrades
 
     /// <summary>Whether <paramref name="trade"/> can be done between its seats' holdings as they are, and if not why.</summary>
     MCWhyNot WhyNot(const MCCoopTrade& trade, const MCCoopHoldings& from, const MCCoopHoldings& to);
+    /// <summary>Whether a seat of <paramref name="holdings"/> has each thing of <paramref name="gives"/> to hand over.</summary>
+    bool HasThings(const MCCoopHoldings& holdings, const MCCoopTradeSide& gives);
+    /// <summary>
+    /// Whether a seat of <paramref name="holdings"/> that hands over <paramref name="gives"/> for <paramref name="gets"/>
+    /// would own more units than a player may (MaxUnits).
+    /// </summary>
+    bool LacksRoom(const MCCoopHoldings& holdings, const MCCoopTradeSide& gives, const MCCoopTradeSide& gets);
 
     /// <summary>
     /// <paramref name="trade"/>, which can be done (<see cref="WhyNot"/>), done between its seats' companies, neither in

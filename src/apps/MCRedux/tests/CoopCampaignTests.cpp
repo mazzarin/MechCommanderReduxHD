@@ -2123,8 +2123,11 @@ TEST_CASE("co-op: a trade's message carries both its sides, and a malformed one 
     // The word the other's, or none there is.
     for (const uint8_t act : {static_cast<uint8_t>(MCCoopTradeAct::Done), uint8_t{200}})
     {
+        MCMPCoopTradeMessage head;
+        std::memcpy(&head, message.data(), sizeof(head));
+        head.Act = act;
         std::vector<uint8_t> wrong = message;
-        wrong[offsetof(MCMPCoopTradeMessage, Act)] = act;
+        std::memcpy(wrong.data(), &head, sizeof(head));
         CHECK(!MCReadCoopTrade(wrong).has_value());
     }
 

@@ -49,7 +49,8 @@ MCClassicLetters::MCWords MCClassicLetters::Letter(std::string_view utf8, const 
 {
     // At the window's own size, then scaled into the stage: drawn as sharp as the menus' words.
     const int size = std::max(static_cast<int>(std::lround(face.Capitals * pixels / CapitalsShare)), 1);
-    const double scale = face.Capitals / (size * CapitalsShare);
+    // Each row of theirs a row of the window's: only then are they sharp.
+    const double scale = 1.0 / pixels;
     const double lean = face.Lean * face.Capitals;
     std::string text(utf8);
     double across = scale * face.Width;
@@ -69,6 +70,7 @@ MCClassicLetters::MCWords MCClassicLetters::Letter(std::string_view utf8, const 
     const double baseline = metrics.ascent * scale;
     const double spare = room.Align == MCAlign::Middle ? std::max(room.Width - lean - width * across, 0.0) / 2 : 0.0;
 
+    const double top = std::round((room.Top + face.Capitals - baseline) * pixels) / pixels;
     // The letters lean about their box's top: their feet go left by the baseline's share.
     std::string shape = std::format("scale({:.5f},{:.5f})", across, scale);
 
@@ -80,8 +82,8 @@ MCClassicLetters::MCWords MCClassicLetters::Letter(std::string_view utf8, const 
     return {.Text = std::move(text),
             .Style = std::format("left:{:.3f}px;top:{:.3f}px;width:{}px;color:{};font-weight:{};font-size:{}px;"
                                  "line-height:{:.2f}px;transform:{}",
-                                 room.Left + spare + face.Lean * baseline, room.Top + face.Capitals - baseline,
-                                 width + 1, ink, face.Weight, size, metrics.ascent + metrics.descent, shape)};
+                                 room.Left + spare + face.Lean * baseline, top, width + 1, ink, face.Weight, size,
+                                 metrics.ascent + metrics.descent, shape)};
 }
 
 void MCClassicLetters::Bind(MCRmlModel& model, const std::string& name, std::vector<MCWords>& words)

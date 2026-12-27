@@ -93,6 +93,19 @@ namespace
     {
         return MCRmlArt::UnitSource(mech, nameIndex, states) + std::string(ending);
     }
+
+    /// <summary>A row's art at the painter's (0, 0), <paramref name="extra"/> pixels wider, its words' and icon's part 1998's.</summary>
+    void PaintRowArt(MCPainter& painter, std::string_view art, int extra)
+    {
+        if (extra > 0)
+        {
+            painter.PictureWidened(0, 0, RowArtWidth, RowArtHeight, art, extra,
+                                   {.Bottom = RowArtHeight, .SliceLeft = RowSliceLeft, .SliceWidth = RowSliceWidth});
+            return;
+        }
+
+        painter.Picture(0, 0, RowArtWidth, RowArtHeight, art);
+    }
 }
 
 const void* MCClassicInventory::MCRow::Key() const
@@ -193,21 +206,12 @@ std::vector<MCClassicInventory::MCRow> MCClassicInventory::Rows() const
         }
         case MCTab::Components:
         {
-            std::vector<std::shared_ptr<MCLogInventoryItem>> parts;
-
-            for (const std::shared_ptr<MCLogInventoryItem>& part : log->ComponentInventory->Items)
+            for (std::shared_ptr<MCLogInventoryItem>& part : log->ComponentInventory->Listed())
             {
-                if (part->ListIndex >= 0 && !lifted(part.get()))
+                if (!lifted(part.get()))
                 {
-                    parts.push_back(part);
+                    rows.push_back(MCRow{.Part = std::move(part)});
                 }
-            }
-
-            std::ranges::stable_sort(parts, {}, &MCLogInventoryItem::ListIndex);
-
-            for (std::shared_ptr<MCLogInventoryItem>& part : parts)
-            {
-                rows.push_back(MCRow{.Part = std::move(part)});
             }
 
             break;
@@ -226,7 +230,17 @@ std::vector<MCClassicInventory::MCRow> MCClassicInventory::Rows() const
         }
     }
 
+    if (_Out)
+    {
+        std::erase_if(rows, [this](const MCRow& row) { return _Out(row) > 0 && LeftOf(row) < 1; });
+    }
+
     return rows;
+}
+
+int32_t MCClassicInventory::CountOf(const MCRow& row)
+{
+    return row.Part != nullptr ? row.Part->Count : 1;
 }
 
 void MCClassicInventory::Refresh(bool resetScroll)
@@ -330,27 +344,14 @@ std::optional<MCClassicInventory::MCRow> MCClassicInventory::RowAt(int x, int y,
     return at.has_value() ? std::optional<MCRow>(rows[*at]) : std::nullopt;
 }
 
-void MCClassicInventory::PaintRowArt(MCPainter& painter, std::string_view art) const
-{
-    // On a wide stage as much wider as the list, its words and icon at 1998's places.
-    if (const int extra = _Host.LeftExtra(); extra > 0)
-    {
-        painter.PictureWidened(0, 0, RowArtWidth, RowArtHeight, art, extra,
-                               {.Bottom = RowArtHeight, .SliceLeft = RowSliceLeft, .SliceWidth = RowSliceWidth});
-        return;
-    }
-
-    painter.Picture(0, 0, RowArtWidth, RowArtHeight, art);
-}
-
-void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
+void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row, int extra, int32_t count)
 {
     // Release 12's DrawRow of each kind, at the painter's (0, 0).
     if (row.Part != nullptr)
     {
         const MCLogInventoryItem& part = *row.Part;
         const MCMasterComponent& component = MasterComponentList[part.MasterID];
-        PaintRowArt(painter, RowArtOf(part));
+        PaintRowArt(painter, RowArtOf(part), extra);
         painter.Text(NameLeft, NameTop, *YellowDropFont, component.Name);
         painter.Text(NameLeft, LineTop, *BlueDropFont, GameString(InventoryString));
         painter.Picture(SquareLeft, SquareTop, SquareSize, SquareSize, std::format(ComponentPicture, part.RangeIndex));
@@ -366,11 +367,11 @@ void MCClassicInventory::PaintRow(MCPainter& painter, const MCRow& row)
             }
         }
 
-        painter.Text(CountLeft, LineTop, *BlueDropFont, std::to_string(part.Count));
+        painter.Text(CountLeft, LineTop, *BlueDropFont, std::to_string(count));
         return;
     }
 
-    PaintRowArt(painter, RowArt);
+    PaintRowArt(painter, RowArt, extra);
 
     if (row.Warrior != nullptr)
     {
@@ -439,7 +440,8 @@ void MCClassicInventory::PaintList(MCPainter& painter)
         if (top + MCClassicTokens::InventoryList::RowHeight > _Scroll.Offset() && top < _Scroll.Offset() + Height())
         {
             MCPainter row = view.At(0, top);
-            PaintRow(row, rows[at]);
+            // On a wide stage as much wider as the list.
+            PaintRow(row, rows[at], _Host.LeftExtra(), LeftOf(rows[at]));
 
             if (_Greyed && _Greyed(rows[at]))
             {
@@ -456,7 +458,7 @@ void MCClassicInventory::PaintIcon(MCPainter& painter, const MCRow& row)
 {
     painter.Fill(0, 0, MCClassicTokens::Tile::IconSize, MCClassicTokens::Tile::IconSize, Black);
     MCPainter drawn = painter.At(-IconFromRowX, -IconFromRowY);
-    PaintRow(drawn, row);
+    PaintRow(drawn, row, 0, CountOf(row));
 }
 
 void MCClassicInventory::PaintAll(MCPainter& painter) const
@@ -473,7 +475,7 @@ void MCClassicInventory::PaintAll(MCPainter& painter) const
 
         for (const MCRow& row : scratch.Rows())
         {
-            scratch.PaintRow(painter, row);
+            PaintRow(painter, row, _Host.LeftExtra(), CountOf(row));
             scratch.ShowDetails(row);
             scratch.PaintInfo(painter);
         }

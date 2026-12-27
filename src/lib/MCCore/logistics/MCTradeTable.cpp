@@ -5,10 +5,16 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCUnitLimits.h"
+#include "linkup/MCSessionManager.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogVehicle.h"
+#include "main/MCLogVehicleList.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
+#include "network/MCMultiPlayer.h"
 
 namespace
 {
@@ -19,6 +25,11 @@ namespace
     constexpr int32_t HeldGrowth = 15;
     constexpr int32_t HeldTimes = 10;
     constexpr int32_t MostHeldSteps = 100;
+
+    constexpr std::string_view PartnerLimitFormat = "{} can't have more than {} 'Mechs and vehicles.";
+
+    /// <summary>How long the buttons show before they take a press, once an offer has come or gone (ms).</summary>
+    constexpr uint64_t TurnMs = 500;
 
     /// <summary>A trade's side with nothing on it (ComStar's counter has no sides).</summary>
     const MCCoopTradeSide& NothingOn()
@@ -54,8 +65,17 @@ bool MCTradeTable::Here()
     return session.has_value() && session->get().TradesHere();
 }
 
+bool MCTradeTable::OnScreen(bool until)
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const bool left = game == nullptr || game->SessionManager == nullptr || game->SessionManager->MyPlayerID == 0;
+    return left ? until : Here();
+}
+
 void MCTradeTable::Open()
 {
+    _Turn.reset();
+    _TurnedAt.reset();
     static_cast<void>(Follow());
 
     const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
@@ -75,6 +95,23 @@ void MCTradeTable::Open()
             return;
         }
     }
+}
+
+std::optional<std::string> MCTradeTable::OfferedBy()
+{
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+
+    if (!session.has_value() || !session->get().TradesHere())
+    {
+        return std::nullopt;
+    }
+
+    const std::vector<MCCoopSeat>& seats = session->get().Campaign.Seats;
+    const auto& offers = session->get().Offers();
+    const auto offer = std::ranges::find_if(
+        offers, [&](const auto& made)
+        { return session->get().OwnSeatIn == size_t{made.second.Trade.To} && made.first < seats.size(); });
+    return offer != offers.end() ? std::optional(seats[offer->first].Name) : std::nullopt;
 }
 
 bool MCTradeTable::ReadPartners(const MCCoopSession& session)
@@ -134,9 +171,7 @@ bool MCTradeTable::Follow()
         _Seen = seen;
         changed = true;
 
-        // A trade made is off the table once it's done; declined, taken back or gone, it's there to change and make again.
-        std::erase_if(_Drafts, [&trades](const auto& draft)
-                      { return trades.WordOnOwnTrade(draft.second.Made) == MCCoopTradeAct::Done; });
+        DropDone(trades);
     }
 
     if (changed)
@@ -144,7 +179,52 @@ bool MCTradeTable::Follow()
         Tidy();
     }
 
+    FollowTurn();
     return changed;
+}
+
+void MCTradeTable::DropDone(const MCCoopSession& trades)
+{
+    // A trade made is off the table once it's done; declined, taken back or gone, it's there to change and make again.
+    std::erase_if(_Drafts, [&trades](const auto& draft)
+                  { return trades.WordOnOwnTrade(draft.second.Made) == MCCoopTradeAct::Done; });
+}
+
+MCTradeTable::MCTurn MCTradeTable::Turn() const
+{
+    const MCOptionalRef<const MCCoopTrade> offer = Offer();
+    const MCStage stage = Stage();
+    return {.Seat = Seat(),
+            .Stage = stage,
+            .Offer = offer.has_value() ? offer->get().Number : 0,
+            .Lease = stage == MCStage::ComStar ? Lease() : MCLease::Lease,
+            .Cuts = _Cuts};
+}
+
+void MCTradeTable::FollowTurn()
+{
+    const MCTurn turn = Turn();
+
+    if (_Turn.has_value() && _Turn != turn)
+    {
+        _TurnedAt = SDL_GetTicks();
+    }
+
+    _Turn = turn;
+}
+
+bool MCTradeTable::Settled() const
+{
+    // (What changed since the table was last followed hasn't been drawn yet.)
+    return _Turn == Turn() && (!_TurnedAt.has_value() || SDL_GetTicks() - *_TurnedAt >= TurnMs);
+}
+
+void MCTradeTable::HoldButton()
+{
+    if (!Settled())
+    {
+        _TurnedAt = SDL_GetTicks();
+    }
 }
 
 void MCTradeTable::Choose(size_t partner)
@@ -156,6 +236,8 @@ void MCTradeTable::Choose(size_t partner)
 
     _Chosen = partner;
     _Seen.reset();
+    _Turn.reset();
+    _TurnedAt.reset();
     static_cast<void>(Follow());
 }
 
@@ -243,6 +325,112 @@ int32_t MCTradeTable::Left(MCSide side, const MCCoopTraded& thing) const
     return holdings.has_value() ? holdings->Most(thing) - CountOn(side, thing) : 0;
 }
 
+MCCoopTraded MCTradeTable::TradedOf(const MCLogPart& unit)
+{
+    return {.Kind = unit.PartType == MCLogPart::MechPart ? MCCoopThing::Mech : MCCoopThing::Vehicle,
+            .Thing = unit.SeatNumber};
+}
+
+MCCoopTraded MCTradeTable::TradedOf(const MCLogWarrior& warrior)
+{
+    return {.Kind = MCCoopThing::MechWarrior, .Thing = warrior.SeatNumber};
+}
+
+MCCoopTraded MCTradeTable::TradedOf(const MCLogInventoryItem& part)
+{
+    return {.Kind = MCCoopThing::Part, .Thing = part.MasterID};
+}
+
+std::vector<MCCoopHoldings> MCTradeTable::Everyones()
+{
+    std::vector<MCCoopHoldings> all;
+    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
+
+    if (!Here())
+    {
+        return all;
+    }
+
+    for (const size_t seat : session->get().SeatsHere())
+    {
+        if (const MCOptionalRef<const MCCoopCompany> company = session->get().SeatToShow(seat); company.has_value())
+        {
+            all.emplace_back(*company);
+        }
+    }
+
+    return all;
+}
+
+std::vector<MCCoopTraded> MCTradeTable::LeftOf(MCSide side, MCCoopThing kind) const
+{
+    std::vector<MCCoopTraded> left;
+    const std::optional<MCCoopHoldings> holdings = Holdings(side);
+
+    if (!holdings.has_value())
+    {
+        return left;
+    }
+
+    const auto add = [&](const auto& things)
+    {
+        for (const auto& held : things)
+        {
+            if (const MCCoopTraded thing = TradedOf(*held); Left(side, thing) > 0)
+            {
+                left.push_back(thing);
+            }
+        }
+    };
+
+    switch (kind)
+    {
+        case MCCoopThing::Mech:
+            add(holdings->Mechs().Mechs);
+            break;
+        case MCCoopThing::Vehicle:
+            add(holdings->Vehicles().Vehicles);
+            break;
+        case MCCoopThing::MechWarrior:
+            add(holdings->MechWarriors().Warriors);
+            break;
+        case MCCoopThing::Part:
+            add(holdings->Parts().Listed());
+            break;
+    }
+
+    return left;
+}
+
+MCTradeTable::MCFound MCTradeTable::Found(MCSide side, const MCCoopTraded& thing)
+{
+    if (Stage() == MCStage::ComStar)
+    {
+        return {.Unit = LeaseUnit()};
+    }
+
+    const std::optional<MCCoopHoldings> holdings = Holdings(side);
+
+    if (!holdings.has_value())
+    {
+        return {};
+    }
+
+    switch (thing.Kind)
+    {
+        case MCCoopThing::Mech:
+            return {.Unit = holdings->Mech(thing.Thing)};
+        case MCCoopThing::Vehicle:
+            return {.Unit = holdings->Vehicle(thing.Thing)};
+        case MCCoopThing::MechWarrior:
+            return {.Warrior = holdings->MechWarrior(thing.Thing)};
+        case MCCoopThing::Part:
+            return {.Part = holdings->Part(thing.Thing)};
+    }
+
+    return {};
+}
+
 bool MCTradeTable::CanPut(MCSide side, const MCCoopTraded& thing) const
 {
     if (Stage() != MCStage::Making || Left(side, thing) < 1)
@@ -305,6 +493,11 @@ bool MCTradeTable::TakeOff(MCSide side, size_t row)
 
 int32_t MCTradeTable::Stepped(int32_t now, int32_t steps, int32_t least, int32_t most)
 {
+    if (steps == 0)
+    {
+        return now;
+    }
+
     // From an end that isn't a round step, the first arrow goes to the next one that is.
     const int32_t round = now % PointsStep;
     const int64_t from = steps < 0 && round != 0 ? int64_t{now} - round + PointsStep : int64_t{now} - round;
@@ -334,7 +527,10 @@ bool MCTradeTable::StepPoints(MCSide side, int32_t steps)
 
 int32_t MCTradeTable::PointsLeft() const
 {
-    return ResourcePoints - On(MCSide::Give).Points + On(MCSide::Get).Points;
+    // (Asked for more than a player can have, it's the most: such a trade can't be made.)
+    const int64_t left = int64_t{ResourcePoints} - On(MCSide::Give).Points + On(MCSide::Get).Points;
+    return static_cast<int32_t>(
+        std::clamp<int64_t>(left, std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max()));
 }
 
 MCCoopTrade MCTradeTable::Made() const
@@ -374,12 +570,14 @@ bool MCTradeTable::Trade()
     }
 
     const size_t seat = *Seat();
-    const std::optional<uint32_t> number = MCCoopSession::Current()->get().SayOfTrade(MCCoopTradeAct::Make, Made());
+    MCCoopSession& session = *MCCoopSession::Current();
+    const std::optional<uint32_t> number = session.SayOfTrade(MCCoopTradeAct::Make, Made());
 
-    // (Its word may be in already, the host's own trade done at once: Follow reads it by the number.)
+    // The host's own gift is done by now: off the table at once, or a second click gave it again.
     if (number.has_value())
     {
         _Drafts[seat].Made = *number;
+        DropDone(session);
     }
 
     _Seen.reset();
@@ -409,7 +607,7 @@ bool MCTradeTable::Cancel()
 
 bool MCTradeTable::Clear()
 {
-    if (Stage() != MCStage::Making || (On(MCSide::Give).Empty() && On(MCSide::Get).Empty()))
+    if (!CanPress(MCButton::Clear))
     {
         return false;
     }
@@ -427,9 +625,93 @@ void MCTradeTable::Tidy()
 
     if (draft != _Drafts.end() && gives.has_value() && gets.has_value())
     {
+        const std::pair before(draft->second.Gives, draft->second.Asks);
         CutTo(draft->second.Gives, *gives);
         CutTo(draft->second.Asks, *gets);
+        _Cuts += before == std::pair(draft->second.Gives, draft->second.Asks) ? 0 : 1;
     }
+}
+
+// The amounts and the buttons
+
+int32_t MCTradeTable::After(MCAmount amount, int32_t steps) const
+{
+    return amount == MCAmount::ComStar ? AmountAfter(steps) : PointsAfter(static_cast<MCSide>(amount), steps);
+}
+
+bool MCTradeTable::Step(MCAmount amount, int32_t steps)
+{
+    return amount == MCAmount::ComStar ? StepAmount(steps) : StepPoints(static_cast<MCSide>(amount), steps);
+}
+
+bool MCTradeTable::CanPress(MCButton button) const
+{
+    switch (button)
+    {
+        case MCButton::Clear:
+            return Stage() == MCStage::Making && (!On(MCSide::Give).Empty() || !On(MCSide::Get).Empty());
+        case MCButton::Trade:
+            return CanTrade();
+        case MCButton::Cancel:
+            return Stage() == MCStage::Waiting && !Unanswered();
+        case MCButton::Decline:
+            return Stage() == MCStage::Offered && !Unanswered();
+        case MCButton::Accept:
+            return CanAccept();
+        case MCButton::PayBack:
+            return Stage() == MCStage::ComStar && PaysBack() > 0;
+        case MCButton::Borrow:
+            return Stage() == MCStage::ComStar && CanBorrow();
+        case MCButton::Lease:
+            return Stage() == MCStage::ComStar && CanPressLease();
+    }
+
+    return false;
+}
+
+bool MCTradeTable::NeedsRoom(MCButton button) const
+{
+    const bool acts = (button == MCButton::Trade && Stage() == MCStage::Making) ||
+                      (button == MCButton::Accept && Stage() == MCStage::Offered);
+    return acts && !Unanswered() && WhyNot() == MCCoopTrades::MCWhyNot::Room;
+}
+
+std::string MCTradeTable::NoRoomText() const
+{
+    const std::optional<MCCoopHoldings> own = Holdings(MCSide::Give);
+    return own.has_value() && MCCoopTrades::LacksRoom(*own, On(MCSide::Give), On(MCSide::Get))
+               ? UnitLimitText()
+               : std::format(PartnerLimitFormat, PartnerName(), MaxUnits());
+}
+
+bool MCTradeTable::Press(MCButton button)
+{
+    if (!Settled() || !CanPress(button))
+    {
+        return false;
+    }
+
+    switch (button)
+    {
+        case MCButton::Clear:
+            return Clear();
+        case MCButton::Trade:
+            return Trade();
+        case MCButton::Cancel:
+            return Cancel();
+        case MCButton::Decline:
+            return Decline();
+        case MCButton::Accept:
+            return Accept();
+        case MCButton::PayBack:
+            return PayBack();
+        case MCButton::Borrow:
+            return Borrow();
+        case MCButton::Lease:
+            return PressLease();
+    }
+
+    return false;
 }
 
 // ComStar's counter

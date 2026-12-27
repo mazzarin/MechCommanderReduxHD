@@ -169,7 +169,7 @@ MCRmlGameFonts::MCLettering MCRmlClassic::LetteringAt(float scale)
     return {.Way = MCWay::Strokes};
 }
 
-MCRmlClassic::MCPanePlace MCRmlClassic::PaneOf(int stageWidth)
+MCRmlClassic::MCPanePlace MCRmlClassic::PaneOf(int stageWidth, double most)
 {
     using MCClassicTokens::Campaign::WidestPlainHeight;
     using MCClassicTokens::Campaign::WidestPlainWidth;
@@ -180,8 +180,9 @@ MCRmlClassic::MCPanePlace MCRmlClassic::PaneOf(int stageWidth)
         return {.Left = MCClassicTokens::Screen::PaneLeft + stageWidth - ScreenWidth};
     }
 
-    const double scale =
-        static_cast<double>(stageWidth) * WidestPlainHeight / (static_cast<double>(WidestPlainWidth) * ScreenHeight);
+    const double scale = std::min(static_cast<double>(stageWidth) * WidestPlainHeight /
+                                      (static_cast<double>(WidestPlainWidth) * ScreenHeight),
+                                  most);
     const int left = stageWidth - static_cast<int>(std::floor(PaneWidth * scale));
     return {.Left = left, .Scale = static_cast<double>(stageWidth - left) / PaneWidth};
 }

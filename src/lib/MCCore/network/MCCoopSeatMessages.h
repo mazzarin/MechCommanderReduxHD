@@ -447,6 +447,12 @@ enum class MCCoopOp : uint8_t
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
 inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::ReturnLease) + 1;
 
+/// <summary>Port-only (Redux HD): whether <paramref name="op"/> is one with ComStar.</summary>
+constexpr bool MCIsComStarOp(MCCoopOp op)
+{
+    return op >= MCCoopOp::Borrow && op <= MCCoopOp::ReturnLease;
+}
+
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what became of a guest's copy of the campaign
 /// when it took the host's save (MCCoopOp::SaveTaken's Value). Sent as its number (MCCoopOp).

@@ -50,8 +50,7 @@ namespace
     {
         using MCCoopTrades::MCWhyNot;
 
-        if (std::ranges::any_of(gives.Things, [&holdings](const MCCoopTraded& thing)
-                                { return thing.Count < 1 || holdings.Most(thing) < thing.Count; }))
+        if (!MCCoopTrades::HasThings(holdings, gives))
         {
             return MCWhyNot::Gone;
         }
@@ -64,9 +63,7 @@ namespace
             return MCWhyNot::Points;
         }
 
-        // (A seat past the limit already, from salvage, can still hand units over, or as many as it gets.)
-        const int32_t more = UnitsOf(gets) - UnitsOf(gives);
-        return more > 0 && holdings.Units() + more > MaxUnits() ? MCWhyNot::Room : MCWhyNot::None;
+        return MCCoopTrades::LacksRoom(holdings, gives, gets) ? MCWhyNot::Room : MCWhyNot::None;
     }
 
     /// <summary>What one side hands over, on its way to the other seat.</summary>
@@ -278,6 +275,19 @@ MCCoopTrades::MCWhyNot MCCoopTrades::WhyNot(const MCCoopTrade& trade, const MCCo
 
     const MCWhyNot why = WhyNotSide(from, trade.Gives, trade.Asks);
     return why != MCWhyNot::None ? why : WhyNotSide(to, trade.Asks, trade.Gives);
+}
+
+bool MCCoopTrades::HasThings(const MCCoopHoldings& holdings, const MCCoopTradeSide& gives)
+{
+    return std::ranges::all_of(gives.Things, [&holdings](const MCCoopTraded& thing)
+                               { return thing.Count >= 1 && holdings.Most(thing) >= thing.Count; });
+}
+
+bool MCCoopTrades::LacksRoom(const MCCoopHoldings& holdings, const MCCoopTradeSide& gives, const MCCoopTradeSide& gets)
+{
+    // (A seat past the limit already, from salvage, can still hand units over, or as many as it gets.)
+    const int32_t more = UnitsOf(gets) - UnitsOf(gives);
+    return more > 0 && holdings.Units() + more > MaxUnits();
 }
 
 void MCCoopTrades::Do(const MCCoopTrade& trade, MCCoopCompany& from, MCCoopCompany& to)

@@ -96,6 +96,8 @@ public:
 
     /// <summary>The item at list position <paramref name="index"/>, or null.</summary>
     std::shared_ptr<MCLogInventoryItem> GetItemInfo(int32_t index) const;
+    /// <summary>Port-only: the spare components a screen's list shows, in its order (each one's row, ListIndex).</summary>
+    std::vector<std::shared_ptr<MCLogInventoryItem>> Listed() const;
 
     /// <summary>Adds <paramref name="count"/> to the count of the item with master id <paramref name="masterID"/> (not below 0).</summary>
     void AddCountToItem(int32_t count, int32_t masterID);

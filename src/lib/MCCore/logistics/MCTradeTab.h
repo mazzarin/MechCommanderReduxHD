@@ -18,17 +18,8 @@ public:
     using MCSide = MCTradeTable::MCSide;
 
     /// <summary>The tab's buttons (their elements' ids: <see cref="Buttons"/>).</summary>
-    enum class MCButton : uint8_t
-    {
-        Clear,
-        Trade,
-        Cancel,
-        Decline,
-        Accept,
-        PayBack,
-        Borrow,
-        Lease,
-    };
+    using MCButton = MCTradeTable::MCButton;
+    using MCFound = MCTradeTable::MCFound;
 
     static constexpr std::array<std::pair<const char*, MCButton>, 8> Buttons = {{{"tr-clear", MCButton::Clear},
                                                                                  {"tr-trade", MCButton::Trade},
@@ -74,14 +65,6 @@ public:
         bool operator==(const MCSideShown&) const = default;
     };
 
-    /// <summary>What a row stands for, as its seat holds it now (one is set; none once it's gone).</summary>
-    struct MCFound
-    {
-        std::shared_ptr<MCLogPart> Unit;
-        std::shared_ptr<MCLogWarrior> Warrior;
-        std::shared_ptr<MCLogInventoryItem> Part;
-    };
-
     explicit MCTradeTab(MCCampaignScreen& screen);
 
     /// <summary>The values bound into the campaign's model (a card's and a good's types declared there before it).</summary>
@@ -105,19 +88,9 @@ public:
     /// <summary>Whether another has been chosen, or come first, since the lists were last filled: nothing of the last one's stays picked.</summary>
     bool Turned() const;
 
-    /// <summary>A thing as a trade names it: by its number in its seat, a part by its kind.</summary>
-    static MCCoopTraded TradedOf(const MCLogPart& unit);
-    static MCCoopTraded TradedOf(const MCLogWarrior& warrior);
-    static MCCoopTraded TradedOf(const MCLogInventoryItem& part);
-
     /// <summary>The thing in row <paramref name="index"/> of <paramref name="place"/> (Give, Get or Theirs), and as it shows.</summary>
     std::optional<MCCoopTraded> ThingAt(MCPlace place, size_t index) const;
     MCOptionalRef<const MCRow> RowAt(MCPlace place, size_t index) const;
-    /// <summary>
-    /// <paramref name="thing"/> as <paramref name="side"/>'s seat holds it; at ComStar's counter the 'Mech it leases.
-    /// </summary>
-    MCFound Found(MCSide side, const MCCoopTraded& thing) const;
-
     /// <summary>
     /// The one move of a thing at <paramref name="place"/>, row <paramref name="index"/> of it: onto the table (the
     /// player's own, from the INVENTORY; the other's), off it, or ComStar's 'Mech leased. False when it can't.
@@ -138,13 +111,7 @@ public:
     const std::vector<MCName>& Names() const { return _Names; }
 
 private:
-    /// <summary>What an amount's arrows step: a side's points, or what ComStar lends or is paid back.</summary>
-    enum class MCAmount : uint8_t
-    {
-        Give,
-        Get,
-        ComStar,
-    };
+    using MCAmount = MCTradeTable::MCAmount;
 
     /// <summary>
     /// An amount's stepper: its choices are the amount a step back, as it is, and a step on (at an end, without the one
@@ -162,8 +129,6 @@ private:
     std::optional<size_t> PartnerSeat() const { return Table().Partners()[Table().Chosen()].Seat; }
     /// <summary>Which of the tab's steppers <paramref name="control"/> is, if one.</summary>
     static std::optional<MCAmount> AmountOf(const Rml::Element& control);
-    int32_t After(MCAmount amount, int32_t steps) const;
-    void Move(MCAmount amount, int32_t steps);
     /// <summary>The arrow the mouse holds pressed, and its amount.</summary>
     std::pair<int32_t, MCAmount> HeldArrow() const;
     /// <summary>The steppers and the switch in the document as the table stands.</summary>

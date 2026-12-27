@@ -40,6 +40,8 @@ public:
 
     /// <summary>The ticker's help line: release 12's string <paramref name="id"/>, or none (cleared).</summary>
     virtual void ShowHelp(std::optional<uint32_t> id) = 0;
+    /// <summary>Port-only: the ticker's help line in our own words, over what 1998 has no string for.</summary>
+    virtual void ShowHelpLine(std::string_view words) = 0;
     /// <summary>The bar's zones' hover help, its buttons' lights off first (release 12's): whether one holds the mouse.</summary>
     virtual bool BarHover(int x, int y) = 0;
     /// <summary>The bar's buttons pressed: whether one took it.</summary>

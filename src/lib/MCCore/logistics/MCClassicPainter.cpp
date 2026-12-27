@@ -441,6 +441,13 @@ std::string MCPainter::ColourOf(uint8_t index)
     return Colours()[index];
 }
 
+std::string MCPainter::LetteringInk(std::string_view picture, MCRmlArt::MCZone zone, std::string_view retail)
+{
+    const std::optional<SDL_Color> lettering = MCRmlArt::LetteringColour(picture, zone);
+    return lettering.has_value() ? std::format("#{:02x}{:02x}{:02x}", lettering->r, lettering->g, lettering->b)
+                                 : std::string(retail);
+}
+
 const std::string& MCPainter::FadeOverColour()
 {
     static const std::string colour = OverColour(

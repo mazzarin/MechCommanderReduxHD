@@ -2,10 +2,8 @@
 #include "logistics/MCTradeTab.h"
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCComStar.h"
-#include "logistics/MCCoopSession.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuDialog.h"
-#include "logistics/MCUnitLimits.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
@@ -51,6 +49,24 @@ namespace
     MCSide SideOf(MCPlace place)
     {
         return place == MCPlace::Give ? MCSide::Give : MCSide::Get;
+    }
+
+    /// <summary>What a trade calls the things of an INVENTORY's kind.</summary>
+    MCCoopThing ThingOf(MCStock kind)
+    {
+        switch (kind)
+        {
+            case MCStock::Mechs:
+                return MCCoopThing::Mech;
+            case MCStock::Vehicles:
+                return MCCoopThing::Vehicle;
+            case MCStock::MechWarriors:
+                return MCCoopThing::MechWarrior;
+            case MCStock::Components:
+                break;
+        }
+
+        return MCCoopThing::Part;
     }
 }
 
@@ -110,11 +126,19 @@ bool MCTradeTab::OnFrame()
 
     if (const int32_t steps = _Held.Steps(arrow, Rml::GetSystemInterface()->GetElapsedTime()); steps != 0)
     {
-        Move(_HeldAmount, steps);
+        _Due = Table().Step(_HeldAmount, steps) || _Due;
     }
 
     Mark();
     const bool followed = Table().Follow();
+
+    // Its buttons act as they're let go of.
+    if (const Rml::Element* under = _Screen.Layer().Context().GetHoverElement();
+        under != nullptr && under->IsPseudoClassSet(PressedClass))
+    {
+        Table().HoldButton();
+    }
+
     return std::exchange(_Due, false) || followed;
 }
 
@@ -157,13 +181,13 @@ void MCTradeTab::Fill(MCStock kind, const std::optional<std::pair<MCSide, MCCoop
 
     for (const MCAmount amount : {MCAmount::Give, MCAmount::Get, MCAmount::ComStar})
     {
-        const int32_t now = After(amount, 0);
+        const int32_t now = table.After(amount, 0);
         MCStepper& stepper = _Steppers[static_cast<size_t>(amount)];
         stepper = {};
 
         for (const int32_t steps : {-1, 0, 1})
         {
-            const int32_t points = After(amount, steps);
+            const int32_t points = table.After(amount, steps);
 
             if (steps != 0 && points == now)
             {
@@ -188,7 +212,7 @@ void MCTradeTab::FillSide(MCSide side)
 
     for (const MCCoopTraded& thing : on.Things)
     {
-        const MCFound found = Found(side, thing);
+        const MCFound found = Table().Found(side, thing);
         MCRow row = RowOf(found, thing.Count);
         row.Card.Picked = row.Good.Picked = IsPicked(side, thing);
 
@@ -203,11 +227,11 @@ void MCTradeTab::FillSide(MCSide side)
 
 void MCTradeTab::FillTheirs(MCStock kind)
 {
-    const MCTradeTable& table = Table();
+    MCTradeTable& table = Table();
     _PointsLeft = MCGroupedPoints(table.PointsLeft());
     _Waiting = std::format(WaitingFormat, table.PartnerName());
     _CanTrade = table.CanTrade() || table.CanAccept();
-    _CanClear = !table.On(MCSide::Give).Empty() || !table.On(MCSide::Get).Empty();
+    _CanClear = table.CanPress(MCButton::Clear);
     const std::optional<MCCoopHoldings> theirs = table.Holdings(MCSide::Get);
 
     if (!theirs.has_value())
@@ -220,61 +244,18 @@ void MCTradeTab::FillTheirs(MCStock kind)
     _TheirPoints = MCGroupedPoints(theirs->Points());
 
     // What they have left to hand over, of the kind the INVENTORY shows.
-    const auto add = [&](const MCCoopTraded& thing)
+    for (const MCCoopTraded& thing : table.LeftOf(MCSide::Get, ThingOf(kind)))
     {
-        if (const int32_t left = table.Left(MCSide::Get, thing); left > 0)
+        MCRow row = RowOf(table.Found(MCSide::Get, thing), table.Left(MCSide::Get, thing));
+        row.Card.Picked = row.Good.Picked = IsPicked(MCSide::Get, thing);
+
+        if (table.CountOn(MCSide::Get, thing) > 0)
         {
-            MCRow row = RowOf(Found(MCSide::Get, thing), left);
-            row.Card.Picked = row.Good.Picked = IsPicked(MCSide::Get, thing);
-
-            if (table.CountOn(MCSide::Get, thing) > 0)
-            {
-                row.Good.Note = MCLogisticsTabs::LeftWord;
-            }
-
-            _Theirs.push_back(std::move(row));
-            _TheirThings.push_back(thing);
+            row.Good.Note = MCLogisticsTabs::LeftWord;
         }
-    };
 
-    switch (kind)
-    {
-        case MCStock::Mechs:
-        {
-            for (const std::shared_ptr<MCLogMech>& mech : theirs->Mechs().Mechs)
-            {
-                add(TradedOf(*mech));
-            }
-
-            break;
-        }
-        case MCStock::Vehicles:
-        {
-            for (const std::shared_ptr<MCLogVehicle>& vehicle : theirs->Vehicles().Vehicles)
-            {
-                add(TradedOf(*vehicle));
-            }
-
-            break;
-        }
-        case MCStock::MechWarriors:
-        {
-            for (const std::shared_ptr<MCLogWarrior>& warrior : theirs->MechWarriors().Warriors)
-            {
-                add(TradedOf(*warrior));
-            }
-
-            break;
-        }
-        case MCStock::Components:
-        {
-            for (const std::shared_ptr<MCLogInventoryItem>& part : MCLogisticsTabs::Spares(theirs->Parts()))
-            {
-                add(TradedOf(*part));
-            }
-
-            break;
-        }
+        _Theirs.push_back(std::move(row));
+        _TheirThings.push_back(thing);
     }
 
     _Count = MCLogisticsTabs::CountOf(kind, _Theirs.size());
@@ -282,10 +263,10 @@ void MCTradeTab::FillTheirs(MCStock kind)
 
 void MCTradeTab::FillComStar()
 {
-    const MCTradeTable& table = Table();
+    MCTradeTable& table = Table();
     // Its counter's one 'Mech, whether it's out on lease or not.
     const MCCoopTraded leased;
-    MCRow row = RowOf(Found(MCSide::Get, leased), 1);
+    MCRow row = RowOf(table.Found(MCSide::Get, leased), 1);
     row.Card.Picked = IsPicked(MCSide::Get, leased);
     _Theirs.push_back(std::move(row));
     _TheirThings.push_back(leased);
@@ -323,43 +304,17 @@ bool MCTradeTab::IsPicked(MCSide side, const MCCoopTraded& thing) const
 std::vector<std::string> MCTradeTab::PicturesAhead()
 {
     std::vector<std::string> sources;
-    const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current();
 
-    if (!MCTradeTable::Here())
+    for (const MCCoopHoldings& holdings : MCTradeTable::Everyones())
     {
-        return sources;
-    }
-
-    for (const size_t seat : session->get().SeatsHere())
-    {
-        if (const MCOptionalRef<const MCCoopCompany> company = session->get().SeatToShow(seat); company.has_value())
-        {
-            const MCCoopHoldings holdings(*company);
-            std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.MechWarriors()), std::back_inserter(sources));
-            std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.Parts()), std::back_inserter(sources));
-        }
+        std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.MechWarriors()), std::back_inserter(sources));
+        std::ranges::move(MCLogisticsTabs::PicturesOf(holdings.Parts()), std::back_inserter(sources));
     }
 
     return sources;
 }
 
 // Its things and their moves
-
-MCCoopTraded MCTradeTab::TradedOf(const MCLogPart& unit)
-{
-    return {.Kind = unit.PartType == MCLogPart::MechPart ? MCCoopThing::Mech : MCCoopThing::Vehicle,
-            .Thing = unit.SeatNumber};
-}
-
-MCCoopTraded MCTradeTab::TradedOf(const MCLogWarrior& warrior)
-{
-    return {.Kind = MCCoopThing::MechWarrior, .Thing = warrior.SeatNumber};
-}
-
-MCCoopTraded MCTradeTab::TradedOf(const MCLogInventoryItem& part)
-{
-    return {.Kind = MCCoopThing::Part, .Thing = part.MasterID};
-}
 
 std::optional<MCCoopTraded> MCTradeTab::ThingAt(MCPlace place, size_t index) const
 {
@@ -372,35 +327,6 @@ MCOptionalRef<const MCTradeTab::MCRow> MCTradeTab::RowAt(MCPlace place, size_t i
 {
     const std::vector<MCRow>& rows = place == MCPlace::Theirs ? _Theirs : Side(SideOf(place)).Things;
     return index < rows.size() ? MCOptionalRef<const MCRow>(rows[index]) : std::nullopt;
-}
-
-MCTradeTab::MCFound MCTradeTab::Found(MCSide side, const MCCoopTraded& thing) const
-{
-    if (Table().Stage() == MCStage::ComStar)
-    {
-        return {.Unit = Table().LeaseUnit()};
-    }
-
-    const std::optional<MCCoopHoldings> holdings = Table().Holdings(side);
-
-    if (!holdings.has_value())
-    {
-        return {};
-    }
-
-    switch (thing.Kind)
-    {
-        case MCCoopThing::Mech:
-            return {.Unit = holdings->Mech(thing.Thing)};
-        case MCCoopThing::Vehicle:
-            return {.Unit = holdings->Vehicle(thing.Thing)};
-        case MCCoopThing::MechWarrior:
-            return {.Warrior = holdings->MechWarrior(thing.Thing)};
-        case MCCoopThing::Part:
-            return {.Part = holdings->Part(thing.Thing)};
-    }
-
-    return {};
 }
 
 bool MCTradeTab::Takes(MCPlace from, MCPlace onto) const
@@ -465,19 +391,6 @@ std::optional<MCTradeTab::MCAmount> MCTradeTab::AmountOf(const Rml::Element& con
     return found != StepperIds.end() ? std::optional(static_cast<MCAmount>(found - StepperIds.begin())) : std::nullopt;
 }
 
-int32_t MCTradeTab::After(MCAmount amount, int32_t steps) const
-{
-    return amount == MCAmount::ComStar ? Table().AmountAfter(steps)
-                                       : Table().PointsAfter(static_cast<MCSide>(amount), steps);
-}
-
-void MCTradeTab::Move(MCAmount amount, int32_t steps)
-{
-    _Due = (amount == MCAmount::ComStar ? Table().StepAmount(steps)
-                                        : Table().StepPoints(static_cast<MCSide>(amount), steps)) ||
-           _Due;
-}
-
 void MCTradeTab::Step(const Rml::Element& control, int choice)
 {
     const std::optional<MCAmount> amount = AmountOf(control);
@@ -485,7 +398,7 @@ void MCTradeTab::Step(const Rml::Element& control, int choice)
     // The click an arrow held ends with steps no further.
     if (amount.has_value() && !_Held.Stepped())
     {
-        Move(*amount, choice - _Steppers[static_cast<size_t>(*amount)].At);
+        static_cast<void>(Table().Step(*amount, choice - _Steppers[static_cast<size_t>(*amount)].At));
     }
 
     _Due = true;
@@ -534,45 +447,13 @@ void MCTradeTab::Mark() const
 
 void MCTradeTab::Press(MCButton button)
 {
-    MCTradeTable& table = Table();
-    bool done = false;
-
     // More units than a player may have: said, as the store says it.
-    if ((button == MCButton::Trade || button == MCButton::Accept) && !MCTradeTable::Unanswered() &&
-        table.WhyNot() == MCCoopTrades::MCWhyNot::Room)
+    if (Table().NeedsRoom(button))
     {
-        ShowLogMessage(UnitLimitText());
+        ShowLogMessage(Table().NoRoomText());
     }
 
-    switch (button)
-    {
-        case MCButton::Clear:
-            done = table.Clear();
-            break;
-        case MCButton::Trade:
-            done = table.Trade();
-            break;
-        case MCButton::Cancel:
-            done = table.Cancel();
-            break;
-        case MCButton::Decline:
-            done = table.Decline();
-            break;
-        case MCButton::Accept:
-            done = table.Accept();
-            break;
-        case MCButton::PayBack:
-            done = table.PayBack();
-            break;
-        case MCButton::Borrow:
-            done = table.Borrow();
-            break;
-        case MCButton::Lease:
-            done = table.PressLease();
-            break;
-    }
-
-    if (!done)
+    if (!Table().Press(button))
     {
         PlayLogSound(MCMenuSounds::RefusedSound);
     }

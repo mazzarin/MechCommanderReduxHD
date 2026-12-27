@@ -68,7 +68,7 @@ namespace
 
     /// <summary>The page's help ids by zone (the zones are the page's tokens).</summary>
     constexpr uint32_t PointsHelp = 0x1f;
-    constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
+    using MCClassicTokens::Inventory::TabHelp;
     static_assert(MCClassicTokens::MechBay::TabHover.size() == MCClassicInventory::Tabs);
     static_assert(MCClassicTokens::MechBay::TabClick.size() == MCClassicInventory::Tabs);
     /// <summary>The inventory's help by tab, on its rows and its pane alike.</summary>

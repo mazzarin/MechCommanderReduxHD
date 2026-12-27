@@ -1068,6 +1068,8 @@ namespace MCClassicTokens
     /// <summary>The inventory's rows and INVENTORY INFORMATION (MCClassicInventory).</summary>
     namespace Inventory
     {
+        /// <summary>The tabs' help (release 12's strings).</summary>
+        inline constexpr std::array<uint32_t, 4> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
         /// <summary>The tab's header's place and size.</summary>
         inline constexpr int HeaderLeft = 0xc4;
         inline constexpr int HeaderTop = 0x65;
@@ -1189,6 +1191,134 @@ namespace MCClassicTokens
         /// <summary>The icon carried (release 12's MCDragIcon from an inventory row): the row's (2, 1) at its corner.</summary>
         inline constexpr int IconFromRowX = 2;
         inline constexpr int IconFromRowY = 1;
+    }
+
+    /// <summary>
+    /// Port-only (co-op's TRADE in CLASSIC, logistics/MCTradeClassic; the workspace's SPEC-coop.md): one table on the black
+    /// of PURCHASING's picture's right part, in 1998's places there (x 210 to 640), and under it the other's list in
+    /// BRIEFING's READY AREA's well, as wide as the right part.
+    /// </summary>
+    namespace Trade
+    {
+        /// <summary>
+        /// The right part drawn no larger than this (21:9's), wider windows' too: the other's list, under the table, keeps two
+        /// rows (PURCHASING's and the 'MECH BAY's right parts are lists from their tops, and may lose more).
+        /// </summary>
+        inline constexpr double MostPaneScale = 1.35;
+
+        /// <summary>The palette's entries round a slot (a row's square's teal) and round a number.</summary>
+        inline constexpr uint8_t SlotEdge = 0xe7;
+        inline constexpr uint8_t NumberEdge = 0x36;
+
+        /// <summary>The labels' left, TRADE WITH's row and its names' buttons, ComStar's last at the right.</summary>
+        inline constexpr int LabelLeft = 222;
+        inline constexpr int WithTop = 29;
+        inline constexpr int NamesLeft = 276;
+        inline constexpr int NamesTop = 24;
+        inline constexpr int NamesStep = 68;
+        inline constexpr int NameWidth = 67;
+        inline constexpr int NameHeight = 18;
+        inline constexpr int ComStarLeft = 560;
+
+        /// <summary>YOU GIVE and YOU GET: their strips, their slots under them (more than three scroll), their RP.</summary>
+        inline constexpr std::array<int, 2> SideLefts = {219, 426};
+        inline constexpr int SideWidth = 201;
+        inline constexpr int StripTop = 47;
+        inline constexpr int StripHeight = 14;
+        inline constexpr int SlotsTop = 64;
+        inline constexpr int SlotStep = 36;
+        inline constexpr int SlotHeight = 35;
+        inline constexpr int SlotsShown = 3;
+        inline constexpr int SlotsHeight = SlotsShown * SlotStep;
+        /// <summary>A slot's width with its side's column shown, and the row in a slot: 1998's, its square on the slot's edge.</summary>
+        inline constexpr int NarrowSlotWidth = SideWidth - Scroll::SliderWidth - 1;
+        inline constexpr int RowInSlot = -1;
+
+        /// <summary>A number's box, its figures' right and top in it, and its arrows right of it (the purchase window's).</summary>
+        inline constexpr int NumberWidth = 50;
+        inline constexpr int NumberHeight = 17;
+        inline constexpr int FiguresRight = NumberWidth - 4;
+        inline constexpr int FiguresTop = 5;
+        inline constexpr int ArrowsLeft = NumberWidth + 2;
+        inline constexpr int UpTop = 1;
+        inline constexpr int DownTop = 9;
+        inline constexpr int PointsTop = 178;
+        inline constexpr int PointsLabel = 3;
+        inline constexpr int PointsBox = 20;
+
+        /// <summary>RP REMAINING and the other's RP (or WAITING FOR), their figures' right.</summary>
+        inline constexpr int RemainingTop = 217;
+        inline constexpr int TheirPointsTop = 228;
+        inline constexpr int WaitingTop = 223;
+        inline constexpr int RemainingRight = 334;
+
+        /// <summary>The metal buttons (BEGIN MISSION's height), their row on the table and on ComStar's counter.</summary>
+        inline constexpr int ButtonHeight = 19;
+        inline constexpr int ButtonsTop = 219;
+        inline constexpr int ComStarButtonsTop = 95;
+        /// <summary>Their lefts and widths: the main one's, the one's beside it, CLEAR's and LEASE's narrower.</summary>
+        inline constexpr int MainLeft = 540;
+        inline constexpr int MainWidth = 87;
+        inline constexpr int OtherLeft = 454;
+        inline constexpr int OtherWidth = 80;
+        inline constexpr int ClearLeft = 467;
+        inline constexpr int LeaseLeft = 542;
+        inline constexpr int ShortWidth = 67;
+
+        /// <summary>ComStar's counter: its rows, their figures' left.</summary>
+        inline constexpr int OwedTop = 57;
+        inline constexpr int InterestTop = 70;
+        inline constexpr int AmountTop = 84;
+        inline constexpr int CounterLeft = 298;
+
+        /// <summary>
+        /// The other's list's well: its top under the table and under ComStar's counter, its header's words' place and its
+        /// list's top from it, the list's bottom from the page's.
+        /// </summary>
+        inline constexpr int WellTop = 252;
+        inline constexpr int ComStarWellTop = 125;
+        inline constexpr int HeaderLeft = 220;
+        inline constexpr int HeaderDown = 3;
+        inline constexpr int HeaderWidth = 400;
+        inline constexpr int ListLeft = 217;
+        inline constexpr int ListDown = 19;
+        inline constexpr int ListUp = 8;
+        inline constexpr int ListWidth = 415;
+        inline constexpr int ListContentWidth = ListWidth - Scroll::SliderWidth;
+        /// <summary>The well's black round the list: over it, under it and at its right.</summary>
+        inline constexpr int ListEdge = 1;
+        /// <summary>Its rows, two across: 1998's as much wider, their steps, their rows' height (less the art's black).</summary>
+        inline constexpr int Columns = 2;
+        inline constexpr int ColumnStep = 198;
+        inline constexpr int RowStep = 39;
+        inline constexpr int RowHeight = 34;
+        inline constexpr int RowWidth = 196;
+        /// <summary>ComStar's one row, across the list: its price's right and top, its button.</summary>
+        inline constexpr int LeaseRowWidth = 398;
+        inline constexpr int LeaseCostRight = 527;
+        inline constexpr int LeaseCostTop = 158;
+        inline constexpr int LeaseTop = 151;
+
+        /// <summary>
+        /// The well is READY AREA's, BRIEFING's picture's (<see cref="Campaign::Bands"/>' last two), made as wide as the right
+        /// part: its header's rows, the rows of its list's repeated for its height, its foot's.
+        /// </summary>
+        inline constexpr std::array<MCPainter::MCBand, 2> WellBands = {Campaign::Bands[4], Campaign::Bands[5]};
+        inline constexpr int WellPictureWidth = 211;
+        inline constexpr int WellHeaderRow = 331;
+        inline constexpr int WellListRow = 345;
+        inline constexpr int WellRepeatRow = 350;
+        inline constexpr int WellFootRow = 470;
+        /// <summary>
+        /// Its own words in its header, READY AREA (without the strip's black edges): the colour the campaign letters them
+        /// in is the header's.
+        /// </summary>
+        inline constexpr MCRmlArt::MCZone WellWords{.Left = 10, .Top = WellHeaderRow + 1, .Width = 60, .Height = 12};
+        /// <summary>
+        /// The header's metal is drawn this much further left, past its left edge's line: its READY AREA's words cut away.
+        /// </summary>
+        inline constexpr int WellWordsWidth = 72;
+        inline constexpr int WellEdgeWidth = 2;
     }
 
     /// <summary>The room (MCRoomClassic).</summary>

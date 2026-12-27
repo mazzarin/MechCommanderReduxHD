@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopSession.h"
+#include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMatchMaps.h"
@@ -35,8 +36,9 @@ namespace
 bool MCCoopSession::TradesHere() const
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    // (Out of the room, as its planning closes, there's nobody to ask.)
     return OwnSeatIn.has_value() && game != nullptr && game->SessionManager != nullptr &&
-           game->PlayersLacking(MCMatchFeature::CoopTrades).empty();
+           game->SessionManager->MyPlayerID != 0 && game->PlayersLacking(MCMatchFeature::CoopTrades).empty();
 }
 
 MCOptionalRef<const MCCoopCompany> MCCoopSession::SeatToShow(size_t seat)
@@ -76,7 +78,6 @@ std::optional<uint32_t> MCCoopSession::SayOfTrade(MCCoopTradeAct act, MCCoopTrad
     {
         trade.Number = ++_Trades.Made;
         trade.From = static_cast<uint8_t>(*OwnSeatIn);
-        _Trades.OwnWord.reset();
     }
 
     const uint32_t number = trade.Number;
@@ -98,8 +99,8 @@ std::optional<uint32_t> MCCoopSession::SayOfTrade(MCCoopTradeAct act, MCCoopTrad
 
 std::optional<MCCoopTradeAct> MCCoopSession::WordOnOwnTrade(uint32_t number) const
 {
-    return _Trades.OwnWord.has_value() && _Trades.OwnWord->first == number ? std::optional(_Trades.OwnWord->second)
-                                                                           : std::nullopt;
+    const auto word = _Trades.OwnWords.find(number);
+    return word != _Trades.OwnWords.end() ? std::optional(word->second) : std::nullopt;
 }
 
 void MCCoopSession::TakeTrade(uint32_t from, MCCoopTradeAct act, const MCCoopTrade& trade)
@@ -204,8 +205,7 @@ void MCCoopSession::DoTradeWord(MCCoopTradeAct act, const MCCoopTrade& trade)
     {
         if (!StillStands(offer->second) || !DoTrade(trade))
         {
-            TellOfTrade(MCCoopTradeAct::Off, trade,
-                        std::format(TradeOffFormat, TraderName(trade.From), TraderName(trade.To)));
+            EndOffer(trade);
         }
 
         return;
@@ -271,10 +271,8 @@ bool MCCoopSession::DoTrade(const MCCoopTrade& trade)
     SDL_Log("Co-op: seat %u's trade %u with seat %u done: %s for %s", trade.From, trade.Number, trade.To, gives.c_str(),
             asks.empty() ? "nothing" : asks.c_str());
 
-    for (const size_t seat : seats)
-    {
-        SendSeatState(seat, 0, MCCoopAnswer::None);
-    }
+    SendSeatState(seats.front(), 0, MCCoopAnswer::None, MCSentAs::Change, true);
+    SendSeatState(seats.back(), 0, MCCoopAnswer::None);
 
     const std::string from = TraderName(trade.From);
     const std::string to = TraderName(trade.To);
@@ -331,9 +329,10 @@ void MCCoopSession::HearOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade)
         std::erase_if(_Trades.Offers, [&trade](const auto& offer) { return Same(offer.second.Trade, trade); });
     }
 
-    if (OwnSeatIn == size_t{trade.From} && trade.Number == _Trades.Made)
+    // (Not one made by a player who had this seat before.)
+    if (OwnSeatIn == size_t{trade.From} && trade.Number <= _Trades.Made)
     {
-        _Trades.OwnWord.emplace(trade.Number, act);
+        _Trades.OwnWords.insert_or_assign(trade.Number, act);
     }
 
     if (!_Trades.Said.has_value() || !Same(_Trades.Said->second, trade))
@@ -376,11 +375,30 @@ void MCCoopSession::TendTrades()
         }
     }
 
-    for (const MCCoopTrade& trade : off)
+    std::ranges::for_each(off, std::bind_front(&MCCoopSession::EndOffer, this));
+}
+
+void MCCoopSession::EndOffer(const MCCoopTrade& trade)
+{
+    TellOfTrade(MCCoopTradeAct::Off, trade, std::format(TradeOffFormat, TraderName(trade.From), TraderName(trade.To)));
+}
+
+void MCCoopSession::DropOffersOf(size_t seat)
+{
+    const MCCoopHoldings holdings = HoldingsOf(seat);
+    std::vector<MCCoopTrade> off;
+
+    for (const MCOffer& offer : std::views::values(_Trades.Offers))
     {
-        TellOfTrade(MCCoopTradeAct::Off, trade,
-                    std::format(TradeOffFormat, TraderName(trade.From), TraderName(trade.To)));
+        const MCCoopTrade& trade = offer.Trade;
+
+        if (IsOf(trade, seat) && !MCCoopTrades::HasThings(holdings, trade.From == seat ? trade.Gives : trade.Asks))
+        {
+            off.push_back(trade);
+        }
     }
+
+    std::ranges::for_each(off, std::bind_front(&MCCoopSession::EndOffer, this));
 }
 
 void MCCoopSession::TellComStar()

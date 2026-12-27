@@ -19,6 +19,7 @@
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCMechBayClassic.h"
 #include "logistics/MCPurchaseClassic.h"
+#include "logistics/MCTradeClassic.h"
 #include "logistics/MCSmuti.h"
 #include "ui/MCRmlClassic.h"
 
@@ -106,6 +107,8 @@ public:
     /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
+    /// <summary>Co-op's TRADE: a test's look.</summary>
+    const MCTradeClassic& TradePage() const { return _TradePage; }
     /// <summary>The unit BRIEFING's box shows (the tests); null with none.</summary>
     std::shared_ptr<MCLogPart> BoxUnit() const;
     MCPlanningActions::MCOpen& Open() const override;
@@ -216,6 +219,7 @@ private:
     void OnMouse(int kind, int x, int y, int button);
     /// <summary>The ticker's help line: release 12's string <paramref name="id"/>, or none (cleared).</summary>
     void ShowHelp(std::optional<uint32_t> id) override;
+    void ShowHelpLine(std::string_view words) override;
     /// <summary>A match's player whose light the stage's point is on; none elsewhere.</summary>
     std::optional<MCRoomModel::MCPlayer> PlayerAt(int x, int y) const;
     /// <summary>The bar's zones the page's own hover help shares (release 12's ShowHoverHelp's first five); handled.</summary>
@@ -291,6 +295,8 @@ private:
     void PaintTradeButton(MCPainter& painter, int face) const;
     /// <summary>TRADE's button's word, over it.</summary>
     std::vector<MCClassicLetters::MCWords> BarWords() const;
+    /// <summary>The window's pixels a 1998 pixel of the right part is drawn at (TRADE's lettered words').</summary>
+    double PanePixels() const;
     /// <summary>BRIEFING's row <paramref name="y"/> as 1998's tabs had it, where TRADE's button moved them down.</summary>
     int TabRow(int y) const;
     /// <summary>
@@ -459,9 +465,10 @@ private:
     std::vector<MCClassicMatch::MCLight> _Lights;
     bool _LaunchPressed = false;
 
-    // PURCHASING, the 'MECH BAY, and the message box over every page.
+    // PURCHASING, the 'MECH BAY, co-op's TRADE, and the message box over every page.
     MCPurchaseClassic _Purchase{*this};
     MCMechBayClassic _MechBay{*this};
+    MCTradeClassic _TradePage{*this};
     std::optional<MCMessage> _Message;
     std::optional<MCSlide> _Slide;
     /// <summary>The page a press of the bar left, until the page it pressed shows (the screen may wait for its pictures).</summary>
@@ -486,6 +493,9 @@ private:
     /// <summary>The page's picture's right part, in the right part's element under its pane.</summary>
     std::vector<MCDrawn> _PaneDrawn;
     std::vector<MCDrawn> _StoreDrawn;
+    /// <summary>TRADE's words over it, and over its picture in a slide.</summary>
+    std::vector<MCClassicLetters::MCWords> _PaneWords;
+    std::vector<MCClassicLetters::MCWords> _SlideWords;
     std::vector<MCDrawn> _Icon;
     /// <summary>
     /// Port-only: past 16:9, BRIEFING's picture in a slide to or from it, on the stage (unscaled) under the slide's

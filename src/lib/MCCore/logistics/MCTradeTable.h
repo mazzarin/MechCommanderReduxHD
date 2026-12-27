@@ -18,6 +18,10 @@
 #include <vector>
 
 class MCCoopSession;
+class MCLogMech;
+class MCLogPart;
+class MCLogWarrior;
+struct MCLogInventoryItem;
 
 class MCTradeTable
 {
@@ -63,6 +67,35 @@ public:
         End,
     };
 
+    /// <summary>The screen's buttons (each style draws the ones its <see cref="Stage"/> has).</summary>
+    enum class MCButton : uint8_t
+    {
+        Clear,
+        Trade,
+        Cancel,
+        Decline,
+        Accept,
+        PayBack,
+        Borrow,
+        Lease,
+    };
+
+    /// <summary>What an amount's arrows step: a side's points, or what ComStar lends or is paid back.</summary>
+    enum class MCAmount : uint8_t
+    {
+        Give,
+        Get,
+        ComStar,
+    };
+
+    /// <summary>What a thing on a list stands for, as its seat holds it now (one is set; none once it's gone).</summary>
+    struct MCFound
+    {
+        std::shared_ptr<MCLogPart> Unit;
+        std::shared_ptr<MCLogWarrior> Warrior;
+        std::shared_ptr<MCLogInventoryItem> Part;
+    };
+
     static constexpr std::string_view ComStarName = "ComStar";
     /// <summary>What an arrow moves an amount of resource points by.</summary>
     static constexpr int32_t PointsStep = 1'000;
@@ -71,6 +104,19 @@ public:
 
     /// <summary>Whether this planning has TRADE (MCCoopSession::TradesHere).</summary>
     static bool Here();
+    /// <summary>
+    /// Whether the planning's screen has TRADE, having had it until now or not (<paramref name="until"/>):
+    /// <see cref="Here"/>, but once this machine has left the room its screen closes as it was.
+    /// </summary>
+    static bool OnScreen(bool until);
+
+    /// <summary>Who has an offer out to this game's player (the first of them); none: no one has.</summary>
+    static std::optional<std::string> OfferedBy();
+
+    /// <summary>A thing as a trade names it: by its number in its seat, a part by its kind.</summary>
+    static MCCoopTraded TradedOf(const MCLogPart& unit);
+    static MCCoopTraded TradedOf(const MCLogWarrior& warrior);
+    static MCCoopTraded TradedOf(const MCLogInventoryItem& part);
 
     /// <summary>TRADE shown: with whoever has an offer out to this player, else with who was last chosen.</summary>
     void Open();
@@ -96,6 +142,16 @@ public:
     int32_t CountOn(MCSide side, const MCCoopTraded& thing) const;
     /// <summary>How many of <paramref name="thing"/> its side has left off the table, that it may hand over.</summary>
     int32_t Left(MCSide side, const MCCoopTraded& thing) const;
+    /// <summary>What every player here holds, to read its pictures ahead.</summary>
+    static std::vector<MCCoopHoldings> Everyones();
+    /// <summary>
+    /// What <paramref name="side"/> has left off the table of <paramref name="kind"/>, in the order its lists have it.
+    /// </summary>
+    std::vector<MCCoopTraded> LeftOf(MCSide side, MCCoopThing kind) const;
+    /// <summary>
+    /// <paramref name="thing"/> as <paramref name="side"/>'s seat holds it; at ComStar's counter the 'Mech it leases.
+    /// </summary>
+    MCFound Found(MCSide side, const MCCoopTraded& thing);
     /// <summary>Whether one more of <paramref name="thing"/> can go on the table from <paramref name="side"/>.</summary>
     bool CanPut(MCSide side, const MCCoopTraded& thing) const;
     /// <summary>One <paramref name="thing"/> onto the table; false, nothing done, unless <see cref="CanPut"/>.</summary>
@@ -125,6 +181,36 @@ public:
     [[nodiscard]] bool Clear();
     /// <summary>Whether this player's last word waits for the host's: nothing more can be said till then.</summary>
     static bool Unanswered();
+
+    // ---- The amounts and the buttons ----
+
+    /// <summary><paramref name="amount"/> <paramref name="steps"/> arrows on (0: as it is).</summary>
+    int32_t After(MCAmount amount, int32_t steps) const;
+    /// <summary><paramref name="amount"/> moved by <paramref name="steps"/> arrows; whether it moved.</summary>
+    [[nodiscard]] bool Step(MCAmount amount, int32_t steps);
+
+    /// <summary>Whether <paramref name="button"/> would do anything now.</summary>
+    bool CanPress(MCButton button) const;
+    /// <summary>
+    /// Whether <paramref name="button"/> is TRADE or ACCEPT and only the units a player may have keep it from acting: the
+    /// style says so (<see cref="NoRoomText"/>) as it's pressed. (The host's own limit may let an offer stand that this
+    /// game's doesn't.)
+    /// </summary>
+    bool NeedsRoom(MCButton button) const;
+    /// <summary>Then: whose units are too many, this player's (<see cref="UnitLimitText"/>) or the partner's.</summary>
+    std::string NoRoomText() const;
+    /// <summary>What <paramref name="button"/> does; false, nothing done, when it can't or isn't <see cref="Settled"/>.</summary>
+    [[nodiscard]] bool Press(MCButton button);
+    /// <summary>
+    /// Whether what shows has stood a moment: an offer that comes or goes changes the buttons under the mouse (TRADE's and
+    /// ACCEPT's place is one), and a press meant for the one before isn't the next one's.
+    /// </summary>
+    bool Settled() const;
+    /// <summary>
+    /// Each frame a button is held down, where it acts as it's let go of: what it was pressed for may have changed since,
+    /// so a table not <see cref="Settled"/> isn't until a moment after.
+    /// </summary>
+    void HoldButton();
 
     // ---- ComStar's counter ----
 
@@ -164,7 +250,27 @@ private:
         bool operator==(const MCSeen&) const = default;
     };
 
+    /// <summary>
+    /// What the buttons are for: who with, the stage, the offer that shows (its number; 0 without one), what LEASE's does,
+    /// and how often something put on the table has gone from it (<see cref="Tidy"/>).
+    /// </summary>
+    struct MCTurn
+    {
+        std::optional<size_t> Seat;
+        MCStage Stage = MCStage::Making;
+        uint32_t Offer = 0;
+        MCLease Lease = MCLease::Lease;
+        uint32_t Cuts = 0;
+
+        bool operator==(const MCTurn&) const = default;
+    };
+
     std::optional<size_t> Seat() const { return _Partners[_Chosen].Seat; }
+    /// <summary>The trades put together that are done by now, off the table.</summary>
+    void DropDone(const MCCoopSession& trades);
+    MCTurn Turn() const;
+    /// <summary>The time noted when <see cref="MCTurn"/> changed by itself, not by TRADE's opening or a partner chosen.</summary>
+    void FollowTurn();
     /// <summary>The offer that shows: the partner's to this player, else this player's to them; none with neither.</summary>
     MCOptionalRef<const MCCoopTrade> Offer() const;
     /// <summary>The trade put together, as <see cref="MCCoopSession"/> takes it.</summary>
@@ -184,6 +290,11 @@ private:
     /// <summary>What's put together for each seat.</summary>
     std::map<size_t, MCDraft> _Drafts;
     std::optional<MCSeen> _Seen;
+    /// <summary>What the buttons were for last frame (none: just opened or chosen), and when that changed (ms).</summary>
+    std::optional<MCTurn> _Turn;
+    std::optional<uint64_t> _TurnedAt;
+    /// <summary><see cref="MCTurn::Cuts"/>.</summary>
+    uint32_t _Cuts = 0;
     int32_t _Amount = FirstAmount;
     std::shared_ptr<MCLogMech> _LeaseUnit;
 };

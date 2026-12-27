@@ -85,7 +85,8 @@ namespace MCRmlClassic
         double Scale = 1.0;
     };
 
-    MCPanePlace PaneOf(int stageWidth);
+    /// <param name="most">The scale it stops at (TRADE's part), the left column taking what's left.</param>
+    MCPanePlace PaneOf(int stageWidth, double most = std::numeric_limits<double>::infinity());
 
     /// <summary>
     /// The lettering of every CLASSIC screen in a window of <paramref name="window"/>, for the game's fonts

@@ -2635,7 +2635,7 @@ bool MCCampaignScreen::OnTyped(const SDL_KeyboardEvent& key)
 
 bool MCCampaignScreen::FollowTrades()
 {
-    const bool traded = std::exchange(_Trades, MCTradeTable::Here());
+    const bool traded = std::exchange(_Trades, MCTradeTable::OnScreen(_Trades));
 
     if (Tab() == MCTab::Trade && !_Trades)
     {

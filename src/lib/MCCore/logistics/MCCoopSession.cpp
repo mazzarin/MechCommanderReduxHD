@@ -1128,7 +1128,7 @@ void MCCoopSession::SendSave(uint32_t player)
     _States.Begin(OwnSeatIn.has_value() ? std::span<const std::vector<uint8_t>>{} : SeatImages());
 }
 
-void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as)
+void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as, bool more)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
@@ -1169,7 +1169,7 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
 
     Revision++;
     game->SendCoopSeatState({.CampaignId = Campaign.Id,
-                             .Serial = Campaign.Serial,
+                             .Serial = more ? Campaign.Serial - 1 : Campaign.Serial,
                              .Revision = Revision,
                              .Order = order,
                              .Seat = static_cast<uint8_t>(seat),
@@ -2306,6 +2306,14 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
         return;
     }
 
+    if (MCIsComStarOp(order.Op) && !TradesHere())
+    {
+        SDL_Log("Co-op: player %u's order %u (seat %zu) refused: a game in the room has no trades", from, order.Number,
+                *seat);
+        SendSeatState(*seat, order.Number, MCCoopAnswer::Refused);
+        return;
+    }
+
     // Port-only: a change of the host's own not yet sent (MCPlanningActions::Tend sends it at most every quarter
     // second) goes first, in a save of its own. Saved with this order instead, the shop it changed reached the guests
     // in this seat's state, before the host's seat did. (Under the host's hand too: this order's save has it.)
@@ -2339,6 +2347,7 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
     }
 
     SendSeatState(*seat, order.Number, answer);
+    DropOffersOf(*seat);
     // (The shop the host's screens show is the one the order bought from.)
     MCPlanningActions::ChangedElsewhere();
     MCDeploy::Changed();

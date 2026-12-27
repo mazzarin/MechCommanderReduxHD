@@ -254,6 +254,11 @@ public:
     /// <summary>The logistics palette's (lsrupm05) entry <paramref name="index"/> as "#rrggbb" (a reserved one black).</summary>
     static std::string ColourOf(uint8_t index);
     /// <summary>
+    /// The colour of the lettering in <paramref name="zone"/> of 1998 picture <paramref name="picture"/>, as the campaign
+    /// has it (MCRmlArt::LetteringColour), as "#rrggbb"; retail's grey, <paramref name="retail"/>, for grey lettering.
+    /// </summary>
+    static std::string LetteringInk(std::string_view picture, MCRmlArt::MCZone zone, std::string_view retail);
+    /// <summary>
     /// Release 12's darkening of its unit box (MCRmlArt::LogisticsFade), as its GPU drew it at every size: one
     /// translucent colour over the box, the table's fit over the palette (FitColorTable's): "#rrggbbaa".
     /// </summary>

@@ -144,6 +144,8 @@ private:
     std::unordered_map<Rml::TextureHandle, std::shared_ptr<const MCUiTexture>> _Textures;
     /// <summary>The handles of those read from a file (PicturesKept).</summary>
     std::unordered_set<Rml::TextureHandle> _Read;
+    /// <summary>The letters drawn leaning (<see cref="Leaning"/>), by their own handle.</summary>
+    std::unordered_map<Rml::TextureHandle, std::shared_ptr<const MCUiTexture>> _Leaning;
     /// <summary>Those drawn in whole window pixels, and how many a stage's pixel is (MCLoaded::WholeTimes).</summary>
     std::unordered_map<Rml::TextureHandle, int32_t> _WholeTimes;
     /// <summary>The pictures with labels to write (MCLoaded::Labels), and each one's size as RmlUi has it.</summary>
@@ -228,6 +230,14 @@ private:
     /// nearest where the transform puts its first letter, in the middle of its height there.
     /// </summary>
     std::shared_ptr<MCUiGeometry> Whole(const MCUiGeometry& source, Rml::Vector2f translation, int32_t times) const;
+
+    /// <summary>Port-only: whether the transform leans what it draws (a sheet's skewX).</summary>
+    bool Leans() const;
+    /// <summary>
+    /// Port-only: the letters <paramref name="letters"/>, kept as <paramref name="handle"/>, filtered smoothly: leaning,
+    /// each of their rows starts between pixels, and by the nearest one their edges are steps.
+    /// </summary>
+    std::shared_ptr<const MCUiTexture> Leaning(Rml::TextureHandle handle, const MCUiTexture& letters);
 
     /// <summary>The window pixels whose centres lie in the bounds of <paramref name="vertices"/> as drawn.</summary>
     SDL_Rect Covered(const MCUiGeometry& source, Rml::Vector2f translation) const;

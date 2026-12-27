@@ -155,7 +155,8 @@ void MCRmlRecorder::RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Ve
             return;
         }
 
-        draw.Texture = picture->second;
+        // A picture read keeps the sampling it was read with: only the letters RmlUi makes are drawn 1:1.
+        draw.Texture = !_Read.contains(texture) && Leans() ? Leaning(texture, *picture->second) : picture->second;
     }
 
     if (_ScissorOn)
@@ -264,6 +265,7 @@ void MCRmlRecorder::ReleaseTexture(Rml::TextureHandle texture)
     _WholeTimes.erase(texture);
     _Labelled.erase(texture);
     _LiveOf.erase(texture);
+    _Leaning.erase(texture);
 }
 
 void MCRmlRecorder::ShowLive(const std::string& source, std::shared_ptr<const MCUiTexture> picture)
@@ -315,6 +317,23 @@ namespace
         const int y = static_cast<int>(std::floor(top.Y));
         return {x, y, static_cast<int>(std::ceil(right.X)) - x, static_cast<int>(std::ceil(bottom.Y)) - y};
     }
+}
+
+bool MCRmlRecorder::Leans() const
+{
+    return _Transform.has_value() && Through(*_Transform, 0.0f, 1.0f).x != Through(*_Transform, 0.0f, 0.0f).x;
+}
+
+std::shared_ptr<const MCUiTexture> MCRmlRecorder::Leaning(Rml::TextureHandle handle, const MCUiTexture& letters)
+{
+    std::shared_ptr<const MCUiTexture>& kept = _Leaning[handle];
+
+    if (kept == nullptr)
+    {
+        kept = MakeTexture(letters.Width, letters.Height, letters.Pixels, true);
+    }
+
+    return kept;
 }
 
 std::shared_ptr<const MCUiGeometry> MCRmlRecorder::Transformed(Rml::CompiledGeometryHandle geometry,

@@ -109,7 +109,7 @@ namespace
 
     static_assert(MCClassicTokens::Purchase::TabHover.size() == MCClassicInventory::Tabs);
     static_assert(MCClassicTokens::Purchase::TabClick.size() == MCClassicInventory::Tabs);
-    constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
+    using MCClassicTokens::Inventory::TabHelp;
     constexpr uint32_t InventoryHelp = 0x2d;
     constexpr uint32_t PilotsHelp = 0x2e;
     constexpr uint32_t StoreColumnHelp = 0x2f;

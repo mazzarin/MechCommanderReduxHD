@@ -657,7 +657,7 @@ public:
     std::optional<uint32_t> SayOfTrade(MCCoopTradeAct act, MCCoopTrade trade);
     /// <summary>Whether this game's last word on a trade is still to be answered.</summary>
     bool TradeUnanswered() const { return _Trades.Said.has_value(); }
-    /// <summary>What was last said of this game's own trade <paramref name="number"/>; none when nothing yet, or of an older one.</summary>
+    /// <summary>What was last said of this game's own trade <paramref name="number"/> of this planning; none when nothing yet.</summary>
     std::optional<MCCoopTradeAct> WordOnOwnTrade(uint32_t number) const;
 
     /// <summary>
@@ -892,8 +892,8 @@ private:
         uint32_t Made = 0;
         /// <summary>This game's last word on a trade, not yet answered.</summary>
         std::optional<std::pair<MCCoopTradeAct, MCCoopTrade>> Said;
-        /// <summary>What was last said of this game's own last trade.</summary>
-        std::optional<std::pair<uint32_t, MCCoopTradeAct>> OwnWord;
+        /// <summary>What was last said of each trade this game's player made in this planning, by its number.</summary>
+        std::map<uint32_t, MCCoopTradeAct> OwnWords;
         /// <summary><see cref="TradesChanged"/>.</summary>
         uint64_t Changes = 0;
         /// <summary>The host's: words on its own seat's trades that wait for its screen to hold nothing, oldest first.</summary>
@@ -912,6 +912,14 @@ private:
     bool DoTrade(const MCCoopTrade& trade);
     /// <summary>The host's: whether an offer's players still sit where they did, and hold all it names.</summary>
     bool StillStands(const MCOffer& offer) const;
+    /// <summary>
+    /// The host's: the offers <paramref name="seat"/> hasn't a thing of to hand over any more, as an order has just left it,
+    /// off: each order's, whatever the host's own hand holds, or a 'Mech put in the force, stripped and taken out again
+    /// went for the one that was offered.
+    /// </summary>
+    void DropOffersOf(size_t seat);
+    /// <summary>The host's: offer <paramref name="trade"/> off, and told so.</summary>
+    void EndOffer(const MCCoopTrade& trade);
     /// <summary>The host's: its word on a trade, told to every game, this one's too, with <paramref name="line"/> in their chat.</summary>
     void TellOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade, std::string_view line = {});
     /// <summary>The host's word on a trade taken on this game.</summary>
@@ -1048,8 +1056,13 @@ private:
         Whole,
     };
 
-    /// <summary>The host: seat <paramref name="seat"/>'s state to everyone, answering order <paramref name="order"/> (0: none).</summary>
-    void SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as = MCSentAs::Change);
+    /// <summary>
+    /// The host: seat <paramref name="seat"/>'s state to everyone, answering order <paramref name="order"/> (0: none). With
+    /// <paramref name="more"/>, another seat's of the same change follows, and this one goes as of the save before: a
+    /// guest's copy written between the two, with half a trade in it, is no newer than a whole one.
+    /// </summary>
+    void SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as = MCSentAs::Change,
+                       bool more = false);
     /// <summary>The tons of seat <paramref name="seat"/>'s lightest unit that could drop (MCCoopLightestDrop), as its host told them for one not read.</summary>
     std::optional<float> LightestOf(size_t seat) const;
     /// <summary>

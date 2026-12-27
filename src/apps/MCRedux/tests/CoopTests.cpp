@@ -46,11 +46,13 @@
 #include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCCoopTrade.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCLogisticsTabs.h"
@@ -8416,6 +8418,240 @@ namespace
         }
     }
 
+    /// <summary>The trades' tests of three games: their ports, and their words, a guest's with its name after.</summary>
+    constexpr std::string_view ThreeTradesPort = "29546";
+    constexpr std::string_view ThreeTradesLossyPort = "29548";
+    constexpr std::string_view ThreeTradedFile = "three-traded-";
+    constexpr std::string_view ThreeTradesSaveFile = "three-trades-save";
+    constexpr std::string_view ThreeTradesHeldFile = "three-trades-held-";
+    /// <summary>ANN's loan, its gift to CAT, and what it asks CAT for the Mad Cat, in RP.</summary>
+    constexpr int32_t TradesLoan = 10'000;
+    constexpr int32_t TradesGift = 1'000;
+    constexpr int32_t TradesPrice = 500;
+    constexpr size_t AnnsSeat = 1;
+    constexpr size_t CatsSeat = 2;
+
+    /// <summary>This game's trade <paramref name="trade"/> sent, the last word of its own answered first; its number.</summary>
+    uint32_t SendTrade(const MCCoopTrade& trade)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        std::optional<uint32_t> number;
+        MCTwoGames::PlayTo("a trade sent",
+                           [&]
+                           {
+                               number = session.SayOfTrade(MCCoopTradeAct::Make, trade);
+                               return number.has_value();
+                           });
+        return *number;
+    }
+
+    /// <summary>Plays until the host's last word on this game's trade <paramref name="number"/> is <paramref name="word"/>.</summary>
+    void PlayToWord(uint32_t number, MCCoopTradeAct word)
+    {
+        MCTwoGames::PlayTo(std::format("word {} on trade {}", static_cast<int>(word), number),
+                           [&] { return CoopSessionHeld().WordOnOwnTrade(number) == std::optional(word); });
+    }
+
+    /// <summary>Plays until seat <paramref name="from"/>'s offer to this game is out, and says <paramref name="act"/> of it.</summary>
+    void AnswerOfferOf(size_t from, MCCoopTradeAct act)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        MCTwoGames::PlayTo("an offer to answer", [&] { return session.Offers().contains(from); });
+        const MCCoopTrade offered = session.Offers().at(from).Trade;
+        CHECK_EQ(static_cast<size_t>(offered.To), *session.OwnSeatIn);
+        REQUIRE_EQ(session.SayOfTrade(act, offered), std::optional(offered.Number));
+        MCTwoGames::PlayTo("the offer gone", [&] { return !session.Offers().contains(from); });
+    }
+
+    /// <summary>
+    /// ANN's part of the trades: RP borrowed and a Mad Cat leased; RP given to CAT; the Mad Cat offered to CAT for RP, and
+    /// gone once it's accepted, the lease still ANN's; CAT's offer declined.
+    /// </summary>
+    void TradeAsAnn()
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        const int32_t points = ResourcePoints;
+        REQUIRE(MCPlanningActions::Borrow(TradesLoan).has_value());
+        REQUIRE(MCPlanningActions::Lease().has_value());
+        MCTwoGames::PlayTo("ComStar's word", [] { return !MCPlanningActions::AheadOfHost(); });
+        CHECK_EQ(ResourcePoints, points + TradesLoan);
+        CHECK_EQ(MCComStar::Owed(), TradesLoan);
+
+        const auto to = static_cast<uint8_t>(CatsSeat);
+        PlayToWord(SendTrade({.To = to, .Gives = {.Points = TradesGift}}), MCCoopTradeAct::Done);
+        CHECK_EQ(ResourcePoints, points + TradesLoan - TradesGift);
+
+        const std::shared_ptr<MCLogMech> leased = MCComStar::LeasedMech();
+        REQUIRE(leased != nullptr);
+        const MCOptionalRef<const MCCoopCompany> before = session.SeatToShow(CatsSeat);
+        REQUIRE(before.has_value());
+        const int32_t units = MCCoopHoldings(*before).Units();
+        const uint32_t offer =
+            SendTrade({.To = to,
+                       .Gives = {.Things = {{.Kind = MCCoopThing::Mech, .Thing = leased->SeatNumber}}},
+                       .Asks = {.Points = TradesPrice}});
+        PlayToWord(offer, MCCoopTradeAct::Done);
+        CHECK_EQ(ResourcePoints, points + TradesLoan - TradesGift + TradesPrice);
+        CHECK(MCComStar::LeasedMech() == nullptr);
+        CHECK(MCComStar::Leasing());
+
+        // CAT's seat as TRADE shows it here, read again from the state the host sent.
+        const MCOptionalRef<const MCCoopCompany> after = session.SeatToShow(CatsSeat);
+        REQUIRE(after.has_value());
+        CHECK_EQ(MCCoopHoldings(*after).Units(), units + 1);
+
+        AnswerOfferOf(CatsSeat, MCCoopTradeAct::Decline);
+    }
+
+    /// <summary>
+    /// CAT's part of the trades: ANN's gift come; its offer accepted, the Mad Cat here; an offer of its own declined; the
+    /// Mad Cat offered back, then sold: the offer off.
+    /// </summary>
+    void TradeAsCat()
+    {
+        const int32_t points = ResourcePoints;
+        const size_t spares = GlobalLog()->MechList->Mechs.size();
+        MCTwoGames::PlayTo("ANN's gift", [points] { return ResourcePoints == points + TradesGift; });
+        AnswerOfferOf(AnnsSeat, MCCoopTradeAct::Accept);
+        CHECK_EQ(ResourcePoints, points + TradesGift - TradesPrice);
+        REQUIRE_EQ(GlobalLog()->MechList->Mechs.size(), spares + 1);
+        const auto madCat = [] { return GlobalLog()->MechList->Mechs.back(); };
+        // Not CAT's lease: a 'Mech of its own.
+        CHECK(!MCComStar::Leasing());
+
+        const auto to = static_cast<uint8_t>(AnnsSeat);
+        PlayToWord(SendTrade({.To = to, .Gives = {.Points = 1}, .Asks = {.Points = 2}}), MCCoopTradeAct::Declined);
+        const uint32_t offer =
+            SendTrade({.To = to,
+                       .Gives = {.Things = {{.Kind = MCCoopThing::Mech, .Thing = madCat()->SeatNumber}}},
+                       .Asks = {.Points = 1}});
+        PlayToWord(offer, MCCoopTradeAct::Out);
+        REQUIRE(MCPlanningActions::SellUnit(*madCat()).has_value());
+        PlayToWord(offer, MCCoopTradeAct::Off);
+        CHECK_EQ(GlobalLog()->MechList->Mechs.size(), spares);
+    }
+
+    /// <summary>
+    /// A guest's part of the trades' tests of three games: seated, its trades made (<see cref="TradeAsAnn"/>,
+    /// <see cref="TradeAsCat"/>), then the host's save held byte for byte.
+    /// </summary>
+    void TradeThreeAsGuest(const std::filesystem::path& folder, std::string_view name, std::string_view port,
+                           bool lossy)
+    {
+        SitInThreeRoom(folder, name, port);
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        REQUIRE(CoopSessionHeld().TradesHere());
+        const bool third = name == CoopThirdName;
+
+        if (lossy)
+        {
+            MakeLossy(GuestSeed + (third ? 1 : 0));
+        }
+
+        if (third)
+        {
+            TradeAsCat();
+        }
+        else
+        {
+            TradeAsAnn();
+        }
+
+        MCTwoGames::Say(ThreeWord(folder, ThreeTradedFile, name), "1");
+        const std::filesystem::path hosts = folder / ThreeTradesSaveFile;
+        MCTwoGames::PlayTo("the host's save", [&hosts] { return std::filesystem::exists(hosts); });
+        const std::vector<uint8_t> save = BytesSaid(hosts);
+        MCTwoGames::PlayTo("the same save here", [&save] { return CoopSaveMade() == save; });
+        MCTwoGames::Say(ThreeWord(folder, ThreeTradesHeldFile, name), "1");
+        MCTwoGames::PlayTo("the host's checks", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The host's part of the trades' tests of three games: every guest's word done by its game, its own seat as it was;
+    /// ANN owes its loan and has its lease, CAT neither; no offer left; its save the guests' too.
+    /// </summary>
+    void TradeThreeAsHost(std::string_view port, bool lossy)
+    {
+        MCScratchFolder folder("mc_tests_coop_three_trades", port);
+        const std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests = ThreeGuests(folder.Path());
+
+        // Says this test is over however it ends, so the guests don't wait for it.
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            void Say() const { std::ofstream(Signal).put('1'); }
+            ~MCHostEnd() { Say(); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+
+        const auto guestEnded = [&guests]
+        { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
+        const auto bothSaid = [&](std::string_view file)
+        {
+            for (const std::string_view name : {CoopGuestName, CoopThirdName})
+            {
+                const std::filesystem::path word = ThreeWord(folder.Path(), file, name);
+                MCTwoGames::PlayTo(std::format("{}{}", file, name),
+                                   [&] { return std::filesystem::exists(word) || guestEnded(); });
+                REQUIRE(std::filesystem::exists(word));
+            }
+        };
+
+        OpenThreeRoom(folder.Path(), port, guestEnded);
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const MCCoopSession& session = CoopSessionHeld();
+        const std::string own = CoopSeatText();
+        const auto pointsOf = [&session](size_t seat) { return session.Campaign.Seats[seat].Company.ResourcePoints; };
+        const int32_t between = pointsOf(AnnsSeat) + pointsOf(CatsSeat);
+
+        if (lossy)
+        {
+            MakeLossy(HostSeed);
+        }
+
+        bothSaid(ThreeTradedFile);
+        CHECK(session.Offers().empty());
+        CHECK_EQ(CoopSeatText(), own);
+        const MCCoopCompany& ann = session.Campaign.Seats[AnnsSeat].Company;
+        const MCCoopCompany& cat = session.Campaign.Seats[CatsSeat].Company;
+        CHECK_EQ(ann.ComStar.Owed, TradesLoan);
+        CHECK(ann.ComStar.Leased != 0);
+        CHECK((cat.ComStar == MCComStarAccount{}));
+        // The loan and the Mad Cat's sale are all the two have more between them.
+        CHECK(pointsOf(AnnsSeat) + pointsOf(CatsSeat) > between + TradesLoan);
+        SayBytes(folder.Path() / ThreeTradesSaveFile, CoopSaveMade());
+        bothSaid(ThreeTradesHeldFile);
+        ended.Say();
+
+        for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
+        {
+            CHECK(guest->Passed());
+        }
+    }
+
+    /// <summary>A trades' test of three games: a guest's part when its options say so, else the host's.</summary>
+    void TradeThree(std::string_view port, bool lossy)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        if (const auto name = MCTest::Option(CoopThreeNameOption); name.has_value())
+        {
+            const auto folder = MCTest::Option(CoopGuestFolderOption);
+            REQUIRE(folder.has_value());
+            REQUIRE((*name == CoopGuestName || *name == CoopThirdName));
+            TradeThreeAsGuest(MCFileSystem::FromUtf8(*folder), *name, port, lossy);
+            return;
+        }
+
+        TradeThreeAsHost(port, lossy);
+    }
+
     /// <summary>
     /// The test of three games whose room's host leaves it: its port; ANN's word that the room goes on under its game;
     /// CAT's order answered there; the save of ANN's planning after it.
@@ -9823,6 +10059,22 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves ends on both guests
     }
 
     PlanThreeAsHost();
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): three games planning a co-op mission, two
+/// guests trading through the host: ANN borrows and leases, gives CAT RP and sells it the leased Mad Cat; CAT's offer is
+/// declined, and its next is off once it sells what it offered. Every game ends with the host's save, byte for byte.
+/// </summary>
+TEST_CASE_ISOLATED("game: two guests of three games trade in a co-op planning, every game the same after")
+{
+    TradeThree(ThreeTradesPort, false);
+}
+
+/// <summary>Port-only (Redux HD): the same trades with some of each game's messages lost and some late (MakeLossy).</summary>
+TEST_CASE_ISOLATED("game: two guests of three games trade in a co-op planning with lost and late messages")
+{
+    TradeThree(ThreeTradesLossyPort, true);
 }
 
 /// <summary>

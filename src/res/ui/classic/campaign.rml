@@ -18,7 +18,9 @@
      PURCHASING and the 'MECH BAY (c_pane_transform), cut at the window's bottom (c_pane_height); a slide past 16:9 to or from
      BRIEFING draws BRIEFING's picture on the stage under it (c_slide_stage), across the larger right part. A slide's
      two pictures are drawn once (c_slide, c_slide_over), the one over only moved (c_slide_shift). In a match,
-     BRIEFING's operation tab is release 12's chat window (in c_mission), its line typed in the box over it (#say). -->
+     BRIEFING's operation tab is release 12's chat window (in c_mission), its line typed in the box over it (#say).
+     Co-op's TRADE (logistics/MCTradeClassic) is a page of the same parts: the inventory's list, its table and the other
+     player's list in c_store, their words over them (c_pane_words, a slide's c_slide_words). -->
 <body data-model="campaign" data-event-mousemove="c_mouse(0, ev.mouse_x, ev.mouse_y, 0)" data-event-mousedown="c_mouse(1, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mouseup="c_mouse(2, ev.mouse_x, ev.mouse_y, ev.button)" data-event-mousescroll="c_mouse(3, 0, 0, ev.wheel_delta_y)">
     <classic-stage data-attr-stage-width="c_stage_width" data-style-width="c_stage_width + 'px'">
         <div class="at" data-for="d : c_look" data-attr-style="d.box">
@@ -65,6 +67,9 @@
                 <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>
                 <div class="text" data-attr-style="d.words">{{d.text}}</div>
             </div>
+
+            <!-- Port-only: co-op's TRADE's words: its buttons', its headers' (logistics/MCClassicLetters). -->
+            <div class="lettered" data-for="w : c_pane_words" data-attr-style="w.style">{{w.text}}</div>
         </div>
 
         <img class="at" id="video" data-if="c_movie_shown" src="live:classic-video" data-style-left="c_video_left + 'px'" data-style-top="c_video_top + 'px'" data-style-width="c_video_width + 'px'" data-style-height="c_movie_height + 'px'"/>
@@ -89,6 +94,7 @@
                         <img class="at" data-attr-src="d.source" data-attr-style="d.picture"/>
                         <div class="text" data-attr-style="d.words">{{d.text}}</div>
                     </div>
+                    <div class="lettered" data-for="w : c_slide_words" data-attr-style="w.style">{{w.text}}</div>
                 </div>
             </div>
         </div>

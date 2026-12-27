@@ -336,6 +336,7 @@
     <ClCompile Include="logistics\MCSoloMenu.cpp" />
     <ClCompile Include="logistics\MCSoloMissions.cpp" />
     <ClCompile Include="logistics\MCStore.cpp" />
+    <ClCompile Include="logistics\MCTradeClassic.cpp" />
     <ClCompile Include="logistics\MCTradeTab.cpp" />
     <ClCompile Include="logistics\MCTradeTable.cpp" />
     <ClCompile Include="logistics\MCUnitLimits.cpp" />
@@ -1128,6 +1129,7 @@
     <ClInclude Include="logistics\MCSoloMenu.h" />
     <ClInclude Include="logistics\MCSoloMissions.h" />
     <ClInclude Include="logistics\MCStore.h" />
+    <ClInclude Include="logistics\MCTradeClassic.h" />
     <ClInclude Include="logistics\MCTradeTab.h" />
     <ClInclude Include="logistics\MCTradeTable.h" />
     <ClInclude Include="logistics\MCUnitLimits.h" />

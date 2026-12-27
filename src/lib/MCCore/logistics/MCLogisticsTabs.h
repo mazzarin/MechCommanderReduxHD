@@ -256,8 +256,6 @@ public:
     /// <summary>The portraits of <paramref name="warriors"/>, and the icons of the parts <paramref name="parts"/> lists.</summary>
     static std::vector<std::string> PicturesOf(const MCLogWarriorList& warriors);
     static std::vector<std::string> PicturesOf(const MCInventoryList& parts);
-    /// <summary>The spare parts an INVENTORY lists, in its order (each kind's row, ListIndex).</summary>
-    static std::vector<std::shared_ptr<MCLogInventoryItem>> Spares(const MCInventoryList& parts);
     /// <summary>An INVENTORY's MechWarrior as a card, and <paramref name="count"/> of a spare part.</summary>
     static MCGood GoodOf(const MCLogWarrior& warrior);
     static MCGood GoodOf(const MCLogInventoryItem& part, int32_t count);
@@ -389,7 +387,7 @@ public:
     bool Repairs() const { return _Repairs; }
     /// <summary>
     /// Port-only (the Astra review of 0.9.2's menus): whether the keys' focus is in a FORCE or store row (or a control
-    /// of one, a repair slider), which BRIEFING hides.
+    /// of one, a repair slider), or on TRADE's own lists or controls, which BRIEFING hides.
     /// </summary>
     bool FocusInRows() const;
     /// <summary>Whether the mouse holds one of the 'MECH BAY's sliders pressed (Port-only, co-op).</summary>

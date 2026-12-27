@@ -760,6 +760,17 @@ namespace
         return found == list.end() ? 0 : static_cast<size_t>(found - list.begin());
     }
 
+    /// <summary>Whether <paramref name="focus"/> is in one of TRADE's own two lists or among its controls.</summary>
+    bool InTrade(const Rml::Element* focus)
+    {
+        while (focus != nullptr && focus->GetId() != MCTradeTab::TableId && focus->GetId() != MCTradeTab::TheirsId)
+        {
+            focus = focus->GetParentNode();
+        }
+
+        return focus != nullptr;
+    }
+
     /// <summary>
     /// The row of the list whose cards' ids start <paramref name="prefix"/> (force3, store0) that holds
     /// <paramref name="focus"/> (it or one of its own), if one does.
@@ -860,7 +871,7 @@ MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
         }
         else if (thing.Place == MCPlace::Stock)
         {
-            key.Row = RowIn(Spares(*logistics->ComponentInventory), *part);
+            key.Row = RowIn(logistics->ComponentInventory->Listed(), *part);
         }
         else if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
         {
@@ -941,7 +952,7 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::Again(const MCThingKey&
             }
             else if (key.Place == MCPlace::Stock)
             {
-                thing.Part = found(Spares(*logistics->ComponentInventory), named, AnyRow);
+                thing.Part = found(logistics->ComponentInventory->Listed(), named, AnyRow);
             }
             else if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
             {
@@ -1364,8 +1375,9 @@ void MCLogisticsTabs::Show(MCTab tab)
     }
     else if (_InvPicked.has_value() && _InvPicked->Traded.has_value())
     {
-        // Another player's thing shows on TRADE alone.
+        // Another player's thing shows on TRADE alone. (Nor is it found again as a seat's state replaces the lists.)
         _InvPicked.reset();
+        _InvPickedKey.reset();
     }
 
     // The 'MECH BAY opens on the force's first 'Mech, as 1998's did; PURCHASING on nothing picked.
@@ -1496,18 +1508,9 @@ std::vector<std::string> MCLogisticsTabs::PicturesOf(const MCLogWarriorList& war
 std::vector<std::string> MCLogisticsTabs::PicturesOf(const MCInventoryList& parts)
 {
     std::vector<std::string> sources;
-    std::ranges::transform(Spares(parts), std::back_inserter(sources),
+    std::ranges::transform(parts.Listed(), std::back_inserter(sources),
                            [](const std::shared_ptr<MCLogInventoryItem>& part) { return PartSource(*part); });
     return sources;
-}
-
-std::vector<std::shared_ptr<MCLogInventoryItem>> MCLogisticsTabs::Spares(const MCInventoryList& parts)
-{
-    std::vector<std::shared_ptr<MCLogInventoryItem>> listed;
-    std::ranges::copy_if(parts.Items, std::back_inserter(listed),
-                         [](const std::shared_ptr<MCLogInventoryItem>& item) { return item->ListIndex >= 0; });
-    std::ranges::stable_sort(listed, {}, &MCLogInventoryItem::ListIndex);
-    return listed;
 }
 
 void MCLogisticsTabs::Leave()
@@ -1787,6 +1790,13 @@ void MCLogisticsTabs::FocusOffHidden(MCTab tab) const
         return;
     }
 
+    // TRADE's own controls: its amounts would go on taking the arrow keys.
+    if (tab != MCTab::Trade && InTrade(_Screen.Layer().Context().GetFocusElement()) && _Screen.Document().has_value())
+    {
+        _Screen.Document()->get().Focus();
+        return;
+    }
+
     // The rows hidden as the tab shows: the other tabs' own (the store's on the 'MECH BAY).
     for (const auto& [prefix, its] : OwnRows)
     {
@@ -1820,7 +1830,8 @@ bool MCLogisticsTabs::SliderHeld() const
 bool MCLogisticsTabs::FocusInRows() const
 {
     Rml::Element* focus = _Screen.Layer().Context().GetFocusElement();
-    return std::ranges::any_of(OwnRows, [focus](const auto& rows) { return RowHolding(focus, rows.first) != nullptr; });
+    return InTrade(focus) ||
+           std::ranges::any_of(OwnRows, [focus](const auto& rows) { return RowHolding(focus, rows.first) != nullptr; });
 }
 
 MCLogisticsTabs::MCKind MCLogisticsTabs::Kind() const
@@ -2055,7 +2066,7 @@ void MCLogisticsTabs::FillStock()
     }
     else
     {
-        for (const std::shared_ptr<MCLogInventoryItem>& item : Spares(*logistics.ComponentInventory))
+        for (const std::shared_ptr<MCLogInventoryItem>& item : logistics.ComponentInventory->Listed())
         {
             MCThing thing{.Part = item};
             const int32_t onTable = OnTable(thing);
@@ -2170,7 +2181,9 @@ void MCLogisticsTabs::FillInvInfo()
     {
         thing = Holding(MCTradeTable::MCSide::Get, *_InvPicked->Traded);
 
-        if (thing.Gone())
+        // (A part's record stays in its list once the last copy has gone.)
+        if (const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock();
+            thing.Gone() || (part != nullptr && part->Count < 1))
         {
             _InvPicked.reset();
             return;
@@ -2788,6 +2801,8 @@ bool MCLogisticsTabs::Back()
 void MCLogisticsTabs::StartAtMechs()
 {
     _Screen.Open().Kind = static_cast<int>(MCKind::Mechs);
+    // Nor is anything left on TRADE's table, put there for the seats of another mission or campaign.
+    _Screen.Open().Trade = {};
     _Picked.reset();
     _InvPicked.reset();
     _Due = true;
@@ -3061,7 +3076,7 @@ void MCLogisticsTabs::Send(MCPlace place, size_t index)
 
 MCLogisticsTabs::MCThing MCLogisticsTabs::Holding(MCTradeTable::MCSide side, const MCCoopTraded& thing) const
 {
-    const MCTradeTab::MCFound found = _Trade->Found(side, thing);
+    const MCTradeTable::MCFound found = _Screen.Open().Trade.Found(side, thing);
     return {.Unit = found.Unit,
             .Part = found.Part,
             .Warrior = found.Warrior,
@@ -3077,16 +3092,16 @@ std::optional<MCCoopTraded> MCLogisticsTabs::TradedOf(const MCThing& thing)
 
     if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
-        return MCTradeTab::TradedOf(*unit);
+        return MCTradeTable::TradedOf(*unit);
     }
 
     if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
-        return MCTradeTab::TradedOf(*warrior);
+        return MCTradeTable::TradedOf(*warrior);
     }
 
     const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock();
-    return part != nullptr && thing.Copy.expired() ? std::optional(MCTradeTab::TradedOf(*part)) : std::nullopt;
+    return part != nullptr && thing.Copy.expired() ? std::optional(MCTradeTable::TradedOf(*part)) : std::nullopt;
 }
 
 int32_t MCLogisticsTabs::OnTable(const MCThing& thing) const
