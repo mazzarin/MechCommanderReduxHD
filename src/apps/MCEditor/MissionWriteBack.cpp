@@ -202,6 +202,7 @@ std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map)
         const CString editor = folder.path() + EDITOR_FOLDER;
         FitAbl writer;
         writer.ordersTold = match.ordersTold;
+        writer.buildingLooks = buildingLooksOf(match);
 
         if (!id.has_value() || !writer.WriteMissionFITFile(missions, editor, FITABL_DATABASE, *id) ||
             !writer.WriteMissionScript(missions, editor, FITABL_DATABASE, *id))

@@ -395,7 +395,7 @@ namespace
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
                      (!object->name.empty() && (object->isNamedByAuthor || !isMadeName(*object))) ||
-                     !object->salvage.empty()))
+                     !object->salvage.empty() || !object->label.empty() || object->animation != 0))
                 {
                     addBuilding(object);
                 }
@@ -616,7 +616,11 @@ namespace
 
         MCMissionBuilding buildingSource(EditorObject& building)
         {
-            MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
+            MCMissionBuilding source{.Name = building.name,
+                                     .Type = typeNameOf(building),
+                                     .At = cellOf(building),
+                                     .Label = building.label,
+                                     .Animation = building.animation};
 
             if (_mission.Kind == MCMissionKind::Solo)
             {
@@ -1062,6 +1066,30 @@ namespace
             {
                 note(path + "/salvage",
                      std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
+            }
+            else
+            {
+                checkLooks(path, building, *object);
+            }
+        }
+
+        void checkLooks(const std::string& path, const MCMissionBuilding& building, const EditorObject& object)
+        {
+            const int32_t animations = objectLibrary->animationsOf(object.id);
+
+            if (building.Animation > animations)
+            {
+                note(path + "/animation",
+                     animations == 0
+                         ? std::format("{}: a \"{}\" has no animations", building.Name, building.Type)
+                         : std::format("{}: a \"{}\" has {} animation{}, not {}", building.Name, building.Type,
+                                       animations, animations == 1 ? "" : "s", building.Animation));
+            }
+
+            if (!building.Label.empty() && !objectLibrary->hasLabel(object.id))
+            {
+                note(path + "/label",
+                     std::format("{}: the game shows no name for a \"{}\"", building.Name, building.Type));
             }
         }
 
@@ -1541,6 +1569,8 @@ namespace
                     object->name = building.Name;
                     object->side = building.Side.value_or(MCMapSide::Neutral);
                     object->salvage = building.Salvage;
+                    object->label = building.Label;
+                    object->animation = building.Animation;
                     _named[building.Name] = object;
                 }
             }

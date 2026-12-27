@@ -6,19 +6,27 @@
 #include "EditorPlayedMap.h"
 #include "MCTestGuest.h"
 
+#include "../../MCEditor/BuildingLooks.h"
+#include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/UnitBrain.h"
 
 #include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
+#include "main/MCGameStrings.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWorldStateChunk.h"
+#include "object/MCGate.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCTreeBuilding.h"
+#include "object/MCTurret.h"
+#include "sprite/MCVfxAppearance.h"
 
 #include <array>
 #include <bit>
@@ -449,6 +457,122 @@ TEST_CASE_ISOLATED("game: a map maker's power plant turns off what is linked to 
     CHECK_EQ(working(), "guns, gun one, gun two, sensors, far mast, lone gun, mast, other mast");
     Play(6);
     CHECK_EQ(working(), "guns, gun two, other mast");
+}
+
+namespace
+{
+    /// <summary>A type of building with animations, and how many the editor says it has.</summary>
+    struct AnimatedType
+    {
+        std::string Name;
+        int32_t Animations = 0;
+    };
+
+    std::vector<AnimatedType> AnimatedTypes()
+    {
+        const MCEditorTestGame game("editor-animated");
+        MapDocument document;
+        MakeMap(document, MCMissionSource{});
+        std::vector<AnimatedType> types;
+
+        for (const PieceKind& kind : kindsOf(PiecePage::Buildings))
+        {
+            for (const Piece& piece : piecesOf(PiecePage::Buildings, kind.value))
+            {
+                const AnimatedType type{.Name = objectTypeName(piece.art.id),
+                                        .Animations = objectLibrary->animationsOf(piece.art.id)};
+
+                if (type.Animations > 0 && !std::ranges::contains(types, type.Name, &AnimatedType::Name))
+                {
+                    types.push_back(type);
+                }
+            }
+        }
+
+        return types;
+    }
+}
+
+/// <summary>
+/// Every type of building with animations has as many in the game's sprites as the editor lets a map maker choose, and plays
+/// the one it is given. A building has the name its map maker gave it: one of the game's own texts or not, a gate too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's buildings have their names and play their animations")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::vector<AnimatedType> types = AnimatedTypes();
+    CHECK(types.size() > 5);
+    std::string buildings;
+
+    for (size_t i = 0; i < types.size(); i++)
+    {
+        constexpr size_t Across = 5;
+        constexpr size_t Apart = 30;
+        buildings +=
+            std::format(R"MAP(    "b{0}": {{ "type": "{1}", "at": [{2}, {3}], "label": "{4}", "animation": {5} }},)MAP"
+                        "\n",
+                        i, types[i].Name, 120 + i % Across * Apart, 90 + i / Across * Apart,
+                        i % 2 == 0 ? std::format("Number {}", i) : std::string("Sensor power"), types[i].Animations);
+    }
+
+    const std::string text = MCEditorPlay::With(R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Names",
+  "description": "What a building shows.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    BUILDINGS
+    "gate": { "type": "Gate", "at": [150, 240], "label": "Sensor Power" },
+    "gun": { "type": "Missile Turret", "at": [180, 240], "label": "The Gun" },
+    "plain": { "type": "Main Power (Off)", "at": [210, 240] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP",
+                                                "    BUILDINGS\n", buildings);
+    const PlayedMission played = GiveMap(text);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+
+    for (size_t i = 0; i < types.size(); i++)
+    {
+        const std::shared_ptr<MCGameObject> object = played.Building(std::format("b{}", i));
+        REQUIRE(object->ObjectClass == MCObjectClass::TreeBuilding);
+        const auto& building = static_cast<const MCTreeBuilding&>(*object);
+        CHECK_EQ(building.Name, i % 2 == 0 ? std::format("Number {}", i) : std::string("Sensor Power"));
+        CHECK_EQ(building.Appearance->AppearType->SubStates.size(), static_cast<size_t>(types[i].Animations));
+        CHECK_EQ(building.Appearance->CurrentSubState, static_cast<uint8_t>(types[i].Animations - 1));
+    }
+
+    CHECK_EQ(static_cast<const MCGate&>(*played.Building("gate")).Name, "Sensor Power");
+    CHECK_EQ(static_cast<const MCTurret&>(*played.Building("gun")).Name, "The Gun");
+    const auto& plain = static_cast<const MCTreeBuilding&>(*played.Building("plain"));
+    CHECK(plain.Name != "Sensor Power");
+    CHECK(plain.Appearance->CurrentSubState == NoSubState);
+    // Every name of the game's that the editor knows is that text, by its number.
+    constexpr int32_t LastText = 1000;
+    int32_t known = 0;
+
+    for (int32_t number = 0; number < LastText; number++)
+    {
+        if (const std::optional<std::string> label = buildingLabelOf(std::to_string(number)); label.has_value())
+        {
+            CHECK_EQ(LoadGameString(static_cast<uint32_t>(number), 0xfe), *label);
+            CHECK_EQ(gameTextOf(*label).value_or(0), number);
+            known++;
+        }
+    }
+
+    CHECK_EQ(known, 19);
 }
 
 namespace

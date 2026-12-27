@@ -3,6 +3,7 @@
 // Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorPlayedMap.h"
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/MapDocument.h"
@@ -357,6 +358,69 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     const std::string saved = MCMissionText(missionOf(*document.map));
     const std::optional<MissionReadBack> back =
         readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+    REQUIRE(back.has_value());
+    CHECK_EQ(LinesOf(back->Notes), "");
+    CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+/// <summary>
+/// What a building shows from the start is read from a finished map's files: a name of the game's own, one in the map
+/// maker's words, a gate's, and an animation; and so is what a power plant feeds by itself.
+/// </summary>
+TEST_CASE("Mission read back: a building's name, its animation and a plant's links come back")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Plant",
+  "description": "What a building shows.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "Auxiliary Power (Off) 1": {
+      "type": "Auxiliary Power (Off)", "at": [200, 120], "side": "third side", "controls": ["Sensor Tower 1"],
+      "label": "Sensor Power", "animation": 2
+    },
+    "Main Power (Off) 1": { "type": "Main Power (Off)", "at": [220, 160], "label": "Légion's Power" },
+    "Activation Marker 1": { "type": "Activation Marker", "at": [240, 160], "animation": 3 },
+    "Sensor Tower 1": { "type": "Sensor Tower", "at": [220, 130] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP";
+    const MCEditorTestGame game("readback_looks");
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    constexpr const char* Name = "looks";
+    REQUIRE(document.saveAll(game.MapPath(Name), true));
+    REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    const std::string saved = MCMissionText(missionOf(*document.map));
+
+    for (EditorObject* const object : document.map->objects)
+    {
+        object->name.clear();
+        object->label.clear();
+        object->animation = 0;
+    }
+
+    while (!document.map->controlLinks.empty())
+    {
+        REQUIRE(document.map->removeControlLink(*document.map->controlLinks.front()));
+    }
+
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*document.map, document.database, SavedMap(Name), SavedReader(game));
     REQUIRE(back.has_value());
     CHECK_EQ(LinesOf(back->Notes), "");
     CHECK_EQ(MCMissionText(back->Mission), saved);

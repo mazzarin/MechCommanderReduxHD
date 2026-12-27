@@ -189,6 +189,8 @@ namespace MCMissionLimit
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
     inline constexpr size_t Objective = 40;
+    /// <summary>The animations of the type that has the most, the HPG.</summary>
+    inline constexpr int32_t Animations = 8;
     /// <summary>The most of a part a building's salvage gives: what the game's count holds.</summary>
     inline constexpr int32_t Salvage = 255;
     /// <summary>A side's objectives, and a mission's: a match's two sides share the game's.</summary>
@@ -260,6 +262,10 @@ struct MCMissionBuilding
     std::vector<std::string> Controls;
     /// <summary>A solo mission's: the parts its capture gives, and how many of each.</summary>
     std::vector<MCNamedCount> Salvage;
+    /// <summary>What a player who points at it reads, in place of its type's name; empty for that.</summary>
+    std::string Label;
+    /// <summary>Which of its type's animations it plays from the start, from 1; 0 for none.</summary>
+    int32_t Animation = 0;
 
     bool operator==(const MCMissionBuilding&) const = default;
 };

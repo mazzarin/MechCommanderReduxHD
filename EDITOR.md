@@ -1697,8 +1697,32 @@ The other buildings stay on the map, but the file does not have them.
 | `"side"` | For a match map, `"team 1"`, `"team 2"`, `"third side"` or `"neutral"`. For a solo mission, `"allied"`, `"enemy"` or `"neutral"`. The start value is `"neutral"`. |
 | `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
+| `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. |
+| `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
-You can set `"salvage"` only in this file. No box of the editor shows it.
+You can set `"salvage"`, `"label"` and `"animation"` only in this file. No box of the editor shows them.
+
+These building types have animations:
+
+| Type | Animations |
+|---|---|
+| **Main Power (Off)**, **Auxiliary Power (Off)** | 1: it starts. 2: it operates. 3: it stops. Without an animation, it is off. |
+| **Activation Marker**, **Runway Lights** | 1 to 3: a different set of lights |
+| **Mech Repair Bay**, **Vehicle Repair Bay**, **Natural Gas Tower** | 1 to 3 |
+| **Orbital Gun** | 1 to 4 |
+| **Mobile Orbital Gun** | 1 to 7 |
+| **Hyperpulse Generator** | 1 to 8 |
+| **Engine Drill** | 1 |
+
+A label can be one of the names that the game has. Then the game shows it in the language of the player:
+
+- Base Headquarters, Camp Headquarters, Command Building, Garrison Building, Prison Barn
+- Base Main Power, Sensor Power, Local Turret Power, Primary Turret Power, Secondary Turret Power, Perimeter Turret Power
+- Northern Turret Power, Southern Turret Power, Eastern Turret Power, Western Turret Power
+- East Turret Control, West Turret Control, Gate Turret Control, Orbital Gun Control
+
+In a match, a player who has an earlier version of the game sees these names too. For any other label, that player sees the
+name of the type.
 
 ### Units in the File
 

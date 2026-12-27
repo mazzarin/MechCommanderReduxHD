@@ -5,6 +5,7 @@
 #include "lib/MCLz.h"
 #include "vfx/vfx.h"
 
+#include <array>
 #include <sstream>
 
 ObjectLibrary* objectLibrary = nullptr;
@@ -1572,6 +1573,35 @@ bool ObjectLibrary::isIdlePlant(uint32_t id)
 int32_t ObjectLibrary::linkClass(uint32_t id)
 {
     return isIdlePlant(id) ? OBJECT_CLASS_POWER_STATION : objectIdClass(id);
+}
+
+int32_t ObjectLibrary::animationsOf(uint32_t id)
+{
+    /// <summary>A type by its FIT id, and its appearance's sub-states.</summary>
+    struct AnimatedType
+    {
+        int32_t fitId;
+        int32_t animations;
+    };
+
+    constexpr AnimatedType ANIMATED[] = {{401, 3}, {483, 3}, {485, 8}, {498, 3}, {506, 4}, {633, 3}, {638, 3}, {639, 7},
+                                         {640, 3}, {641, 3}, {642, 3}, {760, 1}, {761, 1}, {762, 1}, {763, 1}};
+
+    if (isMoverClass(objectIdClass(id)))
+    {
+        return 0;
+    }
+
+    const auto found = std::ranges::find(ANIMATED, objectFrame(id).fitId, &AnimatedType::fitId);
+    return found != std::ranges::end(ANIMATED) ? found->animations : 0;
+}
+
+bool ObjectLibrary::hasLabel(uint32_t id)
+{
+    // The game's MCBuilding, MCTreeBuilding, MCTurret and MCGate by the FIT's numbers (MCObjectTypeManager).
+    constexpr std::array NAMED = {1, 0x12, 0x15, 0x16};
+    return !isMoverClass(objectIdClass(id)) &&
+           std::ranges::contains(NAMED, objectGroups[objectIdGroup(id)].types[objectIdType(id)].objectTypeNum);
 }
 
 bool ObjectLibrary::isInfantry(uint32_t id)

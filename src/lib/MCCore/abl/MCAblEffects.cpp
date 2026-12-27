@@ -6,6 +6,7 @@
 #include "lib/MCFatal.h"
 #include "main/MCGameStrings.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
@@ -465,23 +466,7 @@ namespace
             return 0;
         }
 
-        const std::string name = LoadGameString(static_cast<uint32_t>(stringId), 0xfe);
-
-        if (object->ObjectClass == MCObjectClass::Building)
-        {
-            static_cast<MCBuilding&>(*object).Name = name;
-        }
-
-        if (object->ObjectClass == MCObjectClass::TreeBuilding)
-        {
-            static_cast<MCTreeBuilding&>(*object).Name = name;
-        }
-
-        if (object->ObjectClass == MCObjectClass::Turret)
-        {
-            static_cast<MCTurret&>(*object).Name = name;
-        }
-
+        MCNameBuilding(*object, LoadGameString(static_cast<uint32_t>(stringId), 0xfe));
         return 0;
     }
 

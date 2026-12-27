@@ -32,6 +32,7 @@
 #include "main/MCPreviewMap.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
@@ -526,6 +527,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     LoadScript(file);
     LoadWarriors(file);
     LoadParts(file);
+    // Port-only (Redux HD): the names the map maker gave its buildings, before the script's.
+    MCBuildingLabels::Put(file);
     LoadCarriers(file);
     LoadObjectives(file);
     LoadGroups(file);

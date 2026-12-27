@@ -296,6 +296,18 @@ namespace
                     lines += std::format(", controls {}", names);
                 }
 
+                if (!building.Label.empty())
+                {
+                    json["label"] = building.Label;
+                    lines += std::format(", label \"{}\"", building.Label);
+                }
+
+                if (building.Animation != 0)
+                {
+                    json["animation"] = building.Animation;
+                    lines += std::format(", animation {}", building.Animation);
+                }
+
                 if (object != nullptr)
                 {
                     addNumber(json, lines, _map.objectPartId(*object));

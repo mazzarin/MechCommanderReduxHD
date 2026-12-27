@@ -517,6 +517,18 @@ bool FitAbl::writeFitFile(short missionId)
     fit.Line("ul Height = 100");
     fit.Line();
 
+    // Port-only (Redux HD): the buildings' names in the map maker's own words (MCBuildingLabels::Put reads them), before
+    // the [Campaign] block: a battle's own mission file has only what comes before that.
+    if (!buildingLooks.labels.empty())
+    {
+        for (const std::string& line : MCBuildingLabels::Lines(buildingLooks.labels))
+        {
+            fit.Line(line.c_str());
+        }
+
+        fit.Line();
+    }
+
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(true)))
     {
         fit.Line("[Teams]");

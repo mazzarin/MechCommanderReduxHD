@@ -23,6 +23,7 @@
       <Filter>ai</Filter>
     </ClCompile>
     <ClCompile Include="BrushTool.cpp" />
+    <ClCompile Include="BuildingLooks.cpp" />
     <ClCompile Include="ChoiceDialog.cpp" />
     <ClCompile Include="ChooseEditorDialog.cpp" />
     <ClCompile Include="ControlLink.cpp" />
@@ -401,6 +402,7 @@
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="BrushTool.h" />
+    <ClInclude Include="BuildingLooks.h" />
     <ClInclude Include="ChoiceDialog.h" />
     <ClInclude Include="ChooseEditorDialog.h" />
     <ClInclude Include="ControlLink.h" />

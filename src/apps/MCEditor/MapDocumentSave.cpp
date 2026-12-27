@@ -979,6 +979,7 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         writer.capturable = partsToCapture(*map);
         writer.allowedLater = partsAllowedLater(*map);
         writer.takenSides = sidesOfTaken(*map);
+        writer.buildingLooks = buildingLooksOf(*map);
 
         writer.ownScript = ownScriptOf(name);
 

@@ -4,6 +4,7 @@
 #include "DaoRecordset.h"
 #include "OwnScript.h"
 #include "VbRuntime.h"
+#include "BuildingLooks.h"
 #include "lib/MCOptionalRef.h"
 #include "mission/MCEventsScript.h"
 #include "mission/MCOrdersScript.h"
@@ -124,6 +125,8 @@ public:
     /// no row for: each one's part number, and its side as the scripts number them (sidesOfTaken).
     /// </summary>
     std::vector<std::pair<int32_t, int32_t>> takenSides;
+    /// <summary>Port-only (Redux HD): the buildings' names and animations, which the database doesn't have.</summary>
+    BuildingLooks buildingLooks;
     /// <summary>Port-only (Redux HD): what the map maker's own part of the script has (OwnScript.h).</summary>
     OwnScript ownScript;
     /// <summary>

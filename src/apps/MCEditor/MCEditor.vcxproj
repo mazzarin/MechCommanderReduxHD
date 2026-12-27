@@ -78,6 +78,7 @@
     <ClCompile Include="AboutDialog.cpp" />
     <ClCompile Include="ai\move.cpp" />
     <ClCompile Include="BrushTool.cpp" />
+    <ClCompile Include="BuildingLooks.cpp" />
     <ClCompile Include="ChoiceDialog.cpp" />
     <ClCompile Include="ChooseEditorDialog.cpp" />
     <ClCompile Include="ControlLink.cpp" />
@@ -478,6 +479,7 @@
     <ClInclude Include="AboutDialog.h" />
     <ClInclude Include="ai\move.h" />
     <ClInclude Include="BrushTool.h" />
+    <ClInclude Include="BuildingLooks.h" />
     <ClInclude Include="ChoiceDialog.h" />
     <ClInclude Include="ChooseEditorDialog.h" />
     <ClInclude Include="ControlLink.h" />
@@ -1144,6 +1146,7 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCEventsScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCScriptPlace.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCBuildingLabels.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,

@@ -26,6 +26,8 @@ StaticObject::StaticObject(const EditorObject& other)
     name = other.name;
     isNamedByAuthor = other.isNamedByAuthor;
     salvage = other.salvage;
+    label = other.label;
+    animation = other.animation;
 }
 
 void StaticObject::draw(uint8_t* buffer, int32_t width, int32_t height, int32_t x, int32_t y, int32_t size)

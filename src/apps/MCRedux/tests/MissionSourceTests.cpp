@@ -489,6 +489,12 @@ namespace
                 building.Controls = {"house 0"};
             }
 
+            if (pick(4) == 0)
+            {
+                building.Label = std::format("House {}", i);
+                building.Animation = pick(MCMissionLimit::Animations + 1);
+            }
+
             mission.Buildings.push_back(building);
         }
 
@@ -734,6 +740,11 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "21: no building is named \"suoth gate\"; did you mean \"south gate\"?");
     CHECK_EQ(MistakesWith("\"target\": \"breacher\"", "\"target\": \"tower\""), "31: no unit is named \"tower\"");
     CHECK_EQ(MistakesWith("\"targets\": [\"tower\"], ", ""), "35: \"capture buildings\" needs \"targets\"");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The Tower\", \"animation\": 8,"), "");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The \\\"Tower\\\"\","),
+             "20: the label of \"tower\" can't have a \" or a line break");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"animation\": 9,"),
+             "20: buildings, tower: \"animation\" must be a whole number from 0 to 8");
     CHECK_EQ(MistakesWith("\"wall\": [102, 69]", "\"wall\": [102, 720]"),
              "30: units, breacher, orders: a place in \"wall\" must be [column, row], each from 0 to 719");
     CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),

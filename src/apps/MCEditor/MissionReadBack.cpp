@@ -12,6 +12,7 @@
 #include <tuple>
 #include <utility>
 
+#include "BuildingLooks.h"
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "EditorMap.h"
@@ -255,6 +256,9 @@ namespace
         std::optional<int32_t> alignment;
         /// <summary>What it controls, in the script's order.</summary>
         std::vector<EditorObject*> controlled;
+        /// <summary>Its name for a player and its animation (EditorObject::label, animation).</summary>
+        std::string label;
+        int32_t animation = 0;
     };
 
     /// <summary>What a check of an objective asks.</summary>
@@ -314,6 +318,7 @@ namespace
 
             findNumbersByCell();
             readBuildings();
+            readLabels();
             const std::vector<ScriptCheck> checks = _script.checks();
             readStations(checks);
             placeBuildings();
@@ -968,7 +973,7 @@ namespace
 
             for (const ScriptLine& line : linesOfInit())
             {
-                if (!readName(line, control) && !readSide(line, control))
+                if (!readName(line, control) && !readSide(line, control) && !readLook(line))
                 {
                     readMarker(line);
                 }
@@ -1135,6 +1140,87 @@ namespace
         }
 
         /// <summary>
+        /// "setBuildingName(Aux_Power,857);", a building's name, and "setAnimation(216752,0,1);", its animation, where the
+        /// editor can write them.
+        /// </summary>
+        bool readLook(const ScriptLine& line)
+        {
+            constexpr std::string_view Names = "setbuildingname(";
+            constexpr std::string_view Moves = "setanimation(";
+            // Its type's state in play.
+            constexpr std::string_view State = ",0";
+            const std::string_view text = line.text;
+            const size_t comma = text.rfind(',');
+            const bool isLabel = text.starts_with(Names);
+
+            if ((!isLabel && !text.starts_with(Moves)) || !text.ends_with(')') || comma == std::string_view::npos)
+            {
+                return false;
+            }
+
+            const std::string_view value = text.substr(comma + 1, text.size() - comma - 2);
+            std::string_view what = text.substr(0, comma);
+            what.remove_prefix(isLabel ? Names.size() : Moves.size());
+
+            if (!isLabel && !what.ends_with(State))
+            {
+                return false;
+            }
+
+            if (!isLabel)
+            {
+                what.remove_suffix(State.size());
+            }
+
+            const std::string who(what);
+            const FoundBuilding* const known = named(who);
+            EditorObject* const object = known != nullptr ? known->object
+                                         : isName(who)    ? nullptr
+                                                          : buildingOf(who).value_or(nullptr);
+
+            if (object == nullptr)
+            {
+                return false;
+            }
+
+            FoundBuilding& building = _buildings[buildingAt(*object)];
+
+            if (const std::optional<std::string> label = isLabel ? buildingLabelOf(value) : std::nullopt;
+                label.has_value() && objectLibrary->hasLabel(object->id))
+            {
+                building.label = *label;
+                return true;
+            }
+
+            const std::optional<int32_t> animation = isLabel ? std::nullopt : wholeNumberOf(value);
+
+            if (!animation.has_value() || *animation < 0 || *animation >= objectLibrary->animationsOf(object->id))
+            {
+                return false;
+            }
+
+            building.animation = *animation + 1;
+            return true;
+        }
+
+        /// <summary>The names in the map maker's own words, the mission's file's (MCBuildingLabels).</summary>
+        void readLabels()
+        {
+            constexpr std::string_view In = MCBuildingLabels::Block;
+
+            for (size_t i = 0; _fit.find(In, MCBuildingLabels::PartKey(i)).has_value(); i++)
+            {
+                const std::optional<std::string> label = _fit.find(In, MCBuildingLabels::TextKey(i));
+                EditorObject* const object = objectOf(_fit.whole(In, MCBuildingLabels::PartKey(i)));
+
+                if (object != nullptr && label.has_value())
+                {
+                    _buildings[buildingAt(*object)].label = MCWindows1252::Utf8Of(*label);
+                }
+            }
+        }
+
+        /// <summary>
         /// "setObjectivePos(0,-3265.0,3905.0,0.0);", an objective's marker, and "Obj_0_Action_2_Success = TRUE;", one of its
         /// actions that is done from the start.
         /// </summary>
@@ -1267,7 +1353,8 @@ namespace
             // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
             constexpr std::string_view Unlinked = "unlinkedturret";
             constexpr std::string_view Captured = "mech_bay";
-            std::string own = lowerOf(static_cast<const char*>(ObjectLibrary::className(objectIdClass(object.id))));
+            std::string own =
+                lowerOf(static_cast<const char*>(ObjectLibrary::className(objectLibrary->linkClass(object.id))));
             std::ranges::replace(own, ' ', '_');
             const std::string said = lowerOf(name.substr(0, name.rfind('_')));
             return said == Captured || said == (own.empty() ? Unlinked : own);
@@ -1301,6 +1388,8 @@ namespace
                 }
 
                 checkKind(building);
+                object.label = building.label;
+                object.animation = building.animation;
                 object.side = building.side.value_or(building.alignment.value_or(object.side));
 
                 if (building.alignment.value_or(object.side) != object.side)

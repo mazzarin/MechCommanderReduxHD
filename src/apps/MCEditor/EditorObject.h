@@ -79,4 +79,14 @@ public:
     /// MCPartNamed knows. In the mission's text alone: a save writes the database's rows from it.
     /// </summary>
     std::vector<MCNamedCount> salvage;
+    /// <summary>
+    /// Port-only (Redux HD): a building's name for the player who points at it, in UTF-8, in place of its type's; empty for
+    /// that. In the mission's text alone too (BuildingLooks.h).
+    /// </summary>
+    std::string label;
+    /// <summary>
+    /// Port-only (Redux HD): which of its type's animations (ObjectLibrary::animationsOf) a building plays from the start,
+    /// from 1; 0 for none. In the mission's text alone too (BuildingLooks.h).
+    /// </summary>
+    int32_t animation = 0;
 };

@@ -346,6 +346,7 @@
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCBuildingLabels.cpp" />
     <ClCompile Include="mission\MCCampaignSource.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -1116,6 +1117,7 @@
     <ClInclude Include="main\MCWeaponBans.h" />
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCBuildingLabels.h" />
     <ClInclude Include="mission\MCCampaignSource.h" />
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />

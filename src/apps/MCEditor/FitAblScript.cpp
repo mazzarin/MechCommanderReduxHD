@@ -781,6 +781,11 @@ bool FitAbl::writeScript(short missionId)
         addInitialization(put, "");
     }
 
+    for (const std::string& call : buildingLooks.calls)
+    {
+        addInitialization(call.c_str(), "");
+    }
+
     // The vehicles created or activated by the game when a unit comes close: their flags.
     COleVariant createdVehicles = Vb::Integer(0);
     assignments = std::make_unique<FitAblRecordset>(database);

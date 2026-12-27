@@ -29,6 +29,7 @@ namespace
     constexpr std::string_view WithPrimariesKey = "lost once primaries are won";
     constexpr std::string_view ForceKey = "force";
     constexpr std::string_view SalvageKey = "salvage";
+    constexpr std::string_view LabelKey = "label";
     constexpr std::string_view TimeLimitKey = "time limit";
     constexpr std::string_view RewardKey = "reward";
 
@@ -81,6 +82,8 @@ namespace
         io.Word("side", building.Side, SidesOf(kind));
         // As many as there are buildings: only the map says which it can.
         io.Names(ControlsKey, building.Controls, SIZE_MAX);
+        io.Text(LabelKey, building.Label, MCNeed::May, MCMissionLimit::Name);
+        io.Number("animation", building.Animation, 0, MCMissionLimit::Animations);
 
         // A match gives nothing for one, and shows none.
         if (kind == MCMissionKind::Solo)
@@ -315,6 +318,14 @@ namespace
                 if (_mission.FindUnit(building.Name).has_value())
                 {
                     Note(path, std::format("a building and a unit are both named {}", Quoted(building.Name)));
+                }
+
+                // The mission's file keeps it on a line, between quotation marks.
+                if (std::ranges::any_of(building.Label,
+                                        [](char letter) { return letter == '"' || (letter >= '\0' && letter < ' '); }))
+                {
+                    Note(std::format("{}/{}", path, LabelKey),
+                         std::format("the label of {} can't have a \" or a line break", Quoted(building.Name)));
                 }
 
                 for (size_t i = 0; i < building.Controls.size(); i++)

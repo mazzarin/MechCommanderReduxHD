@@ -889,6 +889,9 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCBuildingLabels.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCCampaignSource.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2853,6 +2856,9 @@
     </ClInclude>
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCBuildingLabels.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCCampaignSource.h">
       <Filter>mission</Filter>
     </ClInclude>

@@ -337,6 +337,13 @@ public:
     /// </summary>
     int32_t linkClass(uint32_t id);
     /// <summary>
+    /// Port-only (Redux HD): how many animations the building of type <paramref name="id"/> has that a script starts
+    /// (setAnimation): its appearance's sub-states in the game's sprites. 0 for most.
+    /// </summary>
+    int32_t animationsOf(uint32_t id);
+    /// <summary>Port-only (Redux HD): whether the game gives what <paramref name="id"/> is a name a player reads.</summary>
+    bool hasLabel(uint32_t id);
+    /// <summary>
     /// Port-only (Redux HD): the unit of type <paramref name="id"/> is on foot, an Elemental, which 1998's list lacks. The
     /// editor treats it as a vehicle, but it fights only in solo missions (a match doesn't send its moves), always has the
     /// same weapons, and no repair bay takes it.
