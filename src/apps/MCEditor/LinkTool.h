@@ -170,6 +170,8 @@ public:
     void removeLinks(EditorMap& map, const EditorObject& structure);
 
 private:
+    /// <summary>The structure taken; null for none, and where an undo has put another kind in its place since.</summary>
+    EditorObject* taken(EditorMap& map) const;
     /// <summary>The click on what controls the structure taken (<see cref="isControlAwaited"/>).</summary>
     bool applyToControl(EditorMap& map, EditorObject& target);
     /// <summary>Takes <paramref name="target"/>, a control structure, with its links, made when it has none.</summary>

@@ -37,7 +37,7 @@ namespace
     "lights": { "type": "Runway Lights", "at": [164, 186], "animation": 3 },
     "gate": { "type": "Gate", "at": [164, 170] }
   },
-  "units": { "car": { "type": "Harasser", "at": [192, 168], "side": "team 1", "orders": { "do": "none" } } },
+  "units": { "car": { "type": "Harasser", "at": [182, 180], "side": "team 1", "orders": { "do": "none" } } },
   "objectives": {
     "team 1": [{ "do": "destroy all enemies" }],
     "team 2": [{ "do": "destroy all enemies" }]
@@ -50,6 +50,7 @@ namespace
     constexpr POINT LoneGun = {186, 176};
     constexpr POINT Gun = {186, 186};
     constexpr POINT Gate = {164, 170};
+    constexpr POINT Car = {182, 180};
 
     struct OpenMap : OwnGameOpen
     {
@@ -249,6 +250,44 @@ TEST_CASE_ISOLATED("Building settings: a double click on a building opens them")
                                                       "key Esc\n",
                                                       Station.x, Station.y, Control.x, Control.y));
     CHECK_EQ(named.FindBuilding("station")->get().Label, "The plant");
+
+    // A unit's leaves what is selected as its first click did: with Shift, the turret alone.
+    const MCMissionSource left = SavedBy("building-double-unit", Mission,
+                                         std::format("click cell {},{}\n"
+                                                     "hold Shift\n"
+                                                     "click cell {},{}\n"
+                                                     "click cell {},{} double\n"
+                                                     "hold none\n"
+                                                     "key Esc\n"
+                                                     "key Del\n",
+                                                     Car.x, Car.y, LoneGun.x, LoneGun.y, Car.x, Car.y));
+    CHECK_EQ(left.Units.size(), size_t{1});
+    CHECK(!left.FindBuilding("lone gun").has_value());
+}
+
+/// <summary>
+/// Delete erases the building clicked on a map just opened, before any other tool was used, and after a building's button
+/// was let go; the other tools' commands work on it there too, and none takes its tool (EB-212).
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: Delete erases the building clicked on a map just opened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string erase =
+        std::format("click cell {},{}\nkey Del\nexpect menu checked Tools > Select\n", LoneGun.x, LoneGun.y);
+    CHECK(!SavedBy("building-erase-first", Mission, erase).FindBuilding("lone gun").has_value());
+    const std::string others = std::format("click cell {},{}\n"
+                                           "menu Tools > Damage\n"
+                                           "expect menu checked Tools > Select\n"
+                                           "menu Tools > Rotate\n"
+                                           "expect menu checked Tools > Select\n",
+                                           LoneGun.x, LoneGun.y);
+    CHECK(SavedBy("building-damage-first", Mission, others).FindBuilding("lone gun").has_value());
+    const std::string pieceLetGo = "key Cmd+Shift+F\ntype hangar\nclick piece Hangar\nclick piece Hangar\n";
+    CHECK(!SavedBy("building-erase-after-piece", Mission, pieceLetGo + erase).FindBuilding("lone gun").has_value());
 }
 
 /// <summary>

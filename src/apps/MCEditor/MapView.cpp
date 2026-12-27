@@ -306,6 +306,13 @@ bool MapView::anyObjectSelected() const
     return selected(editorMap.objects) || selected(editorMap.movers) || selected(editorMap.dropZones);
 }
 
+bool MapView::editsSelection() const
+{
+    // EB-212 fixed: in the original these commands take their tools, and let what is selected go, with the Select tool a
+    // map starts with, till another tool was used. The object clicked there is what they are for.
+    return selectMode ? anythingSelected() : toolCommand == ID_TOOLS_SELECT && anyObjectSelected();
+}
+
 bool MapView::canEditObjects() const
 {
     return map() != nullptr && !dragging && !toolsPaused() && !isSettingObjectives() &&
@@ -839,7 +846,7 @@ void MapView::damageCommand(int32_t command, bool damage)
         return;
     }
 
-    if (selectMode && anythingSelected())
+    if (editsSelection())
     {
         DamageTool damager(damage);
         applyToSelection(damager);
@@ -990,10 +997,11 @@ void MapView::eraseCommand()
         return;
     }
 
-    if (selectMode && anythingSelected() && !toolsPaused())
+    if (editsSelection() && !toolsPaused())
     {
         EraseTool eraser(IDB_ERASE_CURSOR, ERASE_HOT_X, ERASE_HOT_Y, ANY_OVERLAY);
         applyToSelection(eraser);
+        clickedObject = nullptr;
         redraw();
     }
     else if (const MCOptionalRef<MapPickTool> pick = pickTool(); pick.has_value())
@@ -1417,7 +1425,7 @@ void MapView::rotateCommand()
         return;
     }
 
-    if (selectMode && anythingSelected())
+    if (editsSelection())
     {
         if (!dragging && !toolsPaused())
         {
@@ -1654,8 +1662,10 @@ void MapView::moveTo(const POINT& point, ToolKeys keys)
 
         redrawNow();
     }
-    else if (!selectMode)
+    else if (!isSelecting())
     {
+        // EB-213 fixed: the original goes by its select mode, which Erase and Repair leave on where Select was used before
+        // them: their fast strokes then missed what the cursor went over.
         if (tool != nullptr)
         {
             useTool(*editorMap, viewX, viewY, keys);
@@ -1875,15 +1885,32 @@ bool MapView::waitsForPick(UINT id)
 
 UINT MapView::settingsAt(const POINT& point)
 {
+    int32_t col = 0;
+    int32_t row = 0;
+
     // Another tool's second click is its own: two on a control with the Link tool take it and let it go.
-    if (toolCommand != ID_TOOLS_SELECT || !canEditObjects() || !clickForMenu(point) || clickedObject == nullptr)
+    if (toolCommand != ID_TOOLS_SELECT || !canEditObjects() ||
+        !map()->viewToCell(origin.x + point.x, origin.y + point.y, &col, &row))
     {
         return 0;
     }
 
-    const UINT id =
-        objectIdClass(clickedObject->id) == OBJECT_CLASS_DROPZONE ? ID_DROP_ZONE_SETTINGS : ID_BUILDING_SETTINGS;
-    return stateOf(id).isEnabled ? id : 0;
+    const EditorObject* const object = map()->objectAt(col, row);
+
+    if (object == nullptr)
+    {
+        return 0;
+    }
+
+    const bool isDropZone = objectIdClass(object->id) == OBJECT_CLASS_DROPZONE;
+
+    // Only then, as it selects what's there: a unit's double click leaves the selection as it is.
+    if ((!isDropZone && !BuildingSettingsEdit::isFor(*object)) || !clickForMenu(point))
+    {
+        return 0;
+    }
+
+    return isDropZone ? ID_DROP_ZONE_SETTINGS : ID_BUILDING_SETTINGS;
 }
 
 EditorObject* MapView::unitNear(const POINT& point) const

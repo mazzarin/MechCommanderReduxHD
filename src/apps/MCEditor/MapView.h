@@ -352,6 +352,10 @@ protected:
     void applyToSelection(BrushTool& painter);
     bool anythingSelected() const;
     bool anyObjectSelected() const;
+    /// <summary>Port-only (Redux HD): whether Erase, Rotate, Damage and Repair work on what is selected.</summary>
+    bool editsSelection() const;
+    /// <summary>Port-only (Redux HD): whether the tool in use is one of the two that select.</summary>
+    bool isSelecting() const { return toolCommand == ID_TOOLS_SELECT || toolCommand == ID_TOOLS_SELECT_AREA; }
     /// <summary>
     /// Port-only (Redux HD): whether the map's objects may come and go now: no tool in use, and no box about them open.
     /// </summary>
@@ -391,6 +395,10 @@ protected:
     /// <summary>The cells units can't enter or see through are drawn too (+0x6d).</summary>
     bool showCells = false;
     /// <summary>A select tool is on (+0x6e): commands work on what is selected.</summary>
+    /// <remarks>
+    /// Original behaviour: it's off with the Select tool a map starts with, and once a building's button is let go, so
+    /// that the palette's buttons take their tools there.
+    /// </remarks>
     bool selectMode = false;
     /// <summary>The last mouse position (+0x70), and the last click's in the game's units, which Delta measures from.</summary>
     POINT lastMouse = {};

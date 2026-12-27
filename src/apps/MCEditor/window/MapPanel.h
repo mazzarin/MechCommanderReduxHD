@@ -63,7 +63,7 @@ public:
     /// Whether a tool is in use that works where the pointer goes, as the eraser: it needs every move, where a selection
     /// (as in <see cref="MapView::moveTo"/>) and the pointer alone need the last.
     /// </summary>
-    bool needsEveryMove() const { return dragging && !selectMode; }
+    bool needsEveryMove() const { return dragging && !isSelecting(); }
     void pointerMoved(SDL_FPoint point, SDL_Keymod held);
     void pointerLeft();
     void pressed(SDL_FPoint point, SDL_Keymod held);

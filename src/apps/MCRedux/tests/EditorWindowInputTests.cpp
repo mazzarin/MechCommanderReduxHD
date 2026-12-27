@@ -208,7 +208,10 @@ TEST_CASE_ISOLATED("Editor window: a stroke under way isn't lost as the window c
     CHECK_EQ(DifferentFiles(quit, FilesOf(game)), "");
 }
 
-/// <summary>A stroke is where the pointer went, however many of its moves come in a round.</summary>
+/// <summary>
+/// A stroke is where the pointer went, however many of its moves come in a round, and whatever tool was used before
+/// (EB-213).
+/// </summary>
 TEST_CASE_ISOLATED("Editor window: a fast stroke takes all that the pointer went over")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -230,37 +233,43 @@ TEST_CASE_ISOLATED("Editor window: a fast stroke takes all that the pointer went
   "objectives": { "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }] }
 }
 )";
-    const MCEditorTestGame game("window-fast");
-    MakeOwnMap(game, Row);
-    size_t left = 0;
-    CHECK_EQ(SaidWith(game,
-                      std::string(Open) +
-                          "menu Tools > Erase\n"
-                          "press cell 165,180\n" +
-                          std::string(Trigger) +
-                          "release cell 195,180\n"
-                          "key Cmd+S\n",
-                      SDLK_KP_ENTER,
-                      [&left](MainWindow& window)
-                      {
-                          left = window.mapDocument().map->objects.size();
 
-                          for (const int32_t column : {180, 195})
+    // Select chosen first, as by Esc, is a mode that the Erase tool stays in.
+    for (const auto& [name, before] :
+         {std::pair{"window-fast", ""}, std::pair{"window-fast-after-select", "menu Tools > Erase\nkey Esc\n"}})
+    {
+        const MCEditorTestGame game(name);
+        MakeOwnMap(game, Row);
+        size_t left = 0;
+        CHECK_EQ(SaidWith(game,
+                          std::string(Open) + std::string(before) +
+                              "menu Tools > Erase\n"
+                              "press cell 165,180\n" +
+                              std::string(Trigger) +
+                              "release cell 195,180\n"
+                              "key Cmd+S\n",
+                          SDLK_KP_ENTER,
+                          [&left](MainWindow& window)
                           {
-                              const SDL_FPoint pixel = window.mapPanel().pointOfCell(column, 180);
-                              SDL_Event event{};
-                              event.motion = {.type = SDL_EVENT_MOUSE_MOTION,
-                                              .x = pixel.x / window.density(),
-                                              .y = pixel.y / window.density()};
-                              SDL_PushEvent(&event);
-                          }
-                      }),
-             "");
-    CHECK_EQ(left, size_t{2});
-    MapDocument document;
-    REQUIRE(document.openMissions() != nullptr);
-    REQUIRE(document.openMap(game.MapPath(OwnMap), true));
-    CHECK(document.map->objects.empty());
+                              left = window.mapDocument().map->objects.size();
+
+                              for (const int32_t column : {180, 195})
+                              {
+                                  const SDL_FPoint pixel = window.mapPanel().pointOfCell(column, 180);
+                                  SDL_Event event{};
+                                  event.motion = {.type = SDL_EVENT_MOUSE_MOTION,
+                                                  .x = pixel.x / window.density(),
+                                                  .y = pixel.y / window.density()};
+                                  SDL_PushEvent(&event);
+                              }
+                          }),
+                 "");
+        CHECK_EQ(left, size_t{2});
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMap(game.MapPath(OwnMap), true));
+        CHECK(document.map->objects.empty());
+    }
 }
 
 /// <summary>Undo in a field is the field's, not the map's.</summary>

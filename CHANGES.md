@@ -1373,6 +1373,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
 - Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit turned more than once in a
   drag turns back all the way.
+- **Erase**, **Rotate**, **Damage** and **Repair** work on the object you clicked on a map just opened, and after you let
+  go of a building in Map Features. The original took the tool there and let the selection go.
+- A fast stroke with **Erase** or **Repair** takes all that the pointer went over, also after you used **Select**.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
   then crashed the editor. The other commands no longer change what's selected during a pick on the map either.

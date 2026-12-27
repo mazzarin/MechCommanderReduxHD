@@ -1593,6 +1593,117 @@ TEST_CASE("Editor tools: a turret control given to another power station leaves 
 }
 
 /// <summary>
+/// A turret taken first is linked to the control clicked next, and leaves every power station that fed it for the one
+/// clicked, though a finished map can have it in two; a click on the control it has already is no step. The line from it
+/// starts there after a zoom too.
+/// </summary>
+TEST_CASE("Editor tools: a turret taken first goes to one control and one power station")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text =
+        MCEditorPlay::With(Workshop, R"("control": {)", R"("main": { "type": "Main Power", "at": [200, 150] },
+    "spare": { "type": "Main Power", "at": [240, 150] },
+    "third": { "type": "Main Power", "at": [280, 150] },
+    "control": {)");
+    OpenedMap opened("tools-turret-first", text);
+    EditorMap& map = opened.Map();
+    const EditorObject& gun = opened.Get("gun");
+    // As a finished map can have it, which the Link tool doesn't make.
+    const std::array<std::string_view, 2> Stations = {"main", "spare"};
+
+    for (const std::string_view station : Stations)
+    {
+        auto* const links = new ControlLink(opened.Get(station));
+        links->addLinked(gun);
+        REQUIRE(map.addControlLink(links));
+    }
+
+    const auto linkGunTo = [&](std::string_view control)
+    {
+        LinkTool link(opened.Document, true);
+        link.begin(map);
+        link.take(map, gun, false);
+        const POINT at = ViewOf(map, opened.Get(control));
+        CHECK(link.canApply(map, at.x, at.y, 0));
+        CHECK(link.apply(map, at.x, at.y, 0));
+        return std::unique_ptr<EditorAction>(link.end());
+    };
+
+    const auto has = [&](std::string_view control)
+    {
+        const ControlLink* const links = map.controlLinkFor(opened.Get(control));
+        return links != nullptr && links->isLinked(gun);
+    };
+
+    CHECK(linkGunTo("control") == nullptr);
+    const std::unique_ptr<EditorAction> linking = linkGunTo("third");
+    REQUIRE(linking != nullptr);
+    CHECK(has("third"));
+    CHECK(has("control"));
+    CHECK(!has("main"));
+    CHECK(!has("spare"));
+    CHECK(linking->undo());
+    CHECK(!has("third"));
+    CHECK(has("main"));
+    CHECK(has("spare"));
+
+    LinkTool link(opened.Document, true);
+    link.take(map, gun, false);
+    REQUIRE_EQ(map.marks.size(), size_t{1});
+    const POINT start = {map.marks.front().x, map.marks.front().y};
+    const std::pair<int32_t, int32_t> before = {tileWorldWidth, tileWorldHeight};
+    tileWorldWidth /= 2;
+    tileWorldHeight /= 2;
+    link.track(map, 0, 0, 0);
+    std::tie(tileWorldWidth, tileWorldHeight) = before;
+    REQUIRE_EQ(map.marks.size(), size_t{1});
+    CHECK(map.marks.front().x != start.x);
+}
+
+/// <summary>
+/// An undo between the two clicks can put another building in the place of the one taken: that one isn't linked, and the
+/// next click is a first one again.
+/// </summary>
+TEST_CASE("Editor tools: a building taken to link, gone before the next click, isn't linked")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text = MCEditorPlay::With(
+        Workshop, R"("control": {)", R"("sensors": { "type": "Sensor Control", "at": [200, 150], "side": "allied" },
+    "control": {)");
+    OpenedMap opened("tools-taken-gone", text);
+    EditorMap& map = opened.Map();
+    const EditorObject& gun = opened.Get("other gun");
+    const EditorObject& control = opened.Get("control");
+    LinkTool link(opened.Document, true);
+    link.begin(map);
+    link.take(map, gun, false);
+
+    std::unique_ptr<EditorObject> another(opened.Get("sensors").clone());
+    another->cellCol = gun.cellCol;
+    another->cellRow = gun.cellRow;
+    REQUIRE(another->side != control.side);
+    const int32_t side = another->side;
+    REQUIRE(map.removeObject(gun, false));
+    const EditorObject& instead = *another;
+    REQUIRE(map.addObject(another.release()));
+
+    const POINT at = ViewOf(map, control);
+    CHECK(link.apply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> action(link.end());
+    CHECK_EQ(instead.side, side);
+    REQUIRE(map.controlLinkFor(control) != nullptr);
+    CHECK(!map.controlLinkFor(control)->isLinked(instead));
+}
+
+/// <summary>
 /// What a new side of a unit's takes with it: each objective about it, not the first alone, and the orders of the units that
 /// aim at it. They are found without a change to the map, and go together.
 /// </summary>

@@ -419,6 +419,8 @@ void MainWindow::takeEvents()
 
     for (const uint32_t command : std::exchange(_chosen, {}))
     {
+        // The system's menu bar can be used over a menu of the map, whose object the command may take away.
+        closePopup();
         doCommand(command);
     }
 
