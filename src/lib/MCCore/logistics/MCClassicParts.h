@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,6 +79,17 @@ public:
     /// 'MECH BAY's right part drawn larger, its panes shorter); 0 up to 16:9.
     /// </summary>
     virtual int PaneCut() const = 0;
+    /// <summary>
+    /// Port-only: the rows the left column's list and its tabs start lower by, and are shorter by: TRADE's button's in a
+    /// co-op campaign whose games all trade, else 0.
+    /// </summary>
+    virtual int RowsDown() const = 0;
+    /// <summary>The rows a tab strip's picture is drawn without: <paramref name="folds"/> with TRADE's button, else none.</summary>
+    std::span<const MCClassicTokens::MCFold> Folded(std::span<const MCClassicTokens::MCFold> folds) const
+    {
+        return RowsDown() > 0 ? folds : std::span<const MCClassicTokens::MCFold>();
+    }
+
     /// <summary>The mouse's point on the stage (where a carried icon follows it, unscaled).</summary>
     virtual std::pair<int, int> StageMouse() const = 0;
     /// <summary>A carried icon's top left: <paramref name="from"/> up and left of the mouse on the stage.</summary>
@@ -134,6 +146,58 @@ namespace MCClassicParts
 
     /// <summary>A MechWarrior's speech <paramref name="speech"/> in their voice <paramref name="audio"/>.</summary>
     void PlayPilotSpeech(const std::string& audio, int32_t speech);
+
+    /// <summary>
+    /// Port-only: the picture <paramref name="source"/> (<paramref name="width"/> x <paramref name="height"/>) at
+    /// (<paramref name="x"/>, <paramref name="y"/>) without the rows of <paramref name="folds"/>, those under each moved up
+    /// over it.
+    /// </summary>
+    void PaintFolded(MCPainter& painter, int x, int y, int width, int height, std::string_view source,
+                     std::span<const MCClassicTokens::MCFold> folds);
+
+    /// <summary>Port-only: the picture's row drawn <paramref name="row"/> rows from its top without <paramref name="folds"/>'.</summary>
+    int UnfoldedRow(int row, std::span<const MCClassicTokens::MCFold> folds);
+
+    /// <summary>
+    /// Port-only: a page's picture's left column, <paramref name="width"/> wide, as <paramref name="paint"/> paints it, its
+    /// list's head moved <paramref name="down"/> rows down for TRADE's button (MCClassicHost::RowsDown) and its list as
+    /// much shorter; 1998's with none.
+    /// </summary>
+    template <class T> void PaintLowered(MCPainter& painter, int width, int down, const T& paint)
+    {
+        using namespace MCClassicTokens::Campaign;
+
+        if (down == 0)
+        {
+            paint(painter);
+            return;
+        }
+
+        const int below = LoweredTo + down;
+        MCPainter above = painter.Clipped(0, 0, width, LoweredFrom);
+        MCPainter moved = painter.Clipped(0, LoweredFrom, width, below - LoweredFrom).At(0, down);
+        MCPainter rest = painter.Clipped(0, below, width, MCClassicTokens::Screen::ScreenHeight - below);
+        paint(above);
+        paint(moved);
+        paint(rest);
+    }
+
+    /// <summary>
+    /// Port-only: a picture of 1998's that can be drawn at another width: its size, its two ends' widths, and a stretch
+    /// alike all the way across (at the columns beside it too), drawn over all that's between them, its word with it.
+    /// </summary>
+    struct MCPlate
+    {
+        int Width = 0;
+        int Height = 0;
+        int LeftEnd = 0;
+        int RightEnd = 0;
+        int SliceLeft = 0;
+        int SliceWidth = 0;
+    };
+
+    /// <summary>The plate <paramref name="source"/> drawn <paramref name="width"/> wide at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    void PaintPlate(MCPainter& painter, int x, int y, int width, std::string_view source, const MCPlate& plate);
 
     /// <summary>A carried icon's edge (release 12's MCDragIcon::Begin), round a box <paramref name="width"/> x <paramref name="height"/>.</summary>
     void PaintIconEdge(MCPainter& painter, int width, int height);

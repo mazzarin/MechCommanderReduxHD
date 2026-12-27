@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,6 +115,16 @@ public:
     /// <summary>The list's view's width, left of its column.</summary>
     int ViewWidth() const { return MCClassicTokens::InventoryList::ContentWidth + _Host.LeftExtra(); }
     MCClassicParts::MCScroll& Scroll() { return _Scroll; }
+    /// <summary>The list's top row and its rows: 1998's, or lower and as much shorter under TRADE's button.</summary>
+    int Top() const { return MCClassicTokens::InventoryList::Top + _Host.RowsDown(); }
+    int Height() const { return MCClassicTokens::InventoryList::Height - _Host.RowsDown(); }
+    /// <summary>Whether a point is where release 12 showed the list's help.</summary>
+    bool OverHover(int x, int y) const;
+    /// <summary>
+    /// The tab a point is on: its number in <paramref name="zones"/>, a page's (1998's places: the point is moved to
+    /// where 1998 had it on a wide stage, and under TRADE's button).
+    /// </summary>
+    std::optional<size_t> TabAt(std::span<const MCClassicTokens::MCZone, Tabs> zones, int x, int y) const;
 
     /// <summary>
     /// The page's picture <paramref name="picture"/> (lspbk00, lsrbk00) on the stage: as it is, or on a wide stage its
@@ -161,7 +172,7 @@ private:
     /// <summary>Release 12's list refreshed: the content's height, from the top with <paramref name="resetScroll"/>.</summary>
     void Refresh(bool resetScroll);
     /// <summary>The content's height for <paramref name="rows"/> rows: theirs, at least the pane's.</summary>
-    static int ContentHeightOf(size_t rows);
+    int ContentHeightOf(size_t rows) const;
     static MCVehicleLook LookNow(const MCLogVehicle& vehicle);
     void PaintRow(MCPainter& painter, const MCRow& row);
     /// <summary>A row's art <paramref name="art"/> at the painter's (0, 0), as wide as the list makes it.</summary>

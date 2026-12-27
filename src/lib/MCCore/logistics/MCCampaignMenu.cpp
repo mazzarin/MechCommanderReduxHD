@@ -2633,6 +2633,18 @@ bool MCCampaignScreen::OnTyped(const SDL_KeyboardEvent& key)
     return true;
 }
 
+bool MCCampaignScreen::FollowTrades()
+{
+    const bool traded = std::exchange(_Trades, MCTradeTable::Here());
+
+    if (Tab() == MCTab::Trade && !_Trades)
+    {
+        ShowTab(MCTab::Briefing);
+    }
+
+    return traded != _Trades;
+}
+
 void MCCampaignScreen::OnFrame()
 {
     if (!Shown() || GlobalLog() == nullptr)
@@ -2642,6 +2654,7 @@ void MCCampaignScreen::OnFrame()
 
     // A tab pressed while its pictures were read shown once they're in (CLASSIC's page too).
     ShowWantedTab();
+    const bool tradesChanged = FollowTrades();
 
     if (_Classic != nullptr && _Model != nullptr)
     {
@@ -2685,16 +2698,7 @@ void MCCampaignScreen::OnFrame()
         MCVideoMenu::Prepare(GlobalLog()->OperationCinema);
     }
 
-    bool changed = FillBar();
-
-    // Port-only (co-op's TRADE): its tab while every game in the room has trades; without them, BRIEFING.
-    const bool traded = std::exchange(_Trades, MCTradeTable::Here());
-    changed = traded != _Trades || changed;
-
-    if (Tab() == MCTab::Trade && !_Trades)
-    {
-        ShowTab(MCTab::Briefing);
-    }
+    bool changed = FillBar() || tradesChanged;
 
     // The operation's video docked at BRIEFING's orders' foot, the briefing around it as it was: it goes with BRIEFING
     // (another tab chosen), and the orders end above it while it shows.

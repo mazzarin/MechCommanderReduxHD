@@ -553,6 +553,68 @@ void MCClassicParts::MCScroll::Show(int height, bool keep)
     }
 }
 
+void MCClassicParts::PaintFolded(MCPainter& painter, int x, int y, int width, int height, std::string_view source,
+                                 std::span<const MCClassicTokens::MCFold> folds)
+{
+    if (folds.empty())
+    {
+        painter.Picture(x, y, width, height, source);
+        return;
+    }
+
+    int from = 0;
+    int up = 0;
+    const auto rowsTo = [&](int end)
+    {
+        if (from < end)
+        {
+            painter.Clipped(x, y + from - up, width, end - from).Picture(x, y - up, width, height, source);
+        }
+    };
+
+    for (const MCClassicTokens::MCFold& fold : folds)
+    {
+        // (A shorter picture over the strip's top, its lit tab, ends before the last folds.)
+        if (fold.From >= height)
+        {
+            break;
+        }
+
+        rowsTo(fold.From);
+        from = fold.From + fold.Rows;
+        up += fold.Rows;
+    }
+
+    rowsTo(height);
+}
+
+int MCClassicParts::UnfoldedRow(int row, std::span<const MCClassicTokens::MCFold> folds)
+{
+    for (const MCClassicTokens::MCFold& fold : folds)
+    {
+        row += row >= fold.From ? fold.Rows : 0;
+    }
+
+    return row;
+}
+
+void MCClassicParts::PaintPlate(MCPainter& painter, int x, int y, int width, std::string_view source,
+                                const MCPlate& plate)
+{
+    const auto piece = [&](int left, int across, int pictureLeft, int pictureWidth)
+    {
+        painter.Clipped(x + left, y, across, plate.Height)
+            .Picture(x + pictureLeft, y, pictureWidth, plate.Height, source);
+    };
+
+    const int middle = width - plate.LeftEnd - plate.RightEnd;
+    const double stretch = static_cast<double>(middle) / plate.SliceWidth;
+    piece(0, plate.LeftEnd, 0, plate.Width);
+    piece(plate.LeftEnd, middle, plate.LeftEnd - static_cast<int>(std::lround(plate.SliceLeft * stretch)),
+          static_cast<int>(std::lround(plate.Width * stretch)));
+    piece(width - plate.RightEnd, plate.RightEnd, width - plate.Width, plate.Width);
+}
+
 void MCClassicParts::MCScroll::SetPaneHeight(int height)
 {
     if (height == _PaneHeight)

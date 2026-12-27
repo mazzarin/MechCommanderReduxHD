@@ -9486,6 +9486,50 @@ namespace
         FAIL(std::format("the store has no {}", chassis));
     }
 
+    /// <summary>
+    /// A co-op planning of three in a style of the menus, with things to trade: the host's (two spare 'Mechs bought, plenty
+    /// of points), Ironside's and Kestrel's, in the pictures' first window.
+    /// </summary>
+    struct MCTradePlanning
+    {
+        MCTradePlanning(MCInterfaceStyle style, std::string_view port)
+            : Game(style), Room(port, ThreeSeats), Ironsides(IronsideSeat), Kestrels(KestrelSeat)
+        {
+            REQUIRE(
+                MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
+            BuyFor("Commando");
+            BuyFor("Hollander");
+            GlobalLog()->NumberHoldings();
+            GlobalLog()->GiveSeatNumbers();
+            ResourcePoints = PlentyOfPoints;
+            Session().OwnSeatChanged();
+            Settle();
+        }
+
+        /// <summary>The game started in the style, its saves pinned while it's played.</summary>
+        struct MCStarted
+        {
+            explicit MCStarted(MCInterfaceStyle style)
+            {
+                MCTestGame::BootOptions.MenusStyle = style;
+                StartRoomGame(Pinned);
+
+                if (const std::optional<std::string_view> pack = MCTest::Option("hd-pack"); pack.has_value())
+                {
+                    GHdArt = 1;
+                    MCHdArt::SetPackFolder(std::filesystem::absolute(std::filesystem::path(*pack)));
+                }
+            }
+
+            std::optional<MCTestGame::PinnedSaves> Pinned;
+        };
+
+        MCStarted Game;
+        MCPlanningRoom Room;
+        MCToTrade Ironsides;
+        MCToTrade Kestrels;
+    };
+
     /// <summary>Card <paramref name="id"/> of TRADE's lists as it shows (a row has a unit's card and a good's, one hidden).</summary>
     Rml::Element& TradeCard(const MCRmlScreen& screen, const std::string& id)
     {
@@ -9514,28 +9558,10 @@ TEST_CASE_ISOLATED("game: TRADE in MODERN gives, asks, offers and answers, and h
     using MCTab = MCCampaignScreen::MCTab;
     using MCSide = MCTradeTable::MCSide;
     using MCStage = MCTradeTable::MCStage;
-    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Modern;
     const MCTestGame::KeepPrefs keptPrefs;
-    std::optional<MCTestGame::PinnedSaves> pinned;
-    StartRoomGame(pinned);
-
-    if (const std::optional<std::string_view> pack = MCTest::Option("hd-pack"); pack.has_value())
-    {
-        GHdArt = 1;
-        MCHdArt::SetPackFolder(std::filesystem::absolute(std::filesystem::path(*pack)));
-    }
-
-    const MCPlanningRoom room(TradeTabPort, ThreeSeats);
-    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
-    const MCToTrade has(IronsideSeat);
-    const MCToTrade kestrels(KestrelSeat);
-    BuyFor("Commando");
-    BuyFor("Hollander");
-    GlobalLog()->NumberHoldings();
-    GlobalLog()->GiveSeatNumbers();
-    ResourcePoints = PlentyOfPoints;
-    Session().OwnSeatChanged();
-    Settle();
+    const MCTradePlanning planning(MCInterfaceStyle::Modern, TradeTabPort);
+    const MCPlanningRoom& room = planning.Room;
+    const MCToTrade& has = planning.Ironsides;
 
     // Its tab, right of the 'MECH BAY's: the names, the first one's things beside the table.
     MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
@@ -9694,4 +9720,31 @@ TEST_CASE_ISOLATED("game: TRADE in MODERN gives, asks, offers and answers, and h
     Settle();
     CHECK_EQ(MCComStar::Owed(), 0);
     CHECK_EQ(ResourcePoints, points);
+}
+
+// ---- TRADE in CLASSIC ----
+
+namespace
+{
+    constexpr std::string_view TradeClassicPort = "29544";
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): TRADE in CLASSIC, played with the mouse.
+/// </summary>
+TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and has ComStar's counter")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTradePlanning planning(MCInterfaceStyle::Classic, TradeClassicPort);
+    TradeShot("briefing", true);
+    ClassicPage(MCTab::Purchasing);
+    TradeShot("purchasing", true);
+    ClassicPage(MCTab::MechBay);
+    TradeShot("bay", true);
 }

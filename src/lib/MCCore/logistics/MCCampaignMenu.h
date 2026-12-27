@@ -590,6 +590,11 @@ private:
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
     bool FillBar();
+    /// <summary>
+    /// Port-only (co-op's TRADE): its tab while every game in the room has trades; without them, BRIEFING in its
+    /// place. Whether that changed.
+    /// </summary>
+    bool FollowTrades();
     /// <summary>The operation's video's strip placed at the foot of BRIEFING's orders, as their column lies now.</summary>
     void DockVideo() const;
     MCWeight Weighed() const;

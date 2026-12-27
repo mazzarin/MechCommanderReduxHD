@@ -9,6 +9,7 @@
 #include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCFile.h"
+#include "logistics/MCClassicLetters.h"
 #include "logistics/MCClassicTokens.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -540,17 +541,6 @@ namespace
         return shares;
     }
 
-    /// <summary>The tabs' face <paramref name="size"/> window pixels tall, and how wide <paramref name="text"/> is in it.</summary>
-    int WordsWidth(const std::string& text, int size)
-    {
-        Rml::FontEngineInterface* const fonts = Rml::GetFontEngineInterface();
-        const Rml::FontFaceHandle face =
-            fonts->GetFontFaceHandle(Rml::StringUtilities::ToLower(std::string(MCRmlMenus::FaceFamily)),
-                                     Rml::Style::FontStyle::Normal, Rml::Style::FontWeight(TabWeight), size);
-        const Rml::String language;
-        return face != 0 ? fonts->GetStringWidth(face, text, Rml::TextShapingContext{language}) : 0;
-    }
-
     /// <summary>
     /// The tabs of <paramref name="names"/> at <paramref name="size"/> window pixels, each <paramref name="least"/> wide or
     /// more.
@@ -561,7 +551,8 @@ namespace
         std::ranges::transform(names, std::back_inserter(set.Widths),
                                [size, pixels, least](const std::string& name)
                                {
-                                   const auto words = static_cast<int>(std::ceil(WordsWidth(name, size) / pixels));
+                                   const auto words = static_cast<int>(
+                                       std::ceil(MCClassicLetters::WidthOf(name, size, TabWeight) / pixels));
                                    return std::max(words + 2 * TabInset, least);
                                });
         return set;
@@ -864,13 +855,7 @@ auto MCResultsClassic::FitTabs(std::vector<std::string>& names, double pixels) -
 
     for (size_t at = 0; at < names.size(); ++at)
     {
-        std::string& name = names[at];
-
-        while (!name.empty() && WordsWidth(name, set.Size) > (set.Widths[at] - 2 * TabInset) * pixels)
-        {
-            const char* const last = Rml::StringUtilities::SeekBackwardUTF8(name.data() + name.size() - 1, name.data());
-            name.erase(static_cast<size_t>(last - name.data()));
-        }
+        MCClassicLetters::CutTo(names[at], (set.Widths[at] - 2 * TabInset) * pixels, set.Size, TabWeight);
     }
 
     return set;

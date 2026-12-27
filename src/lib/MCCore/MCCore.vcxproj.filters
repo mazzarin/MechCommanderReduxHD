@@ -576,6 +576,9 @@
     <ClCompile Include="logistics\MCClassicInventory.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCClassicLetters.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCClassicMatch.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2570,6 +2573,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCClassicInventory.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCClassicLetters.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCClassicMatch.h">

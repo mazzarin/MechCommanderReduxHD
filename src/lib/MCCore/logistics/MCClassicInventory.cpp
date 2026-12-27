@@ -108,10 +108,9 @@ MCClassicInventory::MCClassicInventory(const MCClassicHost& host)
 {
 }
 
-int MCClassicInventory::ContentHeightOf(size_t rows)
+int MCClassicInventory::ContentHeightOf(size_t rows) const
 {
-    return std::max(static_cast<int>(rows) * MCClassicTokens::InventoryList::RowHeight,
-                    MCClassicTokens::InventoryList::Height);
+    return std::max(static_cast<int>(rows) * MCClassicTokens::InventoryList::RowHeight, Height());
 }
 
 void MCClassicInventory::SetUp(MCTab tab, bool resetScroll, bool blank)
@@ -233,6 +232,7 @@ std::vector<MCClassicInventory::MCRow> MCClassicInventory::Rows() const
 void MCClassicInventory::Refresh(bool resetScroll)
 {
     const std::vector<MCRow> rows = Rows();
+    _Scroll.SetPaneHeight(Height());
     _Scroll.Show(ContentHeightOf(rows.size()), !resetScroll);
     _Scroll.SetRowHeight(rows.empty() ? 0 : MCClassicTokens::InventoryList::RowHeight);
 }
@@ -284,8 +284,25 @@ void MCClassicInventory::ShowRepairItem(const std::shared_ptr<MCLogInventoryItem
 
 bool MCClassicInventory::InPane(int x, int y) const
 {
-    return x >= MCClassicTokens::InventoryList::Left && x < PaneRight() && y >= MCClassicTokens::InventoryList::Top &&
-           y < MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::Height;
+    return x >= MCClassicTokens::InventoryList::Left && x < PaneRight() && y >= Top() && y < Top() + Height();
+}
+
+bool MCClassicInventory::OverHover(int x, int y) const
+{
+    MCClassicTokens::MCZone hover = MCClassicTokens::InventoryList::Hover.Widened(_Host.LeftExtra());
+    hover.Top += _Host.RowsDown();
+    return hover.Holds(x, y);
+}
+
+std::optional<size_t> MCClassicInventory::TabAt(std::span<const MCClassicTokens::MCZone, Tabs> zones, int x,
+                                                int y) const
+{
+    const int row =
+        HeaderTop + MCClassicParts::UnfoldedRow(y - HeaderTop - _Host.RowsDown(), _Host.Folded(HeaderFolds));
+    const auto at =
+        std::ranges::find_if(zones, [column = x - _Host.LeftExtra(), row](const MCClassicTokens::MCZone& zone)
+                             { return zone.Holds(column, row); });
+    return at != zones.end() ? std::optional(static_cast<size_t>(at - zones.begin())) : std::nullopt;
 }
 
 bool MCClassicInventory::OnColumn(int x) const
@@ -296,15 +313,14 @@ bool MCClassicInventory::OnColumn(int x) const
 bool MCClassicInventory::OverInside(int x, int y) const
 {
     return MCClassicTokens::InventoryList::Left < x && x < MCClassicTokens::InventoryList::Left + ViewWidth() &&
-           MCClassicTokens::InventoryList::Top < y &&
-           y < MCClassicTokens::InventoryList::Top + MCClassicTokens::InventoryList::Height;
+           Top() < y && y < Top() + Height();
 }
 
 std::optional<MCClassicInventory::MCRow> MCClassicInventory::RowAt(int x, int y, bool press) const
 {
     // On a wide stage each row is as much wider as the list.
     const MCClassicParts::MCListPlace place{.Left = MCClassicTokens::InventoryList::Left,
-                                            .Top = MCClassicTokens::InventoryList::Top,
+                                            .Top = Top(),
                                             .ContentWidth = ViewWidth(),
                                             .RowWidth = MCClassicTokens::InventoryList::RowWidth + _Host.LeftExtra(),
                                             .RowHeight = MCClassicTokens::InventoryList::RowHeight};
@@ -403,6 +419,7 @@ void MCClassicInventory::PaintList(MCPainter& painter)
 {
     // The content's height follows the rows (a sale, a purchase), where it was scrolled to.
     const std::vector<MCRow> rows = Rows();
+    _Scroll.SetPaneHeight(Height());
     _Scroll.SetRowHeight(rows.empty() ? 0 : MCClassicTokens::InventoryList::RowHeight);
 
     if (const int content = ContentHeightOf(rows.size()); content != _Scroll.ContentHeight())
@@ -411,19 +428,15 @@ void MCClassicInventory::PaintList(MCPainter& painter)
     }
 
     const int viewWidth = ViewWidth();
-    MCPainter view =
-        painter
-            .Clipped(MCClassicTokens::InventoryList::Left, MCClassicTokens::InventoryList::Top, viewWidth,
-                     MCClassicTokens::InventoryList::Height)
-            .At(MCClassicTokens::InventoryList::Left, MCClassicTokens::InventoryList::Top - _Scroll.Offset());
-    view.Fill(0, _Scroll.Offset(), viewWidth, MCClassicTokens::InventoryList::Height, Black);
+    MCPainter view = painter.Clipped(MCClassicTokens::InventoryList::Left, Top(), viewWidth, Height())
+                         .At(MCClassicTokens::InventoryList::Left, Top() - _Scroll.Offset());
+    view.Fill(0, _Scroll.Offset(), viewWidth, Height(), Black);
 
     for (size_t at = 0; at < rows.size(); ++at)
     {
         const int top = static_cast<int>(at) * MCClassicTokens::InventoryList::RowHeight;
 
-        if (top + MCClassicTokens::InventoryList::RowHeight > _Scroll.Offset() &&
-            top < _Scroll.Offset() + MCClassicTokens::InventoryList::Height)
+        if (top + MCClassicTokens::InventoryList::RowHeight > _Scroll.Offset() && top < _Scroll.Offset() + Height())
         {
             MCPainter row = view.At(0, top);
             PaintRow(row, rows[at]);
@@ -436,8 +449,7 @@ void MCClassicInventory::PaintList(MCPainter& painter)
         }
     }
 
-    MCClassicParts::PaintColumn(painter, MCClassicTokens::InventoryList::Left + viewWidth,
-                                MCClassicTokens::InventoryList::Top, MCClassicTokens::InventoryList::Height, _Scroll);
+    MCClassicParts::PaintColumn(painter, MCClassicTokens::InventoryList::Left + viewWidth, Top(), Height(), _Scroll);
 }
 
 void MCClassicInventory::PaintIcon(MCPainter& painter, const MCRow& row)
@@ -480,7 +492,12 @@ void MCClassicInventory::PaintPicture(MCPainter& painter, std::string_view pictu
     // Below the bar's row, the left column alone: the right part is drawn on its own (PaintPanePicture).
     MCPainter left = painter.Clipped(0, MCClassicTokens::Screen::PaneTop, MCClassicTokens::Screen::PaneLeft + extra,
                                      ScreenHeight - MCClassicTokens::Screen::PaneTop);
-    left.PictureInBands(ScreenWidth, ScreenHeight, picture, extra, MCClassicTokens::InventoryList::PageBands, retail);
+    MCClassicParts::PaintLowered(left, MCClassicTokens::Screen::PaneLeft + extra, _Host.RowsDown(),
+                                 [&](MCPainter& column)
+                                 {
+                                     column.PictureInBands(ScreenWidth, ScreenHeight, picture, extra,
+                                                           MCClassicTokens::InventoryList::PageBands, retail);
+                                 });
 }
 
 void MCClassicInventory::PaintPanePicture(MCPainter& pane, std::string_view picture)
@@ -495,7 +512,8 @@ void MCClassicInventory::PaintInfo(MCPainter& painter) const
     // On a wide stage the tabs move right with the column, and INVENTORY INFORMATION's box is as much wider (what it
     // shows stays at its 1998 place).
     const int extra = _Host.LeftExtra();
-    painter.Picture(HeaderLeft + extra, HeaderTop, HeaderWidth, HeaderHeight, HeaderArt[static_cast<size_t>(_Tab)]);
+    MCClassicParts::PaintFolded(painter, HeaderLeft + extra, HeaderTop + _Host.RowsDown(), HeaderWidth, HeaderHeight,
+                                HeaderArt[static_cast<size_t>(_Tab)], _Host.Folded(HeaderFolds));
 
     if (!_InfoArt.has_value())
     {

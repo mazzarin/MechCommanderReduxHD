@@ -462,11 +462,11 @@ namespace
     /// <summary>
     /// Port-only (CLASSIC): whether the app's picture <paramref name="source"/> is one 1998 had none of, made from 1998's
     /// and beside them (the room's ALL and CAMPAIGN; the results' DONE, REMATCH, RETRY SAME FORCE and CHANGE FORCE, and
-    /// their players' tabs): drawn as they are, from their pixels or HD.
+    /// their players' tabs; TRADE's lamps): drawn as they are, from their pixels or HD.
     /// </summary>
     bool IsMadeFrom1998(std::string_view source)
     {
-        constexpr std::array<std::string_view, 2> Made = {"art/room_", "art/results_"};
+        constexpr std::array<std::string_view, 3> Made = {"art/room_", "art/results_", "art/trade_"};
         return std::ranges::any_of(Made, [source](std::string_view start) { return source.starts_with(start); });
     }
 

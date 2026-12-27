@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -34,6 +35,29 @@ namespace MCClassicTokens
         /// <summary>Port-only: the zone <paramref name="by"/> wider to the right (the left column on a wide stage).</summary>
         constexpr MCZone Widened(int by) const { return {Left, Top, Right + by, Bottom}; }
     };
+
+    /// <summary>
+    /// Port-only (co-op's TRADE): rows a picture is drawn without, alike with those round them (a tab strip's between its
+    /// words), so it's as much shorter: <see cref="From"/> from the picture's top.
+    /// </summary>
+    struct MCFold
+    {
+        int From = 0;
+        int Rows = 0;
+    };
+
+    /// <summary>The rows <paramref name="folds"/> leave out.</summary>
+    constexpr int RowsOf(std::span<const MCFold> folds)
+    {
+        int rows = 0;
+
+        for (const MCFold& fold : folds)
+        {
+            rows += fold.Rows;
+        }
+
+        return rows;
+    }
 
     // ---- Job groups ----
 
@@ -285,6 +309,20 @@ namespace MCClassicTokens
         inline constexpr int ButtonStep = 0x12;
         inline constexpr int ButtonWidth = 207;
         inline constexpr int ButtonHeight = 18;
+        /// <summary>
+        /// Port-only: TRADE's button, a fifth under 1998's four in a co-op campaign whose games all trade: the left
+        /// column's list below gives up its row (MCClassicHost::RowsDown). It's the 'MECH BAY's, that one's word covered.
+        /// </summary>
+        inline constexpr int TradeButton = Buttons;
+        inline constexpr int MostButtons = Buttons + 1;
+        inline constexpr int TradeFace = Buttons - 1;
+        inline constexpr std::string_view TradeHelp = "Trade with the other players";
+        /// <summary>
+        /// The left column's picture with TRADE's button: its rows from under 1998's buttons on moved down by a button, to
+        /// a row in the list's black, which it's shorter by.
+        /// </summary>
+        inline constexpr int LoweredFrom = ButtonTop + Buttons * ButtonStep;
+        inline constexpr int LoweredTo = 200;
         inline constexpr int TickerLeft = 3;
         inline constexpr int TickerTop = 3;
         inline constexpr int TickerWidth = 0xcd;
@@ -311,10 +349,10 @@ namespace MCClassicTokens
         };
 
         inline constexpr MCZone TickerZone{2, 2, 207, 12};
-        inline constexpr std::array<MCZone, Buttons> ButtonHover = {
-            {{2, 16, 207, 32}, {2, 34, 207, 50}, {2, 52, 207, 68}, {2, 70, 207, 86}}};
-        inline constexpr std::array<MCZone, Buttons> ButtonClick = {
-            {{2, 16, 208, 32}, {2, 34, 208, 51}, {2, 52, 208, 68}, {2, 70, 208, 86}}};
+        inline constexpr std::array<MCZone, MostButtons> ButtonHover = {
+            {{2, 16, 207, 32}, {2, 34, 207, 50}, {2, 52, 207, 68}, {2, 70, 207, 86}, {2, 88, 207, 104}}};
+        inline constexpr std::array<MCZone, MostButtons> ButtonClick = {
+            {{2, 16, 208, 32}, {2, 34, 208, 51}, {2, 52, 208, 68}, {2, 70, 208, 86}, {2, 88, 208, 104}}};
         inline constexpr MCZone PointsZone{524, 2, 588, 12};
 
         /// <summary>
@@ -392,6 +430,9 @@ namespace MCClassicTokens
         inline constexpr int TabTop = 0x65;
         inline constexpr int TabWidth = 13;
         inline constexpr int TabHeight = 231;
+        /// <summary>Port-only: the tabs' rows between their words left out over TRADE's button's.</summary>
+        inline constexpr std::array<MCFold, 4> TabFolds = {{{4, 4}, {109, 5}, {125, 5}, {220, 4}}};
+        static_assert(RowsOf(TabFolds) == ButtonStep);
         inline constexpr int OperationLeft = 0xc;
         inline constexpr int OperationTop = 0x6f;
         inline constexpr int OperationWidth = 176;
@@ -1032,6 +1073,10 @@ namespace MCClassicTokens
         inline constexpr int HeaderTop = 0x65;
         inline constexpr int HeaderWidth = 13;
         inline constexpr int HeaderHeight = 281;
+        /// <summary>Port-only: the header's rows between its tabs' words left out over TRADE's button's.</summary>
+        inline constexpr std::array<MCFold, 6> HeaderFolds = {
+            {{42, 3}, {50, 3}, {133, 3}, {143, 3}, {213, 3}, {273, 3}}};
+        static_assert(RowsOf(HeaderFolds) == Campaign::ButtonStep);
         /// <summary>INVENTORY INFORMATION's box's place and size.</summary>
         inline constexpr int InfoLeft = 2;
         inline constexpr int InfoTop = 0x18a;

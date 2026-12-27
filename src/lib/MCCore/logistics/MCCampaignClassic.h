@@ -12,6 +12,7 @@
 // each lance's line to its drop zone, and its question before the match is left.
 
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCClassicLetters.h"
 #include "logistics/MCClassicMatch.h"
 #include "logistics/MCClassicPainter.h"
 #include "logistics/MCClassicParts.h"
@@ -112,6 +113,7 @@ public:
     int Extra() const override { return _Extra; }
     int LeftExtra() const override;
     int PaneCut() const override;
+    int RowsDown() const override { return _Trades ? MCClassicTokens::Campaign::ButtonStep : 0; }
     std::pair<int, int> StageMouse() const override { return {_MouseX, _MouseY}; }
     /// <summary>
     /// Port-only: where the page's right part (1998's right of x 0xd2, below the bar's row) begins on the stage, and the
@@ -275,6 +277,23 @@ private:
     /// </summary>
     void PaintBackground(MCPainter& painter) const;
     /// <summary>
+    /// Port-only (co-op's TRADE): whether its button is on the bar now (every game in the room trades), the left column's
+    /// panes as tall as it leaves them.
+    /// </summary>
+    void FollowTrades();
+    /// <summary>The bar's buttons: 1998's four, and TRADE's.</summary>
+    int BarButtons() const
+    {
+        return _Trades ? MCClassicTokens::Campaign::MostButtons : MCClassicTokens::Campaign::Buttons;
+    }
+
+    /// <summary>TRADE's button <paramref name="face"/> (plain, lit, its page's own) on the bar, and its lamp.</summary>
+    void PaintTradeButton(MCPainter& painter, int face) const;
+    /// <summary>TRADE's button's word, over it.</summary>
+    std::vector<MCClassicLetters::MCWords> BarWords() const;
+    /// <summary>BRIEFING's row <paramref name="y"/> as 1998's tabs had it, where TRADE's button moved them down.</summary>
+    int TabRow(int y) const;
+    /// <summary>
     /// The operation's art and video: release 12's 176 x 132 at 640, as large as a wider mission pane holds (its shape
     /// and margins kept), centred in it.
     /// </summary>
@@ -379,6 +398,8 @@ private:
     int _PaneLeft = MCClassicTokens::Screen::PaneLeft;
     double _PaneScale = 1.0;
     int _PaneCut = 0;
+    bool _Trades = false;
+    std::vector<MCClassicLetters::MCWords> _BarWords;
     std::string _PaneTransform;
     std::string _PaneHeightShown;
     int _BoxFadeLeft = 0;

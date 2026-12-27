@@ -502,7 +502,7 @@ void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
     if (_Grabbed != 0)
     {
         MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed);
-        const int top = _Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop;
+        const int top = _Grabbed == GrabbedInventory ? _Inventory.Top() : StoreTop;
         const int right = _Grabbed == GrabbedInventory ? _Inventory.PaneRight() : StoreLeft + StoreWidth + extra;
 
         if (kind == MouseMove)
@@ -564,16 +564,13 @@ void MCPurchaseClassic::ScreenHover(int x, int y)
     const int extra = _Host.LeftExtra();
     const int movedX = x - extra;
 
-    for (size_t tab = 0; tab < TabHover.size(); ++tab)
+    if (const std::optional<size_t> tab = _Inventory.TabAt(TabHover, x, y); tab.has_value())
     {
-        if (TabHover[tab].Holds(movedX, y))
-        {
-            _Host.ShowHelp(TabHelp[tab]);
-            return;
-        }
+        _Host.ShowHelp(TabHelp[*tab]);
+        return;
     }
 
-    if (MCClassicTokens::InventoryList::Hover.Widened(extra).Holds(x, y))
+    if (_Inventory.OverHover(x, y))
     {
         _Host.ShowHelp(_Inventory.Tab() == MCTab::Pilots ? PilotsHelp : InventoryHelp);
     }
@@ -598,14 +595,11 @@ void MCPurchaseClassic::ScreenClick(int x, int y)
         return;
     }
 
-    for (size_t tab = 0; tab < TabClick.size(); ++tab)
+    if (const std::optional<size_t> tab = _Inventory.TabAt(TabClick, x, y); tab.has_value())
     {
-        if (TabClick[tab].Holds(x - _Host.LeftExtra(), y))
-        {
-            PlayLogSound(TabSound);
-            _Inventory.SetUp(static_cast<MCTab>(tab), true, true);
-            ShowStore(static_cast<MCTab>(tab), false);
-        }
+        PlayLogSound(TabSound);
+        _Inventory.SetUp(static_cast<MCTab>(*tab), true, true);
+        ShowStore(static_cast<MCTab>(*tab), false);
     }
 }
 
@@ -616,7 +610,7 @@ void MCPurchaseClassic::InventoryMouse(int kind, int x, int y, int button)
         if (_Inventory.Scroll().ContentHeight() > 0)
         {
             _Grabbed = GrabbedInventory;
-            _Inventory.Scroll().Press(y - MCClassicTokens::InventoryList::Top);
+            _Inventory.Scroll().Press(y - _Inventory.Top());
             _RepeatAt = NowMs() + RepeatMs;
         }
 
@@ -1315,7 +1309,7 @@ void MCPurchaseClassic::Frame()
 
         if (MCClassicParts::MCScroll& scroll = ScrollOf(_Grabbed); scroll.HeldArrow() != 0)
         {
-            scroll.Repeat(_MouseY - (_Grabbed == GrabbedInventory ? MCClassicTokens::InventoryList::Top : StoreTop));
+            scroll.Repeat(_MouseY - (_Grabbed == GrabbedInventory ? _Inventory.Top() : StoreTop));
         }
     }
 }
