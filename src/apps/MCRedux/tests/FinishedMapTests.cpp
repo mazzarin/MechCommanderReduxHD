@@ -9,6 +9,7 @@
 
 #include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/FinishedMaps.h"
 #include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/MapCommand.h"
@@ -518,6 +519,79 @@ TEST_CASE("Finished map: the text of a finished map comes with its maker's scrip
     const std::string script = Bytes(missions / "mybase.ABL");
     CHECK(script.contains(OwnName));
     CHECK(script.contains(" OwnPass;"));
+}
+
+/// Units start on closed ground in some of the game's maps, and walk out: that's said of a zone once it's changed.
+TEST_CASE("Finished map: a drop zone's units on closed ground are told of where the zone isn't as the map came")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::vector<std::pair<std::string, std::string>> files;
+    // The second of the zone's units starts on the tile right of it.
+    constexpr MCMapCell Zone = {.Col = 220, .Row = 163};
+    constexpr std::string_view Wall = R"([{ "lay": "Heavy Wall", "area": [222, 162, 224, 164] }])";
+    constexpr std::string_view Told = "Move the Team 1 drop zone at [";
+
+    {
+        const MCEditorTestGame game("finished-zones");
+        TakeMissions(game);
+        REQUIRE_EQ(Run({"new", OwnMap, "--from", std::string(WholeRoom)}).Code, Done);
+        nlohmann::json text = nlohmann::json::parse(Bytes(game.TextPath(OwnMap)), nullptr, true, true);
+        text["drop zones"]["team 1"][0] = {Zone.Col, Zone.Row};
+        WriteBytes(game.TextPath(OwnMap), text.dump(1));
+        const std::filesystem::path list = game.DataFolder() / "list.json";
+        WriteBytes(list, Wall);
+        const Ran edited = Run({"edit", OwnMap, list.string()});
+        REQUIRE_EQ(std::format("{}: {}", edited.Code, edited.Code == Done ? "" : edited.Text), "0: ");
+        const Ran built = Run({"build", OwnMap});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        // The map maker's own is told of.
+        CHECK(Run({"check", OwnMap}).Text.contains(Told));
+
+        for (auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            if (file.contains(OwnMap) && !file.ends_with(".mission.json"))
+            {
+                files.emplace_back(file, bytes);
+            }
+        }
+    }
+
+    const MCEditorTestGame game("finished-zones-other");
+    game.TakeUnitArchive();
+
+    for (const auto& [file, bytes] : files)
+    {
+        WriteBytes(game.DataFolder() / file, bytes);
+    }
+
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(CString(OwnMap), true));
+    const auto zone = std::ranges::find_if(document.map->dropZones, [Zone](const EditorObject* one)
+                                           { return one->cellCol == Zone.Col && one->cellRow == Zone.Row; });
+    REQUIRE(zone != document.map->dropZones.end());
+    const auto isTold = [&document, Told]
+    {
+        return std::ranges::any_of(document.findProblems().list,
+                                   [Told](const MCMapProblem& problem) { return problem.Sentence.starts_with(Told); });
+    };
+
+    CHECK(!isTold());
+    (*zone)->formation.Facing = 2;
+    CHECK(!isTold());
+    (*zone)->cellRow--;
+    CHECK(isTold());
+    (*zone)->cellRow++;
+    CHECK(!isTold());
+    // Southeast goes over the wall too, and west doesn't.
+    (*zone)->formation.Square = 1;
+    CHECK(isTold());
+    (*zone)->formation.Square = 6;
+    CHECK(!isTold());
 }
 
 /// An added map's script may include others that its package brings. A copy takes the script alone, and says so.

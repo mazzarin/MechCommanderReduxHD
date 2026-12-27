@@ -379,7 +379,9 @@ bool addProblems(CommandReport& report, CommandMap& open)
                 line += std::format(" \"{}\"", object->name);
             }
 
-            line += " " + cellText(piece.Col, piece.Row);
+            // Unless the sentence says it.
+            const std::string at = cellText(piece.Col, piece.Row);
+            line += line.contains(at) ? "" : " " + at;
         }
 
         report.text += line + "\n";

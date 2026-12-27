@@ -1757,7 +1757,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
 
     mission.StuckUnits = {carrier};
     mission.UnmendedUnits = {{atlas, "Mech Repair Bay"}};
-    mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
+    mission.BlockedDropZones = {{{"", 11, 12, 13}, 1}, {{"", 14, 15, 16}, 2}, {{"", 17, 18, 19}, 2}};
     mission.BlockedPoints = {{atlas, 17, 18, ""}, {cat, 19, 20, "Reinforce"}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LacksPrimary = {true, false};
@@ -1766,33 +1766,40 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.ShortObjectives = {{"Destroy Enemies", 3, 2}, {"Guard Force", 1, 0}};
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
     CHECK(std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind));
-    CHECK((Sentences(problems) == std::vector<std::string>{
-                                      "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
-                                      "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
-                                      "An LRM Carrier is ordered to escort, but has no target.",
-                                      "This mission has no primary objective, so the player wins whatever happens.",
-                                      "This mission has a guard objective but no time limit. It may never end.",
-                                      "The time limit of \"Guard Units\" is longer than the mission's.",
-                                      "\"Destroy Enemies\" is about 3 units, and the map has 2.",
-                                      "\"Guard Force\" is about 1 unit, and the map has 0.",
-                                      "\"Keep them safe\" guards only the first of its units. Give it a number.",
-                                      "An LRM Carrier is where it can't move.",
-                                      "An Atlas goes for repairs, but its side has no Mech Repair Bay.",
-                                      "A drop zone is where its units can't move.",
-                                      "A Team 2 drop zone is where its units can't move.",
-                                      "The path of an Atlas has a point at [17, 18], where units can't go.",
-                                      "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
-                                      "can't go.",
-                                      "A Gate Control isn't linked to a gate.",
-                                  }));
+    CHECK(
+        (Sentences(problems) == std::vector<std::string>{
+                                    "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
+                                    "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
+                                    "An LRM Carrier is ordered to escort, but has no target.",
+                                    "This mission has no primary objective, so the player wins whatever happens.",
+                                    "This mission has a guard objective but no time limit. It may never end.",
+                                    "The time limit of \"Guard Units\" is longer than the mission's.",
+                                    "\"Destroy Enemies\" is about 3 units, and the map has 2.",
+                                    "\"Guard Force\" is about 1 unit, and the map has 0.",
+                                    "\"Keep them safe\" guards only the first of its units. Give it a number.",
+                                    "An LRM Carrier is where it can't move.",
+                                    "An Atlas goes for repairs, but its side has no Mech Repair Bay.",
+                                    "Move these drop zones, or change the direction of their squares: Team 1 [11, 12], "
+                                    "Team 2 [14, 15] and Team 2 [17, 18]. Some of their units start where units cannot "
+                                    "go.",
+                                    "The path of an Atlas has a point at [17, 18], where units can't go.",
+                                    "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
+                                    "can't go.",
+                                    "A Gate Control isn't linked to a gate.",
+                                }));
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
     CHECK(problems[10].Piece == atlas);
-    CHECK(problems[12].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[13].Piece == atlas);
-    CHECK(problems[14].Piece == cat);
-    CHECK(problems[15].Piece == control);
+    CHECK(problems[11].Piece == mission.BlockedDropZones.front().Zone);
+    CHECK(problems[12].Piece == atlas);
+    CHECK(problems[13].Piece == cat);
+    CHECK(problems[14].Piece == control);
+    mission.BlockedDropZones.resize(1);
+    CHECK_EQ(
+        MCMapProblemsOf(mission)[11].Sentence,
+        "Move the Team 1 drop zone at [11, 12], or change the direction of its square. Some of its units start where "
+        "units cannot go.");
 
     // The game stops on a unit whose script isn't there.
     mission = SoundMission();

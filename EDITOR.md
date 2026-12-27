@@ -845,11 +845,13 @@ mission must have 1 drop zone, and it can have 3.
 2. Click the map at each position.
 3. For Team 2 of a match map, click **Mission > Drop Zones - Team 2**. Then do step 2 again.
 
-If units cannot move from a drop zone, the [Problems pane](#the-problems-pane) shows a warning. If a team has 3 drop
-zones, its command is gray.
+If a team has 3 drop zones, its command is gray.
 
 Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
 for each of them. The arrow points in the direction that the unit faces.
+
+If one of the four starts where units cannot go, the [Problems pane](#the-problems-pane) shows a warning. In a map of the
+game, it shows this only for the drop zones that you change.
 
 To change this direction or the square, right-click the drop zone. Then click **Drop Zone Settings**:
 
@@ -1245,6 +1247,7 @@ Click a problem to select its cause on the map.
 | "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |

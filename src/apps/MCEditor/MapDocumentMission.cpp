@@ -506,7 +506,16 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
             }
         }
-        else if (isPackedText && ownPart.isNamed && !isPartThere)
+
+        if (finished.has_value() || isPackedText)
+        {
+            for (const std::vector<MCMissionDropZone>& zones : missionOf(*map).DropZones)
+            {
+                map->finishedDropZones.insert(map->finishedDropZones.end(), zones.begin(), zones.end());
+            }
+        }
+
+        if (isPackedText && ownPart.isNamed && !isPartThere)
         {
             // Reading the files back, above, says so of any file of the script's.
             readBackNotes = {noteOfMissing(ownPart.file)};

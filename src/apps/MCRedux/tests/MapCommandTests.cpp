@@ -30,6 +30,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -386,6 +387,53 @@ TEST_CASE("Map command: a dirt road's end at a paved one is shown, and goes with
         Run({"show", std::string(OwnMap), "--at", std::format("{},{}", col + 1, row + 1), "--size", "9", "--json"})
             .Json();
     CHECK(left["laid"].empty());
+}
+
+/// <summary>Four units start at a drop zone, of which only the first is at its place.</summary>
+TEST_CASE("Map command: check tells of the drop zones that put any of their units where none can go")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-zones");
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    // One tile of wall, which the second zone's square goes over when it goes north.
+    REQUIRE_EQ(Edit(game, R"([{ "lay": "Heavy Wall", "area": [177, 177, 179, 179] }])").Code, Done);
+    const auto warnings = [&game](std::string_view edgeSquare, std::string_view wallSquare)
+    {
+        WriteBytes(game.TextPath(OwnMap), std::format(R"({{
+  "format": 1,
+  "kind": "solo",
+  "title": "Zones",
+  "drop zones": [{{ "at": [33, 179], "square": "{}" }}, {{ "at": [180, 180], "square": "{}" }}],
+  "units": {{ "guard": {{ "type": "Mad Cat A", "at": [200, 200], "side": "enemy" }} }},
+  "objectives": [{{ "do": "destroy all enemies" }}]
+}}
+)",
+                                                      edgeSquare, wallSquare));
+        std::string found;
+
+        for (const std::string_view line :
+             std::views::split(std::string_view(Run({"check", std::string(OwnMap)}).Text), '\n') |
+                 std::views::transform([](auto&& part) { return std::string_view(part); }))
+        {
+            found += line.contains("drop zone") ? std::format("{}\n", line) : "";
+        }
+
+        return found;
+    };
+
+    CHECK_EQ(warnings("south", "south"), "");
+    CHECK_EQ(warnings("north", "south"), "  (warning) Move the drop zone at [33, 179], or change the direction of its "
+                                         "square. Some of its units start where units cannot go.\n");
+    CHECK_EQ(warnings("south", "north"), "  (warning) Move the drop zone at [180, 180], or change the direction of its "
+                                         "square. Some of its units start where units cannot go.\n");
+    CHECK_EQ(
+        warnings("north", "north"),
+        "  (warning) Move these drop zones, or change the direction of their squares: [33, 179] and [180, 180]. Some "
+        "of their units start where units cannot go.\n");
 }
 
 TEST_CASE("Map command: a new map, changed, given a mission and built, is the map its files say")

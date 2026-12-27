@@ -75,7 +75,7 @@ struct MCUnscriptedUnit
     bool IsMisnamed = false;
 };
 
-/// <summary>A drop zone on ground its units can't walk on.</summary>
+/// <summary>A drop zone with a unit of its four on ground that units can't go to, or off the map.</summary>
 struct MCBlockedDropZone
 {
     MCMapPiece Zone;
