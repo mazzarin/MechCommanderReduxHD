@@ -83,6 +83,13 @@ namespace
         {
             const std::string part = std::format(PartFormat, number);
 
+            // The load ends the game at a part the file lacks, for another reason than its scripts: here it ends the look,
+            // however many the file says it has (a damaged one's 4294967295).
+            if (!mission.HasBlock(part))
+            {
+                break;
+            }
+
             if (mission.Flag(part, PlayersPartKey))
             {
                 continue;

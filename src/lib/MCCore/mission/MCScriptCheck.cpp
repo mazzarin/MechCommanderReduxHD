@@ -29,7 +29,8 @@ auto MCMissionEntriesOf(MCFitIniFile& mission) -> MCMissionEntries
             .Number = [&mission](std::string_view block, std::string_view name)
             { return EntryOf<uint32_t>(mission, block, name); },
             .Flag = [&mission](std::string_view block, std::string_view name)
-            { return EntryOf<bool>(mission, block, name).value_or(false); }};
+            { return EntryOf<bool>(mission, block, name).value_or(false); },
+            .HasBlock = [&mission](std::string_view block) { return mission.SeekBlock(block) == 0; }};
 }
 
 auto MCCheckMissionScripts(std::string_view mission, MCMissionStart start, const MCAblSourceReader& read)

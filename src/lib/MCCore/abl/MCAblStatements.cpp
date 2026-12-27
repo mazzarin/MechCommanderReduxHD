@@ -6,6 +6,8 @@
 
 auto MCAblCompiler::Statement() -> void
 {
+    const MCNested nested(*this);
+
     if (Token() != MCAblToken::Code)
     {
         _Code.InsertStatementMarker(_Scanner.FileNumber(), _Scanner.LineNumber());

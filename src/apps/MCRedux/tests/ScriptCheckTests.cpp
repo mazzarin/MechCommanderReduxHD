@@ -245,6 +245,56 @@ TEST_CASE("mission scripts: an array past the script memory is a mistake on its 
     }
 }
 
+TEST_CASE(
+    "mission scripts: brackets or statements without end in one another are a mistake, not the end of the program")
+{
+    MCProbeMission mission;
+    // Within what a script may nest: as deep as the program's stack must hold, on every system.
+    constexpr size_t Deep = 200;
+    constexpr size_t WithoutEnd = 200000;
+    const auto put = [&mission](size_t depth, std::string_view opens, std::string_view middle, std::string_view closes)
+    {
+        std::string text = "module Guard : integer;\r\ncode\r\n";
+
+        for (size_t i = 0; i < depth; i++)
+        {
+            text += opens;
+        }
+
+        text += middle;
+
+        for (size_t i = 0; i < depth; i++)
+        {
+            text += closes;
+        }
+
+        mission.Put(GuardsScript, text + "\r\n    return(0);\r\nendmodule.\r\n");
+    };
+
+    put(Deep, "if (Flag1) then ", "return(1);", " endif;");
+    CHECK_EQ(mission.Says(), "");
+    put(WithoutEnd, "if (Flag1) then ", "return(1);", " endif;");
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: nesting too deep.");
+    put(1, "return(" + std::string(Deep, '('), "1", std::string(Deep, ')') + ");");
+    CHECK_EQ(mission.Says(), "");
+    put(1, "return(" + std::string(WithoutEnd, '('), "1", std::string(WithoutEnd, ')') + ");");
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: nesting too deep.");
+}
+
+/// A mission's file that says it has more parts than it does: the check ends with the last it has.
+TEST_CASE("mission scripts: a count of parts past those there doesn't hold the check")
+{
+    MCProbeMission mission;
+    constexpr std::string_view Count = "ul NumParts = 2";
+    std::string text(MissionText);
+    text.replace(text.find(Count), Count.size(), "ul NumParts = 4294967295");
+    mission.Put(MissionFile, text);
+    CHECK_EQ(mission.Says(), "");
+    CHECK_EQ(mission.Says(MCMissionStart::MatchWithUnits), "");
+    mission.Put(GuardsScript, "");
+    CHECK(mission.Says() != "");
+}
+
 TEST_CASE("mission scripts: the check leaves the scripts of a mission being played alone")
 {
     MCProbeMission mission;

@@ -20,6 +20,7 @@ struct MCMissionEntries
     std::function<std::optional<std::string>(std::string_view block, std::string_view name)> Text;
     std::function<std::optional<uint32_t>(std::string_view block, std::string_view name)> Number;
     std::function<bool(std::string_view block, std::string_view name)> Flag;
+    std::function<bool(std::string_view block)> HasBlock;
 };
 
 /// <summary>The folders a mission's scripts are in, each ending in a backslash (MissionPath and WarriorPath).</summary>

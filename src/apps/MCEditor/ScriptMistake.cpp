@@ -44,7 +44,8 @@ namespace
                     const std::optional<std::string> value = mission.Value(block, name);
                     return value.has_value() &&
                            (lowerOf(*value).starts_with(YES) || mission.Number(block, name).value_or(0) != 0);
-                }};
+                },
+                .HasBlock = [&mission](std::string_view block) { return mission.HasBlock(block); }};
     }
 }
 

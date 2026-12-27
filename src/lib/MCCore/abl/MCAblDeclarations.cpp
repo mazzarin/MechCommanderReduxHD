@@ -265,8 +265,14 @@ auto MCAblCompiler::DoType() -> MCAblTypeId
     const MCAblTypeId arrayType = _Symbols.MakeType().Id;
     MCAblTypeId dimensionType = arrayType;
 
-    while (true)
+    for (int32_t dimensions = 1;; dimensions++)
     {
+        // Port-only (Redux HD): its size is worked out one dimension in another (ArraySize).
+        if (dimensions > MaxNesting)
+        {
+            SyntaxError(MCAblSyntaxError::NestingTooDeep);
+        }
+
         NextToken();
         bool validIndex = false;
         MCAblType& dimension = _Symbols.Type(dimensionType);

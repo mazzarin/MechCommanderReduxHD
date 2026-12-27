@@ -133,6 +133,33 @@ public:
 private:
     /// <summary>The scopes that can be open at once: global, module, function (a language rule: no nested functions).</summary>
     static constexpr int32_t MaxScopes = 3;
+    /// <summary>
+    /// Port-only (Redux HD): how deep statements and expressions may be in one another: past it, each deeper one would
+    /// take the program's stack to its end (a damaged file's run of brackets). The deepest script known, of the game's
+    /// and the fan campaigns', is 21 deep.
+    /// </summary>
+    static constexpr int32_t MaxNesting = 256;
+
+    /// <summary>One statement or expression in the others being compiled, for as long as it is.</summary>
+    class MCNested
+    {
+    public:
+        explicit MCNested(MCAblCompiler& compiler) : _Compiler(compiler)
+        {
+            if (++_Compiler._Nesting > MaxNesting)
+            {
+                _Compiler.SyntaxError(MCAblSyntaxError::NestingTooDeep);
+            }
+        }
+
+        MCNested(const MCNested&) = delete;
+        MCNested& operator=(const MCNested&) = delete;
+
+        ~MCNested() { _Compiler._Nesting--; }
+
+    private:
+        MCAblCompiler& _Compiler;
+    };
 
     /// <param name="symbols">The table the compile enters its symbols in (borrowed for the compile).</param>
     MCAblCompiler(MCAblSymbolTable& symbols, const MCAblCompileOptions& options);
@@ -335,6 +362,8 @@ private:
     std::array<MCAblSymbolId, MaxScopes> _Scopes{};
     /// <summary>The innermost open scope.</summary>
     int32_t _Level = 0;
+    /// <summary>How many statements and expressions being compiled are in one another (<see cref="MCNested"/>).</summary>
+    int32_t _Nesting = 0;
     /// <summary>Set while a code block is compiled: tokens are written to the code as they are scanned.</summary>
     bool _BlockFlag = false;
     MCAblSymbolId _Routine = MCAblSymbolId::None;
