@@ -622,9 +622,18 @@ void VertexTool::setAllElevations(EditorMap& map, int32_t elevation)
                 heightAction->recordTile(col, row, *tile);
             }
 
+            const bool wasLevel =
+                std::ranges::all_of(tile->elevations, [tile](int32_t corner) { return corner == tile->elevations[0]; });
+            const bool wasWet = tile->hasTexture(TEXTURE_WATER);
             const bool fits = tile->setElevations(elevations);
-            // EB-219 (fixed): walls and roads stayed on the water.
-            tile->refitOverlay();
+
+            // EB-219 (fixed): walls and roads stayed on the water. What lies on level ground stays as it is, and so does a
+            // bridge over water.
+            if (tile->overlay != nullptr && (!wasLevel || (!wasWet && tile->hasTexture(TEXTURE_WATER) &&
+                                                           !overlayCrossesWater(tile->overlay->kinds))))
+            {
+                tile->refitOverlay();
+            }
 
             if (fits)
             {

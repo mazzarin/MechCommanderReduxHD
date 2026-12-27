@@ -50,3 +50,12 @@ struct MapOverlay
     /// <summary>The damaged look.</summary>
     bool damaged = false;
 };
+
+/// <summary>
+/// Port-only: whether an overlay with <paramref name="kinds"/> on its corners has a kind on one: one that the game's list of
+/// tiles has none for (EB-210) hasn't.
+/// </summary>
+bool hasOverlayKind(std::span<const int32_t, 4> kinds);
+
+/// <summary>Port-only: whether an overlay with <paramref name="kinds"/> on its corners goes over water.</summary>
+bool overlayCrossesWater(std::span<const int32_t, 4> kinds);
