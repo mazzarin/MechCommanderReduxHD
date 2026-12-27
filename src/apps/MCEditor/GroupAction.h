@@ -87,8 +87,6 @@ private:
     bool paste();
     /// <summary>Takes the pasted group off, and brings back what couldn't stay under it.</summary>
     bool takeBack();
-    /// <summary>Deletes the recorded objects.</summary>
-    void forgetObjects();
     /// <summary>The map's objects the recorded ones are of, in the map's order, and the place of each in its list.</summary>
     std::vector<EditorObject*> findOnMap(std::vector<size_t>& places) const;
     /// <summary>Takes the links of <paramref name="group"/>'s objects off the map and records them.</summary>

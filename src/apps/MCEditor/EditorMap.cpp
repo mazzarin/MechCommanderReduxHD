@@ -950,29 +950,61 @@ void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* objec
     list.insert(std::find_if(list.begin(), list.end(), isAfter), object);
 }
 
-bool EditorMap::addMover(MoverObject* mover)
+void EditorMap::insertSorted(std::list<EditorObject*>& list, std::vector<EditorObject*> group)
 {
-    if (!canPlace(*mover))
+    const auto isBefore = [](const EditorObject* one, const EditorObject* other)
+    { return std::tie(one->cellRow, one->cellCol) < std::tie(other->cellRow, other->cellCol); };
+
+    std::ranges::stable_sort(group, isBefore);
+    auto next = group.begin();
+
+    for (auto place = list.begin(); place != list.end() && next != group.end(); ++place)
+    {
+        for (; next != group.end() && isBefore(*next, *place); ++next)
+        {
+            list.insert(place, *next);
+        }
+    }
+
+    list.insert(list.end(), next, group.end());
+}
+
+bool EditorMap::takeCells(EditorObject& object)
+{
+    if (!canPlace(object))
     {
         return false;
     }
 
-    setFootprintCells(mover->id, mover->cellCol, mover->cellRow, mover);
+    setFootprintCells(object.id, object.cellCol, object.cellRow, &object);
+
+    if (objectIdClass(object.id) == OBJECT_CLASS_TURRET)
+    {
+        turretCount++;
+    }
+
+    return true;
+}
+
+bool EditorMap::addMover(MoverObject* mover)
+{
+    if (!takeCells(*mover))
+    {
+        return false;
+    }
+
     insertSorted(movers, mover);
     return true;
 }
 
 bool EditorMap::addObject(EditorObject* object, bool reading)
 {
-    if (!canPlace(*object))
+    if (!takeCells(*object))
     {
         return false;
     }
 
-    const uint32_t id = object->id;
-    setFootprintCells(id, object->cellCol, object->cellRow, object);
-
-    if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
+    if (objectIdClass(object->id) == OBJECT_CLASS_DROPZONE)
     {
         dropZones.push_back(object);
     }
@@ -981,12 +1013,47 @@ bool EditorMap::addObject(EditorObject* object, bool reading)
         insertSorted(objects, object, reading);
     }
 
-    if (objectIdClass(id) == OBJECT_CLASS_TURRET)
-    {
-        turretCount++;
-    }
-
     return true;
+}
+
+void EditorMap::addToLists(const std::vector<EditorObject*>& group, const std::vector<size_t>& places)
+{
+    for (std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        std::vector<EditorObject*> own;
+        auto next = list->begin();
+        size_t at = 0;
+
+        for (size_t i = 0; i < group.size(); i++)
+        {
+            if (&listOf(*group[i]) != list)
+            {
+                continue;
+            }
+
+            if (i >= places.size())
+            {
+                own.push_back(group[i]);
+                continue;
+            }
+
+            for (; at < places[i] && next != list->end(); at++)
+            {
+                ++next;
+            }
+
+            next = list->insert(next, group[i]);
+        }
+
+        if (list == &dropZones)
+        {
+            list->insert(list->end(), own.begin(), own.end());
+        }
+        else
+        {
+            insertSorted(*list, std::move(own));
+        }
+    }
 }
 
 bool EditorMap::readElevations(CArchive& archive)

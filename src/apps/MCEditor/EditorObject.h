@@ -11,6 +11,13 @@ struct ShapeSlot;
 // The base of the objects placed on the editor's map (its virtual table at 0x004fa9c8, methods 0x00403200-0x00403360).
 // Its source file name wasn't kept; the names are the port's.
 
+/// <summary>Port-only (Redux HD): cell (<paramref name="col"/>, <paramref name="row"/>) as one number, to look things up by.</summary>
+inline int64_t cellKey(int32_t col, int32_t row)
+{
+    constexpr int64_t ROW = int64_t{1} << 32;
+    return ROW * row + static_cast<uint32_t>(col);
+}
+
 /// <summary>An object placed on the map: its look (an object id) and the cell it stands on.</summary>
 /// <remarks>0x1c bytes with the virtual table.</remarks>
 class EditorObject

@@ -603,6 +603,23 @@ public:
     /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): places <paramref name="object"/> on its cell and footprint, but in no list: the caller puts it
+    /// in its own (<see cref="addToLists"/>), once for a whole group.
+    /// </summary>
+    /// <returns>false, placing nothing, when its cell is taken.</returns>
+    bool takeCells(EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): puts <paramref name="group"/>, on their cells already, in their lists, which take them, each
+    /// where <see cref="placeAnyObject"/> would one after the other; or, with <paramref name="places"/>, each at its place
+    /// there, in each list's order.
+    /// </summary>
+    void addToLists(const std::vector<EditorObject*>& group, const std::vector<size_t>& places = {});
+    /// <summary>
+    /// Port-only (Redux HD): takes <paramref name="group"/>, objects of the map, off it and deletes them, asking nothing and
+    /// leaving what refers to them: <see cref="removeAnyObject"/> goes through every object of the map for each.
+    /// </summary>
+    void removeObjects(const std::vector<EditorObject*>& group);
     /// <summary>Port-only (Redux HD): the list the map keeps <paramref name="object"/> in.</summary>
     std::list<EditorObject*>& listOf(const EditorObject& object);
     /// <summary>
@@ -1048,10 +1065,10 @@ private:
     /// </summary>
     std::vector<size_t> footprintCells(uint32_t id, int32_t col, int32_t row) const;
     /// <summary>
-    /// Port-only (Redux HD): gives the empty cells around cell (<paramref name="col"/>, <paramref name="row"/>), where
+    /// Port-only (Redux HD): gives the empty cells around <paramref name="cells"/> (its right and bottom among them), where
     /// something was, back to what else covers them.
     /// </summary>
-    void refillCells(int32_t col, int32_t row);
+    void refillCells(const RECT& cells);
     /// <summary>
     /// Sets cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of <paramref name="id"/>'s footprint
     /// around it to <paramref name="value"/> (null to clear them). A cell another object stands on stays that one's.
@@ -1067,6 +1084,8 @@ private:
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
     /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
     static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
+    /// <summary>Port-only (Redux HD): the same with each of <paramref name="group"/>, going through the list once.</summary>
+    static void insertSorted(std::list<EditorObject*>& list, std::vector<EditorObject*> group);
 };
 
 /// <summary>

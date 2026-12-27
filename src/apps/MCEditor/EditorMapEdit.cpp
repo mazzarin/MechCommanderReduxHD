@@ -389,7 +389,7 @@ void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorO
     }
 }
 
-void EditorMap::refillCells(int32_t col, int32_t row)
+void EditorMap::refillCells(const RECT& cells)
 {
     // Two footprints meet only this near.
     constexpr int32_t REACH = 8;
@@ -398,7 +398,8 @@ void EditorMap::refillCells(int32_t col, int32_t row)
     {
         for (EditorObject* object : *list)
         {
-            if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
+            if (object->cellCol <= cells.left - REACH || object->cellCol >= cells.right + REACH ||
+                object->cellRow <= cells.top - REACH || object->cellRow >= cells.bottom + REACH)
             {
                 continue;
             }
@@ -659,7 +660,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             objects.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -670,7 +671,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             dropZones.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -737,7 +738,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
         {
             delete *it;
             movers.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -753,6 +754,44 @@ bool EditorMap::removeAnyObject(const EditorObject& object, bool checkReferences
     }
 
     return removeObject(object, checkReferences);
+}
+
+void EditorMap::removeObjects(const std::vector<EditorObject*>& group)
+{
+    if (group.empty())
+    {
+        return;
+    }
+
+    RECT cells{group.front()->cellCol, group.front()->cellRow, group.front()->cellCol, group.front()->cellRow};
+
+    for (const EditorObject* object : group)
+    {
+        if (objectIdClass(object->id) == OBJECT_CLASS_TURRET)
+        {
+            turretCount--;
+        }
+
+        setFootprintCells(object->id, object->cellCol, object->cellRow, nullptr);
+        cells.left = (std::min)(cells.left, static_cast<LONG>(object->cellCol));
+        cells.top = (std::min)(cells.top, static_cast<LONG>(object->cellRow));
+        cells.right = (std::max)(cells.right, static_cast<LONG>(object->cellCol));
+        cells.bottom = (std::max)(cells.bottom, static_cast<LONG>(object->cellRow));
+    }
+
+    const std::unordered_set<const EditorObject*> going(group.begin(), group.end());
+
+    for (std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        list->remove_if([&going](const EditorObject* object) { return going.contains(object); });
+    }
+
+    for (const EditorObject* object : going)
+    {
+        delete object;
+    }
+
+    refillCells(cells);
 }
 
 ControlLink* EditorMap::controlLinkFor(const EditorObject& controller)
@@ -876,6 +915,13 @@ std::list<EditorObject*>& EditorMap::listOf(const EditorObject& object)
 
 EditorObject* EditorMap::findLike(const EditorObject& object)
 {
+    // The one that stands on the cell, but for one that shares it with an area's flag.
+    if (EditorObject* const there = objectAtCell(object.cellCol, object.cellRow);
+        there != nullptr && there->isLike(object))
+    {
+        return there;
+    }
+
     const std::list<EditorObject*>& list = listOf(object);
     const auto found =
         std::ranges::find_if(list, [&object](const EditorObject* other) { return other->isLike(object); });
@@ -969,7 +1015,7 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     setFootprintCells(object.id, col, row, &object);
     object.cellCol = col;
     object.cellRow = row;
-    refillCells(oldCol, oldRow);
+    refillCells({oldCol, oldRow, oldCol, oldRow});
 
     for (ControlLink* const link : relink)
     {

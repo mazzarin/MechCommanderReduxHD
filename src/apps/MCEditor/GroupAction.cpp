@@ -5,6 +5,8 @@
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
 
+#include <unordered_map>
+
 namespace
 {
     /// <summary>Moves <paramref name="item"/> to position <paramref name="place"/> of <paramref name="list"/>.</summary>
@@ -123,18 +125,14 @@ bool GroupAction::takeOff()
 
     for (EditorObject* object : group)
     {
-        objects.push_back(object->clone());
+        addRecord(object->clone());
     }
 
     _places = std::move(places);
     takeLinks(group);
     _references.take(*objectMap, *lost);
 
-    for (const EditorObject* recorded : objects)
-    {
-        objectMap->removeAnyObject(*recorded, false);
-    }
-
+    objectMap->removeObjects(group);
     return TileAction::undo();
 }
 
@@ -161,16 +159,6 @@ bool GroupAction::putDown(const CopiedGroup& group)
     return true;
 }
 
-void GroupAction::forgetObjects()
-{
-    for (EditorObject* recorded : objects)
-    {
-        delete recorded;
-    }
-
-    objects.clear();
-}
-
 bool GroupAction::putBack(bool select)
 {
     // All of it or nothing.
@@ -187,27 +175,33 @@ bool GroupAction::putBack(bool select)
         objectMap->selectTiles(_chosenTiles);
     }
 
-    size_t i = 0;
+    // The map sorts a new object in; one that was there goes back where it was.
+    std::vector<EditorObject*> placed;
+    std::vector<size_t> places;
+    auto place = _places.begin();
 
     for (EditorObject* recorded : objects)
     {
         std::unique_ptr<EditorObject> object(recorded->clone());
         object->selected = select || object->selected;
 
-        if (objectMap->placeAnyObject(object.get()))
+        if (objectMap->takeCells(*object))
         {
-            // The map sorts a new object in; one that was there goes back where it was.
-            if (i < _places.size())
-            {
-                moveTo(objectMap->listOf(*object), object.get(), _places[i]);
-            }
+            placed.push_back(object.release());
 
-            object.release();
+            if (place != _places.end())
+            {
+                places.push_back(*place);
+            }
         }
 
-        i++;
+        if (place != _places.end())
+        {
+            ++place;
+        }
     }
 
+    objectMap->addToLists(placed, places);
     restoreLinks();
     _references.putBack(*objectMap);
     return true;
@@ -234,7 +228,12 @@ bool GroupAction::canPutBack(EditorMap& map, const std::vector<const GroupAction
 std::vector<EditorObject*> GroupAction::findOnMap(std::vector<size_t>& places) const
 {
     std::vector<EditorObject*> found;
-    std::list<const EditorObject*> wanted(objects.begin(), objects.end());
+    std::unordered_multimap<int64_t, const EditorObject*> wanted;
+
+    for (const EditorObject* recorded : objects)
+    {
+        wanted.emplace(cellKey(recorded->cellCol, recorded->cellRow), recorded);
+    }
 
     for (const std::list<EditorObject*>* list : {&objectMap->objects, &objectMap->dropZones, &objectMap->movers})
     {
@@ -242,10 +241,11 @@ std::vector<EditorObject*> GroupAction::findOnMap(std::vector<size_t>& places) c
 
         for (EditorObject* object : *list)
         {
+            const auto [first, last] = wanted.equal_range(cellKey(object->cellCol, object->cellRow));
             const auto recorded =
-                std::ranges::find_if(wanted, [object](const EditorObject* other) { return other->isLike(*object); });
+                std::find_if(first, last, [object](const auto& other) { return other.second->isLike(*object); });
 
-            if (recorded != wanted.end())
+            if (recorded != last)
             {
                 wanted.erase(recorded);
                 found.push_back(object);

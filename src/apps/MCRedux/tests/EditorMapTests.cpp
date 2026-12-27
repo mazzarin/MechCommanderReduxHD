@@ -33,7 +33,9 @@
 #include "../../MCEditor/ObjectSettingsAction.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/PasteTool.h"
+#include "../../MCEditor/PlaceObjectTool.h"
 #include "../../MCEditor/RotateTool.h"
+#include "../../MCEditor/SprayTreesTool.h"
 #include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/TakenReferences.h"
 #include "../../MCEditor/TileLibrary.h"
@@ -896,6 +898,56 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
     CHECK(GroundOf(map) != before);
     CHECK(action->undo());
     CheckSame("tile", before, GroundOf(map));
+}
+
+/// <summary>
+/// A forest over the whole map goes in one step, and comes back in one, as does everything erased at once: what stood
+/// there keeps its place among the objects, which gives the units their numbers, and the trees go in by their cells.
+/// </summary>
+TEST_CASE("Editor tools: a forest over the whole map is undone, redone, erased and brought back in its order")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-forest", Workshop);
+    EditorMap& map = opened.Map();
+    const std::vector<std::string> before = opened.Contents();
+    const size_t stood = map.objects.size();
+
+    for (int32_t col = 0; col < map.maxRow; col++)
+    {
+        for (int32_t row = 0; row < map.maxCol; row++)
+        {
+            map.getTile(col, row)->selected = true;
+        }
+    }
+
+    SprayTreesTool spray;
+    spray.begin(map);
+    CHECK(spray.spraySelection(map));
+    const std::unique_ptr<EditorAction> planting(spray.end());
+    REQUIRE(planting != nullptr);
+    CHECK(map.objects.size() > stood + 1000);
+    CHECK(std::ranges::is_sorted(map.objects, {}, [](const EditorObject* object)
+                                 { return std::pair(object->cellRow, object->cellCol); }));
+    CHECK(std::ranges::all_of(map.objects, [&map](EditorObject* object) { return map.findLike(*object) == object; }));
+    const std::vector<std::string> forest = opened.Contents();
+    CHECK(planting->undo());
+    CheckSame("undone: line", before, opened.Contents());
+    CHECK(planting->redo());
+    CheckSame("redone: line", forest, opened.Contents());
+
+    std::vector<EditorObject*> everything(map.objects.begin(), map.objects.end());
+    everything.insert(everything.end(), map.movers.begin(), map.movers.end());
+    ObjectsAction erasing("", &map, true);
+    CHECK(erasing.takeOff(everything));
+    CHECK(map.objects.empty());
+    CHECK(map.movers.empty());
+    CHECK(erasing.undo());
+    CheckSame("brought back: line", forest, opened.Contents());
+    static_cast<void>(MCEditorTestGame::Said());
 }
 
 /// <summary>

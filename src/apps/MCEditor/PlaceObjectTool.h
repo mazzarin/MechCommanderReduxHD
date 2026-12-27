@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "EditorAction.h"
@@ -70,6 +71,10 @@ public:
     std::list<EditorObject*> objects;
 
 protected:
+    /// <summary>Port-only (Redux HD): adds <paramref name="object"/>, a copy, to <see cref="objects"/>, which take it.</summary>
+    void addRecord(EditorObject* object);
+    /// <summary>Port-only (Redux HD): deletes the recorded objects.</summary>
+    void forgetObjects();
     /// <summary>
     /// Takes the recorded objects off the map (each like it there, asking first about what refers to them), or in
     /// <see cref="replace"/> mode swaps them in. After a No the map is as it was.
@@ -93,6 +98,11 @@ private:
     /// <summary>Takes <paramref name="group"/> off the map as <see cref="takeOff"/> does, without recording it.</summary>
     bool takeFromMap(const std::vector<EditorObject*>& group);
 
+    /// <summary>
+    /// The objects by their cells: a forest over a whole map is tens of thousands of trees, too many to look through for
+    /// each.
+    /// </summary>
+    std::unordered_multimap<int64_t, const EditorObject*> _byCell;
     /// <summary>The objects off the map now, as they were taken: each time's, the last one put back first.</summary>
     std::vector<std::unique_ptr<GroupAction>> _taken;
 };
