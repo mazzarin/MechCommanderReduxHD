@@ -30,15 +30,8 @@ public:
         std::string text = TextOf(GamePath(MissionPath, mission, ".fit"));
         const size_t end = text.find("[Campaign]");
         REQUIRE(end != std::string::npos);
-        std::string block;
-
-        for (const std::string& line : MCBuildingLabels::Lines({label}))
-        {
-            block += line + "\r\n";
-        }
-
         std::filesystem::create_directories(_File.parent_path());
-        std::ofstream(_File, std::ios::binary) << text.insert(end, block + "\r\n");
+        std::ofstream(_File, std::ios::binary) << text.insert(end, BlockOf(label) + "\r\n");
     }
 
     ~MCNamedBuilding()
@@ -53,7 +46,23 @@ public:
     /// <summary>The names in the start file <paramref name="name"/>.</summary>
     static std::vector<MCBuildingLabel> InStart(std::string_view name)
     {
-        return MCBuildingLabels::In(TextOf(GamePath(SaveTempPath, name, ".fit"))).Labels;
+        return MCBuildingLabels::In(StartText(name)).Labels;
+    }
+
+    /// <summary>All of the start file <paramref name="name"/>.</summary>
+    static std::string StartText(std::string_view name) { return TextOf(GamePath(SaveTempPath, name, ".fit")); }
+
+    /// <summary>The block of a mission's file that has <paramref name="label"/> alone.</summary>
+    static std::string BlockOf(const MCBuildingLabel& label)
+    {
+        std::string block;
+
+        for (const std::string& line : MCBuildingLabels::Lines({label}))
+        {
+            block += line + "\r\n";
+        }
+
+        return block;
     }
 
 private:

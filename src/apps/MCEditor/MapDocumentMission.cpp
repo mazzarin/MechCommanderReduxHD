@@ -16,6 +16,8 @@
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
+#include "abl/MCAblIncludes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -167,6 +169,61 @@ namespace
 
         std::string text(bytes->begin(), bytes->end());
         return MCReadMission(text).Mistakes.empty() ? std::optional(std::move(text)) : std::nullopt;
+    }
+
+    /// <summary>What to say of a file of a script's that a copy of its map is made without.</summary>
+    std::string noteOfMissing(std::string_view file)
+    {
+        return std::format("The script uses the file \"{}\", which is missing. Your copy will not have it.", file);
+    }
+
+    /// <summary>
+    /// What to say of the files that <paramref name="script"/>, the map maker's own, includes and a copy of the map won't
+    /// have, and of those they include: only an added map has them, or nothing does.
+    /// </summary>
+    std::vector<std::string> notesOfIncluded(const GameFiles& files, const std::vector<uint8_t>& script)
+    {
+        std::vector<std::string> notes;
+        std::vector<std::string> paths;
+        const auto addIncluded = [&paths](const std::vector<uint8_t>& bytes)
+        {
+            for (std::string& path : MCAblIncludes(std::string(bytes.begin(), bytes.end()), MISSIONS_FOLDER))
+            {
+                std::ranges::replace(path, '/', '\\');
+
+                if (std::ranges::none_of(paths,
+                                         [&path](const std::string& other) { return lowerOf(path) == lowerOf(other); }))
+                {
+                    paths.push_back(std::move(path));
+                }
+            }
+        };
+
+        addIncluded(script);
+
+        for (size_t i = 0; i < paths.size(); i++)
+        {
+            // Copied: more are added on the way.
+            const std::string path = paths[i];
+
+            if (const std::optional<std::vector<uint8_t>> bytes = files.read(path); !bytes.has_value())
+            {
+                notes.push_back(noteOfMissing(path));
+            }
+            else
+            {
+                if (!files.isLoose(path) && !files.isArchived(path))
+                {
+                    notes.push_back(std::format(
+                        "The script uses the file \"{}\", which only the added map has. Your copy will not have it.",
+                        path));
+                }
+
+                addIncluded(*bytes);
+            }
+        }
+
+        return notes;
     }
 
     /// <summary>Adds to <paramref name="maps"/> the ground <paramref name="ground"/> with each of its finished missions.</summary>
@@ -449,11 +506,28 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
             }
         }
-        else if (isPackedText && ownPart.isNamed && !isPartThere)
+
+        if (finished.has_value() || isPackedText)
+        {
+            for (const std::vector<MCMissionDropZone>& zones : missionOf(*map).DropZones)
+            {
+                map->finishedDropZones.insert(map->finishedDropZones.end(), zones.begin(), zones.end());
+            }
+        }
+
+        if (isPackedText && ownPart.isNamed && !isPartThere)
         {
             // Reading the files back, above, says so of any file of the script's.
-            readBackNotes = {std::format(
-                "The script uses the file \"{}\", which is missing. Your copy will not have it.", ownPart.file)};
+            readBackNotes = {noteOfMissing(ownPart.file)};
+        }
+
+        if (_scriptAsOpened.has_value())
+        {
+            for (std::string& note : notesOfIncluded(files, *_scriptAsOpened))
+            {
+                // None at all is a map whose mission isn't read back, with nothing to say of it.
+                (readBackNotes.has_value() ? *readBackNotes : readBackNotes.emplace()).push_back(std::move(note));
+            }
         }
 
         showEditor(match);

@@ -13,6 +13,7 @@
 #include "EditorHdPictures.h"
 #include "MapCommand.h"
 #include "MapDocument.h"
+#include "TileLibrary.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
 
@@ -266,7 +267,19 @@ bool hasWater(const EditorTile& tile);
 /// <summary>The ground most of a tile is (TerrainTexture), and the palette's name for one.</summary>
 uint8_t groundOf(const EditorTile& tile);
 std::string groundName(uint8_t texture);
-/// <summary>The kind of what's laid on a tile (OverlayKind), by its first corner that has one, and a kind's name.</summary>
+/// <summary>
+/// What laidOn calls the game's own overlays that the list of tiles has no kinds for (EB-210), after the OverlayKind
+/// that have one: where a dirt road ends at a paved one, and any other.
+/// </summary>
+enum UnlistedKind : int32_t
+{
+    LAID_ROAD_END = OVERLAY_KINDS,
+    LAID_OTHER
+};
+
+/// <summary>
+/// The kind of what's laid on a tile (OverlayKind, UnlistedKind), by its first corner that has one, and a kind's name.
+/// </summary>
 int32_t laidOn(const EditorTile& tile);
 std::string laidName(int32_t kind);
 

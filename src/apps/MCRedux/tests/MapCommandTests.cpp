@@ -30,6 +30,7 @@
 #include <format>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -335,6 +336,104 @@ TEST_CASE("Map command: a map of the game's own is checked, shown and drawn, and
     CHECK_EQ(Run({"picture", name, "--at", "0,356", "--size", "20", "--out", file.string(), "--json"}).Json()["area"],
              nlohmann::json::parse("[0, 346, 9, 356]"));
     CHECK(std::filesystem::is_empty(game.TerrainFolder()));
+}
+
+/// <summary>
+/// The four places of a campaign's map where a dirt road ends at a paved one, which the editor's list of tiles has no kinds
+/// for: show tells of them, and to remove everything takes them too.
+/// </summary>
+TEST_CASE("Map command: a dirt road's end at a paved one is shown, and goes with everything there")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Campaign = "m0102";
+    constexpr std::string_view RoadEnd = "Dirt Road End";
+    const MCEditorTestGame game("map-command-road-end");
+    game.TakeStockMap(Campaign);
+    const Ran made = Run({"new", std::string(OwnMap), "--from", std::string(Campaign)});
+    REQUIRE_EQ(made.Text.substr(0, OwnMap.size()), OwnMap);
+    REQUIRE_EQ(made.Code, Done);
+
+    // The tiles with it, by their first cells.
+    const auto ends = [RoadEnd]
+    {
+        std::vector<nlohmann::json> found;
+        const nlohmann::json shown =
+            Run({"show", std::string(OwnMap), "--at", "178,178", "--size", "357", "--json"}).Json();
+        std::ranges::copy_if(shown["ground"], std::back_inserter(found),
+                             [RoadEnd](const nlohmann::json& tile) { return tile.value("laid", "") == RoadEnd; });
+        return found;
+    };
+
+    const std::vector<nlohmann::json> before = ends();
+    REQUIRE_EQ(before.size(), size_t{4});
+    CHECK_EQ(Run({"show", std::string(OwnMap), "--json"}).Json()["laid"][RoadEnd], 4);
+    const auto col = before.front()["at"][0].get<int32_t>();
+    const auto row = before.front()["at"][1].get<int32_t>();
+    const Ran area = Run({"show", std::string(OwnMap), "--at", std::format("{},{}", col, row), "--size", "9"});
+    CHECK(Has(area.Text, "E Dirt Road End"));
+    CHECK(Has(area.Text, "Dirt Road End 1"));
+
+    // The tile alone, and its neighbours with their roads.
+    const nlohmann::json tiles = {col - 3, row - 3, col + 5, row + 5};
+    const nlohmann::json list = nlohmann::json::array({{{"remove", "Everything"}, {"area", tiles}}});
+    const Ran removed = Edit(game, list.dump());
+    CHECK_EQ(removed.Code, Done);
+    CHECK_EQ(ends().size(), size_t{3});
+    const nlohmann::json left =
+        Run({"show", std::string(OwnMap), "--at", std::format("{},{}", col + 1, row + 1), "--size", "9", "--json"})
+            .Json();
+    CHECK(left["laid"].empty());
+}
+
+/// <summary>Four units start at a drop zone, of which only the first is at its place.</summary>
+TEST_CASE("Map command: check tells of the drop zones that put any of their units where none can go")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-zones");
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    // One tile of wall, which the second zone's square goes over when it goes north.
+    REQUIRE_EQ(Edit(game, R"([{ "lay": "Heavy Wall", "area": [177, 177, 179, 179] }])").Code, Done);
+    const auto warnings = [&game](std::string_view edgeSquare, std::string_view wallSquare)
+    {
+        WriteBytes(game.TextPath(OwnMap), std::format(R"({{
+  "format": 1,
+  "kind": "solo",
+  "title": "Zones",
+  "drop zones": [{{ "at": [33, 179], "square": "{}" }}, {{ "at": [180, 180], "square": "{}" }}],
+  "units": {{ "guard": {{ "type": "Mad Cat A", "at": [200, 200], "side": "enemy" }} }},
+  "objectives": [{{ "do": "destroy all enemies" }}]
+}}
+)",
+                                                      edgeSquare, wallSquare));
+        std::string found;
+
+        for (const std::string_view line :
+             std::views::split(std::string_view(Run({"check", std::string(OwnMap)}).Text), '\n') |
+                 std::views::transform([](auto&& part) { return std::string_view(part); }))
+        {
+            found += line.contains("drop zone") ? std::format("{}\n", line) : "";
+        }
+
+        return found;
+    };
+
+    CHECK_EQ(warnings("south", "south"), "");
+    CHECK_EQ(warnings("north", "south"), "  (warning) Move the drop zone at [33, 179], or change the direction of its "
+                                         "square. Some of its units start where units cannot go.\n");
+    CHECK_EQ(warnings("south", "north"), "  (warning) Move the drop zone at [180, 180], or change the direction of its "
+                                         "square. Some of its units start where units cannot go.\n");
+    CHECK_EQ(
+        warnings("north", "north"),
+        "  (warning) Move these drop zones, or change the direction of their squares: [33, 179] and [180, 180]. Some "
+        "of their units start where units cannot go.\n");
 }
 
 TEST_CASE("Map command: a new map, changed, given a mission and built, is the map its files say")

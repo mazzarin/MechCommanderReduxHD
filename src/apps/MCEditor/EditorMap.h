@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <list>
 #include <functional>
 #include <optional>
@@ -15,7 +16,9 @@
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionEvents.h"
+#include "mission/MCMissionSource.h"
 #include "mission/MCOrdersScript.h"
 #include "mission/MCScriptPlace.h"
 
@@ -362,6 +365,11 @@ public:
     /// gives them, the part ids of the targets it is to count (Objective::targetIds).
     /// </summary>
     std::vector<std::vector<int32_t>> objectiveTargetIds();
+    /// <summary>
+    /// Port-only (Redux HD): where the four units of <paramref name="zone"/> start, the first at the zone's place, as its
+    /// mission's file gives them (<see cref="writeDropZones"/>, FitAbl::writeDropZoneOffsets).
+    /// </summary>
+    std::array<MCScriptPlace, 1 + MCDropZone::Others> dropZonePlaces(const EditorObject& zone) const;
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -940,6 +948,11 @@ public:
     /// units and objectives as the text does; not in the original's layout.
     /// </summary>
     std::vector<MCMissionEvent> events;
+    /// <summary>
+    /// Port-only (Redux HD): the drop zones that a finished map came with. The problems check asks less of them than of
+    /// new and changed ones (MapProblems.cpp). Empty for a map maker's own mission.
+    /// </summary>
+    std::vector<MCMissionDropZone> finishedDropZones;
     /// <summary>Port-only (Redux HD): where the units that withdraw go (WaysOut.h), as a save of the mission finds it.</summary>
     std::vector<MCScriptPlace> waysOut;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>

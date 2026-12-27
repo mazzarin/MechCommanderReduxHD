@@ -1678,6 +1678,62 @@ TEST_CASE("Editor tools: a unit on a dirt road isn't pasted into a crack of the 
     static_cast<void>(MCEditorTestGame::Said());
 }
 
+/// <summary>
+/// Where a dirt road ends at a paved one, which the list of tiles has no kinds for: a paste without its ground puts it down
+/// on ground of the same slope, which is the one it has a look for.
+/// </summary>
+TEST_CASE("Editor tools: a road's end is pasted without its ground, on the same slope alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t DirtMeetsPaved = 3572;
+    constexpr POINT From = {20, 20};
+    constexpr POINT There = {50, 60};
+    OpenedMap opened("tools-road-end", Workshop);
+    EditorMap& map = opened.Map();
+    constexpr std::array<int32_t, 4> NoKinds = {OVERLAY_NONE, OVERLAY_NONE, OVERLAY_NONE, OVERLAY_NONE};
+    EditorTile& from = *map.getTile(From.x, From.y);
+    EditorTile& there = *map.getTile(There.x, There.y);
+    REQUIRE(from.overlay == nullptr);
+    REQUIRE(there.overlay == nullptr);
+    from.overlay = new MapOverlay(NoKinds.data(), DirtMeetsPaved, false);
+    from.selected = true;
+    const auto copy = std::make_shared<ObjectCopy>(map, std::vector<EditorObject*>{});
+    const POINT at = ViewOfTile(map, There);
+    const auto fits = [&]
+    {
+        PasteTool tried(map, copy, "Paste", false);
+        tried.begin(map);
+        const bool canApply = tried.canApply(map, at.x, at.y, 0);
+        CHECK(tried.end() == nullptr);
+        return canApply;
+    };
+
+    // Not up a slope, nor over water.
+    there.elevations[1]++;
+    CHECK(!fits());
+    there.elevations[1]--;
+    const uint8_t ground = std::exchange(there.textures[0], uint8_t{TEXTURE_WATER});
+    CHECK(!fits());
+    there.textures[0] = ground;
+    static_cast<void>(MCEditorTestGame::Said());
+
+    PasteTool paste(map, copy, "Paste", false);
+    paste.begin(map);
+    CHECK(paste.canApply(map, at.x, at.y, 0));
+    CHECK(paste.apply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> action(paste.end());
+    REQUIRE(action != nullptr);
+    REQUIRE(there.overlay != nullptr);
+    CHECK_EQ(there.overlay->tileId, DirtMeetsPaved);
+    CHECK(action->undo());
+    CHECK(there.overlay == nullptr);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
 /// <summary>A pick on the map gives back what was selected before it (DreditorView).</summary>
 TEST_CASE("Editor tools: what is selected on a map is selected again as it was")
 {

@@ -791,6 +791,21 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
     return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
+std::array<MCScriptPlace, 1 + MCDropZone::Others> EditorMap::dropZonePlaces(const EditorObject& zone) const
+{
+    std::array<MCScriptPlace, 1 + MCDropZone::Others> places;
+    cellToWorld(zone.cellCol, zone.cellRow, &places[0].X, &places[0].Y);
+    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)];
+
+    for (size_t i = 0; i < square.size(); i++)
+    {
+        places[i + 1] = {.X = places[0].X + square[i].X * static_cast<int32_t>(DROP_ZONE_SPACING),
+                         .Y = places[0].Y + square[i].Y * static_cast<int32_t>(DROP_ZONE_SPACING)};
+    }
+
+    return places;
+}
+
 bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
 {
     DropZoneRecord zones(&database);

@@ -6,6 +6,7 @@
 #include "vfx/vfxtile.h"
 
 #include <ranges>
+#include <span>
 
 namespace
 {
@@ -63,10 +64,24 @@ namespace
                                   [up](int32_t from, int32_t to) { return to - from == up; });
     }
 
-    /// <summary>Whether <paramref name="kind"/> goes over water.</summary>
-    bool crossesWater(int32_t kind)
+    /// <summary>
+    /// Whether an overlay has a kind on a corner: one that the game's list of tiles has none for (EB-210) hasn't.
+    /// </summary>
+    bool hasKind(std::span<const int32_t, MCGroundTile::Corners> kinds)
     {
-        return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE || kind == OVERLAY_DOCK;
+        return std::ranges::any_of(kinds, [](int32_t kind) { return kind != OVERLAY_NONE; });
+    }
+
+    /// <summary>Whether an overlay with <paramref name="kinds"/> on its corners goes over water.</summary>
+    bool crossesWater(std::span<const int32_t, MCGroundTile::Corners> kinds)
+    {
+        const auto crosses = [](int32_t kind)
+        {
+            return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE ||
+                   kind == OVERLAY_DOCK;
+        };
+
+        return hasKind(kinds) && std::ranges::all_of(kinds, crosses);
     }
 
     /// <summary>Gives <paramref name="tile"/> of the map the ground <paramref name="ground"/>.</summary>
@@ -86,8 +101,7 @@ namespace
         const bool gainsWater =
             !std::ranges::contains(before.Textures, TEXTURE_WATER) && tile.hasTexture(TEXTURE_WATER);
 
-        if (!sameShape ||
-            (gainsWater && tile.overlay != nullptr && !std::ranges::all_of(tile.overlay->kinds, crossesWater)))
+        if (!sameShape || (gainsWater && tile.overlay != nullptr && !crossesWater(tile.overlay->kinds)))
         {
             tile.refitOverlay();
         }
@@ -173,9 +187,17 @@ bool TilePaste::fitsGround(EditorMap& map, const CopiedTile& tile, const POINT& 
     }
 
     const EditorTile* there = map.getTile(tile.at.x + offset.x, tile.at.y + offset.y);
-    return there != nullptr && !there->hasTexture(TEXTURE_CLIFF) &&
-           (!there->hasTexture(TEXTURE_WATER) || std::ranges::all_of(tile.overlayKinds, crossesWater)) &&
-           there->hasOverlayFor(tile.overlayKinds.data(), tile.overlayDamaged);
+
+    if (there == nullptr || there->hasTexture(TEXTURE_CLIFF) ||
+        (there->hasTexture(TEXTURE_WATER) && !crossesWater(tile.overlayKinds)))
+    {
+        return false;
+    }
+
+    // One of no kind has its own look alone, for the slope it was on (changesAt).
+    return hasKind(tile.overlayKinds)
+               ? there->hasOverlayFor(tile.overlayKinds.data(), tile.overlayDamaged)
+               : isSameShape(groundOf(*there), tile.ground) && tileLibrary->hasArt(tile.overlayTileId);
 }
 
 int32_t TilePaste::liftAt(EditorMap& map, const POINT& offset) const

@@ -845,11 +845,13 @@ mission must have 1 drop zone, and it can have 3.
 2. Click the map at each position.
 3. For Team 2 of a match map, click **Mission > Drop Zones - Team 2**. Then do step 2 again.
 
-If units cannot move from a drop zone, the [Problems pane](#the-problems-pane) shows a warning. If a team has 3 drop
-zones, its command is gray.
+If a team has 3 drop zones, its command is gray.
 
 Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
 for each of them. The arrow points in the direction that the unit faces.
+
+If one of the four starts where units cannot go, the [Problems pane](#the-problems-pane) shows a warning. In a map of the
+game, it shows this only for the drop zones that you change.
 
 To change this direction or the square, right-click the drop zone. Then click **Drop Zone Settings**:
 
@@ -1244,6 +1246,7 @@ Click a problem to select its cause on the map.
 | "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "...can be only in a solo mission." | Delete the unit. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
@@ -2189,9 +2192,9 @@ command.
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
 | `new NAME` | Makes a new map with an empty mission. It does not replace a map or a mission. |
-| `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
+| `new NAME --from MAP` | Makes a copy of a map and its mission, and tells you what the copy does not have. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
-| `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
+| `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. If the map has [its own script](#your-part-of-the-script-of-a-mission) with a different name, the command also writes `NAME_OWN.abi`. |
 | `pack NAME` | Writes a [package](#give-a-map-to-other-players) of a map or of a campaign, which you can send to other players. |
 | `campaign NAME` | Examines the text of a [campaign](#make-a-campaign) and each of its missions. |
 | `add FILE`, `remove NAME`, `list` | Puts a map package in the folder `Maps`, removes it, or shows the packages in the folder. |
@@ -2535,6 +2538,9 @@ NAME is the name of the map.
 **Save As...** gives the new map a copy of your file. If the new name has a different file `_OWN.abi`, the editor asks you
 before it replaces that file. If only the map that you replace has such a file, the editor tells you that the new mission
 will use it. To stop the save, click **Cancel**.
+
+A copy does not get the other files that your file includes. If only the package of an added map has such a file, the
+editor and the [map command](#the-map-command) give its name in a note. Put the file in the game folder.
 
 | Function | When the game does it |
 |---|---|
