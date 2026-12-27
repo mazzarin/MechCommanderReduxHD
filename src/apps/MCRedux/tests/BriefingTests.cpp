@@ -2156,11 +2156,17 @@ TEST_CASE_ISOLATED("game: the mission's start file puts the deployed mech and it
     logistics->DeploySlots[0][0].Unit = 0;
     mech->Deployed = true;
     const std::string scenario = Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)];
+    REQUIRE_EQ(logistics->PrepareScenario(scenario, "p3plain"), 0);
     const MCBuildingLabel label{.PartId = 0x1000, .Text = "West Pump"};
     const MCNamedBuilding named(scenario, label);
     REQUIRE_EQ(logistics->PrepareScenario(scenario, "p3start"), 0);
-    // Its map maker's names for buildings go with it.
+    // Its map maker's names for buildings go with it, and are all that a mission without them doesn't have.
     CHECK(MCNamedBuilding::InStart("p3start") == std::vector{label});
+    std::string unnamed = MCNamedBuilding::StartText("p3start");
+    const std::string names = "\r\n" + MCNamedBuilding::BlockOf(label);
+    const size_t at = unnamed.find(names);
+    REQUIRE(at != std::string::npos);
+    CHECK(MCNamedBuilding::StartText("p3plain") == unnamed.erase(at, names.size()));
 
     MCFitIniFile start;
     REQUIRE_EQ(start.Open(GamePath(SaveTempPath, "p3start", ".fit")), 0);

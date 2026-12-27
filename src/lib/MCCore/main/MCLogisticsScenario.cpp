@@ -666,10 +666,16 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     copy.String("ScenarioScript", 0x4f, " could not find ScenarioScript in Script Block ",
                 " could not write ScenarioScript in Script Block ");
 
-    // Port-only (Redux HD): the names the map maker gave its buildings, whose numbers are the map's and stay.
-    out.WriteText("\r\n");
+    // Port-only (Redux HD): the names the map maker gave its buildings, whose numbers are the map's and stay. A mission
+    // without any has the file it always had.
+    const std::vector<std::string> labels = MCBuildingLabels::Lines(MCBuildingLabelsOf(in));
 
-    for (const std::string& line : MCBuildingLabels::Lines(MCBuildingLabelsOf(in)))
+    if (!labels.empty())
+    {
+        check(out.WriteText("\r\n") > 0, " could not write the buildings' names ");
+    }
+
+    for (const std::string& line : labels)
     {
         check(out.WriteText(line + "\r\n") > 0, " could not write the buildings' names ");
     }
