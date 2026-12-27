@@ -3365,22 +3365,27 @@ namespace
     }
 
     /// <summary>
-    /// A co-op operation (<paramref name="give"/>, MCCoopOrders') given and done: the host's here, a guest's once the
-    /// host has answered it.
+    /// The answer to a co-op operation (<paramref name="give"/>, MCCoopOrders'): the host's here, a guest's once the host
+    /// has answered it.
     /// </summary>
-    void GiveDone(const std::function<std::optional<MCCoopAnswer>()>& give)
+    MCCoopAnswer Give(const std::function<std::optional<MCCoopAnswer>()>& give)
     {
         MCCoopSession& session = CoopSessionHeld();
         const uint16_t answered = session.OrdersAnswered;
 
         if (const std::optional<MCCoopAnswer> answer = give(); answer.has_value())
         {
-            REQUIRE_EQ(*answer, MCCoopAnswer::Done);
-            return;
+            return *answer;
         }
 
         MCTwoGames::PlayTo("the host's answer", [&session, answered] { return session.OrdersAnswered != answered; });
-        REQUIRE_EQ(session.LastAnswer, MCCoopAnswer::Done);
+        return session.LastAnswer;
+    }
+
+    /// <summary>A co-op operation (<paramref name="give"/>) given and done.</summary>
+    void GiveDone(const std::function<std::optional<MCCoopAnswer>()>& give)
+    {
+        REQUIRE_EQ(Give(give), MCCoopAnswer::Done);
     }
 
     /// <summary>Whether single player won't drop <paramref name="mech"/> for its damage (its engine, a location destroyed).</summary>
@@ -3482,6 +3487,45 @@ namespace
     }
 
     /// <summary>
+    /// The store's cheapest of <paramref name="goods"/> had by <paramref name="order"/>; false when there's none. The two
+    /// players buy from one store at the same moment: one the other got first is refused, as it is for players, and the
+    /// next cheapest is ordered once the store is told without it. The goods are asked for anew each time, as the store's
+    /// lists are made again with what the host tells.
+    /// </summary>
+    template <class TGoods, class TCanHave, class TPrice, class TOrder>
+    bool OrderCheapest(const TGoods& goods, const TCanHave& canHave, const TPrice& price, const TOrder& order)
+    {
+        // The host tells what it bought itself at most every quarter of a second.
+        constexpr std::chrono::milliseconds StoreTold{500};
+        constexpr int32_t MostTries = 4;
+
+        for (int32_t tried = 0; tried < MostTries; tried++)
+        {
+            const std::optional<int16_t> cheapest = CheapestInStore(goods(), canHave, price);
+
+            if (!cheapest.has_value())
+            {
+                return false;
+            }
+
+            const MCCoopAnswer answer = Give([&] { return order(*cheapest); });
+
+            if (answer == MCCoopAnswer::Done)
+            {
+                return true;
+            }
+
+            std::cout << std::format("  an order refused ({}): the other player may have had it first\n",
+                                     static_cast<int32_t>(answer));
+            const auto told = std::chrono::steady_clock::now() + StoreTold;
+            MCTwoGames::PlayTo("the store as it is now", [told] { return std::chrono::steady_clock::now() >= told; });
+        }
+
+        REQUIRE(false);
+        return false;
+    }
+
+    /// <summary>
     /// The store's cheapest 'Mech the points pay for bought, put in the force and boarded by the healthiest spare
     /// MechWarrior, one hired first when none is spare; the store's cheapest vehicle where there's no such 'Mech or
     /// MechWarrior; each through its order.
@@ -3493,30 +3537,24 @@ namespace
 
         if (logistics.WarriorList->Warriors.empty())
         {
-            if (const std::optional<int16_t> pilot = CheapestInStore(
-                    logistics.PurPilotList->Pilots,
-                    [](const MCPurPilotData& hire) { return MCStore::WhyNotHire(hire) == MCStore::MCRefusal::None; },
-                    [](const MCPurPilotData& hire) { return hire.Cost; });
-                pilot.has_value())
-            {
-                GiveDone([pilot] { return MCCoopOrders::HirePilot(*pilot); });
-            }
+            OrderCheapest(
+                [&logistics]() -> const auto& { return logistics.PurPilotList->Pilots; }, [](const MCPurPilotData& hire)
+                { return MCStore::WhyNotHire(hire) == MCStore::MCRefusal::None; }, [](const MCPurPilotData& hire)
+                { return hire.Cost; }, [](int16_t pilot) { return MCCoopOrders::HirePilot(pilot); });
         }
 
-        const std::optional<int16_t> mech =
-            logistics.WarriorList->Warriors.empty()
-                ? std::nullopt
-                : CheapestInStore(logistics.PurMechList->Mechs, CanBuy,
-                                  [](const MCPurMech& goods) { return goods.Variants[goods.CurVariant]->Cost; });
+        const bool hasMech =
+            !logistics.WarriorList->Warriors.empty() &&
+            OrderCheapest([&logistics]() -> const auto& { return logistics.PurMechList->Mechs; }, CanBuy,
+                          [](const MCPurMech& goods) { return goods.Variants[goods.CurVariant]->Cost; },
+                          [&logistics](int16_t mech)
+                          {
+                              return MCCoopOrders::BuyMechs(
+                                  mech, logistics.PurMechList->Mechs[static_cast<size_t>(mech)]->CurVariant, 1);
+                          });
 
-        if (mech.has_value())
+        if (hasMech)
         {
-            GiveDone(
-                [&]
-                {
-                    return MCCoopOrders::BuyMechs(
-                        *mech, logistics.PurMechList->Mechs[static_cast<size_t>(*mech)]->CurVariant, 1);
-                });
             const std::vector<std::shared_ptr<MCLogMech>>& spares = logistics.MechList->Mechs;
             const auto spare = std::ranges::find_if(spares, [](const std::shared_ptr<MCLogMech>& bought)
                                                     { return !DamagedOutOfDrop(*bought); });
@@ -3527,16 +3565,17 @@ namespace
         }
         else
         {
-            const std::optional<int16_t> vehicle = CheapestInStore(
-                logistics.PurVehicleList->Vehicles, CanBuy, [](const MCPurVehicle& goods) { return goods.Data->Cost; });
+            const bool hasVehicle =
+                OrderCheapest([&logistics]() -> const auto& { return logistics.PurVehicleList->Vehicles; }, CanBuy,
+                              [](const MCPurVehicle& goods) { return goods.Data->Cost; },
+                              [](int16_t vehicle) { return MCCoopOrders::BuyVehicles(vehicle, 1); });
 
-            if (!vehicle.has_value())
+            if (!hasVehicle)
             {
                 std::cout << std::format("  nothing to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
             }
 
-            REQUIRE(vehicle.has_value());
-            GiveDone([vehicle] { return MCCoopOrders::BuyVehicles(*vehicle, 1); });
+            REQUIRE(hasVehicle);
             REQUIRE(!logistics.VehicleList->Vehicles.empty());
             GiveDone([] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Vehicle, 0); });
         }
