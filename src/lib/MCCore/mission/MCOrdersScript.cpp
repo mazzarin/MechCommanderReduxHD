@@ -86,7 +86,7 @@ function Init;
         LastCause = 0;
 {RepairInit}{FocusInit}{ToldInit}
 endfunction;
-
+{RateFunction}
 //----------------------------------------------------------------------------------------
 //  An order begins as it would for a unit fresh in the mission.
 //----------------------------------------------------------------------------------------
@@ -181,7 +181,7 @@ function GoAfter(integer Unit);
     code
 
         if (Stage == 1) then
-            MakeTarget(Unit, {SoughtRating});
+{PreferSought}
             Stage = 2;
         endif;
 
@@ -533,6 +533,35 @@ function AttackFromPlace;
 endfunction;
 )";
 
+    // What it has besides when a unit prefers an enemy to its other targets.
+
+    constexpr std::string_view RateFunction = R"(
+//----------------------------------------------------------------------------------------
+//  What it thinks of an enemy against its other targets. The library's MakeTarget does so in an assert, which the game
+//  leaves out. Its list keeps no more than one from pass to pass.
+//----------------------------------------------------------------------------------------
+function Rate(integer Enemy, real Rating);
+
+    var
+
+        boolean Listed;
+
+    code
+
+        Listed = NewTarget(Enemy, Rating);
+
+endfunction;
+)";
+
+    /// <summary>What a unit sent after another does first.</summary>
+    constexpr std::string_view PreferSought =
+        "            Rate(Unit, {SoughtRating}); // until its next order begins, as a new unit's: Begin";
+    /// <summary>
+    /// A script none of whose units is sent after another keeps the line it had, which does nothing: its file stays the
+    /// same.
+    /// </summary>
+    constexpr std::string_view NoneSought = "            MakeTarget(Unit, {SoughtRating});";
+
     // What it has besides when a unit focuses its fire.
 
     constexpr std::string_view FocusVariables =
@@ -558,13 +587,12 @@ function FocusFire(integer First, integer Last);
         integer Place;
         integer Most;
         integer Class;
-        boolean Listed;
         real[3] Reach;              // of its shortest weapon, its best range, of its longest weapon
 
     code
 
         if (Shared <> 0) then
-            Listed = NewTarget(Shared, REMOVE_FROM_LIST);   // the library keeps one from pass to pass, no more
+            Rate(Shared, REMOVE_FROM_LIST);
             Shared = 0;
         endif;
 
@@ -615,7 +643,7 @@ function FocusFire(integer First, integer Last);
         endfor;
 
         if (Shared <> 0) then
-            Listed = NewTarget(Shared, {SharedRating}); // MakeTarget's is in an assert, which the game leaves out
+            Rate(Shared, {SharedRating});
         endif;
 
 endfunction;
@@ -746,6 +774,14 @@ code
         std::ranges::transform(unit.Given, std::back_inserter(lists),
                                [](const MCScriptGivenOrders& given) { return &given.Orders; });
         return lists;
+    }
+
+    /// <summary>Whether <paramref name="unit"/> is sent after another in one of its orders.</summary>
+    bool SeeksUnit(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(
+            ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
+            { return std::ranges::contains(*list, MCUnitOrder::DestroyUnit, &MCScriptOrder::Do); });
     }
 
     /// <summary>Whether an event gives <paramref name="unit"/> orders that it may go on with.</summary>
@@ -1300,6 +1336,7 @@ code
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
         const bool anyFocus =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.Mates.has_value(); });
+        const bool anySeek = std::ranges::any_of(units, SeeksUnit);
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
         const bool anyGoOn = std::ranges::any_of(units, MayGoOn);
         PutIn(head, "{BeginAsNew}", anyGoOn ? BeginOrGoOn : BeginAsNew);
@@ -1330,6 +1367,8 @@ code
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
+        PutIn(head, "{RateFunction}", anySeek || anyFocus ? RateFunction : std::string_view());
+        PutIn(head, "{PreferSought}", anySeek ? PreferSought : NoneSought);
         PutIn(head, "{FocusVariables}", anyFocus ? FocusVariables : std::string_view());
         PutIn(head, "{FocusInit}", anyFocus ? FocusInit : std::string_view());
         PutInTold(head, told);

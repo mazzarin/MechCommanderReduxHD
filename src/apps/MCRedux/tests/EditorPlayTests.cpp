@@ -456,6 +456,88 @@ TEST_CASE_ISOLATED("game: a map maker's units that focus their fire come to the 
     CHECK(played.IsAt("outpost", 250.0f, 210.0f));
 }
 
+namespace
+{
+    /// <summary>
+    /// Three units, each sent after the farther of two enemies in its reach: until it is destroyed, for some seconds, and
+    /// until an event gives it other orders.
+    /// </summary>
+    constexpr std::string_view Hunters = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Hunters",
+  "description": "Units sent after another.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "near one": { "type": "Mad Cat W", "at": [100, 104], "side": "team 1", "orders": { "do": "none" } },
+    "far one": { "type": "Harasser", "at": [110, 104], "side": "team 1", "orders": { "do": "none" } },
+    "near two": { "type": "Mad Cat W", "at": [250, 204], "side": "team 1", "orders": { "do": "none" } },
+    "far two": { "type": "Mad Cat W", "at": [260, 204], "side": "team 1", "orders": { "do": "none" } },
+    "near three": { "type": "Mad Cat W", "at": [40, 204], "side": "team 1", "orders": { "do": "none" } },
+    "far three": { "type": "Mad Cat W", "at": [50, 204], "side": "team 1", "orders": { "do": "none" } },
+    "to the end": {
+      "type": "Mad Cat W", "at": [102, 112], "side": "team 2",
+      "orders": [{ "do": "destroy unit", "target": "far one" }, { "do": "sentry" }]
+    },
+    "for a while": {
+      "type": "Mad Cat W", "at": [252, 212], "side": "team 2",
+      "orders": [{ "do": "destroy unit", "target": "far two", "until": { "seconds": 10 } }, { "do": "sentry" }]
+    },
+    "called off": {
+      "type": "Mad Cat W", "at": [42, 212], "side": "team 2", "orders": { "do": "destroy unit", "target": "far three" }
+    }
+  },
+  "events": {
+    "call it off": { "when": { "time": "0:10" }, "do": [{ "orders": { "do": "sentry" }, "for": ["called off"] }] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>How many enemies the unit rates above its other targets: the library's I_TARGETS_TO_REMEMBER.</summary>
+    int32_t RatedBy(const PlayedMission& played, std::string_view name)
+    {
+        constexpr int32_t TargetsToRemember = 19;
+        return played.Unit(name)->GetPilot()->MemoryCell(TargetsToRemember)->get().Integer;
+    }
+}
+
+/// <summary>
+/// A unit sent after another fires at that one with another enemy nearer; once the order is over, whatever ends it, it
+/// chooses for itself.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units sent after an enemy fire at it before a nearer one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Hunters);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+
+    for (const auto& [hunter, sought] : {std::pair("to the end", "far one"), std::pair("for a while", "far two"),
+                                         std::pair("called off", "far three")})
+    {
+        CHECK(FiresAt(played, hunter, sought));
+        CHECK_EQ(RatedBy(played, hunter), 1);
+    }
+
+    Play(13);
+    CHECK(played.Unit("far one")->IsDisabled() != 0);
+    CHECK(FiresAt(played, "to the end", "near one"));
+
+    for (const std::string_view hunter : {"to the end", "for a while", "called off"})
+    {
+        CHECK_EQ(RatedBy(played, hunter), 0);
+    }
+}
+
 /// <summary>Without the setting each fires at the enemy nearest to it.</summary>
 TEST_CASE_ISOLATED("game: a map maker's units that don't focus their fire choose for themselves")
 {

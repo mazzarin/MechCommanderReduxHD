@@ -863,6 +863,7 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     const MCScriptUnitOrders other{.Number = 2, .Name = "Other", .Orders = {{.Do = MCUnitOrder::Attack}}};
     const std::string without = MCOrdersScript({guard, other}, {});
     CHECK(!without.contains("FocusFire"));
+    CHECK(without.contains("Rate(Unit, 99999.0);"));
     CHECK(!without.contains("Shared"));
     CHECK(!without.contains("{"));
 
@@ -871,6 +872,12 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     constexpr std::string_view Call = "        if ((Order <> 2)) then\n            FocusFire(3584, 3623);\n";
     CHECK(with.contains(Call));
     CHECK_EQ(with.find("FocusFire(3584"), with.rfind("FocusFire("));
+
+    // One with neither has the lines it had before there was either.
+    const std::string neither = MCOrdersScript({other}, {});
+    CHECK(neither.contains("            MakeTarget(Unit, 99999.0);\n            Stage = 2;\n"));
+    CHECK(neither.contains("        LastCause = 0;\n\nendfunction;\n\n//--"));
+    CHECK(!neither.contains("Rate("));
     CHECK(!with.contains("{"));
 }
 
