@@ -909,6 +909,8 @@ TEST_CASE("Editor tools: a unit at the water's edge stays when the ground change
 
         if (isHilly)
         {
+            // The first draws from 1 move a corner.
+            seedRandom(1);
             heights.makeHilly(map);
         }
         else
@@ -932,7 +934,8 @@ TEST_CASE("Editor tools: a unit at the water's edge stays when the ground change
 
 /// <summary>
 /// The whole map set to the height it has already is no change: its concrete, crops and walls stay (EB-218). Set to another,
-/// its walls stay, and a bridge over a lake. Set under water, it keeps no wall (EB-219), and an undo brings the wall back.
+/// its walls stay, and a bridge over a lake. Set under water, it keeps no wall (EB-219) but every bridge, a bank's too, and an
+/// undo brings the wall back.
 /// </summary>
 TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid on it, and one flooded keeps no wall")
 {
@@ -944,6 +947,9 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
     constexpr POINT Laid = {30, 20};
     constexpr POINT Walled = {34, 20};
     constexpr POINT Bridged = {38, 20};
+    constexpr POINT DryBridged = {42, 20};
+    constexpr POINT BankBridged = {46, 20};
+    constexpr int32_t Bank[4] = {1, 1, 0, 0};
     constexpr uint8_t Lake[4] = {TEXTURE_WATER, TEXTURE_WATER, TEXTURE_WATER, TEXTURE_WATER};
     OpenedMap opened("tools-level", Workshop);
     EditorMap& map = opened.Map();
@@ -962,7 +968,8 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
     Lay(*map.getTile(Walled.x, Walled.y), OVERLAY_HEAVY_WALL);
     map.getTile(Bridged.x, Bridged.y)->setTextures(Lake);
     Lay(*map.getTile(Bridged.x, Bridged.y), OVERLAY_BRIDGE);
-    const std::vector<std::string> before = opened.Contents();
+    Lay(*map.getTile(DryBridged.x, DryBridged.y), OVERLAY_BRIDGE);
+    std::vector<std::string> before = opened.Contents();
 
     heights.begin(map);
     heights.setSelectedElevation(map, 7);
@@ -979,12 +986,27 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
     CHECK(higher->undo());
     CheckSame("higher undone: line", before, opened.Contents());
 
+    map.getTile(BankBridged.x, BankBridged.y)->setElevations(Bank);
+    Lay(*map.getTile(BankBridged.x, BankBridged.y), OVERLAY_BRIDGE);
+
+    for (const POINT& bridged : {Bridged, DryBridged, BankBridged})
+    {
+        REQUIRE(map.getTile(bridged.x, bridged.y)->overlay != nullptr);
+    }
+
+    before = opened.Contents();
     heights.begin(map);
     heights.setSelectedElevation(map, 0);
     const std::unique_ptr<EditorAction> flooded(heights.end());
     REQUIRE(flooded != nullptr);
     CHECK(map.getTile(Walled.x, Walled.y)->overlay == nullptr);
-    CHECK(map.getTile(Bridged.x, Bridged.y)->overlay != nullptr);
+
+    for (const POINT& bridged : {Bridged, DryBridged, BankBridged})
+    {
+        CHECK(map.getTile(bridged.x, bridged.y)->hasTexture(TEXTURE_WATER));
+        CHECK(map.getTile(bridged.x, bridged.y)->overlay != nullptr);
+    }
+
     CHECK(flooded->undo());
     CheckSame("undone: line", before, opened.Contents());
     static_cast<void>(MCEditorTestGame::Said());
