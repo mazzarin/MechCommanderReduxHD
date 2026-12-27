@@ -2162,7 +2162,7 @@ TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
     MCEventAction act{.Act = MCEventAct::Orders, .Units = {"warden"}, .Orders = {orders}};
     document.map->events.push_back({.Name = "Reinforce", .Do = {act}});
     const std::string found = ProblemsOf(document, MCMapProblemKind::BlockedPoint);
-    CHECK(found.starts_with("The path \"Reinforce\" gives "));
+    CHECK(found.starts_with("In the event \"Reinforce\", the path of a "));
     CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
     CHECK_EQ(std::ranges::count(found, '\n'), 1);
 
