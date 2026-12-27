@@ -3,6 +3,8 @@
 // The overlay on a map tile (0x0046e050-0x0046e1b0): a road, wall, forest or the like, as overlay kinds on the tile's
 // corners and the overlay tile that shows them. Its source file name wasn't kept; the names are the port's.
 
+#include <span>
+
 /// <summary>The overlay of a <see cref="EditorTile"/>.</summary>
 /// <remarks>0x28 bytes, no virtual table.</remarks>
 struct MapOverlay
