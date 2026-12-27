@@ -30,9 +30,10 @@ namespace
     /// <summary>
     /// What a unit that focuses its fire thinks of the enemy most of its side fires at, against its other targets: 1998's
     /// makes twice as much of the one it is firing at, half as much again of one that fires at it, and four times as much
-    /// of one near it as of one its longest weapon just reaches.
+    /// of one near it as of one its longest weapon just reaches. So it leaves the one it is firing at only for one that it
+    /// would else like better; at 6 it leaves it for nearly any, which made a map much harder.
     /// </summary>
-    constexpr int32_t SharedRating = 6;
+    constexpr int32_t SharedRating = 2;
     /// <summary>How many of the enemies its side fires at it can count at a time.</summary>
     constexpr int32_t EnemiesCounted = 16;
 

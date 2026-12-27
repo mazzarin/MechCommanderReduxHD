@@ -749,11 +749,12 @@ unit is in the bay, the unit waits. After the repair, it continues with its orde
 ### Focus Fire
 
 Each unit selects its own target, usually the enemy that is nearest to it. A unit that focuses its fire prefers the enemy
-that most units of its side fire at. A group with this setting is much more dangerous.
+that most units of its side fire at. A group with this setting is more dangerous: it destroys its first targets sooner.
 
 To set it, write `"focus fire": true` for the unit in [the mission file](#units-in-the-file).
 
 - The unit prefers only an enemy that its weapons can hit from its position. It does not go to a different enemy for this.
+- The preference is not absolute. A unit can stay on an enemy that is much nearer to it.
 - All the units of its side on the map count, and not only the units with this setting. The units of the players do not
   count.
 - The setting has no effect while a unit has the order **Destroy Unit**.
