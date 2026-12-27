@@ -177,7 +177,7 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, what a script includes (abl/MCAblIncludes.h), a mission's text (lib/MCJsonText.h,
-# mission/MCMissionSource.h, MCMissionEvents.h, MCEventSentence.h), its units' script and its events' (mission/MCOrdersScript.h, MCEventsScript.h,
+# mission/MCMissionSource.h, MCMissionEvents.h, MCEventSentence.h), its buildings' names (mission/MCBuildingLabels.h), its units' script and its events' (mission/MCOrdersScript.h, MCEventsScript.h,
 # MCScriptPlace.h), 1998's letters (platform/MCWindows1252.h), a
 # FIT file's text (lib/MCFitText.h), the
 # refit's rules with the parts they're about (logistics/MCRefitRules.h, object/MCMasterComponent.h) and what a mission's
@@ -187,6 +187,7 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCo
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCCampaignFiles.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCBuildingLabels.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionEvents.cpp ${MC_SRC}/lib/MCCore/mission/MCEventSentence.cpp

@@ -1105,14 +1105,34 @@ namespace
                 const MCOptionalRef<const MCMissionBuilding> target = _mission.FindBuilding(building.Controls[i]);
                 const EditorObject* controlled = target.has_value() ? _names.findBuilding(target->get()) : nullptr;
 
-                if (controlled != nullptr &&
-                    !ControlLink::controls(objectLibrary->linkClass(control->id), objectIdClass(controlled->id)))
+                if (controlled == nullptr)
                 {
-                    note(std::format("buildings/{}/controls/{}", building.Name, i),
+                    continue;
+                }
+
+                const std::string path = std::format("buildings/{}/controls/{}", building.Name, i);
+
+                if (!ControlLink::controls(objectLibrary->linkClass(control->id), objectIdClass(controlled->id)))
+                {
+                    note(path,
                          std::format("{}: a \"{}\" can't control a \"{}\" ({})", building.Name,
                                      objectTypeName(control->id), objectTypeName(controlled->id), target->get().Name));
+                    continue;
                 }
-                else if (controlled != nullptr && givesItsSide(*control) && target->get().Side.has_value() &&
+
+                // Of power stations it may have more: some of 1998's maps stop a control when either of two is lost.
+                if (!givesItsSide(*control))
+                {
+                    continue;
+                }
+
+                if (const auto [first, isNew] = _controlOf.try_emplace(controlled, building.Name);
+                    !isNew && first->second != building.Name)
+                {
+                    note(path, std::format("{}: {} controls it already, and a building can have only one control",
+                                           target->get().Name, first->second));
+                }
+                else if (target->get().Side.has_value() &&
                          target->get().Side != building.Side.value_or(MCMapSide::Neutral))
                 {
                     note(std::format("buildings/{}/side", target->get().Name),
@@ -1316,6 +1336,8 @@ namespace
         std::vector<MCTextMistake> _mistakes;
         std::map<std::pair<int32_t, int32_t>, std::string> _taken;
         std::map<const EditorObject*, std::string> _found;
+        /// <summary>The name of the control each building has.</summary>
+        std::map<const EditorObject*, std::string> _controlOf;
     };
 
     /// <summary>Makes the orders of units of a map from a text's, which name what they are about.</summary>

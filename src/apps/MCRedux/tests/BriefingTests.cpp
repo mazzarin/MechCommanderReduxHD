@@ -5,6 +5,7 @@
 #include "MCTestFans.h"
 #include "MCTestMenus.h"
 #include "MCTestArchive.h"
+#include "NamedBuilding.h"
 #include "RemadeScreens.h"
 #include "SavedPlay.h"
 #include "lib/MCPacketFile.h"
@@ -2155,7 +2156,11 @@ TEST_CASE_ISOLATED("game: the mission's start file puts the deployed mech and it
     logistics->DeploySlots[0][0].Unit = 0;
     mech->Deployed = true;
     const std::string scenario = Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)];
+    const MCBuildingLabel label{.PartId = 0x1000, .Text = "West Pump"};
+    const MCNamedBuilding named(scenario, label);
     REQUIRE_EQ(logistics->PrepareScenario(scenario, "p3start"), 0);
+    // Its map maker's names for buildings go with it.
+    CHECK(MCNamedBuilding::InStart("p3start") == std::vector{label});
 
     MCFitIniFile start;
     REQUIRE_EQ(start.Open(GamePath(SaveTempPath, "p3start", ".fit")), 0);

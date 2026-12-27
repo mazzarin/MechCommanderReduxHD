@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
+#include "FileNumbers.h"
 #include "MapOverlay.h"
 #include "MissionFile.h"
 #include "MoverObject.h"
@@ -14,6 +15,7 @@
 
 #include <format>
 #include <set>
+#include <unordered_map>
 
 // The map command's show: what a map has on it, whole or an area with its ground, and what can be put on it.
 
@@ -254,6 +256,18 @@ namespace
             lines += std::format(", number {}", part);
         }
 
+        /// <summary>
+        /// The number the game gives <paramref name="object"/>, a building, by its place in the map's file: a file the 1998
+        /// editor wrote may have a tile's in another order than the editor counts them.
+        /// </summary>
+        int32_t numberOf(const EditorObject& object) const
+        {
+            const std::unordered_map<int32_t, FileNumbers::Cell>& inFile = _map.numbersInFile.inPlay();
+            const auto found = std::ranges::find(inFile, FileNumbers::Cell(object.cellCol, object.cellRow),
+                                                 [](const auto& numbered) { return numbered.second; });
+            return found != inFile.end() ? found->first : _map.objectPartId(object);
+        }
+
         void showBuildings()
         {
             _report.json["buildings"] = MCOrderedJson::array();
@@ -310,7 +324,7 @@ namespace
 
                 if (object != nullptr)
                 {
-                    addNumber(json, lines, _map.objectPartId(*object));
+                    addNumber(json, lines, numberOf(*object));
                 }
 
                 lines += "\n";

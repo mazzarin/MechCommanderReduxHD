@@ -1298,6 +1298,7 @@
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\MCWavesMap.h" />
+    <ClInclude Include="tests\NamedBuilding.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\SavedPlay.h" />
     <ClInclude Include="tests\ScreenInput.h" />

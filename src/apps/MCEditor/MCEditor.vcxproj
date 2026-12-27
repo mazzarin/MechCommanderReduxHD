@@ -1121,6 +1121,9 @@
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCBuildingLabels.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCCampaignSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

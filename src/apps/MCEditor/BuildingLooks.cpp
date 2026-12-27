@@ -71,6 +71,12 @@ BuildingLooks buildingLooksOf(const EditorMap& map)
 
     for (const EditorObject* object : map.objects)
     {
+        // The number is found by counting the map's objects, too long to do for each of them.
+        if (object->label.empty() && object->animation == 0)
+        {
+            continue;
+        }
+
         const int32_t part = map.objectPartId(*object);
         // 1998's routine names no gate.
         const std::optional<int32_t> text =

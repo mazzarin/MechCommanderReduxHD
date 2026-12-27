@@ -7,6 +7,7 @@
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
+#include "NamedBuilding.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -8671,8 +8672,15 @@ TEST_CASE_ISOLATED("game: a co-op host's word to load says who plays, and its ow
     // Kestrel out of the session before the load, its leave not handled yet.
     REQUIRE_EQ(std::erase_if(manager.Players, [&](const auto& player) { return player->Id == with.Kestrel->Id(); }),
                1u);
-    REQUIRE_EQ(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile), 0);
+    const MCBuildingLabel label{.PartId = 0x1000, .Text = "West Pump"};
+    {
+        const MCNamedBuilding named(GlobalLog()->MpMissionName, label);
+        REQUIRE_EQ(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile), 0);
+    }
+
     CHECK((CommandersFielded(UnusedStartFile) == std::vector{game.CheckInId, kestrel}));
+    // Its map maker's names for buildings go with it, as with a single player's.
+    CHECK(MCNamedBuilding::InStart(UnusedStartFile) == std::vector{label});
     // Their weight is dropped with them: the bonus for tons left over is the mission's.
     CHECK_EQ(game.CoopOthersTons(), KestrelTons);
 

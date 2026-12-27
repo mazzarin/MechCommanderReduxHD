@@ -346,7 +346,10 @@
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
-    <ClCompile Include="mission\MCBuildingLabels.cpp" />
+    <ClCompile Include="mission\MCBuildingLabels.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCCampaignSource.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -481,6 +484,7 @@
     <ClCompile Include="object\MCBrainSchedule.cpp" />
     <ClCompile Include="object\MCBuilding.cpp" />
     <ClCompile Include="object\MCBuildingMarines.cpp" />
+    <ClCompile Include="object\MCBuildingName.cpp" />
     <ClCompile Include="object\MCBuildingType.cpp" />
     <ClCompile Include="object\MCBullet.cpp" />
     <ClCompile Include="object\MCBulletType.cpp" />
@@ -1210,6 +1214,7 @@
     <ClInclude Include="object\MCBrainSchedule.h" />
     <ClInclude Include="object\MCBuilding.h" />
     <ClInclude Include="object\MCBuildingMarines.h" />
+    <ClInclude Include="object\MCBuildingName.h" />
     <ClInclude Include="object\MCBuildingType.h" />
     <ClInclude Include="object\MCBullet.h" />
     <ClInclude Include="object\MCBulletType.h" />

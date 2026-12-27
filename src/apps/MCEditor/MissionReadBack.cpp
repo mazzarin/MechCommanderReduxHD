@@ -304,6 +304,7 @@ namespace
             , _database(database)
             , _finished(finished)
             , _read(read)
+            , _fitText(fit)
             , _fit(fit)
             , _script(read, scriptOf(_fit, finished.Mission))
         {
@@ -1101,6 +1102,17 @@ namespace
             return place->second;
         }
 
+        /// <summary>
+        /// Whether the script has named <paramref name="object"/>, or said its side, apart from the control that has it. What it
+        /// shows is no sign of that: a turret of a control may have a name for the player too.
+        /// </summary>
+        bool isOnItsOwn(const EditorObject& object) const
+        {
+            const auto place = _places.find(&object);
+            return place != _places.end() &&
+                   (!_buildings[place->second].name.empty() || _buildings[place->second].side.has_value());
+        }
+
         FoundBuilding* named(const std::string& name)
         {
             const auto found = _names.find(name);
@@ -1181,8 +1193,7 @@ namespace
         {
             FoundBuilding* const owner = named(control);
 
-            if (_places.contains(&object) || owner == nullptr ||
-                !ControlLink::givesSide(objectIdClass(owner->object->id)) ||
+            if (isOnItsOwn(object) || owner == nullptr || !ControlLink::givesSide(objectIdClass(owner->object->id)) ||
                 !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
             {
                 _buildings[buildingAt(object)].side = side;
@@ -1265,20 +1276,37 @@ namespace
             return true;
         }
 
-        /// <summary>The names in the map maker's own words, the mission's file's (MCBuildingLabels).</summary>
+        /// <summary>
+        /// The names in the map maker's own words, the mission's file's (MCBuildingLabels), by the numbers the game gives the
+        /// buildings.
+        /// </summary>
         void readLabels()
         {
-            constexpr std::string_view In = MCBuildingLabels::Block;
+            const MCBuildingLabelsRead read = MCBuildingLabels::In(_fitText);
 
-            for (size_t i = 0; _fit.find(In, MCBuildingLabels::PartKey(i)).has_value(); i++)
+            for (const MCBuildingLabel& label : read.Labels)
             {
-                const std::optional<std::string> label = _fit.find(In, MCBuildingLabels::TextKey(i));
-                EditorObject* const object = objectOf(_fit.whole(In, MCBuildingLabels::PartKey(i)));
+                EditorObject* const object = _map.structureInFile(label.PartId);
+                const std::string name = MCWindows1252::Utf8Of(label.Text);
 
-                if (object != nullptr && label.has_value())
+                if (object != nullptr && objectLibrary->hasLabel(object->id))
                 {
-                    _buildings[buildingAt(*object)].label = MCWindows1252::Utf8Of(*label);
+                    _buildings[buildingAt(*object)].label = name;
                 }
+                else
+                {
+                    note("The mission gives building number {} the name {}, but the editor cannot show a name there. "
+                         "Your "
+                         "copy will not have it.",
+                         label.PartId, inQuotes(name));
+                }
+            }
+
+            if (!read.IsWhole)
+            {
+                note("The buildings' names in the mission's file are damaged. Your copy has {}.",
+                     read.Labels.empty() ? std::string("none of them")
+                                         : std::format("only the first {}", read.Labels.size()));
             }
         }
 
@@ -3156,6 +3184,8 @@ namespace
         DaoDatabase& _database;
         const FinishedMap& _finished;
         const GameFileReader& _read;
+        /// <summary>The mission's file: its text, which the caller has, and its values.</summary>
+        std::string_view _fitText;
         FitText _fit;
         /// <summary>The file of the units' orders.</summary>
         FitText _orders{{}};

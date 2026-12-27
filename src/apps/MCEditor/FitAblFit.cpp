@@ -513,7 +513,7 @@ bool FitAbl::writeFitFile(short missionId)
     fit.Line("ul Height = 100");
     fit.Line();
 
-    // Port-only (Redux HD): the buildings' names in the map maker's own words (MCBuildingLabels::Put reads them), before
+    // Port-only (Redux HD): the buildings' names in the map maker's own words (object/MCBuildingName.h reads them), before
     // the [Campaign] block: a battle's own mission file has only what comes before that.
     if (!buildingLooks.labels.empty())
     {

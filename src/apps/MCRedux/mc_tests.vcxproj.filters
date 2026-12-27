@@ -833,6 +833,9 @@
     <ClInclude Include="tests\MCWavesMap.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\NamedBuilding.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">
       <Filter>tests</Filter>
     </ClInclude>

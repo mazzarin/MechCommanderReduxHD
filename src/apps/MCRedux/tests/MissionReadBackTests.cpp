@@ -6,6 +6,7 @@
 #include "EditorPlayedMap.h"
 #include "EditorTestGame.h"
 
+#include "../../MCEditor/MapCommand.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/MissionFile.h"
@@ -365,7 +366,8 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
 
 /// <summary>
 /// What a building shows from the start is read from a finished map's files: a name of the game's own, one in the map
-/// maker's words, a gate's, and an animation; and so is what a power plant feeds by itself.
+/// maker's words, a gate's, and an animation; and so is what a power plant feeds by itself, and what a control has though
+/// it has a name.
 /// </summary>
 TEST_CASE("Mission read back: a building's name, its animation and a plant's links come back")
 {
@@ -387,7 +389,12 @@ TEST_CASE("Mission read back: a building's name, its animation and a plant's lin
     },
     "Main Power (Off) 1": { "type": "Main Power (Off)", "at": [220, 160], "label": "Légion's Power" },
     "Activation Marker 1": { "type": "Activation Marker", "at": [240, 160], "animation": 3 },
-    "Sensor Tower 1": { "type": "Sensor Tower", "at": [220, 130] }
+    "Sensor Tower 1": { "type": "Sensor Tower", "at": [220, 130] },
+    "Turret Control 1": {
+      "type": "Turret Control", "at": [260, 130], "side": "team 1", "controls": ["Missile Turret 1", "Missile Turret 2"]
+    },
+    "Missile Turret 1": { "type": "Missile Turret", "at": [270, 130], "label": "Sensor Power" },
+    "Missile Turret 2": { "type": "Missile Turret", "at": [280, 130], "label": "Légion's Gun" }
   },
   "objectives": {
     "team 1": [{ "do": "destroy all enemies" }],
@@ -424,6 +431,55 @@ TEST_CASE("Mission read back: a building's name, its animation and a plant's lin
     REQUIRE(back.has_value());
     CHECK_EQ(LinesOf(back->Notes), "");
     CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+/// <summary>
+/// A name for a building that the editor can't show is said, and so is a list of them that is damaged: the game and the
+/// editor take those before that.
+/// </summary>
+TEST_CASE("Mission read back: a building's name that the copy can't have is said")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_labels");
+    MapDocument document;
+    SaveOnYard(game, document,
+               MCEditorPlay::With(Yard, "\"at\": [145, 103]", "\"at\": [145, 103], \"label\": \"West Pump\""));
+    const std::filesystem::path file = game.DataFolder() / "Missions" / std::format("{}.fit", YardMap);
+    const std::string fit = TextOf(LooseBytes(file).value_or(std::vector<uint8_t>()));
+    const auto plant = std::ranges::find(document.map->objects, "plant", &EditorObject::name);
+    REQUIRE(plant != document.map->objects.end());
+    const int32_t number = document.map->objectPartId(**plant);
+    const std::string part = std::format("l Part0 = {}", number);
+    const std::string name = "st Label0 = \"West Pump\"";
+    // The notes with the lines that follow the plant's, and the plant's name.
+    const auto readWith = [&](std::string_view from, const std::string& to)
+    {
+        std::ofstream(file, std::ios::binary) << MCEditorPlay::With(fit, from, to);
+        (*plant)->label.clear();
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+        REQUIRE(back.has_value());
+        const auto read = std::ranges::find(back->Mission.Buildings, "Processing Plant", &MCMissionBuilding::Type);
+        return LinesOf(back->Notes) + (read != back->Mission.Buildings.end() ? read->Label : "no plant");
+    };
+
+    constexpr int32_t NoBuilding = MCStructurePartId(0, 0, 0);
+    CHECK_EQ(readWith(part, part), "West Pump");
+    CHECK_EQ(
+        readWith(name, std::format("{}\nl Part1 = {}\nst Label1 = \"Ghost\"", name, NoBuilding)),
+        std::format("The mission gives building number {} the name \"Ghost\", but the editor cannot show a name there. "
+                    "Your copy will not have it.\nWest Pump",
+                    NoBuilding));
+    constexpr std::string_view Damaged =
+        "The buildings' names in the mission's file are damaged. Your copy has {}.\n{}";
+    CHECK_EQ(readWith(name, std::format("{}\nst Label1 = \"Ghost\"", name)),
+             std::format(Damaged, "only the first 1", "West Pump"));
+    CHECK_EQ(readWith(part, std::format("l Part0 = {}", int64_t{number} + (int64_t{1} << 32))),
+             std::format(Damaged, "none of them", ""));
 }
 
 namespace
@@ -710,6 +766,11 @@ TEST_CASE("Mission read back: a building is known by its place in the map's file
             readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
                             Renumbered(SavedReader(game), numbers.Building, numbers.Other));
         REQUIRE(back.has_value());
+        // The map's command shows the number in play.
+        std::ostringstream shown;
+        REQUIRE_EQ(runMapCommand(std::vector<std::string>{"show", std::string(YardMap)}, shown), 0);
+        const std::string line = shown.str().substr(shown.str().find(std::format("  \"{}\", ", name)));
+        CHECK(line.substr(0, line.find('\n')).ends_with(std::format(", number {}", numbers.Other)));
         CHECK_EQ(LinesOf(back->Notes), "");
         CHECK_EQ(MCMissionText(back->Mission), MCMissionText(whole->Mission));
     }

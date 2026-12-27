@@ -565,7 +565,8 @@ A building can have only one control. A linked building goes to the side of its 
 
 A power station gives power to the buildings that you link to it. When it is destroyed, they stop:
 
-- A building can have a control and a power station. It can have only one power station.
+- A building can have a control and a power station. The editor links it to only one power station. In
+  [the mission's file](#buildings-in-the-file), you can give it more: it stops when one of them is destroyed.
 - A building keeps its side when you link it to a power station.
 - When you link a control to a power station, the buildings of that control stop too.
 - When you link a turret or a sensor tower to a power station, its control does not stop.
@@ -1719,9 +1720,9 @@ The other buildings stay on the map, but the file does not have them.
 | `"type"` | The name of the building in **Map Features**. You must write it. |
 | `"at"` | The position of the building. You must write it. |
 | `"side"` | For a match map, `"team 1"`, `"team 2"`, `"third side"` or `"neutral"`. For a solo mission, `"allied"`, `"enemy"` or `"neutral"`. The start value is `"neutral"`. |
-| `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. |
+| `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. A building can have only one control. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
-| `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. |
+| `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
 You can set `"salvage"`, `"label"` and `"animation"` only in this file. No box of the editor shows them.

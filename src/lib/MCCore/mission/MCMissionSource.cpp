@@ -1,5 +1,6 @@
 #include "mission/MCMissionSource.h"
 
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionFields.h"
 #include "mission/MCMissionOrderFields.h"
@@ -328,11 +329,12 @@ namespace
                 }
 
                 // The mission's file keeps it on a line, between quotation marks.
-                if (std::ranges::any_of(building.Label,
-                                        [](char letter) { return letter == '"' || (letter >= '\0' && letter < ' '); }))
+                if (!MCBuildingLabels::CanBe(building.Label))
                 {
                     Note(std::format("{}/{}", path, LabelKey),
-                         std::format("the label of {} can't have a \" or a line break", Quoted(building.Name)));
+                         std::format(
+                             "the label of {} can't have a \" or a line break, or the words [Campaign] or FITend",
+                             Quoted(building.Name)));
                 }
 
                 for (size_t i = 0; i < building.Controls.size(); i++)

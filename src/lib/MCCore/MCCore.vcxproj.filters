@@ -1159,6 +1159,9 @@
     <ClCompile Include="object\MCBuildingMarines.cpp">
       <Filter>object</Filter>
     </ClCompile>
+    <ClCompile Include="object\MCBuildingName.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
     <ClCompile Include="object\MCBuildingType.cpp">
       <Filter>object</Filter>
     </ClCompile>
@@ -3133,6 +3136,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBuildingMarines.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCBuildingName.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBuildingType.h">

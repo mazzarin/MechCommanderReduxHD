@@ -3,6 +3,7 @@
 // Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
@@ -1835,6 +1836,41 @@ TEST_CASE("Mission file: a map whose terrain set couldn't be loaded isn't opened
     // The one before opens in its own again.
     CHECK(document.openMap(game.MapPath(YardMap), true));
     CHECK(objectLibrary->gTiles);
+}
+
+/// <summary>
+/// A building obeys one control: with two, the last to be read had it. It may stop with either of two power stations, as on
+/// some of 1998's own maps.
+/// </summary>
+TEST_CASE("Mission file: a building has one control at the most, and may have two power stations")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Links",
+  "description": "What a turret has.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "one": { "type": "Turret Control", "at": [200, 120], "side": "team 1", "controls": ["gun"] },
+    "two": { "type": "Main Power", "at": [220, 120], "controls": ["one"] },
+    "three": { "type": "Main Power", "at": [240, 120], "controls": ["one", "gun"] },
+    "four": { "type": "Turret Control", "at": [260, 120], "side": "team 2", "controls": [] },
+    "gun": { "type": "Missile Turret", "at": [280, 120] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    CHECK_EQ(MCEditorPlay::MistakesOf(Text), "");
+    CHECK_EQ(MCEditorPlay::MistakesOf(MCEditorPlay::With(Text, "[] }", "[\"gun\"] }")),
+             "11: gun: one controls it already, and a building can have only one control\n");
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")

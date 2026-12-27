@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionSource.h"
 #include "network/MCMapNeeds.h"
@@ -746,7 +747,15 @@ TEST_CASE("each mistake in a mission's text is named with its line")
     CHECK_EQ(MistakesWith("\"targets\": [\"tower\"], ", ""), "35: \"capture buildings\" needs \"targets\"");
     CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The Tower\", \"animation\": 8,"), "");
     CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The \\\"Tower\\\"\","),
-             "20: the label of \"tower\" can't have a \" or a line break");
+             "20: the label of \"tower\" can't have a \" or a line break, or the words [Campaign] or FITend");
+
+    // The game ends a match's copy of the mission's file at these, wherever they are on a line.
+    for (const std::string_view label : {"Depot [Campaign]", "FITend"})
+    {
+        CHECK_EQ(MistakesWith("\"tower\": {", std::format("\"tower\": {{ \"label\": \"{}\",", label)),
+                 "20: the label of \"tower\" can't have a \" or a line break, or the words [Campaign] or FITend");
+    }
+
     CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"animation\": 9,"),
              "20: buildings, tower: \"animation\" must be a whole number from 0 to 8");
     CHECK_EQ(MistakesWith("\"wall\": [102, 69]", "\"wall\": [102, 720]"),
@@ -1507,4 +1516,73 @@ TEST_CASE("a damaged mission's text is refused with its mistakes, whatever is in
     }
 
     CHECK(refused > Rounds / 2);
+}
+
+namespace
+{
+    /// <summary>The names read from <paramref name="block"/>, a line each, and whether that is all of them.</summary>
+    std::string NamesIn(std::string_view block)
+    {
+        const MCBuildingLabelsRead read =
+            MCBuildingLabels::In(std::format("FITini \r\n[Script]\r\nst Label0 = \"no\"\r\n{}", block));
+        std::string names = read.IsWhole ? "" : "damaged: ";
+
+        for (const MCBuildingLabel& label : read.Labels)
+        {
+            names += std::format("{} {}; ", label.PartId, label.Text);
+        }
+
+        return names;
+    }
+}
+
+/// <summary>
+/// The names of a mission's buildings are read as they are written, once through the block, by the game and the map editor
+/// alike: to the first line that isn't the next one's, and no more than a map can have.
+/// </summary>
+TEST_CASE("a mission's names for its buildings are read to the first that is damaged")
+{
+    const std::vector<MCBuildingLabel> labels = {{.PartId = 44680, .Text = "West Pump"}, {.PartId = 5000, .Text = ""}};
+    std::string block;
+
+    for (const std::string& line : MCBuildingLabels::Lines(labels))
+    {
+        block += line + "\r\n";
+    }
+
+    CHECK_EQ(NamesIn(""), "");
+    CHECK_EQ(NamesIn(block + "\r\n[Campaign]\r\nl Part2 = 1\r\n"), "44680 West Pump; 5000 ; ");
+    CHECK_EQ(NamesIn(block + "FITend"), "44680 West Pump; 5000 ; ");
+    CHECK_EQ(NamesIn("[BuildingLabels]\nl Part0=7\n\n  st Label0=\"A = B\"  "), "7 A = B; ");
+    // As a match's own copy of the file would end there.
+    CHECK_EQ(NamesIn(block + "l Part2 = 9\nst Label2 = \"A [Campaign]\"\n"), "damaged: 44680 West Pump; 5000 ; ");
+
+    for (const std::string_view lines :
+         {"l Part0 = 7\nl Part1 = 8\nst Label1 = \"B\"", "l Part1 = 8\nst Label1 = \"B\"", "st Label0 = \"B\"",
+          "l Part0 = 4295011976\nst Label0 = \"B\"", "l Part0 = 7 8\nst Label0 = \"B\"", "l Part0 = 7\nst Label0 = B",
+          "l Part0 = 7\nst Label0 = \"B\"C\"", "l Part0 = 7"})
+    {
+        CHECK_EQ(NamesIn(std::format("[BuildingLabels]\n{}\n[Campaign]", lines)), "damaged: ");
+    }
+
+    CHECK_EQ(NamesIn("[BuildingLabels]\nl Part0 = 7\nst Label0 = \"A\"\nl Part1 = 7\nst Label1 = \"B\"\n"),
+             "damaged: 7 A; ");
+
+    std::vector<MCBuildingLabel> many;
+
+    for (size_t i = 0; i <= MCBuildingLabels::Most; i++)
+    {
+        many.push_back({.PartId = static_cast<int32_t>(i), .Text = "A"});
+    }
+
+    std::string text;
+
+    for (const std::string& line : MCBuildingLabels::Lines(many))
+    {
+        text += line + "\n";
+    }
+
+    const MCBuildingLabelsRead read = MCBuildingLabels::In(text);
+    CHECK_EQ(read.Labels.size(), MCBuildingLabels::Most);
+    CHECK(!read.IsWhole);
 }
