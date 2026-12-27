@@ -1745,6 +1745,11 @@ TEST_CASE("Editor tools: Repair done again leaves an intact building as it is")
     broken.setDestroyed(true);
     const uint32_t wreck = broken.id;
     REQUIRE(wreck != whole);
+    // An area's flag on the wreck's own cell keeps its look too.
+    map.addAreaFlag(broken.cellCol, broken.cellRow);
+    const EditorObject* const flag = map.areaFlagAt(broken.cellCol, broken.cellRow);
+    REQUIRE(flag != nullptr);
+    const uint32_t flagLook = flag->id;
     intact.selected = true;
     broken.selected = true;
 
@@ -1757,9 +1762,11 @@ TEST_CASE("Editor tools: Repair done again leaves an intact building as it is")
     CHECK(action->undo());
     CHECK_EQ(broken.id, wreck);
     CHECK_EQ(intact.id, whole);
+    CHECK_EQ(flag->id, flagLook);
     CHECK(action->redo());
     CHECK_EQ(broken.id, whole);
     CHECK_EQ(intact.id, whole);
+    CHECK_EQ(flag->id, flagLook);
 }
 
 /// <summary>

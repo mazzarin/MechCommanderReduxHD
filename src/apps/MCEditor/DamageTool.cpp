@@ -36,7 +36,8 @@ bool DamageAction::redo()
         {
             for (StaticObject& record : objects)
             {
-                if (object->cellCol == record.cellCol && object->cellRow == record.cellRow)
+                // By its type too: an area's flag shares its cell with what stands there, and the original turns both.
+                if (object->isLike(record))
                 {
                     const bool destroyed = isDestroyed(record);
                     object->setDestroyed(destroyed);

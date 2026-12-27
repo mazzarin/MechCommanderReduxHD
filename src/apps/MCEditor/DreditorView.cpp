@@ -1262,7 +1262,7 @@ void DreditorView::OnUpdateToolsLinkBuildings(CCmdUI* pCmdUI)
     pCmdUI->SetCheck(toolCommand == static_cast<int32_t>(pCmdUI->m_nID) ? 1 : 0);
 }
 
-void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
+void DreditorView::OnLButtonDblClk(UINT nFlags, CPoint point)
 {
     // EB-159 fixed: the original opens a unit's settings during a pick on the map too, and deletes the dialog that waits for
     // it.
@@ -1284,6 +1284,15 @@ void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
     if (EditorObject* const mover = unitNear(toMapPixels(point)); mover != nullptr)
     {
         openUnitSettings(static_cast<MoverObject&>(*mover));
+        Default();
+        return;
+    }
+
+    // Port: the original loses a quick second click with these, so two on a control left it taken.
+    if (toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS)
+    {
+        OnLButtonDown(nFlags, point);
+        return;
     }
 
     Default();

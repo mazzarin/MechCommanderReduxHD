@@ -651,6 +651,14 @@ TEST_CASE_ISOLATED("game: a solo mission's script tells its lines over the battl
     REQUIRE(WaitFor([] { return !NoticeWords().empty(); }));
     CHECK(NoticeHoldsItsWords());
     MCScreenInput::SaveWindowShot("mission_line");
+
+    // And one with no space to break it at.
+    constexpr size_t WordLetters = 100;
+    const std::string before = NoticeWords();
+    TacticalInterface()->ShowScriptLine(std::string(WordLetters, 'W'));
+    REQUIRE(WaitFor([&before] { return NoticeWords() != before && !NoticeWords().empty(); }));
+    CHECK(NoticeHoldsItsWords());
+    MCScreenInput::SaveWindowShot("mission_word");
 }
 
 /// <summary>
