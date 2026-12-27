@@ -54,6 +54,11 @@ SaveName saveNameOf(const CString& typed)
         return refused(IDS_THE_S_FILE_IS, static_cast<const char*>(typed));
     }
 
+    if (startsAsCampaignFile(typed))
+    {
+        return refused(CString(CAMPAIGN_FILE_NAME));
+    }
+
     if (isCampaignName(typed))
     {
         CString why;

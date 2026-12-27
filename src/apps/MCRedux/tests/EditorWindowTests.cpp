@@ -164,8 +164,10 @@ TEST_CASE("Editor window: a name to save a map by is refused, asked about or tak
     CHECK(refusal("two words").contains("paces"));
     CHECK(refusal("a.b").contains('.'));
     CHECK(!refusal("1st").empty());
+    // The mission yard's own campaign has that file.
+    CHECK(refusal("CampaignYard").contains("campaign"));
 
-    for (const char* name : {"", "m0102", "two words", "a.b", "1st"})
+    for (const char* name : {"", "m0102", "two words", "a.b", "1st", "CampaignYard"})
     {
         CHECK(saveNameOf(name).path.IsEmpty());
     }

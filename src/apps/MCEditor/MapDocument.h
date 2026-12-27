@@ -256,7 +256,8 @@ public:
 
     /// <summary>
     /// The path of the working files the cell display writes: the document's path without its
-    /// extension and "~1" added; with no path, the current folder's data\terrain\Working~1 (making data\terrain).
+    /// extension and "~working" added; with no path, the current folder's data\terrain\Working~working (making
+    /// data\terrain).
     /// </summary>
     /// <remarks>0x0044a880.</remarks>
     CString workingPath();

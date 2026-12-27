@@ -1320,6 +1320,7 @@ A name must obey these rules:
 - It has 1 to 16 characters.
 - It contains only letters, numbers and underscores.
 - It starts with a letter.
+- It does not start with "campaign".
 - It is not the name of a map of the game.
 - It is not the name of one of your [campaigns](#make-a-campaign).
 

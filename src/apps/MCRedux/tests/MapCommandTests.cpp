@@ -259,6 +259,7 @@ TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
     CHECK_EQ(refused({"new", "Achilles"}), "Achilles is a map of the game's own. Choose another name.\n");
     // The game writes every mission's start by this name.
     CHECK_EQ(refused({"new", "Bridge"}), "Bridge is a map of the game's own. Choose another name.\n");
+    CHECK_EQ(refused({"new", "campaignyard"}), "A map's name cannot start with \"campaign\". Choose another name.\n");
     CHECK_EQ(refused({"new", "yard", "--size", "130"}), "--size must be 120, 180 or 240 tiles, not 130.\n");
     CHECK_EQ(refused({"new", "yard", "--ground", "gras"}),
              "--ground must be grass, dirt, sand or ash, not \"gras\"; did you mean grass?\n");

@@ -62,7 +62,9 @@ namespace
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
     /// <summary>Added to the document's name for its working files, which no map's name can have in it.</summary>
-    const char* const WORKING_SUFFIX = "~1";
+    // Port: the original's is "~1", which Windows gives as a short name to a map with a longer one: forest's working files
+    // were forestwinter's own.
+    const char* const WORKING_SUFFIX = "~working";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
@@ -211,7 +213,7 @@ CString MapDocument::workingPath()
         workingName = path.Left(path.ReverseFind('.'));
     }
 
-    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always added.
+    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so the suffix is always added.
     // The original's of a document without a path are called Working, as a map can be, whose files they went over.
     workingName += WORKING_SUFFIX;
     return workingName;
