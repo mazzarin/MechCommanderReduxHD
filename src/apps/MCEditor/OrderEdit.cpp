@@ -47,7 +47,7 @@ namespace
     /// </summary>
     bool isBlankOrWithin(const CString& typed, int32_t least, int32_t most)
     {
-        const int32_t number = typedNumber(typed, std::numeric_limits<int32_t>::max());
+        const int32_t number = typedNumber(typed, (std::numeric_limits<int32_t>::max)());
         return typed.IsEmpty() || (number >= least && number <= most);
     }
 
