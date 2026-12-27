@@ -856,6 +856,24 @@ TEST_CASE("map editor: a single-player mission's units numbered as its load numb
     CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
 }
 
+TEST_CASE("map editor: only a unit that focuses its fire has that in its script, on the orders it fights in")
+{
+    MCScriptUnitOrders guard{
+        .Number = 1, .Name = "Guard", .Orders = {{.Do = MCUnitOrder::Attack}, {.Do = MCUnitOrder::DestroyUnit}}};
+    const MCScriptUnitOrders other{.Number = 2, .Name = "Other", .Orders = {{.Do = MCUnitOrder::Attack}}};
+    const std::string without = MCOrdersScript({guard, other}, {});
+    CHECK(!without.contains("FocusFire"));
+    CHECK(!without.contains("Shared"));
+    CHECK(!without.contains("{"));
+
+    guard.Mates = MCScriptMates{.First = 3584, .Last = 3623};
+    const std::string with = MCOrdersScript({guard, other}, {});
+    constexpr std::string_view Call = "        if ((Order <> 2)) then\n            FocusFire(3584, 3623);\n";
+    CHECK(with.contains(Call));
+    CHECK_EQ(with.find("FocusFire(3584"), with.rfind("FocusFire("));
+    CHECK(!with.contains("{"));
+}
+
 TEST_CASE("map editor: a match's units tell every game the order they begin, as far as one number goes")
 {
     const auto unitOf = [](int32_t number, size_t orders)

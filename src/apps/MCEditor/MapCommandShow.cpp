@@ -370,6 +370,12 @@ namespace
                     lines += std::format(", repairs at {} %", unit.RepairsAt);
                 }
 
+                if (unit.FocusFire)
+                {
+                    json["focus fire"] = true;
+                    lines += ", focuses fire";
+                }
+
                 if (!unit.Script.empty())
                 {
                     json["script"] = unit.Script;

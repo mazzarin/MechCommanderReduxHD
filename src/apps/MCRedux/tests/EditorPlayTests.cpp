@@ -388,6 +388,95 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Two guards that each have an enemy of their own nearer, both in reach of both; a third, away from them with a third
+    /// enemy; and one more that is sent after an enemy.
+    /// </summary>
+    constexpr std::string_view Guards = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Guards",
+  "description": "Units that focus their fire.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "near one": { "type": "Mad Cat W", "at": [100, 104], "side": "team 1", "orders": { "do": "none" } },
+    "near two": { "type": "Mad Cat W", "at": [110, 104], "side": "team 1", "orders": { "do": "none" } },
+    "far off": { "type": "Mad Cat W", "at": [250, 200], "side": "team 1", "orders": { "do": "none" } },
+    "guard one": { "type": "Mad Cat W", "at": [100, 110], "side": "team 2", "focus fire": true, "orders": { "do": "sentry" } },
+    "guard two": { "type": "Mad Cat W", "at": [110, 110], "side": "team 2", "focus fire": true, "orders": { "do": "sentry" } },
+    "outpost": { "type": "Mad Cat W", "at": [250, 210], "side": "team 2", "focus fire": true, "orders": { "do": "sentry" } },
+    "hunter": {
+      "type": "Mad Cat W", "at": [112, 112], "side": "team 2", "focus fire": true,
+      "orders": { "do": "destroy unit", "target": "near two" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>Whether <paramref name="name"/> has fired at <paramref name="enemy"/> last.</summary>
+    bool FiresAt(const PlayedMission& played, std::string_view name, std::string_view enemy)
+    {
+        return played.Unit(name)->GetPilot()->PeekLastTarget() == played.Unit(enemy);
+    }
+
+    /// <summary>Starts the map of <paramref name="text"/>, long enough for its guards to have chosen their enemies.</summary>
+    PlayedMission PlayGuards(std::string_view text)
+    {
+        constexpr int32_t ToChoose = 6;
+        PlayedMission played = GiveMap(text);
+        REQUIRE(MCTestGame::StartPreview(PlayedMap));
+        GamePaused = false;
+        Play(ToChoose);
+        return played;
+    }
+}
+
+/// <summary>
+/// The guards come to the enemy most of them fire at, here the hunter's. One away from them stays at its own, and one sent
+/// after an enemy at that.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire come to the same enemy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = PlayGuards(Guards);
+    CHECK(FiresAt(played, "guard one", "near two"));
+    CHECK(FiresAt(played, "guard two", "near two"));
+    CHECK(FiresAt(played, "hunter", "near two"));
+    CHECK(FiresAt(played, "outpost", "far off"));
+    CHECK(played.IsAt("outpost", 250.0f, 210.0f));
+}
+
+/// <summary>Without the setting each fires at the enemy nearest to it.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units that don't focus their fire choose for themselves")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::string text(Guards);
+
+    for (constexpr std::string_view Setting = "\"focus fire\": true, "; text.contains(Setting);)
+    {
+        text.erase(text.find(Setting), Setting.size());
+    }
+
+    text = With(text, "\"focus fire\": true,\n", "\n");
+    const PlayedMission played = PlayGuards(text);
+    CHECK(FiresAt(played, "guard one", "near one"));
+    CHECK(FiresAt(played, "guard two", "near two"));
+}
+
 /// <summary>One that stands at the bay's way in already is mended as one that comes there is.</summary>
 TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair bay's way in is mended")
 {

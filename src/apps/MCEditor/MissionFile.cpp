@@ -671,6 +671,7 @@ namespace
 
             source.Equipment = unit.equipment;
             source.RepairsAt = unit.repairsAt;
+            source.FocusFire = unit.focusFire;
             source.Script = MCWindows1252::Utf8Of(unit.script);
 
             return source;
@@ -1603,6 +1604,7 @@ namespace
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
                 unit->repairsAt = source.RepairsAt;
+                unit->focusFire = source.FocusFire;
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
 
                 if (_map.addMover(unit.get()))

@@ -113,13 +113,13 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): whether a save writes the orders of <paramref name="unit"/> in the mission's own script: those
-    /// no brain of 1998's can do, and those of a unit that goes for repairs or that events give others
+    /// no brain of 1998's can do, and those of a unit that goes for repairs, focuses its fire or gets others from events
     /// (<paramref name="given"/>). One that runs the map maker's own script has none.
     /// </summary>
     bool isOrderedByScript(const MoverObject& unit, const std::vector<MCScriptGivenOrders>& given)
     {
         return unit.script.empty() && unit.brain != nullptr &&
-               (unit.brain->isScripted() || !given.empty() || unit.repairsAt > 0);
+               (unit.brain->isScripted() || !given.empty() || unit.repairsAt > 0 || unit.focusFire);
     }
 
     /// <summary>

@@ -27,6 +27,14 @@ namespace
     /// again.
     /// </summary>
     constexpr int32_t AskAgain = 3;
+    /// <summary>
+    /// What a unit that focuses its fire thinks of the enemy most of its side fires at, against its other targets: 1998's
+    /// makes twice as much of the one it is firing at, half as much again of one that fires at it, and four times as much
+    /// of one near it as of one its longest weapon just reaches.
+    /// </summary>
+    constexpr int32_t SharedRating = 6;
+    /// <summary>How many of the enemies its side fires at it can count at a time.</summary>
+    constexpr int32_t EnemiesCounted = 16;
 
     /// <summary>
     /// What every unit of the script shares: starting an order as a unit fresh in the mission would, going on to the next,
@@ -56,7 +64,7 @@ var
     static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-{WayOutVariables}{RepairVariables}{ToldVariables}
+{WayOutVariables}{RepairVariables}{FocusVariables}{ToldVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -76,7 +84,7 @@ function Init;
         Told = 0;
         Cause = 0;
         LastCause = 0;
-{RepairInit}{ToldInit}
+{RepairInit}{FocusInit}{ToldInit}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -520,6 +528,94 @@ function AttackFromPlace;
             Away = (WalkTo(LeftX, LeftY) == INCOMPLETE);
         else
             Result = Attack;
+        endif;
+
+endfunction;
+)";
+
+    // What it has besides when a unit focuses its fire.
+
+    constexpr std::string_view FocusVariables =
+        R"(    static integer Shared;          // the enemy it prefers, as most of its side fires at it; 0 for none
+)";
+    constexpr std::string_view FocusInit = R"(        Shared = 0;
+)";
+    constexpr std::string_view FocusFunction = R"(
+//----------------------------------------------------------------------------------------
+//  In a fight, it prefers the enemy that most units of its side fire at, by their part numbers from First to Last. It
+//  counts itself too, so they all come to the same one; of two alike, the one with the lower number. Never one its weapons
+//  don't reach from where it is: it goes after none for this.
+//----------------------------------------------------------------------------------------
+function FocusFire(integer First, integer Last);
+
+    var
+
+        integer[{EnemiesCounted}] Enemies;
+        integer[{EnemiesCounted}] Count;
+        integer Known;              // how many enemies are counted
+        integer Mate;
+        integer Enemy;
+        integer Place;
+        integer Most;
+        integer Class;
+        boolean Listed;
+        real[3] Reach;              // of its shortest weapon, its best range, of its longest weapon
+
+    code
+
+        if (Shared <> 0) then
+            Listed = NewTarget(Shared, REMOVE_FROM_LIST);   // the library keeps one from pass to pass, no more
+            Shared = 0;
+        endif;
+
+        if (getTarget(Me) < 1) then
+            return;
+        endif;
+
+        Known = 0;
+
+        for Mate = First to Last do
+            Enemy = getTarget(Mate);
+
+            if (Enemy > 0) then
+                if (NOT isDeadOrFled(Mate)) then
+                    for Place = 0 to (Known - 1) do
+                        if (Enemies[Place] == Enemy) then
+                            Count[Place] = Count[Place] + 1;
+                            Enemy = 0;
+                        endif;
+                    endfor;
+
+                    if ((Enemy > 0) AND (Known < {EnemiesCounted})) then
+                        Enemies[Known] = Enemy;
+                        Count[Known] = 1;
+                        Known = Known + 1;
+                    endif;
+                endif;
+            endif;
+        endfor;
+
+        getWeaponRanges(Me, Reach);
+        Most = 0;
+
+        for Place = 0 to (Known - 1) do
+            Enemy = Enemies[Place];
+
+            if ((Count[Place] > Most) OR ((Count[Place] == Most) AND (Enemy < Shared))) then
+                Class = objectClass(Enemy);
+
+                // Not a building: the library gives those it is told of to another side.
+                if ((Class == MECH_CLASS) OR (Class == VEHICLE_CLASS) OR (Class == ELEMENTAL_CLASS)) then
+                    if ((NOT isDeadOrFled(Enemy)) AND (distanceToObject(Me, Enemy) <= Reach[2])) then
+                        Shared = Enemy;
+                        Most = Count[Place];
+                    endif;
+                endif;
+            endif;
+        endfor;
+
+        if (Shared <> 0) then
+            Listed = NewTarget(Shared, {SharedRating}); // MakeTarget's is in an assert, which the game leaves out
         endif;
 
 endfunction;
@@ -1057,6 +1153,38 @@ code
     }
 
     /// <summary>
+    /// Writes what a unit does before its orders, which are <paramref name="lists"/> one after another, on those of them
+    /// <paramref name="has"/> says; <paramref name="write"/> writes it, from the column it is given.
+    /// </summary>
+    template <typename Has, typename Write>
+    void WriteOnOrders(MCScriptText& text, const std::vector<const std::vector<MCScriptOrder>*>& lists, Has&& has,
+                       Write&& write)
+    {
+        std::string others;
+        ForEachOrder(lists,
+                     [&](const MCScriptOrder& order, size_t number)
+                     {
+                         if (!has(order))
+                         {
+                             others += std::format("{}(Order <> {})", others.empty() ? "" : " AND ", number);
+                         }
+                     });
+
+        if (others.empty())
+        {
+            write(2);
+        }
+        else
+        {
+            text.Line(2, std::format("if ({}) then", others));
+            write(3);
+            text.Line(2, "endif;");
+        }
+
+        text.Line(0, "");
+    }
+
+    /// <summary>
     /// Has a unit that goes for repairs do so before its orders, which are <paramref name="lists"/> one after another; but
     /// for those in which it doesn't move, or leaves.
     /// </summary>
@@ -1080,33 +1208,31 @@ code
         text.Line(0, "");
 
         WriteEndsBeforeRepairs(text, lists);
-        std::string others;
-        ForEachOrder(lists,
-                     [&others](const MCScriptOrder& order, size_t number)
-                     {
-                         if (!StaysToFight(order))
-                         {
-                             others += std::format("(Order <> {}) AND ", number);
-                         }
-                     });
-        int32_t level = 2;
+        WriteOnOrders(text, lists, StaysToFight,
+                      [&](int32_t level)
+                      {
+                          text.Line(level, std::format("if (GoesForRepairs({}.0)) then", unit.RepairsAt));
+                          text.Line(level + 1, "return;");
+                          text.Line(level, "endif;");
+                      });
+    }
 
-        if (!others.empty())
+    /// <summary>
+    /// Has a unit that focuses its fire do so on its orders, which are <paramref name="lists"/> one after another; but for
+    /// those in which it doesn't fight, or goes after one unit.
+    /// </summary>
+    void WriteFocusFire(MCScriptText& text, const MCScriptUnitOrders& unit,
+                        const std::vector<const std::vector<MCScriptOrder>*>& lists)
+    {
+        if (!unit.Mates.has_value())
         {
-            others.resize(others.size() - std::string_view(" AND ").size());
-            text.Line(level++, std::format("if ({}) then", others));
+            return;
         }
 
-        text.Line(level, std::format("if (GoesForRepairs({}.0)) then", unit.RepairsAt));
-        text.Line(level + 1, "return;");
-        text.Line(level, "endif;");
-
-        if (level > 2)
-        {
-            text.Line(2, "endif;");
-        }
-
-        text.Line(0, "");
+        WriteOnOrders(
+            text, lists, [](const MCScriptOrder& order)
+            { return StaysToFight(order) && order.Do != MCUnitOrder::DestroyUnit; }, [&](int32_t level)
+            { text.Line(level, std::format("FocusFire({}, {});", unit.Mates->First, unit.Mates->Last)); });
     }
 
     /// <summary><paramref name="text"/> with <paramref name="value"/> in place of its <paramref name="name"/>.</summary>
@@ -1172,6 +1298,8 @@ code
         std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
         const bool anyRepairs =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
+        const bool anyFocus =
+            std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.Mates.has_value(); });
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
         const bool anyGoOn = std::ranges::any_of(units, MayGoOn);
         PutIn(head, "{BeginAsNew}", anyGoOn ? BeginOrGoOn : BeginAsNew);
@@ -1192,11 +1320,18 @@ code
             head += RepairFunctions;
         }
 
+        if (anyFocus)
+        {
+            head += FocusFunction;
+        }
+
         const auto orNone = [anyRepairs](std::string_view text) { return anyRepairs ? text : std::string_view(); };
         PutIn(head, "{WayOutVariables}", wayOutVariables);
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
+        PutIn(head, "{FocusVariables}", anyFocus ? FocusVariables : std::string_view());
+        PutIn(head, "{FocusInit}", anyFocus ? FocusInit : std::string_view());
         PutInTold(head, told);
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
@@ -1224,6 +1359,14 @@ code
             PutIn(head, "{BayReach}", std::format("{}.0", BayReach));
             PutIn(head, "{AskAgain}", std::to_string(AskAgain));
             PutIn(head, "{MendsVehicles}", std::to_string(MCMendsVehicles));
+        }
+
+        if (anyFocus)
+        {
+            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
+            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
+            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
+            PutIn(head, "{SharedRating}", std::format("{}.0", SharedRating));
         }
 
         return head;
@@ -1304,6 +1447,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
 
         WriteGiven(text, unit, firsts, told.has_value());
         WriteRepairs(text, unit, lists);
+        WriteFocusFire(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);
 

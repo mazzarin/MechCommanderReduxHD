@@ -138,6 +138,7 @@ namespace
         io.Counts(EquipmentKey, unit.Equipment, EquipmentRange);
         io.Entry("comes in at", unit.Entry);
         io.Number("repairs at", unit.RepairsAt, 1, MCMissionLimit::Percent);
+        io.Flag("focus fire", unit.FocusFire);
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
         // Attack from where it stands is what a unit without orders does, and what a new one has.
         const bool isAlone = unit.Then.empty();

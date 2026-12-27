@@ -746,6 +746,18 @@ unit is in the bay, the unit waits. After the repair, it continues with its orde
 - Only the units of the map use this setting. The units of the players use a **Mech Repair Bay** as before. They cannot use
   a **Vehicle Repair Bay**.
 
+### Focus Fire
+
+Each unit selects its own target, usually the enemy that is nearest to it. A unit that focuses its fire prefers the enemy
+that most units of its side fire at. A group with this setting is much more dangerous.
+
+To set it, write `"focus fire": true` for the unit in [the mission file](#units-in-the-file).
+
+- The unit prefers only an enemy that its weapons can hit from its position. It does not go to a different enemy for this.
+- All the units of its side on the map count, and not only the units with this setting. The units of the players do not
+  count.
+- The setting has no effect while a unit has the order **Destroy Unit**.
+
 ### Equipment
 
 ![The equipment of a Centurion.](docs/editor/equipment.png)
@@ -1693,6 +1705,7 @@ You can set `"salvage"` only in this file. No box of the editor shows it.
 | `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
 | `"comes in at"` | The time when the unit comes in, such as `"3:00"`, with a maximum of `"99:59"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
 | `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
+| `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 

@@ -286,6 +286,8 @@ struct MCMissionUnitSource
     /// never.
     /// </summary>
     int32_t RepairsAt = 0;
+    /// <summary>Whether it prefers the enemy that most units of its side fire at.</summary>
+    bool FocusFire = false;
     /// <summary>
     /// The map maker's own script it runs in place of its orders, a file of data\missions\warriors without its ".abl"; none
     /// for its orders.

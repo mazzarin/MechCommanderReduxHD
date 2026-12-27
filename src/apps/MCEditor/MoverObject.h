@@ -119,6 +119,8 @@ public:
     /// Port-only (Redux HD): the percentage of itself left at which it goes to a repair bay of its side; 0 for never.
     /// </summary>
     int32_t repairsAt = 0;
+    /// <summary>Port-only (Redux HD): whether it prefers the enemy that most units of its side fire at.</summary>
+    bool focusFire = false;
     /// <summary>
     /// Port-only (Redux HD): the map maker's own script it runs in place of its orders (OwnScript.h); empty for its orders.
     /// </summary>

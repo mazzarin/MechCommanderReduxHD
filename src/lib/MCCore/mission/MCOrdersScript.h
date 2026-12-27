@@ -51,6 +51,13 @@ struct MCScriptGivenOrders
     std::vector<MCScriptOrder> Orders;
 };
 
+/// <summary>The units of a side, by the part numbers of the first and the last: no other side's are between them.</summary>
+struct MCScriptMates
+{
+    int32_t First = 0;
+    int32_t Last = 0;
+};
+
 /// <summary>A unit of the script's.</summary>
 struct MCScriptUnitOrders
 {
@@ -64,6 +71,8 @@ struct MCScriptUnitOrders
     int32_t RepairsAt = 0;
     /// <summary>The part numbers of the repair bays for its kind, whoever's they are: a bay can change sides.</summary>
     std::vector<int32_t> Bays;
+    /// <summary>The units it focuses its fire with; none when it chooses its targets by itself.</summary>
+    std::optional<MCScriptMates> Mates;
     std::vector<MCScriptOrder> Orders;
     std::vector<MCScriptGivenOrders> Given;
 };

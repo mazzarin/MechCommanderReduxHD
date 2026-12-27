@@ -164,6 +164,34 @@ namespace
         map.cellToWorld(target.cellCol, target.cellRow, &x, &y);
         return {static_cast<float>(x), static_cast<float>(y)};
     }
+
+    /// <summary>The units of side <paramref name="side"/> of <paramref name="map"/>, for the script; none when none is in play.</summary>
+    std::optional<MCScriptMates> matesOf(EditorMap& map, int32_t side)
+    {
+        std::vector<int32_t> parts;
+
+        for (const EditorObject* object : map.movers)
+        {
+            if (object->side == side)
+            {
+                const int32_t part = map.unitPartId(static_cast<const MoverObject&>(*object), side);
+
+                // One in no force group isn't in play.
+                if (part > 0)
+                {
+                    parts.push_back(part);
+                }
+            }
+        }
+
+        if (parts.empty())
+        {
+            return std::nullopt;
+        }
+
+        const auto [first, last] = std::ranges::minmax(parts);
+        return MCScriptMates{.First = first, .Last = last};
+    }
 }
 
 int32_t targetPart(EditorMap& map, const TargetParameter& target)
@@ -368,6 +396,11 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
     {
         script.RepairsAt = unit.repairsAt;
         script.Bays = map.repairBaysFor(objectIdClass(unit.id));
+    }
+
+    if (unit.focusFire)
+    {
+        script.Mates = matesOf(map, unit.side);
     }
 
     return script;
