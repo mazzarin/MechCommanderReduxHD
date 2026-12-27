@@ -66,7 +66,7 @@ void BuildingSettingsDialog::OnOK()
     if (const CString wrong = _edit.accept(); !wrong.IsEmpty())
     {
         MessageBox(wrong, resourceText(IDS_MCEDITOR), MB_OK);
-        GetDlgItem(IDC_BUILDING_NAME)->SetFocus();
+        GotoDlgCtrl(GetDlgItem(IDC_BUILDING_NAME));
         return;
     }
 

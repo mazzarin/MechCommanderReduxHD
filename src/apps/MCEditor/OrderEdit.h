@@ -115,19 +115,35 @@ public:
 
     /// <summary>The first of its own values that isn't set, once taken; none when all are.</summary>
     std::optional<Unset> unset() const;
+
+    /// <summary>A number typed that the order can't have.</summary>
+    struct WrongNumber
+    {
+        /// <summary>What to say of it: which numbers it can.</summary>
+        CString message;
+        /// <summary>Whether it's <see cref="leastValue"/>; <see cref="chase"/> else.</summary>
+        bool isLeastValue = false;
+    };
+
     /// <summary>
-    /// What's wrong with how far <paramref name="order"/> follows an enemy: nearer than the scripts take, or than it attacks
-    /// one. Empty when it's right.
+    /// Which of <see cref="chase"/> and <see cref="leastValue"/> is one the scripts don't take, once taken; none when both are
+    /// right. A chase nearer than the order attacks an enemy is wrong too, but not one the order had already with that engage
+    /// radius: the game follows as far as it engages then.
     /// </summary>
-    static CString wrongChaseOf(const UnitBrain& order);
+    std::optional<WrongNumber> wrongNumber() const;
 
 private:
+    /// <summary>Has the numbers of its rounds and its end as the order has them.</summary>
+    void showNumbers();
     /// <summary>The value of field <paramref name="field"/>; null for one the order hasn't.</summary>
     Parameter* valueOf(size_t field) const;
 
     UnitBrain& _order;
     /// <summary>The order's own radius when it's none of MCEngageRadii, 0 else.</summary>
     int32_t _otherRadius = 0;
+    /// <summary>The chase and the engage radius that the order had at first.</summary>
+    CString _chaseBefore;
+    float _radiusBefore;
     /// <summary>The tactics (MCMissionWords::Tactics) the list has, a line each, whatever the order's is once taken.</summary>
     std::vector<int32_t> _tactics;
     std::vector<std::shared_ptr<ParameterEdit>> _fields;

@@ -468,4 +468,8 @@ void UnitSettingsBox::accept()
     {
         _fields.focus(CHASE);
     }
+    else if (refusal->at == At::OrderLeastValue)
+    {
+        _fields.focus(LEAST_VALUE);
+    }
 }

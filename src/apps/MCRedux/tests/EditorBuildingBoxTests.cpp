@@ -285,7 +285,6 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
                             "answer ok\n"
                             "click \"OK\"\n"
                             "expect message Type a different name\n"
-                            "key Cmd+A\n"
                             "type Reactor\n"
                             "key Enter\n"
                             "expect menu on Edit > Undo\n"

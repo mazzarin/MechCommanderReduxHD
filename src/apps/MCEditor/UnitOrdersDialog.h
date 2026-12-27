@@ -51,8 +51,8 @@ public:
     void deleteFields();
     /// <summary>Gives the keys to the field of the order's value <paramref name="field"/>.</summary>
     void focusField(size_t field);
-    /// <summary>Gives the keys to how far the unit follows an enemy.</summary>
-    void focusChase();
+    /// <summary>Gives the keys to the number typed in <paramref name="control"/>, picked to be typed over.</summary>
+    void focusNumber(int control);
 
     /// <summary>
     /// Port-only (Redux HD): leaves the keys to the dialog this is a part of, so that Tab goes through both and their

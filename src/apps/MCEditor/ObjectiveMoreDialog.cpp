@@ -138,7 +138,7 @@ void ObjectiveMoreDialog::OnOK()
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
         MessageBox(message, caption, MB_OK);
-        GetDlgItem(IDC_OBJECTIVE_TIME)->SetFocus();
+        GotoDlgCtrl(GetDlgItem(IDC_OBJECTIVE_TIME));
         return;
     }
 

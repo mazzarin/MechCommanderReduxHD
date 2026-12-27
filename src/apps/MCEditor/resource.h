@@ -694,7 +694,7 @@
 #define IDC_CHASE                     2428
 #define IDC_LEAST_VALUE_LABEL         2429
 #define IDC_LEAST_VALUE               2430
-#define IDS_ORDER_CHASE_LEAST         2431
+#define IDS_ORDER_NUMBER_RANGE        2431
 #define IDS_ORDER_CHASE_ENGAGE        2432
 #define IDC_BUILDING_NAME_LABEL       2433
 #define IDC_BUILDING_NAME             2434

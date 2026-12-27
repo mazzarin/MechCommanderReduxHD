@@ -87,6 +87,11 @@ const int32_t UnitSettingsEdit::LONGEST_REPAIRS_AT =
     static_cast<int32_t>(std::to_string(MCMissionLimit::Percent).size());
 const int32_t UnitSettingsEdit::LONGEST_SCRIPT = static_cast<int32_t>(MCMissionLimit::Name);
 
+UnitSettingsEdit::ListedOrder::ListedOrder(std::unique_ptr<UnitBrain> brain, int32_t side)
+    : order(std::move(brain)), edit(std::make_unique<OrderEdit>(*order, side))
+{
+}
+
 UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     : _map(map)
     , _mover(mover)
@@ -122,9 +127,14 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     script = mover.script.c_str();
 
     // The unit's own orders, copied.
-    _orders.emplace_back(mover.brain->clone());
-    std::ranges::move(std::exchange(_orders.front()->then, {}), std::back_inserter(_orders));
-    show(0);
+    std::unique_ptr<UnitBrain> first(mover.brain->clone());
+    std::vector<std::unique_ptr<UnitBrain>> then = std::exchange(first->then, {});
+    _orders.emplace_back(std::move(first), _targetsSide);
+
+    for (std::unique_ptr<UnitBrain>& next : then)
+    {
+        _orders.emplace_back(std::move(next), _targetsSide);
+    }
 }
 
 bool UnitSettingsEdit::isMech() const
@@ -165,8 +175,8 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
         return SideChange::Refused;
     }
 
-    const bool resetsOrders = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
-                                                  { return dependsOnSide(order->type); });
+    const bool resetsOrders =
+        std::ranges::any_of(_orders, [](const ListedOrder& listed) { return dependsOnSide(listed.order->type); });
 
     if (resetsOrders && !ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
     {
@@ -179,10 +189,9 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
     if (resetsOrders)
     {
         // Back to attack orders.
-        _order.reset();
         _orders.clear();
-        _orders.emplace_back(createBrain(BRAIN_ATTACK));
-        show(0);
+        _orders.emplace_back(std::unique_ptr<UnitBrain>(createBrain(BRAIN_ATTACK)), _targetsSide);
+        _shown = 0;
     }
 
     _alignment = choice;
@@ -212,20 +221,14 @@ std::vector<CString> UnitSettingsEdit::pilots() const
 CString UnitSettingsEdit::orderLine(size_t index) const
 {
     CString line;
-    line.Format("%d. %s", static_cast<int>(index) + 1, static_cast<LPCTSTR>(orderKindName(_orders[index]->type)));
+    line.Format("%d. %s", static_cast<int>(index) + 1, static_cast<LPCTSTR>(orderKindName(_orders[index].order->type)));
     return line;
-}
-
-void UnitSettingsEdit::show(size_t index)
-{
-    _shown = index;
-    _order = std::make_unique<OrderEdit>(*_orders[index], _targetsSide);
 }
 
 void UnitSettingsEdit::showOrder(size_t index)
 {
-    _order->take(_map);
-    show(index);
+    order().take(_map);
+    _shown = index;
 }
 
 void UnitSettingsEdit::changeKind(int32_t kind)
@@ -235,13 +238,11 @@ void UnitSettingsEdit::changeKind(int32_t kind)
     // To leave the map, or to begin again, ends the list.
     if (!isLastOrder(kind))
     {
-        _order->take(_map);
-        changed->until = _orders[_shown]->until;
+        order().take(_map);
+        changed->until = _orders[_shown].order->until;
     }
 
-    _order.reset();
-    _orders[_shown] = std::move(changed);
-    show(_shown);
+    _orders[_shown] = ListedOrder(std::move(changed), _targetsSide);
 }
 
 bool UnitSettingsEdit::canAddOrder() const
@@ -254,8 +255,10 @@ void UnitSettingsEdit::addOrder()
     if (canAddOrder())
     {
         const size_t added = _shown + 1;
-        _orders.emplace(_orders.begin() + static_cast<ptrdiff_t>(added), createBrain(BRAIN_GOTO));
-        showOrder(added);
+        order().take(_map);
+        _orders.emplace(_orders.begin() + static_cast<ptrdiff_t>(added),
+                        std::unique_ptr<UnitBrain>(createBrain(BRAIN_GOTO)), _targetsSide);
+        _shown = added;
     }
 }
 
@@ -263,9 +266,8 @@ void UnitSettingsEdit::removeOrder()
 {
     if (canRemoveOrder())
     {
-        _order.reset();
         _orders.erase(_orders.begin() + static_cast<ptrdiff_t>(_shown));
-        show((std::min)(_shown, _orders.size() - 1));
+        _shown = (std::min)(_shown, _orders.size() - 1);
     }
 }
 
@@ -275,7 +277,6 @@ void UnitSettingsEdit::moveOrder(int32_t places)
     {
         const size_t to = _shown + static_cast<size_t>(places);
         std::swap(_orders[_shown], _orders[to]);
-        // The order itself is where it was: what is typed for it stays.
         _shown = to;
     }
 }
@@ -319,21 +320,11 @@ std::optional<int32_t> UnitSettingsEdit::entryNow() const
     }
 }
 
-CString UnitSettingsEdit::wrongChaseOf(const UnitBrain& order) const
-{
-    const auto isAsBefore = [&order](const UnitBrain& before)
-    { return before.chase == order.chase && before.engageRadius.value == order.engageRadius.value; };
-    const UnitBrain& first = *_mover.brain;
-    const bool wasThere = isAsBefore(first) || std::ranges::any_of(first.then, [&isAsBefore](const auto& next)
-                                                                   { return isAsBefore(*next); });
-    return wasThere ? CString() : OrderEdit::wrongChaseOf(order);
-}
-
 std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
 {
     for (size_t i = 0; i < _orders.size(); i++)
     {
-        UnitBrain& order = *_orders[i];
+        UnitBrain& order = *_orders[i].order;
         const bool isUnset = std::ranges::any_of(order.values(), [](const OrderValue& value)
                                                  { return !value.ends && !value.value.isSet(); });
         Refusal refusal;
@@ -351,9 +342,10 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
         {
             refusal.message = resourceText(IDS_ORDER_STARTS_OVER_FIRST);
         }
-        else if (const CString wrong = wrongChaseOf(order); !wrong.IsEmpty())
+        else if (const std::optional<OrderEdit::WrongNumber> wrong = _orders[i].edit->wrongNumber(); wrong.has_value())
         {
-            refusal = {.message = wrong, .at = Refusal::At::OrderChase};
+            refusal = {.message = wrong->message,
+                       .at = wrong->isLeastValue ? Refusal::At::OrderLeastValue : Refusal::At::OrderChase};
         }
 
         if (!isUnset && refusal.message.IsEmpty())
@@ -367,7 +359,7 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
         }
 
         // A value left unset is what's said first.
-        if (const std::optional<OrderEdit::Unset> unset = _order->unset(); unset.has_value())
+        if (const std::optional<OrderEdit::Unset> unset = _orders[i].edit->unset(); unset.has_value())
         {
             refusal = {.message = unset->message, .at = Refusal::At::OrderValue, .field = unset->field};
         }
@@ -413,7 +405,7 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
         return Refusal{.message = resourceText(IDS_ENTRY_TIME_WRONG), .at = Refusal::At::EntryTime};
     }
 
-    _order->take(_map);
+    order().take(_map);
 
     if (std::optional<Refusal> refused = checkOrders(); refused.has_value())
     {
@@ -436,10 +428,10 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
                           .repairsAt = typedNumber(repairsAt, MCMissionLimit::Percent),
                           .focusFire = focusFire,
                           .script = std::string(typed.GetString()),
-                          .orders = std::move(_orders.front())};
-    std::move(_orders.begin() + 1, _orders.end(), std::back_inserter(settings.orders->then));
+                          .orders = std::move(_orders.front().order)};
+    std::ranges::transform(_orders.begin() + 1, _orders.end(), std::back_inserter(settings.orders->then),
+                           [](ListedOrder& listed) { return std::move(listed.order); });
     // The unit has them now.
-    _order.reset();
     _orders.clear();
 
     // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot, paint,

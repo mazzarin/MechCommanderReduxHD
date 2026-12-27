@@ -292,7 +292,7 @@ void UnitOrdersDialog::focusField(size_t field)
     }
 }
 
-void UnitOrdersDialog::focusChase()
+void UnitOrdersDialog::focusNumber(int control)
 {
-    GetDlgItem(IDC_CHASE)->SetFocus();
+    GotoDlgCtrl(GetDlgItem(control));
 }

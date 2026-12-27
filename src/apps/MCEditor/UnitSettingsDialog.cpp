@@ -338,7 +338,11 @@ void UnitSettingsDialog::OnOK()
     }
     else if (refusal->at == At::OrderChase)
     {
-        ordersDialog->focusChase();
+        ordersDialog->focusNumber(IDC_CHASE);
+    }
+    else if (refusal->at == At::OrderLeastValue)
+    {
+        ordersDialog->focusNumber(IDC_LEAST_VALUE);
     }
 }
 
