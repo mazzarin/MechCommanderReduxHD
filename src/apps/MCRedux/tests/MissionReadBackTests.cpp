@@ -16,6 +16,7 @@
 #include "../../MCEditor/MultiMap.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/StaticObject.h"
+#include "../../MCEditor/UnitBrain.h"
 
 #include "network/MCMapUnits.h"
 
@@ -294,7 +295,7 @@ namespace
     },
     "scout": {
       "type": "Mad Cat J", "at": [165, 124], "side": "team 2", "facing": "southwest", "comes in at": "never",
-      "orders": { "do": "destroy unit", "target": "walker" }
+      "orders": { "do": "ambush" }
     },
     "shield": {
       "type": "Mad Cat A", "at": [160, 118], "side": "third side",
@@ -1346,6 +1347,64 @@ TEST_CASE("Mission read back: an objective whose outcome or whose buildings' tim
         PostsWith({R"({ "do": "guard buildings", "targets": ["plant"], "time limit": 10 })",
                    R"({ "do": "destroy buildings", "targets": ["left turret", "right turret"], "time limit": 5,
         "complete previous": true })"}));
+}
+
+/// <summary>
+/// A unit sent to destroy another ran a script of the 1998 editor's until 0.9.5, which let it fire at any: such a map's
+/// orders are still read.
+/// </summary>
+TEST_CASE("Mission read back: orders to destroy a unit as earlier editors wrote them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_kill");
+    std::string mission(Yard);
+    constexpr std::string_view Ambush = R"("do": "ambush")";
+    mission.replace(mission.find(Ambush), Ambush.size(), R"("do": "destroy unit", "target": "walker", "speed": "run")");
+    MapDocument document;
+    SaveOnYard(game, document, mission);
+    const auto scout = std::ranges::find(document.map->movers, "scout", &EditorObject::name);
+    REQUIRE(scout != document.map->movers.end());
+    UnitBrain& brain = *static_cast<MoverObject&>(**scout).brain;
+
+    // The orders in that script's own values, in place of the one unit's that has the mission's script.
+    const GameFileReader read = SavedReader(game);
+    ChangedFile values{.What = {}, .File = YardFile("warriors\\", "params.fit"), .From = {}, .To = {}, .Note = {}};
+    constexpr std::string_view Scripted = "\nl NumCells = 0\nl NumStaticVars = 1\n";
+    constexpr std::string_view Block = "[Warrior";
+    const std::string text = LinesOf(read(values.File).value_or(std::vector<uint8_t>()));
+    const size_t rest = text.find(Scripted);
+    REQUIRE(rest != std::string::npos);
+    const size_t start = text.rfind(Block, rest);
+    const int32_t warrior = std::stoi(text.substr(start + Block.size()));
+    const size_t end = text.find(std::format("{}{}]", Block, warrior + 1), start);
+    REQUIRE(end != std::string::npos);
+    std::ostringstream orders;
+    REQUIRE(brain.write(orders, *document.map, warrior));
+    values.From = text.substr(start, end - start);
+    values.To = orders.str();
+    const ChangedFile script{.What = {},
+                             .File = YardFile("", ".fit"),
+                             .From = std::format("Brain = \"{}Orders\"", YardMap),
+                             .To = std::format("Brain = \"{}\"", brain.brainName()),
+                             .Note = {}};
+    const GameFileReader withValues = Changed(read, values);
+
+    for (const std::list<EditorObject*>* const list : {&document.map->objects, &document.map->movers})
+    {
+        std::ranges::for_each(*list, [](EditorObject* object) { object->name.clear(); });
+    }
+
+    const std::string saved = MCMissionText(missionOf(*document.map));
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(withValues, script));
+    REQUIRE(back.has_value());
+    CHECK_EQ(LinesOf(back->Notes), "");
+    CHECK_EQ(MCMissionText(back->Mission), saved);
+    CHECK(saved.contains(R"("do": "destroy unit")"));
 }
 
 /// <summary>A stranger's numbers, names and lengths, none of which a save writes: each is noted, and none stops the reading.</summary>

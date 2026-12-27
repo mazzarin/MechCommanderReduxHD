@@ -417,8 +417,9 @@ bool UnitBrain::isScripted() const
         type == BRAIN_PATROL && static_cast<const PathBrain&>(*this).path.points.size() == 1;
     // Its scripts take no engage radius past its editor's longest.
     const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
-    return !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 || type >= BRAIN_COUNT ||
-           isPatrolOfOnePoint || engagesFarther;
+    // Its script to destroy a unit tells the library which in an assert, which the game leaves out: no preference at all.
+    return type == BRAIN_KILL || !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 ||
+           type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const

@@ -1027,6 +1027,27 @@ TEST_CASE_ISOLATED("game: a unit an event gives the way it is on goes on from wh
     CHECK(played.IsAt("walker", 165.0f, 140.0f));
     const std::string script = Written("Warriors/zzordersOrders.abl");
     CHECK(!script.contains("{"));
+
+    // One is on the way that an event gives it already only when it can come again.
+    const auto goesOn = [](std::string_view text)
+    {
+        const PlayedMission given = GiveMap(text);
+        const std::string orders = Written("Warriors/zzordersOrders.abl");
+        constexpr std::string_view GoesOn = "GoOn;";
+        int32_t count = 0;
+
+        for (size_t at = orders.find(GoesOn); at != std::string::npos; at = orders.find(GoesOn, at + 1))
+        {
+            count++;
+        }
+
+        return count;
+    };
+
+    const std::string elsewhere = With(Ways, "[165, 140]", "[165, 145]");
+    const int32_t once = goesOn(elsewhere);
+    CHECK_EQ(goesOn(Ways), once + 1);
+    CHECK_EQ(goesOn(With(elsewhere, "\"hurry\": {", "\"hurry\": { \"again\": true,")), once + 1);
 }
 
 /// <summary>A unit is fighting while it has a target; one that is destroyed is not.</summary>

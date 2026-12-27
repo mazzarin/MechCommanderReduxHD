@@ -863,7 +863,7 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     const MCScriptUnitOrders other{.Number = 2, .Name = "Other", .Orders = {{.Do = MCUnitOrder::Attack}}};
     const std::string without = MCOrdersScript({guard, other}, {});
     CHECK(!without.contains("FocusFire"));
-    CHECK(without.contains("Rate(Unit, 99999.0);"));
+    CHECK(without.contains("Prefer(Unit, 99999.0);"));
     CHECK(!without.contains("Shared"));
     CHECK(!without.contains("{"));
 
@@ -872,6 +872,8 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     constexpr std::string_view Call = "        if ((Order <> 2)) then\n            FocusFire(3584, 3623);\n";
     CHECK(with.contains(Call));
     CHECK_EQ(with.find("FocusFire(3584"), with.rfind("FocusFire("));
+    // It has room for as many enemies as there are units to fire at them.
+    CHECK(with.contains("integer[40] Enemies;"));
 
     // One with neither has the lines it had before there was either.
     const std::string neither = MCOrdersScript({other}, {});
@@ -919,6 +921,22 @@ TEST_CASE("map editor: a unit's script has how it chooses and follows its enemie
     const std::string chooses = MCOrdersScript({guard}, {});
     CHECK_EQ(countOf(chooses, "SetMinimumActionRating(200.0);"), size_t{1});
     CHECK_EQ(countOf(chooses, "SetMinimumActionRating(1.0);"), size_t{2});
+}
+
+TEST_CASE("map editor: a unit goes on with orders that an event gives it once only from others")
+{
+    MCScriptUnitOrders guard{
+        .Number = 1, .Name = "Guard", .Orders = {{.Do = MCUnitOrder::GoTo, .Path = {{.X = 1, .Y = 2}}}}};
+    guard.Given = {{.Number = 1, .Orders = {{.Do = MCUnitOrder::Attack}}}};
+    constexpr std::string_view GoesOn = "GoOn";
+    CHECK(!MCOrdersScript({guard}, {}).contains(GoesOn));
+
+    // It may be on them when they come again, or on another's like them.
+    guard.Given.front().Again = true;
+    CHECK(MCOrdersScript({guard}, {}).contains(GoesOn));
+    guard.Given.front().Again = false;
+    guard.Given.push_back({.Number = 2, .Orders = guard.Given.front().Orders});
+    CHECK(MCOrdersScript({guard}, {}).contains(GoesOn));
 }
 
 TEST_CASE("map editor: a match's units tell every game the order they begin, as far as one number goes")

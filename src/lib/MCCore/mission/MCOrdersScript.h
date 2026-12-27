@@ -51,6 +51,8 @@ struct MCScriptGivenOrders
 {
     /// <summary>Their number among all that the mission's events give, from 1.</summary>
     int32_t Number = 0;
+    /// <summary>Whether the event may give them again.</summary>
+    bool Again = false;
     std::vector<MCScriptOrder> Orders;
 };
 

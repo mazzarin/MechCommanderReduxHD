@@ -798,7 +798,7 @@ std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject
 
             if (!unit.name.empty() && std::ranges::contains(act.Units, unit.name))
             {
-                given.push_back({.Number = number, .Orders = scriptOrdersOf(map, act.Orders)});
+                given.push_back({.Number = number, .Again = event.Again, .Orders = scriptOrdersOf(map, act.Orders)});
             }
         }
     }

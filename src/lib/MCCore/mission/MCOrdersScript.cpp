@@ -36,8 +36,6 @@ namespace
     /// would else like better; at 6 it leaves it for nearly any, which made a map much harder.
     /// </summary>
     constexpr int32_t SharedRating = 2;
-    /// <summary>How many of the enemies its side fires at it can count at a time.</summary>
-    constexpr int32_t EnemiesCounted = 16;
 
     /// <summary>
     /// What every unit of the script shares: starting an order as a unit fresh in the mission would, going on to the next,
@@ -67,7 +65,7 @@ var
     static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-{WayOutVariables}{RepairVariables}{FocusVariables}{ToldVariables}
+{WayOutVariables}{RepairVariables}{PreferVariables}{ToldVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -87,7 +85,7 @@ function Init;
         Told = 0;
         Cause = 0;
         LastCause = 0;
-{RepairInit}{FocusInit}{ToldInit}
+{RepairInit}{PreferInit}{ToldInit}
 endfunction;
 {RateFunction}
 //----------------------------------------------------------------------------------------
@@ -132,7 +130,7 @@ function NextOrder;
         Stage = 0;
         LastCause = Cause;
         Cause = 0;
-{RepairOver}{ToldOver}
+{RepairOver}{PreferOver}{ToldOver}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -184,8 +182,7 @@ function GoAfter(integer Unit);
     code
 
         if (Stage == 1) then
-{PreferSought}
-            Stage = 2;
+{NoneSought}            Stage = 2;
         endif;
 
         if (isDeadOrFled(Unit) OR HasLeft(Unit)) then
@@ -193,7 +190,7 @@ function GoAfter(integer Unit);
             return;
         endif;
 
-        if (Stage == 2) then
+{PreferSought}        if (Stage == 2) then
             getObjectPosition(Unit, Place);
             GoalX = Place[0];
             GoalY = Place[1];
@@ -554,99 +551,143 @@ function Rate(integer Enemy, real Rating);
         Listed = NewTarget(Enemy, Rating);
 
 endfunction;
+
+//----------------------------------------------------------------------------------------
+//  For the rest of this pass and until the next, it prefers an enemy to its other targets. Each pass begins without one, so
+//  that nothing it does instead of its order (going to be mended) keeps the preference.
+//----------------------------------------------------------------------------------------
+function PreferNone;
+
+    code
+
+        if (Preferred <> 0) then
+            Rate(Preferred, REMOVE_FROM_LIST);
+            Preferred = 0;
+        endif;
+
+endfunction;
+
+function Prefer(integer Enemy, real Rating);
+
+    code
+
+        PreferNone;
+        Rate(Enemy, Rating);
+        Preferred = Enemy;
+
+endfunction;
+)";
+    constexpr std::string_view PreferVariables =
+        R"(    static integer Preferred;       // the enemy it prefers to its other targets; 0 for none
+)";
+    constexpr std::string_view PreferInit = R"(        Preferred = 0;
+)";
+    constexpr std::string_view PreferOver = R"(        PreferNone;
 )";
 
-    /// <summary>What a unit sent after another does first.</summary>
-    constexpr std::string_view PreferSought =
-        "            Rate(Unit, {SoughtRating}); // until its next order begins, as a new unit's: Begin";
+    /// <summary>What a unit sent after another does in each pass.</summary>
+    constexpr std::string_view PreferSought = "        Prefer(Unit, {SoughtRating});\n\n";
     /// <summary>
     /// A script none of whose units is sent after another keeps the line it had, which does nothing: its file stays the
     /// same.
     /// </summary>
-    constexpr std::string_view NoneSought = "            MakeTarget(Unit, {SoughtRating});";
+    constexpr std::string_view NoneSought = "            MakeTarget(Unit, {SoughtRating});\n";
 
     // What it has besides when a unit focuses its fire.
 
-    constexpr std::string_view FocusVariables =
-        R"(    static integer Shared;          // the enemy it prefers, as most of its side fires at it; 0 for none
-)";
-    constexpr std::string_view FocusInit = R"(        Shared = 0;
-)";
     constexpr std::string_view FocusFunction = R"(
 //----------------------------------------------------------------------------------------
+//  Whether it can prefer an enemy because its side fires at it: a unit in the battle that its weapons reach from where it
+//  is, for it goes after none for this. Not a building: the library gives those it is told of to another side.
+//----------------------------------------------------------------------------------------
+function CanShare(integer Enemy, real Reach) : boolean;
+
+    var
+
+        integer Class;
+
+    code
+
+        Class = objectClass(Enemy);
+
+        if ((Class <> MECH_CLASS) AND (Class <> VEHICLE_CLASS) AND (Class <> ELEMENTAL_CLASS)) then
+            return(FALSE);
+        endif;
+
+        if (distanceToObject(Me, Enemy) > Reach) then
+            return(FALSE);
+        endif;
+
+        return(NOT (isDeadOrFled(Enemy) OR HasLeft(Enemy)));
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
 //  In a fight, it prefers the enemy that most units of its side fire at, by their part numbers from First to Last. It
-//  counts itself too, so they all come to the same one; of two alike, the one with the lower number. Never one its weapons
-//  don't reach from where it is: it goes after none for this.
+//  counts itself too, so they all come to the same one; of two alike, the one with the lower number.
 //----------------------------------------------------------------------------------------
 function FocusFire(integer First, integer Last);
 
     var
 
-        integer[{EnemiesCounted}] Enemies;
-        integer[{EnemiesCounted}] Count;
+        integer[{MostMates}] Enemies;       // no more than those that fire at them
+        integer[{MostMates}] Count;
         integer Known;              // how many enemies are counted
         integer Mate;
         integer Enemy;
         integer Place;
+        integer Shared;             // the one most of them fire at
         integer Most;
-        integer Class;
         real[3] Reach;              // of its shortest weapon, its best range, of its longest weapon
 
     code
-
-        if (Shared <> 0) then
-            Rate(Shared, REMOVE_FROM_LIST);
-            Shared = 0;
-        endif;
 
         if (getTarget(Me) < 1) then
             return;
         endif;
 
+        getWeaponRanges(Me, Reach);
         Known = 0;
 
         for Mate = First to Last do
             Enemy = getTarget(Mate);
 
             if (Enemy > 0) then
-                if (NOT isDeadOrFled(Mate)) then
-                    for Place = 0 to (Known - 1) do
-                        if (Enemies[Place] == Enemy) then
-                            Count[Place] = Count[Place] + 1;
-                            Enemy = 0;
-                        endif;
-                    endfor;
+                if (isDeadOrFled(Mate) OR HasLeft(Mate)) then
+                    Enemy = 0;      // it keeps the target it had last
+                endif;
+            endif;
 
-                    if ((Enemy > 0) AND (Known < {EnemiesCounted})) then
-                        Enemies[Known] = Enemy;
-                        Count[Known] = 1;
-                        Known = Known + 1;
+            if (Enemy > 0) then
+                for Place = 0 to (Known - 1) do
+                    if (Enemies[Place] == Enemy) then
+                        Count[Place] = Count[Place] + 1;
+                        Enemy = 0;
                     endif;
+                endfor;
+            endif;
+
+            if (Enemy > 0) then
+                if (CanShare(Enemy, Reach[2])) then
+                    Enemies[Known] = Enemy;
+                    Count[Known] = 1;
+                    Known = Known + 1;
                 endif;
             endif;
         endfor;
 
-        getWeaponRanges(Me, Reach);
+        Shared = 0;
         Most = 0;
 
         for Place = 0 to (Known - 1) do
-            Enemy = Enemies[Place];
-
-            if ((Count[Place] > Most) OR ((Count[Place] == Most) AND (Enemy < Shared))) then
-                Class = objectClass(Enemy);
-
-                // Not a building: the library gives those it is told of to another side.
-                if ((Class == MECH_CLASS) OR (Class == VEHICLE_CLASS) OR (Class == ELEMENTAL_CLASS)) then
-                    if ((NOT isDeadOrFled(Enemy)) AND (distanceToObject(Me, Enemy) <= Reach[2])) then
-                        Shared = Enemy;
-                        Most = Count[Place];
-                    endif;
-                endif;
+            if ((Count[Place] > Most) OR ((Count[Place] == Most) AND (Enemies[Place] < Shared))) then
+                Shared = Enemies[Place];
+                Most = Count[Place];
             endif;
         endfor;
 
         if (Shared <> 0) then
-            Rate(Shared, {SharedRating});
+            Prefer(Shared, {SharedRating});
         endif;
 
 endfunction;
@@ -743,7 +784,7 @@ code
         {
             for (const MCScriptOrder& order : *list)
             {
-                use(order, number++);
+                use(order, number++, *list);
             }
 
             // The list's end.
@@ -753,16 +794,16 @@ code
 
     /// <summary>
     /// The unit's orders, by their numbers, that it goes on with when an event gives it <paramref name="given"/>
-    /// (<see cref="GoesOnWith"/>).
+    /// (<see cref="GoesOnWith"/>). Not those themselves, of an event that happens once: it is on none of them yet.
     /// </summary>
     std::vector<size_t> GoesOnFrom(const std::vector<const std::vector<MCScriptOrder>*>& lists,
                                    const MCScriptGivenOrders& given)
     {
         std::vector<size_t> numbers;
         ForEachOrder(lists,
-                     [&](const MCScriptOrder& order, size_t number)
+                     [&](const MCScriptOrder& order, size_t number, const std::vector<MCScriptOrder>& of)
                      {
-                         if (GoesOnWith(order, given.Orders.front()))
+                         if ((given.Again || &of != &given.Orders) && GoesOnWith(order, given.Orders.front()))
                          {
                              numbers.push_back(number);
                          }
@@ -1197,7 +1238,7 @@ code
     void WriteEndsBeforeRepairs(MCScriptText& text, const std::vector<const std::vector<MCScriptOrder>*>& lists)
     {
         ForEachOrder(lists,
-                     [&text](const MCScriptOrder& order, size_t number)
+                     [&text](const MCScriptOrder& order, size_t number, const auto&)
                      {
                          if (order.UntilDamagedTo == 0 || !StaysToFight(order))
                          {
@@ -1224,7 +1265,7 @@ code
     {
         std::string others;
         ForEachOrder(lists,
-                     [&](const MCScriptOrder& order, size_t number)
+                     [&](const MCScriptOrder& order, size_t number, const auto&)
                      {
                          if (!has(order))
                          {
@@ -1363,6 +1404,8 @@ code
         const bool anyFocus =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.Mates.has_value(); });
         const bool anySeek = std::ranges::any_of(units, SeeksUnit);
+        const auto ifPrefers = [prefers = anySeek || anyFocus](std::string_view text)
+        { return prefers ? text : std::string_view(); };
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
         const bool anyGoOn = std::ranges::any_of(units, MayGoOn);
         PutIn(head, "{BeginAsNew}", anyGoOn ? BeginOrGoOn : BeginAsNew);
@@ -1393,10 +1436,12 @@ code
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
-        PutIn(head, "{RateFunction}", anySeek || anyFocus ? RateFunction : std::string_view());
-        PutIn(head, "{PreferSought}", anySeek ? PreferSought : NoneSought);
-        PutIn(head, "{FocusVariables}", anyFocus ? FocusVariables : std::string_view());
-        PutIn(head, "{FocusInit}", anyFocus ? FocusInit : std::string_view());
+        PutIn(head, "{PreferVariables}", ifPrefers(PreferVariables));
+        PutIn(head, "{PreferInit}", ifPrefers(PreferInit));
+        PutIn(head, "{PreferOver}", ifPrefers(PreferOver));
+        PutIn(head, "{RateFunction}", ifPrefers(RateFunction));
+        PutIn(head, "{NoneSought}", anySeek ? std::string_view() : NoneSought);
+        PutIn(head, "{PreferSought}", anySeek ? PreferSought : std::string_view());
         PutInTold(head, told);
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
@@ -1428,9 +1473,15 @@ code
 
         if (anyFocus)
         {
-            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
-            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
-            PutIn(head, "{EnemiesCounted}", std::to_string(EnemiesCounted));
+            int32_t most = 1;
+
+            for (const MCScriptUnitOrders& unit : units)
+            {
+                most = (std::max)(most, unit.Mates.has_value() ? unit.Mates->Last - unit.Mates->First + 1 : 0);
+            }
+
+            PutIn(head, "{MostMates}", std::to_string(most));
+            PutIn(head, "{MostMates}", std::to_string(most));
             PutIn(head, "{SharedRating}", std::format("{}.0", SharedRating));
         }
 
@@ -1508,6 +1559,12 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
         for (const std::vector<MCScriptOrder>* list : lists)
         {
             firsts.push_back(firsts.back() + list->size() + 1);
+        }
+
+        if (SeeksUnit(unit) || unit.Mates.has_value())
+        {
+            text.Line(2, "PreferNone;");
+            text.Line(0, "");
         }
 
         WriteGiven(text, unit, firsts, told.has_value());

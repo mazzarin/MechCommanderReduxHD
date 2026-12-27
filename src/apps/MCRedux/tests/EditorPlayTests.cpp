@@ -726,6 +726,132 @@ TEST_CASE_ISOLATED("game: a map maker's units sent after an enemy fire at it bef
     }
 }
 
+/// <summary>One whose only order that is goes after it too, as one with an order after it does.</summary>
+TEST_CASE_ISOLATED("game: a map maker's unit whose only order is to destroy another fires at that one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played =
+        GiveMap(With(Hunters, R"("orders": [{ "do": "destroy unit", "target": "far one" }, { "do": "sentry" }])",
+                     R"("orders": { "do": "destroy unit", "target": "far one" })"));
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+    CHECK(FiresAt(played, "to the end", "far one"));
+}
+
+namespace
+{
+    /// <summary>One unit sent after an enemy and one that focuses its fire, by it, with a bay to be mended at.</summary>
+    constexpr std::string_view Mended = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Mended",
+  "description": "Units that go to be mended in a fight.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 2" } },
+  "units": {
+    "mark": { "type": "Mad Cat W", "at": [120, 125], "side": "team 1", "orders": { "do": "none" } },
+    "sent": {
+      "type": "Mad Cat W", "at": [116, 135], "side": "team 2", "repairs at": 90,
+      "orders": { "do": "destroy unit", "target": "mark" }
+    },
+    "guard": {
+      "type": "Mad Cat W", "at": [124, 135], "side": "team 2", "repairs at": 90, "focus fire": true,
+      "orders": { "do": "sentry" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>A unit that leaves its order to be mended takes nothing of it along: it fires back at whoever it would.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units on their way to be mended prefer no enemy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 2> Both = {"sent", "guard"};
+    const PlayedMission played = GiveMap(Mended);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(3);
+
+    for (const std::string_view name : Both)
+    {
+        CHECK_EQ(RatedBy(played, name), 1);
+        Hurt(*played.Unit(name));
+    }
+
+    Play(5);
+
+    for (const std::string_view name : Both)
+    {
+        CHECK(!IsWhole(*played.Unit(name)));
+        CHECK_EQ(RatedBy(played, name), 0);
+    }
+
+    CHECK(!played.IsAt("sent", 116.0f, 135.0f));
+}
+
+/// <summary>
+/// The enemies that a unit's side fires at out of its reach, here sixteen of them, don't keep it from counting those within.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire do so however many fights their side is in")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Fights = 16;
+    constexpr int32_t AcrossMost = 4;
+    constexpr int32_t Apart = 10;
+    std::string others;
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        const int32_t col = 196 + i % AcrossMost * Apart;
+        const int32_t row = 62 + i / AcrossMost * Apart;
+        others += std::format("    \"apart {0}\": {{ \"type\": \"Sedan\", \"at\": [{1}, {2}], \"side\": \"team 2\", "
+                              "\"orders\": {{ \"do\": \"none\" }} }},\n"
+                              "    \"other {0}\": {{ \"type\": \"Sedan\", \"at\": [{3}, {2}], \"side\": \"team 1\", "
+                              "\"orders\": {{ \"do\": \"none\" }} }},\n",
+                              i, col, row, col + Apart / 2);
+    }
+
+    constexpr int32_t ToCome = 11;
+    const PlayedMission played = GiveMap(With(Guards, "  \"units\": {\n", "  \"units\": {\n" + others));
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        // They are counted first, by their numbers.
+        const std::shared_ptr<MCMover> unit = played.Unit(std::format("apart {}", i));
+        CHECK(unit->PartId < played.Unit("guard")->PartId);
+        unit->GetPilot()->SetLastTarget(played.Unit(std::format("other {}", i)));
+    }
+
+    GamePaused = false;
+    Play(ToCome);
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        CHECK(FiresAt(played, std::format("apart {}", i), std::format("other {}", i)));
+    }
+
+    CHECK(FiresAt(played, "guard", "late"));
+}
+
 /// <summary>Without the setting the guard stays on the enemy it is firing at.</summary>
 TEST_CASE_ISOLATED("game: a map maker's units that don't focus their fire choose for themselves")
 {
@@ -1117,6 +1243,90 @@ namespace
         }
 
         return is();
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// A guard by the way out that units of both sides leave the battle by, with two of its own side that stay; another
+    /// enemy in its reach is farther.
+    /// </summary>
+    constexpr std::string_view Leavers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Leavers",
+  "description": "Units that leave a fight.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "first": { "type": "Mad Cat W", "at": [66, 165], "side": "team 1", "orders": { "do": "none" } },
+    "other": { "type": "Mad Cat W", "at": [66, 180], "side": "team 1", "orders": { "do": "none" } },
+    "gone": { "type": "Sedan", "at": [60, 160], "side": "team 1", "orders": { "do": "withdraw" } },
+    "left 1": { "type": "Sedan", "at": [60, 190], "side": "team 2", "orders": { "do": "withdraw" } },
+    "left 2": { "type": "Sedan", "at": [60, 194], "side": "team 2", "orders": { "do": "withdraw" } },
+    "here 1": { "type": "Sedan", "at": [100, 220], "side": "team 2", "orders": { "do": "none" } },
+    "here 2": { "type": "Sedan", "at": [104, 220], "side": "team 2", "orders": { "do": "none" } },
+    "guard": {
+      "type": "Mad Cat W", "at": [64, 170], "side": "team 2", "focus fire": true, "comes in at": "1:00",
+      "orders": { "do": "sentry" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The enemy the unit rates above its other targets: the library's FIRST_TARGET_CELL.</summary>
+    int32_t FirstRatedBy(const PlayedMission& played, std::string_view name)
+    {
+        constexpr int32_t FirstTarget = 40;
+        return played.Unit(name)->GetPilot()->MemoryCell(FirstTarget)->get().Integer;
+    }
+}
+
+/// <summary>
+/// A unit that has withdrawn keeps the target it had, and is one's still; it neither counts nor is counted as if it fought.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire leave those that have withdrawn out of it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Leavers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    REQUIRE(PlayUntil(55,
+                      [&]
+                      {
+                          return std::ranges::all_of(std::array{"gone", "left 1", "left 2"}, [&](std::string_view name)
+                                                     { return played.Unit(name)->HasWithdrawn(); });
+                      }));
+
+    REQUIRE(PlayUntil(70, [&] { return RatedBy(played, "guard") > 0; }));
+    const bool isAtFirst = FiresAt(played, "guard", "first");
+    const auto own = played.Unit(isAtFirst ? "first" : "other")->PartId;
+    const std::shared_ptr<MCMover> other = played.Unit(isAtFirst ? "other" : "first");
+    // Two of its script's turns and more.
+    constexpr int32_t Frames = 5 * FramesPerSecond;
+
+    for (int32_t frame = 0; frame < Frames; frame++)
+    {
+        for (const std::string_view name : {"left 1", "left 2"})
+        {
+            played.Unit(name)->GetPilot()->SetLastTarget(other);
+        }
+
+        for (const std::string_view name : {"here 1", "here 2"})
+        {
+            played.Unit(name)->GetPilot()->SetLastTarget(played.Unit("gone"));
+        }
+
+        MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+        CHECK(FirstRatedBy(played, "guard") == own);
     }
 }
 

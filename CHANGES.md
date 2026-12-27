@@ -411,6 +411,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Vehicles go to vehicle bays.
 - **Redux HD.** Computer units can focus their fire: each prefers the enemy that most of its side fires at, of those in
   its reach.
+- **Redux HD.** A computer unit with the order **Destroy Unit** fires at that unit though another enemy is nearer. The
+  original's fired at the nearest.
 - **Redux HD.** Set what a unit carries (**Equipment**, in its settings), and a single-player mission's starting 'Mechs,
   vehicles and MechWarriors (**Mission > Starting Force**) and shop (**Mission > Shop**). The original needed the
   mission's files changed by hand, and wrote over them at the next save.
