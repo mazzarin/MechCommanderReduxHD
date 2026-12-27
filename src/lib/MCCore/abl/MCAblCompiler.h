@@ -134,13 +134,13 @@ private:
     /// <summary>The scopes that can be open at once: global, module, function (a language rule: no nested functions).</summary>
     static constexpr int32_t MaxScopes = 3;
     /// <summary>
-    /// Port-only (Redux HD): how deep statements and expressions may be in one another: past it, each deeper one would
-    /// take the program's stack to its end (a damaged file's run of brackets). The deepest script known, of the game's
-    /// and the fan campaigns', is 21 deep.
+    /// Port-only (Redux HD): how deep statements, expressions and array types may be in one another: past it, each
+    /// deeper one would take the program's stack to its end (a damaged file's run of brackets). The deepest script
+    /// known, of the game's and the fan campaigns', is 21 deep.
     /// </summary>
     static constexpr int32_t MaxNesting = 256;
 
-    /// <summary>One statement or expression in the others being compiled, for as long as it is.</summary>
+    /// <summary>One statement, expression or array type in the others being compiled, for as long as it is.</summary>
     class MCNested
     {
     public:
@@ -362,7 +362,7 @@ private:
     std::array<MCAblSymbolId, MaxScopes> _Scopes{};
     /// <summary>The innermost open scope.</summary>
     int32_t _Level = 0;
-    /// <summary>How many statements and expressions being compiled are in one another (<see cref="MCNested"/>).</summary>
+    /// <summary>How many statements, expressions and array types are in one another now (<see cref="MCNested"/>).</summary>
     int32_t _Nesting = 0;
     /// <summary>Set while a code block is compiled: tokens are written to the code as they are scanned.</summary>
     bool _BlockFlag = false;

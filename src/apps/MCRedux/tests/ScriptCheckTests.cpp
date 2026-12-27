@@ -281,6 +281,54 @@ TEST_CASE(
     CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: nesting too deep.");
 }
 
+TEST_CASE("mission scripts: types built on one another without end, or on themselves, are a mistake")
+{
+    MCProbeMission mission;
+    const auto put = [&mission](std::string_view types)
+    {
+        mission.Put(GuardsScript,
+                    std::format("module Guard : integer;\r\ntype\r\n{}var\r\n    static Last x;\r\ncode\r\n"
+                                "    return(0);\r\nendmodule.\r\n",
+                                types));
+    };
+
+    // A type of no size is worked out again by each type built on it, and by those it's built on in turn.
+    const auto chain = [](size_t length)
+    {
+        std::string types = "    T0 = integer[0];\r\n";
+
+        for (size_t i = 1; i < length; i++)
+        {
+            types += std::format("    T{} = T{}[1];\r\n", i, i - 1);
+        }
+
+        return types + std::format("    Last = T{}[1];\r\n", length - 1);
+    };
+
+    put(chain(100));
+    CHECK_EQ(mission.Says(), "");
+    put(chain(1000));
+    CHECK(mission.Says().ends_with("nesting too deep."));
+
+    std::string dimensions = "1";
+
+    for (size_t i = 0; i < 1000; i++)
+    {
+        dimensions += ",1";
+    }
+
+    put(std::format("    Last = integer[{}];\r\n", dimensions));
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: nesting too deep.");
+    put("    Last = Last[3];\r\n");
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: undefined identifier.");
+    put("    Last = Last;\r\n");
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: undefined identifier.");
+    // Nor a constant.
+    mission.Put(GuardsScript,
+                "module Guard : integer;\r\nconst\r\n    Own = Own;\r\ncode\r\n    return(0);\r\nendmodule.\r\n");
+    CHECK_EQ(mission.Says(), "Its script guard.abl has a mistake on line 3: undefined identifier.");
+}
+
 /// A mission's file that says it has more parts than it does: the check ends with the last it has.
 TEST_CASE("mission scripts: a count of parts past those there doesn't hold the check")
 {

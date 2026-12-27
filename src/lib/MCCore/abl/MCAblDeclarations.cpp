@@ -128,6 +128,12 @@ auto MCAblCompiler::DoConst(MCAblSymbol& constant) -> void
             const MCAblValue& otherValue = other.Defn.Info.Constant.Value;
             const MCAblTypeId type = other.Type;
 
+            // Port-only (Redux HD): nor is a constant named in its own definition one yet.
+            if (type == MCAblTypeId::None)
+            {
+                SyntaxError(MCAblSyntaxError::UndefinedIdentifier);
+            }
+
             if (type == MCAblTypeId::Integer)
             {
                 value.Integer = negative ? -otherValue.Integer : otherValue.Integer;
@@ -253,8 +259,15 @@ auto MCAblCompiler::DoType() -> MCAblTypeId
         SyntaxError(MCAblSyntaxError::NotATypeIdentifier);
     }
 
-    NextToken();
     const MCAblTypeId elementType = Symbol(typeSymbol).Type;
+
+    // Port-only (Redux HD): a type named in its own definition isn't one yet: reading what it is crashed the game.
+    if (elementType == MCAblTypeId::None)
+    {
+        SyntaxError(MCAblSyntaxError::UndefinedIdentifier);
+    }
+
+    NextToken();
 
     if (Token() != MCAblToken::LBracket)
     {
@@ -265,14 +278,8 @@ auto MCAblCompiler::DoType() -> MCAblTypeId
     const MCAblTypeId arrayType = _Symbols.MakeType().Id;
     MCAblTypeId dimensionType = arrayType;
 
-    for (int32_t dimensions = 1;; dimensions++)
+    while (true)
     {
-        // Port-only (Redux HD): its size is worked out one dimension in another (ArraySize).
-        if (dimensions > MaxNesting)
-        {
-            SyntaxError(MCAblSyntaxError::NestingTooDeep);
-        }
-
         NextToken();
         bool validIndex = false;
         MCAblType& dimension = _Symbols.Type(dimensionType);
@@ -356,6 +363,8 @@ auto MCAblCompiler::EnumerationType() -> MCAblTypeId
 
 auto MCAblCompiler::ArraySize(MCAblType& type) -> int32_t
 {
+    // An array's further dimensions, and each type of no size it's built on, are worked out in turn.
+    const MCNested nested(*this);
     MCAblType& elementType = _Symbols.Type(type.Array.ElementType);
 
     if (elementType.Size == 0)
