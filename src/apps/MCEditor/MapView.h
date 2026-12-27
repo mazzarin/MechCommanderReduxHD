@@ -93,8 +93,9 @@ protected:
 
 public:
     /// <summary>The items of a right click's menu that aren't always on (<see cref="popupEnables"/>).</summary>
-    static constexpr std::array<UINT, 5> POPUP_EDIT_COMMANDS = {ID_EDIT_CUT, ID_EDIT_COPY, ID_EDIT_DUPLICATE,
-                                                                ID_EDIT_PASTE, ID_ROTATE_BUILDING};
+    static constexpr std::array<UINT, 7> POPUP_EDIT_COMMANDS = {
+        ID_EDIT_CUT,        ID_EDIT_COPY,         ID_EDIT_DUPLICATE,    ID_EDIT_PASTE,
+        ID_ROTATE_BUILDING, ID_BUILDING_SETTINGS, ID_DROP_ZONE_SETTINGS};
 
     MapView(const MapView&) = delete;
     MapView& operator=(const MapView&) = delete;
@@ -327,7 +328,7 @@ protected:
     void copyCommand();
     void pasteCommand(bool withGround);
     void duplicateCommand();
-    /// <summary>The object of the popup menu goes to <paramref name="side"/>, with what is linked to it.</summary>
+    /// <summary>The object of the popup menu goes to <paramref name="side"/>, with what it controls.</summary>
     void setClickedSide(int32_t side);
     /// <summary>The object of the popup menu is turned.</summary>
     void rotateClicked();

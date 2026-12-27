@@ -16,7 +16,7 @@ Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game with
 
 - [The Ground](#the-ground): [Terrain](#terrain), [Height](#height), [Water](#water), [Roads and
   Walls](#roads-and-walls), [Bridges](#bridges), [Forest, Trees and Rocks](#forest-trees-and-rocks)
-- [Buildings](#buildings): [Turrets](#turrets), [Gates](#gates), [Links](#links)
+- [Buildings](#buildings): [Building Settings](#building-settings), [Turrets](#turrets), [Gates](#gates), [Links](#links)
 - [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [A Sequence of
   Orders](#a-sequence-of-orders), [Equipment](#equipment), [When a Unit Comes into the
   Battle](#when-a-unit-comes-into-the-battle), [The Third Side](#the-third-side)
@@ -228,7 +228,7 @@ To open this guide in your browser, push F1. To open the part about the tool tha
 | 17 | **Lower Vertex** | Lowers the ground. |
 | 18 | **Make Hilly** | Makes the ground rough. |
 | 19 | **Flatten** | Makes the ground flat. |
-| 20 | **Link Buildings** | Connects a control building to the buildings that it controls. |
+| 20 | **Link Buildings** | Connects a control building or a power station to its buildings. |
 | 21 | **Unlink Buildings** | Removes these connections. |
 | 22 | **Damage** | Shows a building, a wall or a bridge as damaged. |
 | 23 | **Repair** | Removes that damage. |
@@ -527,6 +527,20 @@ buildings that cannot have a side.
 
 If you change the side of a control building, its linked buildings change with it.
 
+### Building Settings
+
+To open the settings, right-click the building. Then click **Building Settings**. The menu does not show it for a building
+that has no settings.
+
+| Field | Function |
+|---|---|
+| **Name for the Player** | The name that a player sees when the pointer is on the building, a maximum of 40 characters. If it is blank, the player sees the name of the type. |
+| **Names in the Game** | The names that the game has for buildings, such as **Sensor Power**. The name that you select goes into **Name for the Player**. The game shows it in the language of the player. |
+| **Animation at Start** | The animation that the building shows from the start, such as a power plant that operates. [These types](#buildings-in-the-file) have animations. |
+
+If the game shows no name for a building, the first two fields are gray. If its type has no animations, the last field is
+gray.
+
 ### Turrets
 
 1. On the **Buildings** page, find a turret. You can type "turret" in the search box.
@@ -567,7 +581,7 @@ A power station gives power to the buildings that you link to it. When it is des
 
 - A building can have a control and a power station. The editor links it to only one power station. In
   [the mission's file](#buildings-in-the-file), you can give it more: it stops when one of them is destroyed.
-- A building keeps its side when you link it to a power station.
+- A building keeps its side when you link it to a power station, and when you change the side of the station.
 - When you link a control to a power station, the buildings of that control stop too.
 - When you link a turret or a sensor tower to a power station, its control does not stop.
 - **Main Power (Off)** and **Auxiliary Power (Off)** are power stations too, if you link buildings to them.
@@ -580,6 +594,8 @@ To remove a link:
 
 1. Click **Tools > Unlink Buildings** (U).
 2. Click the linked building. To remove all the links of a control building, click the control building.
+3. If a dashed line stays on the building, click the building again. A building with a control and a power station has two
+   links, and each click removes one.
 
 ## Units
 
@@ -616,6 +632,7 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | **Goes for repairs at (%)** | When the unit goes to a repair bay. Refer to [Repairs](#repairs). |
 | **Own script** | The name of a script that you wrote for the unit. Refer to [Write Scripts](#write-scripts). |
+| **Focus fire** | The unit prefers the enemy that most units of its side fire at. Refer to [Focus Fire](#focus-fire). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
 The other fields show the order that you select in the list:
@@ -626,6 +643,8 @@ The other fields show the order that you select in the list:
 | **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short** (150 m), **Medium** (350 m) or **Long** (650 m) |
 | **Tactic** | How the unit attacks, such as **Attack rear**, **Fire from long** or **Flank left**. |
 | **Move Speed** | **Walk** or **Run** |
+| **Chase (blank for 650 m)** | How far the unit goes after an enemy, 275 to 10,000 meters. It cannot be less than the **Engage Radius**. |
+| **Least Enemy Value** | The unit attacks only an enemy that has this value or more, 1 to 10,000. If it is blank, the unit attacks all enemies. Refer to [The Value of an Enemy](#the-value-of-an-enemy). |
 
 If the unit is a target of objectives, a new alignment removes them. If the unit is the target of a different unit, that
 unit gets the order **Attack**. The editor asks you first, and does this when you click **OK**. If the orders of the unit
@@ -759,7 +778,10 @@ unit is in the bay, the unit waits. After the repair, it continues with its orde
 Each unit selects its own target, usually the enemy that is nearest to it. A unit that focuses its fire prefers the enemy
 that most units of its side fire at. A group with this setting is more dangerous: it destroys its first targets sooner.
 
-To set it, write `"focus fire": true` for the unit in [the mission file](#units-in-the-file).
+1. Open the settings of the unit.
+2. Select **Focus fire**.
+3. Click **OK**.
+4. Do this for each unit of the group.
 
 - The unit prefers only an enemy that its weapons can hit from its position. It does not go to a different enemy for this.
 - The preference is not absolute. A unit can stay on an enemy that is much nearer to it.
@@ -827,8 +849,17 @@ If units cannot move from a drop zone, the [Problems pane](#the-problems-pane) s
 zones, its command is gray.
 
 Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
-for each of them. The arrow points in the direction that the unit faces. To change this direction or the square, refer to
-[Drop Zones in the File](#drop-zones-in-the-file).
+for each of them. The arrow points in the direction that the unit faces.
+
+To change this direction or the square, right-click the drop zone. Then click **Drop Zone Settings**:
+
+| Field | Function |
+|---|---|
+| **Direction Units Face** | The direction that the four units face. North is the top of the screen. |
+| **Direction of the Square** | The direction from the first unit to the three other units |
+
+To change more than one drop zone, [select](#select) them first. Then right-click one of them. If a field is blank, the
+drop zones have different directions. The direction of each drop zone stays the same until you select one in the field.
 
 ## Objectives
 
@@ -1706,8 +1737,8 @@ A drop zone can be only a position, such as `[45, 180]`. To give its units a dif
 A direction is `"south"`, `"southeast"`, `"east"`, `"northeast"`, `"north"`, `"northwest"`, `"west"` or `"southwest"`. North
 is the top of the screen.
 
-You can set `"facing"` and `"square"` only in this file. No box of the editor shows them. In a match, each player sees them,
-also a player who has an earlier version of the game.
+The editor shows these directions in [**Drop Zone Settings**](#drop-zones). In a match, each player sees them, also a player
+who has an earlier version of the game.
 
 ### Buildings in the File
 
@@ -1725,7 +1756,8 @@ The other buildings stay on the map, but the file does not have them.
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
-You can set `"salvage"`, `"label"` and `"animation"` only in this file. No box of the editor shows them.
+You can set `"salvage"` only in this file. No box of the editor shows it. [Building Settings](#building-settings) has the
+label and the animation.
 
 These building types have animations:
 
@@ -1811,8 +1843,6 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
 
-You can set `"chase"` and `"least value"` only in this file. No box of the editor shows them.
-
 #### The Value of an Enemy
 
 A unit attacks the enemy that has the highest value. A 'Mech has a value of some thousands, a turret 50, and most vehicles
@@ -1824,7 +1854,7 @@ The game multiplies the value:
 - by 2 if the unit attacks that enemy now
 - by 1.5 if the enemy attacks the unit
 
-For example, a unit with a `"least value"` of 200 attacks 'Mechs, but no small vehicle or turret that is not near it.
+For example, a unit with a **Least Enemy Value** of 200 attacks 'Mechs, but no small vehicle or turret that is not near it.
 
 ### Objectives in the File
 
@@ -2471,6 +2501,8 @@ These functions are not in the 1998 editor:
 - Orders to destroy walls and bridges, to withdraw and to start again
 - [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
+- A name and an animation for a [building](#building-settings)
+- The directions of the units and of their square at a [drop zone](#drop-zones)
 - 8 objectives, with more types, a number, a time limit and a reward
 - The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather

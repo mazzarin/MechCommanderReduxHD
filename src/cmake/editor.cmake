@@ -15,7 +15,7 @@ endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool BuildingLooks ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DrawnState DropZoneEdit DropZoneRecord EditorAction EditorFiles EditorGuide
+foreach(name BrushTool BuildingLooks BuildingSettingsEdit ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DrawnState DropZoneEdit DropZoneRecord DropZoneSettingsEdit EditorAction EditorFiles EditorGuide
              EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit EventSettingsLayout EventsBoxEdit FileNumbers FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HdMapDrawer HdTacticalMap HeightEdit HillTool IconPaths JetDatabase KeptMovement
@@ -27,7 +27,7 @@ foreach(name BrushTool BuildingLooks ControlLink DamageTool DaoDatabase DaoRecor
              MissionForceAction
              OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack
-             MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary Objective
+             MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary ObjectSettingsAction Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
              TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord UnitSettingsEdit VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror

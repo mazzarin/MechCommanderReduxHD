@@ -28,17 +28,6 @@ namespace
         caption.LoadString(MESSAGE_CAPTION);
         return window.MessageBox(message, caption, buttons);
     }
-
-    /// <summary>Fills <paramref name="list"/> with <paramref name="lines"/>, line <paramref name="chosen"/> chosen.</summary>
-    void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
-    {
-        for (const CString& line : lines)
-        {
-            list.AddString(line);
-        }
-
-        list.SetCurSel(chosen);
-    }
 }
 
 UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
@@ -114,6 +103,7 @@ BOOL UnitSettingsDialog::OnInitDialog()
     // Port-only (Redux HD): how much of it is left when it goes for repairs.
     SendDlgItemMessage(IDC_REPAIRS_AT, EM_LIMITTEXT, UnitSettingsEdit::LONGEST_REPAIRS_AT, 0);
     SetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
+    CheckDlgButton(IDC_FOCUS_FIRE, edit.focusFire ? BST_CHECKED : BST_UNCHECKED);
 
     if (edit.isInfantry())
     {
@@ -146,8 +136,8 @@ BOOL UnitSettingsDialog::OnInitDialog()
     showEntryTime();
     showUnitNumber();
     showEquipment();
-    fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
-    fillList(pilotList, edit.pilots(), edit.pilot);
+    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
+    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot);
 
     ordersDialog = std::make_unique<UnitOrdersDialog>(edit.order(), this, [this](int32_t kind)
                                                       { changeOrder([this, kind] { edit.changeKind(kind); }); });
@@ -293,6 +283,7 @@ void UnitSettingsDialog::read()
     edit.entry = static_cast<UnitSettingsEdit::Entry>(entryChoice);
     GetDlgItemText(IDC_ENTRY_TIME, edit.entryTime);
     GetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
+    edit.focusFire = IsDlgButtonChecked(IDC_FOCUS_FIRE) != BST_UNCHECKED;
     GetDlgItemText(IDC_UNIT_SCRIPT, edit.script);
     ordersDialog->read();
 }
@@ -351,6 +342,10 @@ void UnitSettingsDialog::OnOK()
     else if (refusal->at == At::OrderValue)
     {
         ordersDialog->focusField(refusal->field);
+    }
+    else if (refusal->at == At::OrderChase)
+    {
+        ordersDialog->focusChase();
     }
 }
 

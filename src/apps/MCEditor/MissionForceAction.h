@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "EditorAction.h"
+#include "ObjectSettingsAction.h"
 #include "mission/MCMissionForce.h"
 
 class MoverObject;
@@ -51,12 +52,9 @@ public:
     bool undo() override;
 
 private:
-    /// <summary>A unit by its look and its cell: another step may have made it again.</summary>
     struct Unit
     {
-        uint32_t id = 0;
-        int32_t col = 0;
-        int32_t row = 0;
+        ObjectPlace of;
         std::optional<std::vector<MCNamedCount>> equipment;
         /// <summary>A 'Mech's variant; none for a vehicle.</summary>
         std::optional<int32_t> variant;

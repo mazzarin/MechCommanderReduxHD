@@ -17,6 +17,8 @@ std::string_view guideHeading(GuideTopic topic)
             return "Buildings";
         case GuideTopic::Units:
             return "Units";
+        case GuideTopic::DropZones:
+            return "Drop Zones";
         case GuideTopic::Select:
             return "Select";
         case GuideTopic::Ground:

@@ -409,8 +409,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for the whole mission.
 - **Redux HD.** A computer unit can go to a repair bay of its side once it is damaged so far, and come back mended.
   Vehicles go to vehicle bays.
-- **Redux HD.** Computer units can focus their fire: each prefers the enemy that most of its side fires at, of those in
-  its reach.
+- **Redux HD.** Computer units can focus their fire (**Focus fire**, in a unit's settings): each prefers the enemy that
+  most of its side fires at, of those in its reach.
 - **Redux HD.** A computer unit with the order **Destroy Unit** fires at that unit though another enemy is nearer. The
   original's fired at the nearest.
 - **Redux HD.** A copy of one of the game's maps keeps the pavement and tracks under its buildings, and the places where a
@@ -1328,15 +1328,17 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
   original took whatever stood there for the area's flag.
 - A turret control that is moved stays linked to its power station.
+- A side chosen in a building's menu can be undone.
 - **Redux HD.** A power station can be linked to sensor controls, and to turrets and sensor towers by themselves: those stop
   when it is destroyed, and their control goes on. The two plants that stand still, "Main Power (Off)" and "Auxiliary Power
   (Off)", can be linked too.
-- **Redux HD.** A unit's orders can say how far it follows an enemy, and how much an enemy must be worth before it attacks
-  it, so a strong unit doesn't stop for a small vehicle.
+- **Redux HD.** A unit's orders can say how far it follows an enemy (**Chase**), and how much an enemy must be worth before
+  it attacks it (**Least Enemy Value**), so a strong unit doesn't stop for a small vehicle.
 - **Redux HD.** A building can have a name of the map maker's own for the player who points at it, and show one of its type's
-  animations from the start: a power plant at work, a marker's lights. A copy of a finished map keeps those its script gives.
-- **Redux HD.** A drop zone can say which way its four units face and which way their square goes from it, and the map shows
-  where they stand. A copy of a finished map keeps its own.
+  animations from the start: a power plant at work, a marker's lights (**Building Settings**, in its menu). A copy of a
+  finished map keeps those its script gives.
+- **Redux HD.** A drop zone can say which way its four units face and which way their square goes from it (**Drop Zone
+  Settings**, in its menu), and the map shows where they stand. A copy of a finished map keeps its own.
 - A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
   middle on the spot clicked, and kept a step to undo for it.
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.

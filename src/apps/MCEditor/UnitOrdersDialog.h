@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "OrderEdit.h"
@@ -50,6 +51,8 @@ public:
     void deleteFields();
     /// <summary>Gives the keys to the field of the order's value <paramref name="field"/>.</summary>
     void focusField(size_t field);
+    /// <summary>Gives the keys to how far the unit follows an enemy.</summary>
+    void focusChase();
 
     /// <summary>
     /// Port-only (Redux HD): leaves the keys to the dialog this is a part of, so that Tab goes through both and their
@@ -82,6 +85,13 @@ protected:
     void showCommon();
     /// <summary>Shows what ends the order, and a patrol's rounds.</summary>
     void showEnd();
+    /// <summary>Shows how the unit follows and chooses its enemies.</summary>
+    void showEnemies();
+    /// <summary>
+    /// Shows <paramref name="controls"/>, or hides them, after all the others for Tab: the order's own fields are made again
+    /// with each order.
+    /// </summary>
+    void showLast(std::span<const int> controls, bool isShown);
     /// <summary>The place of a field at <paramref name="place"/> of the row <paramref name="control"/> is in.</summary>
     CRect fieldPlace(int control, const OrderEdit::Place& place);
 

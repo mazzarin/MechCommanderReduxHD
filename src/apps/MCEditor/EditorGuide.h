@@ -16,6 +16,7 @@ enum class GuideTopic : uint8_t
     Roads,
     Buildings,
     Units,
+    DropZones,
     Select,
     Ground,
 };

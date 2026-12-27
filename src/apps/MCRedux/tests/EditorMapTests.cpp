@@ -30,6 +30,7 @@
 #include "../../MCEditor/MultiMap.h"
 #include "../../MCEditor/ObjectCopy.h"
 #include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/ObjectSettingsAction.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/PasteTool.h"
 #include "../../MCEditor/RotateTool.h"
@@ -1378,6 +1379,53 @@ TEST_CASE("Map editor: a power station's turrets and sensors are linked again as
     CHECK_EQ(map.objectCoveringCell(200, 120)->side, MCMapSide::Third);
 }
 
+/// <summary>
+/// A control's new side is that of what it controls too; a power station's is its own alone, whatever is linked to it. Each is
+/// one step to undo, and none when nothing changes.
+/// </summary>
+TEST_CASE("Editor tools: a building's new side goes to what it controls, not to what it gives power to")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-sides", Power);
+    EditorMap& map = opened.Map();
+    const auto sides = [&opened]
+    {
+        std::map<std::string, int32_t> all;
+
+        for (const char* const name :
+             {"station", "guns", "gun one", "gun two", "plant", "lone gun", "mast", "sensors", "far mast"})
+        {
+            all.emplace(name, opened.Get(name).side);
+        }
+
+        return all;
+    };
+
+    // The building, and those that go to Team 1 with it.
+    const std::pair<const char*, std::vector<const char*>> changes[] = {
+        {"station", {"station"}}, {"plant", {"plant"}}, {"guns", {"guns", "gun one", "gun two"}}};
+
+    for (const auto& [name, changed] : changes)
+    {
+        const std::map<std::string, int32_t> before = sides();
+        std::map<std::string, int32_t> after = before;
+        std::ranges::for_each(changed, [&after](const char* one) { after[one] = MCMapSide::Team1; });
+        const std::unique_ptr<EditorAction> action = giveSide(map, opened.Get(name), MCMapSide::Team1);
+        REQUIRE(action != nullptr);
+        CHECK(sides() == after);
+        CHECK(giveSide(map, opened.Get(name), MCMapSide::Team1) == nullptr);
+        CHECK(action->undo());
+        CHECK(sides() == before);
+        CHECK(action->redo());
+        CHECK(sides() == after);
+        CHECK(action->undo());
+    }
+}
+
 /// <summary>A turret linked to a power plant keeps its control and its side; each link is undone and unlinked by itself.</summary>
 TEST_CASE("Editor tools: a turret has a control and a power station")
 {
@@ -1419,6 +1467,24 @@ TEST_CASE("Editor tools: a turret has a control and a power station")
     CHECK(linking->redo());
     CHECK(has(plant));
     CHECK_EQ(gun.side, side);
+
+    // A click takes one of the two links, the next the other; one undo has both again.
+    LinkTool unlink(opened.Document, false);
+    unlink.begin(map);
+    const POINT at = ViewOf(map, gun);
+    CHECK(unlink.canApply(map, at.x, at.y, 0));
+    CHECK(unlink.apply(map, at.x, at.y, 0));
+    CHECK(has(plant) != has(control));
+    CHECK(unlink.canApply(map, at.x, at.y, 0));
+    CHECK(unlink.apply(map, at.x, at.y, 0));
+    CHECK(!has(plant));
+    CHECK(!has(control));
+    CHECK(!unlink.canApply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> unlinking(unlink.end());
+    REQUIRE(unlinking != nullptr);
+    CHECK(unlinking->undo());
+    CHECK(has(plant));
+    CHECK(has(control));
 }
 
 /// <summary>

@@ -5,6 +5,7 @@
 #include "EditorWindow.h"
 #include "MapPickTool.h"
 #include "MapView.h"
+#include "lib/MCOptionalRef.h"
 #include "platform/MCSdlHandle.h"
 
 // Port-only (Redux HD): the map in the editor's window on the systems without MFC: MapView drawn into a texture, a pixel
@@ -114,6 +115,8 @@ public:
     /// <summary>The unit at <paramref name="point"/> of the window's pixels, and the one last clicked for its menu; null for none.</summary>
     MoverObject* unitAt(SDL_FPoint point) const;
     MoverObject* unitOfMenu() const;
+    /// <summary>The building last clicked for its menu, if it has settings.</summary>
+    MCOptionalRef<EditorObject> buildingOfMenu() const;
     bool popupHas(UINT id) const { return popupEnables(id); }
     CString settingText() const { return missionSetting(); }
     /// <summary>The middle of cell <paramref name="col"/>, <paramref name="row"/> in the window's pixels.</summary>

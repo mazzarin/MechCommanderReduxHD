@@ -203,7 +203,7 @@ TEST_CASE("Map editor: the pages Help opens are parts of the guide")
     }
 
     for (const GuideTopic topic : {GuideTopic::Terrain, GuideTopic::Roads, GuideTopic::Buildings, GuideTopic::Units,
-                                   GuideTopic::Select, GuideTopic::Ground})
+                                   GuideTopic::DropZones, GuideTopic::Select, GuideTopic::Ground})
     {
         // Once: the page numbers a second heading of the same words.
         CHECK_EQ(headings[std::string(guideHeading(topic))], 1);

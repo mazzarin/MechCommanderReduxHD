@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "MapView.h"
 #include "BrushTool.h"
+#include "BuildingSettingsEdit.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "DropZoneEdit.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "GroupAction.h"
@@ -15,6 +17,7 @@
 #include "MoverObject.h"
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
+#include "ObjectSettingsAction.h"
 #include "OverlayTools.h"
 #include "PasteTool.h"
 #include "PlaceMoverTool.h"
@@ -30,6 +33,7 @@
 #include "resource.h"
 
 #include <bit>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -807,43 +811,12 @@ void MapView::setClickedSide(int32_t side)
     }
 
     playClickSound();
-    EditorMap& editorMap = *map();
+
     // EB-136 fixed: the original doesn't mark the mission changed, so a session of only side changes was lost without
-    // the question to save it on closing.
-    bool changed = false;
-    const auto setSide = [side, &changed](EditorObject& object)
+    // the question to save it on closing. Port: it's a step to undo, which marks it.
+    if (std::unique_ptr<SideAction> action = giveSide(*map(), *clickedObject, side); action != nullptr)
     {
-        changed = changed || object.side != side;
-        object.side = side;
-    };
-
-    if (!isMoverClass(objectIdClass(clickedObject->id)))
-    {
-        // A control structure's linked structures go to its side.
-        if (const ControlLink* link = editorMap.controlLinkFor(*clickedObject); link != nullptr)
-        {
-            if (const int32_t count = link->linkedCount(); count != 0)
-            {
-                std::vector<POINT> cells(count);
-                link->getLinkedCells(cells.data(), count);
-
-                for (const POINT& cell : cells)
-                {
-                    // EB-090: the original writes the side through a null object when no object is on the cell.
-                    if (EditorObject* linked = editorMap.objectAt(cell.x, cell.y); linked != nullptr)
-                    {
-                        setSide(*linked);
-                    }
-                }
-            }
-        }
-    }
-
-    setSide(*clickedObject);
-
-    if (changed)
-    {
-        mapDocument().SetModifiedFlag(TRUE);
+        undoList->push(action.release());
     }
 }
 
@@ -1687,6 +1660,12 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
         return {.menu = IDR_UNIT_POPUP};
     }
 
+    // Port-only (Redux HD): a drop zone's own; it had the buildings', with no sides and no Rotate.
+    if (objectIdClass(object->id) == OBJECT_CLASS_DROPZONE)
+    {
+        return {.menu = IDR_DROP_ZONE_POPUP};
+    }
+
     PopupMenu popup{.menu = buildingMenu};
 
     switch (object->side)
@@ -1728,6 +1707,13 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
         popup.removed.push_back(ID_ROTATE_BUILDING);
     }
 
+    const bool hasSettings = BuildingSettingsEdit::isFor(*object);
+
+    if (!hasSettings)
+    {
+        popup.removed.push_back(ID_BUILDING_SETTINGS);
+    }
+
     EditorMap& editorMap = *map();
 
     // The side can't change for an object an objective refers to, one whose class takes no links (but for a vehicle bay
@@ -1745,10 +1731,10 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
         }
     }
 
-    // The sides, and the separator below them when Rotate is gone. Port-only (Redux HD): by command, as a match map's
-    // menu has a third side's too; the separator is then the first item.
+    // The sides, and the separator below them when Rotate and Building Settings are gone. Port-only (Redux HD): by
+    // command, as a match map's menu has a third side's too; the separator is then the first item.
     popup.removed.insert(popup.removed.end(), {ID_ALLIED, ID_ENEMY, ID_THIRD_SIDE, ID_NEUTRAL});
-    popup.startsWithSeparator = !turns;
+    popup.startsWithSeparator = !turns && !hasSettings;
     return popup;
 }
 
@@ -1759,7 +1745,7 @@ bool MapView::popupEnables(UINT command) const
         return canPasteObjects();
     }
 
-    if (command == ID_ROTATE_BUILDING)
+    if (command == ID_ROTATE_BUILDING || command == ID_BUILDING_SETTINGS || command == ID_DROP_ZONE_SETTINGS)
     {
         return canEditObjects();
     }
@@ -1789,6 +1775,8 @@ bool MapView::waitsForPick(UINT id)
                                          ID_EDIT_FIND,
                                          IDS_ASSIGN_A_SPECIFIC_HEIGHT,
                                          ID_UNIT_SETTINGS,
+                                         ID_BUILDING_SETTINGS,
+                                         ID_DROP_ZONE_SETTINGS,
                                          ID_MISSION_OBJECTIVES_TEAM_1,
                                          ID_MISSION_OBJECTIVES_TEAM_2,
                                          ID_MISSION_SETTINGS_TEAM_1,
@@ -2049,6 +2037,11 @@ CommandState MapView::stateOf(UINT id)
         case ID_ROTATE_BUILDING:
             // Port: the object turned is a new one, so not while its settings or an objective about it are open.
             return {.isEnabled = canEditObjects() && clickedObject != nullptr && clickedObject->hasOtherFrame()};
+        case ID_BUILDING_SETTINGS:
+            return {.isEnabled =
+                        canEditObjects() && clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)};
+        case ID_DROP_ZONE_SETTINGS:
+            return {.isEnabled = canEditObjects() && !selectedDropZones(*map()).empty()};
         case ID_MISSION_DROP_ZONES_TEAM_1:
             return {.isEnabled = dropZonesOf(PLAYER_SIDE) <= MAX_DROP_ZONES, .isChecked = isTool};
         case ID_MISSION_DROP_ZONES_TEAM_2:

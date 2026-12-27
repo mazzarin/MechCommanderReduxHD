@@ -21,6 +21,7 @@ namespace
     // fields.rml's elements.
     constexpr char CAPTION[] = "caption";
     constexpr char FIELDS[] = "fields";
+    constexpr char HELP[] = "help";
 
     constexpr char HIDDEN_CLASS[] = "hidden";
     constexpr char OFF_CLASS[] = "off";
@@ -263,6 +264,9 @@ std::optional<BoxFieldChange> BoxFields::take(const UiAct& act)
 void FieldsBox::opened(Rml::ElementDocument& document)
 {
     document.GetElementById(CAPTION)->SetInnerRML(uiText(_caption));
+    Rml::Element& line = *document.GetElementById(HELP);
+    line.SetInnerRML(uiText(help()));
+    line.SetClass(HIDDEN_CLASS, help().IsEmpty());
     _fields.attach(document);
     show();
     const std::vector<BoxField> shown = fields();
