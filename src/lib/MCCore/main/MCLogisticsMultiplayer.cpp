@@ -1228,7 +1228,15 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     Assert(ReadEntry(file, "NumDropZones", value), 0, "Could not find numdropzones");
     out << "l NumDropZones = " << value << '\n';
     Assert(ReadText(file, std::format("{}BriefingFile", side), 0x1ff, text), 0, "Could not find briefing file");
-    out << "st BriefingFile = \"" << text << "\"" << '\n' << '\n';
+    out << "st BriefingFile = \"" << text << "\"" << '\n';
+
+    // Port-only: the fan maps' table has its objectives' names by the Inner Sphere's (MCScenario::LoadObjectives).
+    if (ReadText(file, "ISBriefingFile", 0x1ff, text))
+    {
+        out << "st ISBriefingFile = \"" << text << "\"" << '\n';
+    }
+
+    out << '\n';
 
     // Each side's artillery, shared out among its players ([0] Inner Sphere, [1] Clans).
     std::array<int32_t, 2> largeStrikes{};
