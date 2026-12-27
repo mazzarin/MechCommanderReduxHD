@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <iterator>
 
 namespace
 {
@@ -53,6 +54,15 @@ std::optional<int32_t> gameTextOf(std::string_view label)
     const auto found = std::ranges::find_if(GAME_LABELS, [label](const GameLabel& known)
                                             { return std::ranges::equal(known.label, label, isSameLetter); });
     return found != std::ranges::end(GAME_LABELS) ? std::optional(found->text) : std::nullopt;
+}
+
+std::vector<std::string> gameBuildingLabels()
+{
+    std::vector<std::string> labels;
+    std::ranges::transform(GAME_LABELS, std::back_inserter(labels),
+                           [](const GameLabel& known) { return std::string(known.label); });
+    std::ranges::sort(labels);
+    return labels;
 }
 
 std::optional<std::string> buildingLabelOf(std::string_view text)

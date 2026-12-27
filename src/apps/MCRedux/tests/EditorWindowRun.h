@@ -50,6 +50,39 @@ namespace MCEditorWindowRun
         REQUIRE_EQ(MCEditorTestGame::Said(), "");
     }
 
+    /// <summary>A game of its own with <see cref="OwnMap"/> in it.</summary>
+    struct OwnGame
+    {
+        OwnGame(const char* name, std::string_view text) : Game(name)
+        {
+            MCTestGame::OpenFastFiles();
+            Game.TakeUnitArchive();
+            MakeOwnMap(Game, text);
+        }
+
+        MCEditorTestGame Game;
+    };
+
+    /// <summary>
+    /// The same with the map open. The document is made after the game: the one that makes the map there takes the
+    /// editor's shared parts with it as it goes.
+    /// </summary>
+    struct OwnGameOpen : OwnGame
+    {
+        OwnGameOpen(const char* name, std::string_view text) : OwnGame(name, text)
+        {
+            REQUIRE(Document.openMissions() != nullptr);
+            REQUIRE(Document.openMission(CString(std::string(OwnMap).c_str()), true));
+        }
+
+        EditorMap& Map() { return *Document.map; }
+
+        /// <summary>The mission as its text has it.</summary>
+        std::string Text() { return MCMissionText(missionOf(Map())); }
+
+        MapDocument Document;
+    };
+
     /// <summary>
     /// Runs the window by <paramref name="script"/> on the game in <paramref name="game"/>, unseen, with what else
     /// <paramref name="options"/> say, and checks that every step went well.

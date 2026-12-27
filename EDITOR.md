@@ -16,7 +16,7 @@ Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game with
 
 - [The Ground](#the-ground): [Terrain](#terrain), [Height](#height), [Water](#water), [Roads and
   Walls](#roads-and-walls), [Bridges](#bridges), [Forest, Trees and Rocks](#forest-trees-and-rocks)
-- [Buildings](#buildings): [Turrets](#turrets), [Gates](#gates), [Links](#links)
+- [Buildings](#buildings): [Building Settings](#building-settings), [Turrets](#turrets), [Gates](#gates), [Links](#links)
 - [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [A Sequence of
   Orders](#a-sequence-of-orders), [Equipment](#equipment), [When a Unit Comes into the
   Battle](#when-a-unit-comes-into-the-battle), [The Third Side](#the-third-side)
@@ -526,6 +526,20 @@ The menu does not show the sides if a control building or an objective uses the 
 buildings that cannot have a side.
 
 If you change the side of a control building, its linked buildings change with it.
+
+### Building Settings
+
+To open the settings, right-click the building. Then click **Building Settings**. The menu does not show it for a building
+that has no settings.
+
+| Field | Function |
+|---|---|
+| **Name for the Player** | The name that a player sees when the pointer is on the building, a maximum of 40 characters. If it is blank, the player sees the name of the type. |
+| **Names in the Game** | The names that the game has for buildings, such as **Sensor Power**. The name that you select goes into **Name for the Player**. The game shows it in the language of the player. |
+| **Animation at Start** | The animation that the building shows from the start, such as a power plant that operates. [These types](#buildings-in-the-file) have animations. |
+
+If the game shows no name for a building, the first two fields are gray. If its type has no animations, the last field is
+gray.
 
 ### Turrets
 
@@ -1706,7 +1720,8 @@ The other buildings stay on the map, but the file does not have them.
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
-You can set `"salvage"`, `"label"` and `"animation"` only in this file. No box of the editor shows them.
+You can set `"salvage"` only in this file. No box of the editor shows it. [Building Settings](#building-settings) has the
+label and the animation.
 
 These building types have animations:
 
@@ -2450,6 +2465,7 @@ These functions are not in the 1998 editor:
 - Orders to destroy walls and bridges, to withdraw and to start again
 - [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
+- A name and an animation for a [building](#building-settings)
 - 8 objectives, with more types, a number, a time limit and a reward
 - The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather

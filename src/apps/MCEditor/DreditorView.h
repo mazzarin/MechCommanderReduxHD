@@ -511,6 +511,15 @@ protected:
     afx_msg void OnUpdateRotateBuilding(CCmdUI* pCmdUI);
 
     /// <summary>
+    /// Port-only (Redux HD): handles ON_COMMAND(ID_BUILDING_SETTINGS), a building's right click: the box of its name for the
+    /// player and its animation.
+    /// </summary>
+    afx_msg void OnBuildingSettings();
+
+    /// <summary>Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS).</summary>
+    afx_msg void OnUpdateBuildingSettings(CCmdUI* pCmdUI);
+
+    /// <summary>
     /// Port-only: handles ON_COMMAND_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT), Mission > Time of
     /// Day: sets the mission's time of day, and marks the document changed if it was another.
     /// </summary>

@@ -71,6 +71,7 @@
 #define IDD_EVENTS_DIALOG                     2303
 #define IDD_EVENT_PART_DIALOG                 2304
 #define IDD_OBJECTIVE_MORE_DIALOG             2130
+#define IDD_BUILDING_SETTINGS_DIALOG          2131
 
 // Dialog controls
 #define IDC_VARIANT_A                  10
@@ -267,6 +268,7 @@
 #define ID_FILE_SAVE_MAP_ONLY        32911
 #define ID_VIEW_TACTICAL_MAP         32912
 #define ID_KEY_F10                   32913
+#define ID_BUILDING_SETTINGS         32914
 
 // Strings
 #define IDS_MECHCOMMANDER                                          1
@@ -691,6 +693,14 @@
 #define IDC_LEAST_VALUE               2430
 #define IDS_ORDER_CHASE_LEAST         2431
 #define IDS_ORDER_CHASE_ENGAGE        2432
+#define IDC_BUILDING_NAME_LABEL       2433
+#define IDC_BUILDING_NAME             2434
+#define IDC_BUILDING_GAME_NAME_LABEL  2435
+#define IDC_BUILDING_GAME_NAME        2436
+#define IDC_BUILDING_ANIMATION_LABEL  2437
+#define IDC_BUILDING_ANIMATION        2438
+#define IDS_BUILDING_SETTINGS_OF_S    2439
+#define IDS_BUILDING_NAME_WRONG       2440
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 

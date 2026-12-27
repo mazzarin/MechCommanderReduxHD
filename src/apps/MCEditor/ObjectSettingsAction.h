@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "EditorAction.h"
@@ -44,6 +45,30 @@ private:
     EditorMap& _map;
     std::vector<Side> _sides;
 };
+
+/// <summary>A building's name for a player and its animation (BuildingLooks.h): those before, swapped in and out.</summary>
+class LooksAction : public EditorAction
+{
+public:
+    /// <summary>An action that keeps what <paramref name="building"/> has before the change.</summary>
+    LooksAction(EditorMap& map, const EditorObject& building);
+
+    bool redo() override;
+    bool undo() override;
+
+private:
+    EditorMap& _map;
+    ObjectPlace _of;
+    std::string _label;
+    int32_t _animation;
+};
+
+/// <summary>
+/// Gives <paramref name="building"/> the name <paramref name="label"/> and the animation <paramref name="animation"/>: one
+/// step to undo, or none when it has both.
+/// </summary>
+std::unique_ptr<LooksAction> giveLooks(EditorMap& map, EditorObject& building, const std::string& label,
+                                       int32_t animation);
 
 /// <summary>
 /// Puts <paramref name="object"/> on <paramref name="side"/>, and what it controls with it. What a power station feeds keeps

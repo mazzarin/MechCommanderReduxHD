@@ -1331,7 +1331,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A unit's orders can say how far it follows an enemy (**Chase**), and how much an enemy must be worth before
   it attacks it (**Least Enemy Value**), so a strong unit doesn't stop for a small vehicle.
 - **Redux HD.** A building can have a name of the map maker's own for the player who points at it, and show one of its type's
-  animations from the start: a power plant at work, a marker's lights. A copy of a finished map keeps those its script gives.
+  animations from the start: a power plant at work, a marker's lights (**Building Settings**, in its menu). A copy of a
+  finished map keeps those its script gives.
 - A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
   middle on the spot clicked, and kept a step to undo for it.
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.

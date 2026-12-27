@@ -9,8 +9,9 @@
 
 namespace
 {
-    /// <summary>The step's name in the Edit menu.</summary>
+    /// <summary>The steps' names in the Edit menu.</summary>
     constexpr const char* SIDE_NAME = "Side";
+    constexpr const char* LOOKS_NAME = "Building Settings";
 }
 
 ObjectPlace::ObjectPlace(const EditorObject& object) : id(object.id), col(object.cellCol), row(object.cellRow)
@@ -56,6 +57,41 @@ bool SideAction::redo()
 bool SideAction::undo()
 {
     return redo();
+}
+
+LooksAction::LooksAction(EditorMap& map, const EditorObject& building)
+    : EditorAction(LOOKS_NAME), _map(map), _of(building), _label(building.label), _animation(building.animation)
+{
+}
+
+bool LooksAction::redo()
+{
+    if (const MCOptionalRef<EditorObject> building = _of.findOn(_map); building.has_value())
+    {
+        std::swap(building->get().label, _label);
+        std::swap(building->get().animation, _animation);
+    }
+
+    return true;
+}
+
+bool LooksAction::undo()
+{
+    return redo();
+}
+
+std::unique_ptr<LooksAction> giveLooks(EditorMap& map, EditorObject& building, const std::string& label,
+                                       int32_t animation)
+{
+    if (building.label == label && building.animation == animation)
+    {
+        return nullptr;
+    }
+
+    auto action = std::make_unique<LooksAction>(map, building);
+    building.label = label;
+    building.animation = animation;
+    return action;
 }
 
 std::unique_ptr<SideAction> giveSide(EditorMap& map, EditorObject& object, int32_t side)

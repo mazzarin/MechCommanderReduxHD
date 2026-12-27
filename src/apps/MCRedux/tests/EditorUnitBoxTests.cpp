@@ -67,29 +67,9 @@ namespace
     constexpr size_t PathField = 2;
     constexpr size_t EscortedField = 1;
 
-    /// <summary>A game of its own with the map in it.</summary>
-    struct OwnGame
+    struct OpenMap : OwnGameOpen
     {
-        explicit OwnGame(const char* name) : Game(name)
-        {
-            MCTestGame::OpenFastFiles();
-            Game.TakeUnitArchive();
-            MakeOwnMap(Game, Mission);
-        }
-
-        MCEditorTestGame Game;
-    };
-
-    /// <summary>The same with the map open. The document is made after the game, as EditorObjectiveBoxTests.cpp's is.</summary>
-    struct OpenMap : OwnGame
-    {
-        explicit OpenMap(const char* name) : OwnGame(name)
-        {
-            REQUIRE(Document.openMissions() != nullptr);
-            REQUIRE(Document.openMission(CString(std::string(OwnMap).c_str()), true));
-        }
-
-        EditorMap& Map() { return *Document.map; }
+        explicit OpenMap(const char* name) : OwnGameOpen(name, Mission) {}
 
         MoverObject& UnitAt(const POINT& cell)
         {
@@ -115,11 +95,6 @@ namespace
 
             return pick;
         }
-
-        /// <summary>The mission as its text has it.</summary>
-        std::string Text() { return MCMissionText(missionOf(Map())); }
-
-        MapDocument Document;
     };
 
     std::string Text(const CString& text)
@@ -640,7 +615,7 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
     std::string byWindow;
 
     {
-        const OwnGame own("unit-window");
+        const OwnGame own("unit-window", Mission);
         RunWindow(
             own.Game,
             std::format("menu File > Open...\n"

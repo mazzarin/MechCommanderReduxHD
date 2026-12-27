@@ -8,6 +8,7 @@
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "BrushTool.h"
+#include "BuildingSettingsDialog.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
 #include "EventsDialog.h"
@@ -693,6 +694,8 @@ ON_UPDATE_COMMAND_UI(ID_TOOLS_ROTATE, &DreditorView::OnUpdateToolsRotate)
 ON_MESSAGE(WM_EDITOR_PICK, &DreditorView::OnPickOnMap)
 ON_COMMAND(ID_ROTATE_BUILDING, &DreditorView::OnRotateBuilding)
 ON_UPDATE_COMMAND_UI(ID_ROTATE_BUILDING, &DreditorView::OnUpdateRotateBuilding)
+ON_COMMAND(ID_BUILDING_SETTINGS, &DreditorView::OnBuildingSettings)
+ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS, &DreditorView::OnUpdateBuildingSettings)
 ON_COMMAND_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT, &DreditorView::OnMissionTimeOfDay)
 ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT,
                            &DreditorView::OnUpdateMissionTimeOfDay)
@@ -1639,6 +1642,22 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
 }
 
 void DreditorView::OnUpdateRotateBuilding(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(stateOf(pCmdUI->m_nID).isEnabled);
+}
+
+void DreditorView::OnBuildingSettings()
+{
+    if (clickedObject == nullptr)
+    {
+        return;
+    }
+
+    playClickSound();
+    BuildingSettingsDialog(*map(), *clickedObject, this).DoModal();
+}
+
+void DreditorView::OnUpdateBuildingSettings(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(stateOf(pCmdUI->m_nID).isEnabled);
 }

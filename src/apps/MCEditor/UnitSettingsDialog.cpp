@@ -28,17 +28,6 @@ namespace
         caption.LoadString(MESSAGE_CAPTION);
         return window.MessageBox(message, caption, buttons);
     }
-
-    /// <summary>Fills <paramref name="list"/> with <paramref name="lines"/>, line <paramref name="chosen"/> chosen.</summary>
-    void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
-    {
-        for (const CString& line : lines)
-        {
-            list.AddString(line);
-        }
-
-        list.SetCurSel(chosen);
-    }
 }
 
 UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
@@ -147,8 +136,8 @@ BOOL UnitSettingsDialog::OnInitDialog()
     showEntryTime();
     showUnitNumber();
     showEquipment();
-    fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
-    fillList(pilotList, edit.pilots(), edit.pilot);
+    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
+    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot);
 
     ordersDialog = std::make_unique<UnitOrdersDialog>(edit.order(), this, [this](int32_t kind)
                                                       { changeOrder([this, kind] { edit.changeKind(kind); }); });

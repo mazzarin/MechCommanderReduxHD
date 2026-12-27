@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "window/MapPanel.h"
 #include "PlaceObjectTool.h"
+#include "BuildingSettingsEdit.h"
 #include "EditorPalette.h"
 #include "MapDocument.h"
 #include "MoverObject.h"
@@ -398,6 +399,13 @@ MoverObject* MapPanel::unitOfMenu() const
     return clickedObject != nullptr && isMoverClass(objectIdClass(clickedObject->id))
                ? static_cast<MoverObject*>(clickedObject)
                : nullptr;
+}
+
+MCOptionalRef<EditorObject> MapPanel::buildingOfMenu() const
+{
+    return clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)
+               ? MCOptionalRef<EditorObject>(*clickedObject)
+               : std::nullopt;
 }
 
 bool MapPanel::hasCommand(UINT id)

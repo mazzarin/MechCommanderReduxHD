@@ -43,27 +43,10 @@ namespace
     constexpr POINT Truck = {192, 186};
     constexpr POINT Free = {186, 189};
 
-    /// <summary>A game of its own with the map in it.</summary>
-    struct OwnGame
+    struct OpenMap : OwnGameOpen
     {
-        explicit OwnGame(const char* name) : Game(name) { MakeOwnMap(Game, Mission); }
+        explicit OpenMap(const char* name) : OwnGameOpen(name, Mission) {}
 
-        MCEditorTestGame Game;
-    };
-
-    /// <summary>
-    /// The same with the map open. The document is made after the game: the one that makes the map there takes the
-    /// editor's shared parts with it as it goes.
-    /// </summary>
-    struct OpenMap : OwnGame
-    {
-        explicit OpenMap(const char* name) : OwnGame(name)
-        {
-            REQUIRE(Document.openMissions() != nullptr);
-            REQUIRE(Document.openMission(CString(std::string(OwnMap).c_str()), true));
-        }
-
-        EditorMap& Map() { return *Document.map; }
         MapPick Pick(const POINT& cell)
         {
             const EditorObject* const object = Map().objectAtCell(cell.x, cell.y);
@@ -80,8 +63,6 @@ namespace
 
             return pick;
         }
-
-        MapDocument Document;
     };
 
     std::string Text(const CString& text)

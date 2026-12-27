@@ -23,19 +23,6 @@ namespace
     /// <summary>The controls of how the unit follows and chooses its enemies, in their order.</summary>
     inline constexpr int ENEMY_CONTROLS[] = {IDC_CHASE_LABEL, IDC_CHASE, IDC_LEAST_VALUE_LABEL, IDC_LEAST_VALUE};
 
-    /// <summary>Fills <paramref name="list"/> with <paramref name="lines"/>, line <paramref name="chosen"/> chosen.</summary>
-    void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
-    {
-        list.ResetContent();
-
-        for (const CString& line : lines)
-        {
-            list.AddString(line);
-        }
-
-        list.SetCurSel(chosen);
-    }
-
     /// <summary>The window of the field for <paramref name="edit"/>, a value of type <paramref name="type"/>.</summary>
     std::unique_ptr<ParameterField> fieldOf(const std::shared_ptr<ParameterEdit>& edit, ParameterType type)
     {
@@ -112,8 +99,8 @@ BOOL UnitOrdersDialog::OnInitDialog()
         SendDlgItemMessage(control, EM_LIMITTEXT, OrderEdit::LONGEST_NUMBER, 0);
     }
 
-    fillList(kindList, orderKindNames(), order->kind());
-    fillList(moveSpeedList, OrderEdit::speeds(), 0);
+    DialogLayout::fillList(kindList, orderKindNames(), order->kind());
+    DialogLayout::fillList(moveSpeedList, OrderEdit::speeds(), 0);
     show(*order);
     return TRUE;
 }
@@ -180,8 +167,8 @@ void UnitOrdersDialog::showCommon()
         control->ShowWindow(shown);
     }
 
-    fillList(engageRadiusList, order->radii(), order->radius);
-    fillList(tacticList, order->tactics(), order->tactic);
+    DialogLayout::fillList(engageRadiusList, order->radii(), order->radius);
+    DialogLayout::fillList(tacticList, order->tactics(), order->tactic);
     moveSpeedList.SetCurSel(order->isRunning ? 1 : 0);
 }
 

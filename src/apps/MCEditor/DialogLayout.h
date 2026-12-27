@@ -3,6 +3,7 @@
 #include "EditorText.h"
 
 #include <cstdint>
+#include <vector>
 
 // The layout of the editor's dialog boxes (Redux HD), for what the program places in them itself. Their templates follow
 // it too, which scripts/ci/dialog_layout.py checks. In dialog units, so that it grows with the font.
@@ -34,6 +35,22 @@ namespace DialogLayout
         RECT rect = {0, 0, 0, units};
         ::MapDialogRect(dialog.m_hWnd, &rect);
         return rect.bottom;
+    }
+
+    /// <summary>
+    /// Fills <paramref name="list"/> with <paramref name="lines"/> alone, line <paramref name="chosen"/> chosen; -1 for
+    /// none.
+    /// </summary>
+    inline void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
+    {
+        list.ResetContent();
+
+        for (const CString& line : lines)
+        {
+            list.AddString(line);
+        }
+
+        list.SetCurSel(chosen);
     }
 
     /// <summary>The number typed in <paramref name="control"/>, <paramref name="most"/> at most; 0 for none.</summary>

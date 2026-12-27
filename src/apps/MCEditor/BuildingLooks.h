@@ -20,6 +20,9 @@ class EditorMap;
 /// </summary>
 std::optional<int32_t> gameTextOf(std::string_view label);
 
+/// <summary>All of those texts, in the alphabet's order: the names for buildings that the game has itself.</summary>
+std::vector<std::string> gameBuildingLabels();
+
 /// <summary>
 /// The name that <paramref name="text"/> gives a building in a script: the number of one of those texts, or its constant's
 /// name in small letters ("local_turret_power"). None for another.

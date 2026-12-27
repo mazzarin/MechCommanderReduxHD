@@ -8,6 +8,7 @@
 #include "MissionRecovery.h"
 #include "resource.h"
 #include "ui/MCRmlInput.h"
+#include "window/BuildingBoxes.h"
 #include "window/EventBoxes.h"
 #include "window/HeightBox.h"
 #include "window/MapBoxes.h"
@@ -1359,6 +1360,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_MISSION_PREVIEW,
         IDS_ASSIGN_A_SPECIFIC_HEIGHT,
         ID_UNIT_SETTINGS,
+        ID_BUILDING_SETTINGS,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
@@ -1477,6 +1479,16 @@ void MainWindow::doCommand(uint32_t command)
             if (MoverObject* const unit = _map->unitOfMenu(); unit != nullptr)
             {
                 showUnitSettings(*unit);
+            }
+
+            break;
+        }
+        case ID_BUILDING_SETTINGS:
+        {
+            if (const MCOptionalRef<EditorObject> building = _map->buildingOfMenu(); building.has_value())
+            {
+                BuildingSettingsBox box(*_document.map, *building);
+                runBox(box);
             }
 
             break;
