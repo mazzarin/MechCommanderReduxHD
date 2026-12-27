@@ -10,6 +10,31 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.6
+
+- Interface: The original mission results screen is back in Classic
+- Map editor: Dragged out of 1998 into something closer to modern day. It's easier to use (+capable of working with your fav agent via cli)
+- Map editor: Now on Mac too
+- Map editor: Easily edit mech / vehicle loadouts
+- Map editor: Copy and paste, and orders one after another
+- Map editor: Improved script events, including reinforcements, artillery strikes, and groundwork for future items
+- Map editor: Up to 232 computer units on a solo map (was 45)
+- Map editor: Computer units can attack walls
+- Map editor: Share a map or a whole campaign as one file
+- Co-op: Expanded coop campaigns to the extended fan campaigns. Consider them early beta. Share feedback on balance.
+- Co-op: A SALVAGE tab beside CHAT during battle
+- MC: Major Piotrev's lance no longer shows up early (Operation 3)
+- DSC Raid: Fixed a crash when picking up a MechWarrior
+- Darkest Hours: Short range mechs fire when told to attack
+- Multiplayer: Four new community maps: Badlands by Doc Halloween, Hit and Run by Mechcom and RizZen, Circles by Arc2055, and Valley of the Shadow of Death by Skunk
+- Braking has been removed - contact us on Discord or GitHub if you feel strongly about this
+- Graphics: PPC bolts leave from the end of the barrel
+- Performance: Easier on Apple Silicon, particularly for MacBook Airs
+- Performance: You can adjust your resolution in preferences
+- Performance: VSync can be turned off in Preferences
+- Seeing stutters? ALT+L records a frame log to go with your anonymous reports
+- Numerous other bugfixes
+
 ## 0.9.5
 
 - Co-op: fixed captures only working for the host
