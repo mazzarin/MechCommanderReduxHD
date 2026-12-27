@@ -1324,6 +1324,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
   original took whatever stood there for the area's flag.
 - A turret control that is moved stays linked to its power station.
+- A side chosen in a building's menu can be undone.
 - **Redux HD.** A power station can be linked to sensor controls, and to turrets and sensor towers by themselves: those stop
   when it is destroyed, and their control goes on. The two plants that stand still, "Main Power (Off)" and "Auxiliary Power
   (Off)", can be linked too.

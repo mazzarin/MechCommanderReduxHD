@@ -192,6 +192,7 @@
     <ClCompile Include="ObjectiveSettings.cpp" />
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
+    <ClCompile Include="ObjectSettingsAction.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OrderEdit.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
@@ -559,6 +560,7 @@
     <ClInclude Include="ObjectiveSettings.h" />
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
+    <ClInclude Include="ObjectSettingsAction.h" />
     <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OrderEdit.h" />
     <ClInclude Include="OverlayTools.h" />

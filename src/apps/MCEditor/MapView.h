@@ -327,7 +327,7 @@ protected:
     void copyCommand();
     void pasteCommand(bool withGround);
     void duplicateCommand();
-    /// <summary>The object of the popup menu goes to <paramref name="side"/>, with what is linked to it.</summary>
+    /// <summary>The object of the popup menu goes to <paramref name="side"/>, with what it controls.</summary>
     void setClickedSide(int32_t side);
     /// <summary>The object of the popup menu is turned.</summary>
     void rotateClicked();

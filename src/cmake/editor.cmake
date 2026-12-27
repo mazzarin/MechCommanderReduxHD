@@ -27,7 +27,7 @@ foreach(name BrushTool BuildingLooks ControlLink DamageTool DaoDatabase DaoRecor
              MissionForceAction
              OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack
-             MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary Objective
+             MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary ObjectSettingsAction Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
              TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord UnitSettingsEdit VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror

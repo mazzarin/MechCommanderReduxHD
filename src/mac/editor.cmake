@@ -75,7 +75,8 @@ if(APPLE)
 endif()
 
 # The window's tests run it unseen, by a script.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp
@@ -85,7 +86,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 # Its headers include each other from the editor's folder.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp

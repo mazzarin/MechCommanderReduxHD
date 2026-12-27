@@ -15,6 +15,7 @@
 #include "MoverObject.h"
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
+#include "ObjectSettingsAction.h"
 #include "OverlayTools.h"
 #include "PasteTool.h"
 #include "PlaceMoverTool.h"
@@ -30,6 +31,7 @@
 #include "resource.h"
 
 #include <bit>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -807,43 +809,12 @@ void MapView::setClickedSide(int32_t side)
     }
 
     playClickSound();
-    EditorMap& editorMap = *map();
+
     // EB-136 fixed: the original doesn't mark the mission changed, so a session of only side changes was lost without
-    // the question to save it on closing.
-    bool changed = false;
-    const auto setSide = [side, &changed](EditorObject& object)
+    // the question to save it on closing. Port: it's a step to undo, which marks it.
+    if (std::unique_ptr<SideAction> action = giveSide(*map(), *clickedObject, side); action != nullptr)
     {
-        changed = changed || object.side != side;
-        object.side = side;
-    };
-
-    if (!isMoverClass(objectIdClass(clickedObject->id)))
-    {
-        // A control structure's linked structures go to its side.
-        if (const ControlLink* link = editorMap.controlLinkFor(*clickedObject); link != nullptr)
-        {
-            if (const int32_t count = link->linkedCount(); count != 0)
-            {
-                std::vector<POINT> cells(count);
-                link->getLinkedCells(cells.data(), count);
-
-                for (const POINT& cell : cells)
-                {
-                    // EB-090: the original writes the side through a null object when no object is on the cell.
-                    if (EditorObject* linked = editorMap.objectAt(cell.x, cell.y); linked != nullptr)
-                    {
-                        setSide(*linked);
-                    }
-                }
-            }
-        }
-    }
-
-    setSide(*clickedObject);
-
-    if (changed)
-    {
-        mapDocument().SetModifiedFlag(TRUE);
+        undoList->push(action.release());
     }
 }
 

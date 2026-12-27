@@ -566,7 +566,7 @@ A building can have only one control. A linked building goes to the side of its 
 A power station gives power to the buildings that you link to it. When it is destroyed, they stop:
 
 - A building can have a control and a power station. It can have only one power station.
-- A building keeps its side when you link it to a power station.
+- A building keeps its side when you link it to a power station, and when you change the side of the station.
 - When you link a control to a power station, the buildings of that control stop too.
 - When you link a turret or a sensor tower to a power station, its control does not stop.
 - **Main Power (Off)** and **Auxiliary Power (Off)** are power stations too, if you link buildings to them.
