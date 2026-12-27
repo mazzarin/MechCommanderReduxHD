@@ -213,8 +213,14 @@ TEST_CASE("content source: the waits to try again grow to a cap and ride out two
     MCTestHost host({{std::string(ZipName), zip}});
     const MCHttpSource::MCRetries quick{.First = 10ms, .Longest = 40ms, .RideOut = 300ms, .Jitter = 0};
     const size_t tries = MCHttpSource::RetryWaits(quick).size() + 1;
-    // Its first waits, 10, 20 and 40 ms: well within the ride-out.
+    // What gets the file waits 10, 20 and 40 ms. Its ride-out is long: a machine that stands still for a moment in a try
+    // uses up a short one (a Windows build machine, 26 Dec).
     constexpr int BusyFor = 3;
+    constexpr auto LongRideOut = 30s;
+    auto patient =
+        MCHttpSource::Make(host.Address(), MCMakeHttpGet,
+                           {.First = quick.First, .Longest = quick.Longest, .RideOut = LongRideOut, .Jitter = 0});
+    REQUIRE(patient.has_value());
     auto source = MCHttpSource::Make(host.Address(), MCMakeHttpGet, quick);
     REQUIRE(source.has_value());
     const MCScratchFolder folder(TestGroup, "schedule");
@@ -222,7 +228,7 @@ TEST_CASE("content source: the waits to try again grow to a cap and ride out two
     constexpr int Always = 1000;
     uint64_t received = 0;
     host.FailNext(Unavailable, BusyFor);
-    CHECK_EQ(Fetch(**source, ZipName, folder.Path() / "rode-out.zip", zip.size(), received).error_or(""),
+    CHECK_EQ(Fetch(**patient, ZipName, folder.Path() / "rode-out.zip", zip.size(), received).error_or(""),
              std::string());
     CHECK_EQ(host.Ranges().size(), size_t{BusyFor + 1});
     host.FailNext(Unavailable, Always);
@@ -236,7 +242,7 @@ TEST_CASE("content source: the waits to try again grow to a cap and ride out two
     host.FailNext(Unavailable, 0);
 
     // With jitter its waits are shorter and it makes more of them: the same outage is still ridden out.
-    const MCHttpSource::MCRetries jittered{.First = quick.First, .Longest = quick.Longest, .RideOut = quick.RideOut};
+    const MCHttpSource::MCRetries jittered{.First = quick.First, .Longest = quick.Longest, .RideOut = LongRideOut};
     auto spread = MCHttpSource::Make(host.Address(), MCMakeHttpGet, jittered);
     REQUIRE(spread.has_value());
     host.FailNext(Unavailable, BusyFor);
