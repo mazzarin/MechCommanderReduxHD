@@ -904,7 +904,8 @@ namespace MCMapTrial
         MCFileSystem::SetUserRoot(MCFileSystem::FromUtf8(asked->UserFolder));
         // The maps in the game's Maps folder, unpacked to the trial's own.
         const MCAddedMaps::MCStarted added = MCAddedMaps::Start(
-            {.Game = MCFileSystem::FromUtf8(asked->GameFolder), .User = MCFileSystem::FromUtf8(asked->UserFolder)});
+            {.Game = MCFileSystem::FromUtf8(asked->GameFolder), .User = MCFileSystem::FromUtf8(asked->UserFolder)},
+            true, MCAddedMaps::MCWhich::NoCampaigns);
 
         for (const std::string& note : added.Notes)
         {

@@ -10,6 +10,7 @@
 
 #include "logistics/MCMapPackage.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -159,12 +160,19 @@ namespace MCAddedMaps
         std::vector<std::string> Notes;
     };
 
+    /// <summary>Which of the packages a start is for: a campaign's files are many, and no other map needs them.</summary>
+    enum class MCWhich : uint8_t
+    {
+        All,
+        NoCampaigns
+    };
+
     /// <summary>
     /// Checks the Maps folder's packages, unpacks those that are new and clears away what was unpacked of those that are
     /// gone, but while another copy of the game with the same player runs (<paramref name="isAlone"/>), which may be
     /// playing them. In a copy of the game its updates manage, the Maps folder is made for the player to find.
     /// </summary>
-    MCStarted Start(const MCPlaces& places, bool isAlone = true);
+    MCStarted Start(const MCPlaces& places, bool isAlone = true, MCWhich which = MCWhich::All);
 
     /// <summary>Whether there is any package to add, or any unpacked before.</summary>
     bool HasAny(const MCPlaces& places);

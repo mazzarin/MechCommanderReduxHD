@@ -1231,7 +1231,7 @@ bool MCAddedMaps::HasAny(const MCPlaces& places)
            !EntriesOf(places.User / UnpackedFolder).empty();
 }
 
-MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
+MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone, MCWhich which)
 {
     MCStarted started;
     std::error_code error;
@@ -1275,6 +1275,11 @@ MCStarted MCAddedMaps::Start(const MCPlaces& places, bool isAlone)
         else
         {
             map.Why = package.error();
+        }
+
+        if (which == MCWhich::NoCampaigns && map.List.Facts.Kind == MCKind::Campaign)
+        {
+            continue;
         }
 
         started.Maps.push_back(std::move(map));
