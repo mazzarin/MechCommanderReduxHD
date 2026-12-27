@@ -1303,6 +1303,108 @@ TEST_CASE("hd art: the unpacked streams kept stay within the plan's share")
 }
 
 /// <summary>
+/// The unpacked version 2 streams kept are found by their archive and number (MCFastFile::KeptStreamOf): two archives'
+/// streams of one number are told apart, one unpacked again is kept once, and with room for some of them those used last
+/// stay, a look as good as a use; one let go of is unpacked and found again.
+/// </summary>
+TEST_CASE("hd art: the unpacked streams kept are found by archive and number, the last used staying longest")
+{
+    const ScratchFolder scratch("kept-streams-found");
+    constexpr size_t StreamBytes = 4096;
+    constexpr size_t Streams = 6;
+    constexpr size_t Archives = 2;
+    const size_t before = MCFastFile::KeptStreamsUpTo();
+    MCFastFile::KeepStreamsUpTo(MCFastFile::KeptStreamsMost);
+    const size_t earlier = MCFastFile::KeptStreamBytes();
+    std::vector<std::unique_ptr<MCFastFile>> archives;
+    std::array<std::vector<int32_t>, Archives> indices;
+
+    // Each stream filled with a value of its own.
+    const auto fill = [](size_t archive, size_t stream)
+    { return static_cast<uint8_t>(archive * Streams + stream + 1); };
+    const auto unpack = [&](size_t archive, size_t stream)
+    {
+        const int32_t index = indices[archive][stream];
+        const auto bytes = archives[archive]->StreamOf(index, archives[archive]->ReadStored(index));
+        REQUIRE(bytes.has_value());
+        return *bytes;
+    };
+
+    const auto isKept = [&](size_t archive, size_t stream)
+    {
+        const auto kept = archives[archive]->KeptStreamOf(indices[archive][stream]);
+        CHECK((kept == nullptr || *kept == std::vector<uint8_t>(StreamBytes, fill(archive, stream))));
+        return kept != nullptr;
+    };
+
+    for (size_t archive = 0; archive < Archives; ++archive)
+    {
+        std::vector<Version2Stream> streams;
+
+        for (size_t stream = 0; stream < Streams; ++stream)
+        {
+            streams.push_back(
+                Version2Stream{.Entries = {Raw(std::format("k\\{}.hdf", stream),
+                                               std::vector<uint8_t>(StreamBytes, fill(archive, stream)))}});
+        }
+
+        const std::filesystem::path path = scratch.Path() / std::format("k{}.hda", archive);
+        WriteBytes(path, BuildVersion2Streams(streams));
+        auto made = MCFastFile::Create(MCFileSystem::ToUtf8(path));
+        REQUIRE(made.has_value());
+        archives.push_back(std::move(*made));
+
+        for (size_t stream = 0; stream < Streams; ++stream)
+        {
+            const std::optional<int32_t> index = archives.back()->Find(std::format("k\\{}.hdf", stream));
+            REQUIRE(index.has_value());
+            indices[archive].push_back(*index);
+        }
+    }
+
+    // The first archive's alone: the second's of the same numbers aren't there.
+    for (size_t stream = 0; stream < Streams; ++stream)
+    {
+        MCTest::Scope scope(std::format("stream {}", stream));
+        unpack(0, stream);
+        CHECK(isKept(0, stream));
+        CHECK(!isKept(1, stream));
+    }
+
+    for (size_t stream = 0; stream < Streams; ++stream)
+    {
+        unpack(1, stream);
+    }
+
+    CHECK_EQ(MCFastFile::KeptStreamBytes(), earlier + Archives * Streams * StreamBytes);
+
+    // Again: the same bytes, kept once.
+    CHECK(unpack(0, 0) == unpack(0, 0));
+    CHECK_EQ(MCFastFile::KeptStreamBytes(), earlier + Archives * Streams * StreamBytes);
+
+    // Room for three: the second archive's last, and the first archive's two looked for since.
+    CHECK(isKept(0, 3));
+    CHECK(isKept(0, 1));
+    MCFastFile::KeepStreamsUpTo(3 * StreamBytes);
+    CHECK_EQ(MCFastFile::KeptStreamBytes(), 3 * StreamBytes);
+
+    for (size_t stream = 0; stream < Streams; ++stream)
+    {
+        MCTest::Scope scope(std::format("stream {} with room for three", stream));
+        CHECK_EQ(isKept(0, stream), stream == 0 || stream == 1 || stream == 3);
+        CHECK(!isKept(1, stream));
+    }
+
+    // One let go of, unpacked again: found again, the least lately used gone for it.
+    unpack(1, 4);
+    CHECK(isKept(1, 4));
+    CHECK(!isKept(0, 0));
+    CHECK(isKept(0, 1));
+    CHECK(isKept(0, 3));
+    MCFastFile::KeepStreamsUpTo(before);
+}
+
+/// <summary>
 /// The pack's dicts.hdd is read with it: a version 2 ground tile packed against its dictionary 1 is drawn; with no
 /// dicts.hdd, a damaged one, or another dictionary under that number, it falls back to the original (no HD frame).
 /// </summary>

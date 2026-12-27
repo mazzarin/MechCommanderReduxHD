@@ -39,19 +39,43 @@ namespace
         return value;
     }
 
-    /// <summary>Port-only: an unpacked stream kept a while, by its archive's number and its own.</summary>
-    struct KeptStream
+    /// <summary>Port-only: a kept unpacked stream's archive, by its number (MCFastFile::_Serial), and its own.</summary>
+    struct KeptStreamKey
     {
         uint64_t Archive = 0;
         uint32_t Stream = 0;
+
+        bool operator==(const KeptStreamKey&) const = default;
+    };
+
+    struct KeptStreamKeyHash
+    {
+        /// <summary>Over a stream's number, so neighbouring archives' streams lie apart.</summary>
+        static constexpr int ArchiveShift = 32;
+
+        size_t operator()(const KeptStreamKey& key) const
+        {
+            return std::hash<uint64_t>{}((key.Archive << ArchiveShift) ^ key.Stream);
+        }
+    };
+
+    /// <summary>Port-only: an unpacked stream kept a while.</summary>
+    struct KeptStream
+    {
+        KeptStreamKey Key;
         std::shared_ptr<const std::vector<uint8_t>> Bytes;
     };
 
-    /// <summary>Port-only: the unpacked streams kept, the latest first, and their bytes in all.</summary>
+    /// <summary>
+    /// Port-only: the unpacked streams kept, each once, the latest used first, where each lies in that order, and their
+    /// bytes in all. Looked in for every stream a reader takes, with the readers' own lock held too, and mostly for one
+    /// that isn't there: walking the 3,800 blocks 256 MiB holds took 35 us a look (27 Dec, an M4 Pro).
+    /// </summary>
     struct KeptStreams
     {
         std::mutex Lock;
         std::list<KeptStream> Kept;
+        std::unordered_map<KeptStreamKey, std::list<KeptStream>::iterator, KeptStreamKeyHash> Places;
         size_t Bytes = 0;
         /// <summary>The most Bytes kept (MCFastFile::KeepStreamsUpTo), the latest stream kept whatever its size.</summary>
         size_t Most = MCFastFile::KeptStreamsLeast;
@@ -72,10 +96,29 @@ namespace
         while (kept.Bytes > kept.Most && kept.Kept.size() > 1)
         {
             kept.Bytes -= kept.Kept.back().Bytes->size();
+            kept.Places.erase(kept.Kept.back().Key);
             kept.Kept.pop_back();
         }
 
         kept.Ledger.SetBytes(kept.Bytes);
+    }
+
+    /// <summary>
+    /// Port-only: the stream <paramref name="key"/> names, now the latest used; null when it isn't kept. With kept's lock
+    /// held.
+    /// </summary>
+    std::shared_ptr<const std::vector<uint8_t>> UseKept(KeptStreams& kept, const KeptStreamKey& key)
+    {
+        const auto place = kept.Places.find(key);
+
+        if (place == kept.Places.end())
+        {
+            return nullptr;
+        }
+
+        // Moved within the list, so its place there stays good.
+        kept.Kept.splice(kept.Kept.begin(), kept.Kept, place->second);
+        return place->second->Bytes;
     }
 
     /// <summary>
@@ -564,8 +607,17 @@ std::expected<std::shared_ptr<const std::vector<uint8_t>>, std::string> MCFastFi
 
     auto bytes = std::make_shared<const std::vector<uint8_t>>(std::move(*unpacked));
     KeptStreams& kept = TheKeptStreams();
+    const KeptStreamKey key{_Serial, placed.Stream};
     std::scoped_lock lock(kept.Lock);
-    kept.Kept.push_front(KeptStream{_Serial, placed.Stream, bytes});
+
+    // Another thread may have unpacked it meanwhile: its bytes serve both.
+    if (std::shared_ptr<const std::vector<uint8_t>> already = UseKept(kept, key); already != nullptr)
+    {
+        return already;
+    }
+
+    kept.Kept.push_front(KeptStream{key, bytes});
+    kept.Places.emplace(key, kept.Kept.begin());
     kept.Bytes += bytes->size();
     TrimKept(kept);
     return bytes;
@@ -581,16 +633,7 @@ std::shared_ptr<const std::vector<uint8_t>> MCFastFile::KeptStreamOf(int32_t ind
     const uint32_t stream = _Placed.at(static_cast<size_t>(index)).Stream;
     KeptStreams& kept = TheKeptStreams();
     std::scoped_lock lock(kept.Lock);
-    const auto found = std::ranges::find_if(kept.Kept, [&](const KeptStream& one)
-                                            { return one.Archive == _Serial && one.Stream == stream; });
-
-    if (found == kept.Kept.end())
-    {
-        return nullptr;
-    }
-
-    kept.Kept.splice(kept.Kept.begin(), kept.Kept, found);
-    return found->Bytes;
+    return UseKept(kept, KeptStreamKey{_Serial, stream});
 }
 
 MCFastFile::StreamFacts MCFastFile::StreamAt(uint32_t stream) const
