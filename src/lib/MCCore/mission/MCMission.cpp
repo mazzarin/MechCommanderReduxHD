@@ -616,7 +616,12 @@ auto MCMission::Load(std::string_view missionName) -> int32_t
         // The result is dropped, as in the original.
         SetupNextSegment(GlobalGameSegment);
 
-        if (skipIntro && State == MCMissionState::PlayMovie && CurrentMovie == 0)
+        // The campaign's first segment opens at Start, and the movie is next.
+        const bool opensWithIntro =
+            CurrentMovie == 0 && (State == MCMissionState::PlayMovie ||
+                                  (State == MCMissionState::Start && NextState == MCMissionState::PlayMovie));
+
+        if (skipIntro && opensWithIntro)
         {
             EscapedSmackerMovie = -1;
         }
