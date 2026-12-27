@@ -266,6 +266,8 @@ private:
     static MCPainter PanePainter(std::vector<MCDrawn>& drawn);
     /// <summary>Port-only: PURCHASING's and the 'MECH BAY's right part's place and scale for the stage as it is now.</summary>
     void PlacePane();
+    /// <summary>Where <paramref name="page"/>'s right part goes, and its scale (TRADE's stops at 21:9's).</summary>
+    MCRmlClassic::MCPanePlace PaneFor(MCCampaignScreen::MCTab page) const;
     /// <summary>
     /// Port-only: a stage point as PURCHASING and the 'MECH BAY take it: in their right part drawn larger past 16:9 (or
     /// anywhere while <paramref name="held"/> holds a column or knob there), its 1998 point moved right by the left

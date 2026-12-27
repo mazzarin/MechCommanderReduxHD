@@ -1137,7 +1137,14 @@ bool MCCampaignClassic::ScrollList(int which, float pixels)
 
 void MCCampaignClassic::FollowTrades()
 {
-    _Trades = MCTradeTable::OnScreen(_Trades);
+    const bool traded = std::exchange(_Trades, MCTradeTable::OnScreen(_Trades));
+
+    // (The chat's newest lines stay in sight as its pane grows shorter.)
+    if (traded != _Trades)
+    {
+        _ChatFrom.reset();
+    }
+
     _MissionScroll.SetPaneHeight(MissionHeight - RowsDown());
     _ChatScroll.SetPaneHeight(ChatPaneHeight - RowsDown());
 }
@@ -1181,13 +1188,17 @@ std::pair<int, int> MCCampaignClassic::PagePoint(int x, int y, bool held) const
                 static_cast<int>(std::floor((y - MCClassicTokens::Screen::PaneTop) / _PaneScale))};
 }
 
+MCRmlClassic::MCPanePlace MCCampaignClassic::PaneFor(MCTab page) const
+{
+    return page == MCTab::Trade ? MCRmlClassic::PaneOf(ScreenWidth + _Extra, MCClassicTokens::Trade::MostPaneScale)
+                                : MCRmlClassic::PaneOf(ScreenWidth + _Extra);
+}
+
 void MCCampaignClassic::PlacePane()
 {
     // (Going to BRIEFING, the right part is the page's that slides off.)
     const MCTab page = _Page == MCTab::Briefing && _Slide.has_value() ? _Slide->From.Page : _Page;
-    const MCRmlClassic::MCPanePlace pane =
-        page == MCTab::Trade ? MCRmlClassic::PaneOf(ScreenWidth + _Extra, MCClassicTokens::Trade::MostPaneScale)
-                             : MCRmlClassic::PaneOf(ScreenWidth + _Extra);
+    const MCRmlClassic::MCPanePlace pane = PaneFor(page);
     _PaneLeft = pane.Left;
     _PaneScale = pane.Scale;
     _PaneCut = PaneHeight - static_cast<int>(std::floor(PaneHeight / _PaneScale));
@@ -2340,7 +2351,12 @@ void MCCampaignClassic::StartSlide(MCTab from)
         slide.In = false;
     }
 
-    _Slide = slide;
+    // (Past 21:9 TRADE's right part is another size than PURCHASING's and the 'MECH BAY's: no slide, or one of the two jumped.)
+    if (from == MCTab::Briefing || _Page == MCTab::Briefing || PaneFor(from).Scale == PaneFor(_Page).Scale)
+    {
+        _Slide = slide;
+    }
+
     PlayLogSound(TabSound);
 }
 

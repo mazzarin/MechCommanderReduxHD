@@ -10109,6 +10109,11 @@ TEST_CASE_ISOLATED("game: TRADE keeps its table between the two styles, and says
     CHECK_EQ(table().On(MCSide::Get).Things.size(), size_t{1});
     ClassicClick(TradeClear);
     CHECK(table().On(MCSide::Get).Things.empty());
+    // (No slide there: its right part is another size than PURCHASING's.)
+    shown().ChooseTab(MCTab::Purchasing);
+    REQUIRE(SettleUntil([&shown] { return shown().Tab() == MCTab::Purchasing; }));
+    CHECK(!shown().Classic()->get().Sliding());
+    ClassicPage(MCTab::Trade);
     REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
     Settle();
 
@@ -10235,7 +10240,7 @@ TEST_CASE_ISOLATED("game: TRADE isn't in either style with a game in the room th
     std::optional<MCTestGame::PinnedSaves> pinned;
     MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
     StartRoomGame(pinned);
-    const MCPlanningRoom room(TradelessPort, ThreeSeats, std::nullopt, MCMatchFeature::CoopTrades);
+    MCPlanningRoom room(TradelessPort, ThreeSeats, std::nullopt, MCMatchFeature::CoopTrades);
     const MCCampaignClassic& classic = ClassicPage(MCTab::MechBay);
     CHECK_EQ(classic.RowsDown(), 0);
     ClassicClick(TradeButton);
@@ -10249,4 +10254,14 @@ TEST_CASE_ISOLATED("game: TRADE isn't in either style with a game in the room th
     static_cast<void>(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::Trade)));
     Settle();
     CHECK((screen.Tab() == MCTab::MechBay));
+
+    // The games without trades gone, it's there, ComStar's counter alone.
+    room.Leave(IronsideSeat);
+    room.Leave(KestrelSeat);
+    REQUIRE(SettleUntil(
+        [&screen]
+        { return MCRemadeTest::ElementOf(screen, "tabs").GetChild(static_cast<int>(MCTab::Trade))->IsVisible(true); }));
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::Trade)));
+    REQUIRE(SettleUntil([&screen] { return screen.Tab() == MCTab::Trade; }));
+    CHECK((screen.Open().Trade.Stage() == MCTradeTable::MCStage::ComStar));
 }
