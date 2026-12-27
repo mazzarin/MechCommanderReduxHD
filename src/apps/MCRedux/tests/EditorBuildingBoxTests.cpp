@@ -45,6 +45,8 @@ namespace
 
     constexpr POINT Station = {176, 170};
     constexpr POINT Control = {176, 186};
+    constexpr POINT LoneGun = {186, 176};
+    constexpr POINT Gun = {186, 186};
 
     struct OpenMap : OwnGameOpen
     {
@@ -109,6 +111,41 @@ TEST_CASE_ISOLATED("Building settings: a side chosen in the menu goes to a contr
         SavedBy("building-side-undo", Mission,
                 stationToTeam1 + "expect menu on Edit > Undo\nkey Cmd+Z\nexpect menu off Edit > Undo\n");
     CHECK(SideOf(undone, "station") == MCMapSide::Team2);
+}
+
+/// <summary>
+/// The Link tool gives a power station a control's turret, which keeps its control; the Unlink tool takes the station's own
+/// turret from it. Each is a step to undo, and the map is saved so.
+/// </summary>
+TEST_CASE_ISOLATED("Building settings: the pointer links a turret to a power station, and unlinks one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    using Names = std::vector<std::string>;
+    const auto controlledBy = [](const MCMissionSource& mission, std::string_view name)
+    {
+        const auto found = mission.FindBuilding(name);
+        REQUIRE(found.has_value());
+        Names controls = found->get().Controls;
+        std::ranges::sort(controls);
+        return controls;
+    };
+
+    const std::string steps = std::format("menu Tools > Link Buildings\n"
+                                          "click cell {},{}\n"
+                                          "click cell {},{}\n"
+                                          "menu Tools > Unlink Buildings\n"
+                                          "click cell {},{}\n",
+                                          Station.x, Station.y, Gun.x, Gun.y, LoneGun.x, LoneGun.y);
+    const MCMissionSource linked = SavedBy("building-links", Mission, steps);
+    CHECK((controlledBy(linked, "station") == Names{"gun", "guns"}));
+    CHECK((controlledBy(linked, "guns") == Names{"gun"}));
+
+    const MCMissionSource undone = SavedBy("building-links-undo", Mission, steps + "key Cmd+Z\n");
+    CHECK((controlledBy(undone, "station") == Names{"gun", "guns", "lone gun"}));
 }
 
 /// <summary>

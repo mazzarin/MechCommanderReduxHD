@@ -228,7 +228,7 @@ To open this guide in your browser, push F1. To open the part about the tool tha
 | 17 | **Lower Vertex** | Lowers the ground. |
 | 18 | **Make Hilly** | Makes the ground rough. |
 | 19 | **Flatten** | Makes the ground flat. |
-| 20 | **Link Buildings** | Connects a control building to the buildings that it controls. |
+| 20 | **Link Buildings** | Connects a control building or a power station to its buildings. |
 | 21 | **Unlink Buildings** | Removes these connections. |
 | 22 | **Damage** | Shows a building, a wall or a bridge as damaged. |
 | 23 | **Repair** | Removes that damage. |
@@ -593,6 +593,8 @@ To remove a link:
 
 1. Click **Tools > Unlink Buildings** (U).
 2. Click the linked building. To remove all the links of a control building, click the control building.
+3. If a dashed line stays on the building, click the building again. A building with a control and a power station has two
+   links, and each click removes one.
 
 ## Units
 

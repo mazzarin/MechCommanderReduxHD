@@ -1390,6 +1390,24 @@ TEST_CASE("Editor tools: a turret has a control and a power station")
     CHECK(linking->redo());
     CHECK(has(plant));
     CHECK_EQ(gun.side, side);
+
+    // A click takes one of the two links, the next the other; one undo has both again.
+    LinkTool unlink(opened.Document, false);
+    unlink.begin(map);
+    const POINT at = ViewOf(map, gun);
+    CHECK(unlink.canApply(map, at.x, at.y, 0));
+    CHECK(unlink.apply(map, at.x, at.y, 0));
+    CHECK(has(plant) != has(control));
+    CHECK(unlink.canApply(map, at.x, at.y, 0));
+    CHECK(unlink.apply(map, at.x, at.y, 0));
+    CHECK(!has(plant));
+    CHECK(!has(control));
+    CHECK(!unlink.canApply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> unlinking(unlink.end());
+    REQUIRE(unlinking != nullptr);
+    CHECK(unlinking->undo());
+    CHECK(has(plant));
+    CHECK(has(control));
 }
 
 /// <summary>

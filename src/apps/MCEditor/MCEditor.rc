@@ -1310,7 +1310,7 @@ BEGIN
     ID_TOOLS_LOWER_VERTEX                    "Lower vertices.\nLower Vertex"
     ID_TOOLS_MAKE_HILLY                      "Place hills on the selected area.\nMake Hilly"
     ID_TOOLS_FLATTEN                         "Flatten the selected terrain.\nFlatten"
-    ID_TOOLS_LINK_BUILDINGS                  "Link buildings for control.\nLink Buildings"
+    ID_TOOLS_LINK_BUILDINGS                  "Link buildings to their control or power station.\nLink Buildings"
     ID_TOOLS_UNLINK_BUILDINGS                "Remove existing links from buildings.\nUnlink Buildings"
     ID_TOOLS_DAMAGE                          "Damage overlays and structures.\nDamage"
     ID_TOOLS_REPAIR                          "Repair damage on overlays and structures.\nRepair"
