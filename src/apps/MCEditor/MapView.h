@@ -345,6 +345,11 @@ protected:
     /// Port-only (Redux HD): whether the map's objects may come and go now: no tool in use, and no box about them open.
     /// </summary>
     bool canEditObjects() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether a command may change the selected part of the map, with the sound of a refusal when
+    /// not: it can take objects off it, and an open box about a unit or an objective holds on to them.
+    /// </summary>
+    bool mayEditSelection();
     bool canCopyObjects() const;
     bool canPasteObjects() const;
     bool canPasteWithoutGround() const;

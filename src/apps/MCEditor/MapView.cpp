@@ -311,6 +311,17 @@ bool MapView::canEditObjects() const
            toolCommand != ORDERS_PATH_COMMAND;
 }
 
+bool MapView::mayEditSelection()
+{
+    if (canEditObjects())
+    {
+        return true;
+    }
+
+    playWrongSound();
+    return false;
+}
+
 bool MapView::canCopyObjects() const
 {
     return canEditObjects() && ObjectCopy::anySelectedOn(*map());
@@ -443,6 +454,11 @@ void MapView::vertexCommand(int32_t command, int32_t step)
 
 void MapView::moveSelectedVertices(int32_t step)
 {
+    if (!mayEditSelection())
+    {
+        return;
+    }
+
     // Original behaviour: the tool's own step is always the raise step; the step given is the one used.
     VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
     CWaitCursor wait;
@@ -466,7 +482,7 @@ void MapView::raiseOrLower(int32_t step)
     {
         vertexCommand(step == RAISE_STEP ? ID_TOOLS_RAISE_VERTEX : ID_TOOLS_LOWER_VERTEX, step);
     }
-    else
+    else if (mayEditSelection())
     {
         VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
         CWaitCursor wait;
@@ -752,6 +768,11 @@ int32_t MapView::zoomLevel()
 
 void MapView::applyToSelection(BrushTool& painter)
 {
+    if (!mayEditSelection())
+    {
+        return;
+    }
+
     EditorMap* editorMap = map();
     painter.begin(*editorMap);
 
@@ -2028,7 +2049,7 @@ CommandState MapView::stateOf(UINT id)
         case ID_ZOOM_OUT:
             return {.isEnabled = viewZoom >= static_cast<float>(SMALLEST_ZOOM)};
         case IDS_ASSIGN_A_SPECIFIC_HEIGHT:
-            return {.isEnabled = selectMode && !map()->selectedVertices.empty()};
+            return {.isEnabled = selectMode && !map()->selectedVertices.empty() && canEditObjects()};
         case ID_TOOLS_DAMAGE:
         case ID_TOOLS_REPAIR:
             return damageState(id);

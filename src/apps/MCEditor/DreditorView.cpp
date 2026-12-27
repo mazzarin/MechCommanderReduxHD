@@ -1598,7 +1598,7 @@ void DreditorView::OnToolsZoomOut()
 
 void DreditorView::OnIdsAssignASpecificHeight()
 {
-    if (!selectMode || map()->selectedVertices.empty())
+    if (!stateOf(IDS_ASSIGN_A_SPECIFIC_HEIGHT).isEnabled)
     {
         return;
     }

@@ -230,6 +230,13 @@ TEST_CASE("Unit settings: an order has what its kind has")
     CHECK_EQ(other.radius, 4);
     other.take(map);
     CHECK_EQ(goTo->engageRadius.value, 400.0f);
+    // Chosen again after another, it's back.
+    other.radius = 3;
+    other.take(map);
+    CHECK_EQ(goTo->engageRadius.value, 650.0f);
+    other.radius = 4;
+    other.take(map);
+    CHECK_EQ(goTo->engageRadius.value, 400.0f);
 
     // A tactic the list has for no other's order: this one's stays.
     constexpr int32_t CalledStrike = 17;

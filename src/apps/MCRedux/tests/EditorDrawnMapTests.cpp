@@ -17,6 +17,8 @@
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/Parameter.h"
 #include "../../MCEditor/StaticObject.h"
+#include "../../MCEditor/UndoList.h"
+#include "../../MCEditor/resource.h"
 
 #include <algorithm>
 #include <functional>
@@ -116,12 +118,18 @@ namespace
         POINT scrollPosition() override { return _Scroll.position; }
 
         using MapView::command;
+        using MapView::stateOf;
+        bool toolsPaused() const override { return IsPaused; }
         void endDrag() override { MapView::endDrag(); }
 
         static constexpr int32_t FirstWidth = 640;
         static constexpr int32_t FirstHeight = 400;
         /// <summary>How many times the map's picture was drawn.</summary>
         int32_t Pictures = 0;
+        /// <summary>Whether a box about a unit is open, which holds the tools off.</summary>
+        bool IsPaused = false;
+        /// <summary>How many times a command was refused with a sound.</summary>
+        int32_t Refusals = 0;
         FindModel _Find;
 
     protected:
@@ -141,7 +149,7 @@ namespace
         void showOnTactical(const RECT&) override {}
         void mapChanged() override {}
         void playClickSound() override {}
-        void playWrongSound() override {}
+        void playWrongSound() override { Refusals++; }
         void tell(const CString&) override {}
         void drawMoreMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override
         {
@@ -458,6 +466,61 @@ TEST_CASE("Map editor: the vertex nearest the pointer is the one the original fi
                      std::format("{},{}: {},{}", at.x, at.y, expected.x, expected.y));
         }
     }
+}
+
+/// <summary>
+/// An open box about a unit holds on to it, so no command changes the selected part of the map meanwhile: the ground's
+/// height or kind can take the unit off the map, and the box would write to one that is gone.
+/// </summary>
+TEST_CASE("Map editor: the selected ground isn't changed while a unit's settings are open")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("held-selection");
+    game.TakeStockMap("Achilles");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath("Achilles"), true));
+    ViewWithoutWindow view(document);
+    const EditorMap& map = view.Map();
+    view.command(ID_SELECT_ALL);
+    REQUIRE(!map.selectedVertices.empty());
+    REQUIRE(map.tilesSelected);
+    REQUIRE(view.stateOf(IDS_ASSIGN_A_SPECIFIC_HEIGHT).isEnabled);
+    const auto heights = [&map]
+    {
+        std::vector<int32_t> found;
+
+        for (const EditorTile& tile : map.tiles)
+        {
+            found.insert(found.end(), std::begin(tile.elevations), std::end(tile.elevations));
+        }
+
+        return found;
+    };
+
+    const std::vector<int32_t> before = heights();
+    view.IsPaused = true;
+    CHECK(!view.stateOf(IDS_ASSIGN_A_SPECIFIC_HEIGHT).isEnabled);
+
+    for (const UINT id : {ID_RAISE, ID_LOWER, ID_TERRAIN_WATER, ID_TOOLS_DAMAGE})
+    {
+        const int32_t refusals = view.Refusals;
+        view.command(id);
+        CHECK_EQ(std::format("{}: {}", id, view.Refusals), std::format("{}: {}", id, refusals + 1));
+        CHECK(!undoList->canUndo());
+    }
+
+    CHECK(heights() == before);
+
+    // Closed again, they work.
+    view.IsPaused = false;
+    view.command(ID_RAISE);
+    CHECK(undoList->canUndo());
+    CHECK(heights() != before);
 }
 
 #endif // !_WIN32

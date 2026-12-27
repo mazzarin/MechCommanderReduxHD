@@ -213,6 +213,11 @@ void OrderEdit::take(EditorMap& map)
         {
             _order.engageRadius.value = *chosen;
         }
+        else if (_otherRadius > 0)
+        {
+            // Its own, chosen again after another.
+            _order.engageRadius.value = static_cast<float>(_otherRadius);
+        }
 
         if (const int32_t* const chosen = chosenOf(_tactics, tactic); chosen != nullptr)
         {
