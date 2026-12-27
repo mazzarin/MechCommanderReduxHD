@@ -10,6 +10,7 @@
 #include "MissionFile.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "MissionScriptText.h"
 #include "OwnScript.h"
 #include "QuietSave.h"
 #include "platform/MCWindows1252.h"
@@ -272,16 +273,26 @@ std::vector<MapListing> MapDocument::listMaps()
     for (const AddedMap& added : files.addedMaps())
     {
         const std::string& file = added.facts.File;
-        // The one its mission names, as a .dpk may have another's heights too.
-        const auto named = grounds.find(file);
-        const std::string& ground = named != grounds.end() ? named->second : added.ground;
+        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
+        std::string ground = added.ground;
+
+        // A match map's is the one its mission names, as a .dpk may have another's heights too.
+        if (const auto named = grounds.find(file); isMatch && named != grounds.end())
+        {
+            ground = named->second;
+        }
+        else if (isMatch)
+        {
+            // One that CHOOSE MAP leaves out.
+            const std::optional<FinishedMap> left = finishedMapOf(roomFileOf(file), readerOf(files));
+            ground = left.has_value() ? lowerOf(left->Terrain) : ground;
+        }
 
         if (isListed(file) || isListed(ground))
         {
             continue;
         }
 
-        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
         // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
         const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
         maps.push_back({.name = ground.c_str(),
@@ -384,10 +395,10 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
-        // A packed map's own script is packed as its mission is, under its script's name: without it, a save under another
-        // name would leave it out of the mission.
+        // A packed map's own script is packed as its mission is, by the name its script includes it by: without it, a save
+        // under another name would leave it out of the mission.
         const bool isPackedText = text.has_value() && !isLooseText;
-        const std::string scriptPath = std::format("Data\\Missions\\{}{}", played, OWN_SCRIPT_SUFFIX);
+        const std::string scriptPath = "Data\\Missions\\" + ownPartOf(readerOf(files), played);
         const bool isPacked =
             (!hasFiles || isPackedText || finished.has_value()) && files.sizeOf(scriptPath).has_value();
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;

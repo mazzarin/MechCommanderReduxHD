@@ -41,6 +41,12 @@ bool isFileName(std::string_view name);
 std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_view folder, std::string_view name,
                                       std::string_view extension);
 
+/// <summary>
+/// The file of the map maker's own part (OwnScript.h) of the script <paramref name="name"/>, as that includes it: a script
+/// renamed by hand may still include the part by its old name. Its own name's when it includes none.
+/// </summary>
+std::string ownPartOf(const GameFileReader& read, const std::string& name);
+
 /// <summary>A .fit's blocks and their values, up to its FITend.</summary>
 class FitText
 {
