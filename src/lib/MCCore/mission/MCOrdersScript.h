@@ -23,6 +23,9 @@ struct MCScriptOrder
     MCUnitOrder Do{};
     int32_t Engage = 0;
     int32_t Tactic = 0;
+    /// <summary>As <see cref="MCMissionOrders"/> has them; 0 for as without.</summary>
+    int32_t Chase = 0;
+    int32_t LeastValue = 0;
     bool Run = false;
     bool MoveAndFire = false;
     int32_t Delay = 0;

@@ -183,6 +183,9 @@ namespace MCMissionLimit
 {
     /// <summary>The most an engage radius given as a number is.</summary>
     inline constexpr int32_t EngageMost = 10000;
+    /// <summary>The least a unit follows an enemy, in metres: 1998's scripts take no less.</summary>
+    inline constexpr int32_t ChaseLeast = 275;
+    inline constexpr int32_t TargetValue = 10000;
     inline constexpr size_t Name = 40;
     inline constexpr size_t Title = 128;
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>

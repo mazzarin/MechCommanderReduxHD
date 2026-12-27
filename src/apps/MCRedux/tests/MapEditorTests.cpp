@@ -881,6 +881,46 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     CHECK(!with.contains("{"));
 }
 
+TEST_CASE("map editor: a unit's script has how it chooses and follows its enemies only where its orders say so")
+{
+    MCScriptUnitOrders guard{.Number = 1,
+                             .Name = "Guard",
+                             .Orders = {{.Do = MCUnitOrder::GoTo, .Engage = 150, .Path = {{.X = 1, .Y = 2}}},
+                                        {.Do = MCUnitOrder::Attack, .Engage = 150}}};
+    const std::string without = MCOrdersScript({guard}, {});
+    const auto countOf = [](const std::string& text, std::string_view words)
+    {
+        size_t count = 0;
+
+        for (size_t at = text.find(words); at != std::string::npos; at = text.find(words, at + 1))
+        {
+            count++;
+        }
+
+        return count;
+    };
+
+    CHECK_EQ(countOf(without, "SetDisEngageRadius("), size_t{1});
+    CHECK(!without.contains("SetMinimumActionRating("));
+
+    guard.Orders[0].Chase = 400;
+    const std::string chases = MCOrdersScript({guard}, {});
+    CHECK(chases.contains(
+        "                    Begin(FALSE, 0, 150.0, FALSE);\n                    SetDisEngageRadius(400.0);\n"));
+    CHECK_EQ(countOf(chases, "SetDisEngageRadius("), size_t{2});
+    CHECK(!chases.contains("SetMinimumActionRating("));
+
+    // It never lets go of one nearer than it goes for.
+    guard.Orders[0].Engage = 900;
+    CHECK(MCOrdersScript({guard}, {}).contains("SetDisEngageRadius(900.0);\n"));
+
+    // One order's least value isn't the next one's; past the last, it goes on as in that.
+    guard.Orders[0].LeastValue = 200;
+    const std::string chooses = MCOrdersScript({guard}, {});
+    CHECK_EQ(countOf(chooses, "SetMinimumActionRating(200.0);"), size_t{1});
+    CHECK_EQ(countOf(chooses, "SetMinimumActionRating(1.0);"), size_t{2});
+}
+
 TEST_CASE("map editor: a match's units tell every game the order they begin, as far as one number goes")
 {
     const auto unitOf = [](int32_t number, size_t orders)

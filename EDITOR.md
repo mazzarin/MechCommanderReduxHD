@@ -1765,6 +1765,8 @@ not write a different one. To remove one of them, give it the number 0.
 | `"delay"` | For the orders that move, 0 to 9,999 seconds | `0` |
 | `"move and fire"` | For the orders that move, `true` or `false` | `false` |
 | `"engage"` | `"zero"`, `"short"`, `"medium"`, `"long"`, or 0 to 10,000 meters | `"short"` |
+| `"chase"` | 275 to 10,000 meters. The unit stops its attack on an enemy that is farther than this. It is never less than `"engage"`. | `650` |
+| `"least value"` | 1 to 10,000. The unit attacks only an enemy that has this value or more. Refer to [the text below](#the-value-of-an-enemy). | `1` |
 | `"tactic"` | One of the [tactics](#names-in-the-file) | `"default"` |
 | `"speed"` | `"walk"` or `"run"` | `"walk"` |
 | `"until"` | The conditions that end the order. Refer to the table below. | None |
@@ -1783,6 +1785,21 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
+
+You can set `"chase"` and `"least value"` only in this file. No box of the editor shows them.
+
+#### The Value of an Enemy
+
+A unit attacks the enemy that has the highest value. A 'Mech has a value of some thousands, a turret 50, and most vehicles
+20 to 80. The larger tanks of the expansion have 200 to 1,000.
+
+The game multiplies the value:
+
+- by 4 if the enemy is nearer than 30 m, by 2.5 if it is nearer than 60 m, and by 1.5 if it is nearer than 140 m
+- by 2 if the unit attacks that enemy now
+- by 1.5 if the enemy attacks the unit
+
+For example, a unit with a `"least value"` of 200 attacks 'Mechs, but no small vehicle or turret that is not near it.
 
 ### Objectives in the File
 

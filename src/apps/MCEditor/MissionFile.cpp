@@ -701,6 +701,8 @@ namespace
 
             orders.Engage = within(brain.engageRadius.value, 0, MCMissionLimit::EngageMost);
             orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
+            orders.Chase = brain.chase;
+            orders.LeastValue = brain.leastValue;
             orders.Run = brain.run.value;
 
             if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
@@ -1356,6 +1358,8 @@ namespace
 
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
+            brain->chase = orders.Chase;
+            brain->leastValue = orders.LeastValue;
             brain->run.value = orders.Run;
 
             if (BoolParameter* moveAndFire = brain->moveAndFireValue(); moveAndFire != nullptr)

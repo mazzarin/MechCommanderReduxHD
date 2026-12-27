@@ -313,6 +313,8 @@ MCScriptOrder UnitBrain::scriptOrder(EditorMap& map)
     MCScriptOrder order{.Do = static_cast<MCUnitOrder>(type),
                         .Engage = static_cast<int32_t>(engageRadius.value),
                         .Tactic = static_cast<int32_t>(tactic.value),
+                        .Chase = chase,
+                        .LeastValue = leastValue,
                         .Run = run.value,
                         .Rounds = rounds,
                         .UntilSeconds = until.seconds,

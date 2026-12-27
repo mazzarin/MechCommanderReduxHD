@@ -1327,6 +1327,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A power station can be linked to sensor controls, and to turrets and sensor towers by themselves: those stop
   when it is destroyed, and their control goes on. The two plants that stand still, "Main Power (Off)" and "Auxiliary Power
   (Off)", can be linked too.
+- **Redux HD.** A unit's orders can say how far it follows an enemy, and how much an enemy must be worth before it attacks
+  it, so a strong unit doesn't stop for a small vehicle.
 - **Redux HD.** A building can have a name of the map maker's own for the player who points at it, and show one of its type's
   animations from the start: a power plant at work, a marker's lights. A copy of a finished map keeps those its script gives.
 - A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its

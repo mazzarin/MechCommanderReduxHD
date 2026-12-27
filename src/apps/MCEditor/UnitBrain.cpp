@@ -289,6 +289,8 @@ UnitBrain::UnitBrain(const UnitBrain& other)
     , tactic(other.tactic)
     , until(other.until)
     , rounds(other.rounds)
+    , chase(other.chase)
+    , leastValue(other.leastValue)
 {
     for (const std::unique_ptr<UnitBrain>& next : other.then)
     {
@@ -415,7 +417,8 @@ bool UnitBrain::isScripted() const
         type == BRAIN_PATROL && static_cast<const PathBrain&>(*this).path.points.size() == 1;
     // Its scripts take no engage radius past its editor's longest.
     const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
-    return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
+    return !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 || type >= BRAIN_COUNT ||
+           isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const

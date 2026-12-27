@@ -747,6 +747,137 @@ TEST_CASE_ISOLATED("game: a map maker's units that don't focus their fire choose
     CHECK(FiresAt(played, "hunter 1", "late"));
 }
 
+namespace
+{
+    /// <summary>
+    /// Two guards by an enemy of little worth, the first to take on only one of more, and one by a 'Mech that it is to take
+    /// on, being worth it. An event has the first take any.
+    /// </summary>
+    constexpr std::string_view Choosers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Choosers",
+  "description": "Units that choose their enemies.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "small one": { "type": "Harasser", "at": [100, 104], "side": "team 1", "orders": { "do": "none" } },
+    "small two": { "type": "Harasser", "at": [250, 104], "side": "team 1", "orders": { "do": "none" } },
+    "big one": { "type": "Mad Cat W", "at": [40, 204], "side": "team 1", "orders": { "do": "none" } },
+    "chooses": {
+      "type": "Mad Cat W", "at": [100, 112], "side": "team 2",
+      "orders": { "do": "sentry", "least value": 200 }
+    },
+    "takes any": { "type": "Mad Cat W", "at": [250, 112], "side": "team 2", "orders": { "do": "sentry" } },
+    "chooses too": {
+      "type": "Mad Cat W", "at": [40, 212], "side": "team 2",
+      "orders": { "do": "sentry", "least value": 200, "chase": 700 }
+    }
+  },
+  "events": {
+    "take any": { "when": { "time": "0:10" }, "do": [{ "orders": { "do": "sentry" }, "for": ["chooses"] }] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The number the unit's script has in <paramref name="cell"/> of its memory.</summary>
+    float RealOf(const PlayedMission& played, std::string_view name, int32_t cell)
+    {
+        return played.Unit(name)->GetPilot()->MemoryCell(cell)->get().Real;
+    }
+}
+
+/// <summary>
+/// A unit with a least value leaves a small vehicle alone and takes on a 'Mech, until other orders have it take any.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units leave an enemy that is worth little to them alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The library's R_MIN_ACTION and R_DISENGAGE_RADIUS.
+    constexpr int32_t LeastCell = 1;
+    constexpr int32_t ChaseCell = 3;
+    const PlayedMission played = GiveMap(Choosers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(8);
+    CHECK(played.Unit("chooses")->GetPilot()->PeekLastTarget() == nullptr);
+    CHECK(played.Unit("small one")->IsDisabled() == 0);
+    CHECK(played.Unit("small two")->IsDisabled() != 0);
+    CHECK(FiresAt(played, "chooses too", "big one"));
+    CHECK_EQ(RealOf(played, "chooses", LeastCell), 200.0f);
+    CHECK_EQ(RealOf(played, "chooses", ChaseCell), 650.0f);
+    CHECK_EQ(RealOf(played, "takes any", LeastCell), 1.0f);
+    CHECK_EQ(RealOf(played, "chooses too", ChaseCell), 700.0f);
+
+    // Told to do what it does, it goes on with it, in the new way.
+    Play(10);
+    CHECK_EQ(RealOf(played, "chooses", LeastCell), 1.0f);
+    CHECK(played.Unit("small one")->IsDisabled() != 0);
+}
+
+namespace
+{
+    /// <summary>
+    /// Two guards that go to an enemy 320 m from their places, which another unit sees, and are then told to go for none
+    /// past 150 m; the first also to follow none past 300 m.
+    /// </summary>
+    constexpr std::string_view Chasers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Chasers",
+  "description": "Units that follow their enemies.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "enemy one": { "type": "Atlas A", "at": [98, 228], "side": "team 1", "orders": { "do": "none" } },
+    "enemy two": { "type": "Atlas A", "at": [288, 228], "side": "team 1", "orders": { "do": "none" } },
+    "sees one": { "type": "Mad Cat W", "at": [98, 222], "side": "team 2", "orders": { "do": "none" } },
+    "sees two": { "type": "Mad Cat W", "at": [288, 222], "side": "team 2", "orders": { "do": "none" } },
+    "lets go": { "type": "Harasser", "at": [60, 228], "side": "team 2", "orders": { "do": "sentry", "engage": 400 } },
+    "holds on": { "type": "Harasser", "at": [250, 228], "side": "team 2", "orders": { "do": "sentry", "engage": 400 } }
+  },
+  "events": {
+    "stay near": { "when": { "time": "0:20" }, "do": [
+      { "orders": { "do": "sentry", "engage": "short", "chase": 300 }, "for": ["lets go"] },
+      { "orders": { "do": "sentry", "engage": "short" }, "for": ["holds on"] }
+    ] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>A unit with a chase range lets go of its enemy past it and goes back to its place; one without stays on it.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units let go of an enemy that is past their chase range")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Chasers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(18);
+    CHECK(FiresAt(played, "lets go", "enemy one"));
+    CHECK(FiresAt(played, "holds on", "enemy two"));
+    const float lastX = played.Unit("holds on")->GetPosition().X;
+    CHECK(!played.IsAt("lets go", 60.0f, 228.0f));
+    Play(42);
+    CHECK(played.IsAt("lets go", 60.0f, 228.0f));
+    CHECK_EQ(played.Unit("holds on")->GetPosition().X, lastX);
+    CHECK(played.Unit("enemy two")->IsDisabled() == 0);
+}
+
 /// <summary>One that stands at the bay's way in already is mended as one that comes there is.</summary>
 TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair bay's way in is mended")
 {

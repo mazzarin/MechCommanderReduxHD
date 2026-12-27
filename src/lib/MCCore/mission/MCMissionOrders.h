@@ -84,6 +84,16 @@ struct MCMissionOrders
     /// <summary>How near an enemy draws it, in metres, and how it goes about it (MCMissionWords::Tactics).</summary>
     int32_t Engage = MCEngageRadii[1];
     int32_t Tactic = 0;
+    /// <summary>
+    /// How far away the enemy it fights may be before it lets go of it, in metres; 0 for as the ready-made scripts have it.
+    /// Never less than <see cref="Engage"/>.
+    /// </summary>
+    int32_t Chase = 0;
+    /// <summary>
+    /// What an enemy must be worth to it before it fights it, as 1998's scripts reckon: its battle rating (20 to 80 for most
+    /// vehicles, thousands for a 'Mech; 50 for a turret), more when it is near or fires at the unit. 0 for any.
+    /// </summary>
+    int32_t LeastValue = 0;
     bool Run = false;
     /// <summary>
     /// For orders that move: whether it fires as it goes, and the seconds it waits first (from the mission's start, or

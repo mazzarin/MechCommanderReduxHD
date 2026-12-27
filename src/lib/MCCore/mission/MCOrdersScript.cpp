@@ -16,6 +16,8 @@ namespace
     constexpr int32_t AmbushRange = 125;
     /// <summary>How far a unit follows what it fights, in metres (the Dred scripts').</summary>
     constexpr int32_t DisengageRange = 650;
+    /// <summary>What an enemy must be worth to a unit before it fights it when any will do (the library's).</summary>
+    constexpr int32_t AnyValue = 1;
     /// <summary>What a unit sent to destroy another thinks of it, against its other targets (DredKill01's).</summary>
     constexpr int32_t SoughtRating = 99999;
     /// <summary>How long a unit that withdraws goes on before it is told again, in seconds.</summary>
@@ -792,12 +794,20 @@ code
                                    { return !GoesOnFrom(lists, given).empty(); });
     }
 
+    /// <summary>Whether <paramref name="unit"/> leaves an enemy worth little to it alone in one of its orders.</summary>
+    bool ChoosesTargets(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(
+            ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
+            { return std::ranges::any_of(*list, [](const MCScriptOrder& order) { return order.LeastValue > 0; }); });
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
     public:
         MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit)
-            : _text(text), _unit(unit), _mayGoOn(MayGoOn(unit))
+            : _text(text), _unit(unit), _mayGoOn(MayGoOn(unit)), _choosesTargets(ChoosesTargets(unit))
         {
         }
 
@@ -870,6 +880,20 @@ code
             _text.Line(level, _mayGoOn ? "if (Stage <= 0) then" : "if (Stage == 0) then");
             _text.Line(level + 1, std::format("Begin({}, {}, {}.0, {});", Flag(order.Run), order.Tactic, order.Engage,
                                               Flag(order.MoveAndFire)));
+
+            // After the engage radius, which it would else cut.
+            if (order.Chase > 0)
+            {
+                _text.Line(level + 1, std::format("SetDisEngageRadius({}.0);", (std::max)(order.Chase, order.Engage)));
+            }
+
+            // Every order of a unit with one says its own: one it goes on with keeps the last's.
+            if (_choosesTargets)
+            {
+                _text.Line(level + 1,
+                           std::format("SetMinimumActionRating({}.0);", (std::max)(order.LeastValue, AnyValue)));
+            }
+
             _text.Line(level, "endif;");
         }
 
@@ -1070,6 +1094,7 @@ code
         MCScriptText& _text;
         const MCScriptUnitOrders& _unit;
         const bool _mayGoOn;
+        const bool _choosesTargets;
     };
 
     /// <summary>

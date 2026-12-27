@@ -552,6 +552,8 @@ namespace
                 {
                     orders.Engage = pick(2) == 0 ? pick(700) : MCEngageRadii[static_cast<size_t>(pick(4))];
                     orders.Tactic = pick(MCMissionWords::Tactics.size());
+                    orders.Chase = pick(3) == 0 ? MCMissionLimit::ChaseLeast + pick(900) : 0;
+                    orders.LeastValue = pick(3) == 0 ? 1 + pick(900) : 0;
                     orders.Run = pick(2) == 0;
                 }
 
@@ -754,6 +756,10 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "29: units, breacher: \"repairs at\" must be a whole number from 1 to 99");
     CHECK_EQ(MistakesWith("\"focus fire\": true", "\"focus fire\": 6"),
              "26: units, guard 1: \"focus fire\" must be true or false");
+    CHECK_EQ(MistakesWith("\"engage\": \"long\"", "\"engage\": \"long\", \"chase\": 100"),
+             "27: units, guard 1, orders: \"chase\" must be a whole number from 275 to 10000");
+    CHECK_EQ(MistakesWith("\"engage\": \"long\"", "\"engage\": \"long\", \"least value\": 0"),
+             "27: units, guard 1, orders: \"least value\" must be a whole number from 1 to 10000");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20 min\""),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
