@@ -62,6 +62,8 @@
 #include "vfx/MCAgShape.h"
 #include "vfx/MCVfxFunctions.h"
 
+#include <barrier>
+
 // xxHash, header-only: its functions inline in this file alone (the version 2 archives' table hashes).
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -1382,7 +1384,7 @@ TEST_CASE("hd art: the unpacked streams kept are found by archive and number, th
     CHECK(unpack(0, 0) == unpack(0, 0));
     CHECK_EQ(MCFastFile::KeptStreamBytes(), earlier + Archives * Streams * StreamBytes);
 
-    // Room for three: the second archive's last, and the first archive's two looked for since.
+    // Room for three: the first archive's first, unpacked again, and its two looked for since.
     CHECK(isKept(0, 3));
     CHECK(isKept(0, 1));
     MCFastFile::KeepStreamsUpTo(3 * StreamBytes);
@@ -1401,6 +1403,41 @@ TEST_CASE("hd art: the unpacked streams kept are found by archive and number, th
     CHECK(!isKept(0, 0));
     CHECK(isKept(0, 1));
     CHECK(isKept(0, 3));
+
+    // One several threads unpack at once: kept once, the same bytes to each.
+    constexpr size_t Threads = 4;
+    constexpr size_t Rounds = 50;
+
+    for (size_t round = 0; round < Rounds; ++round)
+    {
+        MCTest::Scope scope(std::format("round {}", round));
+        MCFastFile::KeepStreamsUpTo(1);
+        unpack(1, 5);
+        MCFastFile::KeepStreamsUpTo(MCFastFile::KeptStreamsMost);
+        REQUIRE(!isKept(0, 2));
+        const std::vector<uint8_t> stored = archives[0]->ReadStored(indices[0][2]);
+        std::array<bool, Threads> same{};
+        std::barrier together(Threads);
+
+        {
+            std::vector<std::jthread> threads;
+
+            for (size_t thread = 0; thread < Threads; ++thread)
+            {
+                threads.emplace_back(
+                    [&, thread]
+                    {
+                        together.arrive_and_wait();
+                        const auto bytes = archives[0]->StreamOf(indices[0][2], stored);
+                        same[thread] = bytes.has_value() && **bytes == std::vector<uint8_t>(StreamBytes, fill(0, 2));
+                    });
+            }
+        }
+
+        CHECK(std::ranges::all_of(same, std::identity{}));
+        CHECK_EQ(MCFastFile::KeptStreamBytes(), 2 * StreamBytes);
+    }
+
     MCFastFile::KeepStreamsUpTo(before);
 }
 

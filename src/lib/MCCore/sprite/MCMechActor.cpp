@@ -2811,9 +2811,9 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
         }
     }
 
-    // Any mech that can jump, standing, walking or running: the first frames of the first gesture into a jump from
-    // there (the jump's to its lift-off), at its facing and those either side (a jump ordered takes off where the mech
-    // faces). Standing with nowhere to go yet, with its first steps: a jump is one way it may be sent.
+    // Any of the player's side's that can jump, standing, walking or running: the first frames of the first gesture into
+    // a jump from there (the jump's to its lift-off), at its facing and those either side (a jump ordered takes off where
+    // the mech faces). Standing with nowhere to go yet, with its first steps: a jump is one way it may be sent.
     else if (jumps && !InTransition && CurrentStateGesture >= MCStopState::Stand &&
              CurrentStateGesture <= MCStopState::Run)
     {
