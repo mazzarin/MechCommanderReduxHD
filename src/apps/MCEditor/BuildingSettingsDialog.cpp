@@ -40,8 +40,8 @@ BOOL BuildingSettingsDialog::OnInitDialog()
         }
     };
 
-    offer({IDC_BUILDING_NAME_LABEL, IDC_BUILDING_NAME, IDC_BUILDING_GAME_NAME_LABEL, IDC_BUILDING_GAME_NAME},
-          _edit.hasName());
+    offer({IDC_BUILDING_NAME_LABEL, IDC_BUILDING_NAME}, _edit.hasName());
+    offer({IDC_BUILDING_GAME_NAME_LABEL, IDC_BUILDING_GAME_NAME}, _edit.hasGameNames());
     offer({IDC_BUILDING_ANIMATION_LABEL, IDC_BUILDING_ANIMATION}, _edit.hasAnimations());
     return TRUE;
 }

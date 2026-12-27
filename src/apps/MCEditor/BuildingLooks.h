@@ -24,6 +24,12 @@ std::optional<int32_t> gameTextOf(std::string_view label);
 std::vector<std::string> gameBuildingLabels();
 
 /// <summary>
+/// Whether the game can show one of those texts for a building of type <paramref name="id"/>: 1998's routine names no gate,
+/// whose name is always its own.
+/// </summary>
+bool canHaveGameName(uint32_t id);
+
+/// <summary>
 /// The name that <paramref name="text"/> gives a building in a script: the number of one of those texts, or its constant's
 /// name in small letters ("local_turret_power"). None for another.
 /// </summary>

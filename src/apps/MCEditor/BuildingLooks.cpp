@@ -65,6 +65,11 @@ std::vector<std::string> gameBuildingLabels()
     return labels;
 }
 
+bool canHaveGameName(uint32_t id)
+{
+    return objectIdClass(id) != OBJECT_CLASS_GATE;
+}
+
 std::optional<std::string> buildingLabelOf(std::string_view text)
 {
     int32_t number = 0;
@@ -88,9 +93,7 @@ BuildingLooks buildingLooksOf(const EditorMap& map)
         }
 
         const int32_t part = map.objectPartId(*object);
-        // 1998's routine names no gate.
-        const std::optional<int32_t> text =
-            objectIdClass(object->id) != OBJECT_CLASS_GATE ? gameTextOf(object->label) : std::nullopt;
+        const std::optional<int32_t> text = canHaveGameName(object->id) ? gameTextOf(object->label) : std::nullopt;
 
         // The name first, as 1998's scripts have them.
         if (text.has_value())
