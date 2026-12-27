@@ -74,8 +74,11 @@ BuildingSettingsEdit::BuildingSettingsEdit(EditorMap& map, EditorObject& buildin
     , _nameBefore(name)
     , _animations(animationNamesOf(building.id))
 {
-    std::ranges::transform(gameBuildingLabels(), std::back_inserter(_gameNames),
-                           [](const std::string& label) { return CString(label.c_str()); });
+    if (canHaveGameName(building.id))
+    {
+        std::ranges::transform(gameBuildingLabels(), std::back_inserter(_gameNames),
+                               [](const std::string& label) { return CString(label.c_str()); });
+    }
 }
 
 CString BuildingSettingsEdit::title() const

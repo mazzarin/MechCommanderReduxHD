@@ -31,10 +31,14 @@ public:
     /// <summary>The name that a player reads, as typed; empty for its type's.</summary>
     CString name;
 
-    /// <summary>The names for buildings that the game has itself, in the alphabet's order.</summary>
+    /// <summary>
+    /// The names for buildings that the game has itself, in the alphabet's order; none for a gate, which it gives none.
+    /// </summary>
     const std::vector<CString>& gameNames() const { return _gameNames; }
     /// <summary>Which of them the name is now, whatever its capitals: the game shows its own then; -1 for none.</summary>
     int32_t gameName() const;
+    /// <summary>Whether there are any to choose from.</summary>
+    bool hasGameNames() const { return _hasName && !_gameNames.empty(); }
     /// <summary>Makes the name the one in <paramref name="place"/> of them.</summary>
     void chooseGameName(int32_t place);
 

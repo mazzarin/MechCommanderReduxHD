@@ -9,6 +9,7 @@
 #include "UnitBrain.h"
 #include "X87Extended.h"
 #include "ai/move.h"
+#include "resource.h"
 
 #include <algorithm>
 #include <iterator>
@@ -503,10 +504,42 @@ LostReferences EditorMap::referencesTo(const EditorObject& object)
     return found;
 }
 
-void EditorMap::loseReferences(const LostReferences& lost)
+bool EditorMap::askToChangeSide(const EditorObject& unit, const LostReferences& lost,
+                                const std::function<bool(const CString&)>& ask)
 {
-    std::ranges::for_each(lost.objectives, [this](Objective* objective) { loseObjective(*objective); });
-    std::ranges::for_each(lost.units, &MoverObject::resetBrain);
+    const CString name = objectLibrary->moverName(unit.id);
+
+    for (const Objective* objective : lost.objectives)
+    {
+        CString question;
+        question.Format(IDS_THIS_S_IS_THE, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(objective->name));
+
+        if (!ask(question))
+        {
+            return false;
+        }
+    }
+
+    for (const MoverObject* other : lost.units)
+    {
+        const CString otherName = objectLibrary->moverName(other->id);
+        CString question;
+        question.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(otherName),
+                        static_cast<LPCTSTR>(otherName));
+
+        if (!ask(question))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+std::optional<LostReferences> EditorMap::askToChangeSide(const EditorObject& unit)
+{
+    LostReferences lost = referencesTo(unit);
+    return askToChangeSide(unit, lost, &EditorMap::ask) ? std::optional(std::move(lost)) : std::nullopt;
 }
 
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)

@@ -4,6 +4,7 @@
 
 #include "EditorWindowRun.h"
 
+#include "../../MCEditor/BuildingLooks.h"
 #include "../../MCEditor/BuildingSettingsEdit.h"
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorObject.h"
@@ -33,7 +34,8 @@ namespace
     "lone gun": { "type": "Laser Turret", "at": [186, 176], "side": "team 2" },
     "guns": { "type": "Turret Control", "at": [176, 186], "side": "team 2", "controls": ["gun"] },
     "gun": { "type": "Laser Turret", "at": [186, 186], "side": "team 2" },
-    "lights": { "type": "Runway Lights", "at": [164, 186], "animation": 3 }
+    "lights": { "type": "Runway Lights", "at": [164, 186], "animation": 3 },
+    "gate": { "type": "Gate", "at": [164, 170] }
   },
   "units": { "car": { "type": "Harasser", "at": [192, 168], "side": "team 1", "orders": { "do": "none" } } },
   "objectives": {
@@ -47,6 +49,7 @@ namespace
     constexpr POINT Control = {176, 186};
     constexpr POINT LoneGun = {186, 176};
     constexpr POINT Gun = {186, 186};
+    constexpr POINT Gate = {164, 170};
 
     struct OpenMap : OwnGameOpen
     {
@@ -188,6 +191,39 @@ TEST_CASE("Building settings: a building has a name or animations, as its type")
 }
 
 /// <summary>
+/// 1998's routine names no gate: its box offers none of the game's names, and one typed is its own, not one of those.
+/// </summary>
+TEST_CASE("Building settings: a gate has a name of its own, none of the game's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenMap open("building-gate");
+    EditorObject& building = open.Get("gate");
+    BuildingSettingsEdit gate(open.Map(), building);
+    CHECK(gate.hasName());
+    CHECK(!gate.hasGameNames());
+    CHECK(gate.gameNames().empty());
+    gate.name = "Sensor Power";
+    CHECK_EQ(gate.gameName(), -1);
+    gate.chooseGameName(0);
+    CHECK_EQ(std::string(gate.name.GetString()), "Sensor Power");
+    CHECK(gate.accept().IsEmpty());
+    CHECK_EQ(building.label, "Sensor Power");
+
+    // A save has it as a name of the map's, and another building's as the game's.
+    open.Get("station").label = "Sensor Power";
+    const BuildingLooks looks = buildingLooksOf(open.Map());
+    CHECK_EQ(looks.labels.size(), size_t{1});
+    CHECK_EQ(looks.calls.size(), size_t{2});
+    BuildingSettingsEdit station(open.Map(), open.Get("station"));
+    CHECK(station.hasGameNames());
+    CHECK(station.gameName() >= 0);
+}
+
+/// <summary>
 /// A name typed or chosen among the game's, and an animation: one step to undo for both, and none for a box left as it was. A
 /// name the mission's text can't have is refused, by the text's own check.
 /// </summary>
@@ -285,7 +321,6 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
                             "answer ok\n"
                             "click \"OK\"\n"
                             "expect message Type a different name\n"
-                            "key Cmd+A\n"
                             "type Reactor\n"
                             "key Enter\n"
                             "expect menu on Edit > Undo\n"
@@ -297,8 +332,14 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
                             "key Enter\n"
                             "key Cmd+Z\n"
                             "expect menu on Edit > Redo\n"
-                            "key Cmd+Y\n",
-                            Station.x, Station.y, Control.x, Control.y),
+                            "key Cmd+Y\n"
+                            // A gate has a name, but none of the game's.
+                            "click cell {4},{5} right\n"
+                            "click \"Building Settings\"\n"
+                            "expect class #game-name-box off\n"
+                            "type North Gate\n"
+                            "key Enter\n",
+                            Station.x, Station.y, Control.x, Control.y, Gate.x, Gate.y),
                 "message: The mission file cannot have this name. Type a different name, without quotation marks.\n");
 
     OpenMap open("building-own");
@@ -309,6 +350,9 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
     BuildingSettingsEdit control(open.Map(), open.Get("guns"));
     control.name = "Gate Turret Control";
     REQUIRE(control.accept().IsEmpty());
+    BuildingSettingsEdit gate(open.Map(), open.Get("gate"));
+    gate.name = "North Gate";
+    REQUIRE(gate.accept().IsEmpty());
     CHECK_EQ(MCMissionText(byWindow), open.Text());
 }
 

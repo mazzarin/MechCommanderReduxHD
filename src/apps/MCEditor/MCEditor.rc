@@ -1637,7 +1637,7 @@ BEGIN
     IDS_DROP_ZONE_SETTINGS                   "Drop Zone Settings"
     IDS_DROP_ZONE_SETTINGS_OF_D              "Drop Zone Settings - %d Drop Zones"
     IDS_DROP_ZONE_SQUARE_HELP                "One unit starts at the drop zone. The three others make a square with it in this direction."
-    IDS_ORDER_CHASE_LEAST                    "Type %d or more for Chase, or leave it blank."
+    IDS_ORDER_NUMBER_RANGE                   "Type a number from %d to %d for %s, or leave it blank."
     IDS_ORDER_CHASE_ENGAGE                   "Type %d or more for Chase, or leave it blank. It cannot be less than the Engage Radius."
     IDS_TACTICAL_MAP "Tactical Map"
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"

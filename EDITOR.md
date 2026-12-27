@@ -538,8 +538,8 @@ that has no settings.
 | **Names in the Game** | The names that the game has for buildings, such as **Sensor Power**. The name that you select goes into **Name for the Player**. The game shows it in the language of the player. |
 | **Animation at Start** | The animation that the building shows from the start, such as a power plant that operates. [These types](#buildings-in-the-file) have animations. |
 
-If the game shows no name for a building, the first two fields are gray. If its type has no animations, the last field is
-gray.
+If the game shows no name for a building, the first two fields are gray. For a gate, only **Names in the Game** is gray. If
+the type has no animations, the last field is gray.
 
 ### Turrets
 
@@ -1191,8 +1191,7 @@ or one paste. You can also undo steps from before the last save.
 
 If you undo a removal, the editor also adds the links, orders and objectives again.
 
-You cannot undo changes to the objectives or to the settings of the mission. You can undo only these changes of
-**Unit Settings**: the variant and the equipment.
+You cannot undo changes to the objectives or to the settings of the mission.
 
 ## Search and Find
 

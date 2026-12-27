@@ -1314,18 +1314,12 @@ void MainWindow::showUnitSettings(MoverObject& unit)
 {
     UnitSettingsBox box(*this, *_document.map, unit);
 
-    if (!runBox(box))
+    // A step to undo marks the map itself.
+    if (runBox(box))
     {
-        return;
+        _map->showChanges();
+        _tactical->refresh();
     }
-
-    if (box.isChanged())
-    {
-        boxChangedMap();
-    }
-
-    // Its equipment and variant are a step to undo, which marks the map itself.
-    _map->showChanges();
 }
 
 void MainWindow::boxChangedMap()

@@ -9,16 +9,14 @@
 #include "MissionStock.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
-#include "Objective.h"
 #include "UndoList.h"
+#include "UnitSettingsAction.h"
 #include "mission/MCMissionSource.h"
-#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 #include "resource.h"
 
 #include <algorithm>
 #include <iterator>
-#include <sstream>
 #include <utility>
 
 namespace
@@ -62,23 +60,6 @@ namespace
         return texts;
     }
 
-    /// <summary>
-    /// <paramref name="brain"/>'s orders as the mission saves them, after its brain's name (an attack's and a sentry's write
-    /// the same values), to tell whether they are others.
-    /// </summary>
-    std::string ordersText(UnitBrain& brain, EditorMap& map, const MoverObject& unit)
-    {
-        if (brain.isScripted())
-        {
-            return MCOrdersScript({brain.scriptOrders(map, unit, 1)}, {});
-        }
-
-        std::ostringstream text;
-        text << brain.brainName() << '\n';
-        brain.write(text, map, 0);
-        return text.str();
-    }
-
     /// <summary>What a unit of entry <paramref name="entry"/> (MCUnitEntry) has chosen.</summary>
     UnitSettingsEdit::Entry entryOf(int32_t entry)
     {
@@ -106,12 +87,19 @@ const int32_t UnitSettingsEdit::LONGEST_REPAIRS_AT =
     static_cast<int32_t>(std::to_string(MCMissionLimit::Percent).size());
 const int32_t UnitSettingsEdit::LONGEST_SCRIPT = static_cast<int32_t>(MCMissionLimit::Name);
 
+UnitSettingsEdit::ListedOrder::ListedOrder(std::unique_ptr<UnitBrain> brain, int32_t side)
+    : order(std::move(brain)), edit(std::make_unique<OrderEdit>(*order, side))
+{
+}
+
 UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     : _map(map)
     , _mover(mover)
     , _title(objectLibrary->moverName(mover.id))
     , _alignment(alignmentOf(mover.side, map.isMatchMap()))
     , _targetsSide(side())
+    , _paintScheme(mover.paintScheme)
+    , _pilot(mover.rank)
     , _equipment(mover.equipment)
 {
     for (EditorObject* object : map.movers)
@@ -127,8 +115,6 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
         variant = static_cast<MechObject&>(mover).variant;
     }
 
-    paintScheme = mover.paintScheme;
-    pilot = mover.rank;
     entry = entryOf(mover.entryTime);
 
     if (entry == Entry::ComesIn)
@@ -141,9 +127,14 @@ UnitSettingsEdit::UnitSettingsEdit(EditorMap& map, MoverObject& mover)
     script = mover.script.c_str();
 
     // The unit's own orders, copied.
-    _orders.emplace_back(mover.brain->clone());
-    std::ranges::move(std::exchange(_orders.front()->then, {}), std::back_inserter(_orders));
-    show(0);
+    std::unique_ptr<UnitBrain> first(mover.brain->clone());
+    std::vector<std::unique_ptr<UnitBrain>> then = std::exchange(first->then, {});
+    _orders.emplace_back(std::move(first), _targetsSide);
+
+    for (std::unique_ptr<UnitBrain>& next : then)
+    {
+        _orders.emplace_back(std::move(next), _targetsSide);
+    }
 }
 
 bool UnitSettingsEdit::isMech() const
@@ -167,37 +158,6 @@ int32_t UnitSettingsEdit::side() const
     return ALIGNMENT_SIDES[_alignment];
 }
 
-bool UnitSettingsEdit::askToLose(const Ask& ask) const
-{
-    const LostReferences lost = _map.referencesTo(_mover);
-
-    for (const Objective* objective : lost.objectives)
-    {
-        CString message;
-        message.Format(IDS_THIS_S_IS_THE, static_cast<LPCTSTR>(_title), static_cast<LPCTSTR>(objective->name));
-
-        if (!ask(message))
-        {
-            return false;
-        }
-    }
-
-    for (const MoverObject* unit : lost.units)
-    {
-        const CString unitName = objectLibrary->moverName(unit->id);
-        CString message;
-        message.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(_title), static_cast<LPCTSTR>(unitName),
-                       static_cast<LPCTSTR>(unitName));
-
-        if (!ask(message))
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
     // Port-only (Redux HD): the side it has already, whose button Windows tells of too: the original asked, and a Yes took
@@ -210,13 +170,13 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
 
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.
-    if (choice != own && _alignment == own && !askToLose(ask))
+    if (choice != own && _alignment == own && !EditorMap::askToChangeSide(_mover, _map.referencesTo(_mover), ask))
     {
         return SideChange::Refused;
     }
 
-    const bool resetsOrders = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
-                                                  { return dependsOnSide(order->type); });
+    const bool resetsOrders =
+        std::ranges::any_of(_orders, [](const ListedOrder& listed) { return dependsOnSide(listed.order->type); });
 
     if (resetsOrders && !ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
     {
@@ -229,10 +189,9 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
     if (resetsOrders)
     {
         // Back to attack orders.
-        _order.reset();
         _orders.clear();
-        _orders.emplace_back(createBrain(BRAIN_ATTACK));
-        show(0);
+        _orders.emplace_back(std::unique_ptr<UnitBrain>(createBrain(BRAIN_ATTACK)), _targetsSide);
+        _shown = 0;
     }
 
     _alignment = choice;
@@ -259,23 +218,33 @@ std::vector<CString> UnitSettingsEdit::pilots() const
     return textsFrom(IDS_RANK_VEHICLE_CREW, isMech() ? RANK_COUNT : 1);
 }
 
+void UnitSettingsEdit::choosePaintScheme(int32_t line)
+{
+    if (line >= 0 && line < PAINT_SCHEME_COUNT)
+    {
+        _paintScheme = line;
+    }
+}
+
+void UnitSettingsEdit::choosePilot(int32_t line)
+{
+    if (isMech() && line >= 0 && line < RANK_COUNT)
+    {
+        _pilot = line;
+    }
+}
+
 CString UnitSettingsEdit::orderLine(size_t index) const
 {
     CString line;
-    line.Format("%d. %s", static_cast<int>(index) + 1, static_cast<LPCTSTR>(orderKindName(_orders[index]->type)));
+    line.Format("%d. %s", static_cast<int>(index) + 1, static_cast<LPCTSTR>(orderKindName(_orders[index].order->type)));
     return line;
-}
-
-void UnitSettingsEdit::show(size_t index)
-{
-    _shown = index;
-    _order = std::make_unique<OrderEdit>(*_orders[index], _targetsSide);
 }
 
 void UnitSettingsEdit::showOrder(size_t index)
 {
-    _order->take(_map);
-    show(index);
+    order().take(_map);
+    _shown = index;
 }
 
 void UnitSettingsEdit::changeKind(int32_t kind)
@@ -285,13 +254,11 @@ void UnitSettingsEdit::changeKind(int32_t kind)
     // To leave the map, or to begin again, ends the list.
     if (!isLastOrder(kind))
     {
-        _order->take(_map);
-        changed->until = _orders[_shown]->until;
+        order().take(_map);
+        changed->until = _orders[_shown].order->until;
     }
 
-    _order.reset();
-    _orders[_shown] = std::move(changed);
-    show(_shown);
+    _orders[_shown] = ListedOrder(std::move(changed), _targetsSide);
 }
 
 bool UnitSettingsEdit::canAddOrder() const
@@ -304,8 +271,10 @@ void UnitSettingsEdit::addOrder()
     if (canAddOrder())
     {
         const size_t added = _shown + 1;
-        _orders.emplace(_orders.begin() + static_cast<ptrdiff_t>(added), createBrain(BRAIN_GOTO));
-        showOrder(added);
+        order().take(_map);
+        _orders.emplace(_orders.begin() + static_cast<ptrdiff_t>(added),
+                        std::unique_ptr<UnitBrain>(createBrain(BRAIN_GOTO)), _targetsSide);
+        _shown = added;
     }
 }
 
@@ -313,9 +282,8 @@ void UnitSettingsEdit::removeOrder()
 {
     if (canRemoveOrder())
     {
-        _order.reset();
         _orders.erase(_orders.begin() + static_cast<ptrdiff_t>(_shown));
-        show((std::min)(_shown, _orders.size() - 1));
+        _shown = (std::min)(_shown, _orders.size() - 1);
     }
 }
 
@@ -325,7 +293,6 @@ void UnitSettingsEdit::moveOrder(int32_t places)
     {
         const size_t to = _shown + static_cast<size_t>(places);
         std::swap(_orders[_shown], _orders[to]);
-        // The order itself is where it was: what is typed for it stays.
         _shown = to;
     }
 }
@@ -369,21 +336,11 @@ std::optional<int32_t> UnitSettingsEdit::entryNow() const
     }
 }
 
-CString UnitSettingsEdit::wrongChaseOf(const UnitBrain& order) const
-{
-    const auto isAsBefore = [&order](const UnitBrain& before)
-    { return before.chase == order.chase && before.engageRadius.value == order.engageRadius.value; };
-    const UnitBrain& first = *_mover.brain;
-    const bool wasThere = isAsBefore(first) || std::ranges::any_of(first.then, [&isAsBefore](const auto& next)
-                                                                   { return isAsBefore(*next); });
-    return wasThere ? CString() : OrderEdit::wrongChaseOf(order);
-}
-
 std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
 {
     for (size_t i = 0; i < _orders.size(); i++)
     {
-        UnitBrain& order = *_orders[i];
+        UnitBrain& order = *_orders[i].order;
         const bool isUnset = std::ranges::any_of(order.values(), [](const OrderValue& value)
                                                  { return !value.ends && !value.value.isSet(); });
         Refusal refusal;
@@ -401,9 +358,10 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
         {
             refusal.message = resourceText(IDS_ORDER_STARTS_OVER_FIRST);
         }
-        else if (const CString wrong = wrongChaseOf(order); !wrong.IsEmpty())
+        else if (const std::optional<OrderEdit::WrongNumber> wrong = _orders[i].edit->wrongNumber(); wrong.has_value())
         {
-            refusal = {.message = wrong, .at = Refusal::At::OrderChase};
+            refusal = {.message = wrong->message,
+                       .at = wrong->isLeastValue ? Refusal::At::OrderLeastValue : Refusal::At::OrderChase};
         }
 
         if (!isUnset && refusal.message.IsEmpty())
@@ -417,7 +375,7 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkOrders()
         }
 
         // A value left unset is what's said first.
-        if (const std::optional<OrderEdit::Unset> unset = _order->unset(); unset.has_value())
+        if (const std::optional<OrderEdit::Unset> unset = _orders[i].edit->unset(); unset.has_value())
         {
             refusal = {.message = unset->message, .at = Refusal::At::OrderValue, .field = unset->field};
         }
@@ -444,22 +402,13 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkEquipment() cons
                : std::nullopt;
 }
 
-void UnitSettingsEdit::giveEquipment()
+std::unique_ptr<EquipmentAction> UnitSettingsEdit::giveEquipment()
 {
     // With another variant picked since, it's what that one carries: the others keep theirs.
     std::erase_if(_equipped, [this, type = typeName()](const MoverObject* unit)
                   { return unit != &_mover && unitTypeNameOf(*unit) != type; });
-
-    const bool isVariantAlone =
-        std::ranges::all_of(_equipped, [this](const MoverObject* unit) { return unit->equipment == _equipment; });
-    std::unique_ptr<EquipmentAction> action =
-        equipUnits(static_cast<LPCTSTR>(resourceText(isVariantAlone ? IDS_VARIANT : IDS_EQUIPMENT)), _map, _equipped,
-                   _equipment, _mover, isMech() ? std::optional(variant) : std::nullopt);
-
-    if (action != nullptr)
-    {
-        undoList->push(action.release());
-    }
+    return equipUnits(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), _map, _equipped, _equipment, _mover,
+                      isMech() ? std::optional(variant) : std::nullopt);
 }
 
 std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
@@ -472,7 +421,7 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
         return Refusal{.message = resourceText(IDS_ENTRY_TIME_WRONG), .at = Refusal::At::EntryTime};
     }
 
-    _order->take(_map);
+    order().take(_map);
 
     if (std::optional<Refusal> refused = checkOrders(); refused.has_value())
     {
@@ -484,36 +433,33 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
         return refused;
     }
 
-    giveEquipment();
-    std::unique_ptr<UnitBrain> first = std::move(_orders.front());
-    std::move(_orders.begin() + 1, _orders.end(), std::back_inserter(first->then));
-    // The unit has them now.
-    _order.reset();
-    _orders.clear();
-    _isChanged = ordersText(*_mover.brain, _map, _mover) != ordersText(*first, _map, _mover);
-    delete std::exchange(_mover.brain, first.release());
-
-    const int32_t repairs = typedNumber(repairsAt, MCMissionLimit::Percent);
     CString typed = script;
     typed.Trim();
-    std::string scriptTaken(static_cast<LPCTSTR>(typed));
-    _isChanged = _isChanged || _mover.rank != pilot || _mover.paintScheme != paintScheme || _mover.side != side() ||
-                 _mover.entryTime != *entryTaken || _mover.repairsAt != repairs || _mover.focusFire != focusFire ||
-                 _mover.script != scriptTaken;
+    // The side it's on already stays, also one that has no line of its own.
+    const bool isOnOwnSide = _alignment == alignmentOf(_mover.side, _map.isMatchMap());
+    UnitSettings settings{.side = isOnOwnSide ? _mover.side : side(),
+                          .rank = _pilot,
+                          .paintScheme = _paintScheme,
+                          .entryTime = *entryTaken,
+                          .repairsAt = typedNumber(repairsAt, MCMissionLimit::Percent),
+                          .focusFire = focusFire,
+                          .script = std::string(typed.GetString()),
+                          .orders = std::move(_orders.front().order)};
+    std::ranges::transform(_orders.begin() + 1, _orders.end(), std::back_inserter(settings.orders->then),
+                           [](ListedOrder& listed) { return std::move(listed.order); });
+    // The unit has them now.
+    _orders.clear();
 
+    // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot, paint,
+    // side, and in Redux HD the entry time) was lost without the question to save it on closing: a step to undo marks it.
     // EB-153 fixed: what refers to the unit goes with its side here, by the leave given as the side was chosen. The original
     // takes it away then, so that Cancel doesn't bring it back, and only the first objective of several.
-    if (_alignment != alignmentOf(_mover.side, _map.isMatchMap()))
+    if (std::unique_ptr<UnitSettingsAction> action =
+            giveUnitSettings(_map, _mover, std::move(settings), giveEquipment());
+        action != nullptr)
     {
-        _map.loseReferences(_map.referencesTo(_mover));
+        undoList->push(action.release());
     }
 
-    _mover.rank = pilot;
-    _mover.paintScheme = paintScheme;
-    _mover.side = side();
-    _mover.entryTime = *entryTaken;
-    _mover.repairsAt = repairs;
-    _mover.focusFire = focusFire;
-    _mover.script = std::move(scriptTaken);
     return std::nullopt;
 }

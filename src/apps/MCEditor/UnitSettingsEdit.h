@@ -11,6 +11,7 @@
 #include <vector>
 
 class EditorMap;
+class EquipmentAction;
 class MoverObject;
 
 // Port-only (Redux HD): a unit's settings as their box shows them, apart from the window: what it offers, what it asks, and
@@ -65,11 +66,21 @@ public:
 
     /// <summary>A 'Mech's variant, from A.</summary>
     int32_t variant = 0;
-    int32_t paintScheme = 0;
-    int32_t pilot = 0;
     static std::vector<CString> variants();
     static std::vector<CString> paintSchemes();
     std::vector<CString> pilots() const;
+    /// <summary>
+    /// Its paint scheme's and its pilot's places in those lists. The unit can have one that is in neither: a vehicle's rank.
+    /// </summary>
+    int32_t paintScheme() const { return _paintScheme; }
+    int32_t pilot() const { return _pilot; }
+    /// <summary>
+    /// Chooses line <paramref name="line"/> of <see cref="paintSchemes"/>. One that isn't there, as a list without a choice
+    /// gives, leaves the unit's.
+    /// </summary>
+    void choosePaintScheme(int32_t line);
+    /// <summary>Chooses line <paramref name="line"/> of <see cref="pilots"/> the same way. A vehicle's crew has no other.</summary>
+    void choosePilot(int32_t line);
 
     /// <summary>When it comes into play.</summary>
     enum class Entry : uint8_t
@@ -102,9 +113,9 @@ public:
     CString orderLine(size_t index) const;
     size_t shownOrder() const { return _shown; }
     /// <summary>The order shown, whose values the box edits; another object once another is shown, or its kind is another.</summary>
-    OrderEdit& order() { return *_order; }
-    const OrderEdit& order() const { return *_order; }
-    /// <summary>Shows order <paramref name="index"/>, what was typed for the one shown before taken.</summary>
+    OrderEdit& order() { return *_orders[_shown].edit; }
+    const OrderEdit& order() const { return *_orders[_shown].edit; }
+    /// <summary>Shows order <paramref name="index"/>. What was typed for the one shown before stays with that one.</summary>
     void showOrder(size_t index);
     /// <summary>Gives the order shown's place to a new one of kind <paramref name="kind"/>, which ends when it did.</summary>
     /// <remarks>0x004377e0.</remarks>
@@ -145,6 +156,8 @@ public:
             OrderValue,
             /// <summary>How far it follows an enemy in it.</summary>
             OrderChase,
+            /// <summary>What an enemy must be worth in it.</summary>
+            OrderLeastValue,
         };
 
         CString message;
@@ -154,42 +167,36 @@ public:
     };
 
     /// <summary>
-    /// Gives the unit what the box has: its orders, pilot, paint scheme, side, variant, equipment (one step to undo) and when
-    /// it comes into play. With a new side, what refers to the unit goes. An order refused is the one shown.
+    /// Gives the unit what the box has: one step to undo, or none when it's as it was. With a new side, what refers to the
+    /// unit goes. An order refused is the one shown.
     /// </summary>
     /// <returns>What's wrong, and nothing is taken; none when all is.</returns>
     /// <remarks>0x00437440.</remarks>
     std::optional<Refusal> accept();
-    /// <summary>
-    /// Whether the accepted settings are others than the unit had, but for its variant and equipment, which are a step to undo.
-    /// </summary>
-    bool isChanged() const { return _isChanged; }
 
 private:
+    /// <summary>An order of the list, and what the box has of it, which goes with it to another place.</summary>
+    struct ListedOrder
+    {
+        /// <summary><paramref name="brain"/>, whose targets are picked for a unit of side <paramref name="side"/>.</summary>
+        ListedOrder(std::unique_ptr<UnitBrain> brain, int32_t side);
+
+        std::unique_ptr<UnitBrain> order;
+        std::unique_ptr<OrderEdit> edit;
+    };
+
     int32_t side() const;
-    /// <summary>Shows order <paramref name="index"/>, the one before taken already or gone.</summary>
-    void show(size_t index);
-    /// <summary>
-    /// Asks about each objective that refers to the unit, and each unit whose orders target it, which a change of its side
-    /// takes away.
-    /// </summary>
-    bool askToLose(const Ask& ask) const;
     /// <summary>The entry chosen, by the mission's numbers (MCUnitEntry); none for a time that isn't one.</summary>
     std::optional<int32_t> entryNow() const;
     /// <summary>
     /// Whether the orders can be done: every value is set, none waits for the unit itself, none that never ends has one
-    /// after it, and each follows an enemy as far as it can. The first that can't is shown.
+    /// after it, and each has numbers the scripts take. The first that can't is shown.
     /// </summary>
     std::optional<Refusal> checkOrders();
-    /// <summary>
-    /// What's wrong with how far <paramref name="order"/> follows an enemy; empty when it's right, and for what one of the
-    /// unit's orders had already: the game follows as far as it engages then.
-    /// </summary>
-    CString wrongChaseOf(const UnitBrain& order) const;
     /// <summary>Whether the unit can have its own equipment with the variant chosen.</summary>
     std::optional<Refusal> checkEquipment() const;
-    /// <summary>Gives the units the equipment the box set, and this one its variant, one step to undo.</summary>
-    void giveEquipment();
+    /// <summary>Gives the units the equipment the box set, and this one its variant: what undoes it, null when all had it.</summary>
+    std::unique_ptr<EquipmentAction> giveEquipment();
 
     EditorMap& _map;
     MoverObject& _mover;
@@ -197,9 +204,10 @@ private:
     int32_t _alignment;
     /// <summary>The side whose targets the orders pick: the unit's, as chosen.</summary>
     int32_t _targetsSide;
-    std::vector<std::unique_ptr<UnitBrain>> _orders;
+    int32_t _paintScheme;
+    int32_t _pilot;
+    std::vector<ListedOrder> _orders;
     size_t _shown = 0;
-    std::unique_ptr<OrderEdit> _order;
     std::optional<std::vector<MCNamedCount>> _equipment;
     /// <summary>
     /// The units selected as the box opened (a pick on the map left for another tool lets go of them), and those the
@@ -207,5 +215,4 @@ private:
     /// </summary>
     std::vector<MoverObject*> _selected;
     std::vector<MoverObject*> _equipped;
-    bool _isChanged = false;
 };

@@ -25,9 +25,6 @@ public:
     void accept() override;
     void update() override { _orders.update(); }
 
-    /// <summary>Whether the map's mission is another, but for what is a step to undo.</summary>
-    bool isChanged() const { return _edit.isChanged(); }
-
 private:
     void fill() override;
     void showAlignment();

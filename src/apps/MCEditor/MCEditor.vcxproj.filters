@@ -277,6 +277,7 @@
     <ClCompile Include="StructureRecord.cpp" />
     <ClCompile Include="TacticalMapPane.cpp" />
     <ClCompile Include="TacticalMapShape.cpp" />
+    <ClCompile Include="TakenReferences.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="ThumbnailDraw.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
@@ -288,6 +289,7 @@
     <ClCompile Include="UnitBrainWrite.cpp" />
     <ClCompile Include="UnitOrdersDialog.cpp" />
     <ClCompile Include="UnitRecord.cpp" />
+    <ClCompile Include="UnitSettingsAction.cpp" />
     <ClCompile Include="UnitSettingsDialog.cpp" />
     <ClCompile Include="UnitSettingsEdit.cpp" />
     <ClCompile Include="ValueDialog.cpp" />
@@ -665,6 +667,7 @@
     <ClInclude Include="StructureRecord.h" />
     <ClInclude Include="TacticalMapPane.h" />
     <ClInclude Include="TacticalMapShape.h" />
+    <ClInclude Include="TakenReferences.h" />
     <ClInclude Include="ThemeColors.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
@@ -675,6 +678,7 @@
     <ClInclude Include="UnitBrain.h" />
     <ClInclude Include="UnitOrdersDialog.h" />
     <ClInclude Include="UnitRecord.h" />
+    <ClInclude Include="UnitSettingsAction.h" />
     <ClInclude Include="UnitSettingsDialog.h" />
     <ClInclude Include="UnitSettingsEdit.h" />
     <ClInclude Include="ValueDialog.h" />

@@ -30,8 +30,8 @@ namespace
     }
 }
 
-UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
-    : CDialog(IDD, pParent), edit(map, mover), document(document)
+UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CWnd* pParent)
+    : CDialog(IDD, pParent), edit(map, mover)
 {
 }
 
@@ -136,8 +136,8 @@ BOOL UnitSettingsDialog::OnInitDialog()
     showEntryTime();
     showUnitNumber();
     showEquipment();
-    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme);
-    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot);
+    DialogLayout::fillList(paintSchemeList, UnitSettingsEdit::paintSchemes(), edit.paintScheme());
+    DialogLayout::fillList(pilotList, edit.pilots(), edit.pilot());
 
     ordersDialog = std::make_unique<UnitOrdersDialog>(edit.order(), this, [this](int32_t kind)
                                                       { changeOrder([this, kind] { edit.changeKind(kind); }); });
@@ -278,8 +278,8 @@ void UnitSettingsDialog::read()
         edit.variant = variant;
     }
 
-    edit.paintScheme = paintSchemeList.GetCurSel();
-    edit.pilot = pilotList.GetCurSel();
+    edit.choosePaintScheme(paintSchemeList.GetCurSel());
+    edit.choosePilot(pilotList.GetCurSel());
     edit.entry = static_cast<UnitSettingsEdit::Entry>(entryChoice);
     GetDlgItemText(IDC_ENTRY_TIME, edit.entryTime);
     GetDlgItemText(IDC_REPAIRS_AT, edit.repairsAt);
@@ -312,13 +312,6 @@ void UnitSettingsDialog::OnOK()
 
     if (!refusal.has_value())
     {
-        // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot,
-        // paint, side, and in Redux HD the entry time) was lost without the question to save it on closing.
-        if (edit.isChanged())
-        {
-            document.SetModifiedFlag(TRUE);
-        }
-
         CDialog::OnOK();
         return;
     }
@@ -345,7 +338,11 @@ void UnitSettingsDialog::OnOK()
     }
     else if (refusal->at == At::OrderChase)
     {
-        ordersDialog->focusChase();
+        ordersDialog->focusNumber(IDC_CHASE);
+    }
+    else if (refusal->at == At::OrderLeastValue)
+    {
+        ordersDialog->focusNumber(IDC_LEAST_VALUE);
     }
 }
 

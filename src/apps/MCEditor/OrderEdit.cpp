@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <span>
 
 namespace
@@ -34,6 +35,21 @@ namespace
     /// a match refuses a called strike's, and elementals to deploy are few units'.
     /// </summary>
     constexpr int32_t TACTICS_NOT_OFFERED[] = {14, 17, 19};
+
+    /// <summary>The names of the numbers that are refused, as the boxes have them.</summary>
+    constexpr char CHASE_NAME[] = "Chase";
+    constexpr char LEAST_VALUE_NAME[] = "Least Enemy Value";
+    /// <summary>An enemy worth nothing is worth no order.</summary>
+    constexpr int32_t LEAST_VALUE_LEAST = 1;
+
+    /// <summary>
+    /// Whether <paramref name="typed"/> is blank, or a number from <paramref name="least"/> to <paramref name="most"/>.
+    /// </summary>
+    bool isBlankOrWithin(const CString& typed, int32_t least, int32_t most)
+    {
+        const int32_t number = typedNumber(typed, (std::numeric_limits<int32_t>::max)());
+        return typed.IsEmpty() || (number >= least && number <= most);
+    }
 
     int32_t placeOf(std::span<const int32_t> among, int32_t value)
     {
@@ -64,7 +80,8 @@ bool isLastOrder(int32_t type)
     return type == BRAIN_WITHDRAW || type == BRAIN_START_OVER;
 }
 
-OrderEdit::OrderEdit(UnitBrain& order, int32_t side) : _order(order)
+OrderEdit::OrderEdit(UnitBrain& order, int32_t side)
+    : _order(order), _chaseBefore(numberFieldText(order.chase)), _radiusBefore(order.engageRadius.value)
 {
     const auto engages = static_cast<int32_t>(order.engageRadius.value);
     radius = placeOf(MCEngageRadii, engages);
@@ -94,13 +111,10 @@ OrderEdit::OrderEdit(UnitBrain& order, int32_t side) : _order(order)
                                            : nullptr);
     }
 
-    rounds = numberFieldText(order.rounds);
+    showNumbers();
     OrderEnd& until = order.until;
-    endAfter = numberFieldText(until.seconds);
     endsWhenHit = until.hit;
-    endAtEnemy = numberFieldText(until.enemyWithin);
-    endAtHealth = numberFieldText(until.damagedTo);
-    chase = numberFieldText(order.chase);
+    chase = _chaseBefore;
     leastValue = numberFieldText(order.leastValue);
 
     if (canEnd())
@@ -110,6 +124,14 @@ OrderEdit::OrderEdit(UnitBrain& order, int32_t side) : _order(order)
         _endFields.push_back(std::make_shared<TargetEdit>(until.destroyed, PICK_DESTROYABLE | PICK_WALLS, true));
         _endFields.push_back(std::make_shared<TargetEdit>(until.captured, PICK_CAPTURABLE));
     }
+}
+
+void OrderEdit::showNumbers()
+{
+    rounds = numberFieldText(_order.rounds);
+    endAfter = numberFieldText(_order.until.seconds);
+    endAtEnemy = numberFieldText(_order.until.enemyWithin);
+    endAtHealth = numberFieldText(_order.until.damagedTo);
 }
 
 CString OrderEdit::description() const
@@ -225,6 +247,9 @@ void OrderEdit::take(EditorMap& map)
         _order.until.enemyWithin = typedNumber(endAtEnemy, MCMissionLimit::EngageMost);
         _order.until.damagedTo = typedNumber(endAtHealth, MCMissionLimit::Percent);
     }
+
+    // More than the most is the most.
+    showNumbers();
 }
 
 std::optional<OrderEdit::Unset> OrderEdit::unset() const
@@ -242,16 +267,41 @@ std::optional<OrderEdit::Unset> OrderEdit::unset() const
     return std::nullopt;
 }
 
-CString OrderEdit::wrongChaseOf(const UnitBrain& order)
+std::optional<OrderEdit::WrongNumber> OrderEdit::wrongNumber() const
 {
-    const auto least = static_cast<int32_t>(
-        std::clamp<long>(order.engageRadius.value, MCMissionLimit::ChaseLeast, MCMissionLimit::EngageMost));
-    CString wrong;
-
-    if (order.chase > 0 && order.chase < least)
+    if (!hasCommonValues())
     {
-        wrong.Format(least > MCMissionLimit::ChaseLeast ? IDS_ORDER_CHASE_ENGAGE : IDS_ORDER_CHASE_LEAST, least);
+        return std::nullopt;
     }
 
-    return wrong;
+    const auto nearest = static_cast<int32_t>(
+        std::clamp<long>(_order.engageRadius.value, MCMissionLimit::ChaseLeast, MCMissionLimit::EngageMost));
+    const bool isChaseAsBefore = chase == _chaseBefore && _order.engageRadius.value == _radiusBefore;
+
+    if (!isChaseAsBefore && !isBlankOrWithin(chase, nearest, MCMissionLimit::EngageMost))
+    {
+        WrongNumber wrong;
+
+        if (nearest > MCMissionLimit::ChaseLeast && typedNumber(chase, MCMissionLimit::EngageMost) < nearest)
+        {
+            wrong.message.Format(IDS_ORDER_CHASE_ENGAGE, nearest);
+        }
+        else
+        {
+            wrong.message.Format(IDS_ORDER_NUMBER_RANGE, nearest, static_cast<int>(MCMissionLimit::EngageMost),
+                                 CHASE_NAME);
+        }
+
+        return wrong;
+    }
+
+    if (!isBlankOrWithin(leastValue, LEAST_VALUE_LEAST, MCMissionLimit::TargetValue))
+    {
+        WrongNumber wrong{.isLeastValue = true};
+        wrong.message.Format(IDS_ORDER_NUMBER_RANGE, LEAST_VALUE_LEAST, static_cast<int>(MCMissionLimit::TargetValue),
+                             LEAST_VALUE_NAME);
+        return wrong;
+    }
+
+    return std::nullopt;
 }

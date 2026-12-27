@@ -1368,8 +1368,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
   off the water there, and Undo didn't bring it back.
 - Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
-- Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
-  changed since, and one turned more than once in a drag turns back all the way.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit turned more than once in a
+  drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
   then crashed the editor. The other commands no longer change what's selected during a pick on the map either.
@@ -1474,7 +1474,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
   orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
-- Undo takes back a new variant chosen in a 'Mech's settings.
+- Undo takes back all that OK in a unit's settings changed, in one step: its side, orders, variant and the rest. With its
+  side, the objectives and the other units' orders that went with it come back.
 - A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
 - Units find their way over a map by its roads, bridges and walls. The original planned a saved map's long routes as if
   it were all open ground.

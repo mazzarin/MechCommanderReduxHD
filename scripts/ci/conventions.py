@@ -12,6 +12,8 @@
 - No long in the game, nor atol and its like, which hand one back: a long is 4 bytes on Windows and in the 1998 files,
   and 8 on a Mac, so one read, written or sent as bytes is right on one of them alone. The tests and LONG_ALLOWED may
   have one. The map editor's own are its database's; its stand-ins for MFC's files (portable/PortableFile.h) refuse one.
+- No box of the map editor gives a field the keys by SetFocus, which leaves its text unselected, so what is typed adds to
+  the text refused: GotoDlgCtrl selects it.
 
 Usage:
     python scripts/ci/conventions.py                 # report every break; exit 1 if any
@@ -70,6 +72,8 @@ LONG_REFUSED = [os.path.join(REPO, "src", "lib", "MCCore"), os.path.join(REPO, "
 LONG_ALLOWED = re.compile(r"(?:Win\.cpp|/MCSetupRun\.h|/MCSdlDirect3D\.cpp|/MCRmlSystem\.(?:cpp|h))$")
 # long long is 8 bytes everywhere.
 LONG = re.compile(r"\b(?<!long )long\b(?! long)|\b(?:atol|strtou?l|wcstou?l|stou?l)\b(?=\s*\()")
+# A box's own field that takes the keys; not one of another box's, which GotoDlgCtrl doesn't reach.
+SET_FOCUS = re.compile(r"(?<![\w>.])GetDlgItem\(\w+\)\s*->\s*SetFocus\(\)")
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 # Raw string literals (R"delim(...)delim", over lines, quotes inside), string and character literals and both kinds of
 # comment, in one left-to-right pass, so whichever starts first wins: a "/*" in a // comment or in a string
@@ -164,6 +168,15 @@ def breaks(path):
     return [(text.count("\n", 0, m.start()) + 1, " ".join(m.group(0).split())) for m in NULLPTR_DEFAULT.finditer(text)]
 
 
+def unselected(path):
+    """(line, text) for each field of a box of the editor's that takes the keys without its text selected."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        text = blank_comments(f.read())
+    return [(text.count("\n", 0, m.start()) + 1,
+             f"{m.group(0)} leaves the text unselected, so what is typed adds to it: GotoDlgCtrl(GetDlgItem(...))")
+            for m in SET_FOCUS.finditer(text)]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Checks the code conventions a formatter can't.")
     parser.add_argument("paths", nargs="*", help="files or folders (default: everything format.py covers)")
@@ -182,6 +195,11 @@ def main():
         for line, header, why in refused_includes(path):
             found += 1
             print(f"{os.path.relpath(path, REPO)}:{line}: includes {header}: {why}")
+    # The editor, exempt from the rest, whichever files are asked for.
+    for path in ci_format.expand(EXEMPT):
+        for line, text in unselected(path):
+            found += 1
+            print(f"{os.path.relpath(path, REPO)}:{line}: {text}")
     # Every test file, whichever are asked for: a port is shared with a file that isn't.
     for path, line, text in shared_ports(ci_format.expand([TESTS])):
         found += 1

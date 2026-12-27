@@ -1304,7 +1304,7 @@ void DreditorView::closeMapDialogs()
 
 void DreditorView::openUnitSettings(MoverObject& mover)
 {
-    openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
+    openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, this), UnitSettingsDialog::IDD);
 }
 
 bool DreditorView::hasEventsOpen() const

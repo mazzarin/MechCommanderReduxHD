@@ -40,8 +40,8 @@ BOOL BuildingSettingsDialog::OnInitDialog()
         }
     };
 
-    offer({IDC_BUILDING_NAME_LABEL, IDC_BUILDING_NAME, IDC_BUILDING_GAME_NAME_LABEL, IDC_BUILDING_GAME_NAME},
-          _edit.hasName());
+    offer({IDC_BUILDING_NAME_LABEL, IDC_BUILDING_NAME}, _edit.hasName());
+    offer({IDC_BUILDING_GAME_NAME_LABEL, IDC_BUILDING_GAME_NAME}, _edit.hasGameNames());
     offer({IDC_BUILDING_ANIMATION_LABEL, IDC_BUILDING_ANIMATION}, _edit.hasAnimations());
     return TRUE;
 }
@@ -66,7 +66,7 @@ void BuildingSettingsDialog::OnOK()
     if (const CString wrong = _edit.accept(); !wrong.IsEmpty())
     {
         MessageBox(wrong, resourceText(IDS_MCEDITOR), MB_OK);
-        GetDlgItem(IDC_BUILDING_NAME)->SetFocus();
+        GotoDlgCtrl(GetDlgItem(IDC_BUILDING_NAME));
         return;
     }
 

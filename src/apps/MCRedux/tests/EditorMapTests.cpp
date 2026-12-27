@@ -35,6 +35,7 @@
 #include "../../MCEditor/PasteTool.h"
 #include "../../MCEditor/RotateTool.h"
 #include "../../MCEditor/StaticObject.h"
+#include "../../MCEditor/TakenReferences.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
@@ -1121,8 +1122,7 @@ TEST_CASE("Editor tools: an undo that can't bring back everything brings back no
 }
 
 /// <summary>
-/// A unit turned twice in one stroke turns back at once, and keeps what its settings box changed since, which is no step of
-/// its own.
+/// A unit turned twice in one stroke turns back at once, and keeps what else is another of it.
 /// </summary>
 TEST_CASE("Editor tools: undoing a rotation turns the unit back and nothing else")
 {
@@ -1572,13 +1572,18 @@ TEST_CASE("Editor tools: a unit's side goes with every objective and order about
     CheckSame("line", before, opened.Contents());
     CHECK_EQ(orders("hunter"), int32_t{BRAIN_KILL});
 
-    map.loseReferences(lost);
+    TakenReferences taken;
+    taken.take(map, lost);
     CHECK_EQ(map.objectives.size(), size_t{2});
     CHECK_EQ(orders("hunter"), int32_t{BRAIN_ATTACK});
     CHECK_EQ(orders("watcher"), int32_t{BRAIN_NULL});
     const LostReferences none = map.referencesTo(opened.Get("prey"));
     CHECK(none.objectives.empty());
     CHECK(none.units.empty());
+
+    taken.putBack(map);
+    CheckSame("put back: line", before, opened.Contents());
+    CHECK_EQ(orders("hunter"), int32_t{BRAIN_KILL});
     CHECK_EQ(MCEditorTestGame::Said(), "");
 }
 

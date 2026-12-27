@@ -24,11 +24,10 @@ public:
     };
 
     /// <summary>
-    /// The settings of <paramref name="mover"/> on <paramref name="map"/>, for the view <paramref name="pParent"/>
-    /// showing <paramref name="document"/>.
+    /// The settings of <paramref name="mover"/> on <paramref name="map"/>, for the view <paramref name="pParent"/>.
     /// </summary>
-    /// <remarks>0x004371b0. Port-only (Redux HD): the document, marked changed by OK (EB-136).</remarks>
-    UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent);
+    /// <remarks>0x004371b0.</remarks>
+    UnitSettingsDialog(EditorMap& map, MoverObject& mover, CWnd* pParent);
     /// <summary>Deletes the orders dialog and the orders being edited.</summary>
     /// <remarks>0x004372d0.</remarks>
     ~UnitSettingsDialog() override;
@@ -113,8 +112,6 @@ protected:
     CListCtrl orderList;
     /// <summary>The orders dialog (+0x19c).</summary>
     std::unique_ptr<UnitOrdersDialog> ordersDialog;
-    /// <summary>Port-only (Redux HD): the mission's document, marked changed when OK changes the unit.</summary>
-    CDocument& document;
     /// <summary>Port-only (Redux HD): the entry buttons' choice, in <see cref="UnitSettingsEdit::Entry"/>'s order.</summary>
     int entryChoice = 0;
 

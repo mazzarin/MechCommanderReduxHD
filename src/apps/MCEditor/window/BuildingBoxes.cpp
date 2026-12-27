@@ -27,7 +27,7 @@ std::vector<BoxField> BuildingSettingsBox::fields() const
              .name = "Names in the Game",
              .choices = _edit.gameNames(),
              .chosen = _edit.gameName(),
-             .isEnabled = _edit.hasName()},
+             .isEnabled = _edit.hasGameNames()},
             {.id = ANIMATION,
              .kind = BoxField::Kind::Choice,
              .name = "Animation at Start",
