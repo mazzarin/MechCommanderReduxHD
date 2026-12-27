@@ -600,7 +600,9 @@ namespace
                 mission.Teams[team].Briefing.Title = pick(2) == 0 ? std::nullopt : std::optional(text("Ours"));
             }
 
-            mission.DropZones[team].assign(static_cast<size_t>(pick(4)), cell());
+            mission.DropZones[team].assign(
+                static_cast<size_t>(pick(4)),
+                {.At = cell(), .Formation = {.Facing = pick(8), .Square = pick(2) == 0 ? 0 : pick(8)}});
 
             for (int32_t i = pick(5); i > 0; i--)
             {
@@ -699,7 +701,7 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(mission.Teams[1].ResourcePoints, 100000);
     CHECK_EQ(mission.ThirdSideFights, 2);
     CHECK((mission.MatchOptions == std::vector<MCMapOptionValue>{{"Sensors", "off"}, {"Pilot", "veteran"}}));
-    CHECK((mission.DropZones[1][2] == MCMapCell{.Col = 352, .Row = 52}));
+    CHECK((mission.DropZones[1][2] == MCMissionDropZone{.At = {.Col = 352, .Row = 52}}));
     CHECK((mission.FindBuilding("pad gates")->get().Controls == std::vector<std::string>{"south gate"}));
     CHECK_EQ(mission.FindBuilding("tower")->get().Side.value(), MCMapSide::Third);
     CHECK(!mission.FindBuilding("south gate")->get().Side.has_value());
@@ -1022,6 +1024,54 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "");
     CHECK_EQ(MistakesWith("\"wait\": \"0:10\"", "\"wiat\": \"0:10\"", text),
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
+}
+
+/// <summary>
+/// A drop zone is its place alone, as it always was, or with the way its units face and the way their square goes; and a
+/// text that says a start value keeps it.
+/// </summary>
+TEST_CASE("a mission's drop zone has a facing and a square of its own")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "drop zones": [
+    [45, 180],
+    { "at": [60, 180], "facing": "northeast", "square": "north" },
+    { "at": [75, 180], "square": "south" } // As it was.
+  ]
+}
+)";
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE(reading.Mistakes.empty());
+    const std::vector<MCMissionDropZone> zones = {
+        {.At = {.Col = 45, .Row = 180}},
+        {.At = {.Col = 60, .Row = 180}, .Formation = {.Facing = 3, .Square = 4}},
+        {.At = {.Col = 75, .Row = 180}}};
+    CHECK(reading.Mission.DropZones[0] == zones);
+    CHECK_EQ(MCMissionText(reading.Mission, Text), Text);
+    const std::string written = MCMissionText(reading.Mission);
+    CHECK(written.contains("{ \"at\": [60, 180], \"facing\": \"northeast\", \"square\": \"north\" }"));
+    CHECK(!written.contains("{ \"at\": [45, 180]") && !written.contains("{ \"at\": [75, 180]"));
+    CHECK(MCReadMission(written).Mission.DropZones[0] == zones);
+    MCMissionSource turned = reading.Mission;
+    turned.DropZones[0][0].Formation.Facing = 6;
+    CHECK(MCReadMission(MCMissionText(turned, Text)).Mission == turned);
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"facing\": \"nort\" }", Text),
+             "5: drop zones, 0: \"facing\" can't be \"nort\"; did you mean \"north\"?");
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"square\": 90 }", Text),
+             "5: drop zones, 0: \"square\" must be \"south\", \"southeast\", \"east\", \"northeast\", \"north\", "
+             "\"northwest\", \"west\" or \"southwest\"");
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"facing\": \"north\" }", Text), "5: drop zones, 0: \"at\" is missing");
+    // The degrees of a mission's file are the ways', any turns off.
+    CHECK_EQ(MCDropZone::WayOf(-135).value_or(-1), 5);
+    CHECK_EQ(MCDropZone::WayOf(180 + 360).value_or(-1), 4);
+    CHECK(!MCDropZone::WayOf(100).has_value());
+
+    for (int32_t way = 0; way < static_cast<int32_t>(MCMissionWords::Ways.size()); way++)
+    {
+        CHECK_EQ(MCDropZone::WayOf(MCDropZone::DegreesOf(way)).value_or(-1), way);
+    }
 }
 
 TEST_CASE("a unit named as a force stays that unit in a mission's text")

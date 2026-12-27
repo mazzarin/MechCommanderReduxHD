@@ -9,6 +9,7 @@
 #include "EditorTestGame.h"
 #include "MCFileSizeLimit.h"
 
+#include "../../MCEditor/DropZoneEdit.h"
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorPalette.h"
 #include "../../MCEditor/EditorTile.h"
@@ -1074,6 +1075,68 @@ TEST_CASE("Editor tools: undoing a rotation turns the unit back and nothing else
     CHECK_EQ(static_cast<MoverObject&>(opened.Get("prey")).entryTime, EntryTime);
     CHECK(action->undo());
     CHECK_EQ(opened.Get("prey").id, before);
+}
+
+/// <summary>
+/// A drop zone's facing and square are one step to undo and do again, and go with it as it's copied and pasted. Nothing
+/// changes for what it has already, or for what is no way.
+/// </summary>
+TEST_CASE("Editor tools: how a drop zone's units stand is changed, undone and pasted")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr MCDropZoneFormation Start{};
+    constexpr MCDropZoneFormation West{.Facing = 1, .Square = 4};
+    OpenedMap opened("tools-zones",
+                     MCEditorPlay::With(Workshop, R"("drop zones": [[60, 60]])",
+                                        R"MAP("drop zones": [[60, 60], { "at": [70, 60], "facing": "east" }])MAP"));
+    EditorMap& map = opened.Map();
+    CHECK(selectedDropZones(map).empty());
+    CHECK((sharedFormation({}) == DropZoneChoice{}));
+    std::ranges::for_each(map.dropZones, [](EditorObject* zone) { zone->selected = true; });
+    const std::vector<EditorObject*> zones = selectedDropZones(map);
+    REQUIRE_EQ(zones.size(), size_t{2});
+    const auto formations = [&map]
+    {
+        std::vector<MCDropZoneFormation> all;
+        std::ranges::transform(map.dropZones, std::back_inserter(all), &EditorObject::formation);
+        return all;
+    };
+
+    const std::vector<MCDropZoneFormation> before = {Start, {.Facing = 2}};
+    CHECK(formations() == before);
+    CHECK((sharedFormation(zones) == DropZoneChoice{.square = 0}));
+    CHECK(formDropZones("Zones", map, zones, {}) == nullptr);
+    CHECK(formDropZones("Zones", map, zones, {.square = 0}) == nullptr);
+    CHECK(formDropZones("Zones", map, zones, {.facing = 8}) == nullptr);
+    CHECK(formDropZones("Zones", map, zones, {.facing = 1, .square = -1}) == nullptr);
+    CHECK(formations() == before);
+    const std::unique_ptr<EditorAction> action =
+        formDropZones("Zones", map, zones, {.facing = West.Facing, .square = West.Square});
+    REQUIRE(action != nullptr);
+    CHECK((formations() == std::vector{West, West}));
+    CHECK((sharedFormation(zones) == DropZoneChoice{.facing = West.Facing, .square = West.Square}));
+    CHECK(action->undo());
+    CHECK(formations() == before);
+    CHECK(action->redo());
+    CHECK((formations() == std::vector{West, West}));
+
+    // A solo mission has three at most.
+    constexpr POINT There = {50, 60};
+    PasteTool paste(map, std::make_shared<ObjectCopy>(map, std::vector<EditorObject*>{zones.front()}), "Paste", true);
+    paste.begin(map);
+    const POINT at = ViewOfTile(map, There);
+    CHECK(paste.apply(map, at.x, at.y, 0));
+    const std::unique_ptr<EditorAction> pasted(paste.end());
+    REQUIRE(pasted != nullptr);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK((formations() == std::vector{West, West, West}));
+    CHECK(pasted->undo());
+    CHECK(pasted->redo());
+    CHECK((formations() == std::vector{West, West, West}));
 }
 
 /// <summary>A turret and then its control unlinked in one stroke are linked again by one undo.</summary>

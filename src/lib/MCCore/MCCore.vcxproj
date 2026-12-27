@@ -1122,6 +1122,7 @@
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
+    <ClInclude Include="mission\MCDropZone.h" />
     <ClInclude Include="mission\MCEarthquake.h" />
     <ClInclude Include="mission\MCEventSentence.h" />
     <ClInclude Include="mission\MCEventsScript.h" />

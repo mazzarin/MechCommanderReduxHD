@@ -825,6 +825,10 @@ mission must have 1 drop zone, and it can have 3.
 If units cannot move from a drop zone, the [Problems pane](#the-problems-pane) shows a warning. If a team has 3 drop
 zones, its command is gray.
 
+Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
+for each of them. The arrow points in the direction that the unit faces. To change this direction or the square, refer to
+[Drop Zones in the File](#drop-zones-in-the-file).
+
 ## Objectives
 
 An objective tells a team what to do to win. A solo mission can have 8 objectives. The two teams of a match map can have
@@ -1659,7 +1663,7 @@ or a drop zone is in it:
 | `"teams"` | The supplies and the briefing of `"team 1"` and `"team 2"`. Only a match map has it. | Refer to the table below. |
 | `"third side"` | The `"name"`, and what it `"fights"`: `"both teams"`, `"alongside team 1"` or `"alongside team 2"`. Only a match map has it. | `"Renegades"`, `"both teams"` |
 | `"match options"` | The [options](#match-options) that the map sets. Only a match map has it. | The host selects them. |
-| `"drop zones"` | For a match map, 3 positions for `"team 1"` and 3 for `"team 2"`. For a solo mission, a list of 1 to 3 positions. | None |
+| `"drop zones"` | For a match map, 3 positions for `"team 1"` and 3 for `"team 2"`. For a solo mission, a list of 1 to 3 positions. Refer to [Drop Zones in the File](#drop-zones-in-the-file). | None |
 | `"buildings"` | Refer to [Buildings in the File](#buildings-in-the-file). | None |
 | `"units"` | Refer to [Units in the File](#units-in-the-file). | None |
 | `"objectives"` | For a match map, a list for `"team 1"` and a list for `"team 2"`. For a solo mission, one list. Refer to [Objectives in the File](#objectives-in-the-file). | None |
@@ -1683,6 +1687,26 @@ The parts of `"match options"` have the value `"on"` or `"off"`. They are `"arti
 `"mines"`, `"lrms"`, `"srms"`, `"thunderbolts"`, `"ppcs"`, `"lasers"`, `"pulse lasers"`, `"flamers"`, `"autocannons"`,
 `"gauss rifles"`, `"machine guns"` and `"long toms"`. The part `"most skilled pilot"` has the value `"elite"`,
 `"veteran"`, `"regular"` or `"green"`.
+
+### Drop Zones in the File
+
+A drop zone can be only a position, such as `[45, 180]`. To give its units a different start, write its parts:
+
+```json
+"drop zones": [[45, 180], { "at": [60, 180], "facing": "southeast", "square": "north" }]
+```
+
+| Part | Value | Start value |
+|---|---|---|
+| `"at"` | The position of the first unit | You must write it. |
+| `"facing"` | The direction that the four units face | `"south"` |
+| `"square"` | The direction from the first unit to the three other units | `"south"` |
+
+A direction is `"south"`, `"southeast"`, `"east"`, `"northeast"`, `"north"`, `"northwest"`, `"west"` or `"southwest"`. North
+is the top of the screen.
+
+You can set `"facing"` and `"square"` only in this file. No box of the editor shows them. In a match, each player sees them,
+also a player who has an earlier version of the game.
 
 ### Buildings in the File
 

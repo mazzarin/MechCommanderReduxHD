@@ -224,6 +224,13 @@ namespace
         io.Flag("complete previous", objective.AfterPrevious);
     };
 
+    /// <summary>The ways of a drop zone, which is its place alone without either.</summary>
+    constexpr auto DescribeFormation = [](auto& io, auto& zone)
+    {
+        io.Word("facing", zone.Formation.Facing, MCMissionWords::Ways, MCNeed::May);
+        io.Word("square", zone.Formation.Square, MCMissionWords::Ways, MCNeed::May);
+    };
+
     constexpr auto DescribeMission = [](auto& io, auto& mission)
     {
         const MCMissionKind kind = mission.Kind;
@@ -271,7 +278,7 @@ namespace
                      });
             io.Options("match options", mission.MatchOptions);
             teams("drop zones", mission.DropZones, [](auto& inside, std::string_view key, auto& value)
-                  { inside.Cells(key, value, MCMissionLimit::DropZones); });
+                  { inside.Places(key, value, MCMissionLimit::DropZones, DescribeFormation); });
         }
         else
         {
@@ -279,7 +286,7 @@ namespace
             io.Thing("settings", mission.Teams[0], team);
             io.Thing(ForceKey, mission.Force, DescribeForce);
             io.Thing("shop", mission.Shop, DescribeShop);
-            io.Cells("drop zones", mission.DropZones[0], MCMissionLimit::DropZones);
+            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeFormation);
         }
 
         io.Named(BuildingsKey, mission.Buildings,

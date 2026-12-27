@@ -8,6 +8,7 @@
 
 #include "lib/MCJsonText.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionEvents.h"
 #include "mission/MCMissionForce.h"
 #include "mission/MCMissionOrders.h"
@@ -359,6 +360,15 @@ struct MCMissionObjective
     bool operator==(const MCMissionObjective&) const = default;
 };
 
+/// <summary>Where a lance comes in: the place of its first unit, and how the four stand.</summary>
+struct MCMissionDropZone
+{
+    MCMapCell At;
+    MCDropZoneFormation Formation;
+
+    bool operator==(const MCMissionDropZone&) const = default;
+};
+
 /// <summary>A mission as its text says it. A solo mission has one team: the first of each two.</summary>
 struct MCMissionSource
 {
@@ -381,7 +391,7 @@ struct MCMissionSource
     std::string ThirdSide = "Renegades";
     int32_t ThirdSideFights = 0;
     std::vector<MCMapOptionValue> MatchOptions;
-    std::array<std::vector<MCMapCell>, 2> DropZones;
+    std::array<std::vector<MCMissionDropZone>, 2> DropZones;
     std::vector<MCMissionBuilding> Buildings;
     std::vector<MCMissionUnitSource> Units;
     std::array<std::vector<MCMissionObjective>, 2> Objectives;

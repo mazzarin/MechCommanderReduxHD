@@ -449,12 +449,19 @@ namespace
             {
                 std::string cells;
 
-                for (const MCMapCell& zone : _mission.DropZones[team])
+                for (const auto& [at, formation] : _mission.DropZones[team])
                 {
-                    if (_area.contains(zone.Col, zone.Row))
+                    if (_area.contains(at.Col, at.Row))
                     {
-                        _report.json["drop zones"][teamName(_map, team)].push_back(cellJson(zone.Col, zone.Row));
-                        cells += " " + cellText(zone.Col, zone.Row);
+                        const std::string_view facing = MCMissionWords::Ways[static_cast<size_t>(formation.Facing)];
+                        const std::string_view square = MCMissionWords::Ways[static_cast<size_t>(formation.Square)];
+                        const bool isStart = formation == MCDropZoneFormation{};
+                        const MCOrderedJson place = cellJson(at.Col, at.Row);
+                        _report.json["drop zones"][teamName(_map, team)].push_back(
+                            isStart ? place
+                                    : MCOrderedJson::object({{"at", place}, {"facing", facing}, {"square", square}}));
+                        cells += " " + cellText(at.Col, at.Row);
+                        cells += isStart ? "" : std::format(" (faces {}, square {})", facing, square);
                         count++;
                     }
                 }

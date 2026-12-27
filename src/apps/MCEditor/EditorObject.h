@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionForce.h"
 
 #include <string>
@@ -89,4 +90,6 @@ public:
     /// from 1; 0 for none. In the mission's text alone too (BuildingLooks.h).
     /// </summary>
     int32_t animation = 0;
+    /// <summary>Port-only (Redux HD): how the units of a drop zone stand (DropZoneEdit.h changes it).</summary>
+    MCDropZoneFormation formation;
 };

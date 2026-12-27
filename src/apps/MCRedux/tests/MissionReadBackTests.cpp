@@ -428,6 +428,157 @@ TEST_CASE("Mission read back: a building's name, its animation and a plant's lin
 
 namespace
 {
+    /// <summary>The lines of <paramref name="text"/> from [<paramref name="block"/>] to the next one, but the blank.</summary>
+    std::string BlockOf(const std::string& text, std::string_view block)
+    {
+        const std::string heading = std::format("[{}]", block);
+        const size_t start = text.find(heading);
+        REQUIRE(start != std::string::npos);
+        std::istringstream lines(text.substr(start + heading.size()));
+        std::string inside;
+
+        for (std::string line; std::getline(lines, line) && !line.starts_with('[');)
+        {
+            if (line.ends_with('\r'))
+            {
+                line.pop_back();
+            }
+
+            inside += line.empty() ? "" : line + "\n";
+        }
+
+        return inside;
+    }
+
+    /// <summary>Its first three lines are its slots and its place.</summary>
+    std::string UnitsOf(const std::string& block)
+    {
+        size_t at = 0;
+
+        for (int32_t line = 0; line < 3; line++)
+        {
+            at = block.find('\n', at) + 1;
+        }
+
+        return block.substr(at);
+    }
+}
+
+/// <summary>
+/// The units of a drop zone stand in the mission's file as its map maker says, on the squares of 1998's own missions,
+/// whichever way they face. One with neither has the lines it always had. They are opened again and read back the same, and
+/// a zone of a finished map that no square is like is read as the nearest, with a note.
+/// </summary>
+TEST_CASE("Mission read back: a drop zone's facing and square are written, opened and read back")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Zones",
+  "description": "How the units stand.",
+  "drop zones": {
+    "team 1": [
+      [60, 60],
+      { "at": [66, 60], "facing": "southeast", "square": "north" },
+      { "at": [72, 60], "facing": "northeast" }
+    ],
+    "team 2": [
+      { "at": [300, 60], "square": "west" },
+      { "at": [306, 60], "facing": "north", "square": "southwest" },
+      { "at": [312, 60], "facing": "west", "square": "northeast" }
+    ]
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP";
+    const MCEditorTestGame game("readback_zones");
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    constexpr const char* Name = "zones";
+    MapDocument document;
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    CHECK(missionOf(*document.map).DropZones == reading.Mission.DropZones);
+    REQUIRE(document.saveAll(game.MapPath(Name), true));
+    REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    const std::filesystem::path file = game.DataFolder() / "Missions" / "zones.fit";
+    const auto written = [&file]
+    {
+        const std::optional<std::vector<uint8_t>> bytes = LooseBytes(file);
+        REQUIRE(bytes.has_value());
+        return TextOf(*bytes);
+    };
+
+    const std::string fit = written();
+    // As 1998's editor wrote every zone.
+    CHECK_EQ(
+        UnitsOf(BlockOf(fit, "DropZone0")),
+        "f OffsetX0 = 0\nf OffsetY0 = 0\nf Rotation0 = 0\nf OffsetX1 = 0\nf OffsetY1 = -100\nf Rotation1 = 0\n"
+        "f OffsetX2 = 100\nf OffsetY2 = 0\nf Rotation2 = 0\nf OffsetX3 = 100\nf OffsetY3 = -100\nf Rotation3 = 0\n");
+    // As the Starbase has its first team's.
+    CHECK_EQ(UnitsOf(BlockOf(fit, "DropZone1")),
+             "f OffsetX0 = 0\nf OffsetY0 = 0\nf Rotation0 = 45\nf OffsetX1 = 0\nf OffsetY1 = 100\nf Rotation1 = 45\n"
+             "f OffsetX2 = -100\nf OffsetY2 = 0\nf Rotation2 = 45\nf OffsetX3 = -100\nf OffsetY3 = 100\n"
+             "f Rotation3 = 45\n");
+    CHECK_EQ(UnitsOf(BlockOf(fit, "DropZone5")),
+             "f OffsetX0 = 0\nf OffsetY0 = 0\nf Rotation0 = -90\nf OffsetX1 = 71\nf OffsetY1 = 71\nf Rotation1 = -90\n"
+             "f OffsetX2 = -71\nf OffsetY2 = 71\nf Rotation2 = -90\nf OffsetX3 = 0\nf OffsetY3 = 142\n"
+             "f Rotation3 = -90\n");
+    const auto readBack = [&]
+    {
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(Name), SavedReader(game));
+        REQUIRE(back.has_value());
+        return *back;
+    };
+
+    const MissionReadBack back = readBack();
+    CHECK_EQ(LinesOf(back.Notes), "");
+    CHECK(back.Mission.DropZones == reading.Mission.DropZones);
+
+    // The mission's own rows have them, without its text.
+    std::filesystem::remove(game.DataFolder() / "Missions" / "zones.mission.json");
+    MapDocument again;
+    REQUIRE(again.openMissions() != nullptr);
+    REQUIRE(again.openMission(CString(Name), true));
+    CHECK(missionOf(*again.map).DropZones == reading.Mission.DropZones);
+
+    // The first units' lines are changed alone: the block's place in the file stays.
+    const auto rewrite = [&](std::string_view from, std::string_view to)
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << MCEditorPlay::With(fit, from, to);
+    };
+
+    const std::string first = fit.substr(fit.find("[DropZone0]"), fit.find("[DropZone1]") - fit.find("[DropZone0]"));
+    const auto twice = MCEditorPlay::With(MCEditorPlay::With(first, "OffsetY1 = -100", "OffsetY1 = -200"),
+                                          "OffsetX2 = 100", "OffsetX2 = 200");
+    rewrite(first, MCEditorPlay::With(MCEditorPlay::With(twice, "OffsetX3 = 100", "OffsetX3 = 200"), "OffsetY3 = -100",
+                                      "OffsetY3 = -200"));
+    const std::string places =
+        "The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.\n";
+    CHECK_EQ(LinesOf(readBack().Notes), places);
+    CHECK(readBack().Mission.DropZones == reading.Mission.DropZones);
+    rewrite(first, twice);
+    CHECK_EQ(LinesOf(readBack().Notes), places);
+    rewrite(first, MCEditorPlay::With(MCEditorPlay::With(first, "Rotation0 = 0", "Rotation0 = 200"), "Rotation2 = 0",
+                                      "Rotation2 = 200"));
+    CHECK_EQ(LinesOf(readBack().Notes),
+             "The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.\n");
+    CHECK((readBack().Mission.DropZones[0][0].Formation == MCDropZoneFormation{.Facing = 4}));
+}
+
+namespace
+{
     constexpr int32_t TreeFitId = 208;
 
     /// <summary>The numbers of a building and of what was put on its tile after it, as a save writes them.</summary>

@@ -2004,6 +2004,16 @@ bool EditorMap::loadDropZones(DaoDatabase& database, long missionId)
             const uint32_t id = static_cast<uint32_t>((side != 2 ? 1 : 0) << 16) | OBJECT_CLASS_DROPZONE << 1;
             // The original's drop zones have a class of their own (0x004feb00) that adds nothing to a StaticObject.
             auto* zone = new StaticObject(id, col, row, side);
+            // "Diamond" is the start value (writeDropZones).
+            const auto square =
+                std::ranges::find(MCMissionWords::Ways, std::string_view(static_cast<LPCTSTR>(record.m_Formation)));
+
+            if (const std::optional<int32_t> facing = MCDropZone::WayOf(record.m_Rotation);
+                square != MCMissionWords::Ways.end() && facing.has_value())
+            {
+                zone->formation = {.Facing = *facing,
+                                   .Square = static_cast<int32_t>(square - MCMissionWords::Ways.begin())};
+            }
 
             // The original leaves a zone that can't be placed allocated; the port frees it.
             if (!addObject(zone))

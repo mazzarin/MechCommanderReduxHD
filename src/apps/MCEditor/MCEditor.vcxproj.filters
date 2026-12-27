@@ -40,6 +40,7 @@
     <ClCompile Include="DreditorDoc.cpp" />
     <ClCompile Include="DreditorDocSave.cpp" />
     <ClCompile Include="DreditorView.cpp" />
+    <ClCompile Include="DropZoneEdit.cpp" />
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
@@ -419,6 +420,7 @@
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
     <ClInclude Include="DreditorView.h" />
+    <ClInclude Include="DropZoneEdit.h" />
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
