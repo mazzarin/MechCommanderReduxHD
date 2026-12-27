@@ -72,20 +72,6 @@ namespace
         return text;
     }
 
-    /// <summary>The mission that <paramref name="script"/> saves in the window, once it has opened the map.</summary>
-    MCMissionSource SavedBy(const char* name, const std::string& script, std::string_view messages = {})
-    {
-        const MCEditorTestGame game(name);
-        MCTestGame::OpenFastFiles();
-        MakeOwnMap(game, Mission);
-        RunWindow(game, std::format("menu File > Open...\ntype {}\nkey Enter\n{}key Cmd+S\n", OwnMap, script),
-                  messages);
-        MapDocument document;
-        REQUIRE(document.openMissions() != nullptr);
-        REQUIRE(document.openMission(CString(std::string(OwnMap).c_str()), true));
-        return missionOf(*document.map);
-    }
-
     std::optional<int32_t> SideOf(const MCMissionSource& mission, std::string_view building)
     {
         const auto found = mission.FindBuilding(building);
@@ -106,20 +92,22 @@ TEST_CASE_ISOLATED("Building settings: a side chosen in the menu goes to a contr
     }
 
     const std::string stationToTeam1 = std::format("click cell {},{} right\nclick \"Team 1\"\n", Station.x, Station.y);
-    const MCMissionSource station = SavedBy("building-side-station", stationToTeam1);
+    const MCMissionSource station = SavedBy("building-side-station", Mission, stationToTeam1);
     CHECK(SideOf(station, "station") == MCMapSide::Team1);
     CHECK(SideOf(station, "lone gun") == MCMapSide::Team2);
     CHECK(SideOf(station, "guns") == MCMapSide::Team2);
 
-    const MCMissionSource control = SavedBy(
-        "building-side-control", std::format("click cell {},{} right\nclick \"Team 1\"\n", Control.x, Control.y));
+    const MCMissionSource control =
+        SavedBy("building-side-control", Mission,
+                std::format("click cell {},{} right\nclick \"Team 1\"\n", Control.x, Control.y));
     CHECK(SideOf(control, "guns") == MCMapSide::Team1);
     // Without one of its own: its control's.
     CHECK(!SideOf(control, "gun").has_value());
     CHECK(SideOf(control, "station") == MCMapSide::Team2);
 
-    const MCMissionSource undone = SavedBy(
-        "building-side-undo", stationToTeam1 + "expect menu on Edit > Undo\nkey Cmd+Z\nexpect menu off Edit > Undo\n");
+    const MCMissionSource undone =
+        SavedBy("building-side-undo", Mission,
+                stationToTeam1 + "expect menu on Edit > Undo\nkey Cmd+Z\nexpect menu off Edit > Undo\n");
     CHECK(SideOf(undone, "station") == MCMapSide::Team2);
 }
 
@@ -244,7 +232,7 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
     }
 
     const MCMissionSource byWindow =
-        SavedBy("building-window",
+        SavedBy("building-window", Mission,
                 std::format("click cell {0},{1} right\n"
                             "click \"Building Settings\"\n"
                             "expect text #caption Building Settings - Main Power (Off)\n"

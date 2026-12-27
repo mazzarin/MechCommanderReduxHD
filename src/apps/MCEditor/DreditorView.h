@@ -516,8 +516,16 @@ protected:
     /// </summary>
     afx_msg void OnBuildingSettings();
 
-    /// <summary>Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS).</summary>
-    afx_msg void OnUpdateBuildingSettings(CCmdUI* pCmdUI);
+    /// <summary>
+    /// Port-only (Redux HD): handles ON_COMMAND(ID_DROP_ZONE_SETTINGS), a drop zone's right click: the box of the ways the
+    /// units of the drop zones selected face, and their squares go.
+    /// </summary>
+    afx_msg void OnDropZoneSettings();
+
+    /// <summary>
+    /// Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS) and (ID_DROP_ZONE_SETTINGS).
+    /// </summary>
+    afx_msg void OnUpdateObjectSettings(CCmdUI* pCmdUI);
 
     /// <summary>
     /// Port-only: handles ON_COMMAND_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT), Mission > Time of

@@ -60,7 +60,9 @@ const int32_t BuildingSettingsEdit::LONGEST_NAME = static_cast<int32_t>(MCMissio
 bool BuildingSettingsEdit::isFor(const EditorObject& object)
 {
     // The flag that marks an area's centre is of a type that the game names, but it's no building of the mission.
-    return !isAreaFlag(object.id) && (objectLibrary->hasLabel(object.id) || objectLibrary->animationsOf(object.id) > 0);
+    // A drop zone's id isn't one of the buildings' types.
+    return !isAreaFlag(object.id) && objectIdClass(object.id) != OBJECT_CLASS_DROPZONE &&
+           (objectLibrary->hasLabel(object.id) || objectLibrary->animationsOf(object.id) > 0);
 }
 
 BuildingSettingsEdit::BuildingSettingsEdit(EditorMap& map, EditorObject& building)

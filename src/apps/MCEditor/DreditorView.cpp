@@ -11,6 +11,7 @@
 #include "BuildingSettingsDialog.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "DropZoneSettingsDialog.h"
 #include "EventsDialog.h"
 #include "GroupAction.h"
 #include "FindBar.h"
@@ -695,7 +696,9 @@ ON_MESSAGE(WM_EDITOR_PICK, &DreditorView::OnPickOnMap)
 ON_COMMAND(ID_ROTATE_BUILDING, &DreditorView::OnRotateBuilding)
 ON_UPDATE_COMMAND_UI(ID_ROTATE_BUILDING, &DreditorView::OnUpdateRotateBuilding)
 ON_COMMAND(ID_BUILDING_SETTINGS, &DreditorView::OnBuildingSettings)
-ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS, &DreditorView::OnUpdateBuildingSettings)
+ON_UPDATE_COMMAND_UI(ID_BUILDING_SETTINGS, &DreditorView::OnUpdateObjectSettings)
+ON_COMMAND(ID_DROP_ZONE_SETTINGS, &DreditorView::OnDropZoneSettings)
+ON_UPDATE_COMMAND_UI(ID_DROP_ZONE_SETTINGS, &DreditorView::OnUpdateObjectSettings)
 ON_COMMAND_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT, &DreditorView::OnMissionTimeOfDay)
 ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NIGHT,
                            &DreditorView::OnUpdateMissionTimeOfDay)
@@ -963,9 +966,10 @@ void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 
     if (clickForMenu(toMapPixels(point)))
     {
-        clickedTopic = clickedObject == nullptr                         ? GuideTopic::Select
-                       : isMoverClass(objectIdClass(clickedObject->id)) ? GuideTopic::Units
-                                                                        : GuideTopic::Buildings;
+        clickedTopic = clickedObject == nullptr                                    ? GuideTopic::Select
+                       : isMoverClass(objectIdClass(clickedObject->id))            ? GuideTopic::Units
+                       : objectIdClass(clickedObject->id) == OBJECT_CLASS_DROPZONE ? GuideTopic::DropZones
+                                                                                   : GuideTopic::Buildings;
         CMenu menu;
 
         // EB-089 fixed: the original shows the menu at the click's window position taken as a screen position.
@@ -1657,7 +1661,18 @@ void DreditorView::OnBuildingSettings()
     BuildingSettingsDialog(*map(), *clickedObject, this).DoModal();
 }
 
-void DreditorView::OnUpdateBuildingSettings(CCmdUI* pCmdUI)
+void DreditorView::OnDropZoneSettings()
+{
+    playClickSound();
+
+    if (DropZoneSettingsDialog(*map(), this).DoModal() == IDOK)
+    {
+        redrawNow();
+        mapChanged();
+    }
+}
+
+void DreditorView::OnUpdateObjectSettings(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(stateOf(pCmdUI->m_nID).isEnabled);
 }

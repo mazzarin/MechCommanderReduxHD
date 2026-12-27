@@ -9,13 +9,18 @@
         .field > .label { flex: 0 0 180dp; margin: 0; }
         .field > input, .field > select, .field > .pick { flex: 1 1 0; }
         .field > .check { margin-left: 180dp; }
+        #help { margin-top: 5dp; line-height: 18dp; color: var(--dim); }
+        #help.hidden { display: none; }
     </style>
 </head>
 <body>
     <div class="shade">
         <div class="box">
             <div id="caption" class="caption"></div>
-            <div id="fields" class="inside"></div>
+            <div class="inside">
+                <div id="fields"></div>
+                <div id="help"></div>
+            </div>
             <div class="foot">
                 <div class="space"></div>
                 <button id="ok" class="push first" act="ok">OK</button>

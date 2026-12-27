@@ -846,8 +846,17 @@ If units cannot move from a drop zone, the [Problems pane](#the-problems-pane) s
 zones, its command is gray.
 
 Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
-for each of them. The arrow points in the direction that the unit faces. To change this direction or the square, refer to
-[Drop Zones in the File](#drop-zones-in-the-file).
+for each of them. The arrow points in the direction that the unit faces.
+
+To change this direction or the square, right-click the drop zone. Then click **Drop Zone Settings**:
+
+| Field | Function |
+|---|---|
+| **Direction Units Face** | The direction that the four units face. North is the top of the screen. |
+| **Direction of the Square** | The direction from the first unit to the three other units |
+
+To change more than one drop zone, [select](#select) them first. Then right-click one of them. If a field is blank, the
+drop zones have different directions. The direction of each drop zone stays the same until you select one in the field.
 
 ## Objectives
 
@@ -1725,8 +1734,8 @@ A drop zone can be only a position, such as `[45, 180]`. To give its units a dif
 A direction is `"south"`, `"southeast"`, `"east"`, `"northeast"`, `"north"`, `"northwest"`, `"west"` or `"southwest"`. North
 is the top of the screen.
 
-You can set `"facing"` and `"square"` only in this file. No box of the editor shows them. In a match, each player sees them,
-also a player who has an earlier version of the game.
+The editor shows these directions in [**Drop Zone Settings**](#drop-zones). In a match, each player sees them, also a player
+who has an earlier version of the game.
 
 ### Buildings in the File
 
@@ -2490,6 +2499,7 @@ These functions are not in the 1998 editor:
 - [Scripts that you write](#write-scripts) for a mission and its units. A save does not replace them.
 - The weapons and the sensors of each unit
 - A name and an animation for a [building](#building-settings)
+- The directions of the units and of their square at a [drop zone](#drop-zones)
 - 8 objectives, with more types, a number, a time limit and a reward
 - The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather

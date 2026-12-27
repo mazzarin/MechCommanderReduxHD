@@ -118,6 +118,8 @@ protected:
     virtual std::vector<BoxField> fields() const = 0;
     /// <summary>Takes what the map maker did in a field; the fields are shown again after it.</summary>
     virtual void change(const BoxFieldChange& change) = 0;
+    /// <summary>A line below the fields that tells of them; empty for none.</summary>
+    virtual CString help() const { return {}; }
 
     BoxFields _fields;
 

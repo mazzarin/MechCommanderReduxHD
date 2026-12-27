@@ -279,6 +279,21 @@ BEGIN
     END
 END
 
+IDR_DROP_ZONE_POPUP MENU
+BEGIN
+    POPUP " "
+    BEGIN
+        MENUITEM "Drop Zone &Settings", ID_DROP_ZONE_SETTINGS
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
+        MENUITEM "&Help", ID_CONTEXT_HELP
+    END
+END
+
 IDR_SOLO_MISSION_MENU MENU
 BEGIN
     MENUITEM "&Objectives", ID_MISSION_OBJECTIVES_TEAM_1
@@ -599,6 +614,20 @@ BEGIN
     CONTROL "", IDC_BUILDING_ANIMATION, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 104, 48, 104, 86
     CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 84, 74, 60, 14
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 148, 74, 60, 14
+END
+
+IDD_DROP_ZONE_SETTINGS_DIALOG DIALOGEX 0, 0, 220, 106
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Drop Zone Settings"
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "Direction Units &Face", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 15, 84, 8
+    CONTROL "", IDC_DROP_ZONE_FACING, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 104, 12, 104, 116
+    CONTROL "Direction of the &Square", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 33, 84, 8
+    CONTROL "", IDC_DROP_ZONE_SQUARE, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 104, 30, 104, 116
+    CONTROL "", IDC_DROP_ZONE_HELP, "Static", SS_LEFT | WS_GROUP, 12, 52, 196, 16
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 84, 80, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 148, 80, 60, 14
 END
 
 // DS_CONTROL: a part of the box it is in, so it doesn't take the keys as it is made.
@@ -1605,6 +1634,9 @@ BEGIN
     IDS_ORDER_STARTS_OVER_FIRST              "Start Over needs an order before it."
     IDS_BUILDING_SETTINGS_OF_S               "Building Settings - %s"
     IDS_BUILDING_NAME_WRONG                  "The mission file cannot have this name. Type a different name, without quotation marks."
+    IDS_DROP_ZONE_SETTINGS                   "Drop Zone Settings"
+    IDS_DROP_ZONE_SETTINGS_OF_D              "Drop Zone Settings - %d Drop Zones"
+    IDS_DROP_ZONE_SQUARE_HELP                "One unit starts at the drop zone. The three others make a square with it in this direction."
     IDS_ORDER_CHASE_LEAST                    "Type %d or more for Chase, or leave it blank."
     IDS_ORDER_CHASE_ENGAGE                   "Type %d or more for Chase, or leave it blank. It cannot be less than the Engage Radius."
     IDS_TACTICAL_MAP "Tactical Map"

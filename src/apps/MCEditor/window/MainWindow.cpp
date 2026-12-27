@@ -9,6 +9,7 @@
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/BuildingBoxes.h"
+#include "window/DropZoneBoxes.h"
 #include "window/EventBoxes.h"
 #include "window/HeightBox.h"
 #include "window/MapBoxes.h"
@@ -1361,6 +1362,7 @@ bool MainWindow::hasCommand(uint32_t command)
         IDS_ASSIGN_A_SPECIFIC_HEIGHT,
         ID_UNIT_SETTINGS,
         ID_BUILDING_SETTINGS,
+        ID_DROP_ZONE_SETTINGS,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
@@ -1489,6 +1491,18 @@ void MainWindow::doCommand(uint32_t command)
             {
                 BuildingSettingsBox box(*_document.map, *building);
                 runBox(box);
+            }
+
+            break;
+        }
+        case ID_DROP_ZONE_SETTINGS:
+        {
+            DropZoneSettingsBox box(*_document.map);
+
+            if (runBox(box))
+            {
+                _map->showChanges();
+                mapWasChanged();
             }
 
             break;

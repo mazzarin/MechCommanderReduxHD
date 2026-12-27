@@ -4,6 +4,7 @@
 #include "BuildingSettingsEdit.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "DropZoneEdit.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "GroupAction.h"
@@ -1659,6 +1660,12 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
         return {.menu = IDR_UNIT_POPUP};
     }
 
+    // Port-only (Redux HD): a drop zone's own; it had the buildings', with no sides and no Rotate.
+    if (objectIdClass(object->id) == OBJECT_CLASS_DROPZONE)
+    {
+        return {.menu = IDR_DROP_ZONE_POPUP};
+    }
+
     PopupMenu popup{.menu = buildingMenu};
 
     switch (object->side)
@@ -1738,7 +1745,7 @@ bool MapView::popupEnables(UINT command) const
         return canPasteObjects();
     }
 
-    if (command == ID_ROTATE_BUILDING || command == ID_BUILDING_SETTINGS)
+    if (command == ID_ROTATE_BUILDING || command == ID_BUILDING_SETTINGS || command == ID_DROP_ZONE_SETTINGS)
     {
         return canEditObjects();
     }
@@ -1769,6 +1776,7 @@ bool MapView::waitsForPick(UINT id)
                                          IDS_ASSIGN_A_SPECIFIC_HEIGHT,
                                          ID_UNIT_SETTINGS,
                                          ID_BUILDING_SETTINGS,
+                                         ID_DROP_ZONE_SETTINGS,
                                          ID_MISSION_OBJECTIVES_TEAM_1,
                                          ID_MISSION_OBJECTIVES_TEAM_2,
                                          ID_MISSION_SETTINGS_TEAM_1,
@@ -2032,6 +2040,8 @@ CommandState MapView::stateOf(UINT id)
         case ID_BUILDING_SETTINGS:
             return {.isEnabled =
                         canEditObjects() && clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)};
+        case ID_DROP_ZONE_SETTINGS:
+            return {.isEnabled = canEditObjects() && !selectedDropZones(*map()).empty()};
         case ID_MISSION_DROP_ZONES_TEAM_1:
             return {.isEnabled = dropZonesOf(PLAYER_SIDE) <= MAX_DROP_ZONES, .isChecked = isTool};
         case ID_MISSION_DROP_ZONES_TEAM_2:

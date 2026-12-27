@@ -153,6 +153,21 @@ namespace MCEditorWindowRun
                            OwnMap, steps);
     }
 
+    /// <summary>
+    /// The mission <paramref name="steps"/> make in the window of the map of <paramref name="mission"/>, as it's saved,
+    /// with <paramref name="messages"/> alone said; in a game of its own, <paramref name="name"/>.
+    /// </summary>
+    inline MCMissionSource SavedBy(const char* name, std::string_view mission, std::string_view steps,
+                                   std::string_view messages = {})
+    {
+        const OwnGame own(name, mission);
+        RunWindow(own.Game, OpenedAndSaved(steps), messages);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(std::string(OwnMap).c_str()), true));
+        return missionOf(*document.map);
+    }
+
     /// <summary>The part of <paramref name="bytes"/> round <paramref name="at"/> on one line, to be read in a failed check.</summary>
     inline std::string PartAt(const std::string& bytes, size_t at)
     {

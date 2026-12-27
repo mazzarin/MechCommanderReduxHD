@@ -117,8 +117,8 @@ TEST_CASE("Editor window: a box's pick on the map keeps the other boxes and the 
                  "Mission > Starting Force...\nMission > Shop...\n" +
                  help);
 
-    for (const uint32_t command :
-         {ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, IDS_ASSIGN_A_SPECIFIC_HEIGHT, ID_UNIT_SETTINGS, ID_BUILDING_SETTINGS})
+    for (const uint32_t command : {ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, IDS_ASSIGN_A_SPECIFIC_HEIGHT,
+                                   ID_UNIT_SETTINGS, ID_BUILDING_SETTINGS, ID_DROP_ZONE_SETTINGS})
     {
         CHECK(MapView::waitsForPick(command));
     }

@@ -5,7 +5,7 @@
 set(MC_EDITOR_WINDOW_DIR ${MC_EDITOR_DIR}/window)
 set(MC_EDITOR_WINDOW_SOURCES)
 
-foreach(name BoxFields BuildingBoxes EditorSettings EventBoxes FileBoxes FindPanel ForceBoxes FormBox HeightBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
+foreach(name BoxFields BuildingBoxes DropZoneBoxes EditorSettings EventBoxes FileBoxes FindPanel ForceBoxes FormBox HeightBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
              MissionBoxes NumberField ObjectiveBoxes PaneFrame PaneLayout PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel UnitBoxes
              WindowBox WindowDocument WindowProgram WindowScript WindowUi)
   list(APPEND MC_EDITOR_WINDOW_SOURCES ${MC_EDITOR_WINDOW_DIR}/${name}.cpp)
@@ -76,6 +76,7 @@ endif()
 
 # The window's tests run it unseen, by a script.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorDropZoneBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
@@ -87,6 +88,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 # Its headers include each other from the editor's folder.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorBuildingBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorDropZoneBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp

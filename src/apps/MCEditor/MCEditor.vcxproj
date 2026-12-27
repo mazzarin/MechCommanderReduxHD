@@ -99,6 +99,8 @@
     <ClCompile Include="DreditorView.cpp" />
     <ClCompile Include="DropZoneEdit.cpp" />
     <ClCompile Include="DropZoneRecord.cpp" />
+    <ClCompile Include="DropZoneSettingsDialog.cpp" />
+    <ClCompile Include="DropZoneSettingsEdit.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
     <ClCompile Include="EditorGuide.cpp" />
@@ -363,6 +365,10 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\DropZoneBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\EditorSettings.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -508,6 +514,8 @@
     <ClInclude Include="DreditorView.h" />
     <ClInclude Include="DropZoneEdit.h" />
     <ClInclude Include="DropZoneRecord.h" />
+    <ClInclude Include="DropZoneSettingsDialog.h" />
+    <ClInclude Include="DropZoneSettingsEdit.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
     <ClInclude Include="EditorGuide.h" />
@@ -713,6 +721,7 @@
     <ClInclude Include="WaysOut.h" />
     <ClInclude Include="window\BoxFields.h" />
     <ClInclude Include="window\BuildingBoxes.h" />
+    <ClInclude Include="window\DropZoneBoxes.h" />
     <ClInclude Include="window\EditorSettings.h" />
     <ClInclude Include="window\EventBoxes.h" />
     <ClInclude Include="window\FileBoxes.h" />
