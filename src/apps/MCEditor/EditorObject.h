@@ -63,6 +63,13 @@ public:
     /// for an object read from a map.
     /// </summary>
     int32_t side = 0;
+    /// <summary>Which of its type's ground tiles the game draws under a building: none of them, as the editor writes.</summary>
+    static constexpr uint8_t NO_GROUND_TILE = 10;
+    /// <summary>
+    /// Port-only (Redux HD): the ground tile the game draws under a building (a hangar's apron, the tracks round it), by its
+    /// number in the building's type. The map's file has it; the editor neither shows nor changes it.
+    /// </summary>
+    uint8_t groundTile = NO_GROUND_TILE;
     /// <summary>The shape slot of <see cref="id"/> in the object library.</summary>
     ShapeSlot* shapeSlot = nullptr;
     /// <summary>

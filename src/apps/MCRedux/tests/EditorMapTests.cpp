@@ -49,6 +49,7 @@
 #include <iterator>
 #include <limits>
 #include <list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <random>
@@ -419,6 +420,82 @@ TEST_CASE("Editor core: the game's maps saved under a new name are read back the
         CheckSame(std::format("{}: object", stock.Name), objects, ObjectsOf(copy.map->objects));
         CHECK_EQ(MCEditorTestGame::Said(), std::string());
     }
+}
+
+/// <summary>
+/// A copy of a campaign's map has the ground tile of each of its buildings (a hangar's apron, the tracks round it) and the
+/// places where a dirt road ends at a paved one, which the editor's list of tiles has no kinds for.
+/// </summary>
+TEST_CASE("Editor core: a copy keeps the ground under its buildings and where a dirt road ends at a paved one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Campaign = "m0102";
+    constexpr int32_t DirtMeetsPaved = 3572;
+    constexpr int32_t DirtMeetsPavedLast = 3575;
+    const MCEditorTestGame game("aprons");
+    game.TakeStockMap(Campaign);
+    const auto path = [&game](std::string_view map, std::string_view extension)
+    { return game.TerrainFolder() / std::format("{}{}", map, extension); };
+
+    // How many of the map's objects have each type and ground tile.
+    const auto groundTiles = [&path](std::string_view map)
+    {
+        constexpr size_t RecordSize = 11;
+        const std::string bytes = MCEditorTestFiles::Bytes(path(map, ".obj"));
+        uint32_t at = 0;
+        std::memcpy(&at, bytes.data() + sizeof(uint32_t), sizeof(at));
+        std::map<std::pair<int16_t, int32_t>, int32_t> counts;
+
+        for (; at + RecordSize <= bytes.size(); at += RecordSize)
+        {
+            int16_t type = 0;
+            std::memcpy(&type, bytes.data() + at, sizeof(type));
+            ++counts[{type, static_cast<uint8_t>(bytes[at + RecordSize - 1]) >> OBJECT_GROUND_TILE_SHIFT}];
+        }
+
+        return counts;
+    };
+
+    // The places in the file of the overlays that join the two roads.
+    const auto roadEnds = [&path](std::string_view map)
+    {
+        constexpr size_t VertexSize = 8;
+        constexpr size_t OverlayAt = 6;
+        const std::string bytes = MCEditorTestFiles::Bytes(path(map, ".elv"));
+        uint32_t first = 0;
+        std::memcpy(&first, bytes.data() + sizeof(uint32_t), sizeof(first));
+        std::map<size_t, int16_t> found;
+
+        for (size_t at = first; at + VertexSize <= bytes.size(); at += VertexSize)
+        {
+            int16_t overlay = 0;
+            std::memcpy(&overlay, bytes.data() + at + OverlayAt, sizeof(overlay));
+
+            if (overlay >= DirtMeetsPaved && overlay <= DirtMeetsPavedLast)
+            {
+                found.emplace(at, overlay);
+            }
+        }
+
+        return found;
+    };
+
+    const auto tiles = groundTiles(Campaign);
+    const auto ends = roadEnds(Campaign);
+    CHECK(std::ranges::count_if(tiles, [](const auto& entry)
+                                { return entry.first.second != EditorObject::NO_GROUND_TILE; }) > 0);
+    CHECK_EQ(ends.size(), size_t{4});
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath(Campaign), false));
+    REQUIRE(document.saveAll(game.MapPath(CopyName), false));
+    CHECK(groundTiles(CopyName) == tiles);
+    CHECK(roadEnds(CopyName) == ends);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
 }
 
 /// <summary>

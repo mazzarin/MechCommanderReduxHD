@@ -21,8 +21,6 @@ namespace
     inline constexpr uint16_t ELV_NO_OVERLAY = 0x29;
     /// <summary>The game's tile size, which the objects' positions are written in.</summary>
     inline constexpr int32_t GAME_TILE_SIZE = 0x9e;
-    /// <summary>The flags byte of an object record: set bits and the object's look (bit 0, destroyed).</summary>
-    inline constexpr uint8_t OBJECT_RECORD_FLAGS = 0xa0;
     /// <summary>Where a block's offset in the .obj's table is.</summary>
     inline constexpr LONG OBJECT_TABLE_OFFSET = 8;
     /// <summary>The game's building type of each overlay kind, as the .bdg gives it (0x005028e8).</summary>
@@ -215,7 +213,8 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                 }
 
                 writeKept(static_cast<int32_t>(slot) - 1, &object);
-                // The record: FIT id, offset from the vertex in the view, the tile in the block, the block, flags.
+                // The record: FIT id, offset from the vertex in the view, the tile in the block, the block, the
+                // look (bit 0, destroyed) and the ground tile.
                 const ObjectFrame& frame = objectLibrary->objectGroups[objectIdGroup(object.id)]
                                                .types[objectIdType(object.id)]
                                                .frames[objectIdFrame(object.id)];
@@ -226,7 +225,8 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                 archive << static_cast<uint16_t>(viewY - vertexViewY);
                 archive << static_cast<uint16_t>(tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES);
                 archive << static_cast<uint16_t>(blocks * objectBlockRow + objectBlockCol);
-                archive << static_cast<uint8_t>(objectIdSlot(object.id) | OBJECT_RECORD_FLAGS);
+                archive << static_cast<uint8_t>(objectIdSlot(object.id) | object.groundTile
+                                                                              << OBJECT_GROUND_TILE_SHIFT);
                 numbersInFile.add(frame.fitId, static_cast<int32_t>(slot) - 1,
                                   tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES,
                                   std::pair(object.cellCol, object.cellRow));

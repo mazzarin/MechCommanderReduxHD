@@ -823,6 +823,11 @@ const char* TileLibrary::overlayName(int32_t kind) const
     return set != nullptr ? set->name : nullptr;
 }
 
+bool TileLibrary::hasArt(int32_t tileId) const
+{
+    return tileId >= 0 && static_cast<size_t>(tileId) < tiles.size() && tiles[static_cast<size_t>(tileId)].size > 0;
+}
+
 bool TileLibrary::findOverlay(int32_t tileId, int32_t* kinds, bool* damaged)
 {
     for (int32_t kind = 0; kind < OVERLAY_KINDS; kind++)

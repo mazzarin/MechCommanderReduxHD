@@ -37,6 +37,9 @@ class StructureRecord;
 
 /// <summary>Cells per tile side, as the map's cell grid counts them.</summary>
 inline constexpr int32_t MAP_CELLS_PER_TILE = 3;
+/// <summary>The last byte of an object's record in a .obj file: its look (1 destroyed), and above it its ground tile.</summary>
+inline constexpr uint8_t OBJECT_LOOK_MASK = 0xf;
+inline constexpr int32_t OBJECT_GROUND_TILE_SHIFT = 4;
 /// <summary>Tiles per side of a terrain block in the .elv and .obj files.</summary>
 inline constexpr int32_t MAP_BLOCK_TILES = 20;
 /// <summary>Tiles per row of the drawn-tile bits (the largest map's side).</summary>

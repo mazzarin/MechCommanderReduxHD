@@ -1131,6 +1131,13 @@ bool EditorMap::readElevations(CArchive& archive)
                         {
                             tile->overlay = new MapOverlay(kinds, overlayId, damaged);
                         }
+                        else if (tileLibrary->hasArt(overlayId))
+                        {
+                            // EB-210 fixed: the original drops one that its list of tiles has no kinds for, as where a dirt
+                            // road ends at a paved one: a saved map had a gap there. It stays, of no kind on any corner.
+                            std::ranges::fill(kinds, static_cast<int32_t>(OVERLAY_NONE));
+                            tile->overlay = new MapOverlay(kinds, overlayId, false);
+                        }
                     }
 
                     for (uint8_t& texture : tile->textures)
@@ -1237,7 +1244,10 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         if (!unknown && onMap)
         {
             // The original leaves an object that can't be placed allocated; the port frees it.
-            auto object = std::make_unique<StaticObject>((damage & 0xf) | id, cellCol, cellRow, 0);
+            auto object = std::make_unique<StaticObject>((damage & OBJECT_LOOK_MASK) | id, cellCol, cellRow, 0);
+            // EB-209 fixed: the original leaves this out and writes 10, none, for every building: a map of the game's own
+            // lost the aprons and tracks round its hangars.
+            object->groundTile = damage >> OBJECT_GROUND_TILE_SHIFT;
 
             if (addObject(object.get(), true))
             {

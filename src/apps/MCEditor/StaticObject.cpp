@@ -29,6 +29,7 @@ StaticObject::StaticObject(const EditorObject& other)
     label = other.label;
     animation = other.animation;
     formation = other.formation;
+    groundTile = other.groundTile;
 }
 
 void StaticObject::draw(uint8_t* buffer, int32_t width, int32_t height, int32_t x, int32_t y, int32_t size)
