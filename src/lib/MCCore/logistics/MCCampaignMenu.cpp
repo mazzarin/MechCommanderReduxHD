@@ -21,6 +21,7 @@
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
+#include "logistics/MCTradeTab.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameStrings.h"
@@ -180,6 +181,8 @@ namespace
     constexpr std::array<const char*, 1> BriefingParts = {"bf"};
     constexpr std::array<const char*, 3> PurchasingParts = {"inventory", "store", "invinfo"};
     constexpr std::array<const char*, 3> MechBayParts = {"inventory", "units", "invinfo"};
+    constexpr std::array<const char*, 4> TradeParts = {"inventory", MCTradeTab::TableId, MCTradeTab::TheirsId,
+                                                       "invinfo"};
 
     std::span<const char* const> TabParts(MCCampaignScreen::MCTab tab)
     {
@@ -191,6 +194,8 @@ namespace
                 return PurchasingParts;
             case MCCampaignScreen::MCTab::MechBay:
                 return MechBayParts;
+            case MCCampaignScreen::MCTab::Trade:
+                return TradeParts;
         }
 
         return {};
@@ -370,12 +375,12 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="tab"/> is held: PURCHASING and the 'MECH BAY once a match's player is ready
-    /// (MCDeploy::Locked), as 1998's briefing held PURCHASE and REPAIR.
+    /// (MCDeploy::Locked), as 1998's briefing held PURCHASE and REPAIR; TRADE then too, and wherever there are no trades.
     /// </summary>
     bool Held(MCCampaignScreen::MCTab tab)
     {
-        return MCDeploy::Locked() &&
-               (tab == MCCampaignScreen::MCTab::Purchasing || tab == MCCampaignScreen::MCTab::MechBay);
+        return (MCDeploy::Locked() && MCCampaignScreen::OfLogistics(tab)) ||
+               (tab == MCCampaignScreen::MCTab::Trade && !MCTradeTable::Here());
     }
 }
 
@@ -486,6 +491,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
     model.Value("locked", _Locked);
+    model.Value("trades", _Trades);
     model.Value("beginWord", _BeginWord);
     model.Value("keysCarry", _KeysCarry);
     model.Value("weightTons", _WeightTons);
@@ -568,6 +574,16 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnChangeIn("units", [this](const Rml::Element& control, int choice) { _Logistics->RowChange(control, choice); });
     Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
+    // Port-only (co-op's TRADE): who to trade with, the amounts' steppers (made with the table's sides), its buttons.
+    OnChange(MCTradeTab::PartnersId, [this](int partner) { _Logistics->Trade().Choose(partner); });
+    OnChangeIn(MCTradeTab::TableId,
+               [this](const Rml::Element& control, int choice) { _Logistics->Trade().Step(control, choice); });
+
+    for (const auto& [id, button] : MCTradeTab::Buttons)
+    {
+        OnClick(id, [this, button] { _Logistics->Trade().Press(button); });
+    }
+
     // BRIEFING's foot row's REFIT ALL and REPAIR ALL: the unit it shows.
     Listen(FootId, Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->FootClick(event, _Open.Unit.Get()); });
     OnClick("deal-cancel", [this] { _Logistics->DealCancel(); });
@@ -828,6 +844,7 @@ void MCCampaignScreen::SetUp(MCTab tab)
 
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
+    _Trades = MCTradeTable::Here();
 
     // Port-only (CLASSIC): release 12's pages set up as it set them up, drawn at once (their pictures read ahead with
     // the rest of the set-up's).
@@ -855,7 +872,7 @@ void MCCampaignScreen::FillRemade()
     _ShownOn = SegmentsOf(Weighed().Base);
     _ShownMore = _ShownOn;
 
-    if (tab == MCTab::Purchasing || tab == MCTab::MechBay)
+    if (OfLogistics(tab))
     {
         _Logistics->Show(tab);
     }
@@ -1569,7 +1586,7 @@ void MCCampaignScreen::SetKeys()
     {
         Keys = {{"← → ↑ ↓", "Move to a slot"}, {"Space", "Put down"}, {"Esc", "Put back"}, {"Q E", "Change tab"}};
     }
-    else if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
+    else if (OfLogistics(Tab()))
     {
         Keys = _Logistics->Keys();
     }
@@ -1652,9 +1669,14 @@ std::vector<std::string> MCCampaignScreen::TabPictures(MCTab tab)
         }
     }
 
-    if (tab == MCTab::Purchasing || tab == MCTab::MechBay)
+    if (OfLogistics(tab))
     {
         std::ranges::move(LaterPictures(), std::back_inserter(pictures));
+    }
+
+    if (tab == MCTab::Trade)
+    {
+        std::ranges::move(MCTradeTab::PicturesAhead(), std::back_inserter(pictures));
     }
 
     return pictures;
@@ -1796,8 +1818,7 @@ void MCCampaignScreen::ReadSetUpPictures()
 {
     ReadPictures();
     const MCTab tab = Tab();
-    _SetUpWaits =
-        (tab == MCTab::Purchasing || tab == MCTab::MechBay) && !_TabWait.Begin(TabPictures(tab), TabWaitName(tab));
+    _SetUpWaits = OfLogistics(tab) && !_TabWait.Begin(TabPictures(tab), TabWaitName(tab));
 }
 
 bool MCCampaignScreen::SetUpPicturesIn() const
@@ -1838,7 +1859,7 @@ void MCCampaignScreen::ShowTab(MCTab tab)
     _Logistics->Leave();
     _Tab = static_cast<int>(tab);
 
-    if (tab == MCTab::Purchasing || tab == MCTab::MechBay)
+    if (OfLogistics(tab))
     {
         _Logistics->Show(tab);
     }
@@ -2308,7 +2329,7 @@ void MCCampaignScreen::OnMouse(Rml::Event& event)
         return;
     }
 
-    if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
+    if (OfLogistics(Tab()))
     {
         _Logistics->OnMouse(event);
         return;
@@ -2460,7 +2481,7 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
         return true;
     }
 
-    if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
+    if (OfLogistics(Tab()))
     {
         return _Logistics->OnKey(key, MCOptionalOf(Layer().Context().GetFocusElement()));
     }
@@ -2666,6 +2687,15 @@ void MCCampaignScreen::OnFrame()
 
     bool changed = FillBar();
 
+    // Port-only (co-op's TRADE): its tab while every game in the room has trades; without them, BRIEFING.
+    const bool traded = std::exchange(_Trades, MCTradeTable::Here());
+    changed = traded != _Trades || changed;
+
+    if (Tab() == MCTab::Trade && !_Trades)
+    {
+        ShowTab(MCTab::Briefing);
+    }
+
     // The operation's video docked at BRIEFING's orders' foot, the briefing around it as it was: it goes with BRIEFING
     // (another tab chosen), and the orders end above it while it shows.
     if (MCVideoMenu::Shown() && Tab() != MCTab::Briefing)
@@ -2756,7 +2786,7 @@ void MCCampaignScreen::OnFrame()
     // Port-only (the workspace's SPEC-coop.md, "Between missions"): a co-op guest's order answered, whichever tab shows.
     changed = _Logistics->Answers() || changed;
 
-    if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
+    if (OfLogistics(Tab()))
     {
         changed = _Logistics->OnFrame() || changed;
     }

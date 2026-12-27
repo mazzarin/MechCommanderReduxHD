@@ -52,6 +52,11 @@ int32_t MCComStar::Interest(int32_t owed)
     return static_cast<int32_t>((static_cast<int64_t>(owed) * InterestPercent + Percent / 2) / Percent);
 }
 
+int32_t MCComStar::Owed()
+{
+    return GlobalLog()->ComStar.Owed;
+}
+
 int32_t MCComStar::MostToBorrow()
 {
     return std::clamp(std::min(MostOwed - GlobalLog()->ComStar.Owed,

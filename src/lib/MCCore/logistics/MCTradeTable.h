@@ -92,7 +92,9 @@ public:
     /// <summary>What <paramref name="side"/>'s player holds; none at ComStar's counter.</summary>
     std::optional<MCCoopHoldings> Holdings(MCSide side) const;
 
-    /// <summary>How many of <paramref name="thing"/> its side has left off the table (a list shows it while any are).</summary>
+    /// <summary>How many of <paramref name="thing"/> <paramref name="side"/> has on the table.</summary>
+    int32_t CountOn(MCSide side, const MCCoopTraded& thing) const;
+    /// <summary>How many of <paramref name="thing"/> its side has left off the table, that it may hand over.</summary>
     int32_t Left(MCSide side, const MCCoopTraded& thing) const;
     /// <summary>Whether one more of <paramref name="thing"/> can go on the table from <paramref name="side"/>.</summary>
     bool CanPut(MCSide side, const MCCoopTraded& thing) const;
@@ -110,7 +112,9 @@ public:
 
     /// <summary>Whether the trade put together can be made now (<see cref="Trade"/>), and if not why.</summary>
     MCCoopTrades::MCWhyNot WhyNot() const;
+    /// <summary>Whether what's on the table can be offered (or given), and whether the offer there can be accepted.</summary>
     bool CanTrade() const;
+    bool CanAccept() const;
     /// <summary>The trade made: done at once by the host when nothing is asked for, else out as an offer.</summary>
     [[nodiscard]] bool Trade();
     /// <summary>The partner's offer accepted or declined; this player's own taken back (the table keeps it).</summary>

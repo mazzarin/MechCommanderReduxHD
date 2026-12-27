@@ -39,6 +39,8 @@ namespace MCComStar
     /// <summary>The interest a mission adds to a debt of <paramref name="owed"/>, to the nearest point.</summary>
     int32_t Interest(int32_t owed);
 
+    /// <summary>What the seat owes now.</summary>
+    int32_t Owed();
     /// <summary>The most points the seat may borrow now.</summary>
     int32_t MostToBorrow();
     /// <summary>The most points the seat may pay back now: what it owes, as far as its points go.</summary>

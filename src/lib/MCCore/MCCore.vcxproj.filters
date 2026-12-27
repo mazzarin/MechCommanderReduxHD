@@ -777,6 +777,9 @@
     <ClCompile Include="logistics\MCStore.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCTradeTab.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCTradeTable.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2774,6 +2777,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCStore.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCTradeTab.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCTradeTable.h">

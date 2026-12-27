@@ -28,7 +28,7 @@ namespace
     }
 
     /// <summary>How many of <paramref name="thing"/> <paramref name="side"/> names.</summary>
-    int32_t CountOn(const MCCoopTradeSide& side, const MCCoopTraded& thing)
+    int32_t CountIn(const MCCoopTradeSide& side, const MCCoopTraded& thing)
     {
         const auto found = std::ranges::find_if(side.Things, [&thing](const MCCoopTraded& on)
                                                 { return on.Kind == thing.Kind && on.Thing == thing.Thing; });
@@ -232,10 +232,15 @@ std::optional<MCCoopHoldings> MCTradeTable::Holdings(MCSide side) const
                                 : MCCoopHoldings(session->get().Campaign.Seats[*Seat()].Company);
 }
 
+int32_t MCTradeTable::CountOn(MCSide side, const MCCoopTraded& thing) const
+{
+    return CountIn(On(side), thing);
+}
+
 int32_t MCTradeTable::Left(MCSide side, const MCCoopTraded& thing) const
 {
     const std::optional<MCCoopHoldings> holdings = Holdings(side);
-    return holdings.has_value() ? holdings->Most(thing) - CountOn(On(side), thing) : 0;
+    return holdings.has_value() ? holdings->Most(thing) - CountOn(side, thing) : 0;
 }
 
 bool MCTradeTable::CanPut(MCSide side, const MCCoopTraded& thing) const
@@ -246,7 +251,7 @@ bool MCTradeTable::CanPut(MCSide side, const MCCoopTraded& thing) const
     }
 
     // (Another copy of a part is no other line.)
-    return CountOn(On(side), thing) > 0 ||
+    return CountOn(side, thing) > 0 ||
            On(MCSide::Give).Things.size() + On(MCSide::Get).Things.size() < MCCoopMostTraded;
 }
 
@@ -356,6 +361,11 @@ bool MCTradeTable::CanTrade() const
     return Stage() == MCStage::Making && !Unanswered() && WhyNot() == MCCoopTrades::MCWhyNot::None;
 }
 
+bool MCTradeTable::CanAccept() const
+{
+    return Stage() == MCStage::Offered && !Unanswered() && WhyNot() == MCCoopTrades::MCWhyNot::None;
+}
+
 bool MCTradeTable::Trade()
 {
     if (!CanTrade())
@@ -384,7 +394,7 @@ bool MCTradeTable::Say(MCCoopTradeAct act, const MCCoopTrade& trade)
 
 bool MCTradeTable::Accept()
 {
-    return Stage() == MCStage::Offered && Say(MCCoopTradeAct::Accept, *Offer());
+    return CanAccept() && Say(MCCoopTradeAct::Accept, *Offer());
 }
 
 bool MCTradeTable::Decline()
@@ -490,6 +500,8 @@ int32_t MCHeldArrow::Steps(int32_t arrow, double now)
 {
     if (arrow == 0)
     {
+        // (Let go of: what it took is known for that frame, whose click it is, and forgotten in the next.)
+        _Taken = _Arrow == 0 ? 0 : _Taken;
         _Arrow = 0;
         return 0;
     }

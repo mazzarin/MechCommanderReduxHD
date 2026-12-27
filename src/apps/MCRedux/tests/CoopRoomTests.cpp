@@ -49,6 +49,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCStore.h"
+#include "logistics/MCTradeTab.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMech.h"
@@ -9432,4 +9433,265 @@ TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the h
     CHECK_EQ(TimesNoticed(grown), 0);
     planAgain(Added);
     CHECK_EQ(TimesNoticed(grown), 1);
+}
+
+// ---- TRADE in MODERN ----
+
+namespace
+{
+    constexpr std::string_view TradeTabPort = "29542";
+    /// <summary>The option that saves TRADE's pictures (with --shots and --hd-pack), and their windows.</summary>
+    constexpr std::string_view TradeShotsOption = "trade-shots";
+    constexpr std::array<std::pair<int, int>, 3> TradeWindows = {{{1920, 1080}, {1280, 960}, {2560, 1080}}};
+
+    /// <summary>TRADE as it shows, saved as <paramref name="name"/> in each window, when they're asked for.</summary>
+    void TradeShot(const std::string& name, bool everyWindow = false)
+    {
+        if (!MCTest::Option(TradeShotsOption).has_value())
+        {
+            return;
+        }
+
+        for (const auto& [width, height] : TradeWindows)
+        {
+            REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), width, height));
+            Settle();
+            Settle();
+            MCMenusPictures::WindowNow(*MCInput::Display(), std::format("trade {} {}", name, width));
+
+            if (!everyWindow)
+            {
+                break;
+            }
+        }
+
+        REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
+        Settle();
+    }
+
+    /// <summary>The host's spare 'Mech the store sells first by <paramref name="chassis"/>'s name, bought for nothing.</summary>
+    void BuyFor(std::string_view chassis)
+    {
+        for (const std::shared_ptr<MCPurMech>& mech : GlobalLog()->PurMechList->Mechs)
+        {
+            if (std::string_view(mech->Variants[static_cast<size_t>(mech->CurVariant)]->Name).starts_with(chassis))
+            {
+                ResourcePoints = std::numeric_limits<int32_t>::max() / 2;
+                MCStore::BuyMechs(*mech, 1, 0);
+                ResourcePoints = PlentyOfPoints;
+                return;
+            }
+        }
+
+        FAIL(std::format("the store has no {}", chassis));
+    }
+
+    /// <summary>Card <paramref name="id"/> of TRADE's lists as it shows (a row has a unit's card and a good's, one hidden).</summary>
+    Rml::Element& TradeCard(const MCRmlScreen& screen, const std::string& id)
+    {
+        Rml::ElementList cards;
+        REQUIRE(screen.Document().has_value());
+        screen.Document()->get().QuerySelectorAll(cards, "#" + id);
+        const auto shown = std::ranges::find_if(cards, [](const Rml::Element* card) { return card->IsVisible(true); });
+        REQUIRE(shown != cards.end());
+        return **shown;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): TRADE in MODERN, played with the mouse and the
+/// keys: the names to trade with, a thing put on the table and off it by a right-click, a drag and Enter, gone from its
+/// list while it's there; points by the arrows; a gift done at once, an offer waited on and taken back, another's answered;
+/// ComStar's points borrowed and paid back, its 'Mech leased and returned.
+/// </summary>
+TEST_CASE_ISOLATED("game: TRADE in MODERN gives, asks, offers and answers, and has ComStar's counter")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    using MCSide = MCTradeTable::MCSide;
+    using MCStage = MCTradeTable::MCStage;
+    MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Modern;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+
+    if (const std::optional<std::string_view> pack = MCTest::Option("hd-pack"); pack.has_value())
+    {
+        GHdArt = 1;
+        MCHdArt::SetPackFolder(std::filesystem::absolute(std::filesystem::path(*pack)));
+    }
+
+    const MCPlanningRoom room(TradeTabPort, ThreeSeats);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
+    const MCToTrade has(IronsideSeat);
+    const MCToTrade kestrels(KestrelSeat);
+    BuyFor("Commando");
+    BuyFor("Hollander");
+    GlobalLog()->NumberHoldings();
+    GlobalLog()->GiveSeatNumbers();
+    ResourcePoints = PlentyOfPoints;
+    Session().OwnSeatChanged();
+    Settle();
+
+    // Its tab, right of the 'MECH BAY's: the names, the first one's things beside the table.
+    MCCampaignScreen& screen = MCCampaignMenu::Screen()->get();
+    MCTradeTab& tab = screen.Logistics().Trade();
+    const MCTradeTable& table = screen.Open().Trade;
+    const auto spares = [] { return GlobalLog()->MechList->Mechs.size(); };
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::Trade)));
+    REQUIRE(SettleUntil([&screen] { return screen.Tab() == MCTab::Trade; }));
+    CHECK_EQ(MCMenuScreens::ShownName(), "trade");
+    screen.Logistics().ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    Settle();
+    REQUIRE_EQ(tab.Names().size(), size_t{3});
+    CHECK_EQ(tab.Names()[0].Name, IronsideName);
+    CHECK_EQ(tab.Names()[1].Name, KestrelName);
+    CHECK_EQ(tab.Names()[2].Name, MCTradeTable::ComStarName);
+    CHECK_EQ(MCRemadeTest::ChosenWords(screen, MCTradeTab::PartnersId), IronsideName);
+    CHECK_EQ(tab.Theirs().size(), CompanyOf(IronsideSeat).MechList->Mechs.size());
+    TradeShot("empty", true);
+
+    // A right-click puts a 'Mech of the player's on the table; it leaves the INVENTORY; Enter there takes it back.
+    const size_t own = screen.Logistics().StoredCards().size();
+    REQUIRE_EQ(own, spares());
+    MCRemadeTest::ClickOn(TradeCard(screen, "stored0"), SDL_BUTTON_RIGHT);
+    Settle();
+    CHECK_EQ(tab.Side(MCSide::Give).Things.size(), size_t{1});
+    CHECK_EQ(screen.Logistics().StoredCards().size(), own - 1);
+    REQUIRE(MCRemadeTest::KeyOn(screen, "give0", SDL_SCANCODE_RETURN));
+    Settle();
+    CHECK(tab.Side(MCSide::Give).Things.empty());
+    CHECK_EQ(screen.Logistics().StoredCards().size(), own);
+
+    // Dragged onto the table, and one of theirs; its card picked shows in INVENTORY INFORMATION.
+    MCRemadeTest::DragTo(TradeCard(screen, "stored0"), MCRemadeTest::ElementOf(screen, MCTradeTab::TableId));
+    MCRemadeTest::DragTo(TradeCard(screen, "theirs0"), MCRemadeTest::ElementOf(screen, MCTradeTab::TableId));
+    Settle();
+    REQUIRE_EQ(tab.Side(MCSide::Give).Things.size(), size_t{1});
+    REQUIRE_EQ(tab.Side(MCSide::Get).Things.size(), size_t{1});
+    MCRemadeTest::ClickOn(TradeCard(screen, "get0"));
+    Settle();
+    CHECK(tab.Side(MCSide::Get).Things.front().Card.Picked);
+
+    // Points by the arrows, a thousand a press.
+    const auto arrow = [&screen](std::string_view stepper, int which) -> Rml::Element&
+    {
+        Rml::ElementList arrows;
+        MCRemadeTest::ElementOf(screen, std::string(stepper)).GetElementsByClassName(arrows, "arrow");
+        REQUIRE_EQ(arrows.size(), size_t{2});
+        return *arrows[static_cast<size_t>(which)];
+    };
+
+    MCRemadeTest::ClickOn(arrow("givepoints", 1));
+    MCRemadeTest::ClickOn(arrow("givepoints", 1));
+    MCRemadeTest::ClickOn(arrow("givepoints", 0));
+    Settle();
+    CHECK_EQ(table.On(MCSide::Give).Points, MCTradeTable::PointsStep);
+    CHECK_EQ(MCRemadeTest::StepWords(screen, "givepoints"), MCGroupedPoints(MCTradeTable::PointsStep));
+    TradeShot("swap", true);
+
+    // TRADE offers it; CANCEL takes it back.
+    REQUIRE(MCRemadeTest::Press(screen, "tr-trade"));
+    REQUIRE(SettleUntil([&table] { return table.Stage() == MCStage::Waiting; }));
+    Settle();
+    CHECK(MCRemadeTest::Visible(screen, "tr-cancel"));
+    CHECK(!MCRemadeTest::Visible(screen, "tr-trade"));
+    TradeShot("waiting", true);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-cancel"));
+    REQUIRE(SettleUntil([&table] { return table.Stage() == MCStage::Making; }));
+    Settle();
+    CHECK(Session().Offers().empty());
+
+    // For nothing: done at once.
+    REQUIRE(MCRemadeTest::Press(screen, "tr-clear"));
+    Settle();
+    CHECK(tab.Side(MCSide::Give).Things.empty());
+    REQUIRE(MCRemadeTest::ClickChoice(screen, MCTradeTab::PartnersId, 1));
+    Settle();
+    CHECK_EQ(table.PartnerName(), KestrelName);
+    const size_t before = spares();
+    MCRemadeTest::ClickOn(TradeCard(screen, "stored0"), SDL_BUTTON_RIGHT);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-trade"));
+    REQUIRE(SettleUntil([&] { return spares() == before - 1; }));
+    Settle();
+    CHECK(tab.Side(MCSide::Give).Things.empty());
+
+    // The other kinds: both lists show them.
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors)));
+    Settle();
+    CHECK_EQ(tab.Theirs().size(), CompanyOf(KestrelSeat).WarriorList->Warriors.size());
+    REQUIRE(SettleUntil([&tab] { return !tab.Theirs().empty() && !tab.Theirs().front().Unit; }));
+    MCRemadeTest::ClickOn(TradeCard(screen, "theirs0"), SDL_BUTTON_RIGHT);
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Components)));
+    Settle();
+    MCRemadeTest::ClickOn(TradeCard(screen, "theirs0"), SDL_BUTTON_RIGHT);
+    Settle();
+    CHECK_EQ(tab.Side(MCSide::Get).Things.size(), size_t{2});
+    TradeShot("parts", true);
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Mechs)));
+
+    // Another's offer: on the table as TRADE is opened, declined.
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::MechBay)));
+    constexpr int32_t Asked = 10'000;
+    const auto offered = [&](uint32_t number)
+    {
+        MCCoopSession::TakeTrade(room.Player(IronsideSeat), MCCoopTradeAct::Make,
+                                 {.Number = number,
+                                  .From = static_cast<uint8_t>(IronsideSeat),
+                                  .To = static_cast<uint8_t>(*Session().OwnSeatIn),
+                                  .Gives = {.Things = {One(MCCoopThing::Mech, has.Mech)}},
+                                  .Asks = {.Points = Asked}});
+        REQUIRE(SettleUntil([] { return Session().Offers().size() == 1; }));
+        Settle();
+    };
+
+    offered(7);
+    REQUIRE(MCRemadeTest::ClickChoice(screen, "tabs", static_cast<int>(MCTab::Trade)));
+    REQUIRE(SettleUntil([&screen] { return screen.Tab() == MCTab::Trade; }));
+    Settle();
+    CHECK_EQ(table.Stage(), MCStage::Offered);
+    CHECK_EQ(table.PartnerName(), IronsideName);
+    CHECK(table.CanAccept());
+    REQUIRE(MCRemadeTest::Press(screen, "tr-decline"));
+    REQUIRE(SettleUntil([&table] { return table.Stage() == MCStage::Making; }));
+    Settle();
+
+    // And one accepted.
+    const size_t held = spares();
+    const int32_t had = ResourcePoints;
+    offered(8);
+    TradeShot("offered", true);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-accept"));
+    REQUIRE(SettleUntil([&] { return spares() == held + 1; }));
+    Settle();
+    CHECK_EQ(table.Stage(), MCStage::Making);
+    CHECK_EQ(ResourcePoints, had - Asked);
+
+    // ComStar's counter.
+    REQUIRE(MCRemadeTest::ClickChoice(screen, MCTradeTab::PartnersId, 2));
+    REQUIRE(SettleUntil([&table] { return table.Stage() == MCStage::ComStar; }));
+    Settle();
+    TradeShot("comstar", true);
+    const int32_t points = ResourcePoints;
+    REQUIRE(MCRemadeTest::Press(screen, "tr-borrow"));
+    Settle();
+    CHECK_EQ(ResourcePoints, points + MCTradeTable::FirstAmount);
+    CHECK_EQ(MCComStar::Owed(), MCTradeTable::FirstAmount);
+    const size_t unleased = spares();
+    MCRemadeTest::ClickOn(TradeCard(screen, "theirs0"), SDL_BUTTON_RIGHT);
+    Settle();
+    CHECK_EQ(spares(), unleased + 1);
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease"), "Return");
+    TradeShot("leased", true);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-lease"));
+    Settle();
+    CHECK_EQ(spares(), unleased);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-payback"));
+    Settle();
+    CHECK_EQ(MCComStar::Owed(), 0);
+    CHECK_EQ(ResourcePoints, points);
 }
