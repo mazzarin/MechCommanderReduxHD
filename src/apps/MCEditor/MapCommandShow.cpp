@@ -27,8 +27,11 @@ namespace
     constexpr int32_t GROUND_TILES_SHOWN = 60;
     /// <summary>The letters of the ground, by TerrainTexture, and what the legend calls them.</summary>
     constexpr std::string_view TEXTURE_LETTERS = "dgrmcwCk";
-    /// <summary>The letters of what's laid on it, by OverlayKind.</summary>
-    constexpr std::string_view OVERLAY_LETTERS = "FWRLTPDBXuHK";
+    /// <summary>The letters of what's laid on it, by OverlayKind and UnlistedKind.</summary>
+    constexpr std::string_view OVERLAY_LETTERS = "FWRLTPDBXuHKEo";
+    /// <summary>The overlays where a dirt road ends at a paved one, in the game's list of tiles.</summary>
+    constexpr int32_t FIRST_ROAD_END = 3572;
+    constexpr int32_t LAST_ROAD_END = 3575;
     constexpr char MIXED_WATER = '~';
 
     /// <summary>Lines of the report, and the same facts in its JSON.</summary>
@@ -724,7 +727,15 @@ std::string groundName(uint8_t texture)
 
 std::string laidName(int32_t kind)
 {
-    return utf8(tileLibrary->overlayName(kind));
+    switch (kind)
+    {
+        case LAID_ROAD_END:
+            return "Dirt Road End";
+        case LAID_OTHER:
+            return "Other Overlay";
+        default:
+            return utf8(tileLibrary->overlayName(kind));
+    }
 }
 
 int32_t laidOn(const EditorTile& tile)
@@ -736,7 +747,14 @@ int32_t laidOn(const EditorTile& tile)
 
     const auto* const kind =
         std::ranges::find_if(tile.overlay->kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
-    return kind != std::end(tile.overlay->kinds) ? *kind : OVERLAY_NONE;
+
+    if (kind != std::end(tile.overlay->kinds))
+    {
+        return *kind;
+    }
+
+    const int32_t tileId = tile.overlay->tileId;
+    return tileId >= FIRST_ROAD_END && tileId <= LAST_ROAD_END ? LAID_ROAD_END : LAID_OTHER;
 }
 
 bool hasWaterAt(const EditorTile& tile, int32_t corner)

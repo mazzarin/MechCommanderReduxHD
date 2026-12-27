@@ -337,6 +337,57 @@ TEST_CASE("Map command: a map of the game's own is checked, shown and drawn, and
     CHECK(std::filesystem::is_empty(game.TerrainFolder()));
 }
 
+/// <summary>
+/// The four places of a campaign's map where a dirt road ends at a paved one, which the editor's list of tiles has no kinds
+/// for: show tells of them, and to remove everything takes them too.
+/// </summary>
+TEST_CASE("Map command: a dirt road's end at a paved one is shown, and goes with everything there")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Campaign = "m0102";
+    constexpr std::string_view RoadEnd = "Dirt Road End";
+    const MCEditorTestGame game("map-command-road-end");
+    game.TakeStockMap(Campaign);
+    const Ran made = Run({"new", std::string(OwnMap), "--from", std::string(Campaign)});
+    REQUIRE_EQ(made.Text.substr(0, OwnMap.size()), OwnMap);
+    REQUIRE_EQ(made.Code, Done);
+
+    // The tiles with it, by their first cells.
+    const auto ends = [RoadEnd]
+    {
+        std::vector<nlohmann::json> found;
+        const nlohmann::json shown =
+            Run({"show", std::string(OwnMap), "--at", "178,178", "--size", "357", "--json"}).Json();
+        std::ranges::copy_if(shown["ground"], std::back_inserter(found),
+                             [RoadEnd](const nlohmann::json& tile) { return tile.value("laid", "") == RoadEnd; });
+        return found;
+    };
+
+    const std::vector<nlohmann::json> before = ends();
+    REQUIRE_EQ(before.size(), size_t{4});
+    CHECK_EQ(Run({"show", std::string(OwnMap), "--json"}).Json()["laid"][RoadEnd], 4);
+    const auto col = before.front()["at"][0].get<int32_t>();
+    const auto row = before.front()["at"][1].get<int32_t>();
+    const Ran area = Run({"show", std::string(OwnMap), "--at", std::format("{},{}", col, row), "--size", "9"});
+    CHECK(Has(area.Text, "E Dirt Road End"));
+    CHECK(Has(area.Text, "Dirt Road End 1"));
+
+    // The tile alone, and its neighbours with their roads.
+    const nlohmann::json tiles = {col - 3, row - 3, col + 5, row + 5};
+    const nlohmann::json list = nlohmann::json::array({{{"remove", "Everything"}, {"area", tiles}}});
+    const Ran removed = Edit(game, list.dump());
+    CHECK_EQ(removed.Code, Done);
+    CHECK_EQ(ends().size(), size_t{3});
+    const nlohmann::json left =
+        Run({"show", std::string(OwnMap), "--at", std::format("{},{}", col + 1, row + 1), "--size", "9", "--json"})
+            .Json();
+    CHECK(left["laid"].empty());
+}
+
 TEST_CASE("Map command: a new map, changed, given a mission and built, is the map its files say")
 {
     if (!MCEditorTestGame::HasEditor())
