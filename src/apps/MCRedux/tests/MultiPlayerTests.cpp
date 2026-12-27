@@ -1959,13 +1959,13 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                  .EndWounds = DeadlyWounds,
                  .EndStatus = Dead},
         // The same, the hit itself getting him out: an update first, he had one wound more there.
-        MCMoment{.Name = "a hit that ejects him leaves him alive",
+        MCMoment{.Name = "a hit on his last wound that ejects him kills him",
                  .Wounds = 5.0f,
                  .EscapesThruEjection = 1,
                  .ToEarlyShots = MCMultiPlayer::EarlyShotsSeconds,
                  .ToMoverUpdate = MCMultiPlayer::EarlyShotsSeconds / 2.0f,
-                 .EndWounds = 5.0f,
-                 .EndStatus = Ejected},
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead},
         // The last mover update long enough ago for the ejection's to go at once: the guest has both in one pass, and
         // takes the update first.
         MCMoment{.Name = "a hit just before he ejects, told of in one pass, kills him",

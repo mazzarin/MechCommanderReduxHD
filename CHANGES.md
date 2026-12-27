@@ -545,8 +545,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
   doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
   the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
   moves too (OB-272).
-- A pilot who ejects just before a killing hit survives it, badly hurt (OB-288). The original rolled for the escape, and
-  the ejection's own wound then killed every pilot who had made it.
 - A Rail Gun's shot lands at any frame rate (OB-298). The original waited for the shot's tail to come near enough to the
   target, which the Rail Gun's long shot manages at 15 or 30 frames a second, but from about 70 its blue ball hung at
   the target for the rest of the battle, its flash kept following the mech that fired, and the hit never did its damage.
@@ -1237,8 +1235,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
   four, just after the host's check that the games are alike.
 - **Redux HD.** In a match, a pilot who ejects comes to the same end in every player's results, however close the last hit
-  on the cockpit, and with the 'Mech's ammunition blown up too. The hit that got a pilot out alive often reached the
-  other players' games after the ejection and cost the pilot one more wound, so the results there listed a pilot as
+  on the cockpit, and with the 'Mech's ammunition blown up too. A hit made just after a pilot ejected often reached
+  the other players' games before the ejection and cost the pilot one more wound, so the results there listed a pilot as
   killed who had lived. With a game of 0.9.4 or earlier in the match, it can still happen, but rarely.
 - **Redux HD.** Ammunition blowing up on another player's game blows up only the rounds left: in co-op, one the 'Mech had
   just fired could blow up there too, and do more damage than on the host's.
@@ -1529,6 +1527,9 @@ These bugs are in the original MechCommander Gold. Some of these bugs are kept o
   takes damage.
 - Arm sprites stay mirrored once they have faced left.
 - Mech leg animations drift when the frame rate drops below the animation's.
+- A hit that would kill a pilot always does, though the game rolls for an escape: a pilot who gets out has one wound left,
+  and the ejection costs one (OB-288). Kept on purpose, like an ejection ordered on the last wound: the last health bar is
+  a last stand. Redux HD 0.8.6 to 0.9.6 let such a pilot live.
 - Removing a salvageable object twice drops another from the salvage list, and the 101st hides the 100th.
 - Each closed pilot status window leaks a little memory.
 
