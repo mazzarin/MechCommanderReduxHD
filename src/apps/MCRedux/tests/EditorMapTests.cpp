@@ -946,6 +946,8 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
 
     constexpr POINT Laid = {30, 20};
     constexpr POINT Walled = {34, 20};
+    constexpr POINT ShoreWalled = {36, 24};
+    constexpr uint8_t Shore[4] = {TEXTURE_GRASS, TEXTURE_GRASS, TEXTURE_WATER, TEXTURE_WATER};
     constexpr POINT Bridged = {38, 20};
     constexpr POINT DryBridged = {42, 20};
     constexpr POINT BankBridged = {46, 20};
@@ -967,6 +969,9 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
     REQUIRE(map.getTile(Laid.x, Laid.y)->concIndex != -1);
     Lay(*map.getTile(Walled.x, Walled.y), OVERLAY_HEAVY_WALL);
     map.getTile(Bridged.x, Bridged.y)->setTextures(Lake);
+    map.getTile(ShoreWalled.x, ShoreWalled.y)->setTextures(Shore);
+    Lay(*map.getTile(ShoreWalled.x, ShoreWalled.y), OVERLAY_HEAVY_WALL);
+    REQUIRE(map.getTile(ShoreWalled.x, ShoreWalled.y)->overlay != nullptr);
     Lay(*map.getTile(Bridged.x, Bridged.y), OVERLAY_BRIDGE);
     Lay(*map.getTile(DryBridged.x, DryBridged.y), OVERLAY_BRIDGE);
     std::vector<std::string> before = opened.Contents();
@@ -1000,6 +1005,7 @@ TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid 
     const std::unique_ptr<EditorAction> flooded(heights.end());
     REQUIRE(flooded != nullptr);
     CHECK(map.getTile(Walled.x, Walled.y)->overlay == nullptr);
+    CHECK(map.getTile(ShoreWalled.x, ShoreWalled.y)->overlay == nullptr);
 
     for (const POINT& bridged : {Bridged, DryBridged, BankBridged})
     {

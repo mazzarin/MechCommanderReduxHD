@@ -642,7 +642,7 @@ void VertexTool::setAllElevations(EditorMap& map, int32_t elevation)
                         tile->setOverlay(kinds, overlay->damaged);
                     }
                 }
-                else if (!wasLevel || (isWet && !wasWet))
+                else if (!wasLevel || (isWet && (!wasWet || elevation == 0)))
                 {
                     tile->refitOverlay();
                 }
