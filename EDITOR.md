@@ -1191,8 +1191,7 @@ or one paste. You can also undo steps from before the last save.
 
 If you undo a removal, the editor also adds the links, orders and objectives again.
 
-You cannot undo changes to the objectives or to the settings of the mission. You can undo only these changes of
-**Unit Settings**: the variant and the equipment.
+You cannot undo changes to the objectives or to the settings of the mission.
 
 ## Search and Find
 

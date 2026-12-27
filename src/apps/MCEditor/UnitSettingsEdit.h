@@ -11,6 +11,7 @@
 #include <vector>
 
 class EditorMap;
+class EquipmentAction;
 class MoverObject;
 
 // Port-only (Redux HD): a unit's settings as their box shows them, apart from the window: what it offers, what it asks, and
@@ -154,26 +155,17 @@ public:
     };
 
     /// <summary>
-    /// Gives the unit what the box has: its orders, pilot, paint scheme, side, variant, equipment (one step to undo) and when
-    /// it comes into play. With a new side, what refers to the unit goes. An order refused is the one shown.
+    /// Gives the unit what the box has: one step to undo, or none when it's as it was. With a new side, what refers to the
+    /// unit goes. An order refused is the one shown.
     /// </summary>
     /// <returns>What's wrong, and nothing is taken; none when all is.</returns>
     /// <remarks>0x00437440.</remarks>
     std::optional<Refusal> accept();
-    /// <summary>
-    /// Whether the accepted settings are others than the unit had, but for its variant and equipment, which are a step to undo.
-    /// </summary>
-    bool isChanged() const { return _isChanged; }
 
 private:
     int32_t side() const;
     /// <summary>Shows order <paramref name="index"/>, the one before taken already or gone.</summary>
     void show(size_t index);
-    /// <summary>
-    /// Asks about each objective that refers to the unit, and each unit whose orders target it, which a change of its side
-    /// takes away.
-    /// </summary>
-    bool askToLose(const Ask& ask) const;
     /// <summary>The entry chosen, by the mission's numbers (MCUnitEntry); none for a time that isn't one.</summary>
     std::optional<int32_t> entryNow() const;
     /// <summary>
@@ -188,8 +180,8 @@ private:
     CString wrongChaseOf(const UnitBrain& order) const;
     /// <summary>Whether the unit can have its own equipment with the variant chosen.</summary>
     std::optional<Refusal> checkEquipment() const;
-    /// <summary>Gives the units the equipment the box set, and this one its variant, one step to undo.</summary>
-    void giveEquipment();
+    /// <summary>Gives the units the equipment the box set, and this one its variant: what undoes it, null when all had it.</summary>
+    std::unique_ptr<EquipmentAction> giveEquipment();
 
     EditorMap& _map;
     MoverObject& _mover;
@@ -207,5 +199,4 @@ private:
     /// </summary>
     std::vector<MoverObject*> _selected;
     std::vector<MoverObject*> _equipped;
-    bool _isChanged = false;
 };

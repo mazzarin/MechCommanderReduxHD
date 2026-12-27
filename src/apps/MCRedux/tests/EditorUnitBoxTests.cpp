@@ -4,11 +4,15 @@
 
 #include "EditorWindowRun.h"
 
+#include "EditorPlayedMap.h"
+
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/GroupAction.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForceEdit.h"
 #include "../../MCEditor/MissionStock.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/ObjectCopy.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/UndoList.h"
 #include "../../MCEditor/UnitSettingsEdit.h"
@@ -69,7 +73,7 @@ namespace
 
     struct OpenMap : OwnGameOpen
     {
-        explicit OpenMap(const char* name) : OwnGameOpen(name, Mission) {}
+        explicit OpenMap(const char* name, std::string_view text = Mission) : OwnGameOpen(name, text) {}
 
         MoverObject& UnitAt(const POINT& cell)
         {
@@ -79,6 +83,14 @@ namespace
         }
 
         MapPick Pick(const POINT& cell) { return {.objectId = UnitAt(cell).id, .point = cell}; }
+
+        /// <summary>Makes the unit at <paramref name="cell"/> <paramref name="target"/>'s.</summary>
+        void Aim(TargetParameter& target, const POINT& cell)
+        {
+            TargetEdit edit(target, PICK_DESTROYABLE);
+            edit.setPicked(Pick(cell));
+            REQUIRE(edit.save(Map()));
+        }
 
         /// <summary>A pick of a path over <paramref name="cells"/>.</summary>
         MapPick Path(const std::vector<POINT>& cells)
@@ -119,6 +131,41 @@ namespace
     std::string SaidOf(const std::optional<UnitSettingsEdit::Refusal>& refusal)
     {
         return refusal.has_value() ? Text(refusal->message) : std::string();
+    }
+
+    /// <summary>Accepts <paramref name="edit"/>'s settings.</summary>
+    /// <returns>How many steps to undo they are.</returns>
+    int32_t StepsOf(UnitSettingsEdit& edit)
+    {
+        const int32_t before = undoList->current;
+        REQUIRE_EQ(SaidOf(edit.accept()), "");
+        return undoList->current - before;
+    }
+
+    /// <summary>The name of the step to undo; empty for none.</summary>
+    std::string StepToUndo()
+    {
+        return undoList->canUndo() ? *undoList->undoName() : std::string();
+    }
+
+    /// <summary>Undoes the last steps, <paramref name="count"/> of them.</summary>
+    void Undo(int32_t count = 1)
+    {
+        for (int32_t i = 0; i < count; i++)
+        {
+            REQUIRE(undoList->canUndo());
+            REQUIRE(undoList->undo());
+        }
+    }
+
+    /// <summary>Does the steps undone last again, <paramref name="count"/> of them.</summary>
+    void Redo(int32_t count = 1)
+    {
+        for (int32_t i = 0; i < count; i++)
+        {
+            REQUIRE(undoList->canRedo());
+            REQUIRE(undoList->redo());
+        }
     }
 
     /// <summary>Answers each question with <paramref name="answer"/>, and keeps them.</summary>
@@ -324,8 +371,7 @@ TEST_CASE("Unit settings: the list of orders, and those that can't be")
     CHECK_EQ(open.Text(), before);
 
     UnitSettingsEdit same(open.Map(), hunter);
-    CHECK_EQ(SaidOf(same.accept()), "");
-    CHECK(!same.isChanged());
+    CHECK_EQ(StepsOf(same), 0);
     CHECK_EQ(open.Text(), before);
 
     // What is typed for an order is taken as another is shown.
@@ -335,8 +381,7 @@ TEST_CASE("Unit settings: the list of orders, and those that can't be")
     edit.order().endAtEnemy = "200";
     edit.showOrder(0);
     CHECK_EQ(Text(edit.order().rounds), "3");
-    CHECK_EQ(SaidOf(edit.accept()), "");
-    CHECK(edit.isChanged());
+    CHECK_EQ(StepsOf(edit), 1);
     const std::string after = open.Text();
     CHECK(after.contains("\"rounds\": 3"));
     CHECK(after.contains("\"enemy within\": 200"));
@@ -388,8 +433,7 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     Asked yes;
     UnitSettingsEdit moved(open.Map(), truck);
     CHECK(moved.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
-    CHECK_EQ(SaidOf(moved.accept()), "");
-    CHECK(moved.isChanged());
+    CHECK_EQ(StepsOf(moved), 1);
     CHECK_EQ(open.Map().objectives.size(), objectives - 1);
     // The unit that was after it has nothing left to do but attack.
     CHECK_EQ(OrdersOf(UnitSettingsEdit(open.Map(), hunter)), "1. Attack");
@@ -417,6 +461,311 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }
 
+/// <summary>
+/// Two orders are the same when every value of theirs is: also those a mission leaves out, and a path's last point.
+/// </summary>
+TEST_CASE("Unit settings: orders are others when one value is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenMap open("unit-equal");
+    MoverObject& hunter = open.UnitAt(Hunter);
+
+    for (int32_t kind = 0; kind < static_cast<int32_t>(orderKindNames().size()); kind++)
+    {
+        const std::unique_ptr<UnitBrain> order(createBrain(kind));
+        CHECK(order->equals(*std::unique_ptr<UnitBrain>(createBrain(kind))));
+        CHECK_EQ(order->equals(*std::unique_ptr<UnitBrain>(createBrain(BRAIN_PATROL))), kind == BRAIN_PATROL);
+    }
+
+    using Change = void (*)(OpenMap&, UnitBrain&);
+    const std::pair<const char*, Change> changes[] = {
+        {"radius", [](OpenMap&, UnitBrain& order) { order.engageRadius.value += 1.0f; }},
+        {"tactic", [](OpenMap&, UnitBrain& order) { order.tactic.value += 1.0f; }},
+        {"speed", [](OpenMap&, UnitBrain& order) { order.run.value = !order.run.value; }},
+        {"path",
+         [](OpenMap& map, UnitBrain& order)
+         {
+             OrderEdit edit(order, MCMapSide::Team2);
+             edit.fields()[PathField]->setPicked(map.Path({{174, 180}, {180, 189}, First}));
+             edit.take(map.Map());
+         }},
+        {"chase", [](OpenMap&, UnitBrain& order) { order.chase = 300; }},
+        {"least value", [](OpenMap&, UnitBrain& order) { order.leastValue = 1; }},
+        {"rounds", [](OpenMap&, UnitBrain& order) { order.rounds = 2; }},
+        {"seconds", [](OpenMap&, UnitBrain& order) { order.until.seconds = 5; }},
+        {"hit", [](OpenMap&, UnitBrain& order) { order.until.hit = false; }},
+        {"enemy", [](OpenMap&, UnitBrain& order) { order.until.enemyWithin = 100; }},
+        {"health", [](OpenMap&, UnitBrain& order) { order.until.damagedTo = 50; }},
+        {"destroyed", [](OpenMap& map, UnitBrain& order) { map.Aim(order.until.destroyed, Car); }},
+        {"captured", [](OpenMap& map, UnitBrain& order) { map.Aim(order.until.captured, Car); }},
+        {"next", [](OpenMap& map, UnitBrain& order)
+         { map.Aim(static_cast<TargetParameter&>(order.then.front()->values().front().value), Car); }},
+        {"last", [](OpenMap&, UnitBrain& order) { order.then.pop_back(); }},
+    };
+
+    std::string same;
+
+    for (const auto& [what, change] : changes)
+    {
+        const std::unique_ptr<UnitBrain> order(hunter.brain->clone());
+        CHECK(order->equals(*hunter.brain));
+        change(open, *order);
+        same += order->equals(*hunter.brain) || hunter.brain->equals(*order) ? std::format("{}\n", what) : "";
+    }
+
+    CHECK_EQ(same, "");
+}
+
+/// <summary>
+/// All that an OK gave is one step: an undo has the unit as it was, and does nothing to the step before it; a redo has it as it
+/// was accepted.
+/// </summary>
+TEST_CASE("Unit settings: one undo takes back all that an OK gave")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenMap open("unit-undo");
+    MoverObject& hunter = open.UnitAt(Hunter);
+    MissionStock stock;
+    UnitSettingsEdit first(open.Map(), hunter);
+    first.paintScheme = 3;
+    CHECK_EQ(StepsOf(first), 1);
+    const std::string before = open.Text();
+    const int32_t rank = hunter.rank;
+
+    Asked yes;
+    UnitSettingsEdit edit(open.Map(), hunter);
+    CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)) == SideChange::OrdersReset);
+    edit.paintScheme = 1;
+    edit.pilot = 4;
+    edit.variant = 1;
+    edit.entry = UnitSettingsEdit::Entry::ComesIn;
+    edit.entryTime = "2:30";
+    edit.repairsAt = "40";
+    edit.focusFire = true;
+    edit.script = "ownway";
+    edit.order().radius = 1;
+    edit.order().tactic = 1;
+    edit.order().chase = "900";
+    edit.order().leastValue = "200";
+    edit.order().endsWhenHit = true;
+    edit.addOrder();
+    edit.order().fields()[PathField]->setPicked(open.Path({First, Second}));
+    EquipmentEdit box(stock, edit.typeName(), edit.equipment());
+    REQUIRE(!box.has().empty());
+    box.takeOff(std::string(box.has().front().Name));
+    edit.setEquipment(box.equipment(), edit.unitsToEquip());
+    open.Document.SetModifiedFlag(FALSE);
+    CHECK_EQ(StepsOf(edit), 1);
+    CHECK(open.Document.IsModified());
+    CHECK_EQ(StepToUndo(), "Unit Settings");
+    const std::string after = open.Text();
+
+    for (const std::string_view given : {"third side", "Mad Cat W", "equipment", "2:30", "40", "focus fire", "ownway",
+                                         "chase", "least value", "go to"})
+    {
+        CHECK_EQ(std::format("{} {}", given, after.contains(given)), std::format("{} true", given));
+        CHECK_EQ(std::format("{} {}", given, before.contains(given)), std::format("{} false", given));
+    }
+
+    for (int32_t time = 0; time < 2; time++)
+    {
+        Undo();
+        CHECK_EQ(open.Text(), before);
+        CHECK_EQ(hunter.rank, rank);
+        CHECK_EQ(hunter.paintScheme, 3);
+        Redo();
+        CHECK_EQ(open.Text(), after);
+    }
+
+    // The step before it is the paint alone.
+    Undo(2);
+    CHECK_EQ(hunter.paintScheme, 0);
+    CHECK(!undoList->canUndo());
+}
+
+/// <summary>One value alone is a step, whichever it is; what the mission's text has no word for too.</summary>
+TEST_CASE("Unit settings: a chase, a least value or a script alone is a step to undo")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Long = 3;
+    OpenMap open("unit-one-value");
+    MoverObject& hunter = open.UnitAt(Hunter);
+    UnitSettingsEdit start(open.Map(), hunter);
+    start.order().radius = Long;
+    start.order().chase = "700";
+    CHECK_EQ(StepsOf(start), 1);
+    using Change = void (*)(UnitSettingsEdit&);
+    const std::pair<const char*, Change> changes[] = {
+        {"chase", [](UnitSettingsEdit& edit) { edit.order().chase = "650"; }},
+        {"no chase", [](UnitSettingsEdit& edit) { edit.order().chase = ""; }},
+        {"least value", [](UnitSettingsEdit& edit) { edit.order().leastValue = "1"; }},
+        {"script", [](UnitSettingsEdit& edit) { edit.script = "ownway"; }},
+        {"repairs", [](UnitSettingsEdit& edit) { edit.repairsAt = "1"; }},
+        {"focus fire", [](UnitSettingsEdit& edit) { edit.focusFire = true; }},
+        {"asleep", [](UnitSettingsEdit& edit) { edit.entry = UnitSettingsEdit::Entry::Asleep; }},
+    };
+
+    const std::string before = open.Text();
+
+    for (const auto& [what, change] : changes)
+    {
+        open.Document.SetModifiedFlag(FALSE);
+        UnitSettingsEdit edit(open.Map(), hunter);
+        change(edit);
+        CHECK_EQ(std::format("{}: {}", what, StepsOf(edit)), std::format("{}: 1", what));
+        CHECK(open.Document.IsModified());
+        Undo();
+        CHECK_EQ(open.Text(), before);
+    }
+}
+
+/// <summary>
+/// What a unit's new side took away comes back with the undo: the objective about it, in its place, with the events' numbers,
+/// and the orders of the unit that was after it. Moves, a delete, its undo and a paste in between change nothing of that.
+/// </summary>
+TEST_CASE("Unit settings: an undo brings back what a new side took away")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text = MCEditorPlay::With(
+        MCEditorPlay::With(Mission, R"("targets": ["truck"] }])",
+                           R"("targets": ["truck"] }, { "do": "decided by events", "primary": false }])"),
+        R"(  "objectives": {)", R"(  "events": {
+    "over": { "when": [{ "time": "1:00" }], "do": [{ "objective": 3, "of": "team 2", "is": "done" }] }
+  },
+  "objectives": {)");
+    OpenMap open("unit-undo-side", text);
+    EditorMap& map = open.Map();
+    const std::string before = open.Text();
+    Asked yes;
+    UnitSettingsEdit edit(map, open.UnitAt(Truck));
+    REQUIRE(edit.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
+    CHECK_EQ(StepsOf(edit), 1);
+    const std::string after = open.Text();
+    CHECK_EQ(map.objectives.size(), size_t{3});
+    CHECK(after.contains(R"("objective": 2)"));
+    CHECK(!after.contains("destroy unit"));
+
+    Undo();
+    CHECK_EQ(open.Text(), before);
+    // A No to what goes again leaves all as it is, and the step to do again.
+    answerNextEditorMessage(IDNO);
+    CHECK(!undoList->redo());
+    CHECK_EQ(open.Text(), before);
+    CHECK(undoList->canRedo());
+    static_cast<void>(MCEditorTestGame::Said());
+    Redo();
+    CHECK(MCEditorTestGame::Said().contains("This Harasser is the target of objective"));
+    CHECK_EQ(open.Text(), after);
+
+    // The unit moves, the hunter goes and comes back as another object, the car is pasted elsewhere and goes.
+    constexpr POINT Moved = {204, 192};
+    constexpr POINT Pasted = {6, 30};
+    MoverObject& truck = open.UnitAt(Truck);
+    auto move = std::make_unique<MoveObjectsAction>(&map);
+    move->recordObject(truck);
+    move->destinations.push_back(Moved);
+    REQUIRE(move->redo());
+    undoList->push(move.release());
+    CHECK_EQ(open.UnitAt(Moved).side, open.UnitAt(Hunter).side);
+    auto cut = std::make_unique<GroupAction>("Cut", &map, true);
+    cut->recordObject(open.UnitAt(Hunter));
+    REQUIRE(cut->takeOff());
+    undoList->push(cut.release());
+    const ObjectCopy copy(map, {&open.UnitAt(Car)});
+    const std::optional<CopiedGroup> group = copy.groupFor(map, Pasted, {});
+    REQUIRE(group.has_value());
+    auto paste = std::make_unique<GroupAction>("Paste", &map, false);
+    REQUIRE(paste->putDown(*group));
+    undoList->push(paste.release());
+    CHECK_EQ(map.movers.size(), size_t{3});
+    const std::string last = open.Text();
+    Undo(3);
+    CHECK_EQ(open.Text(), after);
+    Undo();
+    CHECK_EQ(open.Text(), before);
+    CHECK(!undoList->canUndo());
+    // The hunter is after this truck, not after where one was.
+    CHECK(open.UnitAt(Hunter).brain->then.front()->referencesObject(open.UnitAt(Truck), map));
+    CHECK(map.objectives.back()->type == OBJECTIVE_BY_EVENTS);
+
+    Redo(4);
+    CHECK_EQ(open.Text(), last);
+    Undo(4);
+    CHECK_EQ(open.Text(), before);
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
+/// <summary>
+/// An undo that has no room for the objective the side took leaves all as it is, and says why. What is about the unit on its
+/// new side goes with the undo, and comes back with the redo.
+/// </summary>
+TEST_CASE("Unit settings: an undo of a new side without room for its objective, and with others about it since")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenMap open("unit-undo-room");
+    EditorMap& map = open.Map();
+    MoverObject& truck = open.UnitAt(Truck);
+    const std::string before = open.Text();
+    Asked yes;
+    UnitSettingsEdit edit(map, truck);
+    REQUIRE(edit.changeAlignment(ThirdSide, std::ref(yes)) == SideChange::Changed);
+    CHECK_EQ(StepsOf(edit), 1);
+
+    const auto add = [&map](int32_t kind)
+    {
+        auto* const objective = new Objective(kind);
+        objective->side = MCMapSide::Team2;
+        REQUIRE(map.addObjective(objective));
+        return objective;
+    };
+
+    std::vector<Objective*> added;
+
+    while (static_cast<size_t>(std::ranges::count(map.objectives, int32_t{MCMapSide::Team2}, &Objective::side)) <
+           MAX_SIDE_OBJECTIVES)
+    {
+        added.push_back(add(OBJECTIVE_DESTROY_ENEMIES));
+    }
+
+    const std::string full = open.Text();
+    CHECK(!undoList->undo());
+    CHECK(undoList->actions.front()->refusal.Find("Destroy Units") >= 0);
+    CHECK_EQ(open.Text(), full);
+    std::ranges::for_each(added, [&map](Objective* objective) { map.loseObjective(*objective); });
+
+    // The Objectives box, which is no step, has one about it on its new side.
+    Objective* const since = add(OBJECTIVE_DESTROY_UNITS);
+    open.Aim(static_cast<TargetParameter&>(*since->parameters[0]), Truck);
+    const std::string with = open.Text();
+    CHECK(with.contains("destroy units"));
+    Undo();
+    CHECK(MCEditorTestGame::Said().contains("This Harasser is the target of objective"));
+    CHECK_EQ(open.Text(), before);
+    Redo();
+    CHECK_EQ(open.Text(), with);
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
 /// <summary>When it comes in, its colors, pilot, script and when it goes for repairs.</summary>
 TEST_CASE("Unit settings: when a unit comes in, and what else it has")
 {
@@ -441,8 +790,7 @@ TEST_CASE("Unit settings: when a unit comes in, and what else it has")
     edit.script = "  ownway ";
     edit.pilot = 4;
     edit.paintScheme = 2;
-    CHECK_EQ(SaidOf(edit.accept()), "");
-    CHECK(edit.isChanged());
+    CHECK_EQ(StepsOf(edit), 1);
     CHECK_EQ(hunter.entryTime, 150);
     CHECK_EQ(hunter.repairsAt, 40);
     CHECK_EQ(hunter.script, "ownway");
@@ -481,8 +829,7 @@ TEST_CASE("Unit settings: a unit's focus fire, and how its orders follow and cho
     UnitSettingsEdit edit(open.Map(), hunter);
     CHECK(!edit.focusFire);
     edit.focusFire = true;
-    CHECK_EQ(SaidOf(edit.accept()), "");
-    CHECK(edit.isChanged());
+    CHECK_EQ(StepsOf(edit), 1);
     CHECK(hunter.focusFire);
     CHECK(open.Text().contains("\"focus fire\": true"));
 
@@ -504,8 +851,7 @@ TEST_CASE("Unit settings: a unit's focus fire, and how its orders follow and cho
     chasing.order().radius = 0;
     CHECK_EQ(SaidOf(chasing.accept()), "Type 275 or more for Chase, or leave it blank.");
     chasing.order().chase = "275";
-    CHECK_EQ(SaidOf(chasing.accept()), "");
-    CHECK(chasing.isChanged());
+    CHECK_EQ(StepsOf(chasing), 1);
     const std::string after = open.Text();
     CHECK(after.contains("\"chase\": 275"));
     CHECK(after.contains(std::format("\"least value\": {}", MCMissionLimit::TargetValue)));
@@ -514,8 +860,7 @@ TEST_CASE("Unit settings: a unit's focus fire, and how its orders follow and cho
     UnitSettingsEdit same(open.Map(), hunter);
     same.showOrder(Last);
     CHECK_EQ(Text(same.order().chase), "275");
-    CHECK_EQ(SaidOf(same.accept()), "");
-    CHECK(!same.isChanged());
+    CHECK_EQ(StepsOf(same), 0);
     CHECK_EQ(open.Text(), after);
 
     // A radius past the chase it has is refused; one the mission's text had so isn't, for the game follows as far.
@@ -526,16 +871,14 @@ TEST_CASE("Unit settings: a unit's focus fire, and how its orders follow and cho
     hunter.brain->then.back()->engageRadius.value = 650.0f;
     const std::string kept = open.Text();
     UnitSettingsEdit nearer(open.Map(), hunter);
-    CHECK_EQ(SaidOf(nearer.accept()), "");
-    CHECK(!nearer.isChanged());
+    CHECK_EQ(StepsOf(nearer), 0);
     CHECK_EQ(open.Text(), kept);
     UnitSettingsEdit without(open.Map(), hunter);
     without.showOrder(Last);
     without.order().chase = "";
     without.order().leastValue = "";
     without.focusFire = false;
-    CHECK_EQ(SaidOf(without.accept()), "");
-    CHECK(without.isChanged());
+    CHECK_EQ(StepsOf(without), 1);
     CHECK(!open.Text().contains("chase"));
     CHECK(!open.Text().contains("least value"));
     CHECK(!open.Text().contains("focus fire"));
@@ -560,11 +903,8 @@ TEST_CASE("Unit settings: the equipment goes to those selected, in one step")
     CHECK_EQ(Text(mech.equipmentText()), "Stock...");
     mech.variant = 1;
     CHECK_EQ(mech.typeName(), "Mad Cat W");
-    CHECK_EQ(SaidOf(mech.accept()), "");
-    CHECK(!mech.isChanged());
+    CHECK_EQ(StepsOf(mech), 1);
     CHECK_EQ(unitTypeNameOf(hunter), "Mad Cat W");
-    REQUIRE(undoList->undoName() != nullptr);
-    CHECK_EQ(*undoList->undoName(), "Variant");
     undoList->undo();
     CHECK_EQ(unitTypeNameOf(hunter), "Mad Cat A");
 
@@ -588,10 +928,9 @@ TEST_CASE("Unit settings: the equipment goes to those selected, in one step")
     box.takeOff(std::string(box.has().front().Name));
     REQUIRE(box.checked().Mistakes.empty());
     edit.setEquipment(box.equipment(), both);
-    CHECK_EQ(SaidOf(edit.accept()), "");
+    CHECK_EQ(StepsOf(edit), 1);
     CHECK(truck.equipment.has_value());
     CHECK(truck.equipment == car.equipment);
-    CHECK_EQ(*undoList->undoName(), "Equipment");
     undoList->undo();
     CHECK(!truck.equipment.has_value());
     CHECK(!car.equipment.has_value());
@@ -756,8 +1095,7 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
     edit.order().tactic = 1;
     edit.order().chase = "900";
     edit.order().leastValue = "200";
-    REQUIRE_EQ(SaidOf(edit.accept()), "");
-    CHECK(edit.isChanged());
+    CHECK_EQ(StepsOf(edit), 1);
     CHECK_EQ(byWindow, open.Text());
 }
 

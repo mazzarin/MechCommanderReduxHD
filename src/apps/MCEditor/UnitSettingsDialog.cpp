@@ -30,8 +30,8 @@ namespace
     }
 }
 
-UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
-    : CDialog(IDD, pParent), edit(map, mover), document(document)
+UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CWnd* pParent)
+    : CDialog(IDD, pParent), edit(map, mover)
 {
 }
 
@@ -312,13 +312,6 @@ void UnitSettingsDialog::OnOK()
 
     if (!refusal.has_value())
     {
-        // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot,
-        // paint, side, and in Redux HD the entry time) was lost without the question to save it on closing.
-        if (edit.isChanged())
-        {
-            document.SetModifiedFlag(TRUE);
-        }
-
         CDialog::OnOK();
         return;
     }

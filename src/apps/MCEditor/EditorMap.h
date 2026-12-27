@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -674,8 +675,16 @@ public:
     std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
     /// <summary>Port-only (Redux HD): every objective that refers to <paramref name="object"/>, and every other unit's orders.</summary>
     LostReferences referencesTo(const EditorObject& object);
-    /// <summary>Port-only (Redux HD): deletes the objectives of <paramref name="lost"/> and gives its units new orders.</summary>
-    void loseReferences(const LostReferences& lost);
+    /// <summary>
+    /// Port-only (Redux HD): has <paramref name="ask"/> ask about each of <paramref name="lost"/>, which goes when
+    /// <paramref name="unit"/> changes sides.
+    /// </summary>
+    /// <returns>Whether each answer is Yes; none is asked after a No.</returns>
+    static bool askToChangeSide(const EditorObject& unit, const LostReferences& lost,
+                                const std::function<bool(const CString&)>& ask);
+    /// <summary>Port-only (Redux HD): the same in message boxes over the view, about all that refers to the unit.</summary>
+    /// <returns>What refers to it; nothing after a No. The map is as it was.</returns>
+    std::optional<LostReferences> askToChangeSide(const EditorObject& unit);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new

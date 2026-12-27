@@ -9,16 +9,14 @@
 #include "MissionStock.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
-#include "Objective.h"
 #include "UndoList.h"
+#include "UnitSettingsAction.h"
 #include "mission/MCMissionSource.h"
-#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 #include "resource.h"
 
 #include <algorithm>
 #include <iterator>
-#include <sstream>
 #include <utility>
 
 namespace
@@ -60,23 +58,6 @@ namespace
         }
 
         return texts;
-    }
-
-    /// <summary>
-    /// <paramref name="brain"/>'s orders as the mission saves them, after its brain's name (an attack's and a sentry's write
-    /// the same values), to tell whether they are others.
-    /// </summary>
-    std::string ordersText(UnitBrain& brain, EditorMap& map, const MoverObject& unit)
-    {
-        if (brain.isScripted())
-        {
-            return MCOrdersScript({brain.scriptOrders(map, unit, 1)}, {});
-        }
-
-        std::ostringstream text;
-        text << brain.brainName() << '\n';
-        brain.write(text, map, 0);
-        return text.str();
     }
 
     /// <summary>What a unit of entry <paramref name="entry"/> (MCUnitEntry) has chosen.</summary>
@@ -167,37 +148,6 @@ int32_t UnitSettingsEdit::side() const
     return ALIGNMENT_SIDES[_alignment];
 }
 
-bool UnitSettingsEdit::askToLose(const Ask& ask) const
-{
-    const LostReferences lost = _map.referencesTo(_mover);
-
-    for (const Objective* objective : lost.objectives)
-    {
-        CString message;
-        message.Format(IDS_THIS_S_IS_THE, static_cast<LPCTSTR>(_title), static_cast<LPCTSTR>(objective->name));
-
-        if (!ask(message))
-        {
-            return false;
-        }
-    }
-
-    for (const MoverObject* unit : lost.units)
-    {
-        const CString unitName = objectLibrary->moverName(unit->id);
-        CString message;
-        message.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(_title), static_cast<LPCTSTR>(unitName),
-                       static_cast<LPCTSTR>(unitName));
-
-        if (!ask(message))
-        {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
     // Port-only (Redux HD): the side it has already, whose button Windows tells of too: the original asked, and a Yes took
@@ -210,7 +160,7 @@ UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, c
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
 
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.
-    if (choice != own && _alignment == own && !askToLose(ask))
+    if (choice != own && _alignment == own && !EditorMap::askToChangeSide(_mover, _map.referencesTo(_mover), ask))
     {
         return SideChange::Refused;
     }
@@ -444,22 +394,13 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::checkEquipment() cons
                : std::nullopt;
 }
 
-void UnitSettingsEdit::giveEquipment()
+std::unique_ptr<EquipmentAction> UnitSettingsEdit::giveEquipment()
 {
     // With another variant picked since, it's what that one carries: the others keep theirs.
     std::erase_if(_equipped, [this, type = typeName()](const MoverObject* unit)
                   { return unit != &_mover && unitTypeNameOf(*unit) != type; });
-
-    const bool isVariantAlone =
-        std::ranges::all_of(_equipped, [this](const MoverObject* unit) { return unit->equipment == _equipment; });
-    std::unique_ptr<EquipmentAction> action =
-        equipUnits(static_cast<LPCTSTR>(resourceText(isVariantAlone ? IDS_VARIANT : IDS_EQUIPMENT)), _map, _equipped,
-                   _equipment, _mover, isMech() ? std::optional(variant) : std::nullopt);
-
-    if (action != nullptr)
-    {
-        undoList->push(action.release());
-    }
+    return equipUnits(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), _map, _equipped, _equipment, _mover,
+                      isMech() ? std::optional(variant) : std::nullopt);
 }
 
 std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
@@ -484,36 +425,33 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
         return refused;
     }
 
-    giveEquipment();
-    std::unique_ptr<UnitBrain> first = std::move(_orders.front());
-    std::move(_orders.begin() + 1, _orders.end(), std::back_inserter(first->then));
+    CString typed = script;
+    typed.Trim();
+    // The side it's on already stays, also one that has no line of its own.
+    const bool isOnOwnSide = _alignment == alignmentOf(_mover.side, _map.isMatchMap());
+    UnitSettings settings{.side = isOnOwnSide ? _mover.side : side(),
+                          .rank = pilot,
+                          .paintScheme = paintScheme,
+                          .entryTime = *entryTaken,
+                          .repairsAt = typedNumber(repairsAt, MCMissionLimit::Percent),
+                          .focusFire = focusFire,
+                          .script = std::string(typed.GetString()),
+                          .orders = std::move(_orders.front())};
+    std::move(_orders.begin() + 1, _orders.end(), std::back_inserter(settings.orders->then));
     // The unit has them now.
     _order.reset();
     _orders.clear();
-    _isChanged = ordersText(*_mover.brain, _map, _mover) != ordersText(*first, _map, _mover);
-    delete std::exchange(_mover.brain, first.release());
 
-    const int32_t repairs = typedNumber(repairsAt, MCMissionLimit::Percent);
-    CString typed = script;
-    typed.Trim();
-    std::string scriptTaken(static_cast<LPCTSTR>(typed));
-    _isChanged = _isChanged || _mover.rank != pilot || _mover.paintScheme != paintScheme || _mover.side != side() ||
-                 _mover.entryTime != *entryTaken || _mover.repairsAt != repairs || _mover.focusFire != focusFire ||
-                 _mover.script != scriptTaken;
-
+    // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot, paint,
+    // side, and in Redux HD the entry time) was lost without the question to save it on closing: a step to undo marks it.
     // EB-153 fixed: what refers to the unit goes with its side here, by the leave given as the side was chosen. The original
     // takes it away then, so that Cancel doesn't bring it back, and only the first objective of several.
-    if (_alignment != alignmentOf(_mover.side, _map.isMatchMap()))
+    if (std::unique_ptr<UnitSettingsAction> action =
+            giveUnitSettings(_map, _mover, std::move(settings), giveEquipment());
+        action != nullptr)
     {
-        _map.loseReferences(_map.referencesTo(_mover));
+        undoList->push(action.release());
     }
 
-    _mover.rank = pilot;
-    _mover.paintScheme = paintScheme;
-    _mover.side = side();
-    _mover.entryTime = *entryTaken;
-    _mover.repairsAt = repairs;
-    _mover.focusFire = focusFire;
-    _mover.script = std::move(scriptTaken);
     return std::nullopt;
 }
