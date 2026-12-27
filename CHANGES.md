@@ -1376,6 +1376,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Erase**, **Rotate**, **Damage** and **Repair** work on the object you clicked on a map just opened, and after you let
   go of a building in Map Features. The original took the tool there and let the selection go.
 - A fast stroke with **Erase** or **Repair** takes all that the pointer went over, also after you used **Select**.
+- A click with **Link Buildings** or **Unlink Buildings** that moves a little on a building is one click. In the original it
+  let the control building go again, or took off a turret's second link too.
+- **Repair** with an intact building selected too: **Redo** no longer destroys that one. **Rotate** with a drop zone
+  selected too no longer changes the order of the drop zones.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
   then crashed the editor. The other commands no longer change what's selected during a pick on the map either.

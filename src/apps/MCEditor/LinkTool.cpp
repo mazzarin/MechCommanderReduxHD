@@ -195,11 +195,27 @@ POINT LinkTool::cellView(EditorMap& map, int32_t col, int32_t row)
     return {viewX, viewY};
 }
 
+EditorObject* LinkTool::structureAt(EditorMap& map, int32_t x, int32_t y)
+{
+    int32_t col = 0;
+    int32_t row = 0;
+    EditorObject* const structure = map.viewToCell(x, y, &col, &row) ? map.objectCoveringCell(col, row) : nullptr;
+    const POINT cell = structure != nullptr ? POINT{structure->cellCol, structure->cellRow} : POINT{-1, -1};
+
+    if (cell.x != pointedCell.x || cell.y != pointedCell.y)
+    {
+        pointedCell = cell;
+        isWorkedOn = false;
+    }
+
+    return structure;
+}
+
 EditorObject* LinkTool::taken(EditorMap& map) const
 {
     EditorObject* const structure =
         controllerClass != -1 ? map.objectCoveringCell(controllerCol, controllerRow) : nullptr;
-    return structure != nullptr && classOf(*structure) == controllerClass ? structure : nullptr;
+    return structure != nullptr && isSameObjectType(structure->id, controllerId) ? structure : nullptr;
 }
 
 void LinkTool::release(EditorMap& map)
@@ -227,6 +243,7 @@ bool LinkTool::begin(EditorMap& map)
     }
 
     linkAction = new LinkAction(name, &map);
+    isWorkedOn = false;
     return true;
 }
 
@@ -254,21 +271,20 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return applyAgain(map, x, y, keys);
     }
 
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    EditorObject* target = map.objectCoveringCell(col, row);
+    EditorObject* target = structureAt(map, x, y);
 
     // The original reads the object without testing for one; canApply refuses an empty cell first.
     if (target == nullptr)
     {
         return false;
     }
+
+    if (isWorkedOn)
+    {
+        return true;
+    }
+
+    isWorkedOn = true;
 
     if (taken(map) == nullptr)
     {
@@ -314,6 +330,7 @@ void LinkTool::take(EditorMap& map, const EditorObject& structure, bool asContro
 {
     release(map);
     controllerClass = classOf(structure);
+    controllerId = structure.id;
     isControlAwaited = !asControl;
     const POINT view = cellView(map, structure.cellCol, structure.cellRow);
     markX = view.x;
@@ -339,7 +356,7 @@ bool LinkTool::applyToControl(EditorMap& map, EditorObject& target)
         return false;
     }
 
-    // Not takeControl: a click on the control it's linked to already is no step to undo.
+    // Not takeControl: a set that it would make is a step to undo, and linkToTaken makes one.
     take(map, target, true);
     return linkToTaken(map, *structure);
 }
@@ -348,9 +365,9 @@ void LinkTool::takeControl(EditorMap& map, const EditorObject& target)
 {
     take(map, target, true);
 
-    if (ControlLink* links = map.controlLinkFor(target); links != nullptr)
+    // Port: the original records the set it has, unchanged: a step to undo that does nothing, and the end of Redo.
+    if (map.controlLinkFor(target) != nullptr)
     {
-        linkAction->record(*links, LinkAction::Change::Changed);
         return;
     }
 
@@ -440,20 +457,19 @@ void LinkTool::removeLinks(EditorMap& map, const EditorObject& structure)
 
 bool LinkTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
 {
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
         return false;
     }
+
+    if (isWorkedOn)
+    {
+        return true;
+    }
+
+    isWorkedOn = true;
 
     if (ControlLink* links = map.controlLinkFor(*target); links != nullptr)
     {
@@ -488,15 +504,7 @@ bool LinkTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return canApplyAgain(map, x, y, keys);
     }
 
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
@@ -519,15 +527,7 @@ bool LinkTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
 bool LinkTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
 {
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {

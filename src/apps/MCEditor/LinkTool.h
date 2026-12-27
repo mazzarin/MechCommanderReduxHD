@@ -170,6 +170,11 @@ public:
     void removeLinks(EditorMap& map, const EditorObject& structure);
 
 private:
+    /// <summary>
+    /// Port-only (EB-214): the structure at (<paramref name="x"/>, <paramref name="y"/>) of the view; null for none. The
+    /// first look there after another place makes <see cref="isWorkedOn"/> false.
+    /// </summary>
+    EditorObject* structureAt(EditorMap& map, int32_t x, int32_t y);
     /// <summary>The structure taken; null for none, and where an undo has put another kind in its place since.</summary>
     EditorObject* taken(EditorMap& map) const;
     /// <summary>The click on what controls the structure taken (<see cref="isControlAwaited"/>).</summary>
@@ -190,6 +195,15 @@ private:
 
     /// <summary>The class of the control structure taken, -1 for none (+0x810).</summary>
     int32_t controllerClass = -1;
+    /// <summary>Port-only: its shape id (<see cref="EditorObject::id"/>).</summary>
+    uint32_t controllerId = 0;
+    /// <summary>Port-only: the cell of the structure the pointer was last on, (-1, -1) for none.</summary>
+    POINT pointedCell = {-1, -1};
+    /// <summary>
+    /// EB-214 fixed: the click in progress has worked on that structure. In the original each small movement on it with
+    /// the button held is another click: it lets the control structure taken go again, and takes a turret's second link.
+    /// </summary>
+    bool isWorkedOn = false;
     /// <summary>Port-only (Redux HD): the structure taken is one to link, and the next click is on what controls it.</summary>
     bool isControlAwaited = false;
     /// <summary>The line (+0x814), made when a control structure is first taken.</summary>

@@ -10,6 +10,7 @@
 #include "MCFileSizeLimit.h"
 
 #include "../../MCEditor/DropZoneEdit.h"
+#include "../../MCEditor/DamageTool.h"
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorPalette.h"
 #include "../../MCEditor/EditorTile.h"
@@ -1527,6 +1528,8 @@ TEST_CASE("Editor tools: a turret has a control and a power station")
     CHECK(unlink.canApply(map, at.x, at.y, 0));
     CHECK(unlink.apply(map, at.x, at.y, 0));
     CHECK(has(plant) != has(control));
+    const POINT away = ViewOf(map, 100, 100);
+    CHECK(!unlink.canApply(map, away.x, away.y, 0));
     CHECK(unlink.canApply(map, at.x, at.y, 0));
     CHECK(unlink.apply(map, at.x, at.y, 0));
     CHECK(!has(plant));
@@ -1665,8 +1668,136 @@ TEST_CASE("Editor tools: a turret taken first goes to one control and one power 
 }
 
 /// <summary>
-/// An undo between the two clicks can put another building in the place of the one taken: that one isn't linked, and the
-/// next click is a first one again.
+/// The pointer moves a little on a building while the button is held: that is one click (EB-214). A control structure is
+/// taken and not let go again, and a turret loses one of its two links. A control structure clicked is no step to undo.
+/// </summary>
+TEST_CASE("Editor tools: a click that moves on a building links and unlinks once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text =
+        MCEditorPlay::With(Workshop, R"("control": {)", R"("main": { "type": "Main Power", "at": [200, 150] },
+    "control": {)");
+    OpenedMap opened("tools-one-click", text);
+    EditorMap& map = opened.Map();
+    const EditorObject& gun = opened.Get("gun");
+    const auto clickMoving = [&map](LinkTool& tool, const EditorObject& structure)
+    {
+        const POINT at = ViewOf(map, structure);
+
+        for (const int32_t moved : {0, 1, 2})
+        {
+            CHECK(tool.canApply(map, at.x + moved, at.y, 0));
+            CHECK(tool.apply(map, at.x + moved, at.y, 0));
+        }
+    };
+
+    LinkTool link(opened.Document, true);
+    link.begin(map);
+    clickMoving(link, opened.Get("control"));
+    CHECK(link.end() == nullptr);
+    CHECK_EQ(map.marks.size(), size_t{1});
+    link.begin(map);
+    clickMoving(link, opened.Get("control"));
+    CHECK(link.end() == nullptr);
+    CHECK(map.marks.empty());
+
+    link.begin(map);
+    clickMoving(link, opened.Get("main"));
+    clickMoving(link, gun);
+    const std::unique_ptr<EditorAction> linking(link.end());
+    REQUIRE(linking != nullptr);
+    const auto has = [&](std::string_view control)
+    {
+        const ControlLink* const links = map.controlLinkFor(opened.Get(control));
+        return links != nullptr && links->isLinked(gun);
+    };
+
+    CHECK(has("main"));
+    CHECK(has("control"));
+
+    LinkTool unlink(opened.Document, false);
+    unlink.begin(map);
+    clickMoving(unlink, gun);
+    const std::unique_ptr<EditorAction> unlinking(unlink.end());
+    REQUIRE(unlinking != nullptr);
+    CHECK(has("main") != has("control"));
+}
+
+/// <summary>
+/// Repair with an intact building among those selected: Undo and Redo leave that one as it is (EB-215).
+/// </summary>
+TEST_CASE("Editor tools: Repair done again leaves an intact building as it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-repair", Workshop);
+    EditorMap& map = opened.Map();
+    EditorObject& intact = opened.Get("gun");
+    EditorObject& broken = opened.Get("other gun");
+    const uint32_t whole = intact.id;
+    broken.setDestroyed(true);
+    const uint32_t wreck = broken.id;
+    REQUIRE(wreck != whole);
+    intact.selected = true;
+    broken.selected = true;
+
+    DamageTool repair(false);
+    repair.begin(map);
+    CHECK(repair.applyToSelection(map, 0));
+    const std::unique_ptr<EditorAction> action(repair.end());
+    REQUIRE(action != nullptr);
+    CHECK_EQ(broken.id, whole);
+    CHECK(action->undo());
+    CHECK_EQ(broken.id, wreck);
+    CHECK_EQ(intact.id, whole);
+    CHECK(action->redo());
+    CHECK_EQ(broken.id, whole);
+    CHECK_EQ(intact.id, whole);
+}
+
+/// <summary>
+/// Rotate with a drop zone among what's selected, which can't turn: the zones keep their order (EB-216), that of their
+/// teams' units.
+/// </summary>
+TEST_CASE("Editor tools: a turn leaves the drop zones in their order")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-turn-zones", MCEditorPlay::With(Workshop, R"("drop zones": [[60, 60]])",
+                                                            R"MAP("drop zones": [[60, 60], [70, 60]])MAP"));
+    EditorMap& map = opened.Map();
+    REQUIRE_EQ(map.dropZones.size(), size_t{2});
+    const std::list<EditorObject*> zones = map.dropZones;
+    EditorObject& unit = opened.Get("prey");
+    const uint32_t before = unit.id;
+    unit.selected = true;
+    map.dropZones.front()->selected = true;
+
+    RotateTool rotate(RaiseStep);
+    rotate.begin(map);
+    CHECK(rotate.applyToSelection(map, 0));
+    const std::unique_ptr<EditorAction> action(rotate.end());
+    REQUIRE(action != nullptr);
+    CHECK(opened.Get("prey").id != before);
+    CHECK(map.dropZones == zones);
+    CHECK(action->undo());
+    CHECK_EQ(opened.Get("prey").id, before);
+    CHECK(map.dropZones == zones);
+}
+
+/// <summary>
+/// An undo between the two clicks can put another building in the place of the one taken, one of its kind too: that one
+/// isn't linked, and the next click is a first one again.
 /// </summary>
 TEST_CASE("Editor tools: a building taken to link, gone before the next click, isn't linked")
 {
@@ -1677,30 +1808,42 @@ TEST_CASE("Editor tools: a building taken to link, gone before the next click, i
 
     const std::string text = MCEditorPlay::With(
         Workshop, R"("control": {)", R"("sensors": { "type": "Sensor Control", "at": [200, 150], "side": "allied" },
+    "missiles": { "type": "Missile Turret", "at": [200, 170], "side": "allied" },
     "control": {)");
     OpenedMap opened("tools-taken-gone", text);
     EditorMap& map = opened.Map();
-    const EditorObject& gun = opened.Get("other gun");
     const EditorObject& control = opened.Get("control");
-    LinkTool link(opened.Document, true);
-    link.begin(map);
-    link.take(map, gun, false);
+    const EditorObject* there = &opened.Get("other gun");
 
-    std::unique_ptr<EditorObject> another(opened.Get("sensors").clone());
-    another->cellCol = gun.cellCol;
-    another->cellRow = gun.cellRow;
-    REQUIRE(another->side != control.side);
-    const int32_t side = another->side;
-    REQUIRE(map.removeObject(gun, false));
-    const EditorObject& instead = *another;
-    REQUIRE(map.addObject(another.release()));
+    for (const std::string_view name : {"sensors", "missiles"})
+    {
+        LinkTool link(opened.Document, true);
+        link.begin(map);
+        link.take(map, *there, false);
 
-    const POINT at = ViewOf(map, control);
-    CHECK(link.apply(map, at.x, at.y, 0));
-    const std::unique_ptr<EditorAction> action(link.end());
-    CHECK_EQ(instead.side, side);
-    REQUIRE(map.controlLinkFor(control) != nullptr);
-    CHECK(!map.controlLinkFor(control)->isLinked(instead));
+        std::unique_ptr<EditorObject> another(opened.Get(name).clone());
+        another->cellCol = there->cellCol;
+        another->cellRow = there->cellRow;
+        REQUIRE(another->side != control.side);
+        const int32_t side = another->side;
+        REQUIRE(map.removeObject(*there, false));
+        there = another.get();
+        REQUIRE(map.addObject(another.release()));
+
+        const POINT at = ViewOf(map, control);
+        CHECK(link.apply(map, at.x, at.y, 0));
+        const std::unique_ptr<EditorAction> action(link.end());
+        CHECK_EQ(there->side, side);
+        REQUIRE(map.controlLinkFor(control) != nullptr);
+        CHECK(!map.controlLinkFor(control)->isLinked(*there));
+        // A laser turret for the missile turret to come after: what was linked is of the same kind then.
+        std::unique_ptr<EditorObject> laser(opened.Get("gun").clone());
+        laser->cellCol = there->cellCol;
+        laser->cellRow = there->cellRow;
+        REQUIRE(map.removeObject(*there, false));
+        there = laser.get();
+        REQUIRE(map.addObject(laser.release()));
+    }
 }
 
 /// <summary>

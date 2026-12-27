@@ -77,9 +77,11 @@ DamageAction* DamageTool::damageAction() const
     return static_cast<DamageAction*>(action);
 }
 
-std::list<EditorObject*> DamageTool::placedObjects(const EditorMap& map)
+std::vector<EditorObject*> DamageTool::placedObjects(const EditorMap& map)
 {
-    std::list<EditorObject*> placed = map.objects;
+    std::vector<EditorObject*> placed;
+    placed.reserve(map.objects.size() + map.dropZones.size());
+    placed.insert(placed.end(), map.objects.begin(), map.objects.end());
     placed.insert(placed.end(), map.dropZones.begin(), map.dropZones.end());
     return placed;
 }
@@ -114,6 +116,12 @@ EditorAction* DamageTool::end()
 
 void DamageTool::damageObject(EditorObject& object)
 {
+    // EB-215 fixed: the original records one that is so already, and Redo then turns it into its other look.
+    if (isDestroyed(object) == damage)
+    {
+        return;
+    }
+
     damageAction()->recordObject(object);
     object.setDestroyed(damage);
 }
