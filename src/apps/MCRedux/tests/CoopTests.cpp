@@ -8903,6 +8903,7 @@ namespace
 
         if (play == MCCoopPlay::Load || play == MCCoopPlay::ClassicLoad || play == MCCoopPlay::Twins)
         {
+            MCCheckLoadedAsListed(CoopMission, MCMissionStart::Mission);
             return;
         }
 

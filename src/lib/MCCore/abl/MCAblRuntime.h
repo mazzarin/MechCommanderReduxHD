@@ -3,6 +3,7 @@
 #include "abl/MCAblCode.h"
 #include "abl/MCAblErrors.h"
 #include "abl/MCAblModule.h"
+#include "abl/MCAblModuleRegistry.h"
 #include "abl/MCAblSymbolTable.h"
 #include "abl/MCAblToken.h"
 
@@ -34,29 +35,6 @@ struct MCAblOptions
     bool Debug = false;
     /// <summary>Whether to keep the execution profile log (<c>abl.log</c>).</summary>
     bool Profile = false;
-};
-
-/// <summary>A compiled module (the original's ModuleRegistry entry): its code and what its instances need.</summary>
-struct MCAblModuleEntry
-{
-    /// <summary>The main source file's name, lower-cased.</summary>
-    std::string FileName;
-    /// <summary>The module symbol: its code, parameters and symbol tree.</summary>
-    MCAblSymbolId Module = MCAblSymbolId::None;
-    /// <summary>Every source file compiled into it (the index is a statement marker's file number).</summary>
-    std::vector<std::string> SourceFiles;
-    /// <summary>The libraries whose symbols it uses.</summary>
-    std::vector<MCAblLibraryId> LibrariesUsed;
-    /// <summary>Per static variable, the bytes of its array block, or 0 for a scalar.</summary>
-    std::vector<int32_t> StaticSizes;
-    /// <summary>Port-only (Redux HD): the standard routines its code calls (MCAblCompiledModule::RoutinesCalled).</summary>
-    std::vector<MCAblRoutineKey> RoutinesCalled;
-
-    /// <summary>
-    /// The static variables' size as the debugger reports it: 4 bytes a variable (the original's slots) plus the
-    /// array blocks.
-    /// </summary>
-    int32_t TotalStaticSize() const;
 };
 
 /// <summary>
@@ -146,18 +124,15 @@ class MCAblRuntime : public std::enable_shared_from_this<MCAblRuntime>
     };
 
 public:
-    /// <summary>
-    /// Items in the runtime stack: the original's 0xa000 bytes of 4-byte items. Kept: the overflow error is what stops a
-    /// runaway recursion.
-    /// </summary>
-    static constexpr int32_t MaxStackItems = 0xa000 / 4;
+    /// <summary>Items in the runtime stack.</summary>
+    static constexpr int32_t MaxStackItems = MCAblLimit::StackItems;
     /// <summary>
     /// Calls deep the interpreter goes before a stack overflow (port's): each call recurses in C++ as well, and with small
     /// frames the C++ stack ran out before the script's stack filled (issue #25).
     /// </summary>
     static constexpr int32_t MaxCallDepth = 128;
-    /// <summary>The largest block a script's variables may take (port's limit on the script heap).</summary>
-    static constexpr int32_t MaxBlockBytes = 16 << 20;
+    /// <summary>The largest block a script's variables may take.</summary>
+    static constexpr int32_t MaxBlockBytes = MCAblLimit::BlockBytes;
 
     /// <summary>The loop iterations allowed before an infinite-loop error, until a script's <c>setmaxloops</c>.</summary>
     static constexpr int32_t DefaultMaxLoopIterations = 100001;
@@ -194,10 +169,10 @@ public:
     int32_t LoadLibrary(std::string_view sourceFileName);
 
     /// <summary>Compiled module <paramref name="handle"/>.</summary>
-    const MCAblModuleEntry& Module(int32_t handle) const { return _Modules[static_cast<size_t>(handle)]; }
+    const MCAblModuleEntry& Module(int32_t handle) const { return _Registry.Modules()[static_cast<size_t>(handle)]; }
 
     /// <summary>How many modules are registered.</summary>
-    int32_t ModuleCount() const { return static_cast<int32_t>(_Modules.size()); }
+    int32_t ModuleCount() const { return static_cast<int32_t>(_Registry.Modules().size()); }
 
     /// <summary>The live instances (the order changes when one goes: the last takes its place).</summary>
     std::vector<std::shared_ptr<MCAblModule>> Instances() const;
@@ -221,8 +196,13 @@ public:
     /// Makes room for an eternal variable of <paramref name="type"/> at the bottom of the stack (an array gets a
     /// zeroed block).
     /// </summary>
-    /// <returns>Its stack item.</returns>
-    int32_t DeclareEternal(const MCAblType& type);
+    /// <returns>Its stack item, or why there's no room (MCAblEternalFault).</returns>
+    std::expected<int32_t, MCAblSyntaxError> DeclareEternal(const MCAblType& type);
+
+    /// <summary>
+    /// A script's source as the game finds it: file <paramref name="fileName"/>'s text; none when it won't open.
+    /// </summary>
+    static std::optional<std::string> ReadSource(std::string_view fileName);
 
     /// <summary>The symbol table the modules are compiled into.</summary>
     MCAblSymbolTable& Symbols() const { return *_Symbols; }
@@ -512,9 +492,6 @@ private:
     /// <summary>The stack item <paramref name="address"/> names (fatal unless it names one).</summary>
     static int32_t StackIndex(MCAblAddress address);
 
-    /// <summary>Compiles <paramref name="fileName"/> (the library <paramref name="library"/>, or a module) and registers it.</summary>
-    int32_t CompileAndRegister(std::string_view fileName, MCAblLibraryId library);
-
     /// <summary>Adds an instance to the live ones (MCAblModule::Attach).</summary>
     /// <returns>Its id.</returns>
     int32_t Register(MCAblModule& module);
@@ -668,8 +645,8 @@ private:
     };
 
     std::shared_ptr<MCAblSymbolTable> _Symbols;
-    /// <summary>The compiled modules; a module's handle indexes it.</summary>
-    std::vector<MCAblModuleEntry> _Modules;
+    /// <summary>The compiled modules; a module's handle indexes them.</summary>
+    MCAblModuleRegistry _Registry;
     /// <summary>The live instances.</summary>
     std::vector<InstanceSlot> _Instances;
     /// <summary>Instances made so far (the next instance id).</summary>
@@ -743,6 +720,9 @@ private:
     /// <summary>The runtime whose brain context it set, kept until it clears it.</summary>
     std::shared_ptr<MCAblRuntime> _Runtime;
 };
+
+/// <summary>The ABL symbol table of the current context (only between AblInit and AblClose).</summary>
+MCAblSymbolTable& AblSymbols();
 
 /// <summary>The ABL runtime of the current context (null outside AblInit .. AblClose).</summary>
 std::shared_ptr<MCAblRuntime> AblRuntime();

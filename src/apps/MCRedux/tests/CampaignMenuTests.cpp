@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
+#include "MCMissionModules.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -2747,11 +2748,11 @@ namespace
     }
 
     /// <summary>
-    /// Campaign mission <paramref name="mission"/> started with the first of READY AREA's units that fit its drop, up to
-    /// <paramref name="units"/>, the store's vehicles among them; lost, then RETRY pressed: in the mission again with no
-    /// briefing on the way, the same units in the same slots, the battle's the same.
+    /// Campaign mission <paramref name="mission"/> (<paramref name="file"/>, "mis0103") started with the first of READY
+    /// AREA's units that fit its drop, up to <paramref name="units"/>, the store's vehicles among them; lost, then RETRY
+    /// pressed: in the mission again with no briefing on the way, the same units in the same slots, the battle's the same.
     /// </summary>
-    void CheckRetryOf(int32_t mission, size_t units, std::string_view save)
+    void CheckRetryOf(int32_t mission, std::string_view file, size_t units, std::string_view save)
     {
         NewCampaign();
         RunWhileChanging();
@@ -2801,6 +2802,7 @@ namespace
         REQUIRE(screen.CanBegin());
         ClickOn(ElementOf(screen, "begin"));
         untilPlaying([] {});
+        MCCheckLoadedAsListed(file, MCMissionStart::Mission);
         const std::vector<std::string> battle = BattleUnitsNow();
 
         CHECK(LoseToResults().RetryShown());
@@ -2843,7 +2845,7 @@ TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that h
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
-    CheckRetryOf(2, 2, "n12dretry13");
+    CheckRetryOf(2, "mis0103", 2, "n12dretry13");
 }
 
 TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that has a 'Mech and a vehicle of its own")
@@ -2856,7 +2858,7 @@ TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that h
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
-    CheckRetryOf(18, 1, "n12dretry41");
+    CheckRetryOf(18, "mis0401", 1, "n12dretry41");
 }
 
 /// <summary>
@@ -3027,6 +3029,8 @@ namespace
     constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The port of a launcher's match whose start names a player already gone.</summary>
     constexpr std::string_view LaunchersGonePort = "28141";
+    /// <summary>The port of a launcher's match on a map whose scripts have a mistake.</summary>
+    constexpr std::string_view LaunchersMistakePort = "28145";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3623,6 +3627,48 @@ TEST_CASE_ISOLATED("game: a launcher's match isn't started without a player who 
     CHECK(!MCCampaignMenu::Shown());
     CHECK(MCMenuScreens::Top() == MCMenuScreens::Room());
     CHECK(MCTestGuest::RoomShows(bob.Id()));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's match on a map whose script has a mistake isn't started, and the room is left to its
+/// host, whose map line says why once it's chosen. Red before: every player's game ended as the match loaded.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match isn't started on a map whose script has a mistake")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = HostLaunchersMatch(LaunchersMistakePort);
+    // The players' units' own, which every match loads.
+    MCFileSystem::PutImage(GamePath(WarriorPath, "pbrain", ".abl"),
+                           []
+                           {
+                               constexpr std::string_view Text = "module Wrong : integer;\r\ncode\r\nendmodle.\r\n";
+                               return std::optional(std::vector<uint8_t>(Text.begin(), Text.end()));
+                           });
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(ann), std::ref(bob)})
+    {
+        REQUIRE(guest.Join(*manager.DirectPlay, address));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+    }
+
+    MCTestGuest::Settle();
+    RunWhileChanging();
+    CHECK(!MPConfiguredMatchWaiting());
+    CHECK(!MCCampaignMenu::Shown());
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+    room.LoadMission(MatchMission);
+    CHECK(room.MapHeldLine().starts_with("This map's script pbrain.abl has a mistake on line "));
+    MCFileSystem::ClearPutImages();
+    room.LoadMission(MatchMission);
+    CHECK_EQ(room.MapHeldLine(), "");
 }
 
 namespace

@@ -14,6 +14,7 @@
 #include "main/MCLogisticsShared.h"
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
+#include "mission/MCScriptCheck.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCRegistry.h"
 #include "platform/MCWindows1252.h"
@@ -1587,6 +1588,25 @@ auto MCSaves::ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> 
     }
 
     return solo;
+}
+
+auto MCSaves::ScriptsStop(const MCSolo& solo, std::optional<std::string> package) -> std::optional<MCSoloStop>
+{
+    MCFanCampaign::MCReader data(std::move(package));
+    std::optional<MCScriptFault> fault = MCCheckMissionScripts(
+        solo.Scenario, MCMissionStart::Mission,
+        [&data](std::string_view fileName)
+        {
+            const std::optional<std::vector<uint8_t>> bytes = data.Read(fileName);
+            return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
+        });
+
+    if (!fault.has_value())
+    {
+        return std::nullopt;
+    }
+
+    return MCSoloStop{.Fault = MCSoloFault::BadScript, .File = fault->File, .Script = std::move(fault)};
 }
 
 auto MCSaves::SoloOf(std::string_view master) -> std::string

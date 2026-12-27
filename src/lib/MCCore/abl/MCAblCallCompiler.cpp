@@ -1,6 +1,11 @@
-#include "stdafx.h"
 #include "abl/MCAblCallCompiler.h"
 #include "abl/MCAblCompiler.h"
+
+#include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <span>
+#include <utility>
 
 // Every standard routine's call compiles the same way in MCX.EXE (its hb* and std* functions, one per routine, with
 // the type checks inlined): with arguments, "(" then each argument expression checked against its type and separated

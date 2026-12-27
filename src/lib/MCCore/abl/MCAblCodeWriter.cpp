@@ -1,6 +1,8 @@
-#include "stdafx.h"
 #include "abl/MCAblCodeWriter.h"
 #include "abl/MCAblCode.h"
+
+#include <cstring>
+#include <utility>
 
 MCAblCodeWriter::MCAblCodeWriter(bool debugInfo) : _DebugInfo(debugInfo)
 {

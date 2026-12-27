@@ -140,6 +140,12 @@ public:
     /// <remarks>Virtual table slot 1. Port-only (Redux HD): the save's kind.</remarks>
     virtual bool saveMission(DaoDatabase& database, CString& name, MissionSave save) = 0;
     /// <summary>
+    /// Port-only (Redux HD): what of <see cref="saveMission"/> the mission's FIT and script are written from: its records
+    /// in <paramref name="database"/> and its units' orders.
+    /// </summary>
+    /// <returns>false when they weren't all written, which is said here.</returns>
+    virtual bool saveRows(DaoDatabase& database, const CString& name, MissionSave save) = 0;
+    /// <summary>
     /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
     /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
     /// </summary>
@@ -1159,6 +1165,7 @@ public:
     /// it, on a file it can't write; the original stopped without a word or went on.
     /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
+    bool saveRows(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>The units' profiles, then the starting force's and the shop.</summary>

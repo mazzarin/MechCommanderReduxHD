@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cstdint>
+#include <string>
+#include <string_view>
+
 // ABL errors: compile-time syntax errors (MCAblCompiler) and execution-time runtime errors (MCAblRuntime::RuntimeError). Both end
 // the game in MCX.EXE: they build a message and call Fatal.
 

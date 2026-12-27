@@ -14,10 +14,12 @@
 #include "MissionForce.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "MissionWriteBack.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
 #include "QuietSave.h"
+#include "ScriptMistake.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
 #include "WaysOut.h"
@@ -58,6 +60,9 @@ namespace
     const char* const UNITS_CANNOT_MOVE =
         "The map is saved. These units cannot move in the game. Move them to ground that units can enter.\n";
     constexpr size_t MOST_UNITS_NAMED = 8;
+    /// <summary>Port-only (Redux HD): what's said after a mistake in the map maker's own script, which stops a save.</summary>
+    const char* const SCRIPT_MISTAKE_HELP =
+        "\nCorrect the script, then save again. Save Map Only saves the map without it.";
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
@@ -385,10 +390,14 @@ std::string MapDocument::writtenText() const
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
 {
-    // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
+    findWaysOut();
+    return map->saveMission(rows, name, save);
+}
+
+void MapDocument::findWaysOut()
+{
     const ScenarioMap* movement = movementNow();
     map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
-    return map->saveMission(rows, name, save);
 }
 
 bool MapDocument::writeMovement(const CString& datName)
@@ -535,7 +544,25 @@ const ScenarioMap* MapDocument::movementNow()
 
 ProblemsState MapDocument::problemsState() const
 {
-    return {.map = mapState(), .scripts = map != nullptr ? looseUnitScripts(*map) : std::vector<std::string>()};
+    return {.map = mapState(),
+            .mission = std::string(static_cast<LPCTSTR>(missionName())),
+            .scripts =
+                map != nullptr ? ownScriptFiles(*map, missionName(), _scriptLook.files) : std::vector<OwnScriptFile>()};
+}
+
+std::optional<std::string> MapDocument::scriptMistake()
+{
+    // It takes a mission written, and is asked for several times of one: once a change.
+    if (_scriptsLookedAt != problemsState())
+    {
+        findWaysOut();
+        const CString name = m_strPathName.IsEmpty() ? CString(WrittenMission::NAME) : missionName();
+        _scriptLook = hasOwnScripts(*map, name) ? scriptMistakeIn(*map, name) : ScriptLook();
+        // The files it read count from here on, those that a script includes among them.
+        _scriptsLookedAt = problemsState();
+    }
+
+    return _scriptLook.mistake;
 }
 
 MapProblems MapDocument::findProblems()
@@ -563,6 +590,16 @@ MapProblems MapDocument::findProblems()
                                                         MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
         });
     problems.insert(problems.begin(), mistakes.begin(), mistakes.end());
+
+    // Of a mission that a save would write: the game never loads another.
+    if (hasMission && std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind))
+    {
+        if (const std::optional<std::string> mistake = scriptMistake(); mistake.has_value())
+        {
+            problems.insert(problems.begin(),
+                            {.Kind = MCMapProblemKind::ScriptMistake, .Sentence = *mistake, .Piece = {}});
+        }
+    }
 
     for (const std::string& note : readBackNotes.value_or(std::vector<std::string>()))
     {
@@ -981,24 +1018,34 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
                                    return found != own.ofUnits.end() ? found->second : std::string();
                                });
 
-        writer.objectiveTargets = map->objectiveTargetIds();
-        writer.events = eventsScriptOf(*map);
-        writer.ordersTold = map->ordersTold;
-        writer.capturable = partsToCapture(*map);
-        writer.allowedLater = partsAllowedLater(*map);
-        writer.takenSides = sidesOfTaken(*map);
-        writer.buildingLooks = buildingLooksOf(*map);
-
-        writer.ownScript = ownScriptOf(name);
+        tellWriter(writer, *map, ownScriptOf(name));
 
         if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
             !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
         {
             return false;
         }
+
+        return !hasOwnScripts(*map, name) || ownScriptsRun(name);
     }
 
     return true;
+}
+
+bool MapDocument::ownScriptsRun(const CString& name)
+{
+    // The files just written, as the game finds them.
+    const std::optional<std::string> mistake =
+        scriptMistakeOf(name, map->isMatchMap(), [](std::string_view) { return std::nullopt; }).mistake;
+
+    if (mistake.has_value())
+    {
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        showMessageBox(CString(mistake->c_str()) + SCRIPT_MISTAKE_HELP, caption, MB_OK);
+    }
+
+    return !mistake.has_value();
 }
 
 bool MapDocument::saveAll(const CString& path, bool withMission)

@@ -1,5 +1,12 @@
 #pragma once
 
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
 // ABL symbols and types. Every identifier the compiler meets (constant, type, variable, parameter, function, module,
 // library) and every literal is an MCAblSymbol in a binary tree per scope (MCAblSymbolTable). Nothing here is ever
 // written to a file. The table owns every symbol and type; they refer to each other by id.

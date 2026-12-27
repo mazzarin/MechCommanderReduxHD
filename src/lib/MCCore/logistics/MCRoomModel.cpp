@@ -168,7 +168,7 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): why the start waits for the map (MCRoomModel::MapHeldLine): players whose games lack what it
     /// needs, by name and what players see of it ("Tell Ann to upgrade for this map's turrets."); this game's own lacking
-    /// what it needs (a later build's map).
+    /// what it needs (a later build's map). Before those, a mistake in the map's scripts (MCMapScriptFaultText).
     /// </summary>
     constexpr std::string_view UpgradeForMapFormat = "Tell {} to upgrade for this map's {}.";
     constexpr std::string_view UpgradeForAllFormat = "Tell {} to upgrade for tech base All.";
@@ -2379,6 +2379,8 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
             map.Own.has_value() ? MCNeedsOf(*map.Own, MultiPlayer()->RoomNeeds.Features) : 0;
         // And the many turrets a map of 1998's editor has no word for.
         MultiPlayer()->RoomNeeds.Features |= MCTurretNeedsOf(missionName, MultiPlayer()->RoomNeeds.Features);
+        // And a mistake in its scripts, which would end every game as the match loads (MapHeldLine).
+        map.Fault = MCMapScriptFault(missionName, MultiPlayer()->RoomNeeds.Features);
 
         if (MultiPlayer()->RoomNeeds != MCMatchNeeds{})
         {
@@ -2626,6 +2628,11 @@ auto MCRoomModel::MapHeldLine() const -> std::string
     if (!needs.Playable())
     {
         return std::string(UpdateForMapLine);
+    }
+
+    if (game->RoomMap.Fault.has_value())
+    {
+        return MCMapScriptFaultText(*game->RoomMap.Fault);
     }
 
     const uint32_t needed = needs.Features | TechNeeds();

@@ -200,6 +200,19 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
         ThrowCannotWrite(team2Path);
     }
 
+    if (!saveRows(database, name, save))
+    {
+        return false;
+    }
+
+    writeSave(name, nullptr, save);
+    return true;
+}
+
+bool MultiMap::saveRows(DaoDatabase& database, const CString& name, MissionSave save)
+{
+    const MissionSettings& team1 = teams[0];
+    const MissionSettings& team2 = teams[1];
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
@@ -244,14 +257,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
     const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
-
-    if (!rowsWritten)
-    {
-        return false;
-    }
-
-    writeSave(name, nullptr, save);
-    return true;
+    return rowsWritten;
 }
 
 std::vector<EditorSaveFile> MultiMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)

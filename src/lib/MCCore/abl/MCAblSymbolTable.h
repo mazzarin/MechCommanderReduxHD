@@ -2,11 +2,19 @@
 
 #include "abl/MCAblSymbol.h"
 
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 /// <summary>
 /// ABL's symbols and types between AblInit and AblClose: it owns every symbol, type and code segment the compiler
 /// makes, and holds the global scope, which starts with the predefined types and constants and every standard
 /// routine. Modules, libraries and eternal variables are entered into the global scope as they are compiled, so it
-/// lasts across compiles. Reached through <see cref="AblSymbols"/>.
+/// lasts across compiles. A run's is reached through AblSymbols (MCAblRuntime.h).
 /// </summary>
 class MCAblSymbolTable
 {
@@ -89,9 +97,6 @@ private:
     std::vector<std::shared_ptr<const std::vector<char>>> _CodeSegments;
     MCAblSymbolId _GlobalScope = MCAblSymbolId::None;
 };
-
-/// <summary>The ABL symbol table of the current context (only between AblInit and AblClose).</summary>
-MCAblSymbolTable& AblSymbols();
 
 /// <summary>
 /// Port-only (Redux HD): routine <paramref name="key"/>'s ABL name as scripts write it ("setobjectivestatus"), the

@@ -43,33 +43,64 @@
   <!-- The file list and MCCore.vcxproj.filters (one filter per folder on disk) are written by
        scripts/ci/sync_projects.py: run it after adding, moving or deleting a .cpp/.h. -->
   <ItemGroup>
-    <ClCompile Include="abl\MCAblCallCompiler.cpp" />
-    <ClCompile Include="abl\MCAblCodeWriter.cpp" />
-    <ClCompile Include="abl\MCAblCompiler.cpp" />
+    <ClCompile Include="abl\MCAblCallCompiler.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblCodeWriter.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblCompiler.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblCoopLedger.cpp" />
     <ClCompile Include="abl\MCAblDebugger.cpp" />
     <ClCompile Include="abl\MCAblDebuggerWindow.cpp" />
-    <ClCompile Include="abl\MCAblDeclarations.cpp" />
+    <ClCompile Include="abl\MCAblDeclarations.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblEffects.cpp" />
-    <ClCompile Include="abl\MCAblErrors.cpp" />
+    <ClCompile Include="abl\MCAblErrors.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblExecExpressions.cpp" />
     <ClCompile Include="abl\MCAblExecStatements.cpp" />
-    <ClCompile Include="abl\MCAblExpressions.cpp" />
+    <ClCompile Include="abl\MCAblExpressions.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblIncludes.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp" />
     <ClCompile Include="abl\MCAblModule.cpp" />
+    <ClCompile Include="abl\MCAblModuleRegistry.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblObjectActionRoutines.cpp" />
     <ClCompile Include="abl\MCAblObjectRoutines.cpp" />
     <ClCompile Include="abl\MCAblOrderRoutines.cpp" />
     <ClCompile Include="abl\MCAblRoutines.cpp" />
     <ClCompile Include="abl\MCAblRuntime.cpp" />
-    <ClCompile Include="abl\MCAblScanner.cpp" />
-    <ClCompile Include="abl\MCAblStatements.cpp" />
+    <ClCompile Include="abl\MCAblScanner.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblStatements.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblStdRoutines.cpp" />
-    <ClCompile Include="abl\MCAblSymbolTable.cpp" />
+    <ClCompile Include="abl\MCAblSymbolTable.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblUnitRoutines.cpp" />
     <ClCompile Include="abl\MCScrollingTextWindow.cpp" />
     <ClCompile Include="ai\MCAreaSteps.cpp">
@@ -375,6 +406,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp" />
+    <ClCompile Include="mission\MCMissionScripts.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionSource.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -392,6 +427,7 @@
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
     <ClCompile Include="mission\MCScenarioPart.cpp" />
+    <ClCompile Include="mission\MCScriptCheck.cpp" />
     <ClCompile Include="mission\MCScriptPlace.cpp" />
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
@@ -862,6 +898,7 @@
     <ClInclude Include="abl\MCAblErrors.h" />
     <ClInclude Include="abl\MCAblIncludes.h" />
     <ClInclude Include="abl\MCAblModule.h" />
+    <ClInclude Include="abl\MCAblModuleRegistry.h" />
     <ClInclude Include="abl\MCAblRoutineList.h" />
     <ClInclude Include="abl\MCAblRoutines.h" />
     <ClInclude Include="abl\MCAblRuntime.h" />
@@ -1140,6 +1177,7 @@
     <ClInclude Include="mission\MCMissionOrderFields.h" />
     <ClInclude Include="mission\MCMissionOrders.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
+    <ClInclude Include="mission\MCMissionScripts.h" />
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
     <ClInclude Include="mission\MCOrdersScript.h" />
@@ -1151,6 +1189,7 @@
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />
     <ClInclude Include="mission\MCScenarioReading.h" />
+    <ClInclude Include="mission\MCScriptCheck.h" />
     <ClInclude Include="mission\MCScriptPlace.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />

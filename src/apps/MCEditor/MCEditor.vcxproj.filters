@@ -261,6 +261,7 @@
     <ClCompile Include="SaveBackup.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SaveName.cpp" />
+    <ClCompile Include="ScriptMistake.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
@@ -650,6 +651,7 @@
     <ClInclude Include="SaveBackup.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SaveName.h" />
+    <ClInclude Include="ScriptMistake.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />

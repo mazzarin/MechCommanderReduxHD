@@ -1283,6 +1283,29 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
         ThrowCannotWrite(dispatchPath);
     }
 
+    if (!saveRows(database, name, save))
+    {
+        return false;
+    }
+
+    // The campaign file: Teditor\campaign.txt with the mission's name in it.
+    const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
+    const CString campaignPath = campaignPathOf(name);
+    FILE* file = openFile(campaignPath, "w+b");
+
+    if (file == nullptr)
+    {
+        ThrowCannotWrite(campaignPath);
+    }
+
+    std::fprintf(file, campaign.data(), static_cast<LPCTSTR>(name));
+    closeWritten(file, campaignPath);
+    writeSave(name, nullptr);
+    return true;
+}
+
+bool SingleMap::saveRows(DaoDatabase& database, const CString& name, MissionSave save)
+{
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
@@ -1320,26 +1343,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
     const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
-
-    if (!rowsWritten)
-    {
-        return false;
-    }
-
-    // The campaign file: Teditor\campaign.txt with the mission's name in it.
-    const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
-    const CString campaignPath = campaignPathOf(name);
-    FILE* file = openFile(campaignPath, "w+b");
-
-    if (file == nullptr)
-    {
-        ThrowCannotWrite(campaignPath);
-    }
-
-    std::fprintf(file, campaign.data(), static_cast<LPCTSTR>(name));
-    closeWritten(file, campaignPath);
-    writeSave(name, nullptr);
-    return true;
+    return rowsWritten;
 }
 
 std::vector<EditorSaveFile> SingleMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)

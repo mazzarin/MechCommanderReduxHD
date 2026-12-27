@@ -34,6 +34,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "mission/MCScenarioPart.h"
+#include "mission/MCScriptCheck.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMapPacket.h"
@@ -7161,6 +7162,15 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
     const std::vector<std::vector<size_t>> innerSphereGroups{{2}};
     CHECK(units.Groups[1] == clanGroups);
     CHECK(units.Groups[0] == innerSphereGroups);
+
+    // The check of the map's scripts reads them in this order, the players' first; a mission's own start, by its pilots.
+    const auto scriptsOf = [&file](MCMissionStart start)
+    { return MCMissionScriptsOf(MCMissionEntriesOf(file), {}, start).Units; };
+    CHECK((scriptsOf(MCMissionStart::MatchWithUnits) ==
+           std::vector<std::string>{"pbrain.abl", "brain1.abl", "brain3.abl", "brain2.abl"}));
+    CHECK((scriptsOf(MCMissionStart::Match) == std::vector<std::string>{"pbrain.abl"}));
+    CHECK((scriptsOf(MCMissionStart::Mission) ==
+           std::vector<std::string>{"brain1.abl", "brain2.abl", "brain3.abl", "pbrain.abl"}));
 
     // Written after five players' parts and eight pilots, as a guest writes it (net control); read back as the load does.
     const MCComputerUnitsText text = MCWriteComputerUnits(units, 6, 9, 3);

@@ -51,6 +51,8 @@ namespace
         MCMatchNeeds Needs;
         /// <summary>Port-only (Redux HD): its starting values for the match's options (its [MatchOptions]).</summary>
         MCMapOptions Options;
+        /// <summary>Port-only (Redux HD): what of its scripts would end every game as the match loads.</summary>
+        std::optional<MCScriptFault> Fault;
     };
 
     /// <summary>
@@ -81,6 +83,7 @@ namespace
             }
 
             info.Needs.Features |= MCTurretNeedsOf(*mission, info.Needs.Features);
+            info.Fault = MCMapScriptFault(*mission, info.Needs.Features);
         }
 
         if (iniFile.SeekBlock("ResourcePoints") != 0)
@@ -515,6 +518,12 @@ void MPBeginConfiguredMatch()
     if (!info->Needs.Playable())
     {
         GiveUp(std::format("the map {} needs what this game doesn't have", GameConfiguration.Mission));
+        return;
+    }
+
+    if (info->Fault.has_value())
+    {
+        GiveUp(MCMapScriptFaultText(*info->Fault));
         return;
     }
 
