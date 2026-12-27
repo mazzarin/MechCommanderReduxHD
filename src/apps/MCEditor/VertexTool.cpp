@@ -59,6 +59,27 @@ namespace
         return std::any_of(map.selectedVertices.begin(), map.selectedVertices.end(),
                            [col, row](const POINT& vertex) { return vertex.x == col && vertex.y == row; });
     }
+
+    /// <summary>
+    /// Calls <paramref name="use"/> with each object, drop zone and unit that can't stay where it stands
+    /// (VertexTool::isStranded), and its tile.
+    /// </summary>
+    template <typename Use> void forEachStranded(EditorMap& map, Use use)
+    {
+        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
+        {
+            for (EditorObject* object : *list)
+            {
+                const EditorTile* tile =
+                    map.getTile(object->cellCol / MAP_CELLS_PER_TILE, object->cellRow / MAP_CELLS_PER_TILE);
+
+                if (tile != nullptr && VertexTool::isStranded(object->id, *tile))
+                {
+                    use(*object, *tile);
+                }
+            }
+        }
+    }
 }
 
 VertexTool::VertexTool(int32_t step, uint8_t texture, bool ownAction, UINT bitmapId)
@@ -79,6 +100,9 @@ bool VertexTool::begin(EditorMap& map)
     lastX = MARK_ANYWHERE;
     lastY = MARK_ANYWHERE;
     isRefused = false;
+    strandedBefore.clear();
+    forEachStranded(map, [this](const EditorObject& object, const EditorTile& tile)
+                    { strandedBefore.emplace(&object, groundOf(tile)); });
 
     if (!ownAction)
     {
@@ -428,20 +452,28 @@ bool VertexTool::isStranded(uint32_t id, const EditorTile& tile)
     return std::ranges::any_of(heights, [&frame](uint8_t height) { return frame.slope < height; });
 }
 
+VertexTool::Ground VertexTool::groundOf(const EditorTile& tile)
+{
+    Ground ground;
+    std::ranges::copy(tile.elevations, ground.elevations.begin());
+    std::ranges::copy(tile.textures, ground.textures.begin());
+    return ground;
+}
+
 int32_t VertexTool::removeStrandedObjects(EditorMap& map)
 {
     std::vector<EditorObject*> stranded;
+    // EB-217 (fixed): a change of height anywhere took off what an old map or the game's own has at the water's edge.
+    forEachStranded(map,
+                    [this, &stranded](EditorObject& object, const EditorTile& tile)
+                    {
+                        const auto before = strandedBefore.find(&object);
 
-    for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
-    {
-        std::ranges::copy_if(*list, std::back_inserter(stranded),
-                             [&map](const EditorObject* object)
-                             {
-                                 const EditorTile* tile = map.getTile(object->cellCol / MAP_CELLS_PER_TILE,
-                                                                      object->cellRow / MAP_CELLS_PER_TILE);
-                                 return tile != nullptr && isStranded(object->id, *tile);
-                             });
-    }
+                        if (before == strandedBefore.end() || before->second != groundOf(tile))
+                        {
+                            stranded.push_back(&object);
+                        }
+                    });
 
     if (stranded.empty())
     {
@@ -579,12 +611,44 @@ void VertexTool::setAllElevations(EditorMap& map, int32_t elevation)
         {
             EditorTile* tile = map.getTile(col, row);
 
+            // EB-218 (fixed): a tile at that height already keeps its concrete and crops, as in a change of a part.
+            if (std::ranges::equal(tile->elevations, elevations))
+            {
+                continue;
+            }
+
             if (ownAction && heightAction != nullptr)
             {
                 heightAction->recordTile(col, row, *tile);
             }
 
-            if (tile->setElevations(elevations))
+            const bool wasLevel =
+                std::ranges::all_of(tile->elevations, [tile](int32_t corner) { return corner == tile->elevations[0]; });
+            const bool wasWet = tile->hasTexture(TEXTURE_WATER);
+            const bool fits = tile->setElevations(elevations);
+
+            // EB-219 (fixed): walls and roads stayed on the water. What lies on level ground stays as it is, and a bridge stays
+            // over water, on a bank with the picture for its new slope.
+            if (MapOverlay* const overlay = tile->overlay; overlay != nullptr)
+            {
+                const bool isWet = tile->hasTexture(TEXTURE_WATER);
+
+                if (isWet && overlayCrossesWater(overlay->kinds))
+                {
+                    if (!wasLevel && tile->hasOverlayFor(overlay->kinds, overlay->damaged))
+                    {
+                        int32_t kinds[4];
+                        std::ranges::copy(overlay->kinds, kinds);
+                        tile->setOverlay(kinds, overlay->damaged);
+                    }
+                }
+                else if (!wasLevel || (isWet && (!wasWet || elevation == 0)))
+                {
+                    tile->refitOverlay();
+                }
+            }
+
+            if (fits)
             {
                 continue;
             }

@@ -198,7 +198,10 @@ namespace MCMemoryRoom
         bool Shared = true;
         /// <summary>Whether the system's memory leaves the art less than the plan would.</summary>
         bool Limited = false;
-        /// <summary>Limited, and the system hasn't plenty now: what comes back without the disk gives way first.</summary>
+        /// <summary>
+        /// Limited, and the system hasn't plenty now, or has it again but the room hasn't grown back yet: what comes back
+        /// without the disk gives way first.
+        /// </summary>
         bool Scarce = false;
     };
 

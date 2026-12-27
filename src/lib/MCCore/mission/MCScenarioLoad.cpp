@@ -1529,8 +1529,8 @@ auto MCScenario::LoadObjectives(MCFitIniFile& file) -> void
 
     if (file.SeekBlock("Campaign") == 0)
     {
-        briefingFile = file.Read<std::string>("BriefingFile")
-                           .or_else([&file](const auto&) { return file.Read<std::string>("ISBriefingFile"); })
+        briefingFile = file.Read<std::string>("ISBriefingFile")
+                           .or_else([&file](const auto&) { return file.Read<std::string>("BriefingFile"); })
                            .value_or(std::string());
     }
 

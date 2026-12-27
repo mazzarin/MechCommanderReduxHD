@@ -30,6 +30,11 @@ namespace
         MCMemoryRoom::MCStanding Stood = MCMemoryRoom::MCStanding::Plenty;
         std::chrono::steady_clock::time_point NextStep;
         std::optional<std::chrono::steady_clock::time_point> SettlesUntil;
+        /// <summary>
+        /// Port-only: whether the art's room is still what memory being low left of it: from low until it's the plan's again,
+        /// or what a system that says what it has to spare then gives.
+        /// </summary>
+        bool Recovers = false;
     };
 
     MCRoomState& TheState()
@@ -144,6 +149,7 @@ void MCMemoryRoom::SetSystem(std::shared_ptr<MCSystem> system)
         state.ArtMost.reset();
         state.Stood = MCStanding::Plenty;
         state.SettlesUntil.reset();
+        state.Recovers = false;
     }
 
     AskAgain();
@@ -225,6 +231,7 @@ namespace
                 if (spare.has_value())
                 {
                     state.ArtMost = std::max(art + more, least);
+                    state.Recovers = false;
                 }
                 else if (state.ArtMost.has_value() && (changed || now >= state.NextStep))
                 {
@@ -234,6 +241,7 @@ namespace
                     if (*state.ArtMost >= ceiling)
                     {
                         state.ArtMost.reset();
+                        state.Recovers = false;
                     }
                 }
 
@@ -258,6 +266,7 @@ namespace
             case MCStanding::Low:
             {
                 state.SettlesUntil = now + MCMemoryRoom::SettleInterval;
+                state.Recovers = true;
 
                 if (changed || now >= state.NextStep)
                 {
@@ -301,7 +310,7 @@ MCMemoryRoom::MCArtRoom MCMemoryRoom::ArtRoom()
     return MCArtRoom{.Bytes = std::min(plan, most),
                      .Shared = shared,
                      .Limited = limited,
-                     .Scarce = limited && state.Stood != MCStanding::Plenty};
+                     .Scarce = limited && (state.Stood != MCStanding::Plenty || state.Recovers)};
 }
 
 namespace

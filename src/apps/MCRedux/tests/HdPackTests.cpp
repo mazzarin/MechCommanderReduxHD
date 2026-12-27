@@ -7340,6 +7340,47 @@ TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks
 }
 
 /// <summary>
+/// Port-only: a reader that found its run held, and so reads nothing, still hands its frame over when the hold gives the
+/// run back before it unpacks it: the draw after would wait on the disk otherwise.
+/// </summary>
+TEST_CASE("hd art: a frame read ahead from the hold comes though the hold gives its run back meanwhile")
+{
+    constexpr size_t Stream = 1;
+    constexpr uint64_t EightGb = uint64_t{8} << 30;
+    // Half of it is the game itself, so the art's room is none.
+    constexpr uint64_t NoRoom = 2 * MCMemoryRoom::GameItselfBytes;
+    const ReaderScope readers({.Readers = 1});
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    const MCFakeMemoryScope memory(system);
+    system->Total = EightGb;
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const std::vector<HoldPiece> pieces{{StreamKind::Heads}, {StreamKind::Packet}};
+    const HoldPack pack("hold-race", pieces);
+    pack.Open();
+    HoldAndWait();
+    REQUIRE_EQ(MCHdArt::HeldBytes(), pack.HeldBytes());
+    const size_t ahead = MCHdArt::FramesReadAhead();
+    const size_t reads = MCHdArt::ReaderReads();
+
+    MCHdArt::HoldTakenRuns(true);
+    pack.Ask(Stream, MCHdArt::ReadAs::Set);
+    MCHdArt::WaitForHeldRun();
+    system->Total = NoRoom;
+    MCHdArt::NextFrame(false);
+    CHECK_EQ(MCHdArt::HeldBytes(), 0u);
+    system->Total = EightGb;
+    MCHdArt::HoldTakenRuns(false);
+    MCHdArt::WaitForReadAhead();
+    MCHdArt::KeepReadAhead();
+    CHECK_EQ(MCHdArt::FramesReadAhead(), ahead + 1);
+    CHECK_EQ(MCHdArt::ReaderReads(), reads);
+
+    MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
 /// Port-only (SPEC-memory.md's "When the system says memory is short"): art the hold has no room for is read from the
 /// disk once: what the game's thread or a reader reads is kept as stored, in place of what was used least recently; with
 /// room again the hold reads only what it lacks.

@@ -222,7 +222,7 @@ bool GroupAction::canPutBack(EditorMap& map, const std::vector<const GroupAction
         references.push_back(&group->_references);
     }
 
-    return TakenReferences::haveRoom(map, references, refusal);
+    return TakenReferences::haveRoom(map, references, {}, refusal);
 }
 
 std::vector<EditorObject*> GroupAction::findOnMap(std::vector<size_t>& places) const

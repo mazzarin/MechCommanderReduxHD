@@ -608,9 +608,9 @@ auto MCMechWarrior::Injure(float numWounds, int checkEject) -> int
         if (EscapesThruEjection != 0)
         {
             points = points + SkillSuccess[SkillPiloting];
-            // OB-288 (fixed): the pilot out alive, with one wound to spare: the ejection itself costs one (Eject). 1998
-            // left them five before it, so the sixth killed every pilot whose roll let them out.
-            Wounds = DeadlyWounds - 1.0f - EjectionWounds;
+            // Original behaviour (OB-288), kept on purpose: the pilot has the one wound the ejection costs (Eject), so it
+            // kills them, as one ordered on their last wound does. A hit that kills, kills, whatever the roll.
+            Wounds = DeadlyWounds - EjectionWounds;
             NumSkillSuccesses[SkillPiloting][1]++;
             SkillPoints[SkillPiloting] = points;
 

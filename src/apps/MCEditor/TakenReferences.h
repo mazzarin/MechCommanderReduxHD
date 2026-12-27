@@ -43,8 +43,10 @@ public:
     /// <summary>
     /// Whether each side of <paramref name="map"/> has room for its objectives of <paramref name="taken"/>, all together.
     /// </summary>
+    /// <param name="leaving">The map's objectives that the same step takes off.</param>
     /// <param name="refusal">What is said of the first without room.</param>
-    static bool haveRoom(const EditorMap& map, const std::vector<const TakenReferences*>& taken, CString& refusal);
+    static bool haveRoom(const EditorMap& map, const std::vector<const TakenReferences*>& taken,
+                         const std::vector<Objective*>& leaving, CString& refusal);
 
 private:
     /// <summary>An objective, its place among the map's, and how many its side had.</summary>

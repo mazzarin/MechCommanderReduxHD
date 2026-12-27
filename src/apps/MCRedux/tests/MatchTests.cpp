@@ -31,6 +31,7 @@
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCFanMaps.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
@@ -112,6 +113,10 @@ namespace
     constexpr std::string_view WaitOption = "match-wait";
     constexpr std::string_view ResultOption = "match-result";
     constexpr std::string_view DefaultMap = "ARENA";
+    /// <summary>Its mission's Inner Sphere briefing, both sides' objective there, and a fan maps' table's name for it.</summary>
+    constexpr std::string_view DefaultMapBriefing = "isbrf0703.txt";
+    constexpr std::string_view DefaultMapObjective = "Fight to the Death";
+    constexpr std::string_view TabledObjective = "Destroy All Enemy Forces";
     constexpr std::string_view DefaultPort = "29031";
 
     /// <summary>Port-only (Redux HD): the matches' BETTER PATHFINDING: the host's PREFS setting, on as players have it;
@@ -2992,6 +2997,41 @@ namespace
         CHECK(!report.contains("127.0.0.1"));
     }
 
+    /// <summary>
+    /// Port-only (Redux HD, the fan maps): on the match test's own map, a table that words both sides' objective otherwise,
+    /// as the fan maps' does its maps' (MCFanMaps::FixObjective), by the Inner Sphere's briefing: written in
+    /// <paramref name="folder"/> by each game under its own name and read in place of the game's.
+    /// </summary>
+    void NameObjectivesByTable(const std::filesystem::path& folder, std::string_view player)
+    {
+        if (MCTest::Option(MapOption).has_value())
+        {
+            return;
+        }
+
+        const std::filesystem::path file = folder / std::format("fan_maps_{}.json", player);
+        std::ofstream(file, std::ios::binary) << std::format(
+            R"({{"original": [], "maps": {{}}, "objectives": {{"{}": [{{"quote": "{}", "shown": "{}"}}]}}}})",
+            DefaultMapBriefing, DefaultMapObjective, TabledObjective);
+        REQUIRE(MCFanMaps::Load(file).has_value());
+    }
+
+    /// <summary>Port-only (Redux HD): every objective, both sides', by that table's name in this game.</summary>
+    void CheckObjectivesByTable()
+    {
+        if (MCTest::Option(MapOption).has_value())
+        {
+            return;
+        }
+
+        REQUIRE(Scenario()->Objectives.Count() > 0);
+
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); ++i)
+        {
+            CHECK_EQ(std::string_view(Scenario()->Objectives[i].Name), TabledObjective);
+        }
+    }
+
     /// <summary>The guest's game: joins the host's room, plays, and says where its game has the match's units.</summary>
     void PlayAsGuest(const std::filesystem::path& folder, std::string_view port)
     {
@@ -2999,6 +3039,7 @@ namespace
         REQUIRE(MCTestGame::StartLogistics());
         MCReportsTest::MCFakeReports reports;
         MCReportsTest::StartReporting(reports);
+        NameObjectivesByTable(folder, GuestName);
         // Port-only (Redux HD): the host's map, made here too.
         std::optional<MCThirdSideMap> made;
         MakeThirdSideMap(made);
@@ -3006,6 +3047,7 @@ namespace
         PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
         MCTestGuest::JoinFromLan(port, GuestName);
         IntoTheBattle();
+        CheckObjectivesByTable();
         MCTelemetry::Frame(ReportedPlayMilliseconds);
 
         // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
@@ -3717,10 +3759,12 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     REQUIRE(MCTestGame::StartLogistics());
     MCReportsTest::MCFakeReports reports;
     MCReportsTest::StartReporting(reports);
+    NameObjectivesByTable(folder.Path(), HostName);
     MakeThirdSideMap(made);
     RoomToPlanning(folder.Path(), port, made.has_value() ? std::string(ThirdSideMapName) : map, ann);
 
     IntoTheBattle();
+    CheckObjectivesByTable();
     MCTelemetry::Frame(ReportedPlayMilliseconds);
 
     // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
