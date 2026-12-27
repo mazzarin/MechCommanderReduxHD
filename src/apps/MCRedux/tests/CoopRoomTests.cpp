@@ -10100,8 +10100,20 @@ TEST_CASE_ISOLATED("game: TRADE keeps its table between the two styles, and says
         CHECK((shown().Tab() == MCTab::Trade));
     };
 
+    // Whether TRADE slides in over PURCHASING, its button pressed.
+    const auto slidesIn = [&]
+    {
+        ClassicPage(MCTab::Purchasing);
+        MCClassicStage::StageClick(TradeButton.first, TradeButton.second);
+        REQUIRE(SettleUntil([&] { return shown().Tab() == MCTab::Trade; }));
+        const bool slid = shown().Classic()->get().Sliding();
+        REQUIRE(SettleUntil([&] { return !shown().Classic()->get().Sliding(); }));
+        Settle();
+        return slid;
+    };
+
     // On a 32:9 window the other's list, under the table, still has its rows.
-    ClassicPage(MCTab::Trade);
+    CHECK(slidesIn());
     const auto [wide, high] = TradeWindows.back();
     REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), wide, high));
     Settle();
@@ -10110,10 +10122,7 @@ TEST_CASE_ISOLATED("game: TRADE keeps its table between the two styles, and says
     ClassicClick(TradeClear);
     CHECK(table().On(MCSide::Get).Things.empty());
     // (No slide there: its right part is another size than PURCHASING's.)
-    shown().ChooseTab(MCTab::Purchasing);
-    REQUIRE(SettleUntil([&shown] { return shown().Tab() == MCTab::Purchasing; }));
-    CHECK(!shown().Classic()->get().Sliding());
-    ClassicPage(MCTab::Trade);
+    CHECK(!slidesIn());
     REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), TradeWindows[0].first, TradeWindows[0].second));
     Settle();
 
