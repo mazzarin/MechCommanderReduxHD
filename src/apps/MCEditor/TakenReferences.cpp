@@ -102,8 +102,12 @@ void TakenReferences::putBack(EditorMap& map)
     renumberObjectives(map, numbered);
 }
 
-bool TakenReferences::haveRoom(const EditorMap& map, const std::vector<const TakenReferences*>& taken, CString& refusal)
+bool TakenReferences::haveRoom(const EditorMap& map, const std::vector<const TakenReferences*>& taken,
+                               const std::vector<Objective*>& leaving, CString& refusal)
 {
+    const auto staying = [&map, &leaving](int32_t side)
+    { return objectivesOf(map, side) - static_cast<size_t>(std::ranges::count(leaving, side, &Objective::side)); };
+
     std::map<int32_t, size_t> objectives;
     // A map can be opened with more than a side may have.
     std::map<int32_t, size_t> most;
@@ -113,7 +117,7 @@ bool TakenReferences::haveRoom(const EditorMap& map, const std::vector<const Tak
         for (const TakenObjective& one : references->_objectives)
         {
             const int32_t side = one.objective->side;
-            objectives.try_emplace(side, objectivesOf(map, side)).first->second++;
+            objectives.try_emplace(side, staying(side)).first->second++;
             size_t& limit = most.try_emplace(side, MAX_SIDE_OBJECTIVES).first->second;
             limit = (std::max)(limit, one.ofSide);
         }

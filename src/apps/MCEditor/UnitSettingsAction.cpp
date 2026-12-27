@@ -58,7 +58,8 @@ bool UnitSettingsAction::redo()
 
         if (_settings.side != unit.side)
         {
-            if (!TakenReferences::haveRoom(_map, {&_references}, refusal))
+            // EB-220 (fixed): one about the unit on the side it leaves goes, and its place counts as free.
+            if (!TakenReferences::haveRoom(_map, {&_references}, _map.referencesTo(unit).objectives, refusal))
             {
                 return false;
             }

@@ -874,6 +874,99 @@ TEST_CASE("Editor tools: concrete and crops lowered under water are gone")
     static_cast<void>(MCEditorTestGame::Said());
 }
 
+/// <summary>
+/// A unit at the water's edge, as an old map can have it, stays when the ground changes elsewhere (EB-217). Its own ground
+/// changed takes it off.
+/// </summary>
+TEST_CASE("Editor tools: a unit at the water's edge stays when the ground changes elsewhere")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Far = {30, 20};
+    constexpr int32_t OneWet[4] = {0, 1, 1, 1};
+    OpenedMap opened("tools-edge", Workshop);
+    EditorMap& map = opened.Map();
+    const POINT at = TileOf(opened.Get("prey"));
+    map.getTile(at.x, at.y)->setElevations(OneWet);
+    REQUIRE(map.getTile(at.x, at.y)->hasTexture(TEXTURE_WATER));
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+
+    for (const bool isHilly : {true, false})
+    {
+        heights.begin(map);
+        SelectCorners(map, Far);
+
+        if (isHilly)
+        {
+            heights.makeHilly(map);
+        }
+        else
+        {
+            heights.setSelectedElevation(map, 9);
+        }
+
+        const std::unique_ptr<EditorAction> action(heights.end());
+        REQUIRE(action != nullptr);
+        CHECK(opened.Find("prey") != nullptr);
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    heights.begin(map);
+    SelectCorners(map, at);
+    heights.setSelectedElevation(map, 0);
+    const std::unique_ptr<EditorAction> flooded(heights.end());
+    CHECK(opened.Find("prey") == nullptr);
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
+/// <summary>
+/// The whole map set to the height it has already is no change: its concrete, crops and walls stay (EB-218). Set under water,
+/// it keeps no wall (EB-219), and an undo brings the wall back.
+/// </summary>
+TEST_CASE("Editor tools: the whole map set to its own height keeps what is laid on it, and one flooded keeps no wall")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr POINT Laid = {30, 20};
+    constexpr POINT Walled = {34, 20};
+    OpenedMap opened("tools-level", Workshop);
+    EditorMap& map = opened.Map();
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectAllCorners(map);
+    heights.setSelectedElevation(map, 7);
+    const std::unique_ptr<EditorAction> levelled(heights.end());
+    REQUIRE(levelled != nullptr);
+    ConcreteTool concrete(TEXTURE_CONC, 1);
+    concrete.begin(map);
+    const POINT pressed = ViewOfTile(map, Laid);
+    REQUIRE(concrete.apply(map, pressed.x, pressed.y, 0));
+    const std::unique_ptr<EditorAction> poured(concrete.end());
+    REQUIRE(map.getTile(Laid.x, Laid.y)->concIndex != -1);
+    Lay(*map.getTile(Walled.x, Walled.y), OVERLAY_HEAVY_WALL);
+    const std::vector<std::string> before = opened.Contents();
+
+    heights.begin(map);
+    heights.setSelectedElevation(map, 7);
+    CHECK(heights.end() == nullptr);
+    CheckSame("same height: line", before, opened.Contents());
+
+    heights.begin(map);
+    heights.setSelectedElevation(map, 0);
+    const std::unique_ptr<EditorAction> flooded(heights.end());
+    REQUIRE(flooded != nullptr);
+    CHECK(map.getTile(Walled.x, Walled.y)->overlay == nullptr);
+    CHECK(flooded->undo());
+    CheckSame("undone: line", before, opened.Contents());
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
 /// <summary>The height box's Apply twice on the whole map is one step, which an undo takes back to before the first.</summary>
 TEST_CASE("Editor tools: the whole map's height set twice is undone to what it was")
 {

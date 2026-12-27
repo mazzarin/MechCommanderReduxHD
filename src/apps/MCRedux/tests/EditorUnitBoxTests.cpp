@@ -759,6 +759,18 @@ TEST_CASE("Unit settings: an undo of a new side without room for its objective, 
     CHECK(!undoList->undo());
     CHECK(undoList->actions.front()->refusal.Find("Destroy Units") >= 0);
     CHECK_EQ(open.Text(), full);
+
+    // One about the truck on its new side, in the last place there was, goes as the undo makes room for the one it took.
+    map.loseObjective(*added.back());
+    added.pop_back();
+    Objective* const last = add(OBJECTIVE_DESTROY_UNITS);
+    open.Aim(static_cast<TargetParameter&>(*last->parameters[0]), Truck);
+    const std::string aimed = open.Text();
+    Undo();
+    CHECK(open.Text() != aimed);
+    Redo();
+    CHECK_EQ(open.Text(), aimed);
+    map.loseObjective(*last);
     std::ranges::for_each(added, [&map](Objective* objective) { map.loseObjective(*objective); });
 
     // The Objectives box, which is no step, has one about it on its new side.
