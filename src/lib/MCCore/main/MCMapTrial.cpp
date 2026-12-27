@@ -10,6 +10,7 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFatal.h"
 #include "lib/MCThreadKeeper.h"
+#include "logistics/MCAddedMaps.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMechBay.h"
@@ -901,6 +902,16 @@ namespace MCMapTrial
         MCFileSystem::RaiseOpenFileLimit();
         MCFileSystem::SetGameRoot(MCFileSystem::FromUtf8(asked->GameFolder));
         MCFileSystem::SetUserRoot(MCFileSystem::FromUtf8(asked->UserFolder));
+        // The maps in the game's Maps folder, unpacked to the trial's own.
+        const MCAddedMaps::MCStarted added = MCAddedMaps::Start(
+            {.Game = MCFileSystem::FromUtf8(asked->GameFolder), .User = MCFileSystem::FromUtf8(asked->UserFolder)});
+
+        for (const std::string& note : added.Notes)
+        {
+            SDL_Log("Added maps: %s", note.c_str());
+        }
+
+        MCFileSystem::SetAddedFiles(added.Files);
         MCFanCampaign::Play(std::nullopt);
         MCFanCampaign::Hold();
         // The fixes and options that play as Redux HD's own game does; its looks aren't seen.

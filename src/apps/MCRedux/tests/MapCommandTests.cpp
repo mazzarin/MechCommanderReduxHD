@@ -1549,6 +1549,46 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
     CHECK_EQ(won, "The farm\nThe call\n");
 }
 
+/// <summary>The game that plays a map finds those in its Maps folder, whose files are nowhere else in it.</summary>
+TEST_CASE("Map command: play has the game play a map added from a package")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCScratchFolder sent("mc_editor_tests", "map-command-play-sent");
+    const std::filesystem::path package = sent.Path() / "yard.mcgmap";
+    const std::string name(OwnMap);
+    {
+        const MCEditorTestGame maker("map-command-play-maker");
+        maker.TakeMapArchive();
+        maker.TakeUnitArchive();
+        REQUIRE_EQ(Run({"new", name}).Code, Done);
+        WriteBytes(maker.TextPath(name), R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Added",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "walker": { "type": "Bulldog", "at": [140, 110], "side": "team 1",
+                "orders": { "do": "go to", "path": [[155, 110]], "speed": "run" } }
+  },
+  "objectives": { "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }] }
+})");
+        REQUIRE_EQ(Run({"build", name}).Code, Done);
+        REQUIRE_EQ(Run({"pack", name, "--author", "Wren", "--out", package.string()}).Code, Done);
+    }
+
+    const MCEditorTestGame game("map-command-play-added");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"add", package.string()}).Code, Done);
+    const Ran played = Run({"play", name, "--minutes", "1"});
+    CHECK_EQ(played.Code, Done);
+    CHECK(Has(played.Text, "walker"));
+}
+
 TEST_CASE("Map command: a built map is packed, and another game adds it, lists it, plays its files and removes it")
 {
     if (!MCEditorTestGame::HasEditor())
