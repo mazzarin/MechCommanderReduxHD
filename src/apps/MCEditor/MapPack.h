@@ -30,6 +30,12 @@ CString mapPackPath(const CString& name);
 MapPackAsked nextMapPack(const CString& name);
 
 /// <summary>
+/// Why a package of map <paramref name="name"/>, of kind <paramref name="kind"/>, can't say what it's asked, known before
+/// it's written; nothing when it can.
+/// </summary>
+std::optional<std::string> whyNotAsked(MCMapPackage::MCKind kind, const CString& name, const MapPackAsked& asked);
+
+/// <summary>
 /// Whether campaign <paramref name="name"/>'s packages say it starts on the expansion's ground, as its first did: a
 /// player's saves of it are listed by that. None before the first.
 /// </summary>

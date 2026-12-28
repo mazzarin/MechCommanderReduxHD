@@ -3,6 +3,7 @@
 // Built as MissionFileTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorCampaign.h"
 #include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
 #include "MCTestMenus.h"
@@ -53,58 +54,13 @@ namespace
 {
     using namespace MCEditorPlay;
     using namespace MCEditorTestFiles;
+    using namespace MCTestCampaign;
 
-    constexpr int Done = 0;
-    constexpr int HasMistakes = 1;
-    constexpr int NotRun = 2;
     constexpr std::string_view Group = "mc_campaign_play_tests";
     constexpr float FrameSeconds = 1.0f / FramesPerSecond;
     /// <summary>Forty seconds: a mission's end and its results' fade in, or a way out of them.</summary>
     constexpr int32_t MostFrames = 600;
 
-    /// <summary>Two missions on flat ground, each with a force: the second's is left out of a campaign.</summary>
-    constexpr std::string_view Patrol = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The Patrol",
-  "drop zones": [[150, 150]],
-  "settings": { "resource points": 45000, "drop weight": 200 },
-  "force": {
-    "units": [
-      { "type": "Mad Cat W" },
-      { "type": "Commando A", "equipment": { "Laser": 1, "Machine Gun": 2 } }
-    ],
-    "pilots": ["Hawk", "Siren"]
-  },
-  "units": {
-    "guard": { "type": "Armored Car", "at": [185, 150], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard", "reward": 7500 }]
-})";
-    constexpr std::string_view River = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The River",
-  "drop zones": [[120, 150]],
-  "settings": { "resource points": 1000, "drop weight": 300 },
-  "force": { "units": [{ "type": "Uller W" }], "pilots": ["Ronin"] },
-  "units": {
-    "keeper": { "type": "Armored Car", "at": [175, 150], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the keeper", "reward": 2500 }]
-})";
-    /// <summary>A third, for the campaign the game plays: its middle one.</summary>
-    constexpr std::string_view Ridge = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The Ridge",
-  "drop zones": [[150, 120]],
-  "settings": { "drop weight": 200 },
-  "units": {
-    "lookout": { "type": "Armored Car", "at": [150, 175], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the lookout", "reward": 4000 }]
-})";
     constexpr std::string_view LongFrontier = R"({
   "format": 1,
   "name": "Frontier Days",
@@ -112,50 +68,9 @@ namespace
   "missions": ["patrol", ["ridge", "river"]],
   "operations": ["Border", "Crossing"]
 })";
-    constexpr std::string_view Frontier = R"({
-  "format": 1,
-  "name": "Frontier Days",
-  "summary": "Two days on the border, with one company.",
-  "missions": ["patrol", ["river"]],
-  "operations": ["Border", "Crossing"]
-})";
-
-    /// <summary>What a command said, and its exit code.</summary>
-    struct Ran
-    {
-        int Code = NotRun;
-        std::string Text;
-    };
-
-    Ran Run(const std::vector<std::string>& arguments)
-    {
-        std::ostringstream out;
-        const int code = runMapCommand(arguments, out);
-        return {.Code = code, .Text = out.str()};
-    }
-
     bool Has(std::string_view text, std::string_view part)
     {
         return text.contains(part);
-    }
-
-    std::filesystem::path CampaignText(const MCEditorTestGame& game, std::string_view name)
-    {
-        return game.DataFolder() / "Missions" / std::format("{}.campaign.json", name);
-    }
-
-    /// <summary>The maps of both missions and their texts, not built, and the campaign's.</summary>
-    void MakeFrontier(const MCEditorTestGame& game)
-    {
-        // The second on the other tile set, Cermak's.
-        for (const auto& [name, ground, text] :
-             {std::tuple{"patrol", "grass", Patrol}, std::tuple{"river", "sand", River}})
-        {
-            REQUIRE_EQ(Run({"new", name, "--solo", "--ground", ground}).Code, Done);
-            WriteBytes(game.TextPath(name), text);
-        }
-
-        WriteBytes(CampaignText(game, "frontier"), Frontier);
     }
 
     void RunUntil(const std::function<bool()>& isDone, std::source_location from = std::source_location::current())

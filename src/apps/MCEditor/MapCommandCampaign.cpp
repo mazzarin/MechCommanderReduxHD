@@ -1,21 +1,17 @@
 #include "stdafx.h"
 #include "MapCommandParts.h"
-#include "EditorFiles.h"
+#include "CampaignCheck.h"
+#include "CampaignFile.h"
 #include "EditorMap.h"
-#include "EditorPath.h"
-#include "FinishedMaps.h"
-#include "GameFiles.h"
 #include "MapDocumentFiles.h"
 #include "MapName.h"
 #include "MapPack.h"
 #include "MapProblems.h"
+#include "OwnScript.h"
 #include "TileLibrary.h"
-#include "platform/MCUtf8Path.h"
 
 #include <algorithm>
-#include <array>
 #include <format>
-#include <system_error>
 
 // The map command's campaigns (mission/MCCampaignSource.h): one's text read and checked with the missions it names, each
 // opened in turn as the other verbs open a map. packCommand writes its package.
@@ -24,87 +20,18 @@ namespace
 {
     constexpr std::string_view CAMPAIGN_SUFFIX = CAMPAIGN_TEXT_SUFFIX;
     constexpr std::string_view MISSIONS_FOLDER = "Data/Missions";
-    /// <summary>The game's fan campaigns, each a folder with its description (main/MCFanCampaign.h).</summary>
-    constexpr std::string_view CAMPAIGNS_FOLDER = "Campaigns";
-    constexpr std::string_view CAMPAIGN_MANIFEST = "campaign.json";
-    constexpr std::array<std::string_view, 2> GAMES_CAMPAIGNS = {"MechCommander", "Desperate Measures"};
-
-    std::filesystem::path gameFolder()
-    {
-        return filePath(EditorDataPath());
-    }
-
-    std::filesystem::path campaignPath(std::string_view name)
-    {
-        return gameFolder() / MISSIONS_FOLDER / (std::string(name) + std::string(CAMPAIGN_SUFFIX));
-    }
-
-    /// <summary>The names of the map maker's campaigns, by their texts.</summary>
-    std::vector<std::string> campaignNames()
-    {
-        std::vector<std::string> names;
-        std::error_code error;
-
-        for (std::filesystem::directory_iterator entry(gameFolder() / MISSIONS_FOLDER, error);
-             !error && entry != std::filesystem::directory_iterator(); entry.increment(error))
-        {
-            const std::string file = MCFileSystem::ToUtf8(entry->path().filename());
-
-            if (MCMapPackage::Lowered(file).ends_with(CAMPAIGN_SUFFIX))
-            {
-                names.push_back(file.substr(0, file.size() - CAMPAIGN_SUFFIX.size()));
-            }
-        }
-
-        return names;
-    }
-
-    /// <summary>What CAMPAIGNS calls the campaigns the game has.</summary>
-    std::vector<std::string> gamesCampaigns()
-    {
-        std::vector<std::string> names(GAMES_CAMPAIGNS.begin(), GAMES_CAMPAIGNS.end());
-        std::error_code error;
-
-        const auto add = [&names](const MCOrderedJson& json, const char* key)
-        {
-            if (json.is_object() && json.contains(key) && json[key].is_string())
-            {
-                names.push_back(json[key].get<std::string>());
-            }
-        };
-
-        for (std::filesystem::directory_iterator entry(gameFolder() / CAMPAIGNS_FOLDER, error);
-             !error && entry != std::filesystem::directory_iterator(); entry.increment(error))
-        {
-            const std::vector<uint8_t> bytes =
-                MCMapPackage::BytesOf(entry->path() / CAMPAIGN_MANIFEST).value_or(std::vector<uint8_t>());
-            const MCOrderedJson json = MCOrderedJson::parse(bytes, nullptr, false);
-            add(json, "name");
-            add(json, "title");
-
-            if (json.is_object() && json.contains("campaigns") && json["campaigns"].is_array())
-            {
-                std::ranges::for_each(json["campaigns"], [&add](const MCOrderedJson& one) { add(one, "name"); });
-            }
-        }
-
-        return names;
-    }
 
     /// <summary>Why a campaign's files can't be called <paramref name="name"/>, a sentence; nothing when they can.</summary>
     std::optional<std::string> whyNotCampaignName(const std::string& name)
     {
-        if (!MCMapPackage::IsFileName(name))
+        if (!isCampaignFileName(name))
         {
             return std::format(
                 "A campaign's text is called with the letters a to z, 0 to 9, _ and - alone, and {}{} isn't.", name,
                 CAMPAIGN_SUFFIX);
         }
 
-        const CString map = EditorDataPath() + "\\Data\\Terrain\\" + name.c_str() + ".fit";
-        std::error_code error;
-
-        if (isGamesMap(GameFiles(EditorDataPath() + "\\"), name) || std::filesystem::exists(filePath(map), error))
+        if (isMapsName(name))
         {
             return std::format("{} is a map's name too. Give the campaign's text another name.", name);
         }
@@ -142,19 +69,67 @@ namespace
         return text;
     }
 
-    /// <summary>Whether the map open is on Cermak's ground, Desperate Measures'.</summary>
-    bool isOnCermak()
+    std::optional<std::string> whyNotBuilt(CommandMap& open, const std::string& name)
     {
-        return tileSetStringOffset == GTILES_OFFSET;
+        return whyMapNotBuilt(open.document.database, name.c_str());
+    }
+
+    /// <summary>What mission <paramref name="name"/> of a campaign, open as <paramref name="open"/>, is.</summary>
+    CampaignMission missionOf(const std::string& name, CommandMap& open)
+    {
+        CampaignMission mission{.name = name,
+                                .isThere = true,
+                                .isOwn = open.own && isSameName(open.name, name),
+                                .isMatch = open.map().isMatchMap(),
+                                .isBuilt = !whyNotBuilt(open, name).has_value(),
+                                .isOnCermak = tileSetStringOffset == GTILES_OFFSET};
+
+        if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits(open.map()); !units.empty())
+        {
+            mission.lostScript = units.front().Script;
+        }
+
+        if (!mission.isMatch)
+        {
+            const auto& map = static_cast<const SingleMap&>(open.map());
+            mission.hasOwnStart = hasOwnStart(map.force, map.shop);
+            mission.dropWeight = static_cast<int32_t>(map.settings().playerForceLimit);
+        }
+
+        return mission;
+    }
+
+    /// <summary>Why <paramref name="mission"/> can't be in a campaign, for one who has the map command.</summary>
+    std::string whyNotIn(CampaignFault fault, const CampaignMission& mission)
+    {
+        switch (fault)
+        {
+            case CampaignFault::NotOwn:
+                return std::format("{} isn't a mission of your own. Make a copy to put in a campaign: --map new "
+                                   "NAME --from {}",
+                                   mission.name, mission.name);
+            case CampaignFault::MatchMap:
+                return std::format("{} is a match map, and a campaign has single-player missions", mission.name);
+            case CampaignFault::Name:
+                return std::format("save {} under another name first: a campaign's mission has a short "
+                                   "name, of the letters a to z, 0 to 9, _ and - alone",
+                                   mission.name);
+            case CampaignFault::UnitScript:
+                return std::format("a unit of {} runs the script \"{}\", {}", mission.name, *mission.lostScript,
+                                   isUnitScriptName(*mission.lostScript) ? "which isn't in Data/Missions/Warriors"
+                                                                         : "a name no script can have");
+            default:
+                return std::format("there is no mission called {}", mission.name);
+        }
     }
 
     /// <summary>
     /// Opens mission <paramref name="name"/> of <paramref name="campaign"/>, built first with <paramref name="build"/> when
-    /// it isn't as its text says.
+    /// it isn't as its text says, and looks at what it is (<paramref name="mission"/>).
     /// </summary>
     /// <returns>Why the campaign can't have it, a sentence.</returns>
     CommandResult<std::unique_ptr<CommandMap>> openMission(CommandCampaign& campaign, const std::string& name,
-                                                           bool build)
+                                                           bool build, CampaignMission& mission)
     {
         CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(name, true);
 
@@ -163,46 +138,25 @@ namespace
             return open;
         }
 
-        if (!(*open)->own || !isSameName((*open)->name, name))
-        {
-            return std::unexpected(
-                std::format("{} isn't a mission of your own. Make a copy to put in a campaign: --map new "
-                            "NAME --from {}",
-                            name, name));
-        }
+        const CampaignMission found = missionOf(name, **open);
+        const std::optional<CampaignFault> fault = campaignFault(found);
 
-        if ((*open)->map().isMatchMap())
+        if (!fault.has_value())
         {
-            return std::unexpected(std::format("{} is a match map, and a campaign has single-player missions", name));
-        }
-
-        if (!MCMapPackage::IsFileName(name))
-        {
-            return std::unexpected(std::format("save {} under another name first: a campaign's mission has a short "
-                                               "name, of the letters a to z, 0 to 9, _ and - alone",
-                                               name));
-        }
-
-        // It may be built as its text says, and a script of a unit's gone since.
-        if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits((*open)->map()); !units.empty())
-        {
-            return std::unexpected(std::format("a unit of {} runs the script \"{}\", {}", name, units.front().Script,
-                                               units.front().IsMisnamed ? "a name no script can have"
-                                                                        : "which isn't in Data/Missions/Warriors"));
-        }
-
-        const std::optional<std::string> why = whyMapNotBuilt((*open)->document.database, name.c_str());
-
-        if (!why.has_value())
-        {
+            mission = found;
             return open;
+        }
+
+        if (*fault != CampaignFault::NotBuilt)
+        {
+            return std::unexpected(whyNotIn(*fault, found));
         }
 
         if (!build)
         {
-            campaign.notBuilt = why;
-            return std::unexpected(
-                std::format("{} --map campaign {} --build builds every mission that needs it.", *why, campaign.name));
+            campaign.notBuilt = whyNotBuilt(**open, name);
+            return std::unexpected(std::format("{} --map campaign {} --build builds every mission that needs it.",
+                                               *campaign.notBuilt, campaign.name));
         }
 
         // Closed first: a build opens it itself.
@@ -225,13 +179,20 @@ namespace
         }
 
         campaign.built.push_back(name);
-        return openCommandMap(name, true);
+        open = openCommandMap(name, true);
+
+        if (open)
+        {
+            mission = missionOf(name, **open);
+        }
+
+        return open;
     }
 
     /// <summary>What there is to say of the missions after the first: their own force and shop aren't used.</summary>
-    std::string leftOutNote(const std::vector<std::string>& missions, const std::vector<std::string>& later)
+    std::string leftOutNote(const std::string& first, const std::vector<std::string>& later)
     {
-        return std::format("The campaign starts with {}'s force and shop. Those of {} aren't used.", missions.front(),
+        return std::format("The campaign starts with {}'s force and shop. Those of {} aren't used.", first,
                            MCMapPackage::NamesOf(later));
     }
 
@@ -272,9 +233,9 @@ CommandResult<CommandCampaign> readCommandCampaign(const std::string& name)
         return std::unexpected(*why);
     }
 
-    const std::optional<std::vector<uint8_t>> bytes = MCMapPackage::BytesOf(campaignPath(name));
+    const std::optional<std::string> text = readCampaignText(name);
 
-    if (!bytes.has_value())
+    if (!text.has_value())
     {
         return std::unexpected(std::format("There is no campaign called {}{} Its text is {}/{}{}, at its smallest:\n"
                                            "  {{ \"format\": 1, \"name\": \"...\", \"missions\": [\"a\", \"b\"] }}",
@@ -289,13 +250,12 @@ CommandResult<CommandCampaign> readCommandCampaign(const std::string& name)
         return std::unexpected(*why);
     }
 
-    MCCampaignReading reading = MCReadCampaign({reinterpret_cast<const char*>(bytes->data()), bytes->size()});
+    MCCampaignReading reading = MCReadCampaign(*text);
     campaign.source = std::move(reading.Campaign);
     campaign.mistakes = std::move(reading.Mistakes);
     campaign.missionPlaces = std::move(reading.MissionPlaces);
 
-    if (const std::vector<std::string> taken = gamesCampaigns(); std::ranges::any_of(
-            taken, [&campaign](const std::string& other) { return isSameName(other, campaign.source.Name); }))
+    if (isOneOfTitles(gamesCampaigns(), campaign.source.Name))
     {
         campaign.mistakes.push_back(
             {.At = reading.NamePlace,
@@ -308,43 +268,22 @@ CommandResult<CommandCampaign> readCommandCampaign(const std::string& name)
 void openCampaignMissions(CommandCampaign& campaign, bool build,
                           const std::function<CommandResult<void>(CommandMap&, bool)>& visit)
 {
-    const std::vector<std::string> missions = MCCampaignMissions(campaign.source.Operations);
-    std::vector<std::string> withForce;
-    std::vector<std::string> elsewhere;
-    std::vector<std::string> unweighed;
+    const std::vector<std::string> names = MCCampaignMissions(campaign.source.Operations);
+    std::vector<CampaignMission> missions;
 
-    for (size_t i = 0; i < missions.size(); i++)
+    for (size_t i = 0; i < names.size(); i++)
     {
         const auto mistaken = [&](const std::string& what)
         { campaign.mistakes.push_back({.At = campaign.missionPlaces[i], .What = what}); };
 
-        const CommandResult<std::unique_ptr<CommandMap>> open = openMission(campaign, missions[i], build);
+        // One that can't be in the campaign is as one that isn't there.
+        CampaignMission& mission = missions.emplace_back(CampaignMission{.name = names[i]});
+        const CommandResult<std::unique_ptr<CommandMap>> open = openMission(campaign, names[i], build, mission);
 
         if (!open)
         {
             mistaken(open.error());
             continue;
-        }
-
-        const auto& map = static_cast<const SingleMap&>((*open)->map());
-
-        if (map.settings().playerForceLimit == MCMissionTeam().DropWeight)
-        {
-            unweighed.push_back(missions[i]);
-        }
-
-        if (i == 0)
-        {
-            campaign.expansion = keptExpansion(campaign.name.c_str()).value_or(isOnCermak());
-        }
-        else if (map.force != MCMissionForce() || map.shop != MCMissionShop())
-        {
-            withForce.push_back(missions[i]);
-        }
-
-        if (isOnCermak() != campaign.expansion)
-        {
-            elsewhere.push_back(missions[i]);
         }
 
         if (const CommandResult<void> visited = visit ? visit(**open, i == 0) : CommandResult<void>(); !visited)
@@ -353,19 +292,22 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
         }
     }
 
-    if (!withForce.empty())
+    const CampaignNotes notes = campaignNotes(campaign.name, missions);
+    campaign.expansion = notes.onCermak.value_or(false);
+
+    if (!notes.unusedStarts.empty())
     {
-        campaign.notes.push_back(leftOutNote(missions, withForce));
+        campaign.notes.push_back(leftOutNote(names.front(), notes.unusedStarts));
     }
 
-    if (!unweighed.empty())
+    if (!notes.unweighed.empty())
     {
-        campaign.notes.push_back(dropWeightNote(unweighed));
+        campaign.notes.push_back(dropWeightNote(notes.unweighed));
     }
 
-    if (!elsewhere.empty())
+    if (!notes.elsewhere.empty())
     {
-        campaign.notes.push_back(otherGroundNote(missions.front(), elsewhere));
+        campaign.notes.push_back(otherGroundNote(names.front(), notes.elsewhere));
     }
 
     std::ranges::stable_sort(campaign.mistakes, {}, [](const MCTextMistake& mistake)

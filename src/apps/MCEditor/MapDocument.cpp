@@ -583,18 +583,8 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
 
     // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
     // twice for a mission), so a map that then didn't open left the one before with another set's objects.
-    bool gTiles = tileSetStringOffset != 0;
-    std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
-
-    // The original reads into a buffer of 256, and loops for ever on a longer line.
-    for (std::string line; std::getline(fit, line);)
-    {
-        if (line.contains("TerrainTileFile"))
-        {
-            gTiles = line.contains("GTiles");
-            break;
-        }
-    }
+    const std::string_view fit(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size());
+    const bool gTiles = isOnGTiles(fit).value_or(tileSetStringOffset != 0);
 
     // The original goes on with nothing loaded when a file of the game's isn't there, or the .fit names no set and this is
     // the first map opened. The libraries are every document's, but the object types' path is this one's.
@@ -633,7 +623,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 
-    keepMovement(name, elvName, std::string_view(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size()));
+    keepMovement(name, elvName, fit);
     return result;
 }
 

@@ -2,7 +2,9 @@
 #include "MCTest.h"
 #include "mission/MCCampaignSource.h"
 
+#include <algorithm>
 #include <format>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +24,15 @@ namespace
         }
 
         return lines;
+    }
+
+    /// <summary>Checks something of <paramref name="text"/>, which a failure shows.</summary>
+    void CheckIn(bool isRight, std::string_view text, std::source_location from = std::source_location::current())
+    {
+        if (!isRight)
+        {
+            FAIL_CHECK(std::format("Line {} doesn't hold in:\n{}", from.line(), text));
+        }
     }
 
     /// <summary>A campaign's text of two missions, with <paramref name="more"/> after them.</summary>
@@ -111,4 +122,128 @@ TEST_CASE("Campaign text: a mistake is told with its line and what to write")
 
     CHECK_EQ(withMissions(many + "]"), "2: a campaign may have 100 missions\n");
     CHECK_EQ(MistakesIn("{ \"format\": 1,\n\"name\": \"\", \"missions\": [\"a\"] }"), "2: \"name\" is empty\n");
+}
+
+TEST_CASE("Campaign text: a new one is written as a map maker writes it")
+{
+    MCCampaignSource campaign{.Name = "Frontier", .Operations = {{.Name = "", .Missions = {"patrol", "river"}}}};
+    CHECK_EQ(MCCampaignText(campaign), "{\n"
+                                       "  \"format\": 1,\n"
+                                       "  \"name\": \"Frontier\",\n"
+                                       "  \"missions\": [\"patrol\", \"river\"]\n"
+                                       "}\n");
+
+    campaign.Summary = "Three days on the border.";
+    campaign.Operations = {{.Name = "Border", .Missions = {"patrol", "river"}},
+                           {.Name = "", .Missions = {"relief"}},
+                           {.Name = "Siege", .Missions = {"siege"}},
+                           {.Name = "", .Missions = {"home"}}};
+    const std::string text = MCCampaignText(campaign);
+    CheckIn(text.contains(R"("operations": ["Border", "", "Siege"])"), text);
+    CHECK_EQ(MistakesIn(text), "");
+    CHECK(MCReadCampaign(text).Campaign == campaign);
+
+    // What isn't finished is kept as it is too: no missions yet, and an operation without any.
+    campaign = {.Name = "", .Operations = {{.Name = "", .Missions = {}}}};
+    CheckIn(MCCampaignText(campaign).contains("\"missions\": []"), MCCampaignText(campaign));
+    campaign = {.Name = "Frontier", .Operations = {{.Name = "Border", .Missions = {}}}};
+    CHECK(MCReadCampaign(MCCampaignText(campaign)).Campaign == campaign);
+    campaign.Operations = {{.Name = "", .Missions = {"patrol"}}, {.Name = "Relief", .Missions = {}}};
+    CHECK(MCReadCampaign(MCCampaignText(campaign)).Campaign == campaign);
+}
+
+TEST_CASE("Campaign text: one written by hand keeps its comments and its layout, but for what is another")
+{
+    const std::string old = R"({
+    // For Wren's group.
+    "format": 1,
+    "name": "Frontier",
+    "missions": [
+        "Patrol",   // by day
+        "river",    // the ford
+        ["relief"]
+    ],
+    "operations": ["Border", ""]
+}
+)";
+    MCCampaignReading read = MCReadCampaign(old);
+    CHECK_EQ(MistakesIn(old), "");
+    CHECK(read.IsWhole);
+    CHECK_EQ(MCCampaignText(read.Campaign, old), old);
+
+    MCCampaignSource campaign = read.Campaign;
+    campaign.Name = "Frontier War";
+    campaign.Operations[1].Missions.emplace_back("siege");
+    const std::string text = MCCampaignText(campaign, old);
+    CHECK(MCReadCampaign(text).Campaign == campaign);
+
+    for (const std::string_view kept : {"// For Wren's group.", "\"Patrol\",   // by day", "\"river\",    // the ford",
+                                        "[\"relief\", \"siege\"]", "\"operations\": [\"Border\", \"\"]"})
+    {
+        CheckIn(text.contains(kept), text);
+    }
+
+    // Two operations that were one, one after the other: the second gets a list of its own.
+    campaign = read.Campaign;
+    campaign.Operations.insert(campaign.Operations.begin() + 1, {.Name = "Ford", .Missions = {"river"}});
+    campaign.Operations.front().Missions.pop_back();
+    const std::string split = MCCampaignText(campaign, old);
+    CheckIn(MCReadCampaign(split).Campaign == campaign, split);
+    CheckIn(split.contains("// For Wren's group."), split);
+    CheckIn(split.contains("\"Patrol\",   // by day"), split);
+
+    // Every order of three missions in one, two and three operations comes back as it was.
+    std::vector<std::string> missions = {"patrol", "relief", "river"};
+
+    do
+    {
+        for (const std::vector<size_t>& cuts : std::vector<std::vector<size_t>>{{}, {1}, {2}, {1, 2}, {0}, {3}})
+        {
+            campaign.Operations = {{}};
+
+            for (size_t i = 0; i <= missions.size(); i++)
+            {
+                if (std::ranges::contains(cuts, i))
+                {
+                    campaign.Operations.push_back({.Name = std::format("From {}", i), .Missions = {}});
+                }
+
+                if (i < missions.size())
+                {
+                    campaign.Operations.back().Missions.push_back(missions[i]);
+                }
+            }
+
+            const std::string again = MCCampaignText(campaign, old);
+            CheckIn(MCReadCampaign(again).Campaign == campaign, again);
+            CheckIn(again.contains("// For Wren's group."), again);
+        }
+    } while (std::ranges::next_permutation(missions).found);
+}
+
+TEST_CASE("Campaign text: only one whose every word was read is one to write again")
+{
+    const auto isWhole = [](std::string_view text) { return MCReadCampaign(text).IsWhole; };
+    // What the campaign has all the same, whoever has it can put right.
+    CHECK(isWhole("{}"));
+    CHECK(isWhole(TextWith("")));
+    CHECK(isWhole(R"({ "format": 1, "name": "", "missions": [] })"));
+    CHECK(isWhole(R"({ "format": 1, "name": "Frontier ", "missions": ["patrol", []] })"));
+    CHECK(isWhole(TextWith("\"operations\": [\"A name of an operation that is far too long for its line\"]")));
+
+    for (const std::string_view more : {"\"sumary\": \"x\"", "\"summary\": 5", "\"operations\": \"Border\"",
+                                        "\"operations\": [\"Border\", \"Relief\"]", "\"operations\": [7]"})
+    {
+        CheckIn(!isWhole(TextWith(more)), more);
+    }
+
+    CHECK(!isWhole(R"({ "format": 1, "name": "Frontier", "missions": ["patrol", "Patrol"] })"));
+    CHECK(!isWhole(R"({ "format": 1, "name": "Frontier", "missions": ["patrol", 7] })"));
+    CHECK(!isWhole(R"({ "format": 2, "name": "Frontier", "missions": ["patrol"] })"));
+    CHECK(!isWhole(R"({ "format": 1, "name": "Frontier" "missions": ["patrol"] })"));
+    CHECK(!isWhole("[]"));
+
+    // Such a text isn't written over with its comments: the new one is whole.
+    const MCCampaignSource campaign{.Name = "Frontier", .Operations = {{.Name = "", .Missions = {"patrol"}}}};
+    CHECK_EQ(MCCampaignText(campaign, TextWith("\"sumary\": \"x\"")), MCCampaignText(campaign));
 }

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 // The names and the bytes of the files a save writes, for the two halves of the saves (MapDocumentSave.cpp,
@@ -27,6 +29,19 @@ inline constexpr const char* FITABL_FILE = "FitAbl.db";
 inline constexpr int EXTENSION_LENGTH = 4;
 /// <summary>The tile set string offset of the GTiles set.</summary>
 inline constexpr int32_t GTILES_OFFSET = 0x32;
+/// <summary>
+/// Whether a map with the settings <paramref name="fit"/> (its .fit) is on the GTiles set, by their TerrainTileFile line;
+/// none when they name no set.
+/// </summary>
+inline std::optional<bool> isOnGTiles(std::string_view fit)
+{
+    constexpr std::string_view SET_LINE = "TerrainTileFile";
+    const size_t line = fit.find(SET_LINE);
+    return line == std::string_view::npos
+               ? std::nullopt
+               : std::optional(fit.substr(line, fit.find('\n', line) - line).contains("GTiles"));
+}
+
 /// <summary>The archive buffer the save uses.</summary>
 inline constexpr int ARCHIVE_BUFFER = 0x1000;
 /// <summary>Port-only (Redux HD): how much a map file kept in memory grows by.</summary>

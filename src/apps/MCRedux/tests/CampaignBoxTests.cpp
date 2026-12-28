@@ -1,0 +1,426 @@
+// Port-only (Redux HD): the Campaign box without its window (MCEditor/CampaignDocument.h): what its buttons do to a
+// campaign, what it says is to be put right, and its file, which the map command goes on with. The window is
+// EditorCampaignBoxTests.cpp's. Built as MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorCampaign.h"
+
+#include "../../MCEditor/CampaignDocument.h"
+#include "../../MCEditor/CampaignEdit.h"
+#include "../../MCEditor/CampaignFile.h"
+#include "../../MCEditor/CampaignWrite.h"
+#include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/MissionRecordSet.h"
+
+#include "logistics/MCMapPackage.h"
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace
+{
+    using namespace MCEditorTestFiles;
+    using namespace MCTestCampaign;
+    using Way = CampaignEdit::Way;
+
+    constexpr std::string_view Group = "mc_campaign_box_tests";
+    /// <summary>A build and a package take seconds: this is for a machine with much else to do.</summary>
+    constexpr std::chrono::minutes LongestWrite{2};
+    constexpr std::chrono::milliseconds BetweenLooks{20};
+
+    /// <summary>The campaign on a line, the picked one marked: "Border: patrol *river | : ridge".</summary>
+    std::string Shown(const CampaignEdit& edit)
+    {
+        std::string text;
+
+        for (const CampaignEdit::Line& line : edit.lines())
+        {
+            const std::string mark = line == edit.picked() ? "*" : "";
+            const std::optional<std::string> mission = edit.missionAt(line);
+            text += mission.has_value() ? std::format(" {}{}", mark, *mission)
+                    : line.operation == 0
+                        ? std::format("{}{}:", mark, edit.source().Operations[0].Name)
+                        : std::format(" | {}{}:", mark, edit.source().Operations[line.operation].Name);
+        }
+
+        return text;
+    }
+
+    /// <summary>What is to be put right, a line each, "!" before what stops a distribution file.</summary>
+    std::string Found(const CampaignDocument& campaign)
+    {
+        std::string text;
+
+        for (const CampaignFinding& finding : campaign.findings())
+        {
+            text += std::format("{}{}\n", finding.stops ? "! " : "", finding.text.GetString());
+        }
+
+        return text;
+    }
+
+    bool Has(std::string_view text, std::string_view part)
+    {
+        return text.contains(part);
+    }
+}
+
+TEST_CASE("Campaign box: missions are added, moved and removed, across its operations")
+{
+    CampaignEdit edit;
+    CHECK_EQ(Shown(edit), "*:");
+    CHECK(!edit.canRemove());
+    CHECK(!edit.canMove(Way::Up));
+    CHECK(!edit.canMove(Way::Down));
+    edit.add({"patrol", "river", "patrol", "ridge"});
+    CHECK_EQ(Shown(edit), ": patrol river *ridge");
+    // One that's added goes after the picked one.
+    edit.pick(1);
+    edit.add({"relief"});
+    CHECK_EQ(Shown(edit), ": patrol *relief river ridge");
+
+    // A new operation is the missions after the picked one, or none yet.
+    edit.addOperation();
+    CHECK_EQ(Shown(edit), ": patrol relief | *: river ridge");
+    edit.setOperationName("Crossing");
+    edit.pick(5);
+    edit.addOperation();
+    edit.add({"siege"});
+    CHECK_EQ(Shown(edit), ": patrol relief | Crossing: river ridge | : *siege");
+
+    // Up and Down go from an operation into the next one, and stop at the ends.
+    edit.move(Way::Up);
+    CHECK_EQ(Shown(edit), ": patrol relief | Crossing: river ridge *siege | :");
+    edit.move(Way::Up);
+    edit.move(Way::Up);
+    edit.move(Way::Up);
+    CHECK_EQ(Shown(edit), ": patrol relief *siege | Crossing: river ridge | :");
+    edit.move(Way::Down);
+    CHECK_EQ(Shown(edit), ": patrol relief | Crossing: *siege river ridge | :");
+    edit.pick(1);
+    CHECK(!edit.canMove(Way::Up) || edit.picked().mission.has_value());
+
+    while (edit.canMove(Way::Up))
+    {
+        edit.move(Way::Up);
+    }
+
+    CHECK_EQ(Shown(edit), ": *patrol relief | Crossing: siege river ridge | :");
+
+    while (edit.canMove(Way::Down))
+    {
+        edit.move(Way::Down);
+    }
+
+    CHECK_EQ(Shown(edit), ": relief | Crossing: siege river ridge | : *patrol");
+
+    // An operation moves whole, with its name.
+    edit.pick(2);
+    edit.move(Way::Up);
+    CHECK_EQ(Shown(edit), "*Crossing: siege river ridge | : relief | : patrol");
+    CHECK(!edit.canMove(Way::Up));
+
+    // Taken out, its missions join the one before it, or after the first.
+    edit.remove();
+    CHECK_EQ(Shown(edit), "*: siege river ridge relief | : patrol");
+    edit.pick(5);
+    edit.remove();
+    CHECK_EQ(Shown(edit), "*: siege river ridge relief patrol");
+    CHECK(!edit.canRemove());
+    edit.pick(5);
+    edit.remove();
+    CHECK_EQ(Shown(edit), ": siege river ridge *relief");
+    edit.pick(1);
+    edit.remove();
+    CHECK_EQ(Shown(edit), ": *river ridge relief");
+    edit.remove();
+    edit.remove();
+    edit.remove();
+    CHECK_EQ(Shown(edit), "*:");
+}
+
+TEST_CASE("Campaign box: what is typed is kept on one line, without the spaces around it")
+{
+    CampaignEdit edit;
+    edit.setName("  Frontier Days ");
+    edit.setSummary("Two days on the border,\r\nwith one company.\r\n");
+    edit.setOperationName(" ");
+    CHECK_EQ(edit.source().Name, "Frontier Days");
+    CHECK_EQ(edit.source().Summary, "Two days on the border, with one company.");
+    CHECK_EQ(edit.operationName(), "");
+}
+
+TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one written by hand is the box's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    std::filesystem::remove(CampaignText(game, "frontier"));
+    REQUIRE_EQ(Run({"new", "yard"}).Code, Done);
+    // A ground alone, without a mission's text, isn't a mission to add.
+    REQUIRE_EQ(Run({"new", "waste", "--solo"}).Code, Done);
+    std::filesystem::remove(game.TextPath("waste"));
+
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    CampaignDocument campaign(maps);
+    CHECK(campaign.campaigns().empty());
+    CHECK(!campaign.isChanged());
+    CHECK(campaign.mayGo());
+    CHECK_EQ(campaign.missionsToAdd(), (std::vector<std::string>{"patrol", "river"}));
+    CHECK_EQ(std::string(campaign.titleOf("river").GetString()), "The River");
+    CHECK_EQ(Found(campaign), "! Type a name for the campaign.\n! Add a mission to the campaign.\n");
+    CHECK(!campaign.isReady());
+
+    // Its file gets its name from the campaign's, so that comes first.
+    CHECK(!campaign.save());
+    CHECK_EQ(MCEditorTestGame::Said(), "Type a name for the campaign first.\n");
+    campaign.edit().setName("River");
+    campaign.edit().add({"patrol"});
+    campaign.check();
+    CHECK_EQ(Found(campaign), "");
+    CHECK_EQ(campaign.missionsToAdd(), std::vector<std::string>{"river"});
+    REQUIRE(campaign.save());
+    // Not river, the map's, whose packages it would share its id with.
+    CHECK_EQ(campaign.name(), "river2");
+    CHECK_EQ(Bytes(CampaignText(game, "river2")), "{\n"
+                                                  "  \"format\": 1,\n"
+                                                  "  \"name\": \"River\",\n"
+                                                  "  \"missions\": [\"patrol\"]\n"
+                                                  "}\n");
+    CHECK(!campaign.isChanged());
+    REQUIRE_EQ(campaign.campaigns().size(), 1);
+    CHECK_EQ(campaign.openPlace(), std::optional<size_t>(0));
+    CHECK_EQ(std::string(campaign.campaigns()[0].shown.GetString()), "River (river2)");
+
+    campaign.edit().addOperation();
+    campaign.edit().setOperationName("Crossing");
+    campaign.check();
+    CHECK_EQ(Found(campaign), "! Add a mission to operation 2, or remove the operation.\n");
+    campaign.edit().add({"river"});
+    campaign.check();
+    CHECK(campaign.isReady());
+    CHECK_EQ(
+        Found(campaign),
+        "The player starts with the force and the shop of \"patrol\", the first mission. The game does not use those "
+        "of \"river\".\n"
+        "\"river\" uses a different tile set from \"patrol\". The music and the road speeds of the campaign stay the "
+        "same in all its missions.\n");
+    const std::vector<CampaignEdit::Line> lines = campaign.edit().lines();
+    REQUIRE_EQ(lines.size(), 4);
+    CHECK(campaign.signOf(lines[1]) == FindingTone::Plain);
+    CHECK(campaign.signOf(lines[3]) == FindingTone::Warning);
+    CHECK_EQ(std::string(campaign.textsOf(lines[2])[0].GetString()), "Operation 2, Crossing");
+    CHECK_EQ(std::string(campaign.textsOf(lines[3])[0].GetString()), "1. river");
+    CHECK_EQ(std::string(campaign.textsOf(lines[3])[1].GetString()), "The River");
+    CHECK_EQ(std::string(campaign.textsOf(lines[3])[2].GetString()), "300");
+    CHECK_EQ(campaign.missionsToBuild(), (std::vector<std::string>{"patrol", "river"}));
+
+    // Changes aren't let go without asking.
+    answerNextEditorMessage(IDCANCEL);
+    CHECK(!campaign.mayGo());
+    CHECK_EQ(MCEditorTestGame::Said(), "Save the changes to the campaign \"River\"?\n");
+    CHECK(campaign.isChanged());
+    CHECK(campaign.mayGo());
+    static_cast<void>(MCEditorTestGame::Said());
+    CHECK(!campaign.isChanged());
+
+    // The command goes on with it, and the box with what's written by hand, whose comments stay.
+    const Ran built = Run({"campaign", "river2", "--build"});
+    CHECK_EQ(built.Code, Done);
+    CHECK(Has(built.Text, "River, 2 missions:\n  Operation 1\n    1 patrol\n  Operation 2, Crossing\n    1 river\n"));
+    campaign.readMissions();
+    CHECK(campaign.missionsToBuild().empty());
+    constexpr std::string_view ByHand = R"({
+  // Wren's, for the club.
+  "format": 1,
+  "name": "Frontier Days",
+  "missions": [
+    "patrol",  // short
+    "rivr",
+    "yard",
+    "achilles"
+  ]
+}
+)";
+    WriteBytes(CampaignText(game, "frontier"), ByHand);
+    REQUIRE(campaign.open("frontier"));
+    CHECK_EQ(Found(campaign),
+             "! Remove \"rivr\" from the campaign, or make a solo mission with this name. There is none.\n"
+             "! Remove \"yard\" from the campaign. It is a match map, and a campaign can have only solo missions.\n"
+             "! Open \"achilles\", save it with a new name, and use that mission. A campaign can have only your own "
+             "missions.\n");
+    CHECK(campaign.signOf(campaign.edit().lines()[2]) == FindingTone::Mistake);
+
+    for (int32_t i = 0; i < 3; i++)
+    {
+        campaign.edit().pick(2);
+        campaign.edit().remove();
+    }
+
+    campaign.edit().add({"river"});
+    REQUIRE(campaign.save());
+    const std::string kept = Bytes(CampaignText(game, "frontier"));
+    CHECK(Has(kept, "  // Wren's, for the club.\n"));
+    CHECK(Has(kept, "\"patrol\",  // short\n"));
+    CHECK(!Has(kept, "yard"));
+    CHECK_EQ(Run({"campaign", "frontier"}).Code, Done);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+TEST_CASE(
+    "Campaign box: a file written by hand is never written over unasked, and one it can't show whole stays closed")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-hand");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    CampaignDocument campaign(maps);
+    REQUIRE(campaign.open("frontier"));
+    CHECK(campaign.mayGo());
+
+    // Written by another program since.
+    const std::string others = std::string(Frontier) + "// Another's.\n";
+    WriteBytes(CampaignText(game, "frontier"), others);
+    campaign.edit().setName("Frontier Nights");
+    answerNextEditorMessage(IDNO);
+    CHECK(!campaign.save());
+    CHECK_EQ(MCEditorTestGame::Said(),
+             "frontier.campaign.json was changed after you opened it. Do you want to replace it? "
+             "The changes in the file will be lost.\n");
+    CHECK_EQ(Bytes(CampaignText(game, "frontier")), others);
+    CHECK(campaign.isChanged());
+    CHECK(campaign.save());
+    static_cast<void>(MCEditorTestGame::Said());
+    CHECK(Has(Bytes(CampaignText(game, "frontier")), "\"name\": \"Frontier Nights\""));
+
+    // One with a word the box doesn't know would lose it.
+    WriteBytes(CampaignText(game, "odd"), "{\n\"format\": 1,\n\"name\": \"Odd\",\n\"music\": \"mine\",\n"
+                                          "\"missions\": [\"patrol\"]\n}");
+    CHECK(!campaign.open("odd"));
+    const std::string said = MCEditorTestGame::Said();
+    CHECK(said.starts_with("Repair odd.campaign.json in a text editor first."));
+    CHECK(Has(said, "Line 4: \"music\" isn't known here"));
+    CHECK_EQ(campaign.name(), "frontier");
+    CHECK(!campaign.open("gone"));
+    CHECK_EQ(MCEditorTestGame::Said(), "The editor cannot read gone.campaign.json.\n");
+
+    // A file that can't be written leaves the campaign changed.
+    campaign.edit().setName("Frontier");
+    {
+        const WithoutRights locked(game.DataFolder() / "Missions", std::filesystem::perms::owner_write);
+        CHECK(!campaign.save());
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "The editor cannot write frontier.campaign.json.\n");
+    CHECK(campaign.isChanged());
+
+    // Names a campaign can't have, and one of the game's.
+    campaign.startNew();
+    campaign.edit().add({"patrol"});
+    campaign.edit().setName("Desperate measures");
+    campaign.check();
+    CHECK_EQ(Found(campaign), "! Give the campaign a different name. The game has a campaign with the name "
+                              "\"Desperate measures\".\n");
+    campaign.edit().setName("The \"Frontier\"");
+    campaign.check();
+    CHECK_EQ(Found(campaign), "! The name of the campaign can't have a \" in it.\n");
+    WriteBytes(CampaignText(game, "patrol"), Frontier);
+    REQUIRE(campaign.open("patrol"));
+    CHECK(Found(campaign).starts_with("! Give the file patrol.campaign.json a different name."));
+    CHECK_EQ(newCampaignName("Frontier War: the 2nd!"), "frontier_war_the");
+    CHECK_EQ(newCampaignName("Frontier"), "frontier2");
+    CHECK_EQ(newCampaignName("***"), "mycampaign");
+}
+
+TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by the map command, a mission at a time")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    setCampaignCommand(MCTest::Program());
+    const MCEditorTestGame game("campaign-box-write");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    const MCScratchFolder sent(Group, "sent");
+    const std::filesystem::path file = sent.Path() / "two days.mcgmap";
+
+    const auto written = [](CampaignWrite& write)
+    {
+        const auto until = std::chrono::steady_clock::now() + LongestWrite;
+        std::vector<std::string> steps;
+
+        for (write.update(); !write.isDone() && std::chrono::steady_clock::now() < until; write.update())
+        {
+            if (const std::string step = write.stepText().GetString(); steps.empty() || steps.back() != step)
+            {
+                steps.push_back(step);
+            }
+
+            std::this_thread::sleep_for(BetweenLooks);
+        }
+
+        REQUIRE(write.isDone());
+        return steps;
+    };
+
+    {
+        CampaignWrite write("frontier", {"patrol", "river"}, {.author = "Wren", .version = "1"}, file);
+        CHECK_EQ(written(write), (std::vector<std::string>{"Building patrol, 1 of 2", "Building river, 2 of 2",
+                                                           "Writing two days.mcgmap"}));
+        CHECK_EQ(std::string(write.why().GetString()), "");
+        CHECK(write.isWritten());
+    }
+
+    const MCMapPackage::MCResult<MCMapPackage::MCPackage> read = MCMapPackage::Read(file);
+    REQUIRE(read.has_value());
+    CHECK(read->List.Facts.Kind == MCMapPackage::MCKind::Campaign);
+    CHECK_EQ(read->List.Facts.Name, "Frontier Days");
+    CHECK_EQ(read->List.Facts.Authors, std::vector<std::string>{"Wren"});
+
+    // One that stops part way leaves the file there as it was, and says what to do.
+    const std::string before = Bytes(file);
+    WriteBytes(game.TextPath("river"), "{ \"format\": 1, \"kind\": \"solo\" }");
+    {
+        CampaignWrite write("frontier", {"river"}, {.author = "Wren", .version = "2"}, file);
+        written(write);
+        CHECK(!write.isWritten());
+        CHECK_EQ(std::string(write.why().GetString()), "Open \"river\" and correct the mistakes that the Problems list "
+                                                       "shows. The editor cannot build it.");
+    }
+
+    CHECK_EQ(Bytes(file), before);
+    {
+        CampaignWrite write("frontier", {"patrol", "patrol"}, {.author = "Wren", .version = "2"}, file);
+        write.cancel();
+        written(write);
+        CHECK(!write.isWritten());
+        CHECK_EQ(std::string(write.why().GetString()), "");
+    }
+
+    CHECK_EQ(Bytes(file), before);
+}
+
+#endif

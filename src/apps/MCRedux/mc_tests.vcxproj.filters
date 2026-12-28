@@ -64,6 +64,9 @@
     <ClCompile Include="tests\CameraTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CampaignBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CampaignEventTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -677,6 +680,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorCampaign.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\EditorGlobalMap.h">
