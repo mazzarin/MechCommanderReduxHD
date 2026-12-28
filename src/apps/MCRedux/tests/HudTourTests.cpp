@@ -398,17 +398,18 @@ namespace
 
     // Recorded on personal cacbd876 (mission 1, the tests' 640x480 window, the software renderer).
     // From the salvage on again on 15 Dec, the knocked-out Uller's smoke rolling dice of its own (MCShowDice). Its first
-    // three again for OB-310, the palette's arrow pushed over the open palette until the tour closes it.
+    // three again for OB-310, the palette's arrow pushed over the open palette until the tour closes it. The four with the
+    // DATA page again for OB-322, the rank further from the callsign.
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
         {"the objectives revealed", 0xcf698941},
-        {"pages by key", 0xf0e7448f},
-        {"pages by tab", 0x0ce68ece},
+        {"pages by key", 0x3c5d34ef},
+        {"pages by tab", 0xc8a7135e},
         {"palette and map hidden", 0xc6f27e4d},
         {"palette and map back", 0x99169d99},
         {"cards pick", 0x79cf495f},
         {"box select", 0x846cd68a},
-        {"card orders", 0x17502aea},
-        {"data views", 0x417c53f0},
+        {"card orders", 0x8f0cf6ea},
+        {"data views", 0x268d3064},
         {"lance linked", 0x27b3693b},
         {"point killed", 0xa3254ecd},
         {"refit hover", 0x3c746a1b},
@@ -417,7 +418,7 @@ namespace
         {"salvage", 0x1ca53c66},
         {"map zoom and click", 0xf0307e88},
     });
-    constexpr uint32_t RecordedTour = 0x4c0229b0;
+    constexpr uint32_t RecordedTour = 0x7db2a39c;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;
@@ -2357,7 +2358,50 @@ TEST_CASE_ISOLATED(
     // 1998's card: its name from column 5 of a ground that ends at 0x31.
     constexpr int32_t NameLeft = 5;
     constexpr int32_t GroundRight = 0x31;
-    CHECK(NameLeft + WhiteFont->Width(std::string_view("FIRESTORM")) <= GroundRight + 1);
+    constexpr std::string_view LongestCallsign = "FIRESTORM";
+    CHECK(NameLeft + WhiteFont->Width(LongestCallsign) <= GroundRight + 1);
+
+    // OB-322 (fixed): DATA writes the rank clear of it. 1998's stood over its last letter.
+    constexpr int32_t CallsignLeft = 10;
+    constexpr int32_t CallsignTop = 0x23;
+    constexpr uint8_t Ranks = 4;
+    const std::shared_ptr<MCMechWarrior> pilot = GetMoverFromPartId(FirstMech)->GetPilot();
+    pilot->Callsign = LongestCallsign;
+    SendCommandKey(MCKeyCommand::Info, true);
+    ClickMiddle(Card(FirstMech));
+    SendCommandKey(MCKeyCommand::Info, false);
+    REQUIRE(TacticalInterface()->Battle().Page == MCTacmapPage::Info);
+    const uint8_t rank = pilot->Rank;
+    // The callsign's pixels as the page shows them beside a rank; past the last there is none to write.
+    const auto callsignBeside = [&](uint8_t shown) -> std::vector<uint8_t>
+    {
+        pilot->Rank = shown;
+        Frames(SettleFrames);
+        const std::vector<uint8_t> screen = MCScreenInput::ShownScreen();
+        std::vector<uint8_t> callsign;
+
+        for (int32_t y = CallsignTop; y < CallsignTop + WhiteFont->Height(); y++)
+        {
+            const int32_t row = (TacticalMap()->GlobalY() + y) * ScreenWindow()->Width() + TacticalMap()->GlobalX();
+            const auto from = screen.begin() + row + CallsignLeft;
+            callsign.insert(callsign.end(), from, from + WhiteFont->Width(LongestCallsign));
+        }
+
+        return callsign;
+    };
+
+    const std::vector<uint8_t> alone = callsignBeside(Ranks);
+    CHECK(std::ranges::count(alone, alone.front()) < std::ssize(alone));
+
+    for (uint8_t shown = 0; shown < Ranks; shown++)
+    {
+        const MCTest::Scope scope(std::format("rank {}", shown));
+        CHECK(callsignBeside(shown) == alone);
+    }
+
+    pilot->Rank = rank;
+    PressCommandKey(MCKeyCommand::MapPage);
+    Frames(SettleFrames);
 
     // The chat's box on the map (MCTacticalMap's), the typed line's letters past its team button, white its caret.
     constexpr int32_t ChatLeft = 6;
