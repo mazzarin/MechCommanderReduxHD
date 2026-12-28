@@ -201,6 +201,12 @@ auto MCGlobalMap::Read(MCFile& mapFile, std::shared_ptr<MCPriorityQueue> openLis
                                            map->NumDoorLinks));
     }
 
+    // (Every map's, 1998's editors' and ours: ground opened in the battle is numbered by its sector.)
+    if (map->SectorDim != DefaultSectorDim)
+    {
+        return std::unexpected(std::format("sectors of {} tiles, not {}", map->SectorDim, DefaultSectorDim));
+    }
+
     const uint64_t needed = count(map->Width) * count(map->Height) * (small ? 1 : 2) +
                             count(map->NumDoorInfos) * sizeof(MCDoorInfo) + count(map->NumAreas) * AreaRecordSize +
                             count(map->NumDoorLinks) * sizeof(MCDoorLink) + count(totalDoors) * DoorRecordSize +
