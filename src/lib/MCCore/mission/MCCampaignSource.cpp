@@ -135,7 +135,7 @@ namespace
                 }
             }
 
-            if (const size_t there = Operations().size(); there > 0 && list.Items.size() > there)
+            if (const size_t there = Operations().size(); list.Items.size() > there)
             {
                 _mistakes.Lost(list.Items[there].Start,
                                std::format("{} has {} names, and {} has {} {}: put the missions of an operation in [ ]",
@@ -336,7 +336,9 @@ namespace
             [&] { return MCOrderedJson(campaign.Summary); });
         put(MissionsKey, missionsOf(campaign) == missionsOf(before), true,
             [&] { return MissionsJson(campaign, MCOldWords(old)); });
-        put(OperationsKey, names == NamesJson(before.Operations), !names.empty(), [&] { return names; });
+        // Names the text has for no operation, all of them empty, would be a mistake once there are fewer.
+        const bool fits = !old.contains(OperationsKey) || old[OperationsKey].size() <= campaign.Operations.size();
+        put(OperationsKey, fits && names == NamesJson(before.Operations), !names.empty(), [&] { return names; });
         return json;
     }
 }
@@ -465,7 +467,9 @@ std::string MCCampaignText(const MCCampaignSource& campaign, std::string_view ol
     {
         const MCOrderedJson now = JsonOf(said, before.Campaign, text->Value);
 
-        if (std::string changed = MCJsonText::Changed(old, text->Value, now); MCReadCampaign(changed).Campaign == said)
+        std::string changed = MCJsonText::Changed(old, text->Value, now);
+
+        if (const MCCampaignReading read = MCReadCampaign(changed); read.IsWhole && read.Campaign == said)
         {
             return changed;
         }

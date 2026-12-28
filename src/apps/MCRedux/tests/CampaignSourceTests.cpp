@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "lib/MCJsonText.h"
 #include "mission/MCCampaignSource.h"
 
 #include <algorithm>
@@ -217,6 +218,8 @@ TEST_CASE("Campaign text: one written by hand keeps its comments and its layout,
             const std::string again = MCCampaignText(campaign, old);
             CheckIn(MCReadCampaign(again).Campaign == campaign, again);
             CheckIn(again.contains("// For Wren's group."), again);
+            // In one list, a mission that moved has its comment with it.
+            CheckIn(!cuts.empty() || MCJsonText::LostComments(old, again).empty(), again);
         }
     } while (std::ranges::next_permutation(missions).found);
 }
@@ -237,11 +240,26 @@ TEST_CASE("Campaign text: only one whose every word was read is one to write aga
         CheckIn(!isWhole(TextWith(more)), more);
     }
 
+    // Names without an operation to have them.
+    CHECK(!isWhole(R"({ "format": 1, "name": "Frontier", "missions": [], "operations": ["Border"] })"));
     CHECK(!isWhole(R"({ "format": 1, "name": "Frontier", "missions": ["patrol", "Patrol"] })"));
     CHECK(!isWhole(R"({ "format": 1, "name": "Frontier", "missions": ["patrol", 7] })"));
     CHECK(!isWhole(R"({ "format": 2, "name": "Frontier", "missions": ["patrol"] })"));
     CHECK(!isWhole(R"({ "format": 1, "name": "Frontier" "missions": ["patrol"] })"));
     CHECK(!isWhole("[]"));
+
+    // What is written is whole too, with fewer operations than the old text has names for.
+    const std::string named =
+        R"({ "format": 1, "name": "Frontier", "missions": ["a", ["b"]], "operations": ["", ""] })";
+    CHECK(isWhole(named));
+
+    for (const std::vector<MCCampaignOperation>& fewer :
+         std::vector<std::vector<MCCampaignOperation>>{{{.Name = "", .Missions = {"a", "b"}}}, {}})
+    {
+        const MCCampaignSource left{.Name = "Frontier", .Operations = fewer};
+        const std::string text = MCCampaignText(left, named);
+        CheckIn(isWhole(text) && MCReadCampaign(text).Campaign == left, text);
+    }
 
     // Such a text isn't written over with its comments: the new one is whole.
     const MCCampaignSource campaign{.Name = "Frontier", .Operations = {{.Name = "", .Missions = {"patrol"}}}};

@@ -310,6 +310,58 @@ TEST_CASE("things whose order counts are written in their new order, each with i
     CHECK_EQ(MCJsonText::Changed(Text, before, after), std::string(Text));
 }
 
+TEST_CASE("a value moved in its list takes its comments along")
+{
+    constexpr std::string_view Text = R"({
+  "missions": [
+    "patrol", // by day
+    // Wren's
+    "river",
+    "relief"
+  ]
+}
+)";
+    const MCOrderedJson before = MCJsonText::Read(Text)->Value;
+    CHECK_EQ(MCJsonText::Changed(Text, before, Json(R"({"missions": ["river", "relief", "patrol"]})")), R"({
+  "missions": [
+    // Wren's
+    "river",
+    "relief",
+    "patrol" // by day
+  ]
+}
+)");
+    // Beside one that's new and one that's gone.
+    CHECK_EQ(MCJsonText::Changed(Text, before, Json(R"({"missions": ["river", "siege", "patrol"]})")), R"({
+  "missions": [
+    // Wren's
+    "river",
+    "siege",
+    "patrol" // by day
+  ]
+}
+)");
+    // The first right after the bracket, and all of them on a line.
+    constexpr std::string_view Beside = "{ \"missions\": [\"patrol\", // by day\n    \"river\"] }";
+    CHECK_EQ(MCJsonText::Changed(Beside, Json(R"({"missions": ["patrol", "river"]})"),
+                                 Json(R"({"missions": ["river", "patrol"]})")),
+             "{ \"missions\": [\n    \"river\",\n    \"patrol\" // by day\n] }");
+    CHECK_EQ(MCJsonText::Changed(R"({ "a": [1, 2, 3] })", Json(R"({"a": [1, 2, 3]})"), Json(R"({"a": [3, 1, 2]})")),
+             R"({ "a": [3, 1, 2] })");
+    CHECK_EQ(MCJsonText::Changed(R"({ "a": [1, 2, 3] })", Json(R"({"a": [1, 2, 3]})"), Json(R"({"a": [2, 3, 1]})")),
+             R"({ "a": [2, 3, 1] })");
+}
+
+TEST_CASE("a text's comments are told from its words, and those another hasn't are found")
+{
+    constexpr std::string_view Text =
+        "// One  \r\n{ \"a\": \"no // comment, \\\" nor /* this */\", /* two */ \"b\": 1 } // One\n";
+    CHECK_EQ(MCJsonText::Comments(Text), (std::vector<std::string>{"// One", "/* two */", "// One"}));
+    CHECK_EQ(MCJsonText::LostComments(Text, "{} // One"), (std::vector<std::string>{"/* two */", "// One"}));
+    CHECK(MCJsonText::LostComments(Text, Text).empty());
+    CHECK(MCJsonText::Comments("{ /* not ended").empty());
+}
+
 TEST_CASE("a new mission's text has a line a thing")
 {
     const MCOrderedJson value = Json(R"({"format": 1, "none": {}, "units": {"a": {"at": [1, 2]}, "b": {"at": [3, 4],
