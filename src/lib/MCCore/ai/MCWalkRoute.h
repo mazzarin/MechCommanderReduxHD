@@ -60,6 +60,9 @@ struct MCRouteAsk
     int32_t OverlayLevel = 0;
     /// <summary>Teammates' routes to keep off where that isn't much longer; null for none.</summary>
     std::shared_ptr<const MCBusyCells> Busy;
+    /// <summary>The cells units stand on, not to go by over ground opened in the battle (ai/MCOpenedGround.h): a gap can be
+    /// as narrow as the units in it.</summary>
+    std::vector<MCRouteCell> Standing;
     /// <summary>The mission's time, to take for the rest of a group that there's no way to a goal, once one of them has
     /// looked; none to look each time.</summary>
     std::optional<float> Now;

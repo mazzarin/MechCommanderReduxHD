@@ -29,6 +29,8 @@ namespace
     constexpr uint32_t WalkGesture = 4;
     /// <summary>MCMechWarrior::CalcMovePath's flags that have the whole way planned again.</summary>
     constexpr uint32_t StartsOver = 0x100 | 0x200;
+    /// <summary>MCMoveOrders::GoalType of a unit sent nowhere.</summary>
+    constexpr int32_t NoGoal = -1;
 
     /// <summary>Whether <paramref name="mover"/> is a player's: the one here, or in a match anyone's.</summary>
     auto IsPlayers(MCMover& mover) -> bool
@@ -82,6 +84,38 @@ namespace
         }
 
         return units;
+    }
+
+    /// <summary>
+    /// The cells other units than <paramref name="mover"/> stand on, none of them on its way or about to be: those a leg's
+    /// path can't go by either (MCMoveMap::PlaceMovers).
+    /// </summary>
+    auto StandingCells(const MCMover& mover) -> std::vector<MCRouteCell>
+    {
+        std::vector<MCRouteCell> cells;
+
+        for (const std::shared_ptr<MCObjectList>& side : AllMechLists())
+        {
+            for (const std::shared_ptr<MCBaseObject>& object : *side)
+            {
+                if (object.get() == &mover || !IsMoverClass(object->ObjectClass) ||
+                    object->ObjectClass == MCObjectClass::Elemental)
+                {
+                    continue;
+                }
+
+                auto& unit = static_cast<MCMover&>(*object);
+                const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
+
+                if (unit.IsDisabled() == 0 && pilot != nullptr && pilot->MoveOrders.GoalType == NoGoal &&
+                    pilot->MovePathRequest.lock() == nullptr)
+                {
+                    cells.push_back(MCScenarioMap::MapCellAt(unit.GetPosition()));
+                }
+            }
+        }
+
+        return cells;
     }
 }
 
@@ -166,15 +200,29 @@ auto MCGroupMoves::PlanRoute(MCMover& mover, MCVector3D start, MCVector3D goal) 
     }
 
     MCMoveOrders& orders = mover.GetPilot()->MoveOrders;
-    const MCRouteAsk ask{.Start = start,
-                         .Goal = goal,
-                         .Alignment = mover.GetAlignment(),
-                         .OverlayLevel = mover.GetOverlayWeightClass(),
-                         .Busy = Busy(mover),
-                         .Now = ScenarioTime};
+    MCRouteAsk ask{.Start = start,
+                   .Goal = goal,
+                   .Alignment = mover.GetAlignment(),
+                   .OverlayLevel = mover.GetOverlayWeightClass(),
+                   .Busy = Busy(mover),
+                   .Now = ScenarioTime};
+
+    if (MCOpenedGround::Any(GlobalMoveMap(), GameMap()))
+    {
+        ask.Standing = StandingCells(mover);
+    }
+
     PathManager().NoteWholeMapSearch();
     std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> path{};
-    const int32_t steps = MCFindWalkRoute(GlobalMoveMap(), GameMap(), ask, path, orders.Route);
+    int32_t steps = MCFindWalkRoute(GlobalMoveMap(), GameMap(), ask, path, orders.Route);
+
+    if (steps == 0 && !ask.Standing.empty())
+    {
+        // No way but through a gap units stand in: it goes there and waits for them, as at any door.
+        ask.Standing.clear();
+        steps = MCFindWalkRoute(GlobalMoveMap(), GameMap(), ask, path, orders.Route);
+    }
+
     const auto legs = std::span(path).first(static_cast<size_t>(steps));
 
     // On a walk it goes by 1998's route, unless ground 1998's knows nothing of is on the shortest.

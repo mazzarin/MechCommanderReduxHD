@@ -5,9 +5,10 @@
 // 1998's long routes go round them once burnt down or knocked down too, though a unit walks through. Here a sector's
 // opened tiles are an area of their own, with a door wherever they meet open ground of another.
 //
-// Nothing of it is kept: an area and a door are worked out from the map's tiles as they stand, and numbered by their
+// Nothing of it is saved: an area and a door are worked out from the map's tiles as they stand, and numbered by their
 // place, past the file's. So a route's numbers stay the same ground's as more of it opens, in a battle loaded again and
-// in every player's game, and what 1998's search reads stays the file's.
+// in every player's game, and what 1998's search reads stays the file's. Which areas it joins is kept until the ground
+// changes (MCGlobalMap::OpenedGroups).
 
 class MCGlobalMap;
 class MCScenarioMap;
@@ -20,12 +21,12 @@ namespace MCOpenedGround
     /// <summary>The area of a tile: the file's (MCGlobalMap::CalcArea), or its sector's opened ground; -1 for none.</summary>
     [[nodiscard]] int32_t AreaOf(const MCGlobalMap& areas, const MCScenarioMap& map, int32_t tileR, int32_t tileC);
 
-    /// <summary>Whether the map has any opened ground. (A look at each of its tiles: for an order, not a frame.)</summary>
-    [[nodiscard]] bool Any(const MCGlobalMap& areas, const MCScenarioMap& map);
+    /// <summary>Whether the map has any opened ground.</summary>
+    [[nodiscard]] bool Any(MCGlobalMap& areas, const MCScenarioMap& map);
 
-    /// <summary>Whether two tiles (row, column) each in an area may be joined where the file's areas aren't: some ground is
-    /// opened (<see cref="Any"/>).</summary>
-    [[nodiscard]] bool MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
+    /// <summary>Whether, some ground being opened (<see cref="Any"/>), there may be a way between two tiles (row, column):
+    /// the file's open doors and opened ground's join their areas.</summary>
+    [[nodiscard]] bool MayJoin(MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
                                const std::array<int32_t, 2>& to);
 
     /// <summary>Whether <paramref name="area"/> is opened ground's, not the file's.</summary>
@@ -34,7 +35,8 @@ namespace MCOpenedGround
     /// <summary>The area a route's leg goes through.</summary>
     [[nodiscard]] MCGlobalMapArea LegArea(const MCGlobalMap& areas, int32_t area);
 
-    /// <summary>The door a route's leg goes out by. One of opened ground is closed (Open 0) where its cells aren't open.</summary>
+    /// <summary>The door a route's leg goes out by. One of opened ground is closed (Open 0) where its cells aren't open, or
+    /// the area on either side is closed (a blown bridge's).</summary>
     [[nodiscard]] MCGlobalMapDoor LegDoor(const MCGlobalMap& areas, const MCScenarioMap& map, int32_t door);
 
     /// <summary>

@@ -858,6 +858,13 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
                 {
                     numSteps -= (selectionIndex / GroupMoveTrailLen[1]) * GroupMoveTrailLen[0];
 
+                    // Port-only (Redux HD): nor is one on a walk by opened ground, whose last leg can be a step long where
+                    // 1998's route round had more.
+                    if (!MoveOrders.Route.empty())
+                    {
+                        numSteps = std::max(numSteps, 1);
+                    }
+
                     if (numSteps < 1)
                     {
                         trimFailed = true;

@@ -1504,11 +1504,19 @@ auto MCGlobalMap::GetPathCost(int32_t startArea, int32_t goalArea) const -> int3
 auto MCGlobalMap::CloseDoor(int32_t door) -> void
 {
     Doors[static_cast<size_t>(door)].Open = 0;
+    GroundChanged();
+}
+
+auto MCGlobalMap::GroundChanged() -> void
+{
+    NoWay.reset();
+    OpenedGroups.reset();
 }
 
 auto MCGlobalMap::CloseArea(int32_t area) -> void
 {
     Areas[static_cast<size_t>(area)].Closed = 1;
+    GroundChanged();
 
     for (const MCDoorInfo& info : AreaDoors(area))
     {

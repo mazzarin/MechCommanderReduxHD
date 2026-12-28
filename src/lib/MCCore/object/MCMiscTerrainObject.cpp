@@ -240,6 +240,7 @@ auto MCMiscTerrainObject::EndTurn() -> bool
     int32_t tileR;
     int32_t tileC;
     MCMapTile& tile = TileAt(*this, tileR, tileC);
+    const uint32_t before = tile.Cells;
 
     if (Kind == MCMiscTerrainKind::Bridge)
     {
@@ -252,6 +253,11 @@ auto MCMiscTerrainObject::EndTurn() -> bool
     else if (IsWall(Kind))
     {
         SetAllCells(tile, 1);
+    }
+
+    if (tile.Cells != before)
+    {
+        GlobalMoveMap().GroundChanged();
     }
 
     return false;
@@ -406,6 +412,7 @@ auto MCMiscTerrainObject::SetDamage(float newDamage) -> void
         MCMapTile& tile = TileAt(*this, tileR, tileC);
         tile.Overlay = (tile.Overlay & 0xffffffbf) | 0x3f;
         ClearForestCells(tile);
+        GlobalMoveMap().GroundChanged();
         return;
     }
 
@@ -430,6 +437,8 @@ auto MCMiscTerrainObject::SetDamage(float newDamage) -> void
         {
             SetAllCells(tile, 1);
         }
+
+        GlobalMoveMap().GroundChanged();
     }
 }
 

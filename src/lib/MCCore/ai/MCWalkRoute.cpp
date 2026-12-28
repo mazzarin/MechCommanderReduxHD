@@ -121,7 +121,8 @@ namespace
                 return beside;
             }
 
-            if (_Ask.Now.has_value())
+            // (Kept from it by units that stand there, there may be a way.)
+            if (_Ask.Now.has_value() && !_KeptOff)
             {
                 _Areas.NoWay = {.Goal = _Goal,
                                 .Alignment = _Ask.Alignment,
@@ -221,6 +222,11 @@ namespace
                    (TileOf(row, col).Walkable >> (row % MapCellDim * MapCellDim + col % MapCellDim) & 1u) != 0;
         }
 
+        auto StoodOn(int32_t row, int32_t col) const -> bool
+        {
+            return std::ranges::contains(_Ask.Standing, MCRouteCell{row, col});
+        }
+
         /// <summary>The least a walk from the cell to the goal costs.</summary>
         auto Left(int32_t row, int32_t col) const -> int32_t
         {
@@ -267,9 +273,18 @@ namespace
                     }
 
                     int32_t door = NoCell;
+                    const int32_t toArea = TileOf(toR, toC).Area;
+
+                    // (Nor across between two of them, as a leg's path can't.)
+                    if ((MCOpenedGround::IsOpenedArea(_Areas, area) || MCOpenedGround::IsOpenedArea(_Areas, toArea)) &&
+                        (StoodOn(row, col) || StoodOn(toR, toC) || (across && StoodOn(toR, col) && StoodOn(row, toC))))
+                    {
+                        _KeptOff = true;
+                        continue;
+                    }
 
                     // Into another area only through a door of theirs, straight.
-                    if (const int32_t toArea = TileOf(toR, toC).Area; toArea != area)
+                    if (toArea != area)
                     {
                         door = across ? NoCell
                                       : MCOpenedGround::DoorBetween(_Areas, _Map, area, toArea, {row, col}, {toR, toC});
@@ -292,6 +307,8 @@ namespace
         int32_t _Rows;
         MCMemory& _Memory;
         MCRouteCell _Goal{};
+        /// <summary>Whether a unit that stands there (MCRouteAsk::Standing) kept the search from a step.</summary>
+        bool _KeptOff = false;
     };
 
     /// <summary>The metres of a walk of <paramref name="cost"/>.</summary>

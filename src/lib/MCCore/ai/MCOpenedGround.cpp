@@ -5,6 +5,7 @@
 #include "ai/MCScenarioMap.h"
 
 #include <limits>
+#include <numeric>
 #include <tuple>
 
 namespace
@@ -104,11 +105,119 @@ namespace
         return passable(edge.First) && passable(edge.Second());
     }
 
-    /// <summary>Whether units go from <paramref name="area"/> over an edge: over a bridge's, only at its ends.</summary>
+    /// <summary>Whether units go from <paramref name="area"/> over an edge: over a bridge's, only at its ends, and not once
+    /// it's blown.</summary>
     auto LeadsOver(const MCGlobalMap& areas, int32_t area, const MCEdge& edge) -> bool
     {
-        const int32_t type = MCOpenedGround::LegArea(areas, area).Type;
-        return type == PlainArea || type == (edge.Down ? NorthSouthBridge : EastWestBridge);
+        const MCGlobalMapArea leaves = MCOpenedGround::LegArea(areas, area);
+        return leaves.Closed == 0 &&
+               (leaves.Type == PlainArea || leaves.Type == (edge.Down ? NorthSouthBridge : EastWestBridge));
+    }
+
+    /// <summary>The map's opened tiles.</summary>
+    auto OpenedTiles(const MCGlobalMap& areas, const MCScenarioMap& map) -> std::vector<MCCell>
+    {
+        std::vector<MCCell> tiles;
+
+        for (int32_t tileR = 0; tileR < map.Height; tileR++)
+        {
+            for (int32_t tileC = 0; tileC < map.Width; tileC++)
+            {
+                if (IsOpened(map.TileAt(tileR, tileC)) && areas.CalcArea(tileR, tileC) < 0)
+                {
+                    tiles.push_back({tileR, tileC});
+                }
+            }
+        }
+
+        return tiles;
+    }
+
+    /// <summary>The edges between a tile's cells and those of the four beside it.</summary>
+    auto EdgesRound(const MCCell& tile) -> std::vector<MCEdge>
+    {
+        const int32_t row = tile[0] * MapCellDim;
+        const int32_t col = tile[1] * MapCellDim;
+        std::vector<MCEdge> edges;
+
+        for (int32_t along = 0; along < MapCellDim; along++)
+        {
+            for (const int32_t side : {-1, MapCellDim - 1})
+            {
+                edges.push_back({.First = {row + side, col + along}, .Down = true});
+                edges.push_back({.First = {row + along, col + side}});
+            }
+        }
+
+        return edges;
+    }
+
+    /// <summary>The areas' groups (MCGlobalMap::OpenedGroups), worked out if they aren't yet.</summary>
+    auto GroupsOf(MCGlobalMap& areas, const MCScenarioMap& map) -> const std::vector<int32_t>&
+    {
+        if (areas.OpenedGroups.has_value())
+        {
+            return *areas.OpenedGroups;
+        }
+
+        std::vector<int32_t>& groups = areas.OpenedGroups.emplace();
+        const std::vector<MCCell> tiles = OpenedTiles(areas, map);
+
+        if (tiles.empty())
+        {
+            return groups;
+        }
+
+        groups.resize(
+            static_cast<size_t>(FirstArea(areas) + SectorsIn(areas, areas.Height) * SectorsIn(areas, areas.Width)));
+        std::iota(groups.begin(), groups.end(), 0);
+
+        // Until all are joined, an area names one of a lower number joined to it; a group goes by its lowest.
+        const auto groupOf = [&groups](int32_t area) -> int32_t
+        {
+            while (groups[static_cast<size_t>(area)] != area)
+            {
+                area = groups[static_cast<size_t>(area)];
+            }
+
+            return area;
+        };
+
+        const auto join = [&](int32_t one, int32_t other)
+        {
+            const int32_t first = groupOf(one);
+            const int32_t second = groupOf(other);
+            groups[static_cast<size_t>(std::max(first, second))] = std::min(first, second);
+        };
+
+        for (const MCGlobalMapDoor& door : std::span(areas.Doors).first(static_cast<size_t>(areas.NumDoors)))
+        {
+            if (door.Open != 0)
+            {
+                join(door.Area[0], door.Area[1]);
+            }
+        }
+
+        for (const MCCell& tile : tiles)
+        {
+            for (const MCEdge& edge : EdgesRound(tile))
+            {
+                const auto [one, other] = SidesOf(areas, map, edge);
+
+                // (Whether its cells are open just now is the search's to see: a gate or a building there may give way.)
+                if (one >= 0 && other >= 0 && LeadsOver(areas, one, edge) && LeadsOver(areas, other, edge))
+                {
+                    join(one, other);
+                }
+            }
+        }
+
+        for (int32_t& group : groups)
+        {
+            group = groupOf(group);
+        }
+
+        return groups;
     }
 }
 
@@ -131,26 +240,24 @@ auto MCOpenedGround::AreaOf(const MCGlobalMap& areas, const MCScenarioMap& map, 
     return area <= std::numeric_limits<int16_t>::max() ? area : -1;
 }
 
-auto MCOpenedGround::Any(const MCGlobalMap& areas, const MCScenarioMap& map) -> bool
+auto MCOpenedGround::Any(MCGlobalMap& areas, const MCScenarioMap& map) -> bool
 {
-    for (int32_t tileR = 0; tileR < map.Height; tileR++)
-    {
-        for (int32_t tileC = 0; tileC < map.Width; tileC++)
-        {
-            if (IsOpened(map.TileAt(tileR, tileC)) && areas.CalcArea(tileR, tileC) < 0)
-            {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    return !GroupsOf(areas, map).empty();
 }
 
-auto MCOpenedGround::MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
+auto MCOpenedGround::MayJoin(MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
                              const std::array<int32_t, 2>& to) -> bool
 {
-    return AreaOf(areas, map, from[0], from[1]) >= 0 && AreaOf(areas, map, to[0], to[1]) >= 0 && Any(areas, map);
+    const int32_t one = AreaOf(areas, map, from[0], from[1]);
+    const int32_t other = AreaOf(areas, map, to[0], to[1]);
+
+    if (one < 0 || other < 0 || !Any(areas, map))
+    {
+        return false;
+    }
+
+    const std::vector<int32_t>& groups = GroupsOf(areas, map);
+    return groups[static_cast<size_t>(one)] == groups[static_cast<size_t>(other)];
 }
 
 auto MCOpenedGround::IsOpenedArea(const MCGlobalMap& areas, int32_t area) -> bool
@@ -182,7 +289,11 @@ auto MCOpenedGround::LegDoor(const MCGlobalMap& areas, const MCScenarioMap& map,
     MCEdge first = EdgeOf(areas, door);
     const std::array<int32_t, 2> sides = SidesOf(areas, map, first);
     const auto isDoor = [&](const MCEdge& edge) -> bool
-    { return sides[0] >= 0 && sides[1] >= 0 && SidesOf(areas, map, edge) == sides && IsOpen(map, edge); };
+    {
+        return sides[0] >= 0 && sides[1] >= 0 && SidesOf(areas, map, edge) == sides && IsOpen(map, edge) &&
+               LeadsOver(areas, sides[0], edge) && LeadsOver(areas, sides[1], edge);
+    };
+
     int32_t length = 0;
 
     if (isDoor(first))
