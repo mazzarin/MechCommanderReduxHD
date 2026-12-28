@@ -260,6 +260,8 @@ private:
         MCStage Stage = MCStage::Making;
         uint32_t Offer = 0;
         MCLease Lease = MCLease::Lease;
+        /// <summary>The number of the 'Mech RETURN gives back.</summary>
+        uint32_t GivesBack = 0;
         uint32_t Cuts = 0;
 
         bool operator==(const MCTurn&) const = default;

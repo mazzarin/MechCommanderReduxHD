@@ -194,10 +194,12 @@ MCTradeTable::MCTurn MCTradeTable::Turn() const
 {
     const MCOptionalRef<const MCCoopTrade> offer = Offer();
     const MCStage stage = Stage();
+    const std::shared_ptr<MCLogMech> leased = stage == MCStage::ComStar ? MCComStar::LeasedMech() : nullptr;
     return {.Seat = Seat(),
             .Stage = stage,
             .Offer = offer.has_value() ? offer->get().Number : 0,
             .Lease = stage == MCStage::ComStar ? Lease() : MCLease::Lease,
+            .GivesBack = leased != nullptr ? leased->SeatNumber : 0,
             .Cuts = _Cuts};
 }
 

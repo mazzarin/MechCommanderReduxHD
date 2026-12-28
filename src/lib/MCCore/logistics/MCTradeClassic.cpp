@@ -594,6 +594,13 @@ void MCTradeClassic::Mouse(int kind, int x, int y, int button)
         CatchUp();
     }
 
+    // (Let go of whatever else the mouse does: a thing carried by the other button takes the release.)
+    if (kind == MouseRelease)
+    {
+        _Pressed.reset();
+        LetGoArrow();
+    }
+
     if (_Carry.has_value())
     {
         CarryMouse(kind, x, y, button);
@@ -613,12 +620,6 @@ void MCTradeClassic::Mouse(int kind, int x, int y, int button)
         }
 
         return;
-    }
-
-    if (kind == MouseRelease)
-    {
-        _Pressed.reset();
-        _Arrow.reset();
     }
 
     const int list = PaneAt(x, y);

@@ -9964,7 +9964,22 @@ TEST_CASE_ISOLATED("game: TRADE's table lets go of what's done, and takes no pre
     CHECK(!table.Press(MCButton::Lease));
     static_cast<void>(table.Follow());
     CHECK(!table.Press(MCButton::Lease));
-    CHECK(MCComStar::LeasedMech() != nullptr);
+    REQUIRE(MCComStar::LeasedMech() != nullptr);
+
+    // RETURN held down as a trade takes that Mad Cat: the player's own, which it would give back now, stays.
+    const std::shared_ptr<MCLogMech> own = GlobalLog()->MechList->AddMech(MCComStar::LeasedProfile, false, true, true);
+    GlobalLog()->GiveSeatNumbers();
+    REQUIRE(SettleUntil(
+        [&table]
+        {
+            static_cast<void>(table.Follow());
+            return table.Settled();
+        }));
+    REQUIRE(MCPlanningActions::SellUnit(*MCComStar::LeasedMech()).has_value());
+    REQUIRE(MCComStar::LeasedMech() == own);
+    CHECK(table.CanPress(MCButton::Lease));
+    CHECK(!table.Press(MCButton::Lease));
+    CHECK(MCComStar::LeasedMech() == own);
 }
 
 // ---- TRADE in CLASSIC ----
@@ -10389,6 +10404,25 @@ TEST_CASE_ISOLATED("game: TRADE's held arrow steps no one else's points, nor any
     wait();
     CHECK(!shown().Classic()->get().Holds());
     CHECK_EQ(table().On(MCSide::Give).Points, held);
+    ClassicClick(TradeClear);
+
+    // Let go of while the right button carries a thing.
+    hold();
+    REQUIRE(SettleUntil(stepped));
+    const auto right = [](bool down)
+    {
+        const auto [x, y] = MCClassicStage::OnStage(TradeOwnRow.first, TradeOwnRow.second);
+        MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, down, x, y, MCRemadeTest::MouseFrame);
+    };
+
+    MCClassicStage::StageMove(TradeOwnRow.first, TradeOwnRow.second);
+    right(true);
+    MCClassicStage::StageLetGo(TradeOwnRow.first, TradeOwnRow.second);
+    const int32_t carried = table().On(MCSide::Give).Points;
+    right(false);
+    wait();
+    CHECK_EQ(table().On(MCSide::Give).Things.size(), size_t{1});
+    CHECK_EQ(table().On(MCSide::Give).Points, carried);
     ClassicClick(TradeClear);
 
     // MODERN's.
