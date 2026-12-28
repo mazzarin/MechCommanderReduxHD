@@ -1366,6 +1366,55 @@ TEST_CASE("reports: an error box is sent with the calls that led to it and the g
 }
 
 /// <summary>
+/// Port-only (Redux HD): a crash's report has the last driver's error the crashed thread met, as SDL keeps it, and nothing
+/// of any other error's words; an error box's own is kept over a crash's as the game ends after it.
+/// </summary>
+TEST_CASE("reports: a crash is sent with the crashed thread's last graphics driver's error, never SDL's other words")
+{
+    constexpr std::string_view frames = R"("frames":["MCRedux +0x5e6f"])";
+    MCFakeReports reports;
+    StartReporting(reports);
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "Crash: exception 0xc0000005", .Frames = {"MCRedux +0x5e6f"}};
+
+    // What the next start sends of a crash whose thread's last SDL error was this.
+    const auto sent = [&reports](const char* error)
+    {
+        SDL_SetError("%s", error);
+        MCTelemetry::GameCrashed(SDL_GetError());
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    CHECK(Holds(sent("vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY"),
+                std::format(R"({},"driver":"vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY"}})", frames)));
+
+    for (const char* const error : {"", R"(Couldn't open C:\Users\Jane Doe\my save.sav)"})
+    {
+        const MCTest::Scope scope(error);
+        const std::string report = sent(error);
+        CHECK(Holds(report, std::format("{}}}", frames)));
+        CHECK(!Holds(report, "Jane"));
+    }
+
+    // The game's own error box, with a driver's error and without, then a crash as the game ends.
+    for (const auto& [words, driver] : {std::pair{"no picture: vkQueueSubmit VK_ERROR_DEVICE_LOST",
+                                                  R"("driver":"vkQueueSubmit VK_ERROR_DEVICE_LOST")"},
+                                        std::pair{"no mission", ""}})
+    {
+        const MCTest::Scope scope(words);
+        StopsOn([&] { FatalMsg(words); });
+        const std::string report = sent("vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY");
+        CHECK(Holds(report, R"("what":"The game's own error box")"));
+        CHECK(Holds(report, driver));
+        CHECK(!Holds(report, "vkAllocateCommandBuffers"));
+    }
+
+    SDL_ClearError();
+}
+
+/// <summary>
 /// Port-only (Redux HD): a Vulkan error is the call and its result as SDL words them, or SDL's sentence for no memory
 /// left, found anywhere in the words; a result without its call, or a call without its result, is none.
 /// </summary>
