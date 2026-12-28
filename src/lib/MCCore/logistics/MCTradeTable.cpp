@@ -782,19 +782,20 @@ bool MCTradeTable::PressLease()
            (MCComStar::Leasing() ? MCPlanningActions::ReturnLease() : MCPlanningActions::Lease()).has_value();
 }
 
-int32_t MCHeldArrow::Steps(int32_t arrow, double now)
+int32_t MCHeldArrow::Steps(int32_t arrow, double now, bool pressed)
 {
     if (arrow == 0)
     {
         // (Let go of: what it took is known for that frame, whose click it is, and forgotten in the next.)
         _Taken = _Arrow == 0 ? 0 : _Taken;
-        _LetGo = _Arrow != 0 && _LetGo;
+        _LetGo = _LetGo && (_Arrow != 0 || pressed);
         _Arrow = 0;
         return 0;
     }
 
     if (_LetGo)
     {
+        _Arrow = arrow;
         return 0;
     }
 

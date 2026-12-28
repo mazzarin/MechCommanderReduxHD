@@ -122,9 +122,13 @@ bool MCTradeTab::OnFrame()
     if (arrow != 0)
     {
         _HeldAmount = amount;
+        _Pressed = _Screen.Layer().Context().GetHoverElement()->GetObserverPtr();
     }
 
-    if (const int32_t steps = _Held.Steps(arrow, Rml::GetSystemInterface()->GetElapsedTime()); steps != 0)
+    // (An arrow keeps the class till the mouse is let go of, wherever the pointer went.)
+    const bool pressed = _Pressed && _Pressed->IsPseudoClassSet(PressedClass);
+
+    if (const int32_t steps = _Held.Steps(arrow, Rml::GetSystemInterface()->GetElapsedTime(), pressed); steps != 0)
     {
         _Due = Table().Step(_HeldAmount, steps) || _Due;
     }

@@ -9,6 +9,8 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCTradeTable.h"
 
+#include <RmlUi/Core/ObserverPtr.h>
+
 #include <array>
 
 class MCTradeTab
@@ -145,6 +147,8 @@ private:
     std::array<MCStepper, Amounts> _Steppers;
     MCHeldArrow _Held;
     MCAmount _HeldAmount = MCAmount::Give;
+    /// <summary>The arrow last held.</summary>
+    Rml::ObserverPtr<Rml::Element> _Pressed;
     /// <summary>Whose list was filled last (a seat; none: ComStar's), and whether the tab's own move is to be shown.</summary>
     std::optional<size_t> _ListedSeat;
     bool _Due = false;

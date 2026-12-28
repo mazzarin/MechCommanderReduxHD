@@ -308,10 +308,12 @@ class MCHeldArrow
 public:
     /// <summary>
     /// A frame with <paramref name="arrow"/> held (-1 back, 1 on, 0 none) at <paramref name="now"/> (seconds): the steps it
-    /// takes in it, back or on; 0 for none.
+    /// takes in it, back or on; 0 for none. <paramref name="pressed"/>: the mouse is still down from it, over it or not.
     /// </summary>
-    int32_t Steps(int32_t arrow, double now);
-    /// <summary>The arrow held does no more, its release included: the amount it steps is another's by now.</summary>
+    int32_t Steps(int32_t arrow, double now, bool pressed = false);
+    /// <summary>
+    /// The arrow held does no more till the mouse is let go of, that release included: the amount it steps is another's by now.
+    /// </summary>
     void LetGo() { _LetGo = _Arrow != 0; }
     /// <summary>
     /// Whether the arrow held (or just let go of) has stepped by being held, or does no more: its release is no click then.

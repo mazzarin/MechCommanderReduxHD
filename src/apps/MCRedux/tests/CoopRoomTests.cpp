@@ -10404,7 +10404,15 @@ TEST_CASE_ISOLATED("game: TRADE's held arrow steps no one else's points, nor any
     const Rml::Element& on = *arrows.back();
     MCRemadeTest::DragTo(on, on, false);
     ironsideLeaves();
+
+    // Slid off it and back, the mouse still down.
     const Rml::Vector2f at = MCRemadeTest::Middle(on);
+    const Rml::Vector2f off = MCRemadeTest::Middle(MCRemadeTest::ElementOf(shown(), MCTradeTab::TableId));
+    MCScreenInput::PixelMove(off.x, off.y, MCRemadeTest::MouseFrame);
+    Settle();
+    MCScreenInput::PixelMove(at.x, at.y, MCRemadeTest::MouseFrame);
+    wait();
+    CHECK_EQ(table().On(MCSide::Give).Points, 0);
     MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, at.x, at.y, MCRemadeTest::MouseFrame);
     Settle();
     CHECK_EQ(table().On(MCSide::Give).Points, 0);
