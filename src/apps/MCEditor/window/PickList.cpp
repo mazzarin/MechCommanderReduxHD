@@ -175,6 +175,12 @@ void PickList::search(const std::string& typed)
     const std::vector<size_t> picks =
         isSearching() && !shown.empty() ? std::vector<size_t>{_lines[shown.front()].key} : std::vector<size_t>();
     list(std::move(shown), picks);
+
+    // Also where the lines are those of before: Enter takes only a line that's seen.
+    if (_last.has_value())
+    {
+        _toShow = placeOf(*_last);
+    }
 }
 
 void PickList::setTexts(size_t key, std::vector<CString> texts)

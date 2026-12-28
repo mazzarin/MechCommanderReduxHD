@@ -1462,6 +1462,7 @@ BEGIN
     IDS_COLUMN_TITLE                         "Title"
     IDS_COLUMN_DROP_WEIGHT                   "Drop weight"
     IDS_CAMPAIGN_NO_MISSIONS                 "Select a mission on the right. Then click Add."
+    IDS_REPLACE_FILE                         "Do you want to replace %s? The folder has a file with this name."
     IDS_KIND_MECH                            "'Mech"
     IDS_KIND_VEHICLE                         "Vehicle"
     IDS_KIND_PILOT                           "Pilot"

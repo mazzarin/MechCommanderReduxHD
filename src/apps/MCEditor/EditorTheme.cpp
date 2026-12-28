@@ -279,6 +279,18 @@ void fillRect(HDC dc, const RECT& rect, COLORREF color)
     SetBkColor(dc, old);
 }
 
+void fillListLine(HDC dc, const RECT& line, COLORREF ground, bool isPicked)
+{
+    const ThemeColors& colors = EditorTheme::get().colors();
+    fillRect(dc, line, isPicked ? colors.on : ground);
+
+    // High contrast has no colour of its own for a picked line.
+    if (isPicked && colors.on == ground)
+    {
+        CDC::FromHandle(dc)->Draw3dRect(&line, colors.accent, colors.accent);
+    }
+}
+
 void fillRounded(HDC dc, const RECT& rect, int radius, COLORREF fill, COLORREF edge, float edgeWidth)
 {
     Gdiplus::Graphics graphics(dc);

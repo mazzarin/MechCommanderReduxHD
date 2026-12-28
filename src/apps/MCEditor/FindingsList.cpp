@@ -88,7 +88,7 @@ void FindingsList::DrawItem(LPDRAWITEMSTRUCT lpDrawItemStruct)
     const Finding& finding = _findings[index];
     const bool isMistake = finding.tone == FindingTone::Mistake;
     CRect line = lpDrawItemStruct->rcItem;
-    fillRect(dc, line, (lpDrawItemStruct->itemState & ODS_SELECTED) != 0 ? colors.on : colors.field);
+    fillListLine(dc, line, colors.field, (lpDrawItemStruct->itemState & ODS_SELECTED) != 0);
 
     CDC& drawn = *CDC::FromHandle(dc);
     CFont* before = drawn.SelectObject(GetFont());
