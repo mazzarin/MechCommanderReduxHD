@@ -440,7 +440,10 @@ enum class MCCoopOp : uint8_t
     PayBack = 25,
     /// <summary>Leases ComStar's 'Mech, which takes the seat's next number (First).</summary>
     Lease = 26,
-    /// <summary>Ends the lease begun with the 'Mech numbered Unit, which goes back if the seat has it still.</summary>
+    /// <summary>
+    /// Ends the lease begun with the 'Mech numbered Unit: Value 0, the 'Mech given back; 1, the seat having it no longer, its
+    /// price owed. Refused when it's the other by then.
+    /// </summary>
     ReturnLease = 27,
 };
 
@@ -518,7 +521,10 @@ struct MCCoopOrder
     std::string OtherName;
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
     MCCoopBayList Place = MCCoopBayList::Force;
-    /// <summary>A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.</summary>
+    /// <summary>
+    /// A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer. ReturnLease's:
+    /// how it ends.
+    /// </summary>
     int16_t Value = 0;
 
     bool operator==(const MCCoopOrder&) const = default;

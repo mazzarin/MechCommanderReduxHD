@@ -623,8 +623,9 @@ public:
     static constexpr std::string_view TradeDeclinedFormat = "{} declines {}'s trade.";
     static constexpr std::string_view TradeTakenBackFormat = "{} takes back the trade offered to {}.";
     static constexpr std::string_view TradeOffFormat = "{}'s trade with {} is off.";
-    /// <summary>What ComStar charged this game's seat for the last mission.</summary>
-    static constexpr std::string_view DebtGrownFormat = "Your debt to ComStar grows by {} RP to {} RP.";
+    /// <summary>What ComStar charged this game's seat for the last mission: from its points, and onto its debt.</summary>
+    static constexpr std::string_view TakenFormat = "ComStar takes {} RP for the last mission.";
+    static constexpr std::string_view DebtGrownFormat = "Your debt to ComStar grows by {} RP.";
 
     /// <summary>Whether this planning has TRADE: this game's seat is in it, and every game in the room has trades.</summary>
     bool TradesHere() const;
@@ -926,7 +927,10 @@ private:
     void HearOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade);
     /// <summary>The name of <paramref name="seat"/>'s player, as a chat line has it.</summary>
     std::string TraderName(size_t seat) const;
-    /// <summary>What ComStar has charged this game's seat since the planning before, said once (<see cref="TendTrades"/>).</summary>
+    /// <summary>
+    /// What ComStar charged this game's seat for the last mission, said to its player once a session (<see cref="TendTrades"/>):
+    /// at a planning's start, in one the host's save reaches late, or the day the campaign is taken up again.
+    /// </summary>
     void TellComStar();
 
     /// <summary>The session's (MultiPlayer()'s), made for a host or a guest when there is none.</summary>
@@ -1282,12 +1286,12 @@ private:
     };
 
     MCTradesOut _Trades;
-    /// <summary>A seat's account with ComStar as a planning ended: the campaign's and the seat's it is, for the next one's word.</summary>
+    /// <summary>The seat this game's player was last told of, and how many missions had charged it (MCComStarAccount::Charges).</summary>
     struct MCComStarSeen
     {
         std::string CampaignId;
         size_t Seat = 0;
-        MCComStarAccount Account;
+        uint32_t Charges = 0;
     };
 
     std::optional<MCComStarSeen> _ComStarSeen;

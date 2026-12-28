@@ -36,6 +36,7 @@ namespace
     constexpr std::string_view WaitingFormat = "Waiting for {}";
     constexpr std::string_view InterestFormat = "{}% per mission";
     constexpr std::string_view LeaseCostFormat = "{} RP per mission";
+    constexpr std::string_view LeaseEndFormat = "{} RP to end";
     /// <summary>How many of a part are on the table ("2 of 5"), and the rest of them in its list ("3 left").</summary>
     constexpr std::string_view OfNoteFormat = "of {}";
     constexpr std::string_view LeaseWord = "Lease";
@@ -78,7 +79,6 @@ MCTradeTab::MCTradeTab(MCCampaignScreen& screen) : _Screen(screen)
     }
 
     _Interest = std::format(InterestFormat, MCComStar::InterestPercent);
-    _LeaseCost = std::format(LeaseCostFormat, MCGroupedPoints(MCComStar::LeaseCost));
 }
 
 void MCTradeTab::Bind(MCRmlModel& model)
@@ -277,6 +277,9 @@ void MCTradeTab::FillComStar()
     const MCTradeTable::MCLease lease = MCTradeTable::Lease();
     _Leases = lease == MCTradeTable::MCLease::Lease;
     _LeaseWord = _Leases ? LeaseWord : lease == MCTradeTable::MCLease::Return ? ReturnWord : EndLeaseWord;
+    _LeaseCost = lease == MCTradeTable::MCLease::End
+                     ? std::format(LeaseEndFormat, MCGroupedPoints(MCComStar::MechPrice))
+                     : std::format(LeaseCostFormat, MCGroupedPoints(MCComStar::LeaseCost));
     _CanLease = MCTradeTable::CanPressLease();
 }
 

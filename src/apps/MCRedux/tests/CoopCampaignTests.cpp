@@ -2174,10 +2174,11 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): a seat's account with ComStar: points lent and
-/// paid back, no more than owed or held; 15% interest and a lease's 15,000 a mission; the Mad Cat A a spare as any other,
-/// one at a time, given back as it stands for nothing, the lease ended whether the seat has it still or not.
+/// paid back, no more than owed or held; 15% interest and a lease's 15,000 a mission, from the seat's points as far as they
+/// go and the rest owed; the Mad Cat A a spare as any other, one at a time, given back as it stands for nothing, and its
+/// price owed when the seat has it no longer.
 /// </summary>
-TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mission adds its interest and the lease")
+TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mission takes its interest and the lease")
 {
     if (!MCTestGame::Available())
     {
@@ -2205,10 +2206,28 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     CHECK_EQ(account.Owed, Lent);
     CHECK_EQ(onSeat([] { return MCComStar::MostToBorrow(); }), MCComStar::MostOwed - Lent);
     CHECK(!onSeat([] { return MCComStar::PayBack(Lent + 1); }));
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, 23'000);
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, 26'450);
+    // A mission: the interest from the points while they last, the debt as it was; short of it, all of them, the rest owed.
+    const auto mission = [&company, &account](int32_t points, int32_t taken, int32_t owed, bool finished = true)
+    {
+        const MCComStarAccount before = account;
+        company.ResourcePoints = points;
+        MCComStar::AfterMission(company, finished);
+        CHECK_EQ(company.ResourcePoints, points - taken);
+        CHECK_EQ(account.Owed, owed);
+        CHECK_EQ(account.Taken, taken);
+        CHECK_EQ(account.Added, owed - before.Owed);
+        CHECK_EQ(account.Charges - before.Charges, (taken > 0 || owed > before.Owed ? 1U : 0U));
+    };
+
+    mission(50'000, 3'000, Lent);
+    mission(3'000, 3'000, Lent);
+    mission(1'000, 1'000, 22'000);
+    mission(0, 0, 25'300);
+    // One its player was away from: nothing.
+    mission(50'000, 0, 25'300, false);
+    company.ComStar.Owed = MCComStar::MostOwed;
+    mission(0, 0, MCComStar::MostOwed);
+    company.ComStar.Owed = Lent;
     CHECK_EQ(MCComStar::Interest(3), 0);
     CHECK_EQ(MCComStar::Interest(4), 1);
     company.ResourcePoints = 100;
@@ -2226,18 +2245,18 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     REQUIRE(leased != nullptr);
     CHECK_EQ(leased->CurTonnage, 75.0f);
     CHECK(onSeat([&leased] { return MCStore::Offer(*leased).Why; }) == MCStore::MCRefusal::None);
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, 32'250);
+    mission(20'000, MCComStar::LeaseCost, 0);
+    mission(5'000, 5'000, 10'000);
+    // The interest and the lease at once.
+    mission(16'600, 16'500, 10'000);
 
-    // Given back: nothing more owed.
+    // Given back: nothing more owed, and no more of the lease.
     REQUIRE(onSeat([] { return MCComStar::Return(); }));
     CHECK_EQ(mechs(), before);
-    CHECK_EQ(account.Owed, 32'250);
+    CHECK_EQ(account.Owed, 10'000);
     CHECK(!onSeat([] { return MCComStar::Return(); }));
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, 37'088);
+    CHECK_EQ(account.Owed, 10'000);
+    mission(20'000, 1'500, 10'000);
 
     // Damaged, and in the force with a MechWarrior: taken as it stands, the force's row closed up, the MechWarrior a spare.
     company.ComStar.Owed = 0;
@@ -2260,7 +2279,7 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     CHECK_EQ(mechs(), before);
     CHECK_EQ(account.Owed, 0);
 
-    // Sold as any other: its lease runs on till it's ended.
+    // Sold as any other: its lease runs on till it's ended, which its price is owed for, once.
     REQUIRE(onSeat([] { return MCComStar::Lease(); }));
     const std::shared_ptr<MCLogMech> sold = onSeat([] { return MCComStar::LeasedMech(); });
     REQUIRE(sold != nullptr);
@@ -2268,11 +2287,54 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     CHECK_EQ(mechs(), before);
     CHECK(onSeat([] { return MCComStar::Leasing(); }));
     CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == nullptr);
-    MCComStar::AfterMission(company);
-    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
+    mission(20'000, MCComStar::LeaseCost, 0);
+    // A guest's RETURN that comes just after a trade took the 'Mech: refused, its price not asked of one who saw none.
+    CHECK(onSeat(
+              []
+              {
+                  return MCCoopOrders::Apply(
+                      {.Op = MCCoopOp::ReturnLease, .Unit = GlobalLog()->ComStar.Leased, .Value = 0});
+              }) == MCCoopAnswer::NotThere);
+    CHECK_EQ(account.Owed, 0);
     REQUIRE(onSeat([] { return MCComStar::Return(); }));
     CHECK_EQ(mechs(), before);
-    CHECK_EQ(account.Owed, MCComStar::LeaseCost);
+    CHECK_EQ(account.Owed, MCComStar::MechPrice);
+    CHECK_EQ(company.ResourcePoints, 5'000);
+    CHECK(!onSeat([] { return MCComStar::Leasing() || MCComStar::Return(); }));
+    CHECK_EQ(account.Owed, MCComStar::MechPrice);
+
+    // Traded away and back it has another number, and goes back for nothing all the same; the one leased goes before another.
+    company.ComStar.Owed = 0;
+    REQUIRE(onSeat([] { return MCComStar::Lease(); }));
+    const std::shared_ptr<MCLogMech> back = onSeat([] { return MCComStar::LeasedMech(); });
+    REQUIRE(back != nullptr);
+    CHECK_EQ(back->DescIndex, MCComStar::LeasedDescIndex);
+    const uint32_t number = back->SeatNumber;
+    back->SeatNumber = 0;
+    onSeat(
+        []
+        {
+            GlobalLog()->MechList->AddMech(MCComStar::LeasedProfile, false, true, true);
+            GlobalLog()->GiveSeatNumbers();
+        });
+    CHECK(back->SeatNumber != number);
+
+    for (const std::shared_ptr<MCLogMech>& mech : std::vector(company.MechList->Mechs))
+    {
+        if (mech->DescIndex == MCComStar::LeasedDescIndex)
+        {
+            company.ComStar.Leased = mech->SeatNumber;
+            CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == mech);
+        }
+    }
+
+    company.ComStar.Leased = number;
+    REQUIRE(onSeat([] { return MCComStar::Return(); }));
+    CHECK_EQ(mechs(), before + 1);
+    CHECK_EQ(account.Owed, 0);
+
+    // That price is the store's reckoning of the 'Mech, by its parts.
+    CHECK_EQ(MCPurMechList::ReadVariant(MCComStar::LeasedProfile)->Cost, MCComStar::MechPrice);
 }
 
 /// <summary>
@@ -2313,12 +2375,21 @@ TEST_CASE_ISOLATED("game: co-op save: a seat's account with ComStar round-trips,
         REQUIRE(MCComStar::Lease());
     }
 
+    constexpr int32_t Taken = 678;
+    constexpr int32_t Added = 90;
+    constexpr uint32_t Charges = 3;
+    company.ComStar.Taken = Taken;
+    company.ComStar.Added = Added;
+    company.ComStar.Charges = Charges;
     const std::vector<uint8_t> kept = image();
     CHECK(saysComStar(kept));
     std::expected<MCCoopCompany, std::string> read = MCCoopCompany::FromImage(kept);
     REQUIRE(read.has_value());
     CHECK(read->ComStar == company.ComStar);
     CHECK_EQ(read->ComStar.Owed, 12'345);
+    CHECK_EQ(read->ComStar.Taken, Taken);
+    CHECK_EQ(read->ComStar.Added, Added);
+    CHECK_EQ(read->ComStar.Charges, Charges);
 
     {
         const MCCoopSeatInUse inUse(*read);
@@ -2327,9 +2398,13 @@ TEST_CASE_ISOLATED("game: co-op save: a seat's account with ComStar round-trips,
 
     // An account settled is none: as the seat was, but for the number its lease used.
     company.ComStar.Owed = -1;
+    company.ComStar.Taken = -1;
+    company.ComStar.Added = -1;
     std::expected<MCCoopCompany, std::string> bad = MCCoopCompany::FromImage(image());
     REQUIRE(bad.has_value());
     CHECK_EQ(bad->ComStar.Owed, 0);
+    CHECK_EQ(bad->ComStar.Taken, 0);
+    CHECK_EQ(bad->ComStar.Added, 0);
 
     // Single player's own campaign has no account.
     CHECK(GlobalLog()->ComStar == MCComStarAccount{});

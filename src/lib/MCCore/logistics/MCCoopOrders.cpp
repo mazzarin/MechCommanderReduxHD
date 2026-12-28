@@ -588,10 +588,23 @@ namespace
         return points.has_value() && move(*points) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
     }
 
-    /// <summary>The lease <paramref name="order"/> ends: the one its 'Mech's number names, still running.</summary>
+    /// <summary>A lease's end as the player's screen had it (ReturnLease's Value): the 'Mech given back, or its price owed.</summary>
+    constexpr int16_t LeaseGivesBack = 0;
+    constexpr int16_t LeaseOwesPrice = 1;
+
+    /// <summary>How the lease would end now, of the two.</summary>
+    int16_t LeaseEnd()
+    {
+        return MCComStar::LeasedMech() != nullptr ? LeaseGivesBack : LeaseOwesPrice;
+    }
+
+    /// <summary>
+    /// The lease <paramref name="order"/> ends: the one its 'Mech's number names, still running, and on the terms its player
+    /// saw. (A trade that takes the 'Mech just before a RETURN would else charge its price to one who gave it back.)
+    /// </summary>
     MCCoopAnswer DoReturnLease(const MCLogistics& logistics, const MCCoopOrder& order)
     {
-        if (order.Unit != logistics.ComStar.Leased || !MCComStar::Return())
+        if (order.Unit != logistics.ComStar.Leased || order.Value != LeaseEnd() || !MCComStar::Return())
         {
             return MCCoopAnswer::NotThere;
         }
@@ -844,6 +857,7 @@ MCCoopOrder MCCoopOrders::Numbered(MCCoopOrder order)
     if (order.Op == MCCoopOp::ReturnLease)
     {
         order.Unit = logistics->ComStar.Leased;
+        order.Value = LeaseEnd();
     }
 
     return order;

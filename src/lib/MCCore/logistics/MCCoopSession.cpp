@@ -1626,12 +1626,6 @@ void MCCoopSession::TakeOwnSeatOut()
                 session.Campaign.Id.c_str());
     }
 
-    if (const size_t own = *session.OwnSeatIn; own < session.Campaign.Seats.size())
-    {
-        session._ComStarSeen = {
-            .CampaignId = session.Campaign.Id, .Seat = own, .Account = session.Campaign.Seats[own].Company.ComStar};
-    }
-
     // Its trades go with a planning; the count of this game's goes on, so no word on an old one is taken for a new one's.
     session._Trades = {.Made = session._Trades.Made, .Changes = session._Trades.Changes + 1};
     session.OwnSeatIn.reset();
@@ -4064,10 +4058,7 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
         Campaign.Seats[seat].Company = std::move(companies[seat]);
 
         // Port-only (the workspace's SPEC-coop.md, "Trades and ComStar"): what ComStar charges a player for the mission.
-        if (std::ranges::contains(after.Finishers, seat))
-        {
-            MCComStar::AfterMission(Campaign.Seats[seat].Company);
-        }
+        MCComStar::AfterMission(Campaign.Seats[seat].Company, std::ranges::contains(after.Finishers, seat));
     }
 
     // A MechWarrior handed over to one seat is hired, as one a player hires: the others' shops offered him still, and a

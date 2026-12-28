@@ -10,11 +10,15 @@
 
 namespace
 {
-    constexpr int32_t Percent = 100;
-
     /// <summary>The entries a seat's save keeps the account in.</summary>
     constexpr std::string_view OwedEntry = "ComStarOwed";
     constexpr std::string_view LeasedEntry = "ComStarLeased";
+    constexpr std::string_view TakenEntry = "ComStarTaken";
+    constexpr std::string_view AddedEntry = "ComStarAdded";
+    constexpr std::string_view ChargesEntry = "ComStarCharges";
+
+    /// <summary>The most one mission charges: the interest on the most a seat may owe, and a lease.</summary>
+    constexpr int32_t MostCharged = MCComStar::Interest(MCComStar::MostOwed) + MCComStar::LeaseCost;
 
     /// <summary><paramref name="more"/> on what <paramref name="account"/> owes, up to the most it may (MCComStar::MostOwed).</summary>
     void Owe(MCComStarAccount& account, int64_t more)
@@ -32,24 +36,32 @@ void MCComStar::Write(MCFitIniFile& file, const MCComStarAccount& account)
 
     file.WriteIdLong(OwedEntry, account.Owed);
     file.WriteIdULong(LeasedEntry, account.Leased);
+    file.WriteIdLong(TakenEntry, account.Taken);
+    file.WriteIdLong(AddedEntry, account.Added);
+    file.WriteIdULong(ChargesEntry, account.Charges);
 }
 
 MCComStarAccount MCComStar::Read(MCFitIniFile& file)
 {
     const int32_t owed = file.Read<int32_t>(OwedEntry).value_or(0);
     const uint32_t leased = file.Read<uint32_t>(LeasedEntry).value_or(0);
+    const int32_t taken = file.Read<int32_t>(TakenEntry).value_or(0);
+    const int32_t added = file.Read<int32_t>(AddedEntry).value_or(0);
 
-    if (owed < 0 || owed > MostOwed || leased > MCLogistics::MostSeatNumber)
+    if (owed < 0 || owed > MostOwed || leased > MCLogistics::MostSeatNumber || taken < 0 || taken > MostCharged ||
+        added < 0 || added > MostCharged)
     {
-        SDL_Log("ComStar: a seat's save says it owes %d and leases number %u: not figures a game gives", owed, leased);
+        SDL_Log(
+            "ComStar: a seat's save says it owes %d, leases number %u, paid %d and was charged %d more: not figures a "
+            "game gives",
+            owed, leased, taken, added);
     }
 
-    return {.Owed = std::clamp(owed, 0, MostOwed), .Leased = leased <= MCLogistics::MostSeatNumber ? leased : 0};
-}
-
-int32_t MCComStar::Interest(int32_t owed)
-{
-    return static_cast<int32_t>((static_cast<int64_t>(owed) * InterestPercent + Percent / 2) / Percent);
+    return {.Owed = std::clamp(owed, 0, MostOwed),
+            .Leased = leased <= MCLogistics::MostSeatNumber ? leased : 0,
+            .Taken = std::clamp(taken, 0, MostCharged),
+            .Added = std::clamp(added, 0, MostCharged),
+            .Charges = file.Read<uint32_t>(ChargesEntry).value_or(0)};
 }
 
 int32_t MCComStar::Owed()
@@ -100,18 +112,31 @@ bool MCComStar::Leasing()
 
 std::shared_ptr<MCLogMech> MCComStar::LeasedMech()
 {
-    const MCLogistics& logistics = *GlobalLog();
-
-    for (const MCLogMechList& list : {std::cref(*logistics.ForceMechList), std::cref(*logistics.MechList)})
+    if (!Leasing())
     {
-        if (const auto found = std::ranges::find(list.Mechs, logistics.ComStar.Leased, &MCLogMech::SeatNumber);
-            Leasing() && found != list.Mechs.end())
+        return nullptr;
+    }
+
+    const MCLogistics& logistics = *GlobalLog();
+    std::shared_ptr<MCLogMech> other;
+
+    for (const MCLogMechList& list : {std::cref(*logistics.MechList), std::cref(*logistics.ForceMechList)})
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : list.Mechs)
         {
-            return *found;
+            if (mech->SeatNumber == logistics.ComStar.Leased)
+            {
+                return mech;
+            }
+
+            if (other == nullptr && mech->DescIndex == LeasedDescIndex)
+            {
+                other = mech;
+            }
         }
     }
 
-    return nullptr;
+    return other;
 }
 
 bool MCComStar::CanLease()
@@ -156,13 +181,24 @@ bool MCComStar::Return()
         logistics.ReorderMechs();
         logistics.NumberMechs();
     }
+    else
+    {
+        // Sold or traded: bought, by its price on the loan.
+        Owe(logistics.ComStar, MechPrice);
+    }
 
     logistics.ComStar.Leased = 0;
     return true;
 }
 
-void MCComStar::AfterMission(MCCoopCompany& company)
+void MCComStar::AfterMission(MCCoopCompany& company, bool finished)
 {
     MCComStarAccount& account = company.ComStar;
-    Owe(account, static_cast<int64_t>(Interest(account.Owed)) + (account.Leased != 0 ? LeaseCost : 0));
+    const int32_t charge = finished ? Interest(account.Owed) + (account.Leased != 0 ? LeaseCost : 0) : 0;
+    const int32_t owedBefore = account.Owed;
+    account.Taken = std::clamp(company.ResourcePoints, 0, charge);
+    company.ResourcePoints -= account.Taken;
+    Owe(account, charge - account.Taken);
+    account.Added = account.Owed - owedBefore;
+    account.Charges += account.Taken > 0 || account.Added > 0 ? 1 : 0;
 }

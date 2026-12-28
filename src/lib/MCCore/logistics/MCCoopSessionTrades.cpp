@@ -403,18 +403,28 @@ void MCCoopSession::DropOffersOf(size_t seat)
 
 void MCCoopSession::TellComStar()
 {
-    if (!_ComStarSeen.has_value() || !OwnSeatIn.has_value() || GlobalLog() == nullptr || MultiPlayer() == nullptr)
+    if (!OwnSeatIn.has_value() || GlobalLog() == nullptr || MultiPlayer() == nullptr)
     {
         return;
     }
 
-    const MCComStarSeen seen = *std::exchange(_ComStarSeen, std::nullopt);
-    const int32_t owed = GlobalLog()->ComStar.Owed;
+    const MCComStarAccount& account = GlobalLog()->ComStar;
 
-    if (seen.CampaignId == Campaign.Id && seen.Seat == *OwnSeatIn && owed > seen.Account.Owed)
+    if (_ComStarSeen.has_value() && _ComStarSeen->Charges == account.Charges && _ComStarSeen->Seat == *OwnSeatIn &&
+        _ComStarSeen->CampaignId == Campaign.Id)
     {
-        MultiPlayer()->ShowChat(
-            std::format(DebtGrownFormat, MCGroupedPoints(owed - seen.Account.Owed), MCGroupedPoints(owed)),
-            MCChatKind::Notice);
+        return;
+    }
+
+    _ComStarSeen = {.CampaignId = Campaign.Id, .Seat = *OwnSeatIn, .Charges = account.Charges};
+
+    if (account.Taken > 0)
+    {
+        MultiPlayer()->ShowChat(std::format(TakenFormat, MCGroupedPoints(account.Taken)), MCChatKind::Notice);
+    }
+
+    if (account.Added > 0)
+    {
+        MultiPlayer()->ShowChat(std::format(DebtGrownFormat, MCGroupedPoints(account.Added)), MCChatKind::Notice);
     }
 }

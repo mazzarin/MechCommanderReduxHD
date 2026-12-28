@@ -4086,6 +4086,8 @@ namespace
                 {"more than is owed", points(MCCoopOrders::PayBackOf(Lent))},
                 {"a Mad Cat leased", lease},
                 {"a second one", lease},
+                {"the lease ended for the 'Mech's price, the seat having it still", [](const MCLogistics& logistics)
+                 { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased, .Value = 1}; }},
                 {"the lease ended", [](const MCLogistics& logistics)
                  { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased}; }}};
     }
@@ -4596,6 +4598,9 @@ namespace
         lines.Add("NextSeatNumber", logistics.NextSeatNumber);
         lines.Add("ComStar's owed", logistics.ComStar.Owed);
         lines.Add("ComStar's leased", logistics.ComStar.Leased);
+        lines.Add("ComStar's taken", logistics.ComStar.Taken);
+        lines.Add("ComStar's added", logistics.ComStar.Added);
+        lines.Add("ComStar's charges", logistics.ComStar.Charges);
         const auto each = [&lines](std::string_view list, const auto& things, const auto& add)
         {
             for (size_t row = 0; row < things.size(); row++)
@@ -9300,9 +9305,10 @@ TEST_CASE_ISOLATED("game: a co-op room with a game that has no trades trades not
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): after a won mission each player who finished
-/// it owes ComStar its interest and lease more, one who was away nothing; the next planning tells each player their own.
+/// it pays ComStar its interest and lease from their points, the mission's among them, owing what those don't cover; one who
+/// was away pays nothing.
 /// </summary>
-TEST_CASE_ISOLATED("game: a co-op win adds ComStar's interest and lease to its finishers' debts, and tells them")
+TEST_CASE_ISOLATED("game: a co-op win takes ComStar's interest and lease from its finishers' points, and no one else's")
 {
     if (!MCTestGame::Available())
     {
@@ -9310,6 +9316,9 @@ TEST_CASE_ISOLATED("game: a co-op win adds ComStar's interest and lease to its f
     }
 
     constexpr int32_t Owed = 10'000;
+    constexpr int32_t Held = 50'000;
+    // The mission's pay, all Ironside has: less than their interest.
+    constexpr int32_t Share = 1'000;
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
@@ -9323,16 +9332,32 @@ TEST_CASE_ISOLATED("game: a co-op win adds ComStar's interest and lease to its f
             REQUIRE((seat == IronsideSeat || MCComStar::Lease()));
         }
 
+        CompanyOf(seat).ResourcePoints = seat == IronsideSeat ? 0 : Held;
         Session().SeatChanged(seat);
     }
 
-    MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, 0);
+    MCCoopAfterMission after = MCCoopHostSide::WinFor(Session().Campaign, Share);
     after.Finishers = {0, IronsideSeat};
     Session().AfterMission = std::move(after);
     MCCoopSession::ApplyResults();
-    CHECK_EQ(CompanyOf(0).ComStar.Owed, 26'500);
-    CHECK_EQ(CompanyOf(IronsideSeat).ComStar.Owed, 11'500);
-    CHECK_EQ(CompanyOf(KestrelSeat).ComStar.Owed, Owed);
+    const auto stands = [](size_t seat, int32_t points, int32_t taken, int32_t owed)
+    {
+        const MCTest::Scope whose(std::format("seat {}", seat));
+        CHECK_EQ(CompanyOf(seat).ResourcePoints, points);
+        CHECK_EQ(CompanyOf(seat).ComStar.Taken, taken);
+        CHECK_EQ(CompanyOf(seat).ComStar.Owed, owed);
+        CHECK_EQ(CompanyOf(seat).ComStar.Added, owed - Owed);
+    };
+
+    stands(0, Held + Share - 16'500, 16'500, Owed);
+    stands(IronsideSeat, 0, Share, Owed + 500);
+    stands(KestrelSeat, Held + Share, 0, Owed);
+
+    // The first planning of a session tells its player, once.
+    REQUIRE(MCCoopSession::PutOwnSeatIn());
+    MCPlanningActions::Tend();
+    MCPlanningActions::Tend();
+    CHECK_EQ(TimesNoticed(std::format(MCCoopSession::TakenFormat, "16,500")), 1);
     CHECK(CompanyOf(KestrelSeat).ComStar.Leased != 0);
 }
 
@@ -9391,6 +9416,16 @@ TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the h
     CHECK(MCComStar::LeasedMech() != nullptr);
     REQUIRE(MCPlanningActions::ReturnLease().has_value());
     CHECK(!MCComStar::Leasing());
+    CHECK_EQ(account.Owed, 0);
+    answered();
+    // Leased again and sold: ended for its price, on this view as on the host's.
+    REQUIRE(MCPlanningActions::Lease().has_value());
+    answered();
+    REQUIRE(MCPlanningActions::SellUnit(*MCComStar::LeasedMech()).has_value());
+    answered();
+    REQUIRE(MCPlanningActions::ReturnLease().has_value());
+    CHECK(!MCComStar::Leasing());
+    CHECK_EQ(account.Owed, MCComStar::MechPrice);
     answered();
 
     // Its word on a trade: one out at a time, the host's answer its own.
@@ -9421,13 +9456,23 @@ TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the h
     CHECK_EQ(TimesNoticed(MCCoopSession::TradeRefusedText), 1);
     CHECK(session.Offers().empty());
 
-    // What a won mission added to its debt is said once as the next planning starts, and nothing when it added nothing.
+    // What the last mission took for ComStar, and what it added to the debt, are said once, each when it's something: at the
+    // next planning's start, in one the host's save reaches late, and in a session that takes the campaign up again. Not
+    // again for a mission lost, nor for one that charged nothing.
     constexpr int32_t Added = 750;
-    const auto planAgain = [&session](int32_t added)
+    constexpr int32_t Taken = 1'234;
+    const auto charge = [](MCComStarAccount& charged, int32_t taken, int32_t added)
+    {
+        charged.Taken = taken;
+        charged.Added = added;
+        charged.Charges += taken + added > 0 ? 1 : 0;
+    };
+
+    const auto planAgain = [&session](const std::function<void(MCComStarAccount&)>& mission)
     {
         const size_t own = *session.OwnSeatIn;
         MCCoopSession::TakeOwnSeatOut();
-        session.Campaign.Seats[own].Company.ComStar.Owed += added;
+        mission(session.Campaign.Seats[own].Company.ComStar);
         // (The host's to change: its state of the seat is what a planning starts from.)
         session.Hosting = true;
         session.SeatChanged(own);
@@ -9437,12 +9482,26 @@ TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the h
         MCPlanningActions::Tend();
     };
 
-    const std::string grown = std::format(MCCoopSession::DebtGrownFormat, Added, MCGroupedPoints(Lent + Added));
-    GlobalLog()->ComStar.Owed = Lent;
-    planAgain(0);
-    CHECK_EQ(TimesNoticed(grown), 0);
-    planAgain(Added);
-    CHECK_EQ(TimesNoticed(grown), 1);
+    const auto won = [&charge](int32_t taken, int32_t added)
+    { return [&charge, taken, added](MCComStarAccount& charged) { charge(charged, taken, added); }; };
+    const auto lost = [](MCComStarAccount&) {};
+    const std::string grown = std::format(MCCoopSession::DebtGrownFormat, Added);
+    const std::string took = std::format(MCCoopSession::TakenFormat, MCGroupedPoints(Taken));
+    const auto told = [&grown, &took] { return std::pair(TimesNoticed(took), TimesNoticed(grown)); };
+    planAgain(lost);
+    CHECK((told() == std::pair(0, 0)));
+    planAgain(won(Taken, 0));
+    CHECK((told() == std::pair(1, 0)));
+    planAgain(lost);
+    CHECK((told() == std::pair(1, 0)));
+    planAgain(won(0, Added));
+    CHECK((told() == std::pair(1, 1)));
+    planAgain(won(0, 0));
+    CHECK((told() == std::pair(1, 1)));
+    charge(GlobalLog()->ComStar, Taken, Added);
+    MCPlanningActions::Tend();
+    MCPlanningActions::Tend();
+    CHECK((told() == std::pair(2, 2)));
 }
 
 // ---- TRADE in MODERN ----
@@ -9546,6 +9605,14 @@ namespace
     {
         REQUIRE(SettleUntil([&] { return table.Stage() == stage && table.Settled(); }));
         Settle();
+    }
+
+    /// <summary>ComStar's 'Mech leased and sold, its counter showing: the lease running with nothing to give back.</summary>
+    void LeaseAndSell(const MCTradeTable& table)
+    {
+        REQUIRE(MCPlanningActions::Lease().has_value());
+        REQUIRE(MCPlanningActions::SellUnit(*MCComStar::LeasedMech()).has_value());
+        SettleTable(table, MCTradeTable::MCStage::ComStar);
     }
 
     /// <summary>What Ironside asks for the 'Mech of their offer.</summary>
@@ -9740,6 +9807,17 @@ TEST_CASE_ISOLATED("game: TRADE in MODERN gives, asks, offers and answers, and h
     Settle();
     CHECK_EQ(MCComStar::Owed(), 0);
     CHECK_EQ(ResourcePoints, points);
+    // The leased one sold: the button ends the lease, at the price beside it.
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease-cost"), "15,000 RP per mission");
+    LeaseAndSell(table);
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease"), "End lease");
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease-cost"), "92,790 RP to end");
+    TradeShot("sold", true);
+    REQUIRE(MCRemadeTest::Press(screen, "tr-lease"));
+    Settle();
+    CHECK_EQ(MCComStar::Owed(), MCComStar::MechPrice);
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease"), "Lease");
+    CHECK_EQ(MCRemadeTest::Words(screen, "tr-lease-cost"), "15,000 RP per mission");
 
     // An amount the keys were on takes none of them on another tab.
     REQUIRE(MCRemadeTest::ClickChoice(screen, MCTradeTab::PartnersId, 1));
@@ -10071,6 +10149,12 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     ClassicClick(TradePayBack);
     CHECK_EQ(MCComStar::Owed(), 0);
     CHECK_EQ(ResourcePoints, points);
+    // The leased one sold: the button ends the lease, at the price beside it.
+    LeaseAndSell(table);
+    TradeShot("sold", true);
+    ClassicClick(TradeLease);
+    CHECK(!MCComStar::Leasing());
+    CHECK_EQ(MCComStar::Owed(), MCComStar::MechPrice);
 }
 
 /// <summary>

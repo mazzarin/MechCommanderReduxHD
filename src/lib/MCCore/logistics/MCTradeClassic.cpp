@@ -100,6 +100,7 @@ namespace
     constexpr std::string_view AmountLabel = "AMOUNT";
     constexpr std::string_view InterestFormat = "{}% per mission";
     constexpr std::string_view LeaseCostFormat = "{} RP PER MISSION";
+    constexpr std::string_view LeaseEndFormat = "{} RP TO END";
     /// <summary>What a label's words keep clear of its figures.</summary>
     constexpr int LabelGap = 4;
 
@@ -1021,7 +1022,9 @@ void MCTradeClassic::PaintCounter(MCPainter& painter)
     row(OwedTop, OwedLabel, std::to_string(MCComStar::Owed()));
     row(InterestTop, InterestLabel, std::format(InterestFormat, MCComStar::InterestPercent));
     painter.Text(LabelLeft, AmountTop + FiguresTop, *BlueDropFont, AmountLabel);
-    TextTo(painter, LeaseCostRight, LeaseCostTop, *BlueDropFont, std::format(LeaseCostFormat, MCComStar::LeaseCost));
+    TextTo(painter, LeaseCostRight, LeaseCostTop, *BlueDropFont,
+           MCTradeTable::Lease() == MCTradeTable::MCLease::End ? std::format(LeaseEndFormat, MCComStar::MechPrice)
+                                                               : std::format(LeaseCostFormat, MCComStar::LeaseCost));
 }
 
 void MCTradeClassic::PaintNumber(MCPainter& painter, const MCNumber& number) const

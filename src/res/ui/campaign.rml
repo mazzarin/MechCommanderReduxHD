@@ -346,7 +346,7 @@
                             </div>
                         </div>
                     </div></div><div class="fade"></div></div></div>
-                    <div class="tr-foot" data-if="tr_stage == 3"><div class="tr-label nowrap">{{tr_lease_cost}}</div><div class="grow"></div><div class="button" id="tr-lease" data-class-main="tr_leases" data-class-dark="!tr_can_lease" data-attr-data-hint="tr_lease">{{tr_lease}}</div></div>
+                    <div class="tr-foot" data-if="tr_stage == 3"><div class="tr-label nowrap" id="tr-lease-cost">{{tr_lease_cost}}</div><div class="grow"></div><div class="button" id="tr-lease" data-class-main="tr_leases" data-class-dark="!tr_can_lease" data-attr-data-hint="tr_lease">{{tr_lease}}</div></div>
                 </div>
 
                 <!-- The MECH BAY: the force, a row each (1998's repair block); the picked row the one worked on. -->

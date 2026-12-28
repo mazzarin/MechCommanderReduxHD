@@ -69,7 +69,7 @@
             </div>
 
             <!-- Port-only: co-op's TRADE's words: its buttons', its headers' (logistics/MCClassicLetters). -->
-            <div class="lettered" data-for="w : c_pane_words" data-attr-style="w.style">{{w.text}}</div>
+            <div class="lettered" data-for="w, i : c_pane_words" data-attr-style="i &lt; c_pane_words.size ? w.style : ''">{{w.text}}</div>
         </div>
 
         <img class="at" id="video" data-if="c_movie_shown" src="live:classic-video" data-style-left="c_video_left + 'px'" data-style-top="c_video_top + 'px'" data-style-width="c_video_width + 'px'" data-style-height="c_movie_height + 'px'"/>

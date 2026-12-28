@@ -1190,7 +1190,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   or offer them for theirs. What's in the force or needed by the mission stays. A gift is theirs at once; an offer waits for
   their ACCEPT, and goes if what's in it does. TRADE shows when every player's game has it.
 - **Redux HD.** In TRADE, ComStar lends co-op's players RP at 15% interest a mission won, and leases each a Mad Cat for
-  15,000 RP a mission, added to what they owe. Both go on until the player ends them.
+  15,000 RP a mission. Both are taken from the player's RP after the mission, and what the RP don't cover is added to what
+  they owe. RETURN ends the lease; with the Mad Cat sold or traded, its price, 92,790 RP, is added to what they owe.
 
 ### Graphics and Text
 

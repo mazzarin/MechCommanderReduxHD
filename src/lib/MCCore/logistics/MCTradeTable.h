@@ -63,7 +63,7 @@ public:
         Lease,
         /// <summary>One leased and in the seat: RETURN gives it back.</summary>
         Return,
-        /// <summary>One leased that the seat has no longer: END LEASE stops its cost.</summary>
+        /// <summary>One leased that the seat has no longer: END LEASE stops its cost, for the 'Mech's price.</summary>
         End,
     };
 
