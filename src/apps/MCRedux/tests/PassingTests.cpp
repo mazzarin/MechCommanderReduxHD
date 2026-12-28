@@ -984,16 +984,21 @@ TEST_CASE_ISOLATED("opened ground: a unit goes round a gap in the forest that ot
     CHECK(!GoesByBelt(route));
     CHECK(route.size() > MostCellsThrough);
 
-    // Told to go, each after the one before it, they won't be there by then.
+    // Told to wait there, they're in the way still; to go, each after the one before it, they won't be by then.
     constexpr float WaitSeconds = 30.0f;
 
-    for (size_t other = 0; other < standing; other++)
+    for (const MCTacticalOrderCode told : {MCTacticalOrderCode::Wait, MCTacticalOrderCode::MoveToPoint})
     {
-        others[other]->GetPilot()->CurTacOrder.DelayedTime = ScenarioTime + WaitSeconds;
-    }
+        for (size_t other = 0; other < standing; other++)
+        {
+            MCTacticalOrder& order = others[other]->GetPilot()->CurTacOrder;
+            order.Code = told;
+            order.DelayedTime = ScenarioTime + WaitSeconds;
+        }
 
-    CHECK(!RouteOf(*unit, Road, Meadow, true).empty());
-    CHECK(GoesByBelt(route));
+        CHECK(!RouteOf(*unit, Road, Meadow, true).empty());
+        CHECK_EQ(GoesByBelt(route), told == MCTacticalOrderCode::MoveToPoint);
+    }
 }
 
 TEST_CASE_ISOLATED(

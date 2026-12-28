@@ -847,18 +847,29 @@ TEST_CASE(
 
     CHECK(world.Walk(West, East, standing).empty());
 
-    // Found so, the rest of a group looks for no way round for a second, or until ground is opened.
+    // Found so, the rest of a group from there isn't searched for again.
     constexpr float Now = 5.0f;
     constexpr float Within = 0.5f;
+    constexpr MCRouteCell WestToo = {West[0] + MapCellDim, West[1]};
+    constexpr MCRouteCell EastToo = {East[0] + MapCellDim, East[1]};
+    std::optional<MCGlobalMap::MCNoWay>& none = world.Map->NoWayRound;
     CHECK(world.Walk(West, East, standing, Now).empty());
-    standing.resize(MapCellDim);
-    CHECK(world.Walk(West, East, standing, Now + Within).empty());
-    CHECK(!world.Walk(West, East, {}, Now + Within).empty());
-    CHECK(world.Walk(West, East, standing, Now + Within).empty());
-    CHECK(!world.Walk(West, East, standing, Now + 3.0f * Within).empty());
+    REQUIRE(none.has_value());
+    const uint32_t search = none->Search;
+    CHECK(!world.Walk(West, East, {}, Now).empty());
+    CHECK(world.Walk(WestToo, East, standing, Now + Within).empty());
+    CHECK_EQ(none->Search, search);
+
+    // From the other side there's a way, as there is once a gap is free.
+    CHECK(!world.Walk(EastToo, East, standing, Now + Within).empty());
+    CHECK(!world.Walk(West, East, {standing.begin(), standing.begin() + MapCellDim}, Now + Within).empty());
     CHECK(byGap(FarRow));
+
+    // Ground opened, or a second gone by, it's searched for again.
+    CHECK(world.Walk(West, East, standing, Now + 3.0f * Within).empty());
+    CHECK(none->Search != search);
     world.Map->GroundChanged();
-    CHECK(!world.Walk(West, East, standing, Now + Within).empty());
+    CHECK(!none.has_value());
 
     // Sent to the very cell one stands on in it, it goes beside it.
     constexpr MCRouteCell Taken = {NearRow * MapCellDim + 1, InGap};

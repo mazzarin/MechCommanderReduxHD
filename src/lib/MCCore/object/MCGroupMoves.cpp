@@ -90,8 +90,10 @@ namespace
     /// jump.</summary>
     auto Stands(const MCMechWarrior& pilot) -> bool
     {
-        return pilot.MoveOrders.GoalType == NoGoal && pilot.MovePathRequest.lock() == nullptr &&
-               pilot.CurTacOrder.DelayedTime <= ScenarioTime && pilot.IsJumping() == 0;
+        const MCTacticalOrder& order = pilot.CurTacOrder;
+        const bool startsSoon = order.Code == MCTacticalOrderCode::MoveToPoint && ScenarioTime < order.DelayedTime;
+        return pilot.MoveOrders.GoalType == NoGoal && pilot.MovePathRequest.lock() == nullptr && !startsSoon &&
+               pilot.IsJumping() == 0;
     }
 
     /// <summary>

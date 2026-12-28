@@ -74,7 +74,7 @@ namespace
 
             const int32_t first = start[0] * _Cols + start[1];
 
-            if (FoundNoWay(first) || (!_Ask.Standing.empty() && Tells(_Areas.NoWayRound)))
+            if (FoundNoWay(first) || FoundNoWayRound(first))
             {
                 return std::nullopt;
             }
@@ -129,6 +129,11 @@ namespace
             // (Kept from it by units that stand there, there may be a way through them.)
             if (_Ask.Now.has_value())
             {
+                if (_KeptOff)
+                {
+                    KeepReached();
+                }
+
                 (_KeptOff ? _Areas.NoWayRound : _Areas.NoWay) = {.Goal = _Goal,
                                                                  .Alignment = _Ask.Alignment,
                                                                  .OverlayLevel = _Ask.OverlayLevel,
@@ -150,6 +155,10 @@ namespace
             std::vector<MCReached> Cells;
             std::vector<MCTileSeen> Tiles;
             std::array<std::vector<int32_t>, Ring> Open;
+            /// <summary>What the last search that found no way round units standing in its way (MCGlobalMap::NoWayRound)
+            /// went round, and the cells it came to: the next search, through them, writes over its own.</summary>
+            std::vector<MCRouteCell> RoundStanding;
+            std::vector<bool> RoundReached;
         };
 
         static auto TheMemory() -> MCMemory&
@@ -173,6 +182,25 @@ namespace
             return Tells(_Areas.NoWay) && _Areas.NoWay->Search == _Memory.Search &&
                    _Memory.Cells.size() == static_cast<size_t>(_Rows * _Cols) &&
                    _Memory.Cells[static_cast<size_t>(first)].Search == _Memory.Search;
+        }
+
+        /// <summary>The same, for the last that went round the units that stand in its way now.</summary>
+        auto FoundNoWayRound(int32_t first) const -> bool
+        {
+            return !_Ask.Standing.empty() && Tells(_Areas.NoWayRound) && _Memory.RoundStanding == _Ask.Standing &&
+                   _Memory.RoundReached.size() == static_cast<size_t>(_Rows * _Cols) &&
+                   _Memory.RoundReached[static_cast<size_t>(first)];
+        }
+
+        void KeepReached()
+        {
+            _Memory.RoundStanding = _Ask.Standing;
+            _Memory.RoundReached.resize(_Memory.Cells.size());
+
+            for (size_t cell = 0; cell < _Memory.Cells.size(); cell++)
+            {
+                _Memory.RoundReached[cell] = _Memory.Cells[cell].Search == _Memory.Search;
+            }
         }
 
         /// <summary>Makes what the last search left stale.</summary>
