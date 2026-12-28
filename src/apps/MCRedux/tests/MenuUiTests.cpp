@@ -35,6 +35,8 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/MeshUtilities.h>
+#include <RmlUi/Core/RenderBox.h>
 
 #include <random>
 #include <regex>
@@ -486,8 +488,16 @@ namespace
                         SDL_SetTextureColorMod(texture, Full, Full, Full);
                         SDL_SetTextureAlphaMod(texture, Full);
                         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                        SDL_RenderGeometry(renderer, texture, _Vertices.data(), static_cast<int>(_Vertices.size()),
-                                           nullptr, 0);
+                        // One at a time where they have no picture: SDL takes some pairs as a rectangle they aren't.
+                        constexpr size_t Corners = 3;
+                        const size_t each = draw.Texture == nullptr ? Corners : _Vertices.size();
+
+                        for (size_t first = 0; first < _Vertices.size(); first += each)
+                        {
+                            SDL_RenderGeometry(renderer, texture, &_Vertices[first], static_cast<int>(each), nullptr,
+                                               0);
+                        }
+
                         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
                         continue;
                     }
@@ -773,6 +783,64 @@ TEST_CASE_ISOLATED("menus: the software path's draws come out as SDL's renderer 
         CHECK(software.Changed().size() > 0);
         CHECK_EQ(std::format("change {}: {}", change, PictureDifference(*software.Picture(), plain.Draw(draws))),
                  std::format("change {}: ", change));
+    }
+}
+
+/// <summary>
+/// A rounded box as RmlUi makes it, of long thin triangles from its corners' curves, has no gap: SDL takes two of them as a
+/// rectangle they aren't.
+/// </summary>
+TEST_CASE("menus: a rounded box on the software path has no gap in it")
+{
+    constexpr int Width = 600;
+    constexpr int Height = 80;
+    constexpr std::array<uint8_t, PixelBytes> Blue = {76, 180, 255, 255};
+
+    for (const float radius : {4.0f, 8.0f, 12.0f})
+    {
+        for (const float size : {23.0f, 48.0f, 61.0f})
+        {
+            Rml::Mesh mesh;
+            const Rml::RenderBox box({540.0f, size}, {10.0f, 10.0f}, Rml::EdgeSizes{},
+                                     Rml::CornerSizes{radius, radius, radius, radius});
+            Rml::MeshUtilities::GenerateBackground(mesh, box, {Blue[0], Blue[1], Blue[2], Blue[3]});
+            auto geometry = std::make_shared<MCUiGeometry>();
+
+            for (const Rml::Vertex& vertex : mesh.vertices)
+            {
+                geometry->Vertices.push_back({.X = vertex.position.x, .Y = vertex.position.y, .Color = Blue});
+            }
+
+            geometry->Indices.assign(mesh.indices.begin(), mesh.indices.end());
+            MCUiSoftware software;
+            REQUIRE(
+                software.Draw(MCUiDraws{.Width = Width, .Height = Height, .Draws = {MCUiDraw{.Geometry = geometry}}})
+                    .has_value());
+            const SDL_Surface& picture = *software.Picture();
+            int gaps = 0;
+
+            // Every column's pixels are one run.
+            for (int x = 0; x < Width; ++x)
+            {
+                int runs = 0;
+                bool isIn = false;
+
+                for (int y = 0; y < Height; ++y)
+                {
+                    const uint8_t* pixel = static_cast<const uint8_t*>(picture.pixels) +
+                                           static_cast<ptrdiff_t>(y) * picture.pitch +
+                                           static_cast<ptrdiff_t>(x) * static_cast<ptrdiff_t>(PixelBytes);
+                    const bool isFull = pixel[PixelBytes - 1] != 0;
+                    runs += isFull && !isIn ? 1 : 0;
+                    isIn = isFull;
+                }
+
+                gaps += runs > 1 ? 1 : 0;
+            }
+
+            CHECK_EQ(std::format("radius {}, height {}: {} columns with a gap", radius, size, gaps),
+                     std::format("radius {}, height {}: 0 columns with a gap", radius, size));
+        }
     }
 }
 
