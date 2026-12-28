@@ -216,10 +216,13 @@ void CampaignWrite::finishStep()
         return;
     }
 
+    // What kept it from being built, when it isn't its mistakes, is in the command's own words.
     const std::string why = textIn(said, "error");
-    end(std::format(
-        "Open \"{}\" and correct the mistakes that the Problems list shows. The editor cannot build it.{}{}",
-        _toBuild[_step], why.empty() ? "" : "\n\n", why));
+    end(why.empty()
+            ? std::format("Open \"{}\" and correct the mistakes that the Problems list shows. The editor cannot "
+                          "build it.",
+                          _toBuild[_step])
+            : why);
 }
 
 void CampaignWrite::end(const std::string& why)

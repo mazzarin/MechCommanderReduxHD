@@ -10,7 +10,12 @@
 #include "../../MCEditor/CampaignFile.h"
 #include "../../MCEditor/CampaignWrite.h"
 #include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/DropZoneSettingsEdit.h"
+#include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorMessage.h"
+#include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/UndoList.h"
 
 #include "logistics/MCMapPackage.h"
 
@@ -236,8 +241,9 @@ TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one
     // A finding leads to its mission, and the picked mission is one to open; an operation isn't.
     CHECK_EQ(campaign.placeOf(campaign.findings()[0]), std::optional<size_t>(3));
     campaign.edit().pick(3);
-    CHECK_EQ(campaign.missionToOpen(), std::optional<std::string>("river"));
-    CHECK(!campaign.isOpenMap("river"));
+    REQUIRE(campaign.missionToOpen().has_value());
+    CHECK_EQ(std::string(campaign.missionToOpen()->name.GetString()), "river");
+    CHECK(!campaign.isPickedOpen());
     campaign.edit().pick(2);
     CHECK(!campaign.missionToOpen().has_value());
 
@@ -403,6 +409,241 @@ TEST_CASE(
     CHECK_EQ(newCampaignName("***"), "mycampaign");
 }
 
+TEST_CASE("Campaign box: a file changed during a save, or one that can't be read, stays as it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-file");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    CampaignDocument campaign(maps);
+    const std::filesystem::path file = CampaignText(game, "frontier");
+    constexpr std::string_view Noted = R"({
+  "format": 1,
+  "name": "Frontier Days",
+  "missions": [
+    "patrol",
+    "river"  // the ford
+  ]
+}
+)";
+    WriteBytes(file, Noted);
+    REQUIRE(campaign.open("frontier"));
+
+    // Another program writes it while the editor asks about the comment.
+    campaign.edit().pick(2);
+    campaign.edit().remove();
+    atNextEditorMessage([&file] { WriteBytes(file, Frontier); });
+    CHECK(!campaign.save());
+    CHECK(MCEditorTestGame::Said().ends_with(
+        "Save the campaign again. A different program changed frontier.campaign.json during the save.\n"));
+    CHECK_EQ(Bytes(file), std::string(Frontier));
+    CHECK(campaign.isChanged());
+
+    // Nor is a package made of a file that isn't the campaign shown.
+    WriteBytes(file, Noted);
+    REQUIRE(campaign.open("frontier"));
+    REQUIRE(!campaign.isSaveNeeded());
+    WriteBytes(file, Frontier);
+    answerNextEditorMessage(IDNO);
+    CHECK(!campaign.prepareToWrite([] { return true; }));
+    CHECK_EQ(MCEditorTestGame::Said(),
+             "frontier.campaign.json was changed after you opened it. Do you want to replace it? "
+             "The changes in the file will be lost.\n");
+    CHECK_EQ(Bytes(file), std::string(Frontier));
+    CHECK(campaign.prepareToWrite([] { return true; }));
+    static_cast<void>(MCEditorTestGame::Said());
+    CHECK_EQ(Bytes(file), std::string(Noted));
+
+    // One that can't be read isn't one that's gone, and a read-only one isn't to be replaced.
+    campaign.edit().setName("Frontier Nights");
+    {
+        const WithoutRights locked(file, std::filesystem::perms::owner_read);
+        CHECK(!campaign.save());
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "Move frontier.campaign.json to a different folder first. The editor cannot "
+                                       "read it, and a save would replace it.\n");
+    {
+        const WithoutRights locked(file, std::filesystem::perms::owner_write);
+        CHECK(!campaign.save());
+    }
+
+    CHECK_EQ(MCEditorTestGame::Said(), "The editor cannot write frontier.campaign.json.\n");
+    CHECK_EQ(Bytes(file), std::string(Noted));
+
+    // What the map command needs and the file leaves out is there to save, though nothing was changed.
+    WriteBytes(file, R"({ "name": "Frontier Days", "missions": ["patrol", "river"] })");
+    REQUIRE(campaign.open("frontier"));
+    CHECK(!campaign.isChanged());
+    CHECK(campaign.mayGo());
+    CHECK(campaign.isSaveNeeded());
+    REQUIRE(campaign.save());
+    CHECK(Has(Bytes(file), "\"format\": 1"));
+    CHECK(!campaign.isSaveNeeded());
+    CHECK_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
+}
+
+TEST_CASE("Campaign box: its files and its missions have no name of the game, the map command or Windows")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-names");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+
+    // The game's own files are "start" and any number.
+    WriteBytes(CampaignText(game, "start"), Frontier);
+    CHECK_EQ(newCampaignName("Start"), "start_2");
+    CHECK_EQ(newCampaignName("Start1"), "start1_2");
+    CHECK_EQ(newCampaignName("--Siege"), "siege");
+    CHECK_EQ(newCampaignName("---"), "mycampaign");
+    CHECK_EQ(newCampaignName("Aux"), "aux2");
+
+    CampaignDocument campaign(maps);
+
+    for (const auto& [name, why] :
+         {std::pair{"--siege", "A name cannot start with --."}, std::pair{"aux", "Windows does not permit this name."}})
+    {
+        WriteBytes(CampaignText(game, name), Frontier);
+        REQUIRE(campaign.open(name));
+        CHECK(Found(campaign).starts_with(
+            std::format("! Give the file {}.campaign.json a different name. {}\n", name, why)));
+    }
+
+    // Built, the first would have the launch file of patrol.
+    CopyMission(game, "patrol", "campaignpatrol");
+    CopyMission(game, "patrol", "aux");
+    CopyMission(game, "patrol", "caf\xC3\xA9");
+    WriteBytes(CampaignText(game, "copies"),
+               "{ \"format\": 1, \"name\": \"Copies\", \"missions\": [\"campaignpatrol\", \"aux\"] }");
+    campaign.readMissions();
+    REQUIRE(campaign.open("copies"));
+    CHECK(Found(campaign).starts_with(
+        "! Save \"campaignpatrol\" with a different name. The name of a mission cannot start with \"campaign\".\n"
+        "! Save \"aux\" with a different name. Windows does not permit this name.\n"));
+    const Ran built = Run({"campaign", "copies", "--build"});
+    CHECK_EQ(built.Code, HasMistakes);
+    CHECK(Has(built.Text, "save campaignpatrol under another name first. The name of a mission cannot start with "
+                          "\"campaign\"."));
+    CHECK(!std::filesystem::exists(game.DataFolder() / "Missions" / "campaignpatrol.fit"));
+
+    // A file's name has the letters of the system's, and the campaign's text is UTF-8.
+    campaign.startNew();
+    campaign.edit().setName("Coffee");
+    REQUIRE(std::ranges::contains(campaign.missionsToAdd(), "caf\xC3\xA9"));
+    campaign.edit().add({"caf\xC3\xA9"});
+    campaign.check();
+    CHECK_EQ(
+        Found(campaign),
+        "! Save \"caf\xE9\" with a different name. Use a short name with only the letters a to z, the numbers 0 to "
+        "9, _ and -.\n");
+    CHECK_EQ(std::string(campaign.textsOf(campaign.edit().lines()[1])[0].GetString()), "1. caf\xE9");
+    CHECK(campaign.save());
+}
+
+TEST_CASE("Campaign box: what is said of many missions names a few of them")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-many");
+    game.TakeMapArchive();
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    // Each with the 990 tons of a new mission.
+    REQUIRE_EQ(Run({"new", "m1", "--solo"}).Code, Done);
+
+    for (int32_t i = 2; i <= 8; i++)
+    {
+        CopyMission(game, "m1", std::format("m{}", i));
+    }
+
+    CampaignDocument campaign(maps);
+    campaign.edit().setName("Many");
+    campaign.edit().add({"m1", "m2", "m3", "m4", "m5", "m6"});
+    campaign.check();
+    CHECK(Has(Found(campaign), "\"m1\", \"m2\", \"m3\", \"m4\", \"m5\" and \"m6\""));
+    campaign.edit().add({"m7", "m8"});
+    campaign.check();
+    CHECK(Has(Found(campaign), "\"m1\", \"m2\", \"m3\", \"m4\", \"m5\" and 3 more"));
+    CHECK(!Has(Found(campaign), "\"m6\""));
+    // Each has its sign in the list.
+    CHECK(campaign.signOf(campaign.edit().lines().back()) == FindingTone::Warning);
+}
+
+TEST_CASE("Campaign box: a mission that only a room file has is opened by it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-room");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    game.TakeRoomFiles();
+    // A second room on the ground of the first.
+    const std::filesystem::path rooms = game.DataFolder() / "savegame";
+    const std::filesystem::path first = std::filesystem::directory_iterator(rooms)->path();
+    std::filesystem::copy_file(first, rooms / "harbor.mpk");
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    CampaignDocument campaign(maps);
+    campaign.edit().add({"harbor"});
+    campaign.check();
+    const std::optional<MapListing> mission = campaign.missionToOpen();
+    REQUIRE(mission.has_value());
+    CHECK_EQ(mission->room, "harbor");
+    CHECK(mission->isOnAnothers());
+    CHECK(maps.openMission(mission->name, mission->match.value_or(false), mission->room));
+}
+
+TEST_CASE("Campaign box: the open mission is built for a distribution file with its steps to undo kept")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-undo");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
+    MapDocument maps;
+    REQUIRE(maps.openMissions() != nullptr);
+    REQUIRE(maps.openMission("river", false));
+    REQUIRE(!maps.map->dropZones.empty());
+    maps.map->dropZones.front()->selected = true;
+    DropZoneSettingsEdit zone(*maps.map);
+    zone.facing++;
+    zone.accept();
+    REQUIRE(undoList->canUndo());
+    REQUIRE(maps.saveChecked([] { return std::optional<CString>(); }));
+    std::filesystem::remove(game.DataFolder() / "Missions" / "river.abl");
+    CampaignDocument campaign(maps, "frontier");
+    CHECK_EQ(campaign.missionsToBuild(), std::vector<std::string>{"river"});
+    CHECK(campaign.prepareToWrite([] { return true; }));
+    CHECK(campaign.missionsToBuild().empty());
+    CHECK(undoList->canUndo());
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
 TEST_CASE("Campaign box: a mission whose objects weren't all written is never built unseen")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -489,6 +730,16 @@ TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by t
         CHECK(!write.isWritten());
         CHECK_EQ(std::string(write.why().GetString()), "Open \"river\" and correct the mistakes that the Problems list "
                                                        "shows. The editor cannot build it.");
+    }
+
+    // The words of the command where it isn't for the mission's mistakes.
+    WriteBytes(game.TextPath("river"), River);
+    WriteBytes(game.TerrainFolder() / "river.obj", Bytes(game.TerrainFolder() / "river.obj") + "cut");
+    {
+        CampaignWrite write("frontier", {"river"}, {.author = "Wren", .version = "2"}, file);
+        written(write);
+        CHECK(!write.isWritten());
+        CHECK(std::string_view(write.why().GetString()).starts_with("Open river in the map editor, look for missing"));
     }
 
     CHECK_EQ(Bytes(file), before);

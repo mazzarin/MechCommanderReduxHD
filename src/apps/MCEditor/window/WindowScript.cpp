@@ -5,6 +5,7 @@
 #include "platform/MCWindows1252.h"
 #include "window/WindowNumbers.h"
 
+#include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 
 #include <format>
@@ -156,6 +157,37 @@ namespace
 
         const bool isQuoted = place.size() > 2 && place.starts_with('"') && place.ends_with('"');
         return isQuoted ? window.findButton(place.substr(1, place.size() - 2)) : nullptr;
+    }
+
+    /// <summary>Whether all of <paramref name="element"/>, if it's there, is in the window and in what it scrolls in.</summary>
+    bool isInView(Rml::Element* element)
+    {
+        if (element == nullptr || !element->IsVisible(true))
+        {
+            return false;
+        }
+
+        // What a list scrolls to is laid out between the pixels.
+        constexpr float ROUNDING = 1.0f;
+        const Rml::Vector2f start = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+        const Rml::Vector2f end = start + element->GetBox().GetSize(Rml::BoxArea::Border);
+        const auto isWithin = [&](Rml::Vector2f from, Rml::Vector2f size)
+        {
+            return start.x >= from.x - ROUNDING && start.y >= from.y - ROUNDING &&
+                   end.x <= from.x + size.x + ROUNDING && end.y <= from.y + size.y + ROUNDING;
+        };
+
+        for (Rml::Element* parent = element->GetParentNode(); parent != nullptr; parent = parent->GetParentNode())
+        {
+            if (parent->GetComputedValues().overflow_y() != Rml::Style::Overflow::Visible &&
+                !isWithin(parent->GetAbsoluteOffset(Rml::BoxArea::Padding),
+                          parent->GetBox().GetSize(Rml::BoxArea::Padding)))
+            {
+                return false;
+            }
+        }
+
+        return isWithin({}, Rml::Vector2f(element->GetContext()->GetDimensions()));
     }
 
     /// <summary>A place of the script in the window's pixels.</summary>
@@ -527,14 +559,18 @@ WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& res
     constexpr uint64_t LONGEST_WAIT = 120000;
 
     constexpr std::string_view GONE = "gone #";
+    constexpr std::string_view SEEN = "seen ";
     const bool isForGone = rest.starts_with(GONE);
+    const bool isForSeen = rest.starts_with(SEEN);
 
-    if (rest != "tactical" && !isForGone)
+    if (rest != "tactical" && !isForGone && !isForSeen)
     {
         return std::unexpected(std::format("there is nothing to wait for named {}", rest));
     }
 
-    if (isForGone ? window.find(rest.substr(GONE.size())) == nullptr : window.tactical().isHd())
+    if (isForGone   ? window.find(rest.substr(GONE.size())) == nullptr
+        : isForSeen ? isInView(elementAt(window, rest.substr(SEEN.size())))
+                    : window.tactical().isHd())
     {
         _waitEnds.reset();
         return {};
@@ -545,8 +581,9 @@ WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& res
 
     if (now >= *_waitEnds)
     {
-        return std::unexpected(isForGone ? std::format("{} is still there", rest.substr(GONE.size() - 1))
-                                         : "the tactical map isn't drawn in HD");
+        return std::unexpected(isForGone   ? std::format("{} is still there", rest.substr(GONE.size() - 1))
+                               : isForSeen ? std::format("{} isn't in view", rest.substr(SEEN.size()))
+                                           : "the tactical map isn't drawn in HD");
     }
 
     // The same step comes next.
@@ -742,6 +779,11 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
         return isThere == (what == "file")
                    ? Done()
                    : std::unexpected(std::format("the game's folder has {} {}", isThere ? "a" : "no", text));
+    }
+
+    if (what == "seen")
+    {
+        return isInView(elementAt(window, text)) ? Done() : std::unexpected(std::format("{} isn't in view", text));
     }
 
     if (what == "tile")

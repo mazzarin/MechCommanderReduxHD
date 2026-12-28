@@ -155,7 +155,7 @@ void CampaignDialog::showMissions()
     for (const std::string& mission : _others)
     {
         const CString title = _campaign.titleOf(mission);
-        toAdd.push_back({.key = toAdd.size(), .texts = {mission.c_str(), title}, .kind = title});
+        toAdd.push_back({.key = toAdd.size(), .texts = {shownText(mission), title}, .kind = title});
     }
 
     _otherList.setEmptyText(_campaign.nothingToAddText());
@@ -176,7 +176,7 @@ void CampaignDialog::showPicked()
         SetDlgItemText(IDC_CAMPAIGN_OPERATION_NAME, shownText(edit.operationName()));
     }
 
-    GetDlgItem(IDC_CAMPAIGN_OPERATION_NAME)->EnableWindow(edit.isBlank() ? FALSE : TRUE);
+    DialogLayout::enableButton(*this, IDC_CAMPAIGN_OPERATION_NAME, !edit.isBlank(), _lines);
     _isShowing = wasShowing;
     showState();
 }
@@ -205,7 +205,7 @@ void CampaignDialog::showState()
     enable(IDC_CAMPAIGN_NEW_OPERATION, !edit.isBlank(), _lines);
     enable(IDC_CAMPAIGN_OPEN_MISSION, _campaign.missionToOpen().has_value(), _lines);
     enable(IDC_CAMPAIGN_WRITE, _campaign.isReady(), _lines);
-    enable(IDOK, _campaign.isChanged(), _lines);
+    enable(IDOK, _campaign.isSaveNeeded(), _lines);
 }
 
 void CampaignDialog::missionsChanged()
@@ -241,6 +241,14 @@ void CampaignDialog::OnOperationNameChanged()
     if (!_isShowing && !edit.isBlank())
     {
         edit.setOperationName(typedIn(IDC_CAMPAIGN_OPERATION_NAME));
+
+        // One operation without missions, and now without a name, isn't listed.
+        if (edit.isBlank())
+        {
+            missionsChanged();
+            return;
+        }
+
         const size_t heading = edit.headingPlace();
         _lines.setTexts(heading, _campaign.textsOf(edit.lines()[heading]));
         _campaign.check();
@@ -410,7 +418,7 @@ void CampaignDialog::OnNewOperation()
 
 void CampaignDialog::OnOpenMission()
 {
-    const std::optional<std::string> mission = _campaign.missionToOpen();
+    const std::optional<MapListing> mission = _campaign.missionToOpen();
 
     if (!mission.has_value() || !_campaign.mayGo())
     {
@@ -418,14 +426,16 @@ void CampaignDialog::OnOpenMission()
     }
 
     // The one that's open stays as it is, with its changes.
-    const bool isOpen = _campaign.isOpenMap(*mission);
+    const bool isOpen = _campaign.isPickedOpen();
 
     if (!isOpen && !_document.SaveModified())
     {
+        // The campaign may be saved by now.
+        showState();
         return;
     }
 
-    _toOpen = isOpen ? std::string() : *mission;
+    _toOpen = isOpen ? std::nullopt : mission;
     EndDialog(IDOK);
 }
 
@@ -447,7 +457,7 @@ void CampaignDialog::OnFindingPicked()
 
 void CampaignDialog::OnOK()
 {
-    if (_campaign.isChanged() && _campaign.save())
+    if (_campaign.isSaveNeeded() && _campaign.save())
     {
         showState();
     }

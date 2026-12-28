@@ -21,7 +21,7 @@ enum class CampaignFault : uint8_t
     /// <summary>It's one of the game's, or an added one: not among the map maker's own files.</summary>
     NotOwn,
     MatchMap,
-    /// <summary>Its files' name has a letter that a package's can't have, or too many.</summary>
+    /// <summary>Its files' name is one that a campaign's mission can't have (<see cref="whyNotMissionName"/>).</summary>
     Name,
     /// <summary>One of its units runs a script that isn't there.</summary>
     UnitScript,
@@ -52,6 +52,11 @@ bool hasOwnStart(const MCMissionForce& force, const MCMissionShop& shop);
 
 /// <summary>What stops a campaign from having <paramref name="mission"/>.</summary>
 std::optional<CampaignFault> campaignFault(const CampaignMission& mission);
+
+/// <summary>
+/// Why a mission whose files are called <paramref name="name"/> can't be in a campaign, a sentence; none when it can.
+/// </summary>
+std::optional<std::string> whyNotMissionName(const std::string& name);
 
 /// <summary>What there is to say of a campaign's missions together, by their names.</summary>
 struct CampaignNotes

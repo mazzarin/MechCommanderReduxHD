@@ -285,14 +285,15 @@ bool DreditorDoc::showCampaign()
     const bool opens = dialog.DoModal() == IDOK;
     _campaign = dialog.name();
 
-    if (!opens || dialog.toOpen().empty())
+    if (!opens || !dialog.toOpen().has_value())
     {
         return opens;
     }
 
     const CWaitCursor wait;
 
-    if (!openMission(dialog.toOpen().c_str(), false))
+    if (const MapListing& mission = *dialog.toOpen();
+        !openMission(mission.name, mission.match.value_or(false), mission.room))
     {
         return false;
     }

@@ -1,8 +1,11 @@
 #include "stdafx.h"
 #include "CampaignCheck.h"
 #include "CampaignFile.h"
+#include "MapName.h"
 #include "MapPack.h"
 #include "mission/MCMissionSource.h"
+
+#include <format>
 
 namespace
 {
@@ -16,6 +19,14 @@ namespace
 bool hasOwnStart(const MCMissionForce& force, const MCMissionShop& shop)
 {
     return force != MCMissionForce() || shop != MCMissionShop();
+}
+
+std::optional<std::string> whyNotMissionName(const std::string& name)
+{
+    // Its own files would be the launch files of another mission.
+    return startsAsCampaignFile(name.c_str())
+               ? std::optional(std::format("The name of a mission cannot start with \"{}\".", CAMPAIGN_FILE_START))
+               : whyNotCampaignFileName(name);
 }
 
 std::optional<CampaignFault> campaignFault(const CampaignMission& mission)
@@ -35,7 +46,7 @@ std::optional<CampaignFault> campaignFault(const CampaignMission& mission)
         return CampaignFault::MatchMap;
     }
 
-    if (!isCampaignFileName(mission.name))
+    if (whyNotMissionName(mission.name).has_value())
     {
         return CampaignFault::Name;
     }

@@ -1494,6 +1494,7 @@ Click a line to select its mission.
 | A mission is not there | Remove it, or make a solo mission with this name. |
 | A mission is a match map | Remove it. A campaign can have only solo missions. |
 | A mission is not your own | Open it, save it with a new name, and use that mission. |
+| A mission has a name that is not permitted | Open it, and save it with a new name. The name cannot start with "campaign". |
 | A mission has mistakes | Open it and correct the mistakes in [the Problems pane](#the-problems-pane). |
 | The game does not use a force and a shop (warning) | Nothing, if you agree. See [What the Player Has](#what-the-player-has). |
 | The **Drop Weight** is 990 tons (warning) | Open the mission, and set it in **Mission > Settings**. |
@@ -1535,7 +1536,7 @@ campaign. The box and the command use the same file: you can start with one and 
 When you save in the box, your comments and the layout of the file stay. If a save would remove a comment, for example
 the comment of a mission that you removed, the editor asks you first. If the file has a mistake that the box cannot show,
 the box does not open it, and shows you the line. If a different program changed the file while it was open in the box, the
-editor asks you before it replaces the file.
+editor asks you before it replaces the file. It also asks you before it writes the package.
 
 To make an operation, put its missions in square brackets:
 

@@ -11,9 +11,11 @@
 #include "MissionTextFile.h"
 #include "logistics/MCMapPackage.h"
 #include "mission/MCMissionSource.h"
+#include "platform/MCUtf8Path.h"
 #include "resource.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <iterator>
 #include <ranges>
@@ -22,6 +24,8 @@ namespace
 {
     /// <summary>The most mistakes or comments of a file that a message lists: the first are enough to go on with.</summary>
     constexpr size_t LINES_SHOWN = 8;
+    /// <summary>The missions a finding names: a campaign can have a hundred, and each has its sign in the list.</summary>
+    constexpr size_t NAMES_SHOWN = 5;
 
     int say(const std::string& text, UINT style)
     {
@@ -33,12 +37,27 @@ namespace
         return std::format("\"{}\"", name);
     }
 
-    /// <summary>Names in a sentence: "patrol", "river" and "siege".</summary>
+    /// <summary>Names in a sentence: "patrol", "river" and "siege"; of many the first ones, and how many more.</summary>
     std::string quotedNames(const std::vector<std::string>& names)
     {
+        // One more is as short to name as to count.
+        const size_t shown = names.size() > NAMES_SHOWN + 1 ? NAMES_SHOWN : names.size();
         std::vector<std::string> all;
-        std::ranges::transform(names, std::back_inserter(all), quoted);
+        std::ranges::transform(names | std::views::take(shown), std::back_inserter(all), quoted);
+
+        if (shown < names.size())
+        {
+            all.push_back(std::format("{} more", names.size() - shown));
+        }
+
         return MCMapPackage::NamesOf(all);
+    }
+
+    /// <summary>The name of a map's files in UTF-8, as a campaign has it.</summary>
+    std::string missionNameOf(const CString& name)
+    {
+        // The system's own reading of a file's name: the code page's on Windows.
+        return MCFileSystem::ToUtf8(std::filesystem::path(name.GetString()));
     }
 
     std::string fileOf(const std::string& name)
@@ -89,9 +108,7 @@ namespace
                                    "missions.",
                                    name);
             case CampaignFault::Name:
-                return std::format("Save {} with a different name. Use only the letters a to z, the numbers 0 to 9, _ "
-                                   "and -.",
-                                   name);
+                return std::format("Save {} with a different name. {}", name, *whyNotMissionName(mission.name));
             case CampaignFault::UnitScript:
                 return std::format("Open {} and give its unit a different script. There is no script with the name {}.",
                                    name, quoted(*mission.lostScript));
@@ -170,8 +187,15 @@ void CampaignDocument::setOpen(std::string name, std::string text, MCCampaignSou
     _name = std::move(name);
     // The map command reads a name in any capitals, and so does this.
     const std::string lowered = MCMapPackage::Lowered(_name);
-    _isMisnamed = !lowered.empty() && (!isCampaignFileName(lowered) || isMapsName(lowered));
+    _whyMisnamed = lowered.empty() ? std::nullopt : whyNotCampaignFileName(lowered);
+
+    if (!_whyMisnamed.has_value() && !lowered.empty() && isMapsName(lowered))
+    {
+        _whyMisnamed = "A map has this name.";
+    }
+
     _text = std::move(text);
+    _isIncomplete = !_text.empty() && MCCampaignText(source, _text) != _text;
     _edit = CampaignEdit(source);
     _saved = std::move(source);
     check();
@@ -219,10 +243,18 @@ bool CampaignDocument::save()
 
     const bool isNew = _name.empty();
     const std::string name = isNew ? newCampaignName(source.Name) : _name;
+    const std::optional<std::string> there = readCampaignText(name);
+
+    if (isFileUnread(campaignPath(name)))
+    {
+        say(std::format("Move {} to a different folder first. The editor cannot read it, and a save would replace it.",
+                        fileOf(name)),
+            MB_OK | MB_ICONERROR);
+        return false;
+    }
 
     // One that's gone is written again without asking: nothing is lost by it.
-    if (const std::optional<std::string> there = readCampaignText(name);
-        !isNew && there.has_value() && *there != _text &&
+    if (!isNew && there.has_value() && *there != _text &&
         say(std::format("{} was changed after you opened it. Do you want to replace it? The changes in the file will "
                         "be lost.",
                         fileOf(name)),
@@ -242,6 +274,14 @@ bool CampaignDocument::save()
         return false;
     }
 
+    // The questions take their time, and only the file that was there before them may go.
+    if (readCampaignText(name) != there || isFileUnread(campaignPath(name)))
+    {
+        say(std::format("Save the campaign again. A different program changed {} during the save.", fileOf(name)),
+            MB_OK | MB_ICONERROR);
+        return false;
+    }
+
     if (!writeCampaignText(name, text))
     {
         say(std::format("The editor cannot write {}.", fileOf(name)), MB_OK | MB_ICONERROR);
@@ -250,6 +290,7 @@ bool CampaignDocument::save()
 
     _name = name;
     _text = std::move(text);
+    _isIncomplete = false;
     _saved = source;
     readCampaigns();
     check();
@@ -270,7 +311,7 @@ std::vector<std::string> CampaignDocument::missionsToAdd() const
 
     for (const MapListing& listed : _listed)
     {
-        const std::string name = listed.name.GetString();
+        const std::string name = missionNameOf(listed.name);
 
         // One named so that no package can have it can't be written with the rest: its finding says to name it again.
         if (listed.own && listed.match == false && !listed.isOnAnothers() && !_edit.has(name))
@@ -285,6 +326,11 @@ std::vector<std::string> CampaignDocument::missionsToAdd() const
 
 CString CampaignDocument::nothingToAddText() const
 {
+    if (!missionsToAdd().empty())
+    {
+        return resourceText(IDS_NO_MATCHES);
+    }
+
     return MCCampaignMissions(_edit.source().Operations).empty() ? "Make a solo mission first. There is none."
                                                                  : "All your solo missions are in the campaign.";
 }
@@ -299,7 +345,7 @@ CampaignDocument::Known CampaignDocument::read(const std::string& mission)
 {
     Known known{.mission = {.name = mission}};
     // The map maker's own first, as the map command has it; one of the game's goes by its room file's name too.
-    const auto isNamed = [&mission](const MapListing& map) { return mission == map.name.GetString(); };
+    const auto isNamed = [&mission](const MapListing& map) { return mission == missionNameOf(map.name); };
     auto found = std::ranges::find_if(_listed, [&](const MapListing& map) { return map.own && isNamed(map); });
 
     if (found == _listed.end())
@@ -317,6 +363,7 @@ CampaignDocument::Known CampaignDocument::read(const std::string& mission)
     facts.isThere = true;
     facts.isOwn = found->own;
     facts.isMatch = found->match.value_or(false);
+    known.listing = *found;
     known.title = found->title.c_str();
 
     if (!facts.isOwn || facts.isMatch)
@@ -324,15 +371,15 @@ CampaignDocument::Known CampaignDocument::read(const std::string& mission)
         return known;
     }
 
-    facts.isBuilt = !whyMapNotBuilt(_maps.database, mission.c_str()).has_value();
+    facts.isBuilt = !whyMapNotBuilt(_maps.database, found->name).has_value();
 
-    if (const auto fit = FileBytes(EditorDataPath() + "\\Data\\Terrain\\" + mission.c_str() + FIT_EXTENSION);
+    if (const auto fit = FileBytes(EditorDataPath() + "\\Data\\Terrain\\" + found->name + FIT_EXTENSION);
         fit.has_value())
     {
         facts.isOnCermak = isOnGTiles({reinterpret_cast<const char*>(fit->data()), fit->size()});
     }
 
-    const std::optional<std::string> text = readMissionText(mission.c_str());
+    const std::optional<std::string> text = readMissionText(found->name);
 
     // One saved before missions had texts is as its files are; the map command looks at it when it's packed.
     if (!text.has_value())
@@ -381,11 +428,9 @@ void CampaignDocument::findInText()
         }
     };
 
-    if (_isMisnamed)
+    if (_whyMisnamed.has_value())
     {
-        find(true, std::format("Give the file {} a different name. Use only the letters a to z, the numbers 0 to 9, _ "
-                               "and -, and not the name of a map.",
-                               fileOf(_name)));
+        find(true, std::format("Give the file {} a different name. {}", fileOf(_name), *_whyMisnamed));
     }
 
     if (source.Name.empty())
@@ -512,21 +557,42 @@ std::optional<size_t> CampaignDocument::placeOf(const CampaignFinding& finding) 
     return line != lines.end() ? std::optional(static_cast<size_t>(line - lines.begin())) : std::nullopt;
 }
 
-std::optional<std::string> CampaignDocument::missionToOpen() const
+std::optional<MapListing> CampaignDocument::missionToOpen() const
 {
     const std::optional<std::string> mission = _edit.missionAt(_edit.picked());
     const auto there = mission.has_value() ? _known.find(*mission) : _known.end();
-    return there != _known.end() && there->second.mission.isThere ? mission : std::nullopt;
+    return there != _known.end() && there->second.mission.isThere ? std::optional(there->second.listing) : std::nullopt;
+}
+
+bool CampaignDocument::isPickedOpen() const
+{
+    const std::optional<std::string> mission = _edit.missionAt(_edit.picked());
+    return mission.has_value() && isOpenMap(*mission);
 }
 
 bool CampaignDocument::isOpenMap(const std::string& mission) const
 {
-    return _maps.map != nullptr && MCMapPackage::Lowered(_maps.missionName().GetString()) == mission;
+    return _maps.map != nullptr && MCMapPackage::Lowered(missionNameOf(_maps.missionName())) == mission;
 }
 
 bool CampaignDocument::isReady() const
 {
     return std::ranges::none_of(_findings, &CampaignFinding::stops);
+}
+
+bool CampaignDocument::buildOpenMap()
+{
+    const CString name = _maps.missionName();
+    const bool isAsItsFiles = !_maps.IsModified() && !_maps.areObjectsLost && _maps.missionText.mistakes.empty() &&
+                              readMissionText(name) == _maps.missionText.text;
+
+    if (!isAsItsFiles || !whyMapNotBuilt(_maps.database, name).has_value())
+    {
+        return true;
+    }
+
+    // It has a name: there's none to ask for.
+    return _maps.saveChecked([] { return std::optional<CString>(); });
 }
 
 bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
@@ -539,7 +605,7 @@ bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
     if (std::ranges::any_of(MCCampaignMissions(_edit.source().Operations),
                             [this](const std::string& mission) { return isOpenMap(mission); }))
     {
-        if (!letMapGo())
+        if (!buildOpenMap() || !letMapGo())
         {
             return false;
         }
@@ -553,7 +619,9 @@ bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
         }
     }
 
-    return (!isChanged() && !_name.empty()) || save();
+    // The package is made of the file: one that isn't what the box shows is asked about, as by any save.
+    const bool isAsSaved = !isSaveNeeded() && !_name.empty() && readCampaignText(_name) == _text;
+    return isAsSaved || save();
 }
 
 std::vector<std::string> CampaignDocument::missionsToBuild()
@@ -576,7 +644,7 @@ std::vector<CString> CampaignDocument::textsOf(const CampaignEdit::Line& line) c
     const auto there = _known.find(*mission);
     const std::optional<int32_t> weight =
         there != _known.end() ? there->second.mission.dropWeight : std::optional<int32_t>();
-    return {std::format("{}. {}", *line.mission + 1, *mission).c_str(), titleOf(*mission),
+    return {shownText(std::format("{}. {}", *line.mission + 1, *mission)), titleOf(*mission),
             weight.has_value() ? std::format("{}", *weight).c_str() : ""};
 }
 

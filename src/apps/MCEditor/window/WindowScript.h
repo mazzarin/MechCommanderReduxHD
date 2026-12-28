@@ -32,12 +32,14 @@
 //     expect value #ID TEXT                     what a field has in it
 //     expect class #ID NAME                     a style class of an element, as "on"
 //     expect whole #ID                          that an element's text isn't cut
+//     expect seen PLACE                         that all of an element is in view: in the window, and in its list
 //     expect tile CLASS TEXT                     the names of Map Features' pictures wholly in view that have a style class,
 //                                               as "marked" or "on"; no text for none
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
 //     wait tactical                  goes on once the tactical map is Redux HD's of the map as it is
 //     wait gone #ID                  goes on once the box in front hasn't an element, as one that ends in its own time
+//     wait seen PLACE                goes on once all of an element is in view, as a list the wheel turns takes a while to
 //     picture FILE.png               writes the window as it shows
 //
 // A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "line #ID TEXT" of a list, "X,Y" in points, "#ID" of
