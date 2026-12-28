@@ -16,12 +16,13 @@ struct SDL_Renderer;
 /// frame shown leaves the queue, raising the latency adds to it and lowering it doesn't take away (DXGI's, as DXVK
 /// copies it). So each frame shown is waited for once, before the next frame's input is read or, with no input read
 /// between (a load's pictures), before the next is shown; lowering the latency is waited for once a frame lowered.
-/// A wait that times out (a frame leaves the queue within a refresh or two) means the count is out of step (a frame
-/// counted that never reached this swap chain) or the screen held a frame unusually long: the waits pause, and the
-/// waitable is drained at once, waiting for counts until none comes for several refreshes, after which they start
-/// again from its count spent and no frame queued (DXGI gives the count back for a frame it never shows too, as DXVK's
-/// copy notes). A drain after one that found nothing, with no wait come since (a screen taking no frames), first
-/// looks without waiting, and if it finds nothing too it stays paused; it, and a drain that doesn't end empty, is tried
+/// A wait that times out (a frame leaves the queue within a refresh or two, or once a screen Windows held still moves
+/// again: <see cref="WaitLongest"/>) means the count is out of step (a frame counted that never reached this swap
+/// chain) or the screen held a frame longer still: the waits pause, and the waitable is drained at once, waiting for
+/// counts until none comes for several refreshes, after which they start again from its count spent and no frame queued
+/// (DXGI gives the count back for a frame it never shows too, as DXVK's copy notes). A drain after one that found
+/// nothing, with no wait come since (a screen taking no frames), first looks without waiting, and if it finds nothing
+/// too it stays paused; it, and a drain that doesn't end empty, is tried
 /// again every <see cref="RetryEvery"/>. So a screen that takes no frames costs a few waits, then none.
 /// </summary>
 class MCScreenWaits
@@ -73,8 +74,14 @@ public:
     /// </summary>
     uint32_t TakeTimeouts() { return std::exchange(_Timeouts, 0); }
 
-    /// <summary>The longest one wait for the screen lasts (a frame leaves the queue within a refresh or two).</summary>
-    static constexpr std::chrono::milliseconds WaitLongest{100};
+    /// <summary>
+    /// The longest one wait for the screen lasts. A frame leaves the queue within a refresh or two, unless Windows
+    /// holds the screen still: for up to 229 ms on the PC that met it most (27 Dec, 1,246 times in 27 battles). Given
+    /// up on at 100 ms, as it was before, one up to 200 ms cost the drain's wait too, and a longer one, the drain
+    /// having found nothing, frames shown unwaited for a second and then a drain of all they had queued: some 400 ms
+    /// more on the test laptop.
+    /// </summary>
+    static constexpr std::chrono::milliseconds WaitLongest{250};
     /// <summary>The wait that ends a drain (no frame left to leave the queue: several refreshes).</summary>
     static constexpr std::chrono::milliseconds DrainWait{100};
     /// <summary>The most counts one drain spends (a long run with vsync off may have built up many).</summary>

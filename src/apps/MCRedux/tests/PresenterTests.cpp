@@ -1103,7 +1103,7 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD): a wait the system failed pauses the waits as one that timed out does, and the reports don't take
-/// it for one: it didn't last the 100 ms.
+/// it for one: it didn't last <see cref="MCScreenWaits::WaitLongest"/>.
 /// </summary>
 TEST_CASE("presenter: a wait for the screen that fails pauses the waits, and isn't counted as timed out")
 {
@@ -1255,9 +1255,10 @@ namespace
 {
     /// <summary>
     /// DXGI's frame latency waitable, as DXVK copies Windows', and a screen that takes one queued frame a refresh
-    /// (<see cref="RefreshMs"/>; none while <see cref="Stalled"/>): the count starts at the latency and gains one as a
-    /// frame leaves the queue (at most <see cref="Most"/>); raising the latency adds to it, lowering it doesn't take
-    /// away. A wait takes a count, letting refreshes pass for one up to its longest.
+    /// (<see cref="RefreshMs"/>; none while <see cref="Stalled"/>, or for the next <see cref="StillFor"/> refreshes):
+    /// the count starts at the latency and gains one as a frame leaves the queue (at most <see cref="Most"/>); raising
+    /// the latency adds to it, lowering it doesn't take away. A wait takes a count, letting refreshes pass for one up to
+    /// its longest.
     /// </summary>
     struct ScreenModel
     {
@@ -1269,12 +1270,19 @@ namespace
         uint32_t Queued = 0;
         uint32_t DeepestQueue = 0;
         bool Stalled = false;
+        uint32_t StillFor = 0;
+        /// <summary>The refreshes the waits let pass.</summary>
+        uint32_t Waited = 0;
         /// <summary>Time-outs that waited (not looks without waiting).</summary>
         uint32_t TimeOuts = 0;
 
         void Refresh()
         {
-            if (Queued > 0 && !Stalled)
+            if (StillFor > 0)
+            {
+                --StillFor;
+            }
+            else if (Queued > 0 && !Stalled)
             {
                 --Queued;
                 Count = std::min(Count + 1, Most);
@@ -1285,6 +1293,7 @@ namespace
         {
             for (int64_t refresh = 0; Count == 0 && refresh < longest.count() / RefreshMs; ++refresh)
             {
+                ++Waited;
                 Refresh();
             }
 
@@ -1317,7 +1326,8 @@ namespace
 /// the input, before a frame shown with no input read since): frames made at once never queue past the latency, and
 /// waits time out only where the count is out of step, through a load's pictures, the latency raised and lowered,
 /// frames shown with vsync off, a frame counted that never reached a new swap chain (a time-out and a drain, then in
-/// step again), and a screen that stops taking frames (a few time-outs, then none while it takes none, then in step).
+/// step again), a screen Windows holds still for as long as players' reports have it (waited out, nothing added), and
+/// one that stops taking frames (a few time-outs, then none while it takes none, then in step).
 /// </summary>
 TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its latency without timing out")
 {
@@ -1399,6 +1409,20 @@ TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its
     CHECK_EQ(screen.TimeOuts, 2u);
     CHECK_EQ(screen.DeepestQueue, 1u);
     CHECK(!waits.Paused());
+
+    // A screen held still for some 230 ms (27 Dec, the longest in the reports): the frame comes at the first refresh
+    // after it, no wait times out, and no frame more is queued for the rest of the battle.
+    constexpr uint32_t HeldRefreshes = 14;
+    screen = ScreenModel{};
+    waits.Begin();
+    frames(10, true);
+    screen.StillFor = HeldRefreshes;
+    screen.Waited = 0;
+    frame(true);
+    CHECK_EQ(screen.Waited, HeldRefreshes + 1);
+    frames(100, true);
+    CHECK_EQ(screen.TimeOuts, 0u);
+    CHECK_EQ(screen.DeepestQueue, 1u);
 
     // A screen that stops taking frames for ten seconds, then takes them again: three time-outs, then none.
     screen = ScreenModel{};
