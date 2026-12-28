@@ -24,7 +24,7 @@
                     <div class="label">Version</div>
                     <input type="text" id="distribution-version" act="distribution-version"/>
                 </div>
-                <div class="field last">
+                <div id="distribution-kind-field" class="field last">
                     <div class="label">Save as type</div>
                     <select id="distribution-kind" act="distribution-kind">
                         <option value="mcgmap" selected>Redux HD Maps (*.mcgmap)</option>

@@ -291,12 +291,17 @@ namespace
 
 namespace
 {
-    /// <summary>The folder of the program the editor's code runs in.</summary>
-    fs::path programFolder()
+    /// <summary>The program the editor's code runs in.</summary>
+    fs::path programPath()
     {
         char exePath[MAX_PATH] = {};
         GetModuleFileNameA(nullptr, exePath, MAX_PATH);
-        return fs::path(exePath).parent_path();
+        return fs::path(exePath);
+    }
+
+    fs::path programFolder()
+    {
+        return programPath().parent_path();
     }
 }
 
@@ -318,6 +323,11 @@ bool IsMapOfThisGame(const std::filesystem::path& map)
 }
 
 #ifndef MC_EDITOR_PORTABLE
+CString EditorProgram()
+{
+    return CString(programPath().string().c_str());
+}
+
 CString GameProgram()
 {
     return CString((programFolder() / "MCRedux.exe").string().c_str());

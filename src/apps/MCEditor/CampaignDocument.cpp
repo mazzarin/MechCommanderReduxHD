@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "CampaignDocument.h"
 #include "CampaignFile.h"
+#include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "EditorText.h"
 #include "MapDocument.h"
@@ -19,8 +20,8 @@
 
 namespace
 {
-    /// <summary>The most mistakes of a file that a message lists: the first ones are enough to go on with.</summary>
-    constexpr size_t MISTAKES_SHOWN = 8;
+    /// <summary>The most mistakes or comments of a file that a message lists: the first are enough to go on with.</summary>
+    constexpr size_t LINES_SHOWN = 8;
 
     int say(const std::string& text, UINT style)
     {
@@ -49,9 +50,21 @@ namespace
     {
         std::string text;
 
-        for (const MCTextMistake& mistake : mistakes | std::views::take(MISTAKES_SHOWN))
+        for (const MCTextMistake& mistake : mistakes | std::views::take(LINES_SHOWN))
         {
             text += std::format("\n\nLine {}: {}.", mistake.At.Line, mistake.What);
+        }
+
+        return text;
+    }
+
+    std::string commentsText(const std::vector<std::string>& comments)
+    {
+        std::string text;
+
+        for (const std::string& comment : comments | std::views::take(LINES_SHOWN))
+        {
+            text += "\n\n" + comment;
         }
 
         return text;
@@ -88,10 +101,19 @@ namespace
     }
 }
 
-CampaignDocument::CampaignDocument(MapDocument& maps) : _maps(maps), _gamesTitles(gamesCampaigns())
+CampaignDocument::CampaignDocument(MapDocument& maps, const std::string& open)
+    : _maps(maps), _gamesTitles(gamesCampaigns())
 {
     readCampaigns();
     readMissions();
+
+    if (std::optional<std::string> text = open.empty() ? std::nullopt : readCampaignText(open); text.has_value())
+    {
+        if (MCCampaignReading reading = MCReadCampaign(*text); reading.IsWhole)
+        {
+            setOpen(open, std::move(*text), std::move(reading.Campaign));
+        }
+    }
 }
 
 void CampaignDocument::readCampaigns()
@@ -146,7 +168,9 @@ bool CampaignDocument::mayGo()
 void CampaignDocument::setOpen(std::string name, std::string text, MCCampaignSource source)
 {
     _name = std::move(name);
-    _isMisnamed = !_name.empty() && (!isCampaignFileName(_name) || isMapsName(_name));
+    // The map command reads a name in any capitals, and so does this.
+    const std::string lowered = MCMapPackage::Lowered(_name);
+    _isMisnamed = !lowered.empty() && (!isCampaignFileName(lowered) || isMapsName(lowered));
     _text = std::move(text);
     _edit = CampaignEdit(source);
     _saved = std::move(source);
@@ -209,6 +233,15 @@ bool CampaignDocument::save()
 
     std::string text = MCCampaignText(source, _text);
 
+    if (const std::vector<std::string> lost = MCJsonText::LostComments(_text, text);
+        !lost.empty() &&
+        say(std::format("A save will remove these comments from {}. Do you want to save the campaign?{}", fileOf(name),
+                        commentsText(lost)),
+            MB_YESNO | MB_ICONWARNING) != IDYES)
+    {
+        return false;
+    }
+
     if (!writeCampaignText(name, text))
     {
         say(std::format("The editor cannot write {}.", fileOf(name)), MB_OK | MB_ICONERROR);
@@ -248,6 +281,12 @@ std::vector<std::string> CampaignDocument::missionsToAdd() const
 
     std::ranges::sort(missions);
     return missions;
+}
+
+CString CampaignDocument::nothingToAddText() const
+{
+    return MCCampaignMissions(_edit.source().Operations).empty() ? "Make a solo mission first. There is none."
+                                                                 : "All your solo missions are in the campaign.";
 }
 
 const CampaignDocument::Known& CampaignDocument::known(const std::string& mission)
@@ -425,8 +464,8 @@ void CampaignDocument::findTogether(const std::vector<CampaignMission>& missions
     {
         find(false,
              std::format(
-                 "Set the Drop Weight of {} in Mission > Settings. It is {} tons, the value of a new mission. The "
-                 "game pays the player for each ton that is not used.",
+                 "Set the Drop Weight of {} in Mission > Settings. {} tons is too much: the game pays the player "
+                 "for each ton that is not used.",
                  quotedNames(notes.unweighed), MCMissionTeam().DropWeight),
              notes.unweighed);
     }
@@ -464,9 +503,57 @@ void CampaignDocument::check()
     findTogether(missions);
 }
 
+std::optional<size_t> CampaignDocument::placeOf(const CampaignFinding& finding) const
+{
+    const std::vector<CampaignEdit::Line> lines = _edit.lines();
+    const auto line =
+        std::ranges::find_if(lines, [&](const CampaignEdit::Line& one)
+                             { return !finding.missions.empty() && _edit.missionAt(one) == finding.missions.front(); });
+    return line != lines.end() ? std::optional(static_cast<size_t>(line - lines.begin())) : std::nullopt;
+}
+
+std::optional<std::string> CampaignDocument::missionToOpen() const
+{
+    const std::optional<std::string> mission = _edit.missionAt(_edit.picked());
+    const auto there = mission.has_value() ? _known.find(*mission) : _known.end();
+    return there != _known.end() && there->second.mission.isThere ? mission : std::nullopt;
+}
+
+bool CampaignDocument::isOpenMap(const std::string& mission) const
+{
+    return _maps.map != nullptr && MCMapPackage::Lowered(_maps.missionName().GetString()) == mission;
+}
+
 bool CampaignDocument::isReady() const
 {
     return std::ranges::none_of(_findings, &CampaignFinding::stops);
+}
+
+bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
+{
+    if (!isReady())
+    {
+        return false;
+    }
+
+    if (std::ranges::any_of(MCCampaignMissions(_edit.source().Operations),
+                            [this](const std::string& mission) { return isOpenMap(mission); }))
+    {
+        if (!letMapGo())
+        {
+            return false;
+        }
+
+        // Its save may have changed what the campaign makes of it.
+        readMissions();
+
+        if (!isReady())
+        {
+            return false;
+        }
+    }
+
+    return (!isChanged() && !_name.empty()) || save();
 }
 
 std::vector<std::string> CampaignDocument::missionsToBuild()
@@ -482,9 +569,8 @@ std::vector<CString> CampaignDocument::textsOf(const CampaignEdit::Line& line) c
 
     if (!mission.has_value())
     {
-        const std::string& name = _edit.source().Operations[line.operation].Name;
-        return {shownText(std::format("Operation {}{}{}", line.operation + 1, name.empty() ? "" : ", ", name)),
-                CString(), CString()};
+        return {std::format("Operation {}", line.operation + 1).c_str(),
+                shownText(_edit.source().Operations[line.operation].Name), CString()};
     }
 
     const auto there = _known.find(*mission);

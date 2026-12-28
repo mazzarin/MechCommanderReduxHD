@@ -7,9 +7,9 @@
 #include <functional>
 #include <memory>
 
-// Port-only (Redux HD): File > Write Distribution File's boxes on the systems without MFC: who made the map, its version
-// and the kind of file (DistributionBox), then the system's own box for where it goes (SavePanel). Windows' one box has
-// both.
+// Port-only (Redux HD): Write Distribution File's boxes on the systems without MFC, for a map and for a campaign: who made
+// it, its version and the kind of file (DistributionBox), then the system's own box for where it goes (SavePanel). Windows'
+// one box has both.
 
 /// <summary>What the system's box to save a file is asked with.</summary>
 struct SaveAsked
@@ -48,18 +48,22 @@ private:
     std::filesystem::path _chosen;
 };
 
-/// <summary>What a distribution file of the open map says, and its kind; it's written before the box closes.</summary>
+/// <summary>What a distribution file says, and its kind; it's written before the box closes.</summary>
 class DistributionBox final : public WindowBox
 {
 public:
     /// <summary>Asks for a file in the system's box; none when that's cancelled.</summary>
     using AskFile = std::function<std::optional<std::filesystem::path>(const SaveAsked& asked)>;
+    /// <summary>Writes the file, or gives why it couldn't be: empty when the map maker gave it up.</summary>
+    using Write =
+        std::function<std::expected<void, CString>(const std::filesystem::path& file, const MapPackAsked& asked)>;
 
     /// <summary>
-    /// One for mission <paramref name="name"/> of <paramref name="document"/>, which a save wrote, that proposes
-    /// <paramref name="folder"/>; empty for the system's own.
+    /// One for the map or the campaign with the files' name <paramref name="name"/>, written by <paramref name="write"/>,
+    /// that proposes <paramref name="folder"/>; empty for the system's own. Only a map
+    /// <paramref name="canBeDpk"/>.
     /// </summary>
-    DistributionBox(WindowDocument& document, CString name, std::filesystem::path folder, AskFile askFile);
+    DistributionBox(CString name, std::filesystem::path folder, AskFile askFile, Write write, bool canBeDpk);
 
     const char* file() const override { return "distribution.rml"; }
     void opened(Rml::ElementDocument& document) override;
@@ -70,14 +74,20 @@ public:
     const std::filesystem::path& written() const { return _written; }
 
 private:
-    /// <returns>Why it couldn't be written.</returns>
-    std::expected<void, CString> write(const std::filesystem::path& file);
-
-    WindowDocument& _document;
     CString _name;
     std::filesystem::path _folder;
     AskFile _askFile;
+    Write _write;
+    bool _canBeDpk;
     MapPackAsked _asked;
     bool _isDpk = false;
     std::filesystem::path _written;
 };
+
+/// <summary>
+/// Writes mission <paramref name="name"/> of <paramref name="document"/>, which a save wrote, to the distribution file
+/// <paramref name="file"/>: Redux HD's own, or the original's by its name.
+/// </summary>
+/// <returns>Why it couldn't be written.</returns>
+std::expected<void, CString> writeMapDistribution(WindowDocument& document, const CString& name,
+                                                  const std::filesystem::path& file, const MapPackAsked& asked);

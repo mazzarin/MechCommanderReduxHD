@@ -313,6 +313,7 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     {
         case ID_FILE_NEW:
         case ID_FILE_OPEN:
+        case ID_FILE_CAMPAIGN:
         case ID_APP_ABOUT:
         case ID_APP_EXIT:
         case ID_EDIT_SEARCH_FEATURES:

@@ -5,8 +5,9 @@
 class MissionRecordSet;
 
 /// <summary>
-/// The first dialog of a new document: the solo or the multiplayer mission editor. It ends with the button's id
-/// (<see cref="EDITOR_SOLO"/>, <see cref="EDITOR_MULTIPLAYER"/>) or IDCANCEL.
+/// The first dialog of a new document: the solo or the multiplayer mission editor, or a campaign (Redux HD). It ends with
+/// the button's id (<see cref="EDITOR_SOLO"/>, <see cref="EDITOR_MULTIPLAYER"/>, <see cref="EDITOR_CAMPAIGN"/>) or
+/// IDCANCEL.
 /// </summary>
 class ChooseEditorDialog : public CDialog
 {
@@ -17,11 +18,12 @@ public:
         IDD = IDD_CHOOSE_EDITOR_DIALOG
     };
 
-    /// <summary>The dialog's results, also the views' types for <c>DreditorApp::SwitchView</c>.</summary>
+    /// <summary>The dialog's results; the missions' are also the views' types for <c>DreditorApp::SwitchView</c>.</summary>
     enum EditorChoice
     {
         EDITOR_SOLO = 0x72,
         EDITOR_MULTIPLAYER = 0x73,
+        EDITOR_CAMPAIGN = 0x74,
     };
 
     /// <summary>Creates the dialog over the open mission recordset <paramref name="missions"/>.</summary>
@@ -41,6 +43,9 @@ protected:
 
     /// <summary>Ends the dialog with <see cref="EDITOR_SOLO"/>.</summary>
     afx_msg void OnSoloMissionEditor();
+
+    /// <summary>Port-only (Redux HD): ends the dialog with <see cref="EDITOR_CAMPAIGN"/>.</summary>
+    afx_msg void OnCampaignEditor();
 
     DECLARE_MESSAGE_MAP()
 

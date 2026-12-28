@@ -27,10 +27,12 @@
     <ClCompile Include="BuildingSettingsDialog.cpp" />
     <ClCompile Include="BuildingSettingsEdit.cpp" />
     <ClCompile Include="CampaignCheck.cpp" />
+    <ClCompile Include="CampaignDialog.cpp" />
     <ClCompile Include="CampaignDocument.cpp" />
     <ClCompile Include="CampaignEdit.cpp" />
     <ClCompile Include="CampaignFile.cpp" />
     <ClCompile Include="CampaignWrite.cpp" />
+    <ClCompile Include="CampaignWriteDialog.cpp" />
     <ClCompile Include="ChoiceDialog.cpp" />
     <ClCompile Include="ChooseEditorDialog.cpp" />
     <ClCompile Include="ControlLink.cpp" />
@@ -86,6 +88,7 @@
     <ClCompile Include="EventSettingsLayout.cpp" />
     <ClCompile Include="FileNumbers.cpp" />
     <ClCompile Include="FindBar.cpp" />
+    <ClCompile Include="FindingsList.cpp" />
     <ClCompile Include="FindingText.cpp" />
     <ClCompile Include="FindModel.cpp" />
     <ClCompile Include="FinishedMaps.cpp" />
@@ -203,6 +206,7 @@
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="ObjectSettingsAction.cpp" />
+    <ClCompile Include="OpenCampaignDialog.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OrderEdit.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
@@ -321,6 +325,9 @@
     <ClCompile Include="window\BuildingBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
+    <ClCompile Include="window\CampaignBox.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\DropZoneBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -426,10 +433,12 @@
     <ClInclude Include="BuildingSettingsDialog.h" />
     <ClInclude Include="BuildingSettingsEdit.h" />
     <ClInclude Include="CampaignCheck.h" />
+    <ClInclude Include="CampaignDialog.h" />
     <ClInclude Include="CampaignDocument.h" />
     <ClInclude Include="CampaignEdit.h" />
     <ClInclude Include="CampaignFile.h" />
     <ClInclude Include="CampaignWrite.h" />
+    <ClInclude Include="CampaignWriteDialog.h" />
     <ClInclude Include="ChoiceDialog.h" />
     <ClInclude Include="ChooseEditorDialog.h" />
     <ClInclude Include="ControlLink.h" />
@@ -483,6 +492,7 @@
     <ClInclude Include="EventSettingsLayout.h" />
     <ClInclude Include="FileNumbers.h" />
     <ClInclude Include="FindBar.h" />
+    <ClInclude Include="FindingsList.h" />
     <ClInclude Include="FindingText.h" />
     <ClInclude Include="FindingTone.h" />
     <ClInclude Include="FindModel.h" />
@@ -590,6 +600,7 @@
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="ObjectSettingsAction.h" />
+    <ClInclude Include="OpenCampaignDialog.h" />
     <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OrderEdit.h" />
     <ClInclude Include="OverlayTools.h" />
@@ -714,6 +725,9 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\BuildingBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\CampaignBox.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\DropZoneBoxes.h">

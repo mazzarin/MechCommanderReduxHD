@@ -9,6 +9,7 @@
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/BuildingBoxes.h"
+#include "window/CampaignBox.h"
 #include "window/DropZoneBoxes.h"
 #include "window/EventBoxes.h"
 #include "window/HeightBox.h"
@@ -428,8 +429,9 @@ void MainWindow::takeEvents()
     {
         _isClosing = false;
 
-        // As with MFC a box is answered first, but for one without a map to lose.
-        if (_document.map != nullptr && !_boxes.empty())
+        // As with MFC a box is answered first, but for one without a map or anything else to lose.
+        if ((_document.map != nullptr && !_boxes.empty()) ||
+            std::ranges::any_of(_boxes, [](const OpenedBox& opened) { return opened.box.get().keepsWindow(); }))
         {
             return;
         }
@@ -1101,7 +1103,7 @@ bool MainWindow::chooseEditor(bool isStart)
             return false;
         }
 
-        if (isStart ? chooseMission(box.isMatch()) : makeNew(box.isMatch()))
+        if (box.isCampaign() ? showCampaign() : isStart ? chooseMission(box.isMatch()) : makeNew(box.isMatch()))
         {
             return true;
         }
@@ -1249,13 +1251,10 @@ void MainWindow::writeDistributionFile()
         return;
     }
 
-    // The system's box starts somewhere of the program's own without a folder.
-    std::error_code error;
-    const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
-    const std::filesystem::path folder = std::filesystem::is_directory(_settings.distributionFolder, error)
-                                             ? _settings.distributionFolder
-                                             : std::filesystem::path(documents != nullptr ? documents : "");
-    DistributionBox box(_document, name, folder, [this](const SaveAsked& asked) { return askFile(asked); });
+    DistributionBox box(
+        name, distributionFolder(), [this](const SaveAsked& asked) { return askFile(asked); },
+        [&](const std::filesystem::path& file, const MapPackAsked& asked)
+        { return writeMapDistribution(_document, name, file, asked); }, true);
 
     if (runBox(box))
     {
@@ -1263,6 +1262,34 @@ void MainWindow::writeDistributionFile()
         keepSettings();
         showStatusUtf8(std::format("Wrote {}.", box.written().filename().string()));
     }
+}
+
+std::filesystem::path MainWindow::distributionFolder() const
+{
+    // The system's box starts somewhere of the program's own without a folder.
+    std::error_code error;
+    const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    return std::filesystem::is_directory(_settings.distributionFolder, error)
+               ? _settings.distributionFolder
+               : std::filesystem::path(documents != nullptr ? documents : "");
+}
+
+bool MainWindow::showCampaign()
+{
+    const std::filesystem::path folder = distributionFolder();
+    CampaignBox box(
+        _document, _campaign, [this](WindowBox& asked) { return runBox(asked); },
+        [this](const SaveAsked& asked) { return askFile(asked); }, folder);
+    const bool opens = runBox(box);
+    _campaign = box.name();
+
+    if (box.folder() != folder)
+    {
+        _settings.distributionFolder = box.folder();
+        keepSettings();
+    }
+
+    return opens && (box.toOpen().empty() || _document.openNamed(box.toOpen().c_str()));
 }
 
 void MainWindow::preview()
@@ -1359,6 +1386,7 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_MISSION_OBJECTIVES_TEAM_2,
         ID_MISSION_EVENTS,
         ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
+        ID_FILE_CAMPAIGN,
         ID_EDIT_FIND,
         ID_VIEW_PROBLEMS,
         ID_MISSION_PREVIEW,
@@ -1450,6 +1478,9 @@ void MainWindow::doCommand(uint32_t command)
             break;
         case ID_FILE_WRITE_DISTRIBUTION_FILE_DPK:
             writeDistributionFile();
+            break;
+        case ID_FILE_CAMPAIGN:
+            showCampaign();
             break;
         case ID_MISSION_PREVIEW:
             preview();

@@ -8,6 +8,7 @@
 #include "platform/MCGameCopy.h"
 #include "platform/MCUtf8Path.h"
 
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -23,17 +24,37 @@ namespace
         return program;
     }
 
+    /// <summary>The most characters shown of a report that isn't the command's own document.</summary>
+    constexpr size_t REPORT_SHOWN = 600;
+
     std::filesystem::path newReportPath()
     {
         std::random_device random;
         return std::filesystem::temp_directory_path() / std::format("mc-campaign-{:08x}{:08x}.txt", random(), random());
     }
 
-    /// <summary>What the command said, its one JSON document: null when it stopped before it could.</summary>
-    MCOrderedJson saidIn(const std::filesystem::path& report)
+    std::string readReport(const std::filesystem::path& report)
     {
         std::ifstream file(report, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    }
+
+    /// <summary>What a message shows of <paramref name="report"/> (UTF-8), its last letter whole.</summary>
+    std::string startOf(const std::string& report)
+    {
+        size_t end = (std::min)(report.size(), REPORT_SHOWN);
+
+        while (end > 0 && end < report.size() && (static_cast<unsigned char>(report[end]) & 0xc0) == 0x80)
+        {
+            end--;
+        }
+
+        return report.substr(0, end);
+    }
+
+    /// <summary>What the command said, its one JSON document: null when it stopped before it could.</summary>
+    MCOrderedJson saidIn(const std::string& text)
+    {
         // A program may say something of its own before it.
         const size_t start = text.starts_with('{') ? 0 : text.find("\n{");
         return start == std::string::npos ? MCOrderedJson() : MCOrderedJson::parse(text.substr(start), nullptr, false);
@@ -46,9 +67,17 @@ namespace
     }
 }
 
-void setCampaignCommand(const std::filesystem::path& program)
+void setMapCommandProgram(const std::filesystem::path& program)
 {
     commandProgram() = program;
+}
+
+CString campaignWrittenText(const std::filesystem::path& file)
+{
+    return shownText(
+        std::format("The editor wrote {}.\n\nTo play the campaign, put this file in the folder Maps of the "
+                    "game. Then start the game and click CAMPAIGNS.",
+                    MCFileSystem::ToUtf8(file.filename())));
 }
 
 CampaignWrite::CampaignWrite(std::string name, std::vector<std::string> toBuild, MapPackAsked asked,
@@ -126,7 +155,18 @@ void CampaignWrite::update()
 
 void CampaignWrite::finishStep()
 {
-    const MCOrderedJson said = saidIn(_report);
+    const std::string report = readReport(_report);
+    const MCOrderedJson said = saidIn(report);
+
+    if (!said.is_object())
+    {
+        // What it printed says why: another program has the game's files, say.
+        const std::string printed = startOf(report);
+        end(std::format("Try again. The editor's map command stopped before it could {}.{}{}",
+                        isPacking() ? std::string("write the file") : std::format("build \"{}\"", _toBuild[_step]),
+                        printed.empty() ? "" : "\n\n", printed));
+        return;
+    }
 
     if (isPacking())
     {
@@ -134,7 +174,7 @@ void CampaignWrite::finishStep()
         std::string why = textIn(said, "error");
 
         // What the box hadn't seen: a mission saved by another program since.
-        if (said.is_object() && said.contains("mistakes"))
+        if (said.contains("mistakes"))
         {
             for (const MCOrderedJson& mistake : said["mistakes"])
             {
@@ -146,7 +186,7 @@ void CampaignWrite::finishStep()
         return;
     }
 
-    if (said.is_object() && said.contains("wrote") && !said["wrote"].empty())
+    if (said.contains("wrote") && !said["wrote"].empty())
     {
         _step++;
         return;

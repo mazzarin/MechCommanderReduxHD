@@ -1861,6 +1861,7 @@ bool MapView::waitsForPick(UINT id)
                                          ID_FILE_SAVE_AS,
                                          ID_FILE_SAVE_MAP_ONLY,
                                          ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
+                                         ID_FILE_CAMPAIGN,
                                          ID_APP_EXIT,
                                          ID_APP_ABOUT,
                                          ID_EDIT_FIND,

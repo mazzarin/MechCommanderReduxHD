@@ -1,0 +1,78 @@
+<rml>
+<head>
+    <title>Campaign</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="two-lists.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 860dp; }
+        .named { display: flex; flex-direction: row; align-items: flex-end; margin-bottom: 12dp; }
+        .named > div { flex: 1 1 0; }
+        .named .push { flex: 0 0 auto; height: 26dp; padding: 3dp 12dp; }
+        #campaign-name { width: 100%; }
+        #campaign-summary { height: 48dp; margin-bottom: 14dp; }
+        #left { flex: 0 0 424dp; }
+        #middle { flex: 0 0 96dp; padding-top: 104dp; }
+        #middle .push { display: block; width: 96dp; min-width: 0; margin: 0 0 8dp 0; padding: 4dp 0; }
+        #right { flex: 0 0 280dp; }
+        #left .table { height: 236dp; }
+        #right .table { height: 204dp; }
+        #left .under .push { min-width: 0; }
+        #campaign-up, #campaign-down { width: 72dp; }
+        .columns .under #campaign-operation-name { flex: 1 1 0; margin-right: 0; }
+        #campaign-findings { margin-top: 12dp; height: 82dp; }
+        #campaign-findings .finding { box-sizing: border-box; width: 100%; padding: 3dp 6dp; border-radius: 4dp; }
+        #campaign-findings .finding:hover { background-color: var(--hover); }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Campaign</div>
+            <div class="inside">
+                <div class="named">
+                    <div>
+                        <div class="label">Name</div>
+                        <input type="text" id="campaign-name" act="campaign-name"/>
+                    </div>
+                    <button id="campaign-new" class="push" act="campaign-new">New</button>
+                    <button id="campaign-open" class="push" act="campaign-open">Open...</button>
+                </div>
+                <div class="label">Summary</div>
+                <textarea id="campaign-summary" act="campaign-summary"></textarea>
+                <div class="columns">
+                    <div id="left">
+                        <div class="label">In this campaign</div>
+                        <div id="campaign-lines" class="table"></div>
+                        <div class="under">
+                            <button id="campaign-up" class="push start" act="campaign-up">Up</button>
+                            <button id="campaign-down" class="push" act="campaign-down">Down</button>
+                            <button id="campaign-new-operation" class="push" act="campaign-new-operation">New Operation</button>
+                            <button id="campaign-open-mission" class="push" act="campaign-open-mission">Open Mission</button>
+                        </div>
+                        <div class="under">
+                            <div>Operation name</div><input type="text" id="campaign-operation-name" act="campaign-operation-name"/>
+                        </div>
+                    </div>
+                    <div id="middle">
+                        <button id="campaign-add" class="push" act="campaign-add">&#8592; Add</button>
+                        <button id="campaign-remove" class="push" act="campaign-remove">Remove &#8594;</button>
+                    </div>
+                    <div id="right">
+                        <div class="label">Not in this campaign</div>
+                        <input type="text" id="campaign-search" class="search" act="campaign-search" placeholder="Search"/>
+                        <div id="campaign-others" class="table"></div>
+                    </div>
+                </div>
+                <div id="campaign-findings" class="list"></div>
+            </div>
+            <div class="foot">
+                <button id="campaign-write" class="push start" act="campaign-write">Write Distribution File...</button>
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">Save</button>
+                <button id="cancel" class="push" act="cancel">Close</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

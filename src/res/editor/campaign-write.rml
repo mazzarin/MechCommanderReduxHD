@@ -1,0 +1,27 @@
+<rml>
+<head>
+    <title>Write Distribution File</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 460dp; }
+        .whole { height: 6dp; margin: 10dp 0 4dp 0; border-radius: 3dp; background-color: var(--edge); }
+        #part { height: 6dp; width: 0; border-radius: 3dp; background-color: var(--accent); }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Write Distribution File</div>
+            <div class="inside">
+                <div id="step"></div>
+                <div class="whole"><div id="part"></div></div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

@@ -105,15 +105,13 @@ void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t
     {
         const Line& line = _lines[shown[static_cast<size_t>(item)]];
 
-        if (areSame)
+        if (!areSame)
         {
-            SetItem(item, 0, LVIF_TEXT | LVIF_IMAGE, line.texts.front(), line.icon, 0, 0, 0);
-        }
-        else
-        {
-            InsertItem(item, line.texts.front(), line.icon);
+            InsertItem(item, CString());
             SetItemData(item, line.key);
         }
+
+        SetItem(item, 0, LVIF_TEXT | LVIF_IMAGE | LVIF_INDENT, line.texts.front(), line.icon, 0, 0, 0, line.indent);
 
         for (size_t column = 1; column < line.texts.size(); column++)
         {

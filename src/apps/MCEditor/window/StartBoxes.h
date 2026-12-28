@@ -21,7 +21,7 @@ private:
     std::string _pressed;
 };
 
-/// <summary>Which editor to start: the match maps' or the solo missions'.</summary>
+/// <summary>Which editor to start: the match maps', the solo missions' or the campaigns'.</summary>
 class ChooseEditorBox final : public ButtonsBox
 {
 public:
@@ -30,6 +30,8 @@ public:
     std::optional<WindowUi::Picture> picture(std::string_view name) const override;
     /// <summary>Whether it's the match maps', once accepted.</summary>
     bool isMatch() const;
+    /// <summary>Whether it's the campaigns', once accepted.</summary>
+    bool isCampaign() const;
 };
 
 /// <summary>A new mission or one there is, at the start.</summary>

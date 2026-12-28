@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -31,8 +32,11 @@ struct CampaignFinding
 class CampaignDocument
 {
 public:
-    /// <summary>One in the folder <paramref name="maps"/> works in, which outlives it, with a new campaign.</summary>
-    explicit CampaignDocument(MapDocument& maps);
+    /// <summary>
+    /// One in the folder <paramref name="maps"/> works in, which outlives it, with campaign <paramref name="open"/>, the one
+    /// it had the last time; a new one without, or when that can't be opened any more.
+    /// </summary>
+    explicit CampaignDocument(MapDocument& maps, const std::string& open = {});
 
     /// <summary>A campaign there is: its files' name, and what the box calls it.</summary>
     struct Listing
@@ -68,6 +72,8 @@ public:
 
     /// <summary>The solo missions of the map maker's that aren't in the campaign, by their files' names.</summary>
     std::vector<std::string> missionsToAdd() const;
+    /// <summary>What the list of them says when it's empty.</summary>
+    CString nothingToAddText() const;
     /// <summary>What a mission calls itself; empty for one that isn't there.</summary>
     CString titleOf(const std::string& mission) const;
 
@@ -76,12 +82,26 @@ public:
     /// <summary>Reads the missions there are again, as after a build, and looks at the campaign.</summary>
     void readMissions();
     const std::vector<CampaignFinding>& findings() const { return _findings; }
+    /// <summary>The place among the campaign's lines of the first mission a finding is about; none for one about none.</summary>
+    std::optional<size_t> placeOf(const CampaignFinding& finding) const;
+    /// <summary>The picked mission, for the editor to open; none for an operation, or a mission that isn't there.</summary>
+    std::optional<std::string> missionToOpen() const;
+    /// <summary>Whether <paramref name="mission"/> is the map open in the editor.</summary>
+    bool isOpenMap(const std::string& mission) const;
     /// <summary>Whether nothing stops a distribution file.</summary>
     bool isReady() const;
+    /// <summary>
+    /// Gets the campaign ready for a distribution file, which is made from its files: saves it, and when the open map is a
+    /// mission of it, has <paramref name="letMapGo"/> ask about that one's changes and write what's left of its last save.
+    /// </summary>
+    /// <returns>Whether it is; what stopped it is told, or among the findings.</returns>
+    bool prepareToWrite(const std::function<bool()>& letMapGo);
     /// <summary>The missions to build before one is written, in order.</summary>
     std::vector<std::string> missionsToBuild();
 
-    /// <summary>A line of the campaign's list: the operation or the mission, its title and its drop weight.</summary>
+    /// <summary>
+    /// A line of the campaign's list: the mission, its title and its drop weight, or the operation and its name.
+    /// </summary>
     std::vector<CString> textsOf(const CampaignEdit::Line& line) const;
     /// <summary>The sign beside a line: the worst of what's found in its mission.</summary>
     FindingTone signOf(const CampaignEdit::Line& line) const;

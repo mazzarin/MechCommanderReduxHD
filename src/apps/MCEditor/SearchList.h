@@ -31,6 +31,8 @@ public:
         /// <summary>What finds it besides its name.</summary>
         CString kind;
         int icon = I_IMAGENONE;
+        /// <summary>How far in it stands, in icons: a line under a heading is one in.</summary>
+        int indent = 0;
     };
 
     /// <summary>Makes its columns; <paramref name="search"/> is the field that searches it.</summary>

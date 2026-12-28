@@ -16,6 +16,7 @@
             <img id="banner"/>
             <button id="first" class="push" act="choose" value="match">Multiplayer Mission Editor</button>
             <button id="solo" class="push" act="choose" value="solo">Solo Mission Editor</button>
+            <button id="campaign" class="push" act="choose" value="campaign">Campaign Editor</button>
             <button id="cancel" class="push" act="cancel">Cancel</button>
         </div>
     </div>

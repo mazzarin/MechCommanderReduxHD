@@ -104,6 +104,12 @@ public:
     bool saveChecked();
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD): shows the Campaign box (<see cref="CampaignDialog"/>), with the campaign it had the last time,
+    /// and opens the mission it ends with.
+    /// </summary>
+    /// <returns>Whether it ended with one, which is open.</returns>
+    bool showCampaign();
     /// <summary>Asks for a name to save the map by, in a <see cref="SaveDialog"/>.</summary>
     std::optional<CString> askPath();
     /// <summary>The map is about to be replaced: the tactical map and the views' open dialog boxes let go of it.</summary>
@@ -127,6 +133,8 @@ private:
     CString _savedText;
     /// <summary>They have been drawn since, and the status bar hasn't said it again yet.</summary>
     bool _picturesDone = false;
+    /// <summary>The files' name of the campaign the Campaign box closed on; empty for none.</summary>
+    std::string _campaign;
 
 protected:
     /// <summary>Handles ON_COMMAND(ID_QUICK_SAVE).</summary>
@@ -137,6 +145,9 @@ protected:
 
     /// <summary>Handles ON_COMMAND(ID_FILE_SAVE_AS).</summary>
     afx_msg void OnFileSaveAs();
+
+    /// <summary>Handles ON_COMMAND(ID_FILE_CAMPAIGN).</summary>
+    afx_msg void OnFileCampaign();
 
     /// <summary>Handles ON_COMMAND(ID_FILE_SAVE_MAP_ONLY).</summary>
     afx_msg void OnFileSaveMapOnly();

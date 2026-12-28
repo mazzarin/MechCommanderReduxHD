@@ -33,11 +33,15 @@ public:
     void setName(const std::string& name) { _source.Name = lineOf(name); }
     void setSummary(const std::string& summary) { _source.Summary = lineOf(summary); }
 
-    /// <summary>Each operation, and its missions after it.</summary>
+    /// <summary>Whether it's one operation alone, with no name and no missions: a new campaign's.</summary>
+    bool isBlank() const { return _source.Operations == std::vector<MCCampaignOperation>(1); }
+    /// <summary>Each operation, and its missions after it; none while it's blank.</summary>
     std::vector<Line> lines() const;
     const Line& picked() const { return _picked; }
     /// <summary>The place of the picked line among <see cref="lines"/>.</summary>
     size_t pickedPlace() const;
+    /// <summary>The place of the operation it's in, or is.</summary>
+    size_t headingPlace() const { return pickedPlace() - (_picked.mission.has_value() ? *_picked.mission + 1 : 0); }
     void pick(size_t place);
 
     /// <summary>The name of a line's mission; none for an operation's.</summary>

@@ -444,6 +444,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
+  in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
   the map is saved.
 - **Redux HD.** Elementals can be the computer's units in a single-player mission, and 24 civilian vehicles can be placed on

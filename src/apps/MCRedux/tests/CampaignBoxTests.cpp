@@ -74,7 +74,8 @@ namespace
 TEST_CASE("Campaign box: missions are added, moved and removed, across its operations")
 {
     CampaignEdit edit;
-    CHECK_EQ(Shown(edit), "*:");
+    CHECK_EQ(Shown(edit), "");
+    CHECK(edit.isBlank());
     CHECK(!edit.canRemove());
     CHECK(!edit.canMove(Way::Up));
     CHECK(!edit.canMove(Way::Down));
@@ -142,7 +143,9 @@ TEST_CASE("Campaign box: missions are added, moved and removed, across its opera
     edit.remove();
     edit.remove();
     edit.remove();
-    CHECK_EQ(Shown(edit), "*:");
+    CHECK_EQ(Shown(edit), "");
+    edit.add({"patrol"});
+    CHECK_EQ(Shown(edit), ": *patrol");
 }
 
 TEST_CASE("Campaign box: what is typed is kept on one line, without the spaces around it")
@@ -222,11 +225,21 @@ TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one
     REQUIRE_EQ(lines.size(), 4);
     CHECK(campaign.signOf(lines[1]) == FindingTone::Plain);
     CHECK(campaign.signOf(lines[3]) == FindingTone::Warning);
-    CHECK_EQ(std::string(campaign.textsOf(lines[2])[0].GetString()), "Operation 2, Crossing");
+    CHECK_EQ(std::string(campaign.textsOf(lines[2])[0].GetString()), "Operation 2");
+    CHECK_EQ(std::string(campaign.textsOf(lines[2])[1].GetString()), "Crossing");
     CHECK_EQ(std::string(campaign.textsOf(lines[3])[0].GetString()), "1. river");
     CHECK_EQ(std::string(campaign.textsOf(lines[3])[1].GetString()), "The River");
     CHECK_EQ(std::string(campaign.textsOf(lines[3])[2].GetString()), "300");
     CHECK_EQ(campaign.missionsToBuild(), (std::vector<std::string>{"patrol", "river"}));
+    CHECK_EQ(std::string(campaign.nothingToAddText().GetString()), "All your solo missions are in the campaign.");
+
+    // A finding leads to its mission, and the picked mission is one to open; an operation isn't.
+    CHECK_EQ(campaign.placeOf(campaign.findings()[0]), std::optional<size_t>(3));
+    campaign.edit().pick(3);
+    CHECK_EQ(campaign.missionToOpen(), std::optional<std::string>("river"));
+    CHECK(!campaign.isOpenMap("river"));
+    campaign.edit().pick(2);
+    CHECK(!campaign.missionToOpen().has_value());
 
     // Changes aren't let go without asking.
     answerNextEditorMessage(IDCANCEL);
@@ -235,6 +248,19 @@ TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one
     CHECK(campaign.isChanged());
     CHECK(campaign.mayGo());
     static_cast<void>(MCEditorTestGame::Said());
+    CHECK(!campaign.isChanged());
+
+    // A distribution file is made of what's saved, and asks nothing of a map while none is open.
+    campaign.edit().setSummary("Along the river.");
+    bool isAsked = false;
+    const auto letMapGo = [&isAsked]
+    {
+        isAsked = true;
+        return false;
+    };
+
+    CHECK(campaign.prepareToWrite(letMapGo));
+    CHECK(!isAsked);
     CHECK(!campaign.isChanged());
 
     // The command goes on with it, and the box with what's written by hand, whose comments stay.
@@ -263,6 +289,12 @@ TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one
              "! Open \"achilles\", save it with a new name, and use that mission. A campaign can have only your own "
              "missions.\n");
     CHECK(campaign.signOf(campaign.edit().lines()[2]) == FindingTone::Mistake);
+    campaign.edit().pick(2);
+    CHECK(!campaign.missionToOpen().has_value());
+
+    // The box opens again on the campaign it had, but not on one that's gone.
+    CHECK_EQ(CampaignDocument(maps, "frontier").name(), "frontier");
+    CHECK_EQ(CampaignDocument(maps, "gone").name(), "");
 
     for (int32_t i = 0; i < 3; i++)
     {
@@ -278,6 +310,25 @@ TEST_CASE("Campaign box: a campaign made in it is the map command's too, and one
     CHECK(!Has(kept, "yard"));
     CHECK_EQ(Run({"campaign", "frontier"}).Code, Done);
     CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    // A comment that would go with its mission is asked about first.
+    campaign.edit().pick(1);
+    campaign.edit().remove();
+    answerNextEditorMessage(IDNO);
+    CHECK(!campaign.save());
+    CHECK_EQ(MCEditorTestGame::Said(), "A save will remove these comments from frontier.campaign.json. Do you want to "
+                                       "save the campaign?\n\n// short\n");
+    CHECK_EQ(Bytes(CampaignText(game, "frontier")), kept);
+    CHECK(campaign.isChanged());
+    CHECK(campaign.save());
+    static_cast<void>(MCEditorTestGame::Said());
+    CHECK(!Has(Bytes(CampaignText(game, "frontier")), "// short"));
+
+    // A file named in capitals is the command's, and the box's.
+    WriteBytes(CampaignText(game, "Nights"), R"({ "format": 1, "name": "Nights", "missions": ["patrol", "river"] })");
+    CHECK_EQ(Run({"campaign", "Nights"}).Code, Done);
+    REQUIRE(campaign.open("Nights"));
+    CHECK(!Has(Found(campaign), "! "));
 }
 
 TEST_CASE(
@@ -359,7 +410,7 @@ TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by t
         return;
     }
 
-    setCampaignCommand(MCTest::Program());
+    setMapCommandProgram(MCTest::Program());
     const MCEditorTestGame game("campaign-box-write");
     game.TakeMapArchive();
     game.TakeUnitArchive();
@@ -420,6 +471,20 @@ TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by t
         CHECK_EQ(std::string(write.why().GetString()), "");
     }
 
+    CHECK_EQ(Bytes(file), before);
+
+    // One that never comes to its answer isn't the mission's fault: what it printed is shown.
+    setMapCommandProgram("/bin/echo");
+    {
+        CampaignWrite write("frontier", {"river"}, {.author = "Wren", .version = "2"}, file);
+        written(write);
+        CHECK(!write.isWritten());
+        CHECK(std::string_view(write.why().GetString())
+                  .starts_with("Try again. The editor's map command stopped before it could build \"river\".\n\n--map "
+                               "build river --json"));
+    }
+
+    setMapCommandProgram(MCTest::Program());
     CHECK_EQ(Bytes(file), before);
 }
 

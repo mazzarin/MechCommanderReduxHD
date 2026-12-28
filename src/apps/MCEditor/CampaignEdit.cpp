@@ -37,6 +37,11 @@ std::vector<CampaignEdit::Line> CampaignEdit::lines() const
 {
     std::vector<Line> lines;
 
+    if (isBlank())
+    {
+        return lines;
+    }
+
     for (size_t operation = 0; operation < _source.Operations.size(); operation++)
     {
         lines.push_back({.operation = operation});

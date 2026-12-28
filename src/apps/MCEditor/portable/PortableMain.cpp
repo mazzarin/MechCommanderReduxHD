@@ -55,6 +55,8 @@ int main(int argc, char* argv[])
     // It plays a map for the command and shows one for the window.
     const std::filesystem::path game = MCEditorApp::GameFor(MCProgramPath());
     setMapCommandGame(game);
+    // The Campaign box has its missions built by this program again.
+    setMapCommandProgram(MCProgramPath());
 
     const auto player = MCGameFolder::PlayerFolder();
 

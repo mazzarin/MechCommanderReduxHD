@@ -66,6 +66,8 @@ struct EditorSaveFile
 };
 
 #ifndef MC_EDITOR_PORTABLE
+/// <summary>Port-only (Redux HD): the editor's program.</summary>
+CString EditorProgram();
 /// <summary>Port-only (Redux HD): the game's program, beside the editor's (MCRedux.exe).</summary>
 CString GameProgram();
 #endif

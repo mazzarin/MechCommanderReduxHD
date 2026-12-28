@@ -148,6 +148,9 @@
     <ClCompile Include="tests\EditorBuildingBoxTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorCampaignBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorDrawnMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

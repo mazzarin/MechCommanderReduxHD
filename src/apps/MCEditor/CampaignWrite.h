@@ -15,8 +15,8 @@
 
 class MCGameCopy;
 
-/// <summary>Has the Campaign box run the map command by <paramref name="program"/>: the editor's own.</summary>
-void setCampaignCommand(const std::filesystem::path& program);
+/// <summary>What is said once a campaign's distribution file <paramref name="file"/> is written.</summary>
+CString campaignWrittenText(const std::filesystem::path& file);
 
 /// <summary>A campaign's distribution file on its way.</summary>
 class CampaignWrite

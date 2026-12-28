@@ -10,6 +10,7 @@ input.text { display: block; box-sizing: border-box; height: 26dp; padding: 3dp 
              border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
              cursor: text; tab-index: auto; focus: auto; }
 input.text:focus { border-color: var(--edge); border-bottom-color: var(--accent); }
+input.text:placeholder-shown { color: var(--dim); }
 input.text selection, textarea selection { background-color: var(--accent); color: var(--on-accent); }
 input.text:disabled { background-color: var(--bar); border-color: var(--line); color: var(--disabled); cursor: arrow; }
 textarea { display: block; box-sizing: border-box; width: 100%; padding: 5dp 8dp; background-color: var(--field);
@@ -63,6 +64,8 @@ scrollbarcorner { width: 0; height: 0; }
 .table > .heads > div { box-sizing: border-box; padding-right: 8dp; overflow: hidden; height: 26dp; }
 .table > .list { flex: 1 1 0; border-width: 0; border-radius: 0; background-color: transparent; tab-index: auto; focus: auto; }
 .table > .heads.hidden { display: none; }
+/* Over lines with signs, past those. */
+.table > .heads.signed { padding-left: 32dp; }
 .table > .heads + .list { border-top: 1dp var(--line); }
 .table > .heads.hidden + .list { border-top-width: 0; }
 .table .content { focus: none; }
@@ -70,11 +73,15 @@ scrollbarcorner { width: 0; height: 0; }
 .table .line > div { text-overflow: ellipsis; }
 .table .line > .tick { flex: 0 0 26dp; padding-right: 0; }
 .table .line > .sign { flex: 0 0 22dp; padding-right: 0; }
+.table .line.heading { color: var(--dim); font-weight: 600; }
+.table .line.heading.on { color: var(--on-accent); }
 .sign img { width: 16dp; height: 16dp; margin-top: 1dp; }
 .sign .stop, .finding .stop { image-color: var(--stop); }
 .sign .warning, .finding .warning { image-color: var(--warning); }
 .line.on .sign img { image-color: var(--on-accent); }
 .table > .empty { position: absolute; left: 11dp; top: 5dp; color: var(--dim); pointer-events: none; }
+/* Under the headings it's where the first line would be. */
+.table > .heads.shown ~ .empty { top: 34dp; }
 .table > .empty.hidden { display: none; }
 
 /* A line that says what is wrong with what's in a box, after its sign, or what it comes to. */

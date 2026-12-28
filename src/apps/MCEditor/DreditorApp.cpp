@@ -327,6 +327,8 @@ BOOL DreditorApp::StartEditor()
     }
 
     EditorHdArt::get().open(dataPath);
+    // The Campaign box has its missions built by this program again.
+    setMapCommandProgram(filePath(EditorProgram()));
     m_nCmdShow = SW_SHOWMAXIMIZED;
 
     // The original called Enable3dControls() here; Windows has drawn 3D controls itself since 95, and MFC dropped it.

@@ -1017,6 +1017,7 @@
     <ClCompile Include="tests\EditorBuildingBoxTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\EditorCampaignBoxTests.cpp" />
     <ClCompile Include="tests\EditorDrawnMapTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>

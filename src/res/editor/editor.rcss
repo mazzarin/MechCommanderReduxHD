@@ -36,7 +36,6 @@ body { width: 100%; height: 100%; }
 #find-box { flex: 0 0 190dp; position: relative; }
 #find-box .sign { position: absolute; left: 7dp; top: 5dp; width: 16dp; height: 16dp; image-color: var(--dim); }
 #find-text { width: 100%; padding-left: 28dp; }
-#find-text:placeholder-shown { color: var(--dim); }
 #find-count { flex: 0 0 64dp; margin: 0 6dp; height: 18dp; text-align: center; white-space: nowrap; color: var(--dim); }
 #find button { flex: 0 0 28dp; height: 28dp; margin-right: 6dp; border-radius: 4dp; tab-index: none; }
 #find button img { display: block; width: 16dp; height: 16dp; margin: 6dp; image-color: var(--text); }

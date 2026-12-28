@@ -179,8 +179,8 @@ private:
     // Maps to start with.
 
     /// <summary>
-    /// Asks for the match maps' editor or the solo missions', then for the map, until there is one or the first box is
-    /// cancelled. <paramref name="isStart"/> has one there is offered too.
+    /// Asks for the match maps' editor, the solo missions' or the campaigns', then for the map, until there is one or the
+    /// first box is cancelled. <paramref name="isStart"/> has one there is offered too.
     /// </summary>
     /// <returns>Whether there is a map.</returns>
     bool chooseEditor(bool isStart);
@@ -194,6 +194,11 @@ private:
 
     /// <summary>File > Write Distribution File: saves the map, asks for the file and writes it.</summary>
     void writeDistributionFile();
+    /// <summary>The folder a distribution file is proposed in: the last one's.</summary>
+    std::filesystem::path distributionFolder() const;
+    /// <summary>File > Campaign: its box, then the mission to open from it, if any.</summary>
+    /// <returns>Whether the map maker went from it to a mission, which is open.</returns>
+    bool showCampaign();
     std::optional<std::filesystem::path> askFile(const SaveAsked& asked);
     /// <summary>Mission > Preview in Redux HD: saves the map and opens it in the game.</summary>
     void preview();
@@ -320,6 +325,8 @@ private:
     EditorSettings _settingsKept;
     /// <summary>The recent maps of the game's folder open, as the menu has them.</summary>
     std::vector<std::filesystem::path> _recentHere;
+    /// <summary>The campaign the Campaign box had last, by its files' name.</summary>
+    std::string _campaign;
     bool _isMatch = false;
     bool _isPopupOpen = false;
     bool _isPicking = false;

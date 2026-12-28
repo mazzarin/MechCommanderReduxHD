@@ -46,6 +46,10 @@ public:
     virtual void enter() { accept(); }
     /// <summary>Shows what changed, before each drawing.</summary>
     virtual void update() {}
+    /// <summary>
+    /// Whether something in it would be lost if the window closed: it's answered first then, as each is over an open map.
+    /// </summary>
+    virtual bool keepsWindow() const { return false; }
     /// <summary>A picture its document shows by <paramref name="name"/>.</summary>
     virtual std::optional<WindowUi::Picture> picture([[maybe_unused]] std::string_view name) const
     {
