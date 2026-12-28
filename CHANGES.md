@@ -719,7 +719,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
   picture's pixels were blended one by one, opaque and clear ones too. The picture is the same.
-- **Redux HD.** Drawn without the graphics card, a box with round corners in the menus could have a thin gap across it.
+- **Redux HD.** Without Vulkan, a box with round corners in the menus could have a thin gap across it.
 - The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the
   game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of
