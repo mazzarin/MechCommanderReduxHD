@@ -2213,14 +2213,13 @@ namespace
     class TapsTold
     {
     public:
-        /// <param name="can">Whether the system has the call, as it answers.</param>
-        explicit TapsTold(bool can = true)
+        TapsTold()
         {
             MCTouchpadTaps::SetSystem(
-                [this, can](bool through)
+                [this](bool through)
                 {
                     Told += through ? "on " : "off ";
-                    return can;
+                    return Answer;
                 });
         }
 
@@ -2230,12 +2229,15 @@ namespace
 
         /// <summary>"on " or "off " for each.</summary>
         std::string Told;
+        /// <summary>What the system answers.</summary>
+        MCTouchpadTaps::MCAnswer Answer = MCTouchpadTaps::MCAnswer::Taken;
     };
 }
 
 /// <summary>
 /// A touchpad's taps come through with a key held in a battle, but not while a text field has the keyboard; the system
-/// is told as that changes, not each frame, and one with no such call isn't told again.
+/// is told as that changes, not each frame. One that refuses is asked again a while later, so the player's setting is
+/// back however it was refused; one with no such call isn't told again.
 /// </summary>
 TEST_CASE("touchpad taps: they come through with a key held in a battle, but not as text is typed")
 {
@@ -2260,7 +2262,21 @@ TEST_CASE("touchpad taps: they come through with a key held in a battle, but not
     frames(false);
     CHECK_EQ(taps.Told, "on off on off ");
 
-    TapsTold cannot(false);
+    // Refused as a menu opens: the battle left from there, it's asked again.
+    TapsTold refuses;
+    const MCTouchpadTaps::Clock::time_point start = MCTouchpadTaps::Clock::now();
+    MCTouchpadTaps::Tend(true, start);
+    refuses.Answer = MCTouchpadTaps::MCAnswer::Refused;
+    MCTouchpadTaps::Tend(false, start);
+    MCTouchpadTaps::Tend(false, start + MCTouchpadTaps::AskAgainAfter / 2);
+    CHECK_EQ(refuses.Told, "on off ");
+    refuses.Answer = MCTouchpadTaps::MCAnswer::Taken;
+    MCTouchpadTaps::Tend(false, start + MCTouchpadTaps::AskAgainAfter);
+    MCTouchpadTaps::Tend(false, start + MCTouchpadTaps::AskAgainAfter * 2);
+    CHECK_EQ(refuses.Told, "on off off ");
+
+    TapsTold cannot;
+    cannot.Answer = MCTouchpadTaps::MCAnswer::NoSuchCall;
     frames(true);
     frames(false);
     frames(true);
@@ -2301,33 +2317,30 @@ TEST_CASE_ISOLATED("game: a touchpad's taps come through with a key held from a 
     RunFrames(SettleFrames);
     CHECK_EQ(taps.Told, "on off on ");
 
-    PressEscape();
-    RunFrames(SettleFrames);
-    ClickOn(Find(*ThePause(), "leave"));
-    const std::shared_ptr<MCQuestionWindow> question = AbortQuestion();
-    REQUIRE(question != nullptr);
-    ClickOn(Find(*question, "yes"));
+    // Ended on the battlefield, no menu over it: the frame that ends it gives the setting back.
+    Mission()->EndScenarioRequested = -1;
 
     for (int32_t frame = 0; frame < MostFrames && Mission()->State != MCMissionState::Results; frame++)
     {
         MCTestGame::RunFrame(FrameSeconds);
     }
 
-    // No frame more: the one that ends the battle gives the setting back.
     REQUIRE(Mission()->State == MCMissionState::Results);
-    CHECK(taps.Told.ends_with("off "));
+    CHECK_EQ(taps.Told, "on off on off ");
 }
 
 #ifdef _WIN32
 /// <summary>
-/// Windows' own call, made both ways: Windows 11 takes both, and Windows 10 has none, which is no failure. What this
-/// Windows does is printed: a run shows whether the call was really made.
+/// Windows' own call, made both ways: Windows 11 takes both, and Windows 10 has none, which is no failure; neither
+/// refuses. What this Windows does is printed: a run shows whether the call was really made.
 /// </summary>
-TEST_CASE("touchpad taps: Windows takes the call on and off, or neither")
+TEST_CASE("touchpad taps: Windows takes the call on and off, or has none")
 {
-    const bool through = MCLetTouchpadTapsThrough(true);
-    CHECK_EQ(MCLetTouchpadTapsThrough(false), through);
-    std::cout << std::format("  taps with a key held: {}\n", through ? "this Windows can" : "this Windows can't");
+    using enum MCTouchpadTaps::MCAnswer;
+    const MCTouchpadTaps::MCAnswer on = MCLetTouchpadTapsThrough(true);
+    CHECK(on != Refused);
+    CHECK(MCLetTouchpadTapsThrough(false) == on);
+    std::cout << std::format("  taps with a key held: {}\n", on == Taken ? "this Windows can" : "this Windows can't");
 }
 #endif
 

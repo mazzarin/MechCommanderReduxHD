@@ -203,7 +203,7 @@ void MCStartTouchpadWatch()
     CloseHandle(thread);
 }
 
-bool MCLetTouchpadTapsThrough(bool through)
+MCTouchpadTaps::MCAnswer MCLetTouchpadTapsThrough(bool through)
 {
     const HMODULE user32 = GetModuleHandleW(User32Library);
     const auto call = user32 == nullptr
@@ -214,18 +214,17 @@ bool MCLetTouchpadTapsThrough(bool through)
     {
         SDL_Log("Touchpad: this Windows has no %s; taps with a key held go by the player's setting",
                 MaxSensitivityFunction);
-        return false;
+        return MCTouchpadTaps::MCAnswer::NoSuchCall;
     }
 
     if (!call(through ? TRUE : FALSE))
     {
-        // What was in force stays, until the battle's next change asks again.
         SDL_Log("Touchpad: Windows refused %s(%d) (%lu)", MaxSensitivityFunction, through ? 1 : 0, GetLastError());
-        return true;
+        return MCTouchpadTaps::MCAnswer::Refused;
     }
 
     SDL_Log("Touchpad: taps with a key held %s", through ? "come through" : "go by the player's setting again");
-    return true;
+    return MCTouchpadTaps::MCAnswer::Taken;
 }
 
 #endif

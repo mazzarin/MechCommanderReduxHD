@@ -151,7 +151,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** On an up-to-date Windows 11, the game asks Windows to hear a laptop's touchpad while you hold a key on the
   battlefield, so that SPACE and a tap makes a unit run. Windows ignores the touchpad for a moment after each key press,
-  which could stop every tap. Your touchpad settings aren't changed, and the menus and CHAT go by them.
+  which could stop every tap. Your touchpad settings aren't changed, and the menus and typing in CHAT go by them.
 
 ### Keyboard
 
