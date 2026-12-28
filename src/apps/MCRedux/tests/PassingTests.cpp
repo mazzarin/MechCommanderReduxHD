@@ -774,6 +774,12 @@ namespace
         return std::ranges::any_of(cells, [&tile](const MCRouteCell& cell)
                                    { return cell[0] / MapCellDim == tile[0] && cell[1] / MapCellDim == tile[1]; });
     }
+
+    /// <summary>Whether <paramref name="cells"/> go by the forest <see cref="BurnBelt"/> burns.</summary>
+    auto GoesByBelt(std::span<const MCRouteCell> cells) -> bool
+    {
+        return std::ranges::any_of(Belt, [&cells](const MCTile& tile) { return GoesOver(cells, tile); });
+    }
 }
 
 TEST_CASE_ISOLATED("opened ground: forest burnt down in the battle is on a unit's way with BETTER PATHFINDING, on a "
@@ -816,7 +822,7 @@ TEST_CASE_ISOLATED("opened ground: forest burnt down in the battle is on a unit'
         std::cout << std::format("  through it: {} cells\n", route.size());
         CHECK(!route.empty());
         CHECK(route.size() < MostCellsThrough);
-        CHECK(std::ranges::any_of(Belt, [&route](const MCTile& tile) { return GoesOver(route, tile); }));
+        CHECK(GoesByBelt(route));
     }
 
     // (On its run, the last given; a walk there is the lance's, below.)
@@ -885,7 +891,7 @@ TEST_CASE_ISOLATED("opened ground: a unit sent to attack walks through forest bu
     }
 
     CHECK_EQ(orders.Run, 0);
-    CHECK(std::ranges::any_of(Belt, [&orders](const MCTile& tile) { return GoesOver(orders.Route, tile); }));
+    CHECK(GoesByBelt(orders.Route));
 }
 
 TEST_CASE_ISOLATED("opened ground: a lance told to walk goes through forest burnt down in the battle")
@@ -918,6 +924,7 @@ TEST_CASE_ISOLATED("opened ground: a lance told to walk goes through forest burn
     const auto down = [](const std::shared_ptr<MCMover>& unit) { return unit->IsDisabled() != 0; };
     const auto there = [&goal](const std::shared_ptr<MCMover>& unit)
     { return Metres(unit->GetPosition(), goal) < ThereMetres; };
+    std::array<bool, Column.size()> through{};
     int32_t frame = 0;
 
     while (frame < MostFrames &&
@@ -925,11 +932,18 @@ TEST_CASE_ISOLATED("opened ground: a lance told to walk goes through forest burn
     {
         MCTestGame::RunFrame(1.0f / FramesPerSecond);
         frame++;
+
+        // (Its route goes with its order, once there or down.)
+        for (size_t i = 0; i < lance.size(); i++)
+        {
+            through[i] = through[i] || GoesByBelt(lance[i]->GetPilot()->MoveOrders.Route);
+        }
     }
 
     std::cout << std::format("  there in {:.1f} s\n", static_cast<float>(frame) / FramesPerSecond);
     CHECK(frame < MostFrames);
     CHECK(std::ranges::count_if(lance, there) > 1);
+    CHECK(std::ranges::all_of(through, std::identity{}));
 }
 
 TEST_CASE_ISOLATED("opened ground: a unit is sent onto forest burnt down in the battle from far off, and off it again")
