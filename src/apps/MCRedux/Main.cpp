@@ -1210,7 +1210,7 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     // Port-only (Redux HD): a touchpad's dropped clicks watched for, said once in a battle (iface/MCTouchpadNotice.h).
     MCStartTouchpadWatch();
-    // Port-only (Redux HD): on Windows 11, none dropped in a battle (iface/MCTouchpadTaps.h).
+    // Port-only (Redux HD): Windows 11 asked not to drop them on the battlefield (iface/MCTouchpadTaps.h).
     MCTouchpadTaps::SetSystem(MCLetTouchpadTapsThrough);
     // Port-only (Redux HD): no driver for the graphics card, said once in the menus (logistics/MCDriverNotice.h).
     MCDriverNotice::SetProbe(MCDisplayDriverMissing);

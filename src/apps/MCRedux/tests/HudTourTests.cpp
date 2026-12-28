@@ -2983,7 +2983,10 @@ TEST_CASE_ISOLATED("game: a co-op mission's battle panel has SALVAGE beside CHAT
         PressCommandKey(MCKeyCommand::Chat);
         CHECK(iface->Battle().Page == MCTacmapPage::Chat);
         CHECK(GuiSystem().TextObject() == map->ChatWindow->ChatInput.Lock());
+        // What the touchpad's taps go by (iface/MCTouchpadTaps.h).
+        CHECK(MCInput::TakesText());
         GuiSystem().SetText({});
+        CHECK(!MCInput::TakesText());
 
         // A player's own alt+C comes first.
         uint32_t& lights = iface->Keys[static_cast<size_t>(MCKeyCommand::Lights)];

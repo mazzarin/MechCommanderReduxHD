@@ -661,8 +661,6 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     MCQuickSave::Tend();
     // Port-only (Redux HD): the player's frame log: its time shown, its end, and one that waits to be sent.
     MCFrameRecording::Tend(InBattle());
-    // Port-only (Redux HD): a touchpad's taps heard with a key held, in a battle.
-    MCTouchpadTaps::Tend(InBattle());
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a
@@ -681,6 +679,10 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     {
         std::erase_if(_Callbacks, [](const std::weak_ptr<MCGuiCallback>& callback) { return callback.expired(); });
     }
+
+    // Port-only (Redux HD): a touchpad's taps heard with a key held, on the battlefield: not in a menu over it. After the
+    // callbacks: one may have ended the battle, or given the chat the keyboard.
+    MCTouchpadTaps::Tend(InBattle() && !LoadingScreenUp && !MCInput::LayerShowsScreen());
 }
 
 auto MCGuiSystem::Run() -> void

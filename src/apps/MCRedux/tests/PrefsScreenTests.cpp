@@ -2213,7 +2213,7 @@ namespace
     class TapsTold
     {
     public:
-        /// <param name="can">Whether the system can, as it answers.</param>
+        /// <param name="can">Whether the system has the call, as it answers.</param>
         explicit TapsTold(bool can = true)
         {
             MCTouchpadTaps::SetSystem(
@@ -2235,15 +2235,15 @@ namespace
 
 /// <summary>
 /// A touchpad's taps come through with a key held in a battle, but not while a text field has the keyboard; the system
-/// is told as that changes, not each frame, and one that can't isn't told again.
+/// is told as that changes, not each frame, and one with no such call isn't told again.
 /// </summary>
 TEST_CASE("touchpad taps: they come through with a key held in a battle, but not as text is typed")
 {
     TapsTold taps;
-    const auto frames = [](bool inBattle)
+    const auto frames = [](bool onBattlefield)
     {
-        MCTouchpadTaps::Tend(inBattle);
-        MCTouchpadTaps::Tend(inBattle);
+        MCTouchpadTaps::Tend(onBattlefield);
+        MCTouchpadTaps::Tend(onBattlefield);
     };
 
     MCInput::SetTextInput(false);
@@ -2268,8 +2268,8 @@ TEST_CASE("touchpad taps: they come through with a key held in a battle, but not
 }
 
 /// <summary>
-/// In the game: the menus and the briefing leave the touchpad to the player's setting, the battle has its taps through
-/// from its first frame, and the results give the setting back.
+/// In the game: the menus and the briefing leave the touchpad to the player's setting, the battle has its taps through,
+/// its pause menu gives the setting back while it shows, and the battle's end for good.
 /// </summary>
 TEST_CASE_ISOLATED("game: a touchpad's taps come through with a key held from a battle's start to its end")
 {
@@ -2295,6 +2295,14 @@ TEST_CASE_ISOLATED("game: a touchpad's taps come through with a key held from a 
     }
 
     PressEscape();
+    RunFrames(SettleFrames);
+    CHECK_EQ(taps.Told, "on off ");
+    ClickOn(Find(*ThePause(), "resume"));
+    RunFrames(SettleFrames);
+    CHECK_EQ(taps.Told, "on off on ");
+
+    PressEscape();
+    RunFrames(SettleFrames);
     ClickOn(Find(*ThePause(), "leave"));
     const std::shared_ptr<MCQuestionWindow> question = AbortQuestion();
     REQUIRE(question != nullptr);
@@ -2305,9 +2313,9 @@ TEST_CASE_ISOLATED("game: a touchpad's taps come through with a key held from a 
         MCTestGame::RunFrame(FrameSeconds);
     }
 
+    // No frame more: the one that ends the battle gives the setting back.
     REQUIRE(Mission()->State == MCMissionState::Results);
-    RunFrames(SettleFrames);
-    CHECK_EQ(taps.Told, "on off ");
+    CHECK(taps.Told.ends_with("off "));
 }
 
 #ifdef _WIN32

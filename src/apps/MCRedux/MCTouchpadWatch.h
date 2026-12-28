@@ -16,5 +16,5 @@ void MCStartTouchpadWatch();
 /// front (SetMaxTouchpadSensitivity: as if the player had picked "Most sensitive" in its settings, which stay as they
 /// are), or as the player's own setting says.
 /// </summary>
-/// <returns>False where Windows can't: before Windows 11, or refused.</returns>
+/// <returns>False where Windows has no such call (before Windows 11); a call it refuses is logged.</returns>
 bool MCLetTouchpadTapsThrough(bool through);

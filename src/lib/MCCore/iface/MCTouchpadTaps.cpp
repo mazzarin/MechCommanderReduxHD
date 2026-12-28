@@ -19,9 +19,9 @@ void MCTouchpadTaps::SetSystem(std::function<bool(bool)> let)
     Through = false;
 }
 
-void MCTouchpadTaps::Tend(bool inBattle)
+void MCTouchpadTaps::Tend(bool onBattlefield)
 {
-    const bool through = inBattle && !MCInput::TakesText();
+    const bool through = onBattlefield && !MCInput::TakesText();
 
     if (Let == nullptr || through == Through)
     {

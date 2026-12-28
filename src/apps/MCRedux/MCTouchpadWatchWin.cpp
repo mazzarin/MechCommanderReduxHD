@@ -219,9 +219,9 @@ bool MCLetTouchpadTapsThrough(bool through)
 
     if (!call(through ? TRUE : FALSE))
     {
-        SDL_Log("Touchpad: %s(%d) refused (%lu); taps with a key held go by the player's setting",
-                MaxSensitivityFunction, through ? 1 : 0, GetLastError());
-        return false;
+        // What was in force stays, until the battle's next change asks again.
+        SDL_Log("Touchpad: Windows refused %s(%d) (%lu)", MaxSensitivityFunction, through ? 1 : 0, GetLastError());
+        return true;
     }
 
     SDL_Log("Touchpad: taps with a key held %s", through ? "come through" : "go by the player's setting again");
