@@ -850,7 +850,7 @@
 #lg .tr-has > .tr-label { line-height: var(--leading-text); }
 /* The names share their borders, inside the switch: the last one (the list's own row stands hidden after it). */
 #lg #trade-with > div:nth-last-child(2) { margin-right: 0dp; }
-#lg .tr-side { display: flex; flex-direction: column; flex: 1 1 0; margin-bottom: var(--gap); padding: var(--s-8); background-color: #05080c; border: var(--line) var(--c-rule-row); }
+#lg .tr-side { display: flex; flex-direction: column; flex: 1 1 0; margin-bottom: var(--gap); padding: var(--s-8); background-color: var(--c-deep); border: var(--line) var(--c-rule-row); }
 #lg .tr-side.short { flex: 0 0 auto; }
 #lg .tr-side > * { flex: 0 0 auto; }
 #lg .tr-side > .listbox { flex: 1 1 0; }

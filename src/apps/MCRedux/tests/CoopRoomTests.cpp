@@ -10054,6 +10054,7 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     constexpr std::pair<int32_t, int32_t> LeaseRow = {300, 160};
     ClassicDrag(LeaseRow, TradeOwnRow);
     CHECK_EQ(spares(), unleased + 1);
+    CHECK(MCCampaignMenu::Screen()->get().Classic()->get().HelpLine().empty());
     TradeShot("leased", true);
     SettleTable(table, MCStage::ComStar);
     ClassicClick(TradeLease);

@@ -8025,7 +8025,9 @@ TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the ME
     const std::shared_ptr<MCLogPart> mech = MCDeploy::ReadyUnits()[0];
     const size_t slot = DeployByRightButton(screen, mech);
     Rml::Element& tabRow = ElementOf(screen, "tabs");
-    REQUIRE_EQ(tabRow.GetNumChildren(), 3);
+    // (Co-op's TRADE keeps its place, never shown in a match.)
+    REQUIRE_EQ(tabRow.GetNumChildren(), 4);
+    CHECK(!tabRow.GetChild(static_cast<int>(MCTab::Trade))->IsVisible(true));
     CHECK(!tabRow.GetChild(static_cast<int>(MCTab::MechBay))->IsClassSet("off"));
     REQUIRE(MCDeploy::CanBegin());
     screen.PressBegin();

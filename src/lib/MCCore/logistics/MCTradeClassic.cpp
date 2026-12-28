@@ -723,6 +723,8 @@ void MCTradeClassic::Press(MCButton button)
 
     _Pressed = button;
     PlayLogSound(ClickSound);
+    // (The help was for what was under the mouse before.)
+    _Host.ShowHelp(std::nullopt);
     _Due = true;
 }
 
@@ -816,6 +818,8 @@ void MCTradeClassic::CarryMouse(int kind, int x, int y, int button)
     const MCCarry carry = *_Carry;
     _Carry.reset();
     _Inventory.Unlift();
+    // (Its help was for picking it up.)
+    _Host.ShowHelp(std::nullopt);
     // Let go on its own list, it's put back.
     const bool back = !carry.Right && PaneAt(x, y) == carry.From;
     PlayLogSound(back || PutDown(carry, x, y) ? PlacedSound : RefusedSound);
