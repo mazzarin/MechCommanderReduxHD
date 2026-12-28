@@ -513,6 +513,23 @@ TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by t
                                "build river --json"));
     }
 
+    // One that hangs is stopped a while after it's cancelled, or after the box is gone.
+    const std::filesystem::path hangs = sent.Path() / "hangs";
+    WriteBytes(hangs, "#!/bin/sh\nexec sleep 600\n");
+    std::filesystem::permissions(hangs, std::filesystem::perms::owner_all);
+    setMapCommandProgram(hangs);
+    {
+        constexpr std::chrono::milliseconds Wait{200};
+        CampaignWrite write("frontier", {"river"}, {.author = "Wren", .version = "2"}, file, Wait);
+        write.update();
+        CHECK(!write.isDone());
+        write.cancel();
+        written(write);
+        CHECK(!write.isWritten());
+        CHECK_EQ(std::string(write.why().GetString()), "");
+        const CampaignWrite left("frontier", {"river"}, {.author = "Wren", .version = "2"}, file, Wait);
+    }
+
     setMapCommandProgram(MCTest::Program());
     CHECK_EQ(Bytes(file), before);
 }

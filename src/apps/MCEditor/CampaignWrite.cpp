@@ -14,6 +14,7 @@
 #include <iterator>
 #include <random>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace
@@ -26,6 +27,8 @@ namespace
 
     /// <summary>The most characters shown of a report that isn't the command's own document.</summary>
     constexpr size_t REPORT_SHOWN = 600;
+    /// <summary>Between two looks at a step that's waited for.</summary>
+    constexpr std::chrono::milliseconds LOOK_INTERVAL{50};
 
     std::filesystem::path newReportPath()
     {
@@ -81,23 +84,28 @@ CString campaignWrittenText(const std::filesystem::path& file)
 }
 
 CampaignWrite::CampaignWrite(std::string name, std::vector<std::string> toBuild, MapPackAsked asked,
-                             std::filesystem::path to)
+                             std::filesystem::path to, std::chrono::milliseconds cancelWait)
     : _name(std::move(name))
     , _toBuild(std::move(toBuild))
     , _asked(std::move(asked))
     , _to(std::move(to))
     , _report(newReportPath())
+    , _cancelWait(cancelWait)
 {
     start();
 }
 
 CampaignWrite::~CampaignWrite()
 {
-    if (_command != nullptr)
+    cancel();
+
+    while (_command != nullptr && _command->Running() && std::chrono::steady_clock::now() < *_stopsAt)
     {
-        _command->Wait();
+        std::this_thread::sleep_for(LOOK_INTERVAL);
     }
 
+    // One that hangs is stopped as it goes.
+    _command.reset();
     // One that can't go is the system's temporary files' to clear.
     std::error_code error;
     std::filesystem::remove(_report, error);
@@ -129,10 +137,26 @@ void CampaignWrite::start()
     _command = std::move(*command);
 }
 
+void CampaignWrite::cancel()
+{
+    _stopsAt = _stopsAt.value_or(std::chrono::steady_clock::now() + _cancelWait);
+}
+
 void CampaignWrite::update()
 {
-    if (_isDone || _command == nullptr || _command->Running())
+    if (_isDone || _command == nullptr)
     {
+        return;
+    }
+
+    if (_command->Running())
+    {
+        if (isCancelled() && std::chrono::steady_clock::now() >= *_stopsAt)
+        {
+            _command.reset();
+            end({});
+        }
+
         return;
     }
 
@@ -144,7 +168,7 @@ void CampaignWrite::update()
         return;
     }
 
-    if (_isCancelled)
+    if (isCancelled())
     {
         end({});
         return;
