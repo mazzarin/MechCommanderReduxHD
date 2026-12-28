@@ -661,6 +661,8 @@ void MCCampaignClassic::ShowInventory(MCClassicInventory::MCTab tab)
 
 void MCCampaignClassic::ShowMessage(std::string text)
 {
+    // (Its OK takes the mouse's release.)
+    _TradePage.LetGoArrow();
     text = text.substr(0, text.find('\0'));
     MCMessage message;
     int lines = 0;

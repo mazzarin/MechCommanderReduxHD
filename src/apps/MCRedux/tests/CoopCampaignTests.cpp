@@ -2288,14 +2288,38 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     CHECK(onSeat([] { return MCComStar::Leasing(); }));
     CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == nullptr);
     mission(20'000, MCComStar::LeaseCost, 0);
-    // A guest's RETURN that comes just after a trade took the 'Mech: refused, its price not asked of one who saw none.
-    CHECK(onSeat(
-              []
-              {
-                  return MCCoopOrders::Apply(
-                      {.Op = MCCoopOp::ReturnLease, .Unit = GlobalLog()->ComStar.Leased, .Value = 0});
-              }) == MCCoopAnswer::NotThere);
+    // A guest's RETURN that comes just after a trade took the 'Mech: refused, its price not asked of one who saw none, nor
+    // another Mad Cat of theirs taken for it.
+    const auto returned = [&onSeat]
+    {
+        return onSeat(
+            []
+            {
+                const uint32_t leasedNumber = GlobalLog()->ComStar.Leased;
+                return MCCoopOrders::Apply(
+                    {.Op = MCCoopOp::ReturnLease, .Unit = leasedNumber, .OtherUnit = leasedNumber});
+            });
+    };
+
+    const auto players = [&onSeat]
+    {
+        return onSeat(
+            []
+            {
+                std::shared_ptr<MCLogMech> mech =
+                    GlobalLog()->MechList->AddMech(MCComStar::LeasedProfile, false, true, true);
+                GlobalLog()->GiveSeatNumbers();
+                return mech;
+            });
+    };
+
+    CHECK(returned() == MCCoopAnswer::NotThere);
     CHECK_EQ(account.Owed, 0);
+    const std::shared_ptr<MCLogMech> other = players();
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == other);
+    CHECK(returned() == MCCoopAnswer::NotThere);
+    CHECK_EQ(mechs(), before + 1);
+    onSeat([&other] { GlobalLog()->MechList->RemoveMech(*other); });
     REQUIRE(onSeat([] { return MCComStar::Return(); }));
     CHECK_EQ(mechs(), before);
     CHECK_EQ(account.Owed, MCComStar::MechPrice);
@@ -2303,33 +2327,21 @@ TEST_CASE_ISOLATED("game: co-op's ComStar lends, takes back and leases, and a mi
     CHECK(!onSeat([] { return MCComStar::Leasing() || MCComStar::Return(); }));
     CHECK_EQ(account.Owed, MCComStar::MechPrice);
 
-    // Traded away and back it has another number, and goes back for nothing all the same; the one leased goes before another.
+    // The one leased goes back before the player's own; traded away and back, by another number, it does so still, for nothing.
     company.ComStar.Owed = 0;
     REQUIRE(onSeat([] { return MCComStar::Lease(); }));
     const std::shared_ptr<MCLogMech> back = onSeat([] { return MCComStar::LeasedMech(); });
     REQUIRE(back != nullptr);
     CHECK_EQ(back->DescIndex, MCComStar::LeasedDescIndex);
-    const uint32_t number = back->SeatNumber;
+    const std::shared_ptr<MCLogMech> own = players();
+    CHECK(own->SeatNumber > back->SeatNumber);
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == back);
     back->SeatNumber = 0;
-    onSeat(
-        []
-        {
-            GlobalLog()->MechList->AddMech(MCComStar::LeasedProfile, false, true, true);
-            GlobalLog()->GiveSeatNumbers();
-        });
-    CHECK(back->SeatNumber != number);
-
-    for (const std::shared_ptr<MCLogMech>& mech : std::vector(company.MechList->Mechs))
-    {
-        if (mech->DescIndex == MCComStar::LeasedDescIndex)
-        {
-            company.ComStar.Leased = mech->SeatNumber;
-            CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == mech);
-        }
-    }
-
-    company.ComStar.Leased = number;
+    onSeat([] { GlobalLog()->GiveSeatNumbers(); });
+    CHECK(back->SeatNumber > own->SeatNumber);
+    CHECK(onSeat([] { return MCComStar::LeasedMech(); }) == back);
     REQUIRE(onSeat([] { return MCComStar::Return(); }));
+    CHECK(std::ranges::contains(company.MechList->Mechs, own));
     CHECK_EQ(mechs(), before + 1);
     CHECK_EQ(account.Owed, 0);
 

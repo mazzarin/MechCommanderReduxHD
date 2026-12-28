@@ -129,7 +129,7 @@ std::shared_ptr<MCLogMech> MCComStar::LeasedMech()
                 return mech;
             }
 
-            if (other == nullptr && mech->DescIndex == LeasedDescIndex)
+            if (mech->DescIndex == LeasedDescIndex && (other == nullptr || mech->SeatNumber > other->SeatNumber))
             {
                 other = mech;
             }

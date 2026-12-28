@@ -329,8 +329,10 @@ void MCCoopSession::HearOfTrade(MCCoopTradeAct act, const MCCoopTrade& trade)
         std::erase_if(_Trades.Offers, [&trade](const auto& offer) { return Same(offer.second.Trade, trade); });
     }
 
-    // (Not one made by a player who had this seat before.)
-    if (OwnSeatIn == size_t{trade.From} && trade.Number <= _Trades.Made)
+    // (Not one made by a player who had this seat before. Done stays the last word on it: a CANCEL that crossed it is
+    // refused after, and what the trade gave would be on the table again.)
+    if (OwnSeatIn == size_t{trade.From} && trade.Number <= _Trades.Made &&
+        WordOnOwnTrade(trade.Number) != MCCoopTradeAct::Done)
     {
         _Trades.OwnWords.insert_or_assign(trade.Number, act);
     }

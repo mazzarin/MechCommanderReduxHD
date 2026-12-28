@@ -588,23 +588,20 @@ namespace
         return points.has_value() && move(*points) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
     }
 
-    /// <summary>A lease's end as the player's screen had it (ReturnLease's Value): the 'Mech given back, or its price owed.</summary>
-    constexpr int16_t LeaseGivesBack = 0;
-    constexpr int16_t LeaseOwesPrice = 1;
-
-    /// <summary>How the lease would end now, of the two.</summary>
-    int16_t LeaseEnd()
+    /// <summary>The number of the 'Mech a lease's end would give back now; 0 when it's the 'Mech's price that would be owed.</summary>
+    uint32_t LeaseGivesBack()
     {
-        return MCComStar::LeasedMech() != nullptr ? LeaseGivesBack : LeaseOwesPrice;
+        const std::shared_ptr<MCLogMech> mech = MCComStar::LeasedMech();
+        return mech != nullptr ? mech->SeatNumber : 0;
     }
 
     /// <summary>
-    /// The lease <paramref name="order"/> ends: the one its 'Mech's number names, still running, and on the terms its player
-    /// saw. (A trade that takes the 'Mech just before a RETURN would else charge its price to one who gave it back.)
+    /// The lease <paramref name="order"/> ends: the one its 'Mech's number names, still running, and by giving back the 'Mech
+    /// its player saw go. (A trade that takes it just before a RETURN would else charge its price, or take another Mad Cat.)
     /// </summary>
     MCCoopAnswer DoReturnLease(const MCLogistics& logistics, const MCCoopOrder& order)
     {
-        if (order.Unit != logistics.ComStar.Leased || order.Value != LeaseEnd() || !MCComStar::Return())
+        if (order.Unit != logistics.ComStar.Leased || order.OtherUnit != LeaseGivesBack() || !MCComStar::Return())
         {
             return MCCoopAnswer::NotThere;
         }
@@ -857,7 +854,7 @@ MCCoopOrder MCCoopOrders::Numbered(MCCoopOrder order)
     if (order.Op == MCCoopOp::ReturnLease)
     {
         order.Unit = logistics->ComStar.Leased;
-        order.Value = LeaseEnd();
+        order.OtherUnit = LeaseGivesBack();
     }
 
     return order;

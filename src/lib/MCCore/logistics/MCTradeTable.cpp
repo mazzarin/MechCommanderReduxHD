@@ -788,7 +788,13 @@ int32_t MCHeldArrow::Steps(int32_t arrow, double now)
     {
         // (Let go of: what it took is known for that frame, whose click it is, and forgotten in the next.)
         _Taken = _Arrow == 0 ? 0 : _Taken;
+        _LetGo = _Arrow != 0 && _LetGo;
         _Arrow = 0;
+        return 0;
+    }
+
+    if (_LetGo)
+    {
         return 0;
     }
 

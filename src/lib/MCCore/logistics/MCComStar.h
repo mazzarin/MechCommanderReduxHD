@@ -63,8 +63,8 @@ namespace MCComStar
     bool Leasing();
     /// <summary>
     /// The 'Mech a running lease ends by giving back: the one ComStar leased, from the seat's force or its spares, or, that
-    /// one gone, another Mad Cat A of the seat's (it may be the same one, traded away and back). None when it has neither,
-    /// or no lease runs.
+    /// one gone, the Mad Cat A that came to the seat last (the same one, traded away and back, before the player's own).
+    /// None when it has neither, or no lease runs.
     /// </summary>
     std::shared_ptr<MCLogMech> LeasedMech();
     /// <summary>Whether the seat may lease one now: no lease running, and room for a unit.</summary>

@@ -52,6 +52,8 @@ public:
     void Mouse(int kind, int x, int y, int button);
     /// <summary>Escape: what's carried back where it was; whether anything was.</summary>
     bool Back();
+    /// <summary>An amount's arrow held let go of: the mouse's release goes to a message over the page, or the amount is another's.</summary>
+    void LetGoArrow() { _Arrow.reset(); }
     /// <summary>Each frame: the table followed, a held arrow's steps, a held column's repeats.</summary>
     void Frame();
     /// <summary>The seat's lists replaced under the page (MCClassicParts::ListsReplaced): what was held let go, all shown again.</summary>

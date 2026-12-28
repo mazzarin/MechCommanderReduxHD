@@ -389,6 +389,7 @@ void MCTradeClassic::ReadLists()
     if (const std::optional<size_t> seat = table.Partners()[table.Chosen()].Seat;
         std::exchange(_ReadSeat, seat) != seat)
     {
+        LetGoArrow();
         _Carry.reset();
         _Inventory.Unlift();
 

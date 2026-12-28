@@ -4087,9 +4087,13 @@ namespace
                 {"a Mad Cat leased", lease},
                 {"a second one", lease},
                 {"the lease ended for the 'Mech's price, the seat having it still", [](const MCLogistics& logistics)
-                 { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased, .Value = 1}; }},
+                 { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased}; }},
                 {"the lease ended", [](const MCLogistics& logistics)
-                 { return MCCoopOrder{.Op = ReturnLease, .Unit = logistics.ComStar.Leased}; }}};
+                 {
+                     // (The 'Mech leased has the number the lease is named by.)
+                     return MCCoopOrder{
+                         .Op = ReturnLease, .Unit = logistics.ComStar.Leased, .OtherUnit = logistics.ComStar.Leased};
+                 }}};
     }
 
     /// <summary><see cref="ListFromStore"/>, then <see cref="ComStarsList"/>.</summary>
@@ -9448,6 +9452,15 @@ TEST_CASE_ISOLATED("game: a co-op guest borrows, leases and trades through the h
     CHECK(session.Offers().empty());
     CHECK(!session.TradeUnanswered());
 
+    // Taken as its CANCEL was on the way: that's refused, and the trade stays done.
+    REQUIRE(session.SayOfTrade(MCCoopTradeAct::Make, trade).has_value());
+    made.Number++;
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::Out, made);
+    REQUIRE(session.SayOfTrade(MCCoopTradeAct::TakeBack, made).has_value());
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::Done, made);
+    MCCoopSession::TakeTrade(HostElsewhere, MCCoopTradeAct::Refused, made);
+    CHECK((session.WordOnOwnTrade(made.Number) == std::optional(MCCoopTradeAct::Done)));
+
     // One refused says so to its maker alone.
     REQUIRE(session.SayOfTrade(MCCoopTradeAct::Make, trade).has_value());
     made.Number++;
@@ -9961,6 +9974,7 @@ namespace
     constexpr std::string_view TradeClassicPort = "29544";
     constexpr std::string_view TradeStylesPort = "29550";
     constexpr std::string_view TradelessPort = "29552";
+    constexpr std::string_view TradeHeldPort = "29556";
 
     /// <summary>TRADE's points in 1998's places: its lists' first rows, its slots, its names, its arrows, its buttons.</summary>
     constexpr std::pair<int32_t, int32_t> TradeButton = {100, 97};
@@ -10316,6 +10330,84 @@ TEST_CASE_ISOLATED("game: TRADE keeps its table between the two styles, and says
     Settle();
     MCRemadeTest::CloseDialog(std::format("{} can't have more than {} 'Mechs and vehicles.", IronsideName, MaxUnits()));
     CHECK_EQ(table().Stage(), MCStage::Making);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): an amount's arrow held as the player it's for
+/// leaves steps nothing of the next one's, in either style; nor does CLASSIC's go on once a message has taken its release.
+/// </summary>
+TEST_CASE_ISOLATED("game: TRADE's held arrow steps no one else's points, nor any after a message took its release")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCSide = MCTradeTable::MCSide;
+    constexpr uint64_t HeldMs = 1'000;
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTradePlanning planning(MCInterfaceStyle::Classic, TradeHeldPort);
+    const auto shown = []() -> MCCampaignScreen& { return MCCampaignMenu::Screen()->get(); };
+    const auto table = [&shown]() -> const MCTradeTable& { return shown().Open().Trade; };
+    const auto stepped = [&table] { return table().On(MCSide::Give).Points >= 3 * MCTradeTable::PointsStep; };
+    const auto wait = []
+    {
+        const uint64_t from = SDL_GetTicks();
+        REQUIRE(SettleUntil([from] { return SDL_GetTicks() - from >= HeldMs; }));
+    };
+
+    // Held for Ironside, who leaves: Kestrel's table comes under it, and stays empty.
+    const auto ironsideLeaves = [&]
+    {
+        REQUIRE_EQ(table().PartnerName(), IronsideName);
+        REQUIRE(SettleUntil(stepped));
+        Session().Campaign.Seats[IronsideSeat].Present = false;
+        REQUIRE(SettleUntil([&table] { return table().PartnerName() == KestrelName; }));
+        wait();
+        CHECK_EQ(table().On(MCSide::Give).Points, 0);
+    };
+
+    ClassicPage(MCCampaignScreen::MCTab::Trade);
+    const auto hold = []
+    {
+        MCClassicStage::StageDrag(TradeGiveUp.first, TradeGiveUp.second, TradeGiveUp.first, TradeGiveUp.second, 1,
+                                  false);
+    };
+
+    hold();
+    ironsideLeaves();
+    MCClassicStage::StageLetGo(TradeGiveUp.first, TradeGiveUp.second);
+    Settle();
+
+    // A message up as one is held: its OK takes the release.
+    hold();
+    REQUIRE(SettleUntil(stepped));
+    shown().Classic()->get().Ask("Held.", {});
+    const int32_t held = table().On(MCSide::Give).Points;
+    MCClassicStage::StageLetGo(TradeGiveUp.first, TradeGiveUp.second);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    wait();
+    CHECK(!shown().Classic()->get().Holds());
+    CHECK_EQ(table().On(MCSide::Give).Points, held);
+    ClassicClick(TradeClear);
+
+    // MODERN's.
+    Session().Campaign.Seats[IronsideSeat].Present = true;
+    MCScreenInput::RealKey(SDL_SCANCODE_F7);
+    REQUIRE(SettleUntil([&shown] { return !shown().Classic().has_value(); }));
+    Settle();
+    REQUIRE(MCRemadeTest::ClickChoice(shown(), MCTradeTab::PartnersId, 0));
+    Settle();
+    Rml::ElementList arrows;
+    MCRemadeTest::ElementOf(shown(), "givepoints").GetElementsByClassName(arrows, "arrow");
+    REQUIRE_EQ(arrows.size(), size_t{2});
+    const Rml::Element& on = *arrows.back();
+    MCRemadeTest::DragTo(on, on, false);
+    ironsideLeaves();
+    const Rml::Vector2f at = MCRemadeTest::Middle(on);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, at.x, at.y, MCRemadeTest::MouseFrame);
+    Settle();
+    CHECK_EQ(table().On(MCSide::Give).Points, 0);
 }
 
 /// <summary>

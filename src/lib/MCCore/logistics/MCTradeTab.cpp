@@ -132,6 +132,12 @@ bool MCTradeTab::OnFrame()
     Mark();
     const bool followed = Table().Follow();
 
+    // (The one it was held for has left: the amount under it is the next one's.)
+    if (Turned())
+    {
+        _Held.LetGo();
+    }
+
     // Its buttons act as they're let go of.
     if (const Rml::Element* under = _Screen.Layer().Context().GetHoverElement();
         under != nullptr && under->IsPseudoClassSet(PressedClass))

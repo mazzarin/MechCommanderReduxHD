@@ -441,8 +441,8 @@ enum class MCCoopOp : uint8_t
     /// <summary>Leases ComStar's 'Mech, which takes the seat's next number (First).</summary>
     Lease = 26,
     /// <summary>
-    /// Ends the lease begun with the 'Mech numbered Unit: Value 0, the 'Mech given back; 1, the seat having it no longer, its
-    /// price owed. Refused when it's the other by then.
+    /// Ends the lease begun with the 'Mech numbered Unit by giving back the one numbered OtherUnit, or, 0, the seat having
+    /// none, by owing its price. Refused when it's another by then.
     /// </summary>
     ReturnLease = 27,
 };
@@ -499,8 +499,8 @@ struct MCCoopOrder
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): the seat it's made on (its sender's then: refused
     /// once the sender sits in another), the number there of the 'Mech, vehicle or MechWarrior it works on (Index's) and
-    /// of the 'Mech boarded (Other's), and the first number a purchase's things take, the seat's next; each 0 for none.
-    /// MCCoopOrders::Numbered fills them in.
+    /// of the 'Mech boarded (Other's) or given back (ReturnLease's), and the first number a purchase's things take, the
+    /// seat's next; each 0 for none. MCCoopOrders::Numbered fills them in.
     /// </summary>
     uint8_t Seat = 0;
     uint32_t Unit = 0;
@@ -522,8 +522,7 @@ struct MCCoopOrder
     /// <summary>A 'Mech bay order's: the list its mech (Index) is in.</summary>
     MCCoopBayList Place = MCCoopBayList::Force;
     /// <summary>
-    /// A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer. ReturnLease's:
-    /// how it ends.
+    /// A 'Mech bay order's setting: a knob's place, a fitted copy's item number, the refit question's answer.
     /// </summary>
     int16_t Value = 0;
 
