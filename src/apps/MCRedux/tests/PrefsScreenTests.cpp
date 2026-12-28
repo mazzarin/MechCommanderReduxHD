@@ -5,6 +5,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "../MCTouchpadWatch.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
@@ -22,6 +23,7 @@
 #include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
+#include "iface/MCTouchpadTaps.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -2204,6 +2206,122 @@ namespace
         return prefs.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
     }
 }
+
+namespace
+{
+    /// <summary>What the system is told of the touchpad's taps while it lives, in order (iface/MCTouchpadTaps.h).</summary>
+    class TapsTold
+    {
+    public:
+        /// <param name="can">Whether the system can, as it answers.</param>
+        explicit TapsTold(bool can = true)
+        {
+            MCTouchpadTaps::SetSystem(
+                [this, can](bool through)
+                {
+                    Told += through ? "on " : "off ";
+                    return can;
+                });
+        }
+
+        ~TapsTold() { MCTouchpadTaps::SetSystem(nullptr); }
+        TapsTold(const TapsTold&) = delete;
+        TapsTold& operator=(const TapsTold&) = delete;
+
+        /// <summary>"on " or "off " for each.</summary>
+        std::string Told;
+    };
+}
+
+/// <summary>
+/// A touchpad's taps come through with a key held in a battle, but not while a text field has the keyboard; the system
+/// is told as that changes, not each frame, and one that can't isn't told again.
+/// </summary>
+TEST_CASE("touchpad taps: they come through with a key held in a battle, but not as text is typed")
+{
+    TapsTold taps;
+    const auto frames = [](bool inBattle)
+    {
+        MCTouchpadTaps::Tend(inBattle);
+        MCTouchpadTaps::Tend(inBattle);
+    };
+
+    MCInput::SetTextInput(false);
+    frames(false);
+    CHECK(taps.Told.empty());
+    frames(true);
+    CHECK_EQ(taps.Told, "on ");
+    MCInput::SetTextInput(true);
+    frames(true);
+    CHECK_EQ(taps.Told, "on off ");
+    MCInput::SetTextInput(false);
+    frames(true);
+    CHECK_EQ(taps.Told, "on off on ");
+    frames(false);
+    CHECK_EQ(taps.Told, "on off on off ");
+
+    TapsTold cannot(false);
+    frames(true);
+    frames(false);
+    frames(true);
+    CHECK_EQ(cannot.Told, "on ");
+}
+
+/// <summary>
+/// In the game: the menus and the briefing leave the touchpad to the player's setting, the battle has its taps through
+/// from its first frame, and the results give the setting back.
+/// </summary>
+TEST_CASE_ISOLATED("game: a touchpad's taps come through with a key held from a battle's start to its end")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    TapsTold taps;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunFrames(SettleFrames);
+    CHECK(taps.Told.empty());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    RunFrames(SettleFrames);
+    CHECK_EQ(taps.Told, "on ");
+
+    for (int32_t frame = 0; frame < MostFrames && Turn <= Scenario()->StartUpTurns; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    PressEscape();
+    ClickOn(Find(*ThePause(), "leave"));
+    const std::shared_ptr<MCQuestionWindow> question = AbortQuestion();
+    REQUIRE(question != nullptr);
+    ClickOn(Find(*question, "yes"));
+
+    for (int32_t frame = 0; frame < MostFrames && Mission()->State != MCMissionState::Results; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    REQUIRE(Mission()->State == MCMissionState::Results);
+    RunFrames(SettleFrames);
+    CHECK_EQ(taps.Told, "on off ");
+}
+
+#ifdef _WIN32
+/// <summary>
+/// Windows' own call, made both ways: Windows 11 takes both, and Windows 10 has none, which is no failure. What this
+/// Windows does is printed: a run shows whether the call was really made.
+/// </summary>
+TEST_CASE("touchpad taps: Windows takes the call on and off, or neither")
+{
+    const bool through = MCLetTouchpadTapsThrough(true);
+    CHECK_EQ(MCLetTouchpadTapsThrough(false), through);
+    std::cout << std::format("  taps with a key held: {}\n", through ? "this Windows can" : "this Windows can't");
+}
+#endif
 
 /// <summary>
 /// The touchpad's empty packets (iface/MCTouchpadNotice.h): a press's and its release's within a second are a click

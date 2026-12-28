@@ -149,6 +149,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   arrow, and nothing under it answers: it shows no name or health bar for what's there, and doesn't scroll the map at the
   screen's edges. Before, the pointer was still the battle's. It's the arrow over the battle's CHAT too.
 
+- **Redux HD.** On Windows 11, a laptop's touchpad works while you hold a key in a mission, so SPACE and a tap makes a unit
+  run. Windows ignores the touchpad for a moment after each key press, so holding one stopped every tap. Your touchpad
+  settings stay as they are, and taps wait again while you type in CHAT.
+
 ### Keyboard
 
 - The mission keys can be changed: the preferences screen has a CONTROLS button listing every command with its key and

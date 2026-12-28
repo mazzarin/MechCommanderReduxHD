@@ -16,6 +16,7 @@
 #include "main/MCFrameRecording.h"
 #include "ui/MCRmlFlow.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCTouchpadTaps.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
@@ -660,6 +661,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     MCQuickSave::Tend();
     // Port-only (Redux HD): the player's frame log: its time shown, its end, and one that waits to be sent.
     MCFrameRecording::Tend(InBattle());
+    // Port-only (Redux HD): a touchpad's taps heard with a key held, in a battle.
+    MCTouchpadTaps::Tend(InBattle());
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a

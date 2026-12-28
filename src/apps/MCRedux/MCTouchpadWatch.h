@@ -10,3 +10,11 @@
 /// relative mouse mode, which the game never uses, so the two never take each other's.
 /// </summary>
 void MCStartTouchpadWatch();
+
+/// <summary>
+/// Port-only (Redux HD; iface/MCTouchpadTaps.h): has Windows hear the touchpad while a key is held, while the game is in
+/// front (SetMaxTouchpadSensitivity: as if the player had picked "Most sensitive" in its settings, which stay as they
+/// are), or as the player's own setting says.
+/// </summary>
+/// <returns>False where Windows can't: before Windows 11, or refused.</returns>
+bool MCLetTouchpadTapsThrough(bool through);

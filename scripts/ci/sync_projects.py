@@ -49,6 +49,7 @@ PROJECTS = [
                                        "MCGameFolder.cpp", "MCGameFolder.h", "MCHttpGet.h", "MCHttpGetWin.cpp",
                                        "MCMemorySystem.h", "MCMemorySystemWin.cpp", "MCSystemTrust.h",
                                        "MCSystemTrustWin.cpp", "MCTelemetryBackend.h", "MCTelemetryWin.cpp",
+                                       "MCTouchpadWatch.h", "MCTouchpadWatchWin.cpp",
                                        "MCWebSocketOpen.h", "MCWebSocketWin.cpp", "MCWinHttp.h", "MCWinHttpRefusal.h",
                                        "stdafx.cpp", "stdafx.h", "tests/", "MCRunRefusal.h", "../MCInstaller/MCSetupPlace.cpp",
                                        "../MCInstaller/MCSetupPlace.h"]),
