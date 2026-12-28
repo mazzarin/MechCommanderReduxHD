@@ -30,6 +30,8 @@
 
 #ifndef _WIN32
 #include <sys/wait.h>
+
+#include "../../MCEditor/MapCommand.h"
 #endif
 
 #include "iface/MCKeyBindings.h"
@@ -1213,6 +1215,18 @@ int main(int argc, char** argv)
         MCAssertHook = nullptr;
         return MCMapTrial::Run(words);
     }
+
+#ifndef _WIN32
+    // The Campaign box starts it as the editor's map command (CampaignBoxTests.cpp).
+    if (arguments.size() > 1 && arguments[1] == MAP_COMMAND_OPTION)
+    {
+        const std::vector<std::string_view> words(arguments.begin() + 1, arguments.end());
+        const MapCommandLine line = mapCommandLineOf(words);
+        MCAssertHook = nullptr;
+        setMapCommandFolder(line.folder);
+        return runMapCommand(line.arguments, std::cout);
+    }
+#endif
 
     std::vector<std::string> filters;
     bool list = false;

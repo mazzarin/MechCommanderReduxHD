@@ -3,8 +3,10 @@
 // Built as MissionFileTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorCampaign.h"
 #include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
+#include "EditorWindowRun.h"
 #include "MCTestMenus.h"
 
 #include "../../MCEditor/DaoDatabase.h"
@@ -53,58 +55,13 @@ namespace
 {
     using namespace MCEditorPlay;
     using namespace MCEditorTestFiles;
+    using namespace MCTestCampaign;
 
-    constexpr int Done = 0;
-    constexpr int HasMistakes = 1;
-    constexpr int NotRun = 2;
     constexpr std::string_view Group = "mc_campaign_play_tests";
     constexpr float FrameSeconds = 1.0f / FramesPerSecond;
     /// <summary>Forty seconds: a mission's end and its results' fade in, or a way out of them.</summary>
     constexpr int32_t MostFrames = 600;
 
-    /// <summary>Two missions on flat ground, each with a force: the second's is left out of a campaign.</summary>
-    constexpr std::string_view Patrol = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The Patrol",
-  "drop zones": [[150, 150]],
-  "settings": { "resource points": 45000, "drop weight": 200 },
-  "force": {
-    "units": [
-      { "type": "Mad Cat W" },
-      { "type": "Commando A", "equipment": { "Laser": 1, "Machine Gun": 2 } }
-    ],
-    "pilots": ["Hawk", "Siren"]
-  },
-  "units": {
-    "guard": { "type": "Armored Car", "at": [185, 150], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard", "reward": 7500 }]
-})";
-    constexpr std::string_view River = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The River",
-  "drop zones": [[120, 150]],
-  "settings": { "resource points": 1000, "drop weight": 300 },
-  "force": { "units": [{ "type": "Uller W" }], "pilots": ["Ronin"] },
-  "units": {
-    "keeper": { "type": "Armored Car", "at": [175, 150], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the keeper", "reward": 2500 }]
-})";
-    /// <summary>A third, for the campaign the game plays: its middle one.</summary>
-    constexpr std::string_view Ridge = R"({
-  "format": 1,
-  "kind": "solo",
-  "title": "The Ridge",
-  "drop zones": [[150, 120]],
-  "settings": { "drop weight": 200 },
-  "units": {
-    "lookout": { "type": "Armored Car", "at": [150, 175], "side": "enemy", "orders": { "do": "sentry" } }
-  },
-  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the lookout", "reward": 4000 }]
-})";
     constexpr std::string_view LongFrontier = R"({
   "format": 1,
   "name": "Frontier Days",
@@ -112,50 +69,9 @@ namespace
   "missions": ["patrol", ["ridge", "river"]],
   "operations": ["Border", "Crossing"]
 })";
-    constexpr std::string_view Frontier = R"({
-  "format": 1,
-  "name": "Frontier Days",
-  "summary": "Two days on the border, with one company.",
-  "missions": ["patrol", ["river"]],
-  "operations": ["Border", "Crossing"]
-})";
-
-    /// <summary>What a command said, and its exit code.</summary>
-    struct Ran
-    {
-        int Code = NotRun;
-        std::string Text;
-    };
-
-    Ran Run(const std::vector<std::string>& arguments)
-    {
-        std::ostringstream out;
-        const int code = runMapCommand(arguments, out);
-        return {.Code = code, .Text = out.str()};
-    }
-
     bool Has(std::string_view text, std::string_view part)
     {
         return text.contains(part);
-    }
-
-    std::filesystem::path CampaignText(const MCEditorTestGame& game, std::string_view name)
-    {
-        return game.DataFolder() / "Missions" / std::format("{}.campaign.json", name);
-    }
-
-    /// <summary>The maps of both missions and their texts, not built, and the campaign's.</summary>
-    void MakeFrontier(const MCEditorTestGame& game)
-    {
-        // The second on the other tile set, Cermak's.
-        for (const auto& [name, ground, text] :
-             {std::tuple{"patrol", "grass", Patrol}, std::tuple{"river", "sand", River}})
-        {
-            REQUIRE_EQ(Run({"new", name, "--solo", "--ground", ground}).Code, Done);
-            WriteBytes(game.TextPath(name), text);
-        }
-
-        WriteBytes(CampaignText(game, "frontier"), Frontier);
     }
 
     void RunUntil(const std::function<bool()>& isDone, std::source_location from = std::source_location::current())
@@ -239,6 +155,17 @@ namespace
     {
         Mission()->LeaveResults();
         RunUntil([] { return !Mission()->ResultsUp() && !MCScreenChange::Running(); });
+    }
+
+    /// <summary>Has the game take the one campaign in the Maps folder of <paramref name="places"/>, as its start does (Main.cpp).</summary>
+    /// <returns>What the game knows it by.</returns>
+    std::string AddCampaign(const MCAddedMaps::MCPlaces& places)
+    {
+        const MCAddedMaps::MCStarted started = MCAddedMaps::Start(places);
+        REQUIRE_EQ(started.Campaigns.size(), 1);
+        CHECK(started.Files.empty());
+        MCFanCampaign::SetAdded({{started.Campaigns[0].Id, started.Campaigns[0].Folder}});
+        return started.Campaigns[0].Id;
     }
 
     void PressMain(const char* id)
@@ -526,12 +453,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
         REQUIRE_EQ(Run({"pack", "frontier", "--author", "Wren", "--out", package.string()}).Code, Done);
     }
 
-    // As the game's start does (Main.cpp).
-    const MCAddedMaps::MCStarted started = MCAddedMaps::Start(places);
-    REQUIRE_EQ(started.Campaigns.size(), 1);
-    CHECK(started.Files.empty());
-    const std::string id = started.Campaigns[0].Id;
-    MCFanCampaign::SetAdded({{id, started.Campaigns[0].Folder}});
+    const std::string id = AddCampaign(places);
     const MCTestGame::SaveGameCleanup cleanup;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::FinishChanges());
@@ -652,6 +574,113 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
 }
 
 /// <summary>
+/// The whole way of a map maker who writes no text and types no command: a campaign of two missions made in the Campaign box
+/// alone, in two operations, with no map open; its missions built and its distribution file written; that file put in the
+/// game's Maps folder, and the campaign begun from CAMPAIGNS.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign made in the map editor's Campaign box alone starts from CAMPAIGNS")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    setMapCommandProgram(MCTest::Program());
+    const MCScratchFolder folder(Group, "box");
+    const MCAddedMaps::MCPlaces places{.Game = folder.Path() / "game", .User = folder.Path() / "user"};
+    std::filesystem::create_directories(places.Game / MCAddedMaps::Folder);
+    const std::filesystem::path package = places.Game / MCAddedMaps::Folder / "frontier.mcgmap";
+    const std::string steps = "menu File > Campaign...\n"
+                              "expect text #campaign-lines Select a mission on the right. Then click Add.\n"
+                              "expect text #campaign-findings Type a name for the campaign.\n"
+                              "expect class #campaign-open off\n"
+                              "expect class #campaign-add off\n"
+                              "expect class #campaign-remove off\n"
+                              "expect class #campaign-new-operation off\n"
+                              "expect class #campaign-write off\n"
+                              "expect class #ok off\n"
+                              "type Frontier\n"
+                              "click #campaign-summary\n"
+                              "type Two days on the border.\n"
+                              // One is added by a double click, the other by the button.
+                              "click line #campaign-others river double\n"
+                              "expect text #campaign-lines 1. river\n"
+                              "click line #campaign-others patrol\n"
+                              "click #campaign-add\n"
+                              "expect text #campaign-lines 2. patrol\n"
+                              "expect text #campaign-others All your solo missions are in the campaign.\n"
+                              // The first of the two is to be patrol, and river's an operation of its own.
+                              "click #campaign-up\n"
+                              "expect text #campaign-lines 1. patrol\n"
+                              "click #campaign-new-operation\n"
+                              "type Crossing\n"
+                              "expect text #campaign-lines Operation 2\n"
+                              "expect text #campaign-lines Crossing\n"
+                              "expect text #campaign-findings The game does not use those of\n"
+                              "click #ok\n"
+                              "expect class #ok off\n"
+                              "expect file Data\\Missions\\frontier.campaign.json\n"
+                              "click #campaign-write\n"
+                              "expect class #distribution-kind-field hidden\n"
+                              // No author, no file: told before anything is built.
+                              "file " +
+                              package.string() +
+                              "\n"
+                              "answer ok\n"
+                              "click #ok\n"
+                              "click #distribution-author\n"
+                              "type Wren\n"
+                              "file " +
+                              package.string() +
+                              "\n"
+                              "answer ok\n"
+                              "click #ok\n"
+                              "wait gone #step\n"
+                              "wait gone #distribution-author\n"
+                              "expect message The editor wrote frontier.mcgmap.\n"
+                              "click #cancel\n";
+    {
+        const MCEditorTestGame maker("campaign-box-play");
+        MCTestGame::OpenFastFiles();
+        maker.TakeMapArchive();
+        maker.TakeUnitArchive();
+        MakeFrontier(maker);
+        std::filesystem::remove(CampaignText(maker, "frontier"));
+        static_cast<void>(MCEditorWindowRun::SaidBy(maker, steps));
+        CHECK_EQ(Bytes(CampaignText(maker, "frontier")), "{\n"
+                                                         "  \"format\": 1,\n"
+                                                         "  \"name\": \"Frontier\",\n"
+                                                         "  \"summary\": \"Two days on the border.\",\n"
+                                                         "  \"missions\": [[\"patrol\"], [\"river\"]],\n"
+                                                         "  \"operations\": [\"\", \"Crossing\"]\n"
+                                                         "}\n");
+        // The command reads it as it is, and both missions are built.
+        CHECK_EQ(Run({"campaign", "frontier"}).Code, Done);
+    }
+
+    const std::string id = AddCampaign(places);
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::FinishChanges());
+    const std::optional<MCMainMenuModel::MCCampaignEntry> row = RowOf("Frontier");
+    REQUIRE(row.has_value());
+    CHECK_EQ(row->Line(), "Wren \xC2\xB7 2 missions \xC2\xB7 Not started");
+    CHECK_EQ(row->Summary, "Two days on the border.");
+    MCMainMenuModel::NewCampaign(row->Campaign, row->Package);
+    RunUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); });
+    CHECK_EQ(MCCampaignMenu::ReadMission().Title, "The Patrol");
+    Drop();
+    CHECK_EQ(Mission()->Scenarios.size(), 2u);
+    Win();
+    LeaveResults();
+    REQUIRE(MCCampaignMenu::Shown());
+    CHECK_EQ(MCCampaignMenu::ReadMission().Title, "The River");
+    CHECK_EQ(MCCampaignMenu::ReadMission().OperationName, "Crossing");
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    MCFanCampaign::SetAdded({});
+}
+
+/// <summary>
 /// A campaign whose next version starts with a mission on the other ground: a save of the first goes on, and a new
 /// company's saves are in the same row.
 /// </summary>
@@ -687,10 +716,7 @@ TEST_CASE_ISOLATED("game: a campaign's new version that starts on the other plan
     // A new company of the version in the Maps folder, saved as <name>.
     const auto begin = [&](std::string_view title, const std::string& name)
     {
-        const MCAddedMaps::MCStarted started = MCAddedMaps::Start(places);
-        REQUIRE_EQ(started.Campaigns.size(), 1);
-        id = started.Campaigns[0].Id;
-        MCFanCampaign::SetAdded({{id, started.Campaigns[0].Folder}});
+        id = AddCampaign(places);
         const std::optional<MCMainMenuModel::MCCampaignEntry> row = RowOf("Frontier Days");
         REQUIRE(row.has_value());
         CHECK(row->Campaign == MCSaves::MCCampaign::Original);

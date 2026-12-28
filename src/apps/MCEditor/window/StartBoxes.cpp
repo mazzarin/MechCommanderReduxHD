@@ -17,6 +17,7 @@ namespace
     constexpr char VERSION[] = "version";
     constexpr std::string_view CHOOSE = "choose";
     constexpr std::string_view MATCH_EDITOR = "match";
+    constexpr std::string_view CAMPAIGN_EDITOR = "campaign";
     constexpr std::string_view NEW_MISSION = "new";
     constexpr char MATCH_CAPTION[] = "Multiplayer Mission Editor";
     constexpr char SOLO_CAPTION[] = "Solo Mission Editor";
@@ -59,6 +60,11 @@ void ButtonsBox::act(const UiAct& act)
 bool ChooseEditorBox::isMatch() const
 {
     return pressed() == MATCH_EDITOR;
+}
+
+bool ChooseEditorBox::isCampaign() const
+{
+    return pressed() == CAMPAIGN_EDITOR;
 }
 
 void ChooseEditorBox::opened(Rml::ElementDocument& document)

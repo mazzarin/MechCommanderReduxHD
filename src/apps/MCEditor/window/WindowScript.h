@@ -37,6 +37,7 @@
 //     expect file|no-file FILE                  whether the game's folder has a file
 //     menus                          writes the system's menu bar out
 //     wait tactical                  goes on once the tactical map is Redux HD's of the map as it is
+//     wait gone #ID                  goes on once the box in front hasn't an element, as one that ends in its own time
 //     picture FILE.png               writes the window as it shows
 //
 // A PLACE is "cell COL,ROW" of the map, "piece NAME" of Map Features, "line #ID TEXT" of a list, "X,Y" in points, "#ID" of

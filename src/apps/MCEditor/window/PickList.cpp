@@ -51,6 +51,7 @@ void PickList::attach(Rml::Element& element, std::span<const Column> columns, bo
 
     _heads->SetInnerRML(heads);
     _heads->SetClass("hidden", heads.empty());
+    _heads->SetClass("shown", !heads.empty());
     _empty->SetClass("hidden", true);
     _area.attach(*_list, _act, [this](size_t at) { return thingOf(at); });
 }
@@ -87,7 +88,8 @@ ScrollThing PickList::thingOf(size_t at) const
         rml += cellOf(column, uiText(line.texts[column]));
     }
 
-    return {.classes = isPicked(line.key) ? "line on" : "line", .rml = std::move(rml)};
+    return {.classes = std::format("line{}{}", line.isHeading ? " heading" : "", isPicked(line.key) ? " on" : ""),
+            .rml = std::move(rml)};
 }
 
 bool PickList::isSearching() const
@@ -150,6 +152,11 @@ void PickList::setLines(std::vector<Line> lines)
     // Other lines in the same places are other lines.
     const bool haveSameKeys = std::ranges::equal(lines, _lines, {}, &Line::key, &Line::key);
     _lines = std::move(lines);
+
+    if (!_lines.empty())
+    {
+        _heads->SetClass("signed", _lines.front().sign.has_value());
+    }
 
     if (!haveSameKeys)
     {

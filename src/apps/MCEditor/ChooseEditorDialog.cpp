@@ -18,6 +18,7 @@ BEGIN_MESSAGE_MAP(ChooseEditorDialog, CDialog)
 ON_WM_DRAWITEM()
 ON_BN_CLICKED(IDC_MULTIPLAYER_MISSION_EDITOR, &ChooseEditorDialog::OnMultiplayerMissionEditor)
 ON_BN_CLICKED(IDC_SOLO_MISSION_EDITOR, &ChooseEditorDialog::OnSoloMissionEditor)
+ON_BN_CLICKED(IDC_CAMPAIGN_EDITOR, &ChooseEditorDialog::OnCampaignEditor)
 END_MESSAGE_MAP()
 
 BOOL ChooseEditorDialog::OnInitDialog()
@@ -44,7 +45,7 @@ void ChooseEditorDialog::fitBanner()
     const int up = banner.Height() - height;
     logo->SetWindowPos(nullptr, 0, 0, banner.Width(), height, SWP_NOMOVE | SWP_NOZORDER);
 
-    for (const int id : {IDC_MULTIPLAYER_MISSION_EDITOR, IDC_SOLO_MISSION_EDITOR, IDCANCEL})
+    for (const int id : {IDC_MULTIPLAYER_MISSION_EDITOR, IDC_SOLO_MISSION_EDITOR, IDC_CAMPAIGN_EDITOR, IDCANCEL})
     {
         CWnd* button = GetDlgItem(id);
         CRect place;
@@ -81,4 +82,9 @@ void ChooseEditorDialog::OnMultiplayerMissionEditor()
 void ChooseEditorDialog::OnSoloMissionEditor()
 {
     EndDialog(EDITOR_SOLO);
+}
+
+void ChooseEditorDialog::OnCampaignEditor()
+{
+    EndDialog(EDITOR_CAMPAIGN);
 }

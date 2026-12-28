@@ -66,7 +66,7 @@ Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game with
 |---|---|---|
 | A match map | Two teams of players. You can add units that the computer controls. | **Multiplayer Mission Editor** |
 | A solo mission | One player against the computer | **Solo Mission Editor** |
-| A [campaign](#make-a-campaign) | One player against the computer, in many solo missions | A text file and the map command |
+| A [campaign](#make-a-campaign) | One player against the computer, in many solo missions | **Campaign Editor** |
 
 A *map* is the ground and the things on it. A *mission* is the data for one battle: the units, the drop zones, the
 objectives and the settings. The editor usually saves the two together. The [glossary](#glossary) gives the other terms.
@@ -1442,22 +1442,23 @@ editor opens only its ground.
 ## Make a Campaign
 
 A campaign is a sequence of your solo missions. The player goes from one mission to the next with the same units, pilots
-and resource points. You write the sequence in a text file. Then [the map command](#the-map-command) makes one package of
-the campaign, which you send to other players.
+and resource points. You put the missions in their sequence in the **Campaign** box. Then the editor makes one package
+of the campaign, which you send to other players.
 
 1. Make each [solo mission](#make-a-solo-mission). Save it.
-2. Open a text editor, such as Notepad.
-3. Write the name of the campaign, and the file names of the missions in their sequence:
-
-   ```json
-   { "format": 1, "name": "Frontier", "missions": ["patrol", "river"] }
-   ```
-
-4. Save the text as `Data\Missions\NAME.campaign.json` in the game folder. For example, `frontier.campaign.json`.
-5. Do the command `--map campaign NAME --build`. It writes the files of the missions that are not up to date. Then it
-   examines the campaign.
-6. Repair the mistakes that the command shows. Then do the command again.
-7. Do the command `--map pack NAME --author "your name"`. It writes `NAME.mcgmap` in the current folder.
+2. Click **File > Campaign...**. When the editor starts, you can also click **Campaign Editor**. A map does not have to
+   be open.
+3. Type the **Name** of the campaign. If you want, type a **Summary** of one or two sentences. The page of the campaign
+   in **CAMPAIGNS** shows it.
+4. Select a mission in **Not in this campaign**. Then click **Add**. You can also double-click the mission. It goes to
+   **In this campaign**.
+5. Put the missions in their sequence with **Up** and **Down**. **Remove** takes a mission out of the campaign. It does
+   not delete the mission.
+6. Read the list at the bottom of the box. Correct each line that has a red cross.
+7. Click **Save**.
+8. Click **Write Distribution File...**. Type your name in **Made by**, and examine **Version**.
+9. Select a folder and a name. The editor builds the missions that are not up to date. Then it writes the package,
+   `NAME.mcgmap`.
 
 To play the campaign, put the package in the folder `Maps`, as you [add a map](#add-a-map-to-your-game). The campaign is
 in **CAMPAIGNS**, below the other campaigns. The player can save, load and continue it as the campaigns of the game.
@@ -1465,26 +1466,78 @@ in **CAMPAIGNS**, below the other campaigns. The player can save, load and conti
 If you take the package out of `Maps`, the campaign is not in **CAMPAIGNS** after the next start. The game keeps the
 saves. If you put the package in again, the player can continue.
 
+To change a campaign, click **Open...** in the box. To start a different one, click **New**.
+
+To change a mission of the campaign, double-click it in **In this campaign**, or click **Open Mission**. The box closes,
+and the editor opens the mission. After you save the mission, click **File > Campaign...** again. The box shows the same
+campaign.
+
+### Operations
+
+The game puts the missions of a campaign in groups, the *operations*. A new campaign has one. To make more:
+
+1. Select the last mission of the first operation.
+2. Click **New Operation**. The missions after it are now in the new operation. If there are none, the new operation is
+   empty, and **Add** puts missions in it.
+3. If you want, type an **Operation name**. Without a name, the operation has only its number.
+
+**Up** and **Down** also move a mission into a different operation. If you select an operation, they move it with all
+its missions. **Remove** takes out only the operation. Its missions stay in the campaign.
+
+### What the Box Shows You
+
+A red cross is a mistake. The editor cannot write the package until you correct it. A yellow triangle is a warning.
+Click a line to select its mission.
+
+| The box shows | Do this |
+|---|---|
+| A mission is not there | Remove it, or make a solo mission with this name. |
+| A mission is a match map | Remove it. A campaign can have only solo missions. |
+| A mission is not your own | Open it, save it with a new name, and use that mission. |
+| A mission has mistakes | Open it and correct the mistakes in [the Problems pane](#the-problems-pane). |
+| The game does not use a force and a shop (warning) | Nothing, if you agree. See [What the Player Has](#what-the-player-has). |
+| The **Drop Weight** is 990 tons (warning) | Open the mission, and set it in **Mission > Settings**. |
+
 ### What the Player Has
 
 The first mission gives the units, the pilots, the parts, the shop, the resource points and the technology base. The
-game ignores these settings in the other missions. The command shows you which missions have a force or a shop that the
+game ignores these settings in the other missions. The box shows you which missions have a force or a shop that the
 game does not use.
 
 - The player keeps the units and the pilots that remain after each mission.
 - The [reward](#objectives) of each objective increases the resource points.
 - The drop weight that the player does not use also increases the resource points, by 200 for each ton. The
-  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission. The command
+  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission. The box
   shows you which missions have the 990 tons.
 - The shop has the same things for all of the campaign. A mission does not add to it.
 - The music and the speed on roads agree with the ground of the first mission, Port Arthur or Cermak. In a new version of
   the campaign, they do not change. This is also true if the first mission has the other ground.
 - After the last mission, the game goes to the main menu.
 
-### Operations
+### The Text File of a Campaign
 
-The game puts the missions of a campaign in groups, the *operations*. To make an operation, put its missions in square
-brackets:
+The editor keeps the campaign in a text file, `Data\Missions\NAME.campaign.json` in the game folder. You can also write
+this file yourself, with a text editor such as Notepad. Then [the map command](#the-map-command) examines and packs the
+campaign. The box and the command use the same file: you can start with one and continue with the other.
+
+1. Write the name of the campaign, and the file names of the missions in their sequence:
+
+   ```json
+   { "format": 1, "name": "Frontier", "missions": ["patrol", "river"] }
+   ```
+
+2. Save the text as `Data\Missions\NAME.campaign.json`. For example, `frontier.campaign.json`.
+3. Do the command `--map campaign NAME --build`. It writes the files of the missions that are not up to date. Then it
+   examines the campaign.
+4. Repair the mistakes that the command shows. Then do the command again.
+5. Do the command `--map pack NAME --author "your name"`. It writes `NAME.mcgmap` in the current folder.
+
+When you save in the box, your comments and the layout of the file stay. If a save would remove a comment, for example
+the comment of a mission that you removed, the editor asks you first. If the file has a mistake that the box cannot show,
+the box does not open it, and shows you the line. If a different program changed the file while it was open in the box, the
+editor asks you before it replaces the file.
+
+To make an operation, put its missions in square brackets:
 
 ```json
 {
@@ -1506,7 +1559,7 @@ This campaign has two operations. "Border" has the missions `patrol` and `river`
 | `"missions"` | The file names of 1 to 100 of your solo missions. A mission can be in the campaign only one time. |
 | `"operations"` | The names of the operations, with a maximum of 40 characters each. You can omit it. Then an operation has only its number. |
 
-### Mistakes in a Campaign
+### Mistakes in the File of a Campaign
 
 The command shows each mistake with its line:
 

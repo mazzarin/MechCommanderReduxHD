@@ -36,13 +36,6 @@ namespace
                                                "key Enter\n"
                                                "expect title {0}\n",
                                                OwnMap);
-    /// <summary>Puts a hangar in the middle of the map open.</summary>
-    constexpr std::string_view PlaceHangar = "key Cmd+Shift+F\n"
-                                             "type hangar\n"
-                                             "click piece Hangar\n"
-                                             "click cell 180,180\n"
-                                             "key Esc\n"
-                                             "menu Tools > Select\n";
     /// <summary>More than the time between two recovery copies, in the script's seconds.</summary>
     constexpr std::string_view PassTwoMinutes = "later 121\n";
     /// <summary>The first recovery copy's file that says it's whole.</summary>

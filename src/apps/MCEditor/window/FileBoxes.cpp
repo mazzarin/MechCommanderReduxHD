@@ -13,6 +13,7 @@ namespace
     constexpr char AUTHOR[] = "distribution-author";
     constexpr char VERSION[] = "distribution-version";
     constexpr char KIND[] = "distribution-kind";
+    constexpr char KIND_FIELD[] = "distribution-kind-field";
     constexpr char DPK[] = "dpk";
 
     std::string utf8Of(const std::filesystem::path& path)
@@ -99,11 +100,13 @@ void SavePanel::update()
     end(!_chosen.empty());
 }
 
-DistributionBox::DistributionBox(WindowDocument& document, CString name, std::filesystem::path folder, AskFile askFile)
-    : _document(document)
-    , _name(std::move(name))
+DistributionBox::DistributionBox(CString name, std::filesystem::path folder, AskFile askFile, Write write,
+                                 bool canBeDpk)
+    : _name(std::move(name))
     , _folder(std::move(folder))
     , _askFile(std::move(askFile))
+    , _write(std::move(write))
+    , _canBeDpk(canBeDpk)
     , _asked(nextMapPack(_name))
 {
 }
@@ -112,6 +115,7 @@ void DistributionBox::opened(Rml::ElementDocument& document)
 {
     document.GetElementById(AUTHOR)->SetAttribute("value", _asked.author);
     document.GetElementById(VERSION)->SetAttribute("value", _asked.version);
+    document.GetElementById(KIND_FIELD)->SetClass("hidden", !_canBeDpk);
     giveKeysTo(*document.GetElementById(AUTHOR));
 }
 
@@ -149,10 +153,15 @@ void DistributionBox::accept()
         return;
     }
 
-    if (const auto done = write(*file); !done)
+    if (const auto done = _write(*file, _asked); !done)
     {
         _folder = file->parent_path();
-        AfxMessageBox(done.error(), MB_OK | MB_ICONERROR);
+
+        if (!done.error().IsEmpty())
+        {
+            AfxMessageBox(done.error(), MB_OK | MB_ICONERROR);
+        }
+
         return;
     }
 
@@ -160,23 +169,24 @@ void DistributionBox::accept()
     end(true);
 }
 
-std::expected<void, CString> DistributionBox::write(const std::filesystem::path& file)
+std::expected<void, CString> writeMapDistribution(WindowDocument& document, const CString& name,
+                                                  const std::filesystem::path& file, const MapPackAsked& asked)
 {
     const CString path = utf8Of(file).c_str();
     // The save's pictures may still be being drawn.
-    _document.finishPictures();
+    document.finishPictures();
 
     if (!isDpkPath(path))
     {
-        const auto packed = packMap(*_document.map, _name, _asked, file);
+        const auto packed = packMap(*document.map, name, asked, file);
         return packed.has_value() ? std::expected<void, CString>() : std::unexpected(editorText(packed.error()));
     }
 
-    if (const std::optional<CString> why = whyNotDpk(_document, _name, path); why.has_value())
+    if (const std::optional<CString> why = whyNotDpk(document, name, path); why.has_value())
     {
         return std::unexpected(*why);
     }
 
-    return writeDpk(_document, _name, path) ? std::expected<void, CString>()
-                                            : std::unexpected(distributionNotWritten(path));
+    return writeDpk(document, name, path) ? std::expected<void, CString>()
+                                          : std::unexpected(distributionNotWritten(path));
 }

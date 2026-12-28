@@ -444,6 +444,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
+  in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
   the map is saved.
 - **Redux HD.** Elementals can be the computer's units in a single-player mission, and 24 civilian vehicles can be placed on
@@ -717,6 +719,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every
   picture's pixels were blended one by one, opaque and clear ones too. The picture is the same.
+- **Redux HD.** Drawn without the graphics card, a box with round corners in the menus could have a thin gap across it.
 - The store sells every part a purchase list names (OB-292). The original listed only the 50 parts placed first in the
   game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of

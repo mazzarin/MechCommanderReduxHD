@@ -524,14 +524,17 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
 
 WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& rest)
 {
-    constexpr uint64_t LONGEST_WAIT = 30000;
+    constexpr uint64_t LONGEST_WAIT = 120000;
 
-    if (rest != "tactical")
+    constexpr std::string_view GONE = "gone #";
+    const bool isForGone = rest.starts_with(GONE);
+
+    if (rest != "tactical" && !isForGone)
     {
         return std::unexpected(std::format("there is nothing to wait for named {}", rest));
     }
 
-    if (window.tactical().isHd())
+    if (isForGone ? window.find(rest.substr(GONE.size())) == nullptr : window.tactical().isHd())
     {
         _waitEnds.reset();
         return {};
@@ -542,7 +545,8 @@ WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& res
 
     if (now >= *_waitEnds)
     {
-        return std::unexpected("the tactical map isn't drawn in HD");
+        return std::unexpected(isForGone ? std::format("{} is still there", rest.substr(GONE.size() - 1))
+                                         : "the tactical map isn't drawn in HD");
     }
 
     // The same step comes next.

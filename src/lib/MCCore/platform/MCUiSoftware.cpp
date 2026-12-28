@@ -374,115 +374,6 @@ void MCUiSdlTriangles(const MCUiDraw& draw, const MCUiPiece& piece, std::vector<
     }
 }
 
-namespace
-{
-    /// <summary>A triangle's corners, as SDL_SW_RenderGeometryRaw numbers them (none: -1).</summary>
-    using MCSdlCorners = std::array<int, TriangleCorners>;
-    constexpr int NoCorner = -1;
-
-    /// <summary>
-    /// Whether SDL_SW_RenderGeometryRaw takes triangle <paramref name="now"/> with <paramref name="last"/>, which shares
-    /// two of its corners, as a rectangle: its test as it stands (it looks only at the corners it names, so the last
-    /// triangle's third may lie anywhere).
-    /// </summary>
-    bool SdlTakesAsRectangle(std::span<const SDL_Vertex> vertices, const MCSdlCorners& last, const MCSdlCorners& now)
-    {
-        const auto x = [vertices](int corner) { return vertices[static_cast<size_t>(corner)].position.x; };
-        const auto y = [vertices](int corner) { return vertices[static_cast<size_t>(corner)].position.y; };
-        const auto [k0, k1, k2] = now;
-        // The top left (A) and bottom right (B) of the triangle's corners, its third (C), the last's other (C2).
-        int a = 0;
-        int b = 0;
-
-        if (x(k0) <= x(k1) && y(k0) <= y(k1))
-        {
-            a = x(k0) <= x(k2) && y(k0) <= y(k2) ? k0 : k2;
-        }
-        else
-        {
-            a = x(k1) <= x(k2) && y(k1) <= y(k2) ? k1 : k2;
-        }
-
-        if (x(k0) >= x(k1) && y(k0) >= y(k1))
-        {
-            b = x(k0) >= x(k2) && y(k0) >= y(k2) ? k0 : k2;
-        }
-        else
-        {
-            b = x(k1) >= x(k2) && y(k1) >= y(k2) ? k1 : k2;
-        }
-
-        const auto other = [a, b](const MCSdlCorners& corners)
-        {
-            return corners[0] != a && corners[0] != b   ? corners[0]
-                   : corners[1] != a && corners[1] != b ? corners[1]
-                                                        : corners[2];
-        };
-
-        const int c = other(now);
-        const int c2 = other(last);
-        const auto rightAngle = [&](int third)
-        { return (x(a) == x(third) && y(b) == y(third)) || (y(a) == y(third) && x(b) == x(third)); };
-        const auto asA = [vertices, a](int corner)
-        {
-            const SDL_Vertex& vertex = vertices[static_cast<size_t>(corner)];
-            return SameColor(vertex.color, vertices[static_cast<size_t>(a)].color) && vertex.tex_coord.x >= 0.0f &&
-                   vertex.tex_coord.x <= 1.0f;
-        };
-
-        return rightAngle(c) && rightAngle(c2) && asA(a) && asA(b) && asA(c) && asA(c2);
-    }
-}
-
-bool MCUiSdlMakesRectangles(std::span<const SDL_Vertex> vertices)
-{
-    // SDL_SW_RenderGeometryRaw's walk over vertices given without indices (SDL_RenderGeometry's, textured: the white
-    // texel): each triangle's corners matched by value with the last triangle's (remap_indices), and the two taken as a
-    // rectangle when they share two corners and pass SdlTakesAsRectangle; after one, the next triangle starts afresh.
-    // This finds its first rectangle, so stops at it.
-    const auto same = [vertices](int first, size_t second)
-    {
-        const SDL_Vertex& a = vertices[static_cast<size_t>(first)];
-        const SDL_Vertex& b = vertices[second];
-        return a.position.x == b.position.x && a.position.y == b.position.y && a.tex_coord.x == b.tex_coord.x &&
-               a.tex_coord.y == b.tex_coord.y && SameColor(a.color, b.color);
-    };
-
-    MCSdlCorners last = {NoCorner, NoCorner, NoCorner};
-
-    for (size_t first = 0; first + TriangleCorners <= vertices.size(); first += TriangleCorners)
-    {
-        MCSdlCorners now{};
-
-        for (size_t i = 0; i < TriangleCorners; ++i)
-        {
-            now[i] = static_cast<int>(first + i);
-
-            if (last[0] != NoCorner)
-            {
-                if (const auto earlier =
-                        std::ranges::find_if(last, [&](int corner) { return same(corner, first + i); });
-                    earlier != last.end())
-                {
-                    now[i] = *earlier;
-                }
-            }
-        }
-
-        if (last[0] != NoCorner &&
-            std::ranges::count_if(last, [&now](int corner) { return std::ranges::find(now, corner) != now.end(); }) ==
-                2 &&
-            SdlTakesAsRectangle(vertices, last, now))
-        {
-            return true;
-        }
-
-        last = now;
-    }
-
-    return false;
-}
-
 void MCUiTriangle(SDL_Surface& picture, const SDL_Rect& clip, std::span<const SDL_Vertex, 3> corners)
 {
     // The corners and colours as SDL's software renderer takes them (SW_QueueGeometry): whole pixels in half pixels,
@@ -794,7 +685,6 @@ MCUiSoftware::~MCUiSoftware()
 {
     _Scaled.clear();
     _Textures.clear();
-    _White.reset();
     _Renderer.reset();
 }
 
@@ -934,7 +824,6 @@ std::expected<void, std::string> MCUiSoftware::MakePicture(int width, int height
     _Scaled.clear();
     _ScaledBytes = 0;
     _Textures.clear();
-    _White.reset();
     _Renderer.reset();
     _Queued = false;
     _Surface.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32));
@@ -945,22 +834,13 @@ std::expected<void, std::string> MCUiSoftware::MakePicture(int width, int height
     }
 
     _Renderer.reset(SDL_CreateSoftwareRenderer(_Surface.get()));
-    _White.reset(_Renderer != nullptr
-                     ? SDL_CreateTexture(_Renderer.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 1, 1)
-                     : nullptr);
-    constexpr std::array<uint8_t, PixelBytes> White = {255, 255, 255, 255};
 
-    if (_White == nullptr || !SDL_UpdateTexture(_White.get(), nullptr, White.data(), PixelBytes))
+    if (_Renderer == nullptr)
     {
-        // The texture and the renderer draw into the surface: they go first.
-        _White.reset();
-        _Renderer.reset();
         _Surface.reset();
         return std::unexpected(SdlError(std::format("the {}x{} picture's renderer", width, height)));
     }
 
-    SDL_SetTextureBlendMode(_White.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-    SDL_SetTextureScaleMode(_White.get(), SDL_SCALEMODE_NEAREST);
     return {};
 }
 
@@ -1183,8 +1063,10 @@ std::expected<void, std::string> MCUiSoftware::PlanOne(const MCUiDraw& draw, con
             continue;
         }
 
-        // Untextured, drawn here as SDL draws them, unless it would take some as a rectangle.
-        if (draw.Texture == nullptr && !MCUiSdlMakesRectangles(_Vertices))
+        // Untextured, drawn here as SDL draws each alone. Never given to it: SDL takes two in a row that share the corners
+        // of an upright rectangle as that rectangle, wherever the first's third corner is (SDL_SW_RenderGeometryRaw), so
+        // a rounded box's two long ones came out as a gap across it.
+        if (draw.Texture == nullptr)
         {
             for (size_t first = 0; first + TriangleCorners <= _Vertices.size(); first += TriangleCorners)
             {
@@ -1199,27 +1081,20 @@ std::expected<void, std::string> MCUiSoftware::PlanOne(const MCUiDraw& draw, con
             continue;
         }
 
-        // Their texture: the picture's, made once one is drawn so, or a white texel.
-        SDL_Texture* texture = _White.get();
+        // Their texture, made once the picture is drawn so.
+        const auto texture = TextureOf(*draw.Texture);
 
-        if (draw.Texture != nullptr)
+        if (!texture)
         {
-            const auto own = TextureOf(*draw.Texture);
-
-            if (!own)
-            {
-                return std::unexpected(own.error());
-            }
-
-            texture = &own->get();
-            _Textures[draw.Texture->Id].Picture = draw.Texture;
+            return std::unexpected(texture.error());
         }
 
+        _Textures[draw.Texture->Id].Picture = draw.Texture;
         _Steps.push_back({.Kind = MCStep::MCKind::Sdl,
                           .Clip = clip,
                           .First = _StepCorners.size(),
                           .Corners = _Vertices.size(),
-                          .Texture = texture});
+                          .Texture = &texture->get()});
         _StepCorners.insert(_StepCorners.end(), _Vertices.begin(), _Vertices.end());
         _StepsUseSdl = true;
     }

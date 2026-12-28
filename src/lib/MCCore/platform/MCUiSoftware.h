@@ -22,8 +22,8 @@ struct MCUiTexels
 /// (premultiplied RGBA8), with SDL's software renderer, which every machine runs alike. Rectangles (nearly every draw:
 /// boxes, borders, pictures, letters) are whole texels over whole pixels, blended as an SDL_RenderTexture copy is but
 /// sooner: pictures by <see cref="MCUiBlend"/> (at another size from a scaled copy, <see cref="MCUiCopyOf"/>), the boxes
-/// of one colour by <see cref="MCUiFill"/>; other triangles with SDL_RenderGeometry, the untextured ones by
-/// <see cref="MCUiTriangle"/> (SDL's pixels, sooner) unless SDL would take some as a rectangle. Colours are premultiplied
+/// of one colour by <see cref="MCUiFill"/>; other triangles by <see cref="MCUiTriangle"/> (SDL's pixels for one alone,
+/// sooner), and a picture's with SDL_RenderGeometry. Colours are premultiplied
 /// and blended so (<c>SDL_BLENDMODE_BLEND_PREMULTIPLIED</c>), a scissor is SDL's clip rectangle.
 /// </summary>
 /// <remarks>
@@ -178,8 +178,6 @@ private:
 
     MCSdlHandle<SDL_Surface> _Surface;
     MCSdlHandle<SDL_Renderer> _Renderer;
-    /// <summary>A white texel: an untextured triangle is it, coloured.</summary>
-    MCSdlHandle<SDL_Texture> _White;
     /// <summary>The pictures' copies, by their number; each let go of once its picture is gone.</summary>
     std::unordered_map<uint64_t, MCKept> _Textures;
     /// <summary>
@@ -251,14 +249,6 @@ MCUiCopy MCUiCopyOf(const SDL_FRect& texels, const SDL_Rect& target);
 /// triangles blend straight alpha), the texture's places as recorded.
 /// </summary>
 void MCUiSdlTriangles(const MCUiDraw& draw, const MCUiPiece& piece, std::vector<SDL_Vertex>& vertices);
-
-/// <summary>
-/// Whether SDL's software renderer takes some of <paramref name="vertices"/>' triangles (given SDL_RenderGeometry
-/// without indices, textured) as a rectangle, so not as triangles: SDL_SW_RenderGeometryRaw's walk and test, as they
-/// stand (two in a row sharing two corners, which name an upright rectangle's in one colour; the last's third corner
-/// may lie anywhere).
-/// </summary>
-bool MCUiSdlMakesRectangles(std::span<const SDL_Vertex> vertices);
 
 /// <summary>
 /// An untextured triangle over <paramref name="picture"/> (RGBA32), cut to <paramref name="clip"/>, as SDL's software

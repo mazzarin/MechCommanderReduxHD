@@ -34,6 +34,8 @@ public:
         /// The sign before it, whose room a plain one has too; none for a line of a list without signs.
         /// </summary>
         std::optional<FindingTone> sign;
+        /// <summary>Whether it's the heading of the lines after it.</summary>
+        bool isHeading = false;
     };
 
     /// <summary>

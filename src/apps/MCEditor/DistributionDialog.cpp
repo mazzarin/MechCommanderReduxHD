@@ -16,9 +16,10 @@
 namespace
 {
     /// <summary>The kinds of file as the box's list has them: each its words and its files.</summary>
-    CString distributionFilter()
+    CString distributionFilter(bool canBeDpk)
     {
-        return CString(PACKAGE_KIND) + "|*" + PACKAGE_EXTENSION + "|" + DPK_KIND + "|*" + DPK_EXTENSION + "||";
+        const CString package = CString(PACKAGE_KIND) + "|*" + PACKAGE_EXTENSION + "|";
+        return canBeDpk ? package + DPK_KIND + "|*" + DPK_EXTENSION + "||" : package + "|";
     }
 
     /// <summary>What the box has besides a save box's own.</summary>
@@ -43,9 +44,9 @@ namespace
     {
     public:
         /// <summary>One that proposes <paramref name="file"/> and <paramref name="asked"/>, which it changes.</summary>
-        DistributionBox(CWnd& parent, const CString& file, MapPackAsked& asked)
+        DistributionBox(CWnd& parent, const CString& file, bool canBeDpk, MapPackAsked& asked)
             : CFileDialog(FALSE, PACKAGE_EXTENSION, file, OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT,
-                          distributionFilter(), &parent)
+                          distributionFilter(canBeDpk), &parent)
             , _asked(asked)
         {
             add(AuthorGroup, PACKAGE_AUTHOR_LABEL, AuthorBox, asked.author);
@@ -83,58 +84,46 @@ namespace
         const CString sound = EditorDataPath() + "\\Data\\Sound\\cmpwin.wav";
         PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
     }
+}
 
-    /// <summary>
-    /// Asks where map <paramref name="name"/>'s distribution file goes, and writes it when it's Redux HD's own.
-    /// </summary>
-    /// <returns>The path of the .dpk to write; empty when there's none to.</returns>
-    CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& name)
+std::optional<CString> askDistributionFile(CWnd& parent, const CString& name, bool canBeDpk,
+                                           const WriteDistribution& write)
+{
+    MapPackAsked asked = nextMapPack(name);
+    CString file = name + PACKAGE_EXTENSION;
+
+    for (;;)
     {
-        MapPackAsked asked = nextMapPack(name);
-        CString file = name + PACKAGE_EXTENSION;
-        const CString caption = resourceText(IDS_MCEDITOR);
+        // A new one each time, with what the last one had.
+        DistributionBox dialog(parent, file, canBeDpk, asked);
 
-        for (;;)
+        if (dialog.DoModal() != IDOK)
         {
-            // A new one each time, with what the last one had.
-            DistributionBox dialog(parent, file, asked);
+            return std::nullopt;
+        }
 
-            if (dialog.DoModal() != IDOK)
-            {
-                return CString();
-            }
+        CString path = dialog.GetPathName();
+        file = dialog.GetFileName();
 
-            const CString path = dialog.GetPathName();
-            file = dialog.GetFileName();
+        // Another ending typed after the name is a part of it.
+        if (!canBeDpk && dialog.GetFileExt().CompareNoCase(&PACKAGE_EXTENSION[1]) != 0)
+        {
+            path += PACKAGE_EXTENSION;
+            file += PACKAGE_EXTENSION;
+        }
 
-            if (isDpkPath(path))
-            {
-                const std::optional<CString> why = whyNotDpk(document, name, path);
+        const std::expected<void, CString> written = write(path, asked);
 
-                if (!why.has_value())
-                {
-                    return path;
-                }
+        if (written.has_value())
+        {
+            showStatus("Wrote " + file + ".");
+            playDistributionSound();
+            return path;
+        }
 
-                parent.MessageBox(*why, caption, MB_ICONERROR);
-                continue;
-            }
-
-            const CWaitCursor wait;
-            // The save's pictures may still be being drawn. What kept them from being so is told now: the file is made
-            // without them.
-            document.finishHdPictures();
-            document.tellHdPictures();
-            const auto packed = packMap(*document.map, name, asked, filePath(path));
-
-            if (packed.has_value())
-            {
-                showStatus("Wrote " + file + ".");
-                playDistributionSound();
-                return CString();
-            }
-
-            parent.MessageBox(editorText(packed.error()), caption, MB_ICONERROR);
+        if (!written.error().IsEmpty())
+        {
+            parent.MessageBox(written.error(), resourceText(IDS_MCEDITOR), MB_ICONERROR);
         }
     }
 }
@@ -157,25 +146,31 @@ void writeDistributionFile(CWnd& parent, DreditorDoc& document)
         return;
     }
 
-    const CString dpk = askDistributionFile(parent, document, name);
+    static_cast<void>(askDistributionFile(
+        parent, name, true,
+        [&](const CString& path, const MapPackAsked& asked) -> std::expected<void, CString>
+        {
+            const bool isDpk = isDpkPath(path);
 
-    if (dpk.IsEmpty())
-    {
-        return;
-    }
+            if (const std::optional<CString> why = isDpk ? whyNotDpk(document, name, path) : std::nullopt;
+                why.has_value())
+            {
+                return std::unexpected(*why);
+            }
 
-    const CWaitCursor wait;
-    // As above.
-    document.finishHdPictures();
-    document.tellHdPictures();
+            const CWaitCursor wait;
+            // The save's pictures may still be being drawn. What kept them from being so is told now: the file is made
+            // without them.
+            document.finishHdPictures();
+            document.tellHdPictures();
 
-    // The original played the sound either way.
-    if (writeDpk(document, name, dpk))
-    {
-        playDistributionSound();
-    }
-    else
-    {
-        AfxMessageBox(distributionNotWritten(dpk), MB_OK | MB_ICONERROR);
-    }
+            if (isDpk)
+            {
+                return writeDpk(document, name, path) ? std::expected<void, CString>()
+                                                      : std::unexpected(distributionNotWritten(path));
+            }
+
+            const auto packed = packMap(*document.map, name, asked, filePath(path));
+            return packed.has_value() ? std::expected<void, CString>() : std::unexpected(editorText(packed.error()));
+        }));
 }

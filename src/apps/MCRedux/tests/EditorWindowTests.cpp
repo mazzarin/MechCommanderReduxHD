@@ -101,7 +101,7 @@ TEST_CASE("Editor window: a box's pick on the map keeps the other boxes and the 
 {
     const std::string file =
         "File\nFile > New...\nFile > Open...\nFile > Save...\nFile > Save As...\nFile > -\n"
-        "File > Write Distribution File...\nFile > -\nFile > Save Map Only\nFile > -\nFile > Exit\n"
+        "File > Write Distribution File...\nFile > Campaign...\nFile > -\nFile > Save Map Only\nFile > -\nFile > Exit\n"
         "Edit\nEdit > Find...\nMission\n";
     const std::string help = "Help\nHelp > About Mission Editor\n";
     CHECK_EQ(TextOf(menuBarOf(true, MapView::waitsForPick)),

@@ -37,6 +37,14 @@ namespace MCEditorWindowRun
 }
 )";
 
+    /// <summary>Puts a hangar in the middle of the map open.</summary>
+    inline constexpr std::string_view PlaceHangar = "key Cmd+Shift+F\n"
+                                                    "type hangar\n"
+                                                    "click piece Hangar\n"
+                                                    "click cell 180,180\n"
+                                                    "key Esc\n"
+                                                    "menu Tools > Select\n";
+
     /// <summary>Makes <see cref="OwnMap"/> in <paramref name="game"/>, flat and empty but for its mission's plant.</summary>
     inline void MakeOwnMap(const MCEditorTestGame& game, std::string_view text = OwnMission)
     {

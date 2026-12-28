@@ -326,6 +326,12 @@ MapPackAsked nextMapPack(const CString& name)
     return next;
 }
 
+std::optional<std::string> whyNotAsked(MCKind kind, const CString& name, const MapPackAsked& asked)
+{
+    const std::expected<MCFacts, std::string> facts = factsToPack(kind, name, asked);
+    return facts.has_value() ? std::nullopt : std::optional(facts.error());
+}
+
 std::optional<bool> keptExpansion(const CString& name)
 {
     return keptPackOf(name).expansion;
