@@ -983,7 +983,9 @@
     <ClCompile Include="tests\BriefingTests.cpp" />
     <ClCompile Include="tests\BusyBattle.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
-    <ClCompile Include="tests\CampaignBoxTests.cpp" />
+    <ClCompile Include="tests\CampaignBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\CampaignEventTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1017,7 +1019,9 @@
     <ClCompile Include="tests\EditorBuildingBoxTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="tests\EditorCampaignBoxTests.cpp" />
+    <ClCompile Include="tests\EditorCampaignBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorDrawnMapTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
