@@ -3,6 +3,7 @@
 #include "fixtures/MCTinyMap.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCTacticalOrder.h"
 #include "ai/MCWalkRoute.h"
 #include "main/MCGameContext.h"
@@ -627,6 +628,118 @@ TEST_CASE("walk route: the shortest walk, an area and its door out a step, none 
 
     CHECK_EQ(SectorWalk(world, {5, 5}, {5, 40}).Steps, 0);
     CHECK_EQ(SectorWalk(world, {5, 5}, {20, 20}).Steps, 1);
+}
+
+namespace
+{
+    /// <summary>
+    /// SectorWorld's map with a wall two tiles thick down it, either side of the edge between its first two columns of
+    /// sectors: tiles in none of the route map's areas.
+    /// </summary>
+    struct WalledWorld
+    {
+        static constexpr uint32_t WallOverlay = 0x3c;
+        static constexpr uint32_t RubbleOverlay = 0x3d;
+        static constexpr uint32_t PassableCells = 0x55554000;
+        static constexpr int32_t WestWall = 9;
+        static constexpr int32_t EastWall = 10;
+
+        WalledWorld()
+            : World(30)
+            , SectorFinder(MCGlobalMap::DefaultSectorDim, MCGlobalMap::DefaultSectorDim, World.Map.System().OpenList)
+        {
+            for (int32_t row = 0; row < World.Map.Tiles(); row++)
+            {
+                for (const int32_t col : {WestWall, EastWall})
+                {
+                    MCMapTile& tile = GameMap().TileAt(row, col);
+                    tile.Overlay = WallOverlay;
+                    tile.Cells &= ~PassableCells;
+                }
+            }
+
+            Map = std::make_unique<MCGlobalMap>(GameMap(), SectorFinder, World.Search, World.Map.System().OpenList);
+        }
+
+        /// <summary>A wall's tile as it is knocked down (MCMiscTerrainObject::SetDamage): its overlay at once, its cells
+        /// once no fire burns there.</summary>
+        static void KnockDown(int32_t row, int32_t col, bool burns = false)
+        {
+            MCMapTile& tile = GameMap().TileAt(row, col);
+            tile.Overlay = RubbleOverlay;
+            tile.Cells |= burns ? 0 : PassableCells;
+        }
+
+        /// <summary>The route from one cell to another.</summary>
+        auto Walk(MCRouteCell from, MCRouteCell to) -> std::vector<MCGlobalPathStep>
+        {
+            const MCRouteAsk ask{.Start = World.Map.CellCentre(from[0], from[1]),
+                                 .Goal = World.Map.CellCentre(to[0], to[1])};
+            std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> path{};
+            const int32_t steps = MCFindWalkRoute(*Map, GameMap(), ask, path, Cells);
+            return {path.begin(), path.begin() + steps};
+        }
+
+        PathWorld World;
+        MCMoveMap SectorFinder;
+        std::unique_ptr<MCGlobalMap> Map;
+        std::vector<MCRouteCell> Cells;
+    };
+}
+
+TEST_CASE("walk route: a wall knocked down is gone through, and the route map's own areas and paths stay the file's")
+{
+    WalledWorld world;
+    MCGlobalMap& map = *world.Map;
+    constexpr int32_t GapRow = 14;
+    constexpr MCRouteCell West = {GapRow * MapCellDim + 1, 4};
+    constexpr MCRouteCell East = {GapRow * MapCellDim + 1, 70};
+    std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> path{};
+    const int32_t westArea = map.CalcArea(GapRow, 1);
+    const int32_t eastArea = map.CalcArea(GapRow, 23);
+    REQUIRE(westArea >= 0);
+    REQUIRE(eastArea >= 0);
+    REQUIRE_EQ(map.CalcPath(westArea, eastArea, path), 0);
+    CHECK(world.Walk(West, East).empty());
+
+    // Half through it, or still burning, there's no way.
+    WalledWorld::KnockDown(GapRow, WalledWorld::WestWall);
+    WalledWorld::KnockDown(GapRow, WalledWorld::EastWall, true);
+    CHECK(world.Walk(West, East).empty());
+
+    WalledWorld::KnockDown(GapRow, WalledWorld::EastWall);
+    const std::vector<MCGlobalPathStep> through = world.Walk(West, East);
+    REQUIRE(!through.empty());
+    CHECK(std::ranges::contains(world.Cells, MCRouteCell{GapRow * MapCellDim + 1, WalledWorld::WestWall * MapCellDim}));
+    CHECK_EQ(through.front().ThruArea, westArea);
+    CHECK_EQ(through.back().ThruArea, eastArea);
+
+    // More of it down, the route's doors are the same ground's under the same numbers, one now wider.
+    REQUIRE_EQ(std::ssize(through), 5);
+    const auto doorOut = [&map](const MCGlobalPathStep& leg)
+    { return MCOpenedGround::LegDoor(map, GameMap(), leg.GoalDoor); };
+    CHECK_EQ(static_cast<int32_t>(doorOut(through[0]).Length), MapCellDim);
+    WalledWorld::KnockDown(GapRow + 1, WalledWorld::WestWall);
+
+    for (size_t leg = 0; leg + 1 < through.size(); leg++)
+    {
+        const MCTest::Scope scope(std::format("leg {}", leg));
+        const MCGlobalMapDoor door = doorOut(through[leg]);
+        CHECK_EQ(door.Open, 1);
+        CHECK_EQ(static_cast<int32_t>(door.Area[0]), through[leg].ThruArea);
+        CHECK_EQ(static_cast<int32_t>(door.Area[1]), through[leg + 1].ThruArea);
+    }
+
+    CHECK_EQ(static_cast<int32_t>(doorOut(through[0]).Length), 2 * MapCellDim);
+    CHECK_EQ(static_cast<int32_t>(doorOut(through[1]).Length), MapCellDim);
+
+    // 1998's own search has the file's map still.
+    CHECK_EQ(map.CalcArea(GapRow, WalledWorld::WestWall), -1);
+    CHECK_EQ(map.CalcPath(westArea, eastArea, path), 0);
+
+    // On and off the rubble itself.
+    CHECK(!world.Walk(West, {GapRow * MapCellDim + 1, WalledWorld::EastWall * MapCellDim + 1}).empty());
+    CHECK(!world.Walk({GapRow * MapCellDim + 1, WalledWorld::WestWall * MapCellDim + 1}, East).empty());
 }
 
 TEST_CASE("walk route: it ends in the goal's own cell, or beside one that can't be walked to")

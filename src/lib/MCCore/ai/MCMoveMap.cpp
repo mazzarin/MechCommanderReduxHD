@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ai/MCMoveMap.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCOpenedGround.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPriorityQueue.h"
@@ -218,13 +219,13 @@ auto MCMoveMap::SetGoal(MCVector3D goalPos, int32_t goalR, int32_t goalC) -> voi
     DoorDirection = -1;
 }
 
-auto MCMoveMap::SetGoal(int32_t thruArea, int32_t goalDoor) -> void
+auto MCMoveMap::SetGoal(const MCScenarioMap& map, int32_t thruArea, int32_t goalDoor) -> void
 {
     GoalPos = MCVector3D(NoPosition, NoPosition, NoPosition);
     Door = goalDoor;
     // Per door direction (1 east-west, 2 north-south) and side: the direction the door is entered from.
     static constexpr int32_t entryDirection[8] = {-1, -1, 1, 3, 2, 0, -1, -1};
-    const MCGlobalMapDoor& goal = GlobalMoveMap().Doors[static_cast<size_t>(goalDoor)];
+    const MCGlobalMapDoor goal = MCOpenedGround::LegDoor(GlobalMoveMap(), map, goalDoor);
     DoorSide = goal.Area[1] == thruArea ? 1 : 0;
     const int32_t direction = goal.Direction[0];
     Assert(direction == 1 || direction == 2, 0, " MoveMap: Bad Area Door Direction in setGoal() ");
@@ -485,7 +486,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
                       int32_t jumpCost, int32_t numOffsets, uint32_t params) -> bool
 {
     BeginSetUp(uLr, uLc, height, width, startPos, startR, startC, overlayLevel, moveLevel, jumpCost, numOffsets);
-    SetGoal(thruArea, goalDoor);
+    SetGoal(map, thruArea, goalDoor);
 
     // (A save's leg can start past the window.)
     if (StartR < 0 || StartR >= CellHeight || StartC < 0 || StartC >= CellWidth)
@@ -540,7 +541,7 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
         }
     }
 
-    if (MarkGoalCells(search, targetPos) == 0)
+    if (MarkGoalCells(search, map, targetPos) == 0)
     {
         return false;
     }
@@ -554,13 +555,14 @@ auto MCMoveMap::SetUp(const MCPathSearch& search, const MCScenarioMap& map, int3
     return true;
 }
 
-auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) -> int32_t
+auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, const MCScenarioMap& map, MCVector3D targetPos) -> int32_t
 {
     const MCGlobalMap& globalMap = GlobalMoveMap();
-    const MCGlobalMapDoor& goal = globalMap.Doors[static_cast<size_t>(Door)];
+    const MCGlobalMapDoor goal = MCOpenedGround::LegDoor(globalMap, map, Door);
     const int32_t length = goal.Length;
     _DoorCellFree.assign(static_cast<size_t>(std::max(length, 0)), true);
-    Assert(Door >= 0 && Door < globalMap.NumDoors, 0, " FUDGE 1");
+    // (Port-only, Redux HD: or a door of ground opened in the battle, numbered past the search's own two.)
+    Assert(Door >= 0 && (Door < globalMap.NumDoors || Door >= std::ssize(globalMap.Doors)), 0, " FUDGE 1");
     Assert(goal.Direction[0] == 1 || goal.Direction[0] == 2, 0, " FUDGE 2");
     // The original also asserted Length <= 0x3ff, which its one-byte length always is.
     Assert(goal.Length >= 1, 0, " FUDGE 3");

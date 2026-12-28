@@ -3,6 +3,7 @@
 #include "ai/MCGlobalMap.h"
 #include "ai/MCMoveMap.h"
 #include "ai/MCMovePathManager.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCWalkRoute.h"
 #include "main/MCMissionGlobals.h"
@@ -191,7 +192,7 @@ auto MCGroupMoves::DoorCellOf(const MCMoveOrders& orders, int32_t leg) -> std::o
     MCGlobalMap& areas = GlobalMoveMap();
     const MCGlobalPathStep& step = orders.GlobalPath[static_cast<size_t>(leg)];
     const auto areaOf = [&areas](const MCRouteCell& cell)
-    { return areas.CalcArea(cell[0] / MapCellDim, cell[1] / MapCellDim); };
+    { return MCOpenedGround::AreaOf(areas, GameMap(), cell[0] / MapCellDim, cell[1] / MapCellDim); };
 
     int32_t crossed = 0;
 
@@ -206,7 +207,8 @@ auto MCGroupMoves::DoorCellOf(const MCMoveOrders& orders, int32_t leg) -> std::o
             continue;
         }
 
-        return areaOf(from) == step.ThruArea && areas.DoorBetween(step.ThruArea, areaOf(to), from, to) == step.GoalDoor
+        return areaOf(from) == step.ThruArea && MCOpenedGround::DoorBetween(areas, GameMap(), step.ThruArea, areaOf(to),
+                                                                            from, to) == step.GoalDoor
                    ? std::optional(from)
                    : std::nullopt;
     }
@@ -217,7 +219,8 @@ auto MCGroupMoves::DoorCellOf(const MCMoveOrders& orders, int32_t leg) -> std::o
 auto MCGroupMoves::AimAtDoor(MCPathSearch& search, const MCMoveOrders& orders, int32_t leg) -> void
 {
     search.DoorCell = DoorCellOf(orders, leg);
-    search.DoorCellOnly = search.DoorCell.has_value() && leg > 0 &&
-                          orders.GlobalPath[static_cast<size_t>(leg - 1)].GoalDoor ==
-                              orders.GlobalPath[static_cast<size_t>(leg)].GoalDoor;
+    search.DoorCellOnly =
+        search.DoorCell.has_value() && leg > 0 &&
+        MCOpenedGround::SameDoor(GlobalMoveMap(), GameMap(), orders.GlobalPath[static_cast<size_t>(leg - 1)].GoalDoor,
+                                 orders.GlobalPath[static_cast<size_t>(leg)].GoalDoor);
 }

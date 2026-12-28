@@ -376,6 +376,21 @@ namespace MCTestGame
     /// </summary>
     void SetDownBy(MCMover& unit, MCGameObject& place, float meters);
 
+    /// <summary>Puts a standing unit at <paramref name="at"/>, its hold on its cell with it.</summary>
+    void PlaceUnit(MCMover& unit, MCVector3D at);
+
+    /// <summary>Its player's order to go to <paramref name="goal"/>, at a run or a walk.</summary>
+    void SendUnit(MCMover& unit, const MCVector3D& goal, bool runs, int32_t selectionIndex);
+
+    /// <summary>The middle of map tile (<paramref name="tileR"/>, <paramref name="tileC"/>).</summary>
+    MCVector3D TileMiddle(int32_t tileR, int32_t tileC);
+
+    /// <summary>
+    /// Hits the forest, wall or bridge on map tile (<paramref name="tileR"/>, <paramref name="tileC"/>) for all it takes:
+    /// it burns down, or falls, as in play.
+    /// </summary>
+    void BringDown(int32_t tileR, int32_t tileC);
+
     /// <summary>A building's place on the map, as a mission's script names it (block, index).</summary>
     struct MCBuildingPlace
     {

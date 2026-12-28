@@ -8,11 +8,14 @@
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCCommander.h"
+#include "object/MCForces.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCParkingSpots.h"
+#include "object/MCTeam.h"
 #include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): passing a slower unit (object/MCPassing.h; SPEC-unit-ai.md, 3c).
@@ -61,18 +64,6 @@ namespace
         MCVector3D to(from.X + std::cos(radians) * units, from.Y + std::sin(radians) * units, from.Z);
         to.Z = MCTerrain::GetTerrainElevation(to);
         return to;
-    }
-
-    void Order(MCMover& unit, const MCVector3D& goal, bool runs, int32_t selectionIndex)
-    {
-        MCTacticalOrder order;
-        const MCWayPathPoint way{goal, runs};
-        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-        order.InitWayPath(std::span(&way, 1));
-        order.MoveParams.WayPath.Mode[0] = runs ? 1 : 0;
-        order.MoveParams.Wait = 0;
-        order.SelectionIndex = selectionIndex;
-        unit.HandleTacticalOrder(order, 1, 0);
     }
 
     /// <summary>A leg of a unit's way: which one, its steps and the cell it ends at.</summary>
@@ -161,15 +152,6 @@ namespace
         trip.Leg = leg;
     }
 
-    /// <summary>Puts a standing unit elsewhere, its hold on its cell with it.</summary>
-    void Place(MCMover& unit, MCVector3D at)
-    {
-        unit.UpdatePathLock(0);
-        unit.SetPosition(at);
-        GameObjectMap().UpdateObject(unit);
-        unit.UpdatePathLock(1);
-    }
-
     /// <summary>The first place from <paramref name="metres"/> on along the way where a map's area begins.</summary>
     auto JustPastDoor(const MCVector3D& from, float metres) -> MCVector3D
     {
@@ -222,7 +204,7 @@ namespace
         {
             trips[i].Unit = GetMoverFromPartId(std::array{SlowPart, FastPart, OtherPart}[i]);
             REQUIRE(trips[i].Unit != nullptr);
-            Place(*trips[i].Unit, Along(head, -SpacingMetres * static_cast<float>(i)));
+            MCTestGame::PlaceUnit(*trips[i].Unit, Along(head, -SpacingMetres * static_cast<float>(i)));
         }
 
         for (int32_t frame = 0; frame < SettleFrames; frame++)
@@ -233,7 +215,8 @@ namespace
         for (MCTrip& trip : trips)
         {
             trip.Last = trip.Unit->GetPosition();
-            Order(*trip.Unit, goal, send.Runs, send.JustPastDoor ? LaterSelected : trip.Unit->SelectionIndex);
+            MCTestGame::SendUnit(*trip.Unit, goal, send.Runs,
+                                 send.JustPastDoor ? LaterSelected : trip.Unit->SelectionIndex);
         }
 
         for (int32_t frame = 0; frame < MostFrames; frame++)
@@ -456,7 +439,7 @@ TEST_CASE_ISOLATED("passing: a group's routes are planned one an update, and oth
 
     for (const std::shared_ptr<MCMover>& unit : lance)
     {
-        Order(*unit, goal, true, unit->SelectionIndex);
+        MCTestGame::SendUnit(*unit, goal, true, unit->SelectionIndex);
     }
 
     MCTestGame::RunFrame(1.0f / FramesPerSecond);
@@ -492,7 +475,7 @@ namespace
         const std::shared_ptr<MCMover>& unit = lance[1];
         const MCMoveOrders& orders = unit->GetPilot()->MoveOrders;
         const MCVector3D from = unit->GetPosition();
-        Order(*unit, Along(from, metres), true, unit->SelectionIndex);
+        MCTestGame::SendUnit(*unit, Along(from, metres), true, unit->SelectionIndex);
 
         for (int32_t frame = 0; frame < WalkFrames; frame++)
         {
@@ -503,7 +486,7 @@ namespace
 
         for (const std::shared_ptr<MCMover>& one : {lance[1], lance[0], lance[2]})
         {
-            Order(*one, goal, true, one->SelectionIndex);
+            MCTestGame::SendUnit(*one, goal, true, one->SelectionIndex);
         }
 
         MCTestGame::RunFrame(1.0f / FramesPerSecond);
@@ -511,7 +494,7 @@ namespace
         MCMovePath& path = *orders.Path[0];
         REQUIRE(path.NumStepsWhenNotPaused > 0);
         path.CurStep = path.NumStepsWhenNotPaused - 1;
-        Place(*unit, path.StepList[static_cast<size_t>(path.CurStep)].Destination);
+        MCTestGame::PlaceUnit(*unit, path.StepList[static_cast<size_t>(path.CurStep)].Destination);
 
         for (int32_t frame = 0; frame < MostFrames && (frame < WalkFrames || orders.PathType != 0); frame++)
         {
@@ -551,7 +534,7 @@ TEST_CASE_ISOLATED("passing: a unit sent to the cell just past a door is there o
     const MCMoveOrders& orders = unit->GetPilot()->MoveOrders;
     const auto sendTo = [&unit](const MCVector3D& goal)
     {
-        Order(*unit, goal, true, unit->SelectionIndex);
+        MCTestGame::SendUnit(*unit, goal, true, unit->SelectionIndex);
         MCTestGame::RunFrame(1.0f / FramesPerSecond);
         MCTestGame::RunFrame(1.0f / FramesPerSecond);
     };
@@ -640,7 +623,7 @@ TEST_CASE_ISOLATED("passing: a group sent to a cell it can't stand on stops besi
 
     for (const std::shared_ptr<MCMover>& unit : lance)
     {
-        Order(*unit, goal, true, unit->SelectionIndex);
+        MCTestGame::SendUnit(*unit, goal, true, unit->SelectionIndex);
     }
 
     const auto onTheWay = [](const std::shared_ptr<MCMover>& unit)
@@ -667,4 +650,198 @@ TEST_CASE_ISOLATED("passing: a group sent to a cell it can't stand on stops besi
         CHECK(!onTheWay(unit));
         CHECK(Metres(unit->GetPosition(), goal) < ThereMetres);
     }
+}
+
+// Port-only (Redux HD): ground opened in the battle (ai/MCOpenedGround.h).
+
+namespace
+{
+    /// <summary>A map tile's row and column.</summary>
+    using MCTile = std::array<int32_t, 2>;
+
+    /// <summary>
+    /// MIS0401's place in the campaign, from 1: a road and a meadow with a belt of forest between, thinnest at three of
+    /// its tiles. Round it, the walk is some 94 tiles; through those, 20.
+    /// </summary>
+    constexpr int32_t ForestSegment = 19;
+    constexpr MCTile Road = {63, 58};
+    constexpr MCTile Meadow = {47, 60};
+    constexpr uint32_t ForestOverlay = 0x3e;
+    constexpr std::array<MCTile, 3> Belt = {{{56, 61}, {56, 60}, {55, 59}}};
+    /// <summary>The frames an order is taken and its route planned in.</summary>
+    constexpr int32_t TakenFrames = 2;
+    /// <summary>A walk of twice the tiles through the belt is one round it.</summary>
+    constexpr size_t MostCellsThrough = 40 * 3;
+
+    /// <summary>A mission's first unit of the player's that runs, on tile <paramref name="at"/>, BETTER PATHFINDING on.</summary>
+    auto StartOn(int32_t segment, const MCTile& at) -> std::shared_ptr<MCMover>
+    {
+        REQUIRE(MCTestGame::StartMission(segment));
+        GBetterPathfinding = 1;
+
+        for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
+        {
+            // (Not one lying there to be taken over, powered down.)
+            if (unit != nullptr && unit->Status == 0 && unit->GetCommanderId() == HomeCommander()->GetId())
+            {
+                MCTestGame::PlaceUnit(*unit, MCTestGame::TileMiddle(at[0], at[1]));
+
+                for (int32_t frame = 0; frame < SettleFrames; frame++)
+                {
+                    MCTestGame::RunFrame(1.0f / FramesPerSecond);
+                }
+
+                return unit;
+            }
+        }
+
+        REQUIRE(false);
+        return nullptr;
+    }
+
+    /// <summary>
+    /// The route <paramref name="unit"/>, put on <paramref name="from"/>, is given to <paramref name="to"/>: each leg's
+    /// area and door; none when it finds none.
+    /// </summary>
+    auto RouteOf(MCMover& unit, const MCTile& from, const MCTile& to, bool runs)
+        -> std::vector<std::pair<int32_t, int32_t>>
+    {
+        MCTestGame::PlaceUnit(unit, MCTestGame::TileMiddle(from[0], from[1]));
+        MCTestGame::SendUnit(unit, MCTestGame::TileMiddle(to[0], to[1]), runs, unit.SelectionIndex);
+        const MCMoveOrders& orders = unit.GetPilot()->MoveOrders;
+
+        // (A unit on its way has the route it was on until it takes the order.)
+        for (int32_t frame = 0; frame < SettleFrames && (frame < TakenFrames || orders.PathType != RoutePath); frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        std::vector<std::pair<int32_t, int32_t>> legs;
+
+        for (int32_t leg = 0; orders.PathType == RoutePath && leg < orders.NumGlobalSteps; leg++)
+        {
+            const MCGlobalPathStep& step = orders.GlobalPath[static_cast<size_t>(leg)];
+            legs.emplace_back(step.ThruArea, step.GoalDoor);
+        }
+
+        return legs;
+    }
+
+    /// <summary>Runs frames until <paramref name="unit"/> is on tile <paramref name="to"/>: the seconds it took, or none.</summary>
+    auto WalkTo(MCMover& unit, const MCTile& to) -> std::optional<float>
+    {
+        for (int32_t frame = 0; frame < MostFrames; frame++)
+        {
+            if (const auto [row, col] = MCTestGame::CellAt(unit.GetPosition());
+                row / MapCellDim == to[0] && col / MapCellDim == to[1])
+            {
+                const float seconds = static_cast<float>(frame) / FramesPerSecond;
+                std::cout << std::format("  there in {:.1f} s\n", seconds);
+                return seconds;
+            }
+
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>Whether <paramref name="cells"/> go over <paramref name="tile"/>.</summary>
+    auto GoesOver(std::span<const MCRouteCell> cells, const MCTile& tile) -> bool
+    {
+        return std::ranges::any_of(cells, [&tile](const MCRouteCell& cell)
+                                   { return cell[0] / MapCellDim == tile[0] && cell[1] / MapCellDim == tile[1]; });
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "opened ground: forest burnt down in the battle is on a running unit's way with BETTER PATHFINDING, and "
+    "on none of 1998's routes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCMover> unit = StartOn(ForestSegment, Road);
+    const std::vector<MCRouteCell>& route = unit->GetPilot()->MoveOrders.Route;
+    GBetterPathfinding = 0;
+    const auto original = RouteOf(*unit, Road, Meadow, true);
+    REQUIRE(!original.empty());
+    GBetterPathfinding = 1;
+    REQUIRE(RouteOf(*unit, Road, Meadow, false) == original);
+    REQUIRE(!RouteOf(*unit, Road, Meadow, true).empty());
+    std::cout << std::format("  round the forest: {} cells\n", route.size());
+    CHECK(route.size() > MostCellsThrough);
+
+    for (const MCTile& tile : Belt)
+    {
+        REQUIRE_EQ(GameMap().TileAt(tile[0], tile[1]).OverlayType(), ForestOverlay);
+        MCTestGame::BringDown(tile[0], tile[1]);
+    }
+
+    GBetterPathfinding = 0;
+    CHECK(RouteOf(*unit, Road, Meadow, true) == original);
+    GBetterPathfinding = 1;
+    CHECK(RouteOf(*unit, Road, Meadow, false) == original);
+
+    CHECK(!RouteOf(*unit, Road, Meadow, true).empty());
+    std::cout << std::format("  through it: {} cells\n", route.size());
+    CHECK(!route.empty());
+    CHECK(route.size() < MostCellsThrough);
+    CHECK(std::ranges::any_of(Belt, [&route](const MCTile& tile) { return GoesOver(route, tile); }));
+    CHECK(WalkTo(*unit, Meadow).has_value());
+}
+
+TEST_CASE_ISOLATED("opened ground: a unit is sent onto forest burnt down in the battle from far off, and off it again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr MCTile FarMeadow = {43, 61};
+    const std::shared_ptr<MCMover> unit = StartOn(ForestSegment, FarMeadow);
+
+    for (const MCTile& tile : Belt)
+    {
+        MCTestGame::BringDown(tile[0], tile[1]);
+    }
+
+    const std::vector<MCRouteCell>& route = unit->GetPilot()->MoveOrders.Route;
+    CHECK(!RouteOf(*unit, FarMeadow, Belt.front(), true).empty());
+    CHECK(GoesOver(route, Belt.front()));
+    CHECK(WalkTo(*unit, Belt.front()).has_value());
+    CHECK(!RouteOf(*unit, Belt.front(), FarMeadow, true).empty());
+    CHECK(WalkTo(*unit, FarMeadow).has_value());
+}
+
+TEST_CASE_ISOLATED("opened ground: a place walled in all round is reached once a wall is knocked down in the battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // MIS0403's place in the campaign, from 1: ground a few tiles across that no route comes to, behind this wall.
+    constexpr int32_t WalledSegment = 21;
+    constexpr MCTile Wall = {115, 104};
+    constexpr MCTile Outside = {104, 101};
+    constexpr MCTile Inside = {116, 106};
+    const std::shared_ptr<MCMover> unit = StartOn(WalledSegment, Outside);
+    REQUIRE(RouteOf(*unit, Outside, Inside, true).empty());
+    MCTestGame::BringDown(Wall[0], Wall[1]);
+
+    // (Its rubble is walked over once its fire is out, and a place found to have no way to it is looked for again a second
+    // later.)
+    for (int32_t frame = 0; frame < MostFrames && (frame <= static_cast<int32_t>(FramesPerSecond) ||
+                                                   GameMap().TileAt(Wall[0], Wall[1]).BlockedCells() != 0);
+         frame++)
+    {
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+    }
+
+    CHECK(!RouteOf(*unit, Outside, Inside, true).empty());
+    CHECK(GoesOver(unit->GetPilot()->MoveOrders.Route, Wall));
+    CHECK(WalkTo(*unit, Inside).has_value());
 }

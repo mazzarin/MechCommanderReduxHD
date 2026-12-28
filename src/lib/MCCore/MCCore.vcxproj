@@ -115,6 +115,7 @@
     <ClCompile Include="ai\MCMovePathManager.cpp" />
     <ClCompile Include="ai\MCMoveSystem.cpp" />
     <ClCompile Include="ai\MCObjectMap.cpp" />
+    <ClCompile Include="ai\MCOpenedGround.cpp" />
     <ClCompile Include="ai\MCRefit.cpp" />
     <ClCompile Include="ai\MCScenarioMap.cpp" />
     <ClCompile Include="ai\MCTacticalOrder.cpp" />
@@ -917,6 +918,7 @@
     <ClInclude Include="ai\MCMovePathManager.h" />
     <ClInclude Include="ai\MCMoveSystem.h" />
     <ClInclude Include="ai\MCObjectMap.h" />
+    <ClInclude Include="ai\MCOpenedGround.h" />
     <ClInclude Include="ai\MCRefit.h" />
     <ClInclude Include="ai\MCScenarioMap.h" />
     <ClInclude Include="ai\MCTacticalOrder.h" />

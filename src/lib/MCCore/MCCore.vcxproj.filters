@@ -183,6 +183,9 @@
     <ClCompile Include="ai\MCObjectMap.cpp">
       <Filter>ai</Filter>
     </ClCompile>
+    <ClCompile Include="ai\MCOpenedGround.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
     <ClCompile Include="ai\MCRefit.cpp">
       <Filter>ai</Filter>
     </ClCompile>
@@ -2150,6 +2153,9 @@
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCObjectMap.h">
+      <Filter>ai</Filter>
+    </ClInclude>
+    <ClInclude Include="ai\MCOpenedGround.h">
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCRefit.h">

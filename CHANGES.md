@@ -527,6 +527,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   each area's edge, stop behind the slowest, go on as it steps clear, and stop again a step later, all the way there. A
   match's host sets it in MATCH OPTIONS, and a co-op mission plays the host's setting; either plays the original's while a
   player's game lacks it.
+- **Redux HD.** With BETTER PATHFINDING, your running units find their way through forest burned down and over walls
+  knocked down in the battle, however far you send them. In the original only a short move goes through such a gap. A
+  longer one keeps to the ways the map came with, even all the way round.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames

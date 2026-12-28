@@ -210,12 +210,12 @@ private:
     void PlaceMovers(const MCPathSearch& search, const MCScenarioMap& map);
     void SetStart(std::optional<MCVector3D> startPos, int32_t startR, int32_t startC);
     void SetGoal(MCVector3D goalPos, int32_t goalR, int32_t goalC);
-    void SetGoal(int32_t thruArea, int32_t goalDoor);
+    void SetGoal(const MCScenarioMap& map, int32_t thruArea, int32_t goalDoor);
     /// <summary>Marks every cell of the window whose area has a path to the escape goal's area.</summary>
     void MarkEscapeGoalCells(const MCScenarioMap& map, MCVector3D escapeGoal);
     /// <summary>Marks the free cells of the goal door (or the one cell past it the target is in).</summary>
     /// <returns>The number of cells marked.</returns>
-    int32_t MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos);
+    int32_t MarkGoalCells(const MCPathSearch& search, const MCScenarioMap& map, MCVector3D targetPos);
     /// <summary>Whether a mover may cut past a neighbour (in the window, no mover, no known mine, passable).</summary>
     bool AdjacentCellOpen(const MCPathSearch& search, const MCScenarioMap& map, int32_t r, int32_t c,
                           int32_t dir) const;
