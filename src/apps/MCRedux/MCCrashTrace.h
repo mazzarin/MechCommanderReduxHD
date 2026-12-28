@@ -29,6 +29,14 @@ namespace MCCrashTrace
     void SetBoxAsk(bool (*showsBox)());
 
     /// <summary>
+    /// Port-only (Redux HD): sets what the handler calls at the fault to keep the crashed thread's last error for the
+    /// reports (none: nothing). Called on the crashed thread, as SDL keeps each thread's error apart, before the report
+    /// is written, so it may touch no heap and take no lock; a fault in it costs only that error. Not called when the
+    /// stack overflowed, which leaves it no room.
+    /// </summary>
+    void SetErrorKeeper(void (*keepError)());
+
+    /// <summary>
     /// Port-only (Redux HD): a crash writes no file beside the executable, only its stack to stderr: for a map's trial
     /// (main/MCMapTrial.h), whose crash is no player's, and whose stderr is a file of the trial's own.
     /// </summary>
