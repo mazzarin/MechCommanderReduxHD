@@ -891,6 +891,45 @@ namespace
     }
 
     /// <summary>
+    /// Draws the picture of <paramref name="list"/>'s line <paramref name="item"/> again on <paramref name="ground"/>, the
+    /// line's: the system draws it on the list's.
+    /// </summary>
+    void drawPictureOn(HDC dc, HWND list, int item, COLORREF ground)
+    {
+        const HIMAGELIST pictures = ListView_GetImageList(list, LVSIL_SMALL);
+        LVITEM shown = {};
+        shown.mask = LVIF_IMAGE;
+        shown.iItem = item;
+        RECT place = {};
+        int width = 0;
+        int height = 0;
+
+        if (pictures == nullptr || !ListView_GetItem(list, &shown) || shown.iImage < 0 ||
+            !ListView_GetItemRect(list, item, &place, LVIR_ICON) || !ImageList_GetIconSize(pictures, &width, &height))
+        {
+            return;
+        }
+
+        fillRect(dc, place, ground);
+        ImageList_DrawEx(pictures, shown.iImage, dc, place.left, (place.top + place.bottom - height) / 2, 0, 0,
+                         CLR_NONE, CLR_NONE, ILD_TRANSPARENT);
+    }
+
+    /// <summary>How far in <paramref name="list"/>'s line <paramref name="item"/> starts, in pixels.</summary>
+    int indentOf(HWND list, int item)
+    {
+        LVITEM shown = {};
+        shown.mask = LVIF_INDENT;
+        shown.iItem = item;
+        int width = 0;
+        int height = 0;
+        // Counted in pictures.
+        const bool isKnown = ListView_GetItem(list, &shown) &&
+                             ImageList_GetIconSize(ListView_GetImageList(list, LVSIL_SMALL), &width, &height);
+        return isKnown ? shown.iIndent * width : 0;
+    }
+
+    /// <summary>
     /// Answers a list's custom drawing. In dark colours the lines picked are the theme's: the system draws them near white,
     /// as its dark theme has no list's.
     /// </summary>
@@ -908,6 +947,13 @@ namespace
 
         const HWND list = draw.nmcd.hdr.hwndFrom;
         const auto item = static_cast<int>(draw.nmcd.dwItemSpec);
+        const COLORREF ground = GetFocus() == list ? DARK_PICKED : DARK_PICKED_IDLE;
+
+        if (draw.nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT)
+        {
+            drawPictureOn(draw.nmcd.hdc, list, item, ground);
+            return CDRF_DODEFAULT;
+        }
 
         // The state the drawing comes with says every line is picked in a list that always shows them.
         if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT ||
@@ -916,19 +962,19 @@ namespace
             return CDRF_DODEFAULT;
         }
 
-        const COLORREF ground = GetFocus() == list ? DARK_PICKED : DARK_PICKED_IDLE;
         RECT line;
 
-        // Between the columns' texts too.
+        // Between the columns' texts too. Not in its indent, which the system doesn't draw again as the keys leave the list.
         if (ListView_GetItemRect(list, item, &line, LVIR_BOUNDS))
         {
+            line.left += indentOf(list, item);
             fillRect(draw.nmcd.hdc, line, ground);
         }
 
         draw.clrText = EditorTheme::get().colors().text;
         draw.clrTextBk = ground;
         draw.nmcd.uItemState &= ~static_cast<UINT>(CDIS_SELECTED | CDIS_FOCUS);
-        return CDRF_NEWFONT;
+        return CDRF_NEWFONT | CDRF_NOTIFYPOSTPAINT;
     }
 
     /// <summary>The dialog boxes and, with <paramref name="isMessageBox"/>, the system's message boxes.</summary>
