@@ -17,13 +17,14 @@ struct SDL_Renderer;
 /// copies it). So each frame shown is waited for once, before the next frame's input is read or, with no input read
 /// between (a load's pictures), before the next is shown; lowering the latency is waited for once a frame lowered.
 /// A wait that times out (a frame leaves the queue within a refresh or two, or once a screen Windows held still moves
-/// again: <see cref="WaitLongest"/>) means the count is out of step (a frame counted that never reached this swap
-/// chain) or the screen held a frame longer still: the waits pause, and the waitable is drained at once, waiting for
-/// counts until none comes for several refreshes, after which they start again from its count spent and no frame queued
-/// (DXGI gives the count back for a frame it never shows too, as DXVK's copy notes). A drain after one that found
-/// nothing, with no wait come since (a screen taking no frames), first looks without waiting, and if it finds nothing
-/// too it stays paused; it, and a drain that doesn't end empty, is tried
-/// again every <see cref="RetryEvery"/>. So a screen that takes no frames costs a few waits, then none.
+/// again: <see cref="WaitLongest"/>) is given a little longer at the next one: if the counts due come then, the waits go
+/// on as if none had timed out. If not, the count is out of step (a frame counted that never reached this swap chain)
+/// or the screen holds a frame longer still: the waits start again from the count spent and no frame queued. After
+/// frames shown unwaited, the waitable is first drained: waited on until no count comes for several refreshes (DXGI
+/// gives the count back for a frame it never shows too, as DXVK's copy notes). Where the waits started again on nothing
+/// and none has come since (a screen taking no frames), the drain first looks without waiting, and if it finds nothing
+/// too it stays paused; it, and a drain that doesn't end empty, is tried again every <see cref="RetryEvery"/>. So a
+/// screen that takes no frames costs a few waits, then none.
 /// </summary>
 class MCScreenWaits
 {
@@ -76,13 +77,14 @@ public:
 
     /// <summary>
     /// The longest one wait for the screen lasts. A frame leaves the queue within a refresh or two, unless Windows
-    /// holds the screen still: for up to 229 ms on the PC that met it most (27 Dec, 1,246 times in 27 battles). Given
-    /// up on at 100 ms, as it was before, one up to 200 ms cost the drain's wait too, and a longer one, the drain
-    /// having found nothing, frames shown unwaited for a second and then a drain of all they had queued: some 400 ms
-    /// more on the test laptop.
+    /// holds the screen still: for some 160 ms, 1,246 times in 27 battles, on the PC that met it most (27 Dec's
+    /// reports), and on another for more than 200.
     /// </summary>
     static constexpr std::chrono::milliseconds WaitLongest{250};
-    /// <summary>The wait that ends a drain (no frame left to leave the queue: several refreshes).</summary>
+    /// <summary>
+    /// The wait that ends a drain (no frame left to leave the queue: several refreshes), and how much longer the counts
+    /// due are given after a wait that timed out.
+    /// </summary>
     static constexpr std::chrono::milliseconds DrainWait{100};
     /// <summary>The most counts one drain spends (a long run with vsync off may have built up many).</summary>
     static constexpr uint32_t DrainMost = 1 << 16;
@@ -91,10 +93,13 @@ public:
 
 private:
     uint32_t Run(const Wait& wait, uint64_t nowNs);
+    uint32_t TakeDue(const Wait& wait, std::chrono::milliseconds longest, MCEnd& end);
     uint32_t Drain(const Wait& wait, uint32_t frames, uint64_t nowNs);
 
     int32_t _Due = 0;
     bool _Paused = false;
+    /// <summary>Paused by a wait that didn't come, the counts due not waited for again yet.</summary>
+    bool _Late = false;
     /// <summary>The waits started again by a drain that found nothing, and no wait has come since.</summary>
     bool _Unproven = false;
     /// <summary>Counts a raised latency added that no wait or drain has spent yet.</summary>

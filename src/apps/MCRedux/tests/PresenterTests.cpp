@@ -1122,8 +1122,9 @@ TEST_CASE("presenter: a wait for the screen that fails pauses the waits, and isn
 
 /// <summary>
 /// Port-only (20 Dec): the waits on the screen's frame latency waitable: one before a new swap chain's first frame and
-/// one after each frame shown; one more a frame the latency is lowered by; a wait that times out pauses them for a
-/// drain at once, after which the next latency - 1 frames go unwaited, as after frames shown with vsync off; after a
+/// one after each frame shown; one more a frame the latency is lowered by; a wait that times out pauses them until the
+/// counts due are waited for once more, going on if they come and otherwise starting again, after which the next
+/// latency - 1 frames go unwaited, as after the drain that follows frames shown with vsync off; after a
 /// drain that finds nothing and a time-out (a screen that takes no frames), drains look without waiting, a second
 /// apart, until they find counts.
 /// </summary>
@@ -1160,7 +1161,7 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     CHECK_EQ(waits.Due(), 0);
     CHECK_EQ(waits.TakeTimeouts(), 0u);
 
-    // A time-out pauses the waits, nothing more due: none run, a drain due at once.
+    // A time-out pauses the waits: none run, those due waited for once more at once.
     waits.Presented();
     waits.Presented();
     CHECK_EQ(waitFor(0, 2), 0u);
@@ -1168,21 +1169,42 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     CHECK_EQ(waits.TakeTimeouts(), 0u);
     CHECK_EQ(waitable.Asked.size(), 1u);
     CHECK(waits.Paused());
-    CHECK_EQ(waits.Due(), 0);
+    CHECK_EQ(waits.Due(), 2);
     waits.Presented();
     CHECK(waits.DrainDue(now));
 
-    // The drain waits until a wait times out; at a latency of 2 the next frame goes unwaited, the one after is.
+    // The counts due come late, the frame shown since its own too: the waits go on, no count more waited for.
     CHECK_EQ(waitFor(3, 2), 3u);
-    CHECK(waitable.Asked == std::vector<Ms>(4, MCScreenWaits::DrainWait));
+    CHECK(waitable.Asked == std::vector<Ms>(3, MCScreenWaits::DrainWait));
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Due(), 0);
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
+
+    // One of two never comes: the waits start again. At a latency of 2 the next frame goes unwaited, the one after is.
+    waits.Presented();
+    waits.Presented();
+    CHECK_EQ(waitFor(0, 2), 0u);
+    CHECK_EQ(waits.TakeTimeouts(), 1u);
+    CHECK_EQ(waitFor(1, 2), 1u);
+    CHECK(waitable.Asked == std::vector<Ms>(2, MCScreenWaits::DrainWait));
     CHECK(!waits.Paused());
     CHECK_EQ(waits.Due(), -1);
-    // The wait that ended the drain isn't one for a frame.
+    // The second wait for it isn't counted: the reports count a frame's once.
     CHECK_EQ(waits.TakeTimeouts(), 0u);
     waits.Presented();
     CHECK(!waits.WaitDue(now));
     waits.Presented();
     CHECK_EQ(waitFor(5, 2), 1u);
+
+    // The latency raised before the count due is waited for again: its own count doesn't pass for that one.
+    waits.Presented();
+    CHECK_EQ(waitFor(0, 1), 0u);
+    waits.Raised(1);
+    CHECK_EQ(waitFor(1, 2), 1u);
+    CHECK(waitable.Asked == std::vector<Ms>(2, MCScreenWaits::DrainWait));
+    CHECK(!waits.Paused());
+    CHECK_EQ(waits.Due(), -1);
+    CHECK_EQ(waits.TakeTimeouts(), 1u);
 
     // Frames shown with vsync off: drained at once, at a latency of 1 the next frame waited for after it's shown.
     waits.Unsynced();
@@ -1326,7 +1348,8 @@ namespace
 /// the input, before a frame shown with no input read since): frames made at once never queue past the latency, and
 /// waits time out only where the count is out of step, through a load's pictures, the latency raised and lowered,
 /// frames shown with vsync off, a frame counted that never reached a new swap chain (a time-out and a drain, then in
-/// step again), a screen Windows holds still for as long as players' reports have it (waited out, nothing added), and
+/// step again), a screen Windows holds still for as long as players' reports have it, and for longer than one wait but
+/// not than the counts due are given (waited out, nothing added), and
 /// one that stops taking frames (a few time-outs, then none while it takes none, then in step).
 /// </summary>
 TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its latency without timing out")
@@ -1410,19 +1433,28 @@ TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its
     CHECK_EQ(screen.DeepestQueue, 1u);
     CHECK(!waits.Paused());
 
-    // A screen held still for some 230 ms (27 Dec, the longest in the reports): the frame comes at the first refresh
-    // after it, no wait times out, and no frame more is queued for the rest of the battle.
-    constexpr uint32_t HeldRefreshes = 14;
-    screen = ScreenModel{};
-    waits.Begin();
-    frames(10, true);
-    screen.StillFor = HeldRefreshes;
-    screen.Waited = 0;
-    frame(true);
-    CHECK_EQ(screen.Waited, HeldRefreshes + 1);
-    frames(100, true);
-    CHECK_EQ(screen.TimeOuts, 0u);
-    CHECK_EQ(screen.DeepestQueue, 1u);
+    // A screen held still for some 160 ms and some 290 (27 Dec's reports have both): the frame comes at the first
+    // refresh after it, and no frame more is queued for the rest of the battle. Only the longer times a wait out.
+    struct Hold
+    {
+        uint32_t Refreshes;
+        uint32_t TimeOuts;
+    };
+
+    for (const Hold hold : {Hold{10, 0}, Hold{18, 1}})
+    {
+        screen = ScreenModel{};
+        waits.Begin();
+        frames(10, true);
+        screen.StillFor = hold.Refreshes;
+        screen.Waited = 0;
+        frame(true);
+        CHECK_EQ(screen.Waited, hold.Refreshes + 1);
+        CHECK(!waits.Paused());
+        frames(100, true);
+        CHECK_EQ(screen.TimeOuts, hold.TimeOuts);
+        CHECK_EQ(screen.DeepestQueue, 1u);
+    }
 
     // A screen that stops taking frames for ten seconds, then takes them again: three time-outs, then none.
     screen = ScreenModel{};
