@@ -1516,6 +1516,7 @@ auto MCGlobalMap::CloseDoor(int32_t door) -> void
 auto MCGlobalMap::GroundChanged() -> void
 {
     NoWay.reset();
+    NoWayRound.reset();
     OpenedGroups.reset();
 }
 

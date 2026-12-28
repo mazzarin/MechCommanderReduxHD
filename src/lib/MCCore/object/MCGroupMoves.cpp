@@ -86,9 +86,17 @@ namespace
         return units;
     }
 
+    /// <summary>Whether a unit stands where it is: on no way, nor about to be (a lance starts one after another), nor in a
+    /// jump.</summary>
+    auto Stands(const MCMechWarrior& pilot) -> bool
+    {
+        return pilot.MoveOrders.GoalType == NoGoal && pilot.MovePathRequest.lock() == nullptr &&
+               pilot.CurTacOrder.DelayedTime <= ScenarioTime && pilot.IsJumping() == 0;
+    }
+
     /// <summary>
-    /// The cells other units than <paramref name="mover"/> stand on, none of them on its way or about to be: those a leg's
-    /// path can't go by either (MCMoveMap::PlaceMovers).
+    /// The cells other units than <paramref name="mover"/> stand on: those a leg's path can't go by either
+    /// (MCMoveMap::PlaceMovers).
     /// </summary>
     auto StandingCells(const MCMover& mover) -> std::vector<MCRouteCell>
     {
@@ -107,8 +115,7 @@ namespace
                 auto& unit = static_cast<MCMover&>(*object);
                 const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
 
-                if (unit.IsDisabled() == 0 && pilot != nullptr && pilot->MoveOrders.GoalType == NoGoal &&
-                    pilot->MovePathRequest.lock() == nullptr)
+                if (unit.IsDisabled() == 0 && pilot != nullptr && Stands(*pilot))
                 {
                     cells.push_back(MCScenarioMap::MapCellAt(unit.GetPosition()));
                 }

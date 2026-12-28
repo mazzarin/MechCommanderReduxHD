@@ -288,6 +288,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_REBUILT(NumDoorInfos, FromFile);
     MC_REBUILT(NumDoorLinks, FromFile);
     MC_NOT_NEEDED(NoWay, "a second's alone: the next search finds it again");
+    MC_NOT_NEEDED(NoWayRound, "a second's alone: the next search finds it again");
     MC_NOT_NEEDED(OpenedGroups, "worked out from the map and its areas when next asked for");
     MC_SAVED(GoalSectorR);
     MC_SAVED(GoalSectorC);

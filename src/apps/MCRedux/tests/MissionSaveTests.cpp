@@ -680,6 +680,23 @@ namespace
     }
 }
 
+TEST_CASE_ISOLATED("walk route: a gate blown open, a way that wasn't there is looked for again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(StageSegment));
+    MCTestGame::RunFrame(TurnSeconds);
+    std::optional<MCGlobalMap::MCNoWay>& noWay = GlobalMoveMap().NoWay;
+    noWay.emplace();
+    MCTestGame::RunFrame(TurnSeconds);
+    CHECK(noWay.has_value());
+    ObjectOf<MCGate>(GatePart)->DestroyGate(false);
+    CHECK(!noWay.has_value());
+}
+
 /// <summary>
 /// Every kind of state a battle can be saved in (SPEC-mission-save.md, "In the suite"): the battle saved the first turn
 /// it is in each, and going on the same from every one of them.

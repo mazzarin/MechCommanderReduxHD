@@ -835,12 +835,36 @@ TEST_CASE(
     CHECK(!world.Walk(West, East, standing).empty());
     CHECK(byGap(FarRow));
 
+    // Nor is there a way to the gap across between them.
+    standing[1][1]--;
+    CHECK(!world.Walk(West, East, standing).empty());
+    CHECK(byGap(FarRow));
+
     for (int32_t row = 0; row < MapCellDim; row++)
     {
         standing.push_back({FarRow * MapCellDim + row, InGap});
     }
 
     CHECK(world.Walk(West, East, standing).empty());
+
+    // Found so, the rest of a group looks for no way round for a second, or until ground is opened.
+    constexpr float Now = 5.0f;
+    constexpr float Within = 0.5f;
+    CHECK(world.Walk(West, East, standing, Now).empty());
+    standing.resize(MapCellDim);
+    CHECK(world.Walk(West, East, standing, Now + Within).empty());
+    CHECK(!world.Walk(West, East, {}, Now + Within).empty());
+    CHECK(world.Walk(West, East, standing, Now + Within).empty());
+    CHECK(!world.Walk(West, East, standing, Now + 3.0f * Within).empty());
+    CHECK(byGap(FarRow));
+    world.Map->GroundChanged();
+    CHECK(!world.Walk(West, East, standing, Now + Within).empty());
+
+    // Sent to the very cell one stands on in it, it goes beside it.
+    constexpr MCRouteCell Taken = {NearRow * MapCellDim + 1, InGap};
+    REQUIRE(!world.Walk(West, Taken, {Taken}).empty());
+    CHECK(world.Cells.back() != Taken);
+    CHECK(std::max(std::abs(world.Cells.back()[0] - Taken[0]), std::abs(world.Cells.back()[1] - Taken[1])) <= 1);
 }
 
 TEST_CASE("walk route: it ends in the goal's own cell, or beside one that can't be walked to")

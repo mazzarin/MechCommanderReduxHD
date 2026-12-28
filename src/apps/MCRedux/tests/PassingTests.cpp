@@ -983,6 +983,17 @@ TEST_CASE_ISOLATED("opened ground: a unit goes round a gap in the forest that ot
     CHECK(standing > 1);
     CHECK(!GoesByBelt(route));
     CHECK(route.size() > MostCellsThrough);
+
+    // Told to go, each after the one before it, they won't be there by then.
+    constexpr float WaitSeconds = 30.0f;
+
+    for (size_t other = 0; other < standing; other++)
+    {
+        others[other]->GetPilot()->CurTacOrder.DelayedTime = ScenarioTime + WaitSeconds;
+    }
+
+    CHECK(!RouteOf(*unit, Road, Meadow, true).empty());
+    CHECK(GoesByBelt(route));
 }
 
 TEST_CASE_ISOLATED(

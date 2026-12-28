@@ -74,18 +74,25 @@ namespace
 
     /// <summary>
     /// Sets the gate tile's overlay type (the masked form MCX.EXE writes) and each of its nine cells' passable and
-    /// line-of-sight bits.
+    /// line-of-sight bits. Port-only (Redux HD): changed, what was found out about ways past it goes.
     /// </summary>
     void SetGateTile(const MCVertexCell& cell, uint32_t keepMask, uint32_t overlayBits, uint32_t lineOfSight,
                      uint32_t passable)
     {
         MCMapTile& tile = GameMap().Map[GameMap().Width * cell.Row + cell.Col];
+        const uint32_t overlayWas = tile.Overlay;
+        const uint32_t cellsWas = tile.Cells;
         tile.Overlay = (tile.Overlay & keepMask) | overlayBits;
 
         for (uint32_t shift = 0; shift < 0x12; shift += 2)
         {
             tile.Cells = (lineOfSight << (shift + 0xf)) | (~(0x8000u << shift) & tile.Cells);
             tile.Cells = (~(0x4000u << shift) & tile.Cells) | (passable << (shift + 0xe));
+        }
+
+        if (tile.Overlay != overlayWas || tile.Cells != cellsWas)
+        {
+            GlobalMoveMap().GroundChanged();
         }
     }
 

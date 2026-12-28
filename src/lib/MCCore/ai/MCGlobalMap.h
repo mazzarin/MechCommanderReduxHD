@@ -260,6 +260,8 @@ public:
     };
 
     std::optional<MCNoWay> NoWay;
+    /// <summary>Port-only (Redux HD): the same, for one that goes round units standing in its way (MCRouteAsk::Standing).</summary>
+    std::optional<MCNoWay> NoWayRound;
     /// <summary>
     /// Port-only (Redux HD; ai/MCOpenedGround.h): each area's group, the file's areas and then opened ground's: there's no
     /// way from one group to another. Empty with no ground opened; none until it's asked for.
