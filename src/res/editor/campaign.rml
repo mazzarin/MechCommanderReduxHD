@@ -5,7 +5,9 @@
     <link type="text/rcss" href="two-lists.rcss"/>
     <style>
         body { width: 100%; height: 100%; }
-        .box { width: 860dp; }
+        /* In a low window what's between the caption and the buttons scrolls. */
+        .box { width: 860dp; max-height: 100%; }
+        .box > .inside { flex: 0 1 auto; min-height: 0; overflow: hidden auto; }
         .named { display: flex; flex-direction: row; align-items: flex-end; margin-bottom: 12dp; }
         .named > div { flex: 1 1 0; }
         .named .push { flex: 0 0 auto; height: 26dp; padding: 3dp 12dp; }
@@ -20,9 +22,11 @@
         #left .under .push { min-width: 0; }
         #campaign-up, #campaign-down { width: 72dp; }
         .columns .under #campaign-operation-name { flex: 1 1 0; margin-right: 0; }
-        #campaign-findings { margin-top: 12dp; height: 82dp; }
+        #campaign-findings { margin-top: 12dp; height: 82dp; tab-index: auto; focus: auto; }
+        #campaign-findings:focus-visible { border-color: var(--text); }
         #campaign-findings .finding { box-sizing: border-box; width: 100%; padding: 3dp 6dp; border-radius: 4dp; }
         #campaign-findings .finding:hover { background-color: var(--hover); }
+        #campaign-findings .finding.on { background-color: var(--on); }
     </style>
 </head>
 <body>

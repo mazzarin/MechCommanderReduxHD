@@ -1059,6 +1059,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
         return false;
     }
 
+    areObjectsLost = false;
     // Drawn from the files written, some after this: not over those a save that failed put back.
     drawHdPictures(withoutExtension(path));
 

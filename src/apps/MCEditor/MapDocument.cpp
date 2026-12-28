@@ -333,6 +333,7 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     missionText = {};
     readBackNotes.reset();
     isScriptLost = false;
+    areObjectsLost = false;
     _scriptAsOpened.reset();
     // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
     delete map;
@@ -616,7 +617,9 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
                      objArchive);
 
     // Port-only (Redux HD): the ground is whole, so it opens, but not without a word: a save writes only what is here.
-    if (!isWholeObjectFile(*objBytes, firstObject))
+    areObjectsLost = !isWholeObjectFile(*objBytes, firstObject);
+
+    if (areObjectsLost)
     {
         CString message;
         message.Format(OBJECTS_CUT_SHORT, static_cast<LPCTSTR>(mapNameOf(name) + ".obj"));

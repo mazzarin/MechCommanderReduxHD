@@ -24,11 +24,9 @@ namespace
     /// <summary>Why a campaign's files can't be called <paramref name="name"/>, a sentence; nothing when they can.</summary>
     std::optional<std::string> whyNotCampaignName(const std::string& name)
     {
-        if (!isCampaignFileName(name))
+        if (const std::optional<std::string> why = whyNotCampaignFileName(name); why.has_value())
         {
-            return std::format(
-                "A campaign's text is called with the letters a to z, 0 to 9, _ and - alone, and {}{} isn't.", name,
-                CAMPAIGN_SUFFIX);
+            return std::format("Give {}{} another name. {}", name, CAMPAIGN_SUFFIX, *why);
         }
 
         if (isMapsName(name))
@@ -74,14 +72,17 @@ namespace
         return whyMapNotBuilt(open.document.database, name.c_str());
     }
 
-    /// <summary>What mission <paramref name="name"/> of a campaign, open as <paramref name="open"/>, is.</summary>
-    CampaignMission missionOf(const std::string& name, CommandMap& open)
+    /// <summary>
+    /// What mission <paramref name="name"/> of a campaign, open as <paramref name="open"/> and <paramref name="isBuilt"/> or
+    /// not, is.
+    /// </summary>
+    CampaignMission missionOf(const std::string& name, CommandMap& open, bool isBuilt)
     {
         CampaignMission mission{.name = name,
                                 .isThere = true,
                                 .isOwn = open.own && isSameName(open.name, name),
                                 .isMatch = open.map().isMatchMap(),
-                                .isBuilt = !whyNotBuilt(open, name).has_value(),
+                                .isBuilt = isBuilt,
                                 .isOnCermak = tileSetStringOffset == GTILES_OFFSET};
 
         if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits(open.map()); !units.empty())
@@ -111,9 +112,8 @@ namespace
             case CampaignFault::MatchMap:
                 return std::format("{} is a match map, and a campaign has single-player missions", mission.name);
             case CampaignFault::Name:
-                return std::format("save {} under another name first: a campaign's mission has a short "
-                                   "name, of the letters a to z, 0 to 9, _ and - alone",
-                                   mission.name);
+                return std::format("save {} under another name first. {}", mission.name,
+                                   *whyNotMissionName(mission.name));
             case CampaignFault::UnitScript:
                 return std::format("a unit of {} runs the script \"{}\", {}", mission.name, *mission.lostScript,
                                    isUnitScriptName(*mission.lostScript) ? "which isn't in Data/Missions/Warriors"
@@ -138,7 +138,9 @@ namespace
             return open;
         }
 
-        const CampaignMission found = missionOf(name, **open);
+        // Looked at once: another program may be building it.
+        const std::optional<std::string> unbuilt = whyNotBuilt(**open, name);
+        const CampaignMission found = missionOf(name, **open, !unbuilt.has_value());
         const std::optional<CampaignFault> fault = campaignFault(found);
 
         if (!fault.has_value())
@@ -154,9 +156,9 @@ namespace
 
         if (!build)
         {
-            campaign.notBuilt = whyNotBuilt(**open, name);
+            campaign.notBuilt = unbuilt;
             return std::unexpected(std::format("{} --map campaign {} --build builds every mission that needs it.",
-                                               *campaign.notBuilt, campaign.name));
+                                               *unbuilt, campaign.name));
         }
 
         // Closed first: a build opens it itself.
@@ -183,7 +185,7 @@ namespace
 
         if (open)
         {
-            mission = missionOf(name, **open);
+            mission = missionOf(name, **open, !whyNotBuilt(**open, name).has_value());
         }
 
         return open;

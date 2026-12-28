@@ -473,6 +473,11 @@ public:
     /// <summary>Port-only (Redux HD): and whether it loses something its script does (MissionReadBack::IsScriptLost).</summary>
     bool isScriptLost = false;
     /// <summary>
+    /// Port-only (Redux HD): whether the map's file of objects ended too soon as it was opened: a save would leave out what
+    /// is lost for good.
+    /// </summary>
+    bool areObjectsLost = false;
+    /// <summary>
     /// Port-only (Redux HD): whether the last save that failed left the files as they were; one it couldn't put back is
     /// said.
     /// </summary>

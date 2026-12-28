@@ -730,6 +730,14 @@ CommandReport buildCommand(const CommandOptions& options)
         return CommandReport::notRun(*why);
     }
 
+    // No one sees what's missing as it's built.
+    if (map.document.areObjectsLost)
+    {
+        return CommandReport::notRun(std::format("Open {} in the map editor, look for missing objects, and save it. "
+                                                 "Its last save stopped before its end, so {}.obj is not complete.",
+                                                 map.name, map.name));
+    }
+
     if (addProblems(report, map))
     {
         report.end = CommandEnd::Mistakes;

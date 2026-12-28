@@ -200,18 +200,7 @@ void ProblemsPane::OnDrawItem([[maybe_unused]] int nIDCtl, LPDRAWITEMSTRUCT lpDr
     const MCMapProblem& problem = _problems[index];
     const bool stops = MCStopsSave(problem.Kind);
     CRect line = lpDrawItemStruct->rcItem;
-    fillRect(dc, line, colors.pane);
-
-    if ((lpDrawItemStruct->itemState & ODS_SELECTED) != 0)
-    {
-        fillRect(dc, line, colors.on);
-
-        // High contrast has no colour of its own for the line.
-        if (colors.on == colors.pane)
-        {
-            CDC::FromHandle(dc)->Draw3dRect(line, colors.accent, colors.accent);
-        }
-    }
+    fillListLine(dc, line, colors.pane, (lpDrawItemStruct->itemState & ODS_SELECTED) != 0);
 
     const CRect icon(CPoint(line.left + scaled(PADDING), line.top + (line.Height() - scaled(ICON_SIZE)) / 2),
                      CSize(scaled(ICON_SIZE), scaled(ICON_SIZE)));

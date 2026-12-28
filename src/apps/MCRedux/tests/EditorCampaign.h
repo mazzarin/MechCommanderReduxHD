@@ -93,6 +93,32 @@ namespace MCTestCampaign
         return game.DataFolder() / "Missions" / std::format("{}.campaign.json", name);
     }
 
+    /// <summary>
+    /// Copies the ground and the text of mission <paramref name="from"/> under the name <paramref name="to"/>, as a map maker
+    /// may by hand: names the editor itself wouldn't give among them.
+    /// </summary>
+    inline void CopyMission(const MCEditorTestGame& game, std::string_view from, std::string_view to)
+    {
+        std::vector<std::filesystem::path> files;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(game.TerrainFolder()))
+        {
+            if (entry.path().stem() == from)
+            {
+                files.push_back(entry.path());
+            }
+        }
+
+        REQUIRE(!files.empty());
+
+        for (const std::filesystem::path& file : files)
+        {
+            std::filesystem::copy_file(file, game.TerrainFolder() / std::format("{}{}", to, file.extension().string()));
+        }
+
+        std::filesystem::copy_file(game.TextPath(from), game.TextPath(to));
+    }
+
     /// <summary>The maps of both missions and their texts, not built, and the campaign's.</summary>
     inline void MakeFrontier(const MCEditorTestGame& game)
     {

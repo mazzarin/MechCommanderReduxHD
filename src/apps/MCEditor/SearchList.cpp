@@ -53,6 +53,12 @@ void SearchList::search()
     // What was typed finds a line to take with Enter.
     list(shown,
          isSearching() && !shown.empty() ? std::vector<size_t>{_lines[shown.front()].key} : std::vector<size_t>());
+
+    // Also where the lines are those of before: Enter takes only a line that's seen.
+    if (const int item = GetNextItem(-1, LVNI_SELECTED); item >= 0)
+    {
+        EnsureVisible(item, FALSE);
+    }
 }
 
 bool SearchList::isSearching() const

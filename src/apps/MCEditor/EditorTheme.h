@@ -79,6 +79,11 @@ private:
 /// <summary>Fills <paramref name="rect"/> with <paramref name="color"/>.</summary>
 void fillRect(HDC dc, const RECT& rect, COLORREF color);
 /// <summary>
+/// Fills <paramref name="line"/> of a list with the list's <paramref name="ground"/>, or as a line that's
+/// <paramref name="isPicked"/>.
+/// </summary>
+void fillListLine(HDC dc, const RECT& line, COLORREF ground, bool isPicked);
+/// <summary>
 /// Fills <paramref name="rect"/> with <paramref name="fill"/>, its corners rounded by <paramref name="radius"/>, and
 /// outlines it with <paramref name="edge"/>, <paramref name="edgeWidth"/> wide.
 /// </summary>

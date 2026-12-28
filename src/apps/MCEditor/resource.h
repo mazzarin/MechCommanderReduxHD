@@ -741,6 +741,7 @@
 #define IDC_CAMPAIGN_LIST             2468
 #define IDC_CAMPAIGN_STEP             2469
 #define IDC_CAMPAIGN_PART             2470
+#define IDS_REPLACE_FILE              2471
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 

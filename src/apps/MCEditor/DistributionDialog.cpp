@@ -11,6 +11,9 @@
 #include "resource.h"
 #include "platform/MCWindows1252.h"
 
+#include <filesystem>
+#include <system_error>
+
 #include <mmsystem.h>
 
 namespace
@@ -84,6 +87,21 @@ namespace
         const CString sound = EditorDataPath() + "\\Data\\Sound\\cmpwin.wav";
         PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
     }
+
+    /// <summary>Asks whether <paramref name="file"/> may go where it's at <paramref name="path"/>, if it's there.</summary>
+    bool mayReplace(CWnd& parent, const CString& path, const CString& file)
+    {
+        std::error_code error;
+
+        if (!std::filesystem::exists(filePath(path), error))
+        {
+            return true;
+        }
+
+        CString question;
+        question.Format(IDS_REPLACE_FILE, static_cast<LPCTSTR>(file));
+        return parent.MessageBox(question, resourceText(IDS_MCEDITOR), MB_YESNO | MB_ICONWARNING) == IDYES;
+    }
 }
 
 std::optional<CString> askDistributionFile(CWnd& parent, const CString& name, bool canBeDpk,
@@ -110,6 +128,12 @@ std::optional<CString> askDistributionFile(CWnd& parent, const CString& name, bo
         {
             path += PACKAGE_EXTENSION;
             file += PACKAGE_EXTENSION;
+
+            // The box asked about the name as it was typed.
+            if (!mayReplace(parent, path, file))
+            {
+                continue;
+            }
         }
 
         const std::expected<void, CString> written = write(path, asked);

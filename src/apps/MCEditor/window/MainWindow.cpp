@@ -1289,7 +1289,8 @@ bool MainWindow::showCampaign()
         keepSettings();
     }
 
-    return opens && (box.toOpen().empty() || _document.openNamed(box.toOpen().c_str()));
+    const std::optional<MapListing>& mission = box.toOpen();
+    return opens && (!mission.has_value() || _document.openChosen(*mission, true, mission->match.value_or(false)));
 }
 
 void MainWindow::preview()

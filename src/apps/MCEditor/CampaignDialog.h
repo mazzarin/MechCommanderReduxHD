@@ -34,8 +34,8 @@ public:
 
     /// <summary>The files' name of the campaign it closed on; empty for one not saved.</summary>
     const std::string& name() const { return _campaign.name(); }
-    /// <summary>Once ended with IDOK: the mission to open; empty when that's the one that's open.</summary>
-    const std::string& toOpen() const { return _toOpen; }
+    /// <summary>Once ended with IDOK: the mission to open; none when that's the one that's open.</summary>
+    const std::optional<MapListing>& toOpen() const { return _toOpen; }
 
     BOOL PreTranslateMessage(MSG* pMsg) override;
 
@@ -91,7 +91,7 @@ private:
     DreditorDoc& _document;
     CampaignDocument _campaign;
     std::vector<std::string> _others;
-    std::string _toOpen;
+    std::optional<MapListing> _toOpen;
 
     CImageList _signs;
     SearchList _lines;

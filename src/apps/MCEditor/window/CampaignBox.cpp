@@ -91,6 +91,13 @@ CampaignWriteBox::CampaignWriteBox(std::string name, std::vector<std::string> to
 {
 }
 
+void CampaignWriteBox::fill()
+{
+    // The box before keeps the clicks while it has the keys. Not to Cancel, which a second Enter there would press.
+    giveKeysTo(*find(CANCEL).GetOwnerDocument());
+    update();
+}
+
 void CampaignWriteBox::cancel()
 {
     _write.cancel();
@@ -165,7 +172,7 @@ void CampaignBox::showMissions()
     for (const std::string& mission : _others)
     {
         const CString title = _campaign.titleOf(mission);
-        toAdd.push_back({.key = toAdd.size(), .texts = {mission.c_str(), title}, .kind = title});
+        toAdd.push_back({.key = toAdd.size(), .texts = {shownText(mission), title}, .kind = title});
     }
 
     _otherList.setEmptyText(_campaign.nothingToAddText());
@@ -177,6 +184,13 @@ void CampaignBox::showPicked()
 {
     const CampaignEdit& edit = _campaign.edit();
     put(OPERATION_NAME, shownText(edit.operationName()), MCCampaignLimit::Name);
+
+    // A field that can't be typed in would keep the keys.
+    if (edit.isBlank() && hasKeys(OPERATION_NAME))
+    {
+        _lines.takeKeys();
+    }
+
     allow(OPERATION_NAME, !edit.isBlank());
     showState();
 }
@@ -193,10 +207,12 @@ void CampaignBox::showState()
                         signRml(finding.stops ? FindingTone::Mistake : FindingTone::Warning), uiText(finding.text));
     }
 
-    // The same ones stay where they're scrolled to.
-    if (Rml::Element& list = find(FINDINGS); list.GetInnerRML() != findings)
+    // The same ones stay where they're scrolled to, and the picked one picked.
+    if (findings != _shownFindings)
     {
-        list.SetInnerRML(findings);
+        find(FINDINGS).SetInnerRML(findings);
+        _shownFindings = std::move(findings);
+        _finding.reset();
     }
 
     const CampaignEdit& edit = _campaign.edit();
@@ -208,13 +224,38 @@ void CampaignBox::showState()
     enable(NEW_OPERATION, !edit.isBlank());
     enable(OPEN_MISSION, _campaign.missionToOpen().has_value());
     enable(WRITE, _campaign.isReady());
-    enable(SAVE, _campaign.isChanged());
+    enable(SAVE, _campaign.isSaveNeeded());
 }
 
 void CampaignBox::missionsChanged()
 {
     _campaign.check();
     showMissions();
+}
+
+void CampaignBox::pickFinding(size_t place)
+{
+    if (place >= _campaign.findings().size())
+    {
+        return;
+    }
+
+    Rml::Element& list = find(FINDINGS);
+    _finding = place;
+
+    for (size_t i = 0; i < _campaign.findings().size(); i++)
+    {
+        list.GetChild(static_cast<int>(i))->SetClass("on", i == place);
+    }
+
+    list.GetChild(static_cast<int>(place))->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+
+    if (const std::optional<size_t> line = _campaign.placeOf(_campaign.findings()[place]); line.has_value())
+    {
+        _campaign.edit().pick(*line);
+        _lines.pick(*line);
+        showPicked();
+    }
 }
 
 void CampaignBox::act(const UiAct& act)
@@ -236,6 +277,14 @@ void CampaignBox::act(const UiAct& act)
     else if (isChangeOf(act, OPERATION_NAME) && !edit.isBlank())
     {
         edit.setOperationName(act.typed);
+
+        // One operation without missions, and now without a name, isn't listed.
+        if (edit.isBlank())
+        {
+            missionsChanged();
+            return;
+        }
+
         const size_t heading = edit.headingPlace();
         _lines.setTexts(heading, _campaign.textsOf(edit.lines()[heading]));
         _campaign.check();
@@ -283,16 +332,9 @@ void CampaignBox::act(const UiAct& act)
     }
     else if (isClickOn(act, FINDINGS))
     {
-        const size_t finding = wholeNumberOf<size_t>(act.value).value_or(_campaign.findings().size());
-
-        if (const std::optional<size_t> place =
-                finding < _campaign.findings().size() ? _campaign.placeOf(_campaign.findings()[finding]) : std::nullopt;
-            place.has_value())
-        {
-            edit.pick(*place);
-            _lines.pick(*place);
-            showPicked();
-        }
+        // The press gave them to the finding.
+        takeKeys(FINDINGS);
+        pickFinding(wholeNumberOf<size_t>(act.value).value_or(_campaign.findings().size()));
     }
     else if (_lines.act(act))
     {
@@ -323,6 +365,18 @@ bool CampaignBox::key(SDL_Keycode key)
         _campaign.edit().pick(_lines.picked().value_or(_campaign.edit().pickedPlace()));
         showPicked();
         return true;
+    }
+
+    if (hasKeys(FINDINGS))
+    {
+        const std::optional<size_t> finding = pickedByKey(key, _finding, _campaign.findings().size());
+
+        if (finding.has_value())
+        {
+            pickFinding(*finding);
+        }
+
+        return finding.has_value();
     }
 
     if ((!_otherList.hasKeys() && !hasKeys(SEARCH)) || !_otherList.key(key))
@@ -359,7 +413,7 @@ void CampaignBox::update()
 
 void CampaignBox::accept()
 {
-    if (_campaign.isChanged() && _campaign.save())
+    if (_campaign.isSaveNeeded() && _campaign.save())
     {
         showState();
     }
@@ -442,7 +496,7 @@ void CampaignBox::remove()
 
 void CampaignBox::openMission()
 {
-    const std::optional<std::string> mission = _campaign.missionToOpen();
+    const std::optional<MapListing> mission = _campaign.missionToOpen();
 
     if (!mission.has_value() || !_campaign.mayGo())
     {
@@ -450,14 +504,16 @@ void CampaignBox::openMission()
     }
 
     // The one that's open stays as it is, with its changes.
-    const bool isOpen = _campaign.isOpenMap(*mission);
+    const bool isOpen = _campaign.isPickedOpen();
 
     if (!isOpen && !_document.mayGo())
     {
+        // The campaign may be saved by now.
+        showState();
         return;
     }
 
-    _toOpen = isOpen ? std::string() : *mission;
+    _toOpen = isOpen ? std::nullopt : mission;
     end(true);
 }
 

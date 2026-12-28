@@ -51,7 +51,7 @@ public:
     const CString& why() const { return _write.why(); }
 
 private:
-    void fill() override { update(); }
+    void fill() override;
 
     CampaignWrite _write;
 };
@@ -83,8 +83,8 @@ public:
 
     /// <summary>The files' name of the campaign the box had open; empty for one never saved.</summary>
     const std::string& name() const { return _campaign.name(); }
-    /// <summary>Once accepted, the mission to open in the editor; empty when it's the one open.</summary>
-    const std::string& toOpen() const { return _toOpen; }
+    /// <summary>Once accepted, the mission to open in the editor; none when it's the one open.</summary>
+    const std::optional<MapListing>& toOpen() const { return _toOpen; }
     /// <summary>The folder the last distribution file went to.</summary>
     const std::filesystem::path& folder() const { return _folder; }
 
@@ -100,6 +100,8 @@ private:
     void showState();
     /// <summary>The missions changed: looks at them again, and shows them.</summary>
     void missionsChanged();
+    /// <summary>Marks the finding at <paramref name="place"/>, and picks the mission it's about.</summary>
+    void pickFinding(size_t place);
 
     void startNew();
     void open();
@@ -115,7 +117,10 @@ private:
     CampaignDocument _campaign;
     /// <summary>The missions of the list to add from, as it shows them.</summary>
     std::vector<std::string> _others;
-    std::string _toOpen;
+    std::optional<MapListing> _toOpen;
     PickList _lines;
     PickList _otherList;
+    /// <summary>The findings as the box shows them, and the place of the one picked last among them.</summary>
+    std::string _shownFindings;
+    std::optional<size_t> _finding;
 };

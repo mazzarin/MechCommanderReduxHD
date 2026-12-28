@@ -7,6 +7,8 @@
 #include "MapName.h"
 #include "lib/MCJsonText.h"
 #include "logistics/MCMapPackage.h"
+#include "main/MCGamePaths.h"
+#include "platform/MCSafePath.h"
 #include "platform/MCUtf8Path.h"
 
 #include <algorithm>
@@ -27,6 +29,11 @@ namespace
     constexpr std::string_view NAMELESS = "mycampaign";
     /// <summary>What stands in a files' name for what it can't have.</summary>
     constexpr char NAME_GAP = '_';
+    constexpr char DASH = '-';
+    /// <summary>What the map command takes for an option (MapCommand.cpp), and not for a campaign or a mission.</summary>
+    constexpr std::string_view OPTION_START = "--";
+    /// <summary>The number after the name of the second campaign with that name.</summary>
+    constexpr int32_t SECOND = 2;
 
     std::filesystem::path gameFolder()
     {
@@ -40,7 +47,9 @@ namespace
 
         for (const char letter : MCMapPackage::Lowered(title))
         {
-            if (letter != NAME_GAP && isCampaignFileName(std::string(1, letter)))
+            const bool isStartDash = letter == DASH && name.empty();
+
+            if (letter != NAME_GAP && !isStartDash && MCMapPackage::IsFileName(std::string_view(&letter, 1)))
             {
                 name += letter;
             }
@@ -118,9 +127,20 @@ bool isOneOfTitles(const std::vector<std::string>& titles, const std::string& ti
                                { return _stricmp(other.c_str(), title.c_str()) == 0; });
 }
 
-bool isCampaignFileName(const std::string& name)
+std::optional<std::string> whyNotCampaignFileName(const std::string& name)
 {
-    return MCMapPackage::IsFileName(name);
+    if (!MCMapPackage::IsFileName(name))
+    {
+        return "Use a short name with only the letters a to z, the numbers 0 to 9, _ and -.";
+    }
+
+    if (name.starts_with(OPTION_START))
+    {
+        return std::format("A name cannot start with {}.", OPTION_START);
+    }
+
+    // With those letters alone, all that's wrong with a file's name is that it's a device's, as "aux".
+    return MCSafePath::Problem(name).empty() ? std::nullopt : std::optional("Windows does not permit this name.");
 }
 
 bool isMapsName(const std::string& name)
@@ -138,17 +158,24 @@ std::optional<std::string> readCampaignText(const std::string& name)
 
 bool writeCampaignText(const std::string& name, std::string_view text)
 {
-    return ReplaceFileBytes(campaignPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()});
+    const CString path = campaignPath(name);
+    // Not every system keeps a read-only file from another that takes its place.
+    return !FirstUnwritable({{.path = path, .how = EditorFileWrite::Replaced}}).has_value() &&
+           ReplaceFileBytes(path, {reinterpret_cast<const uint8_t*>(text.data()), text.size()});
 }
 
 std::string newCampaignName(std::string_view title)
 {
     const std::string name = nameOfTitle(title);
+    // "start" is one of the game's own files with any number after it.
+    const std::string numbered = IsCampaignStateFile(std::format("{}{}", name, SECOND)) ? name + NAME_GAP : name;
     std::string free = name;
 
-    for (int32_t number = 2; isGameMapName(free.c_str()) || isMapsName(free) || isCampaignName(free.c_str()); number++)
+    for (int32_t number = SECOND; whyNotCampaignFileName(free).has_value() || isGameMapName(free.c_str()) ||
+                                  isMapsName(free) || isCampaignName(free.c_str());
+         number++)
     {
-        free = std::format("{}{}", name, number);
+        free = std::format("{}{}", numbered, number);
     }
 
     return free;
