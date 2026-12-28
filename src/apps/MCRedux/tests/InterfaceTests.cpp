@@ -1275,8 +1275,8 @@ namespace
 
 /// <summary>
 /// Port-only (SPEC-first-use.md): an enemy 'Mech's jump to come has its frames read ahead (MCMechActor::MovesAhead) as a
-/// player's has, the take-off's at the facing it jumps from first of all; ordered to walk, or nothing, the enemy's
-/// moves ask for nothing there.
+/// player's has, the take-off's at the facing it jumps from first of all, and met in the air those it draws next;
+/// ordered to walk, or nothing, the enemy's moves ask for nothing there.
 /// </summary>
 TEST_CASE_ISOLATED("game: an enemy 'Mech's jump to come is read ahead, its walk not")
 {
@@ -1342,6 +1342,19 @@ TEST_CASE_ISOLATED("game: an enemy 'Mech's jump to come is read ahead, its walk 
                                                 actor.MechTree->FileNumbers[MCMechPart::Legs], legs->Packet});
     REQUIRE(!starts.empty());
     CHECK(starts.front().Folder == takeOff);
+
+    // Met in the air: the frames it draws next as it faces now, first of all.
+    mech->InJump = true;
+    mech->JumpGoal = goal;
+    actor.InJump = true;
+    actor.Airborne = true;
+    const auto frame = static_cast<int32_t>(actor.MechTree->Gestures[JumpGesture].NumFrames) / 2;
+    actor.CurrentFrame[MCMechPart::Legs] = frame;
+    starts.clear();
+    CHECK(actor.MovesAhead(*mech, starts, soon, later, opening).Jump);
+    REQUIRE(!starts.empty());
+    CHECK(starts.front().Folder == takeOff);
+    CHECK_EQ(starts.front().First, frame);
 }
 
 /// <summary>

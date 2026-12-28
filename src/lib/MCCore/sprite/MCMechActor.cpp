@@ -2780,7 +2780,8 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
         }
 
         // Under way (set up from its order, it may not have played a frame of it yet): until it's in the air, the jump
-        // where it stands; then the jump in the air, and where it lands what follows the landing: the stand, its move's
+        // where it stands, and in it the frames it draws next as it faces now (one the view comes to there had none asked
+        // for yet); then the jump in the air, and where it lands what follows the landing: the stand, its move's
         // first gestures from there, and the falls its piloting check may end it in (MCBattleMech's PilotingCheck: the
         // pilot's jumping roll, harder with a leg or the gyro hurt), their first frames at the landing's facing and those
         // either side, the falls whole as sets.
@@ -2789,6 +2790,11 @@ auto MCMechActor::MovesAhead(MCBattleMech& mech, std::vector<MCHdArt::PacketAhea
             if (!Airborne)
             {
                 takingOff(legsNow);
+            }
+            else
+            {
+                at(GestureJump, UpperGestureOver(GestureJump), legsNow, false, starts,
+                   MCGestureStart{JumpTurnFrames, false, std::max(CurrentFrame[MCMechPart::Legs], 0)});
             }
 
             air(legsNow);
