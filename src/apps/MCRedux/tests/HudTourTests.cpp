@@ -402,14 +402,14 @@ namespace
     // DATA page again for OB-322, the rank further from the callsign.
     constexpr auto RecordedLegs = std::to_array<MCRecordedLeg>({
         {"the objectives revealed", 0xcf698941},
-        {"pages by key", 0x3c5d34ef},
-        {"pages by tab", 0xc8a7135e},
+        {"pages by key", 0x20991eef},
+        {"pages by tab", 0xd734047e},
         {"palette and map hidden", 0xc6f27e4d},
         {"palette and map back", 0x99169d99},
         {"cards pick", 0x79cf495f},
         {"box select", 0x846cd68a},
-        {"card orders", 0x8f0cf6ea},
-        {"data views", 0x268d3064},
+        {"card orders", 0xc6f944fa},
+        {"data views", 0x9be7610c},
         {"lance linked", 0x27b3693b},
         {"point killed", 0xa3254ecd},
         {"refit hover", 0x3c746a1b},
@@ -418,7 +418,7 @@ namespace
         {"salvage", 0x1ca53c66},
         {"map zoom and click", 0xf0307e88},
     });
-    constexpr uint32_t RecordedTour = 0x7db2a39c;
+    constexpr uint32_t RecordedTour = 0x3be49004;
     constexpr int32_t RecordedPresents = 477;
     constexpr uint32_t RecordedOrders = 0xdf6ae875;
     constexpr size_t RecordedOrderCount = 3;

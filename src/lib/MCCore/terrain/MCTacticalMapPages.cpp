@@ -502,7 +502,7 @@ auto MCTacticalMap::DrawPilot(MCMechWarrior& pilot) -> void
     // The callsign and the rank. Port fix: a rank above 3 printed an uninitialised buffer; it prints nothing.
     // OB-322 (fixed): the rank stood at 0x33, over the last letter of the longest callsign, FIRESTORM.
     constexpr int32_t CallsignX = 10;
-    constexpr int32_t RankX = 0x39;
+    constexpr int32_t RankX = 0x3d;
     constexpr int32_t CallsignY = 0x23;
     WriteText(*WhiteFont, frame, CallsignX, CallsignY, pilot.Callsign);
     WriteText(*WhiteFont, frame, RankX, CallsignY, pilot.Rank <= 3 ? TableString(0x86 + pilot.Rank) : std::string());
