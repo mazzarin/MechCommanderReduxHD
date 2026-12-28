@@ -1839,10 +1839,71 @@ namespace
     }
 
     /// <summary>
+    /// Gives <paramref name="order"/> to each of <paramref name="commander"/>'s units still up, as a player's click does:
+    /// straight to the unit on the game that runs them (single player's, the co-op host's), through the host on a guest's.
+    /// </summary>
+    void OrderUnits(int32_t commander, const MCTacticalOrder& order)
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+            if (mover == nullptr || mover->GetCommanderId() != commander || mover->IsDisabled() != 0)
+            {
+                continue;
+            }
+
+            MCTacticalOrder own = order;
+
+            if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+            {
+                const std::array<int32_t, 1> parts{partId};
+                MultiPlayer()->SendPlayerOrder(own, false, parts, {}, false);
+            }
+            else
+            {
+                mover->HandleTacticalOrder(own, 1, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether 1-1 can't be won any more: one of its objectives' buildings stands, and none of the players' units still up
+    /// has a working weapon (shot off, or out of missiles). Its script ends it only won or with the players' force gone,
+    /// so it then waits for the player to eject or abort.
+    /// </summary>
+    bool PlayersUnarmed()
+    {
+        if (PlayersLead() == nullptr || NextObjectiveBuilding() == nullptr)
+        {
+            return false;
+        }
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && IsPlayersCommander(mover->GetCommanderId()) && mover->IsDisabled() == 0 &&
+                mover->GetExists() != 0 && mover->NumWorkingWeapons() > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Each of <paramref name="commander"/>'s pilots still up ejects.</summary>
+    void OrderEject(int32_t commander)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Eject, 0);
+        OrderUnits(commander, order);
+    }
+
+    /// <summary>
     /// The scripted orders: each of <paramref name="commander"/>'s units still up attacks the enemy unit nearest the
     /// players' lead (all of them firing at one, on every game), then once none is left the next of 1-1's objectives'
-    /// buildings, and pursues it, as a player's click orders it: straight to the unit on the game that runs them
-    /// (single player's, the co-op host's), through the host on a guest's.
+    /// buildings, and pursues it.
     /// </summary>
     void OrderAttackNearest(int32_t commander)
     {
@@ -1865,33 +1926,14 @@ namespace
             return;
         }
 
-        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
-        {
-            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
-
-            if (mover == nullptr || mover->GetCommanderId() != commander || mover->IsDisabled() != 0)
-            {
-                continue;
-            }
-
-            MCTacticalOrder order;
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-            order.Target = target;
-            order.AttackParams.Type = 1;
-            order.AttackParams.Method = 0;
-            order.AttackParams.Range = -1;
-            order.AttackParams.Pursue = -1;
-
-            if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
-            {
-                std::array<int32_t, 1> parts{partId};
-                MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
-            }
-            else
-            {
-                mover->HandleTacticalOrder(order, 1, 0);
-            }
-        }
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        order.Target = target;
+        order.AttackParams.Type = 1;
+        order.AttackParams.Method = 0;
+        order.AttackParams.Range = -1;
+        order.AttackParams.Pursue = -1;
+        OrderUnits(commander, order);
     }
 
     /// <summary>Notes each objective whose status changed since <paramref name="last"/> in <paramref name="steps"/>.</summary>
@@ -2033,7 +2075,9 @@ namespace
 
     /// <summary>
     /// Plays this game's part of 1-1 on the scripted orders, its frames by <paramref name="frame"/>, until the mission
-    /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>.
+    /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>. Once the players can't win it any more
+    /// (PlayersUnarmed) this player's pilots eject, which loses it: attacking on, it ran to the cap (27 Dec: about 1 play
+    /// in 100).
     /// </summary>
     MCScriptedRun PlayScripted(
         const std::function<void()>& frame, const std::function<bool()>& stop = [] { return false; })
@@ -2069,7 +2113,17 @@ namespace
         {
             if (ScenarioTime >= nextOrders)
             {
-                OrderAttackNearest(commander);
+                if (PlayersUnarmed())
+                {
+                    std::cout << std::format("  {:.0f} s: no player's unit has a working weapon; this player's eject\n",
+                                             ScenarioTime);
+                    OrderEject(commander);
+                }
+                else
+                {
+                    OrderAttackNearest(commander);
+                }
+
                 nextOrders = ScenarioTime + OrdersSeconds;
             }
 
