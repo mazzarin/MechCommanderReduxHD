@@ -81,6 +81,8 @@ private:
     bool isSearching() const;
     /// <summary>Whether it has no lines, and says so.</summary>
     bool showsEmptyText() const;
+    /// <summary>Whether its columns have titles over them.</summary>
+    bool hasTitles() const;
     /// <summary>Whether it has more lines than it shows at once.</summary>
     bool needsScrollBar() const;
     /// <summary>

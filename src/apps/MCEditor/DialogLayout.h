@@ -68,6 +68,22 @@ namespace DialogLayout
     }
 
     /// <summary>
+    /// Marks the button Enter clicks in <paramref name="dialog"/>, which the system leaves unmarked once it was disabled.
+    /// While another button has the keys, Enter clicks that one, which has the mark.
+    /// </summary>
+    inline void markDefaultButton(const CWnd& dialog)
+    {
+        const LRESULT found = ::SendMessage(dialog.m_hWnd, DM_GETDEFID, 0, 0);
+        const HWND keys = ::GetFocus();
+        const LRESULT kind = keys != nullptr ? ::SendMessage(keys, WM_GETDLGCODE, 0, 0) : 0;
+
+        if (HIWORD(found) == DC_HASDEFID && (kind & (DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON)) == 0)
+        {
+            ::SendDlgItemMessage(dialog.m_hWnd, LOWORD(found), BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+        }
+    }
+
+    /// <summary>
     /// Enables the button <paramref name="id"/> of <paramref name="dialog"/>, or not: one that has the keys hands them to
     /// <paramref name="next"/> first, as a disabled one would keep them.
     /// </summary>
@@ -77,10 +93,12 @@ namespace DialogLayout
 
         if (!enabled && CWnd::GetFocus() == button)
         {
-            next.SetFocus();
+            // Not by SetFocus, which leaves the mark of the button Enter clicks on this one.
+            ::SendMessage(dialog.m_hWnd, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(next.m_hWnd), TRUE);
         }
 
         button->EnableWindow(enabled ? TRUE : FALSE);
+        markDefaultButton(dialog);
     }
 #endif
 }
