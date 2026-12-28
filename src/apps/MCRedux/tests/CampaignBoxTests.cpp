@@ -403,6 +403,35 @@ TEST_CASE(
     CHECK_EQ(newCampaignName("***"), "mycampaign");
 }
 
+TEST_CASE("Campaign box: a mission whose objects weren't all written is never built unseen")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("campaign-box-cut-short");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    MakeFrontier(game);
+    REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
+    // The start of one more record.
+    const std::filesystem::path objects = game.TerrainFolder() / "patrol.obj";
+    const std::string cut = Bytes(objects) + "cut";
+    WriteBytes(objects, cut);
+    constexpr std::string_view Why = "Open patrol in the map editor, look for missing objects, and save it. Its last "
+                                     "save stopped before its end, so patrol.obj is not complete.";
+
+    for (const std::vector<std::string>& build :
+         {std::vector<std::string>{"build", "patrol"}, {"campaign", "frontier", "--build"}})
+    {
+        const Ran ran = Run(build);
+        CHECK(ran.Code != Done);
+        CHECK(Has(ran.Text, Why));
+        CHECK_EQ(Bytes(objects), cut);
+    }
+}
+
 TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by the map command, a mission at a time")
 {
     if (!MCEditorTestGame::HasEditor())
