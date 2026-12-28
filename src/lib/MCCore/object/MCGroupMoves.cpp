@@ -30,6 +30,18 @@ namespace
     /// <summary>MCMechWarrior::CalcMovePath's flags that have the whole way planned again.</summary>
     constexpr uint32_t StartsOver = 0x100 | 0x200;
 
+    /// <summary>Whether <paramref name="mover"/> is a player's: the one here, or in a match anyone's.</summary>
+    auto IsPlayers(MCMover& mover) -> bool
+    {
+        if (MultiPlayer() != nullptr)
+        {
+            return MCForces::IsPlayerCommander(mover.GetCommanderId());
+        }
+
+        const std::shared_ptr<MCCommander> home = HomeCommander();
+        return home != nullptr && mover.GetCommanderId() == home->GetId();
+    }
+
     /// <summary>The units of <paramref name="mover"/>'s player that are slower and on a route to <paramref name="goal"/>.</summary>
     auto SlowerOnTheWay(MCMover& mover, const MCVector3D& goal) -> std::vector<std::shared_ptr<MCMover>>
     {
@@ -82,19 +94,7 @@ auto MCGroupMoves::InForce() -> bool
 auto MCGroupMoves::Runs(MCMover& mover) -> bool
 {
     const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
-
-    if (pilot == nullptr || pilot->MoveOrders.Run == 0)
-    {
-        return false;
-    }
-
-    if (MultiPlayer() != nullptr)
-    {
-        return MCForces::IsPlayerCommander(mover.GetCommanderId());
-    }
-
-    const std::shared_ptr<MCCommander> home = HomeCommander();
-    return home != nullptr && mover.GetCommanderId() == home->GetId();
+    return pilot != nullptr && pilot->MoveOrders.Run != 0 && IsPlayers(mover);
 }
 
 auto MCGroupMoves::Plans(MCMover& mover) -> bool
@@ -102,10 +102,16 @@ auto MCGroupMoves::Plans(MCMover& mover) -> bool
     return InForce() && Runs(mover);
 }
 
+auto MCGroupMoves::Searches(MCMover& mover) -> bool
+{
+    return Plans(mover) || (InForce() && mover.GetPilot() != nullptr && IsPlayers(mover) &&
+                            MCOpenedGround::Any(GlobalMoveMap(), GameMap()));
+}
+
 auto MCGroupMoves::MayPlanRoute(const MCMechWarrior& pilot, uint32_t moveParams) -> bool
 {
     const auto mover = std::static_pointer_cast<MCMover>(pilot.GetVehicle());
-    return mover != nullptr && (pilot.MoveOrders.PathType == 0 || (moveParams & StartsOver) != 0) && Plans(*mover);
+    return mover != nullptr && (pilot.MoveOrders.PathType == 0 || (moveParams & StartsOver) != 0) && Searches(*mover);
 }
 
 auto MCGroupMoves::WaitsForRoute(const MCMechWarrior& pilot) -> bool
@@ -154,7 +160,7 @@ auto MCGroupMoves::Busy(MCMover& mover) -> std::shared_ptr<const MCBusyCells>
 
 auto MCGroupMoves::PlanRoute(MCMover& mover, MCVector3D start, MCVector3D goal) -> int32_t
 {
-    if (!Plans(mover))
+    if (!Searches(mover))
     {
         return 0;
     }
@@ -167,13 +173,22 @@ auto MCGroupMoves::PlanRoute(MCMover& mover, MCVector3D start, MCVector3D goal) 
                          .Busy = Busy(mover),
                          .Now = ScenarioTime};
     PathManager().NoteWholeMapSearch();
-    const int32_t steps = MCFindWalkRoute(GlobalMoveMap(), GameMap(), ask, orders.GlobalPath, orders.Route);
+    std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> path{};
+    const int32_t steps = MCFindWalkRoute(GlobalMoveMap(), GameMap(), ask, path, orders.Route);
+    const auto legs = std::span(path).first(static_cast<size_t>(steps));
 
-    if (steps == 0)
+    // On a walk it goes by 1998's route, unless ground 1998's knows nothing of is on the shortest.
+    if (legs.empty() || (!Plans(mover) &&
+                         std::ranges::none_of(legs, [](const MCGlobalPathStep& leg)
+                                              { return MCOpenedGround::IsOpenedArea(GlobalMoveMap(), leg.ThruArea); })))
     {
         orders.Route.clear();
+        return 0;
     }
-    else if (const MCRouteCell& end = orders.Route.back(); end != MCScenarioMap::MapCellAt(goal))
+
+    std::ranges::copy(legs, orders.GlobalPath.begin());
+
+    if (const MCRouteCell& end = orders.Route.back(); end != MCScenarioMap::MapCellAt(goal))
     {
         // The goal can't be walked to: its last leg goes where the route does, beside it.
         orders.OriginalGlobalGoal[1] = MapCellToWorldPos(end[0], end[1]);

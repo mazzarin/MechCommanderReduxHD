@@ -20,10 +20,16 @@ namespace MCOpenedGround
     /// <summary>The area of a tile: the file's (MCGlobalMap::CalcArea), or its sector's opened ground; -1 for none.</summary>
     [[nodiscard]] int32_t AreaOf(const MCGlobalMap& areas, const MCScenarioMap& map, int32_t tileR, int32_t tileC);
 
+    /// <summary>Whether the map has any opened ground. (A look at each of its tiles: for an order, not a frame.)</summary>
+    [[nodiscard]] bool Any(const MCGlobalMap& areas, const MCScenarioMap& map);
+
     /// <summary>Whether two tiles (row, column) each in an area may be joined where the file's areas aren't: some ground is
-    /// opened. (A look at each of the map's tiles: for a route 1998's search finds none of.)</summary>
+    /// opened (<see cref="Any"/>).</summary>
     [[nodiscard]] bool MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
                                const std::array<int32_t, 2>& to);
+
+    /// <summary>Whether <paramref name="area"/> is opened ground's, not the file's.</summary>
+    [[nodiscard]] bool IsOpenedArea(const MCGlobalMap& areas, int32_t area);
 
     /// <summary>The area a route's leg goes through.</summary>
     [[nodiscard]] MCGlobalMapArea LegArea(const MCGlobalMap& areas, int32_t area);

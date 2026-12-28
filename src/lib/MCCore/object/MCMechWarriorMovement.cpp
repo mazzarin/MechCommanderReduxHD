@@ -598,7 +598,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         // whose routes go by it (object/MCGroupMoves.h). Looked at only where they have none.
         const auto mayGoByOpenedGround = [&]
         {
-            return MCGroupMoves::Plans(*mover) &&
+            return MCGroupMoves::Searches(*mover) &&
                    MCOpenedGround::MayJoin(GlobalMoveMap(), GameMap(), {startTileR, startTileC},
                                            {goalTileR, goalTileC});
         };
@@ -793,9 +793,10 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
 
             const int32_t lastStep = MoveOrders.NumGlobalSteps - 1;
 
-            // Port-only (Redux HD): sent to the cell just past a door, a group's unit is there once through it. 1998's
-            // looks for a way from that cell to itself, finds none, and looks again for as long as the unit stands there.
-            if (step != 0 && step == lastStep && MCGroupMoves::Plans(*mover) &&
+            // Port-only (Redux HD): sent to the cell just past a door, a unit on a route of MCGroupMoves' is there once
+            // through it. 1998's looks for a way from that cell to itself, finds none, and looks again for as long as the
+            // unit stands there.
+            if (step != 0 && step == lastStep && (MCGroupMoves::Plans(*mover) || !MoveOrders.Route.empty()) &&
                 MCScenarioMap::MapCellAt(start) == MCScenarioMap::MapCellAt(MoveOrders.OriginalGlobalGoal[1]))
             {
                 MoveOrders.NumGlobalSteps--;

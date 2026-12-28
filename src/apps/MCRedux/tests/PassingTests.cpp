@@ -673,30 +673,52 @@ namespace
     /// <summary>A walk of twice the tiles through the belt is one round it.</summary>
     constexpr size_t MostCellsThrough = 40 * 3;
 
-    /// <summary>A mission's first unit of the player's that runs, on tile <paramref name="at"/>, BETTER PATHFINDING on.</summary>
+    /// <summary>The player's units that can move, not one lying there to be taken over, powered down.</summary>
+    auto PlayersUnits() -> std::vector<std::shared_ptr<MCMover>>
+    {
+        std::vector<std::shared_ptr<MCMover>> units;
+        std::ranges::copy_if(
+            HomeTeam()->GetRoster(), std::back_inserter(units), [](const std::shared_ptr<MCMover>& unit)
+            { return unit != nullptr && unit->Status == 0 && unit->GetCommanderId() == HomeCommander()->GetId(); });
+        return units;
+    }
+
+    /// <summary>The computer's first 'Mech standing.</summary>
+    auto FirstFoe() -> std::shared_ptr<MCMover>
+    {
+        const auto& foes = ClanTeam()->GetRoster();
+        const auto found = std::ranges::find_if(
+            foes, [](const std::shared_ptr<MCMover>& mover)
+            { return mover != nullptr && mover->Status == 0 && mover->ObjectClass == MCObjectClass::BattleMech; });
+        REQUIRE(found != foes.end());
+        return *found;
+    }
+
+    /// <summary>The forest between the road and the meadow burnt down where it's thinnest.</summary>
+    void BurnBelt()
+    {
+        for (const MCTile& tile : Belt)
+        {
+            REQUIRE_EQ(GameMap().TileAt(tile[0], tile[1]).OverlayType(), ForestOverlay);
+            MCTestGame::BringDown(tile[0], tile[1]);
+        }
+    }
+
+    /// <summary>A mission's first unit of the player's, on tile <paramref name="at"/>, BETTER PATHFINDING on.</summary>
     auto StartOn(int32_t segment, const MCTile& at) -> std::shared_ptr<MCMover>
     {
         REQUIRE(MCTestGame::StartMission(segment));
         GBetterPathfinding = 1;
+        const std::vector<std::shared_ptr<MCMover>> units = PlayersUnits();
+        REQUIRE(!units.empty());
+        MCTestGame::PlaceUnit(*units.front(), MCTestGame::TileMiddle(at[0], at[1]));
 
-        for (const std::shared_ptr<MCMover>& unit : HomeTeam()->GetRoster())
+        for (int32_t frame = 0; frame < SettleFrames; frame++)
         {
-            // (Not one lying there to be taken over, powered down.)
-            if (unit != nullptr && unit->Status == 0 && unit->GetCommanderId() == HomeCommander()->GetId())
-            {
-                MCTestGame::PlaceUnit(*unit, MCTestGame::TileMiddle(at[0], at[1]));
-
-                for (int32_t frame = 0; frame < SettleFrames; frame++)
-                {
-                    MCTestGame::RunFrame(1.0f / FramesPerSecond);
-                }
-
-                return unit;
-            }
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
         }
 
-        REQUIRE(false);
-        return nullptr;
+        return units.front();
     }
 
     /// <summary>
@@ -754,9 +776,9 @@ namespace
     }
 }
 
-TEST_CASE_ISOLATED(
-    "opened ground: forest burnt down in the battle is on a running unit's way with BETTER PATHFINDING, and "
-    "on none of 1998's routes")
+TEST_CASE_ISOLATED("opened ground: forest burnt down in the battle is on a unit's way with BETTER PATHFINDING, on a "
+                   "run and on a walk, "
+                   "and on none of 1998's routes")
 {
     if (!MCTestGame::Available())
     {
@@ -773,24 +795,141 @@ TEST_CASE_ISOLATED(
     REQUIRE(!RouteOf(*unit, Road, Meadow, true).empty());
     std::cout << std::format("  round the forest: {} cells\n", route.size());
     CHECK(route.size() > MostCellsThrough);
+    BurnBelt();
 
-    for (const MCTile& tile : Belt)
-    {
-        REQUIRE_EQ(GameMap().TileAt(tile[0], tile[1]).OverlayType(), ForestOverlay);
-        MCTestGame::BringDown(tile[0], tile[1]);
-    }
-
+    // Somewhere the forest isn't on the way to.
+    constexpr MCTile DownTheRoad = {78, 64};
     GBetterPathfinding = 0;
     CHECK(RouteOf(*unit, Road, Meadow, true) == original);
-    GBetterPathfinding = 1;
     CHECK(RouteOf(*unit, Road, Meadow, false) == original);
+    const auto elsewhere = RouteOf(*unit, Road, DownTheRoad, false);
+    REQUIRE(!elsewhere.empty());
+    GBetterPathfinding = 1;
+    CHECK(RouteOf(*unit, Road, DownTheRoad, false) == elsewhere);
+    CHECK(route.empty());
 
-    CHECK(!RouteOf(*unit, Road, Meadow, true).empty());
-    std::cout << std::format("  through it: {} cells\n", route.size());
-    CHECK(!route.empty());
-    CHECK(route.size() < MostCellsThrough);
-    CHECK(std::ranges::any_of(Belt, [&route](const MCTile& tile) { return GoesOver(route, tile); }));
+    for (const bool runs : {false, true})
+    {
+        const MCTest::Scope scope(runs ? "on a run" : "on a walk");
+        CHECK(!RouteOf(*unit, Road, Meadow, runs).empty());
+        CHECK_EQ(unit->GetPilot()->MoveOrders.Run != 0, runs);
+        std::cout << std::format("  through it: {} cells\n", route.size());
+        CHECK(!route.empty());
+        CHECK(route.size() < MostCellsThrough);
+        CHECK(std::ranges::any_of(Belt, [&route](const MCTile& tile) { return GoesOver(route, tile); }));
+    }
+
+    // (On its run, the last given; a walk there is the lance's, below.)
     CHECK(WalkTo(*unit, Meadow).has_value());
+}
+
+TEST_CASE_ISOLATED("opened ground: the computer's unit goes round forest burnt down in the battle, as in 1998")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartOn(ForestSegment, Road);
+    MCMover& foe = *FirstFoe();
+    std::array<std::vector<std::pair<int32_t, int32_t>>, 2> original;
+
+    for (const bool runs : {false, true})
+    {
+        original[runs ? 1 : 0] = RouteOf(foe, Road, Meadow, runs);
+        REQUIRE(!original[runs ? 1 : 0].empty());
+    }
+
+    BurnBelt();
+
+    for (const bool runs : {false, true})
+    {
+        const MCTest::Scope scope(runs ? "on a run" : "on a walk");
+        CHECK(RouteOf(foe, Road, Meadow, runs) == original[runs ? 1 : 0]);
+        CHECK(foe.GetPilot()->MoveOrders.Route.empty());
+    }
+}
+
+TEST_CASE_ISOLATED("opened ground: a unit sent to attack walks through forest burnt down in the battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr MCTile FoeAt = {43, 61};
+    StartOn(ForestSegment, Road);
+    const std::vector<std::shared_ptr<MCMover>> units = PlayersUnits();
+    const auto armed = std::ranges::find_if(units, [](const auto& unit) { return unit->NumWeapons > 0; });
+    REQUIRE(armed != units.end());
+    MCMover& unit = **armed;
+    MCTestGame::PlaceUnit(unit, MCTestGame::TileMiddle(Road[0], Road[1]));
+    const std::shared_ptr<MCMover> foe = FirstFoe();
+    MCTestGame::PlaceUnit(*foe, MCTestGame::TileMiddle(FoeAt[0], FoeAt[1]));
+    BurnBelt();
+
+    // As a click on it orders.
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+    order.Target = foe;
+    order.AttackParams.Type = 1;
+    order.AttackParams.Method = 0;
+    order.AttackParams.Range = -4;
+    order.AttackParams.Pursue = 1;
+    unit.HandleTacticalOrder(order, 1, 0);
+    const MCMoveOrders& orders = unit.GetPilot()->MoveOrders;
+
+    for (int32_t frame = 0; frame < SettleFrames && orders.PathType != RoutePath; frame++)
+    {
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+    }
+
+    CHECK_EQ(orders.Run, 0);
+    CHECK(std::ranges::any_of(Belt, [&orders](const MCTile& tile) { return GoesOver(orders.Route, tile); }));
+}
+
+TEST_CASE_ISOLATED("opened ground: a lance told to walk goes through forest burnt down in the battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // One behind another on the road, on their way there.
+    constexpr std::array<MCTile, 3> Column = {{{59, 57}, {61, 57}, {63, 58}}};
+    StartOn(ForestSegment, Road);
+    const std::vector<std::shared_ptr<MCMover>> lance = PlayersUnits();
+    REQUIRE_EQ(lance.size(), Column.size());
+
+    for (size_t i = 0; i < lance.size(); i++)
+    {
+        MCTestGame::PlaceUnit(*lance[i], MCTestGame::TileMiddle(Column[i][0], Column[i][1]));
+    }
+
+    BurnBelt();
+    const MCVector3D goal = MCTestGame::TileMiddle(Meadow[0], Meadow[1]);
+
+    for (size_t i = 0; i < lance.size(); i++)
+    {
+        MCTestGame::SendUnit(*lance[i], goal, false, static_cast<int32_t>(i));
+    }
+
+    // (The mission's enemies may shoot one down on the way.)
+    const auto down = [](const std::shared_ptr<MCMover>& unit) { return unit->IsDisabled() != 0; };
+    const auto there = [&goal](const std::shared_ptr<MCMover>& unit)
+    { return Metres(unit->GetPosition(), goal) < ThereMetres; };
+    int32_t frame = 0;
+
+    while (frame < MostFrames &&
+           !std::ranges::all_of(lance, [&](const std::shared_ptr<MCMover>& unit) { return down(unit) || there(unit); }))
+    {
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        frame++;
+    }
+
+    std::cout << std::format("  there in {:.1f} s\n", static_cast<float>(frame) / FramesPerSecond);
+    CHECK(frame < MostFrames);
+    CHECK(std::ranges::count_if(lance, there) > 1);
 }
 
 TEST_CASE_ISOLATED("opened ground: a unit is sent onto forest burnt down in the battle from far off, and off it again")
@@ -803,10 +942,7 @@ TEST_CASE_ISOLATED("opened ground: a unit is sent onto forest burnt down in the 
     constexpr MCTile FarMeadow = {43, 61};
     const std::shared_ptr<MCMover> unit = StartOn(ForestSegment, FarMeadow);
 
-    for (const MCTile& tile : Belt)
-    {
-        MCTestGame::BringDown(tile[0], tile[1]);
-    }
+    BurnBelt();
 
     const std::vector<MCRouteCell>& route = unit->GetPilot()->MoveOrders.Route;
     CHECK(!RouteOf(*unit, FarMeadow, Belt.front(), true).empty());

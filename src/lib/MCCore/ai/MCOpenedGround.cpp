@@ -131,14 +131,8 @@ auto MCOpenedGround::AreaOf(const MCGlobalMap& areas, const MCScenarioMap& map, 
     return area <= std::numeric_limits<int16_t>::max() ? area : -1;
 }
 
-auto MCOpenedGround::MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
-                             const std::array<int32_t, 2>& to) -> bool
+auto MCOpenedGround::Any(const MCGlobalMap& areas, const MCScenarioMap& map) -> bool
 {
-    if (AreaOf(areas, map, from[0], from[1]) < 0 || AreaOf(areas, map, to[0], to[1]) < 0)
-    {
-        return false;
-    }
-
     for (int32_t tileR = 0; tileR < map.Height; tileR++)
     {
         for (int32_t tileC = 0; tileC < map.Width; tileC++)
@@ -153,9 +147,20 @@ auto MCOpenedGround::MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map,
     return false;
 }
 
+auto MCOpenedGround::MayJoin(const MCGlobalMap& areas, const MCScenarioMap& map, const std::array<int32_t, 2>& from,
+                             const std::array<int32_t, 2>& to) -> bool
+{
+    return AreaOf(areas, map, from[0], from[1]) >= 0 && AreaOf(areas, map, to[0], to[1]) >= 0 && Any(areas, map);
+}
+
+auto MCOpenedGround::IsOpenedArea(const MCGlobalMap& areas, int32_t area) -> bool
+{
+    return area >= FirstArea(areas);
+}
+
 auto MCOpenedGround::LegArea(const MCGlobalMap& areas, int32_t area) -> MCGlobalMapArea
 {
-    if (area < FirstArea(areas))
+    if (!IsOpenedArea(areas, area))
     {
         return areas.Areas[static_cast<size_t>(area)];
     }

@@ -4,6 +4,7 @@
 // a group would. Each takes the shortest walk (1998's route can go well round), a faster one keeps off the streets
 // slower ones take where another is nearly as short, goes round one that would hold it up (object/MCPassing.h), and the
 // first there stand furthest in, so the last have room. 1998 plans each as if it were alone.
+// On a walk they go as in 1998, but for ground opened in the battle (ai/MCOpenedGround.h), which 1998's routes go round.
 
 #include "lib/MCVector3D.h"
 
@@ -27,8 +28,12 @@ namespace MCGroupMoves
     /// <summary>Whether <paramref name="mover"/> moves so now: both of the above.</summary>
     [[nodiscard]] bool Plans(MCMover& mover);
 
+    /// <summary>Whether <paramref name="mover"/>'s routes are looked for over the whole map: one that moves so, and a
+    /// player's on a walk once the battle has opened ground.</summary>
+    [[nodiscard]] bool Searches(MCMover& mover);
+
     /// <summary>Whether a request of <paramref name="pilot"/>'s with <paramref name="moveParams"/> may have the whole map
-    /// searched: its unit moves so, and has no way yet or is to start over.</summary>
+    /// searched: its unit's are (<see cref="Searches"/>), and it has no way yet or is to start over.</summary>
     [[nodiscard]] bool MayPlanRoute(const MCMechWarrior& pilot, uint32_t moveParams);
 
     /// <summary>Whether <paramref name="pilot"/>'s order has its route still to come, the request queued.</summary>
@@ -45,9 +50,10 @@ namespace MCGroupMoves
 
     /// <summary>
     /// Plans <paramref name="mover"/>'s route to <paramref name="goal"/> by the shortest walk, keeping off
-    /// <see cref="Busy"/>'s cells where that isn't much longer, into its move orders (GlobalPath and Route).
+    /// <see cref="Busy"/>'s cells where that isn't much longer, into its move orders (GlobalPath and Route). A unit's on a
+    /// walk only where that walk goes by opened ground: its others stay 1998's.
     /// </summary>
-    /// <returns>The route's steps; 0 when it has none (1998's search then gives it).</returns>
+    /// <returns>The route's steps; 0 when it has none (1998's search then gives it), its GlobalPath left alone.</returns>
     int32_t PlanRoute(MCMover& mover, MCVector3D start, MCVector3D goal);
 
     /// <summary>
