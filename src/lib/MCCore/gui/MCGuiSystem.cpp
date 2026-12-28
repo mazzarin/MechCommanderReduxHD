@@ -16,6 +16,7 @@
 #include "main/MCFrameRecording.h"
 #include "ui/MCRmlFlow.h"
 #include "iface/MCTacticalInterface.h"
+#include "iface/MCTouchpadTaps.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
@@ -678,6 +679,10 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     {
         std::erase_if(_Callbacks, [](const std::weak_ptr<MCGuiCallback>& callback) { return callback.expired(); });
     }
+
+    // Port-only (Redux HD): a touchpad's taps heard with a key held, on the battlefield: not in a menu over it. After the
+    // callbacks: one may have ended the battle, or given the chat the keyboard.
+    MCTouchpadTaps::Tend(InBattle() && !LoadingScreenUp && !MCInput::LayerShowsScreen());
 }
 
 auto MCGuiSystem::Run() -> void

@@ -4,9 +4,19 @@
 // touchpad driver leaves where it dropped a click with a key held (MCTouchpadWatchWin.cpp). The Mac's trackpad drops
 // none: there is no watcher there.
 
+#include "iface/MCTouchpadTaps.h"
+
 /// <summary>
 /// Starts the watcher, once, on a thread of its own for the rest of the run: a message-only window registered for the
 /// mouse's raw input, which Windows sends it while the game is in front. SDL registers the mouse's raw input only in
 /// relative mouse mode, which the game never uses, so the two never take each other's.
 /// </summary>
 void MCStartTouchpadWatch();
+
+/// <summary>
+/// Port-only (Redux HD; iface/MCTouchpadTaps.h): has Windows hear the touchpad while a key is held, while the game is in
+/// front (SetMaxTouchpadSensitivity: as if the player had picked "Most sensitive" in its settings, which stay as they
+/// are), or as the player's own setting says.
+/// </summary>
+/// <returns>What Windows did: before Windows 11 it has no such call.</returns>
+MCTouchpadTaps::MCAnswer MCLetTouchpadTapsThrough(bool through);

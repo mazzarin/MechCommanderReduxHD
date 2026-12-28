@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCMover.h"
+#include "ai/MCOpenedGround.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
@@ -1173,7 +1174,7 @@ auto MCMover::CalcMovePath(const MCPathSearch& search, MCMovePath& path, MCVecto
 {
     MCPathSearch pathSearch = search;
     // Within the sector of the area the path goes through.
-    const MCGlobalMapArea& area = GlobalMoveMap().Areas[thruArea];
+    const MCGlobalMapArea area = MCOpenedGround::LegArea(GlobalMoveMap(), thruArea);
     const int32_t uLr = area.SectorR * GlobalMoveMap().SectorDim;
     const int32_t uLc = area.SectorC * GlobalMoveMap().SectorDim;
     path.Clear();

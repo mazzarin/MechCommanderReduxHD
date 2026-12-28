@@ -3,6 +3,7 @@
 #include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveMap.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "terrain/MCTerrain.h"
 
@@ -197,7 +198,7 @@ namespace
 
             if (seen.Search != _Memory.Search)
             {
-                seen = {.Search = _Memory.Search, .Area = _Areas.CalcArea(tileR, tileC)};
+                seen = {.Search = _Memory.Search, .Area = MCOpenedGround::AreaOf(_Areas, _Map, tileR, tileC)};
 
                 if (seen.Area >= 0 && _Map.OnMap(tileR, tileC))
                 {
@@ -270,7 +271,8 @@ namespace
                     // Into another area only through a door of theirs, straight.
                     if (const int32_t toArea = TileOf(toR, toC).Area; toArea != area)
                     {
-                        door = across ? NoCell : _Areas.DoorBetween(area, toArea, {row, col}, {toR, toC});
+                        door = across ? NoCell
+                                      : MCOpenedGround::DoorBetween(_Areas, _Map, area, toArea, {row, col}, {toR, toC});
 
                         if (door == NoCell)
                         {

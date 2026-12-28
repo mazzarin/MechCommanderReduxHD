@@ -76,6 +76,9 @@ namespace MCInput
     /// </param>
     void SetTextInput(bool on, std::function<bool(std::string_view)> whole = {});
 
+    /// <summary>Port-only (Redux HD): whether a text field has the keyboard, as last set.</summary>
+    bool TakesText();
+
     /// <summary>
     /// Handles every pending event and posted message (the <c>PeekMessage</c> loop of <c>aSystem::run</c>).
     /// </summary>

@@ -149,6 +149,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   arrow, and nothing under it answers: it shows no name or health bar for what's there, and doesn't scroll the map at the
   screen's edges. Before, the pointer was still the battle's. It's the arrow over the battle's CHAT too.
 
+- **Redux HD.** On an up-to-date Windows 11, the game asks Windows to hear a laptop's touchpad while you hold a key on the
+  battlefield, so that SPACE and a tap makes a unit run. Windows ignores the touchpad for a moment after each key press,
+  which could stop every tap. Your touchpad settings aren't changed, and the menus and typing in CHAT go by them.
+
 ### Keyboard
 
 - The mission keys can be changed: the preferences screen has a CONTROLS button listing every command with its key and
@@ -527,6 +531,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   each area's edge, stop behind the slowest, go on as it steps clear, and stop again a step later, all the way there. A
   match's host sets it in MATCH OPTIONS, and a co-op mission plays the host's setting; either plays the original's while a
   player's game lacks it.
+- **Redux HD.** With BETTER PATHFINDING, your units find their way through forest burned down and over walls knocked down
+  in the battle, running or walking, however far you send them. In the original only a short move goes through such a
+  gap. A longer one keeps to the ways the map came with, even all the way round.
 - A target standing still gets easier to hit as quickly at any frame rate as in the original at 15 frames a second.
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
@@ -1207,6 +1214,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The health bar of a mech without weapons shows its health. The original divided zero by zero for it.
 - A Light Transport is named as one in battle (Lt. Transport), as the store names it (OB-309). The original called it
   an Armored Car on the info page, its tag and the results, though it carries no weapons.
+- A MechWarrior's rank on the DATA page no longer covers the end of a long callsign (OB-322). The original wrote it over
+  the last letter of FIRESTORM.
 - Buildings, trees, mechs and vehicles scrolled into view from any edge are drawn from the first frame any of them
   reaches the screen, instead of appearing once much of them is already on it (OB-192). The original measured an
   object it hadn't drawn yet as a small box at its foot, and drew a stretch of map's trees and buildings only once a

@@ -183,6 +183,9 @@
     <ClCompile Include="ai\MCObjectMap.cpp">
       <Filter>ai</Filter>
     </ClCompile>
+    <ClCompile Include="ai\MCOpenedGround.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
     <ClCompile Include="ai\MCRefit.cpp">
       <Filter>ai</Filter>
     </ClCompile>
@@ -442,6 +445,9 @@
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="iface\MCTouchpadNotice.cpp">
+      <Filter>iface</Filter>
+    </ClCompile>
+    <ClCompile Include="iface\MCTouchpadTaps.cpp">
       <Filter>iface</Filter>
     </ClCompile>
     <ClCompile Include="lib\MCDice.cpp">
@@ -2173,6 +2179,9 @@
     <ClInclude Include="ai\MCObjectMap.h">
       <Filter>ai</Filter>
     </ClInclude>
+    <ClInclude Include="ai\MCOpenedGround.h">
+      <Filter>ai</Filter>
+    </ClInclude>
     <ClInclude Include="ai\MCRefit.h">
       <Filter>ai</Filter>
     </ClInclude>
@@ -2420,6 +2429,9 @@
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="iface\MCTouchpadNotice.h">
+      <Filter>iface</Filter>
+    </ClInclude>
+    <ClInclude Include="iface\MCTouchpadTaps.h">
       <Filter>iface</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCDice.h">

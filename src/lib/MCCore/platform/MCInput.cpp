@@ -898,6 +898,11 @@ namespace MCInput
         state().WholeText = std::move(whole);
     }
 
+    bool TakesText()
+    {
+        return state().TextInput;
+    }
+
     bool PumpMessages(const std::function<void()>& held)
     {
         // Port-only: a check for the frame presented ahead before the input is read (MCDisplay::ShowBeforeInput).

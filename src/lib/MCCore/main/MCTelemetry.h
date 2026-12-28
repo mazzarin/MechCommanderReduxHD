@@ -420,9 +420,17 @@ namespace MCTelemetry
     void GameStopped(uint32_t code, const std::source_location& where, std::string_view report);
 
     /// <summary>
+    /// Port-only (Redux HD): the game crashed, and <paramref name="words"/> are the crashed thread's SDL_GetError: the
+    /// graphics driver's error in them (<see cref="DriverError"/>), if any, goes with the crash's report, unless an error
+    /// box came first. SDL keeps an error until the next, so it's the last the thread met, maybe long before: not proof
+    /// of what crashed it. For a crash's handler, on the crashed thread: it touches no heap and takes no lock.
+    /// </summary>
+    void GameCrashed(std::string_view words);
+
+    /// <summary>
     /// Port-only (Redux HD): the Vulkan error in <paramref name="words"/> as SDL says it, the call that failed and its
     /// result ("vkQueueSubmit VK_ERROR_DEVICE_LOST") or its own sentence for no memory left ("Unable to bind memory for
-    /// texture!"), and nothing else of them; empty with none.
+    /// texture!"), and nothing else of them, cut to the black box's room for it; empty with none.
     /// </summary>
     std::string DriverError(std::string_view words);
 

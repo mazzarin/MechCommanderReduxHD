@@ -54,9 +54,13 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCVertexPlacement.h"
+#include "object/MCWeaponShotInfo.h"
 #include "platform/MCDisplay.h"
 #include "mission/MCStagedBattle.h"
 #include "platform/MCFileSystem.h"
@@ -1454,6 +1458,62 @@ void MCTestGame::SetDownBy(MCMover& unit, MCGameObject& place, float meters)
     }
 
     FAIL("no open ground there");
+}
+
+void MCTestGame::PlaceUnit(MCMover& unit, MCVector3D at)
+{
+    unit.UpdatePathLock(0);
+    unit.SetPosition(at);
+    GameObjectMap().UpdateObject(unit);
+    unit.UpdatePathLock(1);
+}
+
+void MCTestGame::SendUnit(MCMover& unit, const MCVector3D& goal, bool runs, int32_t selectionIndex)
+{
+    MCTacticalOrder order;
+    const MCWayPathPoint way{goal, runs};
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    order.InitWayPath(std::span(&way, 1));
+    order.MoveParams.WayPath.Mode[0] = runs ? 1 : 0;
+    order.MoveParams.Wait = 0;
+    order.SelectionIndex = selectionIndex;
+    unit.HandleTacticalOrder(order, 1, 0);
+}
+
+MCVector3D MCTestGame::TileMiddle(int32_t tileR, int32_t tileC)
+{
+    return MapCellToWorldPos(tileR * MapCellDim + MapCellDim / 2, tileC * MapCellDim + MapCellDim / 2);
+}
+
+void MCTestGame::BringDown(int32_t tileR, int32_t tileC)
+{
+    constexpr float MoreThanItTakes = 10000.0f;
+    std::shared_ptr<MCMiscTerrainObject> feature;
+    ObjectList()->FindIf(
+        [&](MCBaseObject& object)
+        {
+            if (object.ObjectClass != MCObjectClass::MiscTerrainObject)
+            {
+                return false;
+            }
+
+            auto& there = static_cast<MCMiscTerrainObject&>(object);
+            const MCVertexCell tile = MCVertexCell::Of(there.BlockNumber, there.VertexNumber);
+
+            if (tile.Row != tileR || tile.Col != tileC)
+            {
+                return false;
+            }
+
+            feature = there.SharedAs<MCMiscTerrainObject>();
+            return true;
+        });
+
+    REQUIRE(feature != nullptr);
+    MCWeaponShotInfo shot;
+    shot.Damage = MoreThanItTakes;
+    feature->HandleWeaponHit(shot, 0);
+    REQUIRE(feature->Destroyed);
 }
 
 int32_t MCTestGame::TerrainObjectPart(const MCBuildingPlace& place)

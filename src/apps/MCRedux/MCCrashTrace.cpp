@@ -65,6 +65,9 @@ namespace
         /// </summary>
         bool (*ShowsBox)() = nullptr;
 
+        /// <summary>Keeps the crashed thread's last error (<see cref="MCCrashTrace::SetErrorKeeper"/>), if set.</summary>
+        void (*KeepError)() = nullptr;
+
         /// <summary>
         /// The thread that writes the report, made at <see cref="MCCrashTrace::Install"/> so a crash needs no stack,
         /// heap or thread creation of its own: the crashed thread may have overflowed its stack or broken the heap.
@@ -513,9 +516,33 @@ namespace
         return 0;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): has the crashed thread's last error kept, on that thread, guarded (its function holds no
+    /// objects, as __try needs): the report goes on without it when what it reads is what broke.
+    /// </summary>
+    void KeepLastError()
+    {
+        void (*const keepError)() = State().KeepError;
+
+        if (keepError == nullptr || CrashRecord.ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+        {
+            return;
+        }
+
+        __try
+        {
+            keepError();
+        }
+
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+    }
+
     LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* exception)
     {
-        // This runs on the crashed thread, maybe at the end of its stack: it only hands the crash to the worker.
+        // This runs on the crashed thread, maybe at the end of its stack: it only hands the crash to the worker, with
+        // what the thread alone can read (KeepLastError).
         const LONG thread = static_cast<LONG>(GetCurrentThreadId());
 
         if (const LONG first = InterlockedCompareExchange(&Handling, thread, 0); first != 0)
@@ -536,6 +563,7 @@ namespace
         CrashThreadId = static_cast<DWORD>(thread);
         MCCrashState& state = State();
         CrashShowsBox = state.ShowsBox == nullptr || state.ShowsBox();
+        KeepLastError();
 
         if (state.WorkerThread != nullptr)
         {
@@ -663,6 +691,11 @@ void MCCrashTrace::SetBoxAsk(bool (*showsBox)())
     State().ShowsBox = showsBox;
 }
 
+void MCCrashTrace::SetErrorKeeper(void (*keepError)())
+{
+    State().KeepError = keepError;
+}
+
 void MCCrashTrace::KeepNoFiles()
 {
     KeepsFiles = false;
@@ -694,6 +727,10 @@ void MCCrashTrace::SetReporter(std::function<void()>)
 }
 
 void MCCrashTrace::SetBoxAsk(bool (*)())
+{
+}
+
+void MCCrashTrace::SetErrorKeeper(void (*)())
 {
 }
 

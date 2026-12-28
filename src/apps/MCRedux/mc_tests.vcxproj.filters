@@ -31,6 +31,7 @@
     <ClCompile Include="MCMemorySystemWin.cpp" />
     <ClCompile Include="MCSystemTrustWin.cpp" />
     <ClCompile Include="MCTelemetryWin.cpp" />
+    <ClCompile Include="MCTouchpadWatchWin.cpp" />
     <ClCompile Include="MCWebSocketWin.cpp" />
     <ClCompile Include="stdafx.cpp" />
     <ClCompile Include="tests\AblRuntimeTests.cpp">
@@ -661,6 +662,7 @@
     <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
+    <ClInclude Include="MCTouchpadWatch.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="MCWinHttpRefusal.h" />

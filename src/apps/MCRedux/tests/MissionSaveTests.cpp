@@ -792,14 +792,7 @@ namespace
 
                 MCVector3D goal = HomeTeam()->GetRoster().front()->GetPosition();
                 goal.Y += RunsFor;
-                const MCWayPathPoint way{goal, true};
-                MCTacticalOrder order;
-                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-                order.InitWayPath(std::span(&way, 1));
-                order.MoveParams.WayPath.Mode[0] = 1;
-                order.MoveParams.Wait = 0;
-                order.SelectionIndex = unit->SelectionIndex;
-                unit->HandleTacticalOrder(order, 1, 0);
+                MCTestGame::SendUnit(*unit, goal, true, unit->SelectionIndex);
             }
         };
 
@@ -859,6 +852,53 @@ namespace
 TEST_CASE_ISOLATED("mission save: a group saved as its faster units pass the slower goes on the same once loaded")
 {
     GoesOnTheSame(GroupRun(), {20, 90, 180, 300}, 150);
+}
+
+/// <summary>
+/// Port-only (Redux HD; ai/MCOpenedGround.h): a unit on its way through forest burnt down in the battle, saved before it,
+/// in it and past it. The route's areas and doors there are none of the map file's: they are found again from the tiles.
+/// </summary>
+TEST_CASE_ISOLATED("mission save: a unit saved on its way through forest burnt down goes on the same once loaded")
+{
+    // MIS0401's place in the campaign, from 1.
+    constexpr int32_t ForestSegment = 19;
+    constexpr int32_t SentAt = 2;
+    MCPlay play = AnyMission(ForestSegment);
+    const auto runner = []
+    {
+        const auto& roster = HomeTeam()->GetRoster();
+        const auto unit = std::ranges::find_if(roster, [](const std::shared_ptr<MCMover>& mover)
+                                               { return mover != nullptr && mover->IsDisabled() == 0; });
+        REQUIRE(unit != roster.end());
+        return *unit;
+    };
+
+    play.Orders = [&runner](int32_t turn)
+    {
+        GBetterPathfinding = 1;
+
+        // From a road to a meadow, the forest between burnt down where it is thinnest.
+        if (turn == SentAt)
+        {
+            for (const auto& [tileR, tileC] : {std::pair(56, 61), std::pair(56, 60), std::pair(55, 59)})
+            {
+                MCTestGame::BringDown(tileR, tileC);
+            }
+
+            const std::shared_ptr<MCMover> unit = runner();
+            MCTestGame::PlaceUnit(*unit, MCTestGame::TileMiddle(63, 58));
+            MCTestGame::SendUnit(*unit, MCTestGame::TileMiddle(47, 60), true, unit->SelectionIndex);
+        }
+        else if (turn == SentAt + 2)
+        {
+            const MCMoveOrders& orders = runner()->GetPilot()->MoveOrders;
+            CHECK(std::ranges::any_of(std::span(orders.GlobalPath).first(static_cast<size_t>(orders.NumGlobalSteps)),
+                                      [](const MCGlobalPathStep& leg)
+                                      { return leg.ThruArea > GlobalMoveMap().NumAreas; }));
+        }
+    };
+
+    GoesOnTheSame(play, {30, 90, 110, 130, 180}, 200);
 }
 
 /// <summary>

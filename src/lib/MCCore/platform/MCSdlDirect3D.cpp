@@ -18,6 +18,7 @@ void MCScreenWaits::Begin()
 {
     _Due = 1;
     _Paused = false;
+    _Late = false;
     _Unproven = false;
     _RaisedCounts = 0;
     _RetryNs = 0;
@@ -26,6 +27,7 @@ void MCScreenWaits::Begin()
 void MCScreenWaits::Unsynced()
 {
     _Paused = true;
+    _Late = false;
     _Unproven = false;
     _RetryNs = 0;
 }
@@ -57,17 +59,39 @@ uint32_t MCScreenWaits::WaitForScreen(const Wait& wait, uint32_t frames, uint64_
 
 uint32_t MCScreenWaits::Run(const Wait& wait, uint64_t nowNs)
 {
+    if (_Paused)
+    {
+        return 0;
+    }
+
+    MCEnd end = MCEnd::Came;
+    const uint32_t came = TakeDue(wait, WaitLongest, end);
+
+    if (end != MCEnd::Came)
+    {
+        // Late, out of step, or the screen takes no frames: the counts due are waited for once more before anything else.
+        _Paused = true;
+        _Late = true;
+        _RetryNs = nowNs;
+        _Timeouts += end == MCEnd::TimedOut ? 1 : 0;
+    }
+
+    return came;
+}
+
+/// <summary>
+/// Takes the counts due, each waited for at most <paramref name="longest"/>, until one doesn't come: how that one
+/// ended is <paramref name="end"/>'s, left as it was if all came. How many came.
+/// </summary>
+uint32_t MCScreenWaits::TakeDue(const Wait& wait, std::chrono::milliseconds longest, MCEnd& end)
+{
     uint32_t came = 0;
 
-    while (!_Paused && _Due > 0)
+    while (_Due > 0)
     {
-        if (const MCEnd end = wait(WaitLongest); end != MCEnd::Came)
+        if (const MCEnd one = wait(longest); one != MCEnd::Came)
         {
-            // Out of step, or the screen takes no frames: drained before anything more is waited for.
-            _Due = 0;
-            _Paused = true;
-            _RetryNs = nowNs;
-            _Timeouts += end == MCEnd::TimedOut ? 1 : 0;
+            end = one;
             break;
         }
 
@@ -91,8 +115,26 @@ uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
 {
     // After a drain that found nothing, first a look without waiting: a screen still taking no frames costs nothing.
     std::chrono::milliseconds longest = _Unproven ? std::chrono::milliseconds{0} : DrainWait;
+    const uint32_t raised = _RaisedCounts;
     uint32_t came = 0;
     bool emptied = false;
+
+    // A wait that timed out left the count spent, so once the counts due have come nothing more is owed: one more isn't
+    // waited for, which would only hold the game after the screen moved. A raised latency's count could pass for one
+    // due that never comes, so then the waitable is drained whole.
+    if (std::exchange(_Late, false) && !_Unproven && raised == 0)
+    {
+        MCEnd end = MCEnd::Came;
+        came = TakeDue(wait, longest, end);
+
+        if (end == MCEnd::Came)
+        {
+            _Paused = false;
+            return came;
+        }
+
+        emptied = true;
+    }
 
     while (came < DrainMost && !emptied)
     {
@@ -106,7 +148,7 @@ uint32_t MCScreenWaits::Drain(const Wait& wait, uint32_t frames, uint64_t nowNs)
     }
 
     // The counts a raised latency added aren't frames the screen took.
-    const uint32_t taken = came - std::min(came, _RaisedCounts);
+    const uint32_t taken = came - std::min(came, raised);
     _RaisedCounts = 0;
 
     if (!emptied || (taken == 0 && _Unproven))
@@ -595,7 +637,8 @@ bool MCSdlDirect3D::WaitForScreen()
     const bool wasPaused = state.Waits.Paused();
     const uint64_t nowNs = SDL_GetTicksNS();
     const bool drain = state.Waits.DrainDue(nowNs);
-    // The game's thread waits here, so no frame is shown meanwhile: a drain ends with none left in the queue.
+    // The game's thread waits here, so no frame is shown meanwhile: a drain that starts the waits again ends with none
+    // left in the queue.
     const uint32_t came = state.Waits.WaitForScreen([&state](std::chrono::milliseconds longest)
                                                     { return WaitFor(state.Waitable, longest); }, state.Frames, nowNs);
 
