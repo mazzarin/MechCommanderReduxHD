@@ -3336,7 +3336,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     int width = 0;
     int height = 0;
     REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
-    DrawnEach(*display, clock, "briefing_mp", {0xa33fa829, 0x56852582, 0xfd397457});
+    DrawnEach(*display, clock, "briefing_mp", {0x3a4263e1, 0x56852582, 0x54e26b67});
     CheckLaidOut(menus, "briefing mp");
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     menus.SetWindow(width, height);
@@ -3371,7 +3371,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     // LESS: the chat two lines small under the orders (round 15's brief-12-3mp-chatB-min); MORE opens it again.
     ClickOn(ElementOf(screen, "chat-less-brief"));
     MCTestGame::RunFrame(FlowFrame);
-    DrawnEach(*display, clock, "briefing_mp_min", {0xe5832534, 0x2563004e, 0xafd821af});
+    DrawnEach(*display, clock, "briefing_mp_min", {0x2c7ab44c, 0x2563004e, 0xbaba1c1f});
     CheckLaidOut(menus, "briefing mp min");
     ClickOn(ElementOf(screen, "chat-more-brief"));
     MCTestGame::RunFrame(FlowFrame);
@@ -5728,7 +5728,7 @@ TEST_CASE_ISOLATED("game: a match's loading screen lights each game as it's in, 
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
     REQUIRE(display->RendererKind() == MCRendererKind::Software);
-    DrawnEach(*display, clock, "loading_mp", {0x9dbd15ea, 0xd0882bed, 0xdfc01dc7});
+    DrawnEach(*display, clock, "loading_mp", {0x5b0a11ac, 0xd0882bed, 0xc0cf04a7});
     CheckLaidOut(menus, "loading mp");
     CHECK(MCLoadingMenu::Shown());
     CHECK(!MultiPlayer()->InMission);
