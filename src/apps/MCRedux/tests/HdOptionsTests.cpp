@@ -800,7 +800,8 @@ TEST_CASE_ISOLATED("game: on a Linux computer without a graphics card the CPU dr
 
     MCReportsTest::MCFakeReports reports;
     MCReportsTest::StartReporting(reports);
-    MCTelemetry::LoadRefused({.Reason = MCTelemetry::MCLoadRefusal::Unopened, .Kind = "pkk"});
+    // A report that has the display.
+    MCTelemetry::SendFrameLog("a frame", [](MCTelemetry::MCTaken) {});
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     const std::string& report = reports.Log->Requests.front().second;
     const MCTest::Scope scope(report);

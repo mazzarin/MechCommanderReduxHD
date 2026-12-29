@@ -102,6 +102,9 @@ else
   echo "$(find "$game" -type f | wc -l) files, $(du -sm "$game" | cut -f1) MB"
 fi
 
+# The three movies the game starts and ends with would play in the tests, which wait for its screens.
+find "$game" -type f \( -iname 'logos1.smk' -o -iname 'opening.smk' -o -iname 'closing.smk' \) -delete
+
 # Runs mc_tests with the arguments given, on a screen without a monitor.
 on_screen() {
   TMPDIR=$scratch xvfb-run -a -s "$SCREEN" "$build/mc_tests" --game "$game" --missing-game fail "$@"
