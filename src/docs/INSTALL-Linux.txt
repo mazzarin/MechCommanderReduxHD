@@ -37,7 +37,8 @@ If it finds one copy, it plays that one. If it finds several, it asks which one 
 it finds none, choose Download to get the game, or choose the folder that has your copy (the
 one with SYSTEM.CFG and MCX.EXE).
 
-To get the HD art, movies and sound, open HD OPTIONS on the main menu.
+To get the HD art, movies and sound, open PREFERENCES on the main menu, choose HD, then GET
+beside HD PACK.
 
 UPDATE on the main menu gets new versions. Choose INSTALL, then RESTART: the new version
 takes the old file's place, under the same name.
