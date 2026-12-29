@@ -350,8 +350,13 @@ CampaignDocument::Known CampaignDocument::read(const std::string& mission)
 
     if (found == _listed.end())
     {
-        found = std::ranges::find_if(_listed, [&](const MapListing& map)
-                                     { return isNamed(map) || MCMapPackage::Lowered(map.room) == mission; });
+        found = std::ranges::find_if(_listed, [&mission](const MapListing& map)
+                                     { return MCMapPackage::Lowered(map.room) == mission; });
+    }
+
+    if (found == _listed.end())
+    {
+        found = std::ranges::find_if(_listed, isNamed);
     }
 
     if (found == _listed.end())
@@ -580,21 +585,6 @@ bool CampaignDocument::isReady() const
     return std::ranges::none_of(_findings, &CampaignFinding::stops);
 }
 
-bool CampaignDocument::buildOpenMap()
-{
-    const CString name = _maps.missionName();
-    const bool isAsItsFiles = !_maps.IsModified() && !_maps.areObjectsLost && _maps.missionText.mistakes.empty() &&
-                              readMissionText(name) == _maps.missionText.text;
-
-    if (!isAsItsFiles || !whyMapNotBuilt(_maps.database, name).has_value())
-    {
-        return true;
-    }
-
-    // It has a name: there's none to ask for.
-    return _maps.saveChecked([] { return std::optional<CString>(); });
-}
-
 bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
 {
     if (!isReady())
@@ -605,7 +595,7 @@ bool CampaignDocument::prepareToWrite(const std::function<bool()>& letMapGo)
     if (std::ranges::any_of(MCCampaignMissions(_edit.source().Operations),
                             [this](const std::string& mission) { return isOpenMap(mission); }))
     {
-        if (!buildOpenMap() || !letMapGo())
+        if (!letMapGo())
         {
             return false;
         }

@@ -138,6 +138,11 @@ namespace
             return open;
         }
 
+        if (const std::optional<std::string> why = whyObjectsLost(**open); why.has_value())
+        {
+            return std::unexpected(*why);
+        }
+
         // Looked at once: another program may be building it.
         const std::optional<std::string> unbuilt = whyNotBuilt(**open, name);
         const CampaignMission found = missionOf(name, **open, !unbuilt.has_value());

@@ -15,7 +15,6 @@
 #include "../../MCEditor/EditorMessage.h"
 #include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/MissionRecordSet.h"
-#include "../../MCEditor/UndoList.h"
 
 #include "logistics/MCMapPackage.h"
 
@@ -515,7 +514,7 @@ TEST_CASE("Campaign box: its files and its missions have no name of the game, th
     CampaignDocument campaign(maps);
 
     for (const auto& [name, why] :
-         {std::pair{"--siege", "A name cannot start with --."}, std::pair{"aux", "Windows does not permit this name."}})
+         {std::pair{"-d", "A name cannot start with -."}, std::pair{"aux", "Windows does not permit this name."}})
     {
         WriteBytes(CampaignText(game, name), Frontier);
         REQUIRE(campaign.open(name));
@@ -613,37 +612,6 @@ TEST_CASE("Campaign box: a mission that only a room file has is opened by it")
     CHECK(maps.openMission(mission->name, mission->match.value_or(false), mission->room));
 }
 
-TEST_CASE("Campaign box: the open mission is built for a distribution file with its steps to undo kept")
-{
-    if (!MCEditorTestGame::HasEditor())
-    {
-        return;
-    }
-
-    const MCEditorTestGame game("campaign-box-undo");
-    game.TakeMapArchive();
-    game.TakeUnitArchive();
-    MakeFrontier(game);
-    REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
-    MapDocument maps;
-    REQUIRE(maps.openMissions() != nullptr);
-    REQUIRE(maps.openMission("river", false));
-    REQUIRE(!maps.map->dropZones.empty());
-    maps.map->dropZones.front()->selected = true;
-    DropZoneSettingsEdit zone(*maps.map);
-    zone.facing++;
-    zone.accept();
-    REQUIRE(undoList->canUndo());
-    REQUIRE(maps.saveChecked([] { return std::optional<CString>(); }));
-    std::filesystem::remove(game.DataFolder() / "Missions" / "river.abl");
-    CampaignDocument campaign(maps, "frontier");
-    CHECK_EQ(campaign.missionsToBuild(), std::vector<std::string>{"river"});
-    CHECK(campaign.prepareToWrite([] { return true; }));
-    CHECK(campaign.missionsToBuild().empty());
-    CHECK(undoList->canUndo());
-    CHECK_EQ(MCEditorTestGame::Said(), "");
-}
-
 TEST_CASE("Campaign box: a mission whose objects weren't all written is never built unseen")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -659,18 +627,32 @@ TEST_CASE("Campaign box: a mission whose objects weren't all written is never bu
     // The start of one more record.
     const std::filesystem::path objects = game.TerrainFolder() / "patrol.obj";
     const std::string cut = Bytes(objects) + "cut";
+    const auto built = std::filesystem::last_write_time(objects);
     WriteBytes(objects, cut);
     constexpr std::string_view Why = "Open patrol in the map editor, look for missing objects, and save it. Its last "
                                      "save stopped before its end, so patrol.obj is not complete.";
 
-    for (const std::vector<std::string>& build :
-         {std::vector<std::string>{"build", "patrol"}, {"campaign", "frontier", "--build"}})
+    const MCScratchFolder sent(Group, "sent");
+    const std::filesystem::path list = sent.Path() / "changes.json";
+    WriteBytes(list, R"([{"paint": "Concrete 1", "area": [60, 60, 63, 63]}])");
+    const std::filesystem::path package = sent.Path() / "sent.mcgmap";
+
+    const auto refuses = [&](const std::vector<std::string>& command)
     {
-        const Ran ran = Run(build);
+        const Ran ran = Run(command);
         CHECK(ran.Code != Done);
         CHECK(Has(ran.Text, Why));
         CHECK_EQ(Bytes(objects), cut);
-    }
+    };
+
+    refuses({"build", "patrol"});
+    refuses({"campaign", "frontier", "--build"});
+    refuses({"edit", "patrol", list.string()});
+    // Nor one that seems built, its file an old copy put back.
+    std::filesystem::last_write_time(objects, built);
+    refuses({"pack", "patrol", "--author", "Kes", "--out", package.string()});
+    refuses({"pack", "frontier", "--author", "Kes", "--out", package.string()});
+    CHECK(!std::filesystem::exists(package));
 }
 
 TEST_CASE_ISOLATED("Campaign box: its distribution file is built and packed by the map command, a mission at a time")

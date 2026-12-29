@@ -30,8 +30,6 @@ namespace
     /// <summary>What stands in a files' name for what it can't have.</summary>
     constexpr char NAME_GAP = '_';
     constexpr char DASH = '-';
-    /// <summary>What the map command takes for an option (MapCommand.cpp), and not for a campaign or a mission.</summary>
-    constexpr std::string_view OPTION_START = "--";
     /// <summary>The number after the name of the second campaign with that name.</summary>
     constexpr int32_t SECOND = 2;
 
@@ -134,9 +132,10 @@ std::optional<std::string> whyNotCampaignFileName(const std::string& name)
         return "Use a short name with only the letters a to z, the numbers 0 to 9, _ and -.";
     }
 
-    if (name.starts_with(OPTION_START))
+    // The map command takes such a name for an option (MapCommand.cpp).
+    if (name.starts_with(DASH))
     {
-        return std::format("A name cannot start with {}.", OPTION_START);
+        return std::format("A name cannot start with {}.", DASH);
     }
 
     // With those letters alone, all that's wrong with a file's name is that it's a device's, as "aux".

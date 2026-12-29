@@ -203,6 +203,12 @@ struct SavedFiles
 /// </summary>
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
 
+/// <summary>
+/// Why no command writes or packs <paramref name="open"/>, whose file of objects ended too soon: no one sees what's missing
+/// (MapDocument::areObjectsLost). Nothing when it's whole.
+/// </summary>
+std::optional<std::string> whyObjectsLost(const CommandMap& open);
+
 /// <summary>A campaign of the map maker's: its text, and what its missions are in the game's folder.</summary>
 struct CommandCampaign
 {

@@ -637,6 +637,16 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
     return open;
 }
 
+std::optional<std::string> whyObjectsLost(const CommandMap& open)
+{
+    return open.document.areObjectsLost
+               ? std::optional(
+                     std::format("Open {0} in the map editor, look for missing objects, and save it. Its last "
+                                 "save stopped before its end, so {0}.obj is not complete.",
+                                 open.name))
+               : std::nullopt;
+}
+
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
 {
     if (isChangedSince(open))
@@ -730,12 +740,9 @@ CommandReport buildCommand(const CommandOptions& options)
         return CommandReport::notRun(*why);
     }
 
-    // No one sees what's missing as it's built.
-    if (map.document.areObjectsLost)
+    if (const std::optional<std::string> why = whyObjectsLost(map); why.has_value())
     {
-        return CommandReport::notRun(std::format("Open {} in the map editor, look for missing objects, and save it. "
-                                                 "Its last save stopped before its end, so {}.obj is not complete.",
-                                                 map.name, map.name));
+        return CommandReport::notRun(*why);
     }
 
     if (addProblems(report, map))

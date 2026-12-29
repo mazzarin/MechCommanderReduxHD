@@ -82,6 +82,11 @@ CommandReport editCommand(const CommandOptions& options)
         return CommandReport::notRun(whyMapStays(open));
     }
 
+    if (const std::optional<std::string> why = whyObjectsLost(open); why.has_value())
+    {
+        return CommandReport::notRun(*why);
+    }
+
     const EditPalette palette;
     const MapEditList list = readEditList(*text, palette.words(), open.map().maxRow * MAP_CELLS_PER_TILE);
 

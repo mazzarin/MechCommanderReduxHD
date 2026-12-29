@@ -130,12 +130,6 @@ private:
     /// <summary>What's known of a mission, looked at when it's first asked for.</summary>
     const Known& known(const std::string& mission);
     Known read(const std::string& mission);
-    /// <summary>
-    /// Builds the open map if it needs it and is as its files are: what the map command builds, the editor opens again,
-    /// without the steps to undo.
-    /// </summary>
-    /// <returns>False when the build failed, which was said.</returns>
-    bool buildOpenMap();
     void readCampaigns();
     void setOpen(std::string name, std::string text, MCCampaignSource source);
 

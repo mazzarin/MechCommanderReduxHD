@@ -41,7 +41,9 @@ BOOL CampaignWriteDialog::OnInitDialog()
     _part.SetRange32(0, WHOLE);
     showStep();
     SetTimer(UPDATE_TIMER, UPDATE_INTERVAL, nullptr);
-    return TRUE;
+    // Not to Cancel, its only button, which a key still down from the box before would press.
+    _part.SetFocus();
+    return FALSE;
 }
 
 void CampaignWriteDialog::showStep()
