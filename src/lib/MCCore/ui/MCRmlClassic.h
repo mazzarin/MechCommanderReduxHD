@@ -44,6 +44,15 @@ namespace MCRmlClassic
     float PixelsAStagePixel(Rml::Vector2i window, int stageWidth);
 
     /// <summary>
+    /// How far right and down of its place the stage is drawn, in the window's pixels, at <paramref name="scale"/> of them a
+    /// stage pixel: a hair where that isn't whole. A stage's row can then start at the very middle of a window's pixel (rows
+    /// 14 and 102 at 1080 lines), where a page's picture shows the row before and a picture laid over it from that row its
+    /// own, so a line grew a pixel thicker where a wide page's piece starts; a hair on, that pixel is the row before's for
+    /// both. The drawing alone (MCRmlRecorder::SetTransform): the mouse on a row's first pixel stays on that row.
+    /// </summary>
+    float DrawnOn(float scale);
+
+    /// <summary>
     /// The width of a stage 480 tall that fills a window of <paramref name="width"/> x <paramref name="height"/> (rounded
     /// down): wider than 640 in a window wider than 4:3, else 640.
     /// </summary>

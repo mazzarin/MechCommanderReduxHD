@@ -844,6 +844,11 @@ void MCRmlGameFonts::SetStageScale(float scale)
     State().StageScale = scale > 0.0f ? scale : 1.0f;
 }
 
+float MCRmlGameFonts::StageScale()
+{
+    return State().StageScale;
+}
+
 const MCRmlGameFonts::MCLettering& MCRmlGameFonts::Lettering(MCPart part)
 {
     return State().Letterings[static_cast<size_t>(part)];

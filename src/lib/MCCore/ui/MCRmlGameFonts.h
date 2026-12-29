@@ -71,6 +71,8 @@ namespace MCRmlGameFonts
     /// <see cref="StageSuffix"/>; their words are made again when it changed.
     /// </summary>
     void SetStageScale(float scale);
+    /// <summary>The scale last set (<see cref="SetStageScale"/>); 1 before CLASSIC's stage was shown.</summary>
+    float StageScale();
 
     /// <summary>
     /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the
