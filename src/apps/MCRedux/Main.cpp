@@ -331,13 +331,13 @@ namespace
             {
                 return MCFirstStart::TryAsk(
                     heading, text, buttons,
-                    {.MostLines = MostQuestionLines, .Log = log, .Painted = PaintsStart, .Kept = window});
+                    {.Log = log, .MostLines = MostQuestionLines, .Painted = PaintsStart, .Kept = window});
             },
             .OwnWindow =
                 [&log](std::string_view text, std::span<const std::string_view> buttons)
             {
                 return MCFirstStart::TryAsk(WhichGameHeading, text, buttons,
-                                            {.MostLines = MostQuestionLines, .Log = log});
+                                            {.Log = log, .MostLines = MostQuestionLines});
             },
             .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
             .Unfinished = [contentUpdates](const std::filesystem::path& folder)
