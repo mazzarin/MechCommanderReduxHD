@@ -1380,6 +1380,25 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: an HD piece's picture of <paramref name="pixels"/> (premultiplied RGBA), a band's (its top past 0) with
+    /// its first and last rows clear: the page under it shows there, whose own picture goes on past the band's edge and so
+    /// is drawn between its two rows at a window's pixel lying on the edge, where a piece has but its own.
+    /// </summary>
+    std::shared_ptr<const MCUiTexture> PieceTexture(int32_t width, int32_t height, std::vector<uint8_t> pixels,
+                                                    const MCRmlArt::MCWide& wide)
+    {
+        const size_t row = static_cast<size_t>(width) * PixelBytes;
+
+        if (wide.Top > 0 && height > wide.Height && pixels.size() >= row * 2)
+        {
+            std::fill_n(pixels.begin(), row, uint8_t{0});
+            std::fill_n(pixels.rbegin(), row, uint8_t{0});
+        }
+
+        return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), true);
+    }
+
+    /// <summary>
     /// Port-only: the app's piece <paramref name="wide"/> names, of <paramref name="set"/> (a fan campaign's own page's,
     /// its pixels hashed to <paramref name="pageHash"/>, by its name among them); clear when the app has none. Pixels are
     /// drawn at another size as 1998's pictures are. Any thread.
@@ -1420,12 +1439,18 @@ namespace
             return std::unexpected(bytes.error());
         }
 
-        std::expected<std::shared_ptr<const MCUiTexture>, std::string> texture =
-            DecodePng(*bytes, path, set == MCPieceSet::EarlierHd || set == MCPieceSet::Hd);
+        const bool hd = set == MCPieceSet::EarlierHd || set == MCPieceSet::Hd;
+        std::expected<std::shared_ptr<const MCUiTexture>, std::string> texture = DecodePng(*bytes, path, hd);
 
         if (!texture)
         {
             return std::unexpected(texture.error());
+        }
+
+        if (hd)
+        {
+            const MCUiTexture& made = **texture;
+            texture = PieceTexture(made.Width, made.Height, made.Pixels, wide);
         }
 
         return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = wide.Width, .Height = wide.Height};
@@ -1446,7 +1471,7 @@ namespace
             if (std::vector<uint8_t> rgba = DecodedColors(shape, colors); !rgba.empty())
             {
                 return MCRmlRecorder::MCLoaded{
-                    .Texture = MCRmlRecorder::MakeTexture(shape.Width, shape.Height, std::move(rgba), true),
+                    .Texture = PieceTexture(shape.Width, shape.Height, std::move(rgba), wide),
                     .Width = wide.Width,
                     .Height = wide.Height,
                 };

@@ -1978,7 +1978,7 @@ TEST_CASE_ISOLATED("game: a name dragged in CLASSIC's room keeps its size under 
     };
 
     // Picked at one spot, carried to an empty row of the PLAYER LIST, its words looked for, and put back.
-    const auto carry = [&](MCSpot name, int32_t textLeft, int32_t textTop)
+    const auto carry = [&](std::string_view list, MCSpot name, int32_t textLeft, int32_t textTop)
     {
         MCDisplay& display = *MCInput::Display();
         const std::pair from = At(name.X, name.Y, name.Right);
@@ -2046,10 +2046,11 @@ TEST_CASE_ISOLATED("game: a name dragged in CLASSIC's room keeps its size under 
         CHECK(lost <= letters * MostLost);
         CHECK(std::abs(carried - letters) <= letters * MostUneven);
 
-        if (const std::optional<std::string_view> shots = MCTest::Option("shots"); shots.has_value())
+        if (const std::optional<std::filesystem::path> shot =
+                MCMenusPictures::ShotPath(std::format("carried off {} {}x{}", list, during->Width, during->Height));
+            shot.has_value())
         {
-            CHECK(MCTestGame::SaveWholeWindow(std::filesystem::path(*shots) /
-                                              std::format("carried {}x{}.png", during->Width, during->Height)));
+            CHECK(MCTestGame::SaveWholeWindow(*shot));
         }
 
         MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, to.first, to.second, Frame);
@@ -2062,12 +2063,13 @@ TEST_CASE_ISOLATED("game: a name dragged in CLASSIC's room keeps its size under 
     {
         const MCTest::Scope window(std::format("{}x{}", width, height));
         SetWindow(width, height);
-        carry(PoolName(0), Places::PoolNameLeft + Places::PlayerTextLeft, Places::PoolNameTop + Places::PlayerTextTop);
+        carry("the list", PoolName(0), Places::PoolNameLeft + Places::PlayerTextLeft,
+              Places::PoolNameTop + Places::PlayerTextTop);
         Screen().Drop(host, MCRoomModel::Team1, 0);
         Settle();
         // From a team back onto the list, which takes them off it.
         const MCSpot place = TeamPlace(0, 0);
-        carry(place, Places::TeamPlaceLeft[0] + Places::TeamNameInset + Places::PlayerTextLeft,
+        carry("a team", place, Places::TeamPlaceLeft[0] + Places::TeamNameInset + Places::PlayerTextLeft,
               Places::TeamPlaceTop + Places::TeamNameInset + Places::PlayerTextTop);
         Screen().Drop(host, MCRoomModel::NoTeam, 0);
         Settle();

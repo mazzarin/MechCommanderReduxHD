@@ -564,8 +564,8 @@ namespace
         {
             if (const MCOptionalRef<MCStageFace> stage = Stage(handle); stage.has_value())
             {
-                return OnStagePixels(
-                    FontEngineInterfaceDefault::GetStringWidth(ShownLetters(stage->get()), string, shaping, prior));
+                return OnStagePixels(FontEngineInterfaceDefault::GetStringWidth(ShownLetters(stage->get()), string,
+                                                                                Shown(shaping), prior));
             }
 
             const MCFace* face = Ours(handle);
@@ -593,13 +593,18 @@ namespace
         {
             if (const MCOptionalRef<MCStageFace> stage = Stage(handle); stage.has_value())
             {
-                // Made at the window's size from the line's start, each of its pixels then one of the window's.
+                // Made at the window's size from the line's start, each of its pixels then one of the window's. The
+                // meshes hold the text's lines before this one, already placed.
+                std::vector<size_t> placed;
+                std::ranges::transform(meshes, std::back_inserter(placed),
+                                       [](const Rml::TexturedMesh& made) { return made.mesh.vertices.size(); });
                 const int width = FontEngineInterfaceDefault::GenerateString(
-                    render, ShownLetters(stage->get()), 0, string, {}, colour, opacity, shaping, meshes);
+                    render, ShownLetters(stage->get()), 0, string, {}, colour, opacity, Shown(shaping), meshes);
+                placed.resize(meshes.size());
 
-                for (Rml::TexturedMesh& textured : meshes)
+                for (size_t i = 0; i < meshes.size(); ++i)
                 {
-                    for (Rml::Vertex& vertex : textured.mesh.vertices)
+                    for (Rml::Vertex& vertex : std::span(meshes[i].mesh.vertices).subspan(placed[i]))
                     {
                         vertex.position = position + vertex.position / State().StageScale;
                     }
@@ -748,6 +753,14 @@ namespace
         {
             return LettersOf(
                 face, std::max(static_cast<int>(std::lround(static_cast<float>(face.Size) * State().StageScale)), 1));
+        }
+
+        /// <summary><paramref name="shaping"/> of letters at the window's size: its spacing in the window's pixels.</summary>
+        static Rml::TextShapingContext Shown(const Rml::TextShapingContext& shaping)
+        {
+            Rml::TextShapingContext shown = shaping;
+            shown.letter_spacing *= State().StageScale;
+            return shown;
         }
 
         /// <summary>The window's pixels <paramref name="width"/> in the stage's.</summary>

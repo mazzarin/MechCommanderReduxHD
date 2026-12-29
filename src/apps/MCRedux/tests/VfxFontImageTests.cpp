@@ -1092,6 +1092,25 @@ TEST_CASE_ISOLATED("menus: Saira on CLASSIC's stage is laid out in the stage's p
         CHECK(first.position.x >= 9.0f && first.position.x < 13.0f);
         CHECK(std::abs(read.x * picture.x / shown.x / scale - 1.0f) <= Rounding);
         CHECK(std::abs(read.y * picture.y / shown.y / scale - 1.0f) <= Rounding);
+
+        // A text's second line goes into the same meshes, and leaves the first where it was.
+        const std::vector<Rml::Vertex> line = meshes.front().mesh.vertices;
+        engine.GenerateString(render, staged, 0, word, {10.0f, 60.0f}, {}, 1.0f, shaping, meshes);
+        const std::vector<Rml::Vertex>& lines = meshes.front().mesh.vertices;
+        REQUIRE_EQ(lines.size(), line.size() * 2);
+
+        for (size_t i = 0; i < line.size(); ++i)
+        {
+            const Rml::Vector2f below = lines[line.size() + i].position - lines[i].position;
+            CHECK(lines[i].position == line[i].position);
+            CHECK(std::abs(below.x) <= Rounding);
+            CHECK(std::abs(below.y - 40.0f) <= Rounding);
+        }
+
+        // The letters' spacing is the stage's pixels too.
+        const Rml::TextShapingContext spaced{language, Rml::Style::Direction::Auto, Rml::Style::FontKerning::Auto,
+                                             3.0f};
+        CHECK(std::abs(engine.GetStringWidth(staged, word, spaced) - engine.GetStringWidth(plain, word, spaced)) <= 1);
     }
 
     MCRmlGameFonts::SetStageScale(1.0f);

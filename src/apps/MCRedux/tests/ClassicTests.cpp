@@ -6262,8 +6262,15 @@ TEST_CASE_ISOLATED(
     WriteFilledPng(ui / header.Piece, pieceWidth, rows, PixelGrey);
     WriteFilledPng(ui / MCRmlArt::EarlierHdPath(header.Piece), pieceWidth * HdScale, rows * HdScale, EarlierGrey);
     WriteFilledPng(ui / MCRmlArt::HdPath(header.Piece), pieceWidth * HdScale, rows * HdScale, AppGrey);
-    WriteFilledPng(ui / MCRmlArt::HdPath(metal.Piece), MCPainter::PieceWidth(metal) * HdScale,
-                   (metal.Bottom - metal.Top) * HdScale, AppGrey);
+    // The metal's in every set and the campaign's pack too, though only today's is to go on to the frame.
+    const int metalWidth = MCPainter::PieceWidth(metal);
+    const int metalRows = metal.Bottom - metal.Top;
+    WriteFilledPng(ui / metal.Piece, metalWidth, metalRows, PixelGrey);
+    WriteFilledPng(ui / MCRmlArt::EarlierHdPath(metal.Piece), metalWidth * HdScale, metalRows * HdScale, EarlierGrey);
+    WriteFilledPng(ui / MCRmlArt::HdPath(metal.Piece), metalWidth * HdScale, metalRows * HdScale, AppGrey);
+    WriteFilledPng(ui / MCRmlArt::OwnPiecePath(ownHash, metal.Top), metalWidth, metalRows, OwnPixelRust);
+    MCTestArchive::WriteBytes(pieces / (MCHdArt::PictureName(MCHdArt::PieceHash(ownHash, metal.Top)) + ".hdf"),
+                              FilledHdf(metalWidth, metalRows, PackScale, OwnRust));
     // The app's piece of the campaign's page's pixels.
     WriteFilledPng(ui / MCRmlArt::OwnPiecePath(ownHash, header.Top), pieceWidth, rows, OwnPixelRust);
     const MCRmlFiles files(ui);
@@ -6325,10 +6332,23 @@ TEST_CASE_ISOLATED(
             FAIL(loaded.error());
         }
 
+        // An HD piece's: a row in from its top, whose own is the page's to show.
         const MCUiTexture& texture = *loaded->Texture;
-        REQUIRE(texture.Pixels.size() >= PixelBytes);
-        return std::tuple{SDL_Color{texture.Pixels[0], texture.Pixels[1], texture.Pixels[2], texture.Pixels[3]},
-                          texture.Width, texture.Height, loaded->Width, loaded->Height};
+        const size_t row = static_cast<size_t>(texture.Width) * PixelBytes;
+        const bool hdPiece = texture.Height > loaded->Height;
+        REQUIRE(texture.Pixels.size() >= row * (hdPiece ? 3 : 1));
+        const std::span<const uint8_t> in = std::span(texture.Pixels).subspan(hdPiece ? row : 0);
+        return std::tuple{SDL_Color{in[0], in[1], in[2], in[3]}, texture.Width, texture.Height, loaded->Width,
+                          loaded->Height};
+    };
+
+    // Whether a piece's first and last rows are clear, the page's own shown there.
+    const auto edgesClear = [](const std::expected<MCRmlRecorder::MCLoaded, std::string>& loaded)
+    {
+        REQUIRE(loaded.has_value());
+        const std::span<const uint8_t> pixels = loaded->Texture->Pixels;
+        REQUIRE(pixels.size() >= PixelBytes);
+        return pixels[PixelBytes - 1] == 0 && pixels.back() == 0;
     };
 
     const auto near = [](SDL_Color a, SDL_Color b)
@@ -6408,13 +6428,14 @@ TEST_CASE_ISOLATED(
             if (ahead)
             {
                 MCRmlArt::SetReadsAtOnce(true);
-                const std::array sources = {headerPiece};
+                const std::array sources = {headerPiece, framePiece};
                 read = MCRmlArt::ReadAhead(sources, hd, files);
             }
 
             const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, hd, files));
             CHECK_EQ(colour.a != 0, shown.has_value());
             CHECK(!shown.has_value() || near(colour, *shown));
+            CHECK_EQ(edgesClear(MCRmlArt::Load(headerPiece, hd, files)), !shown.has_value() || height > shownHeight);
             const SDL_Color atFrame = std::get<0>(first(MCRmlArt::Load(framePiece, hd, files)));
             CHECK_EQ(atFrame.a != 0, hd && folder == currentPack);
             CHECK(atFrame.a == 0 || near(atFrame, AppGrey));
@@ -6446,12 +6467,13 @@ TEST_CASE_ISOLATED(
         if (ahead)
         {
             MCRmlArt::SetReadsAtOnce(true);
-            const std::array sources = {headerPiece, panePiece};
+            const std::array sources = {headerPiece, panePiece, framePiece};
             read = MCRmlArt::ReadAhead(sources, true, files);
         }
 
         const auto [colour, width, height, shownWidth, shownHeight] = first(MCRmlArt::Load(headerPiece, true, files));
         CHECK(near(colour, OwnRust));
+        CHECK(edgesClear(MCRmlArt::Load(headerPiece, true, files)));
         CHECK_EQ(width, pieceWidth * PackScale);
         CHECK_EQ(height, rows * PackScale);
         CHECK_EQ(shownWidth, pieceWidth);
@@ -6477,7 +6499,7 @@ TEST_CASE_ISOLATED(
         if (ahead)
         {
             MCRmlArt::SetReadsAtOnce(true);
-            const std::array sources = {headerPiece, panePiece};
+            const std::array sources = {headerPiece, panePiece, framePiece};
             read = MCRmlArt::ReadAhead(sources, false, files);
         }
 
@@ -6958,6 +6980,56 @@ namespace
     }
 
     /// <summary>
+    /// Each band's edges as the window shows them: every row of the window about an edge is as bright right of where the
+    /// band's piece starts as left of it, where the page's own picture is.
+    /// </summary>
+    void CheckBandEdges(std::span<const MCPainter::MCBand> bands, int extra)
+    {
+        // 1998's lines differ by 38 along an edge; a line a window's pixel thicker past a piece's start, by 120 and more.
+        constexpr double MostApart = 60;
+        constexpr int Reach = 36;
+        constexpr int Past = 5;
+        const auto window = MCInput::Display()->ReadWindow();
+        REQUIRE(window.has_value());
+        const float scale = MCRmlClassic::PixelsAStagePixel({window->Width, window->Height},
+                                                            MCRmlClassic::FillingWidth(window->Width, window->Height));
+        const auto level = [&](int row, int from, int to)
+        {
+            const int left = static_cast<int>(static_cast<float>(from) * scale);
+            const int right = static_cast<int>(static_cast<float>(to) * scale);
+            double sum = 0;
+
+            for (int x = left; x < right; ++x)
+            {
+                const SDL_Color pixel = window->Pixels[static_cast<size_t>(row) * static_cast<size_t>(window->Width) +
+                                                       static_cast<size_t>(x)];
+                sum += (pixel.r + pixel.g + pixel.b) / 3.0;
+            }
+
+            return sum / (right - left);
+        };
+
+        for (const MCPainter::MCBand& band : bands)
+        {
+            for (const int edge : {band.Top, band.Bottom})
+            {
+                const int first = std::max(static_cast<int>(static_cast<float>(edge - 1) * scale), 0);
+                const int last = std::min(static_cast<int>(static_cast<float>(edge + 1) * scale), window->Height - 1);
+
+                for (int row = first; row <= last; ++row)
+                {
+                    const double before = level(row, band.SliceLeft - Reach, band.SliceLeft);
+                    const double after =
+                        level(row, band.SliceLeft + Past, band.SliceLeft + Past + std::min(extra, Reach));
+                    const MCTest::Scope scope(
+                        std::format("the edge at {}, the window's row {}: {:.0f}, {:.0f}", edge, row, before, after));
+                    CHECK(std::abs(before - after) <= MostApart);
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// A page looked at (<paramref name="check"/>, given whether HD art is on) in windows of the players' shapes, the
     /// 3:2 Mac's to 32:9, in 1998's pixels and then, with --hd-pack, in the pack's HD art; --shots saves each.
     /// </summary>
@@ -7028,7 +7100,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide campaign pages show no join in their me
                              const std::span<const MCWideStrip> strips =
                                  tab == MCTab::Briefing ? std::span<const MCWideStrip>(BriefingStrips)
                                                         : std::span<const MCWideStrip>(InventoryStrips);
-                             CheckWideStrips(strips, MCCampaignMenu::Screen()->get().Classic()->get().LeftExtra(), hd);
+                             const int extra = MCCampaignMenu::Screen()->get().Classic()->get().LeftExtra();
+                             CheckWideStrips(strips, extra, hd);
+                             CheckBandEdges(tab == MCTab::Briefing
+                                                ? std::span<const MCPainter::MCBand>(MCClassicTokens::Campaign::Bands)
+                                                : MCClassicTokens::InventoryList::PageBands,
+                                            extra);
                          });
     }
 }
@@ -7054,8 +7131,9 @@ TEST_CASE_ISOLATED("game: CLASSIC's wide room shows no join in its metal and not
                      [](bool hd)
                      {
                          const auto [width, height] = WindowPixels();
-                         CheckWideStrips(RoomStrips,
-                                         MCRmlClassic::FillingWidth(width, height) - MCRmlClassic::ScreenWidth, hd);
+                         const int extra = MCRmlClassic::FillingWidth(width, height) - MCRmlClassic::ScreenWidth;
+                         CheckWideStrips(RoomStrips, extra, hd);
+                         CheckBandEdges(MCClassicTokens::Room::Bands, extra);
                      });
 }
 

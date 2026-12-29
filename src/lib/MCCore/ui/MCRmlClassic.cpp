@@ -18,6 +18,13 @@ namespace
     /// <summary>The stage's width in its own pixels, where it isn't 640 (a page filling a wide window).</summary>
     constexpr const char* StageWidthAttribute = "stage-width";
 
+    /// <summary>
+    /// How far right and down the stage lies on the window, in its pixels, where a stage pixel isn't a whole number of them:
+    /// a stage's row can then start at the very middle of a window's pixel (rows 14 and 102 at 1080 lines), where a page's
+    /// picture shows the row before and a picture laid over it from that row its own, so a line grew a pixel thicker where
+    /// a wide page's piece starts. A hair on, that pixel is the row before's for both.
+    /// </summary>
+    constexpr float OffTheMiddle = 1.0f / 64.0f;
     /// <summary>How much larger than their place whole letters may be: a hair, so a view just short of a whole scale has
     /// it.</summary>
     constexpr float LettersMostOver = 1.02f;
@@ -71,8 +78,10 @@ namespace
             _FittedWidth = stageWidth;
             const float scaleX = static_cast<float>(view.Width) / static_cast<float>(stageWidth);
             const float scaleY = static_cast<float>(view.Height) / static_cast<float>(MCRmlClassic::ScreenHeight);
+            const float off = scaleY == std::round(scaleY) ? 0.0f : OffTheMiddle;
             SetProperty("transform",
-                        std::format("translate({}px, {}px) scale({}, {})", view.X, view.Y, scaleX, scaleY));
+                        std::format("translate({}px, {}px) scale({}, {})", static_cast<float>(view.X) + off,
+                                    static_cast<float>(view.Y) + off, scaleX, scaleY));
         }
 
     private:
