@@ -8850,6 +8850,9 @@ namespace
     constexpr std::string_view NoTradesPort = "29536";
     constexpr std::string_view ComStarPort = "29538";
     constexpr std::string_view GuestsTradePort = "29540";
+    /// <summary>What an offer asks, and what its other seat has. (Not a test's own: Visual C++ has none of those as a
+    /// parameter's default.)</summary>
+    constexpr int32_t OfferPoints = 500;
 
     /// <summary>The trades <paramref name="room"/>'s guest of seat <paramref name="seat"/> was told, with the word on each.</summary>
     std::vector<std::pair<MCCoopTradeAct, uint32_t>> TradesTold(const MCPlanningRoom& room, size_t seat)
@@ -9163,16 +9166,15 @@ TEST_CASE_ISOLATED("game: a co-op offer goes everywhere once it's answered, repl
         return;
     }
 
-    constexpr int32_t Points = 500;
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
     MCPlanningRoom room(OffersPort, ThreeSeats);
     const MCToTrade has(IronsideSeat);
-    CompanyOf(KestrelSeat).ResourcePoints = Points;
+    CompanyOf(KestrelSeat).ResourcePoints = OfferPoints;
     Session().SeatChanged(KestrelSeat);
     const std::vector<std::string> before = AllHeld();
-    const auto offerOf = [](uint32_t number, const MCCoopTraded& thing, int32_t asks = Points)
+    const auto offerOf = [](uint32_t number, const MCCoopTraded& thing, int32_t asks = OfferPoints)
     {
         return MCCoopTrade{.Number = number,
                            .From = static_cast<uint8_t>(IronsideSeat),
@@ -9210,7 +9212,7 @@ TEST_CASE_ISOLATED("game: a co-op offer goes everywhere once it's answered, repl
     CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make,
                  offerOf(2, {.Kind = MCCoopThing::Part, .Thing = has.MasterID, .Count = 1000})),
              MCCoopTradeAct::Refused);
-    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(3, mech, Points + 1)), MCCoopTradeAct::Refused);
+    CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(3, mech, OfferPoints + 1)), MCCoopTradeAct::Refused);
     CHECK(Session().Offers().empty());
 
     // Out: another's word on it, and an answer to one that isn't it, do nothing.
@@ -9259,7 +9261,7 @@ TEST_CASE_ISOLATED("game: a co-op offer goes everywhere once it's answered, repl
     CHECK(Told(room, 9, MCCoopTradeAct::Off));
 
     // Its other player gone: off, and nothing for one who isn't there.
-    CompanyOf(KestrelSeat).ResourcePoints = Points;
+    CompanyOf(KestrelSeat).ResourcePoints = OfferPoints;
     Session().SeatChanged(KestrelSeat);
     CHECK_EQ(say(IronsideSeat, MCCoopTradeAct::Make, offerOf(10, pilot)), MCCoopTradeAct::Out);
     const uint32_t ironside = room.Player(IronsideSeat);
