@@ -4,6 +4,9 @@
 #include "lib/MCOptionalRef.h"
 #include "ui/MCRmlMenus.h"
 
+#include <format>
+#include <source_location>
+
 // Port-only (SPEC-menus.md, the remade screens in the game): the game's menus' RmlUi, started over its display the
 // first time a remade screen is wanted and stopped at the game's end, and each remade screen as one of the screen flow's
 // kinds (gui/MCScreenFlow.h), so it and the 1998 screens hand over to each other: made on the menus' layer at its

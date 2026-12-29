@@ -105,6 +105,12 @@ std::string MCRmlDialog::Escape(std::string_view text)
             case '"':
                 escaped += "&quot;";
                 break;
+            case '{':
+                escaped += "&#123;";
+                break;
+            case '}':
+                escaped += "&#125;";
+                break;
             default:
                 escaped += c;
                 break;

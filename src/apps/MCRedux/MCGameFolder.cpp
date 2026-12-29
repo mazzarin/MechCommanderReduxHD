@@ -565,7 +565,10 @@ namespace
         }
 
         SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_TITLE_STRING, "Locate MechCommander Gold");
+#ifndef __linux__
+        // (zenity 4, a Linux desktop's where it has no portal, shows no folder dialog given a word for its button.)
         SDL_SetStringProperty(properties, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, "Choose");
+#endif
         SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, OnFolderChosen, &answer, properties);
 
         for (;;)

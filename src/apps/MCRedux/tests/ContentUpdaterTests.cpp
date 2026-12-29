@@ -6146,6 +6146,33 @@ TEST_CASE_ISOLATED(
     SDL_Quit();
 }
 
+TEST_CASE_ISOLATED("first start: the painted question shows folders whose names have braces")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    const MCPaintedLook painted(1);
+
+    if (painted.Look != nullptr)
+    {
+        constexpr std::array<std::string_view, 4> Words = {"1. Gold", "2. Gold}}", "3. {{Gold", "QUIT"};
+        painted.Look->Ask("1. /games/Gold", Words, MCFirstStart::MostLines);
+        const float line = painted.Look->PlaceOf("say").h;
+        painted.Look->Ask("1. /games/Gold\n2. /games/Gold}}\n3. /games/{{Gold", Words, MCFirstStart::MostLines);
+        painted.Look->DrawQuestion("WHICH COPY OF MECHCOMMANDER GOLD?", 0);
+        const std::vector<SDL_FRect> buttons = painted.Look->Buttons();
+        REQUIRE_EQ(buttons.size(), Words.size());
+        // Each has all its words.
+        CHECK(buttons[1].w > buttons[0].w);
+        CHECK(buttons[2].w > buttons[0].w);
+        CHECK(painted.Look->PlaceOf("say").h >= 3 * line);
+    }
+
+    SDL_Quit();
+}
+
 TEST_CASE_ISOLATED(
     "first start: the painted progress keeps its lines inside the window, one under another, at any scale")
 {

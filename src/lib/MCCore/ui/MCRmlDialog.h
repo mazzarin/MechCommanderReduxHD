@@ -77,7 +77,10 @@ public:
     bool TakesKeys() const override;
     bool OnRawKey(const SDL_KeyboardEvent& key) override;
 
-    /// <summary>Text made safe to put in a document (its markup's characters as entities).</summary>
+    /// <summary>
+    /// Text made safe to put in a document: its markup's characters as entities, and its braces, which RmlUi's own
+    /// EncodeRml leaves: a name with "}}" in it is an expression to it, and nothing beside that name is made.
+    /// </summary>
     static std::string Escape(std::string_view text);
 
 protected:

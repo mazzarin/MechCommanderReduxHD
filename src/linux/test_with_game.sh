@@ -85,7 +85,8 @@ cd "$repository"
 export SDL_AUDIO_DRIVER=dummy
 fits=$(($(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1024 / TEST_MEGABYTES))
 jobs=$(nproc)
-[ "$fits" -ge "$jobs" ] || jobs=$((fits > 0 ? fits : 1))
+# (One more process runs the tests that share one, beside the jobs.)
+[ "$fits" -gt "$jobs" ] || jobs=$((fits > 2 ? fits - 1 : 1))
 given=$game
 game=$work/game
 

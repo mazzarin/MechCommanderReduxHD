@@ -40,6 +40,11 @@ namespace MCContentAtStart
         bool NoSetup = false;
         /// <summary>How the first start's windows open (the tests': hidden, their answer given).</summary>
         MCFirstStart::MCWindowOptions Window;
+        /// <summary>
+        /// Tells the player why the start ends where its window can't open; none, it's only logged (Linux's message box:
+        /// started from the desktop, a game that ends without a word looks broken).
+        /// </summary>
+        std::function<void(const std::string& why)> Tell;
         /// <summary>How long a lobby's start means the swap to take, at most (the tests': no time at all).</summary>
         std::chrono::steady_clock::duration LobbyTime = MCContentSwap::LobbyStartTime;
     };

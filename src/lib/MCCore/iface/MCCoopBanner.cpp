@@ -4,12 +4,12 @@
 #include "iface/MCTacticalInterface.h"
 #include "logistics/MCChatView.h"
 #include "mission/MCCoopIds.h"
+#include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
-#include <RmlUi/Core/StringUtilities.h>
 
 namespace
 {
@@ -75,7 +75,7 @@ void MCCoopBanner::Follow()
 
     if (pausedBy.has_value())
     {
-        who->get().SetInnerRML(Rml::StringUtilities::EncodeRml(pausedBy->Name));
+        who->get().SetInnerRML(MCRmlDialog::Escape(pausedBy->Name));
         who->get().SetClassNames(std::format("{} {}", WhoClass, MCChatView::ColourOf(pausedBy->PlayerNumber)));
     }
 

@@ -20,9 +20,11 @@ std::expected<void, std::string> MCUiPainter::Draw(const std::shared_ptr<const M
 
     if (const auto drawn = _Chip->Draw(draws, 1.0f); !drawn)
     {
-        SDL_Log("The window's picture isn't drawn by the graphics chip (%s): the CPU draws the next",
+        SDL_Log("The window's picture isn't drawn by the graphics chip (%s): the CPU draws it",
                 drawn.error().What.c_str());
         _Chip.reset();
+        // This one too: a window that waits for the player draws no next until something happens.
+        return DrawWithoutChip(*draws);
     }
 
     return {};

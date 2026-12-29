@@ -2,13 +2,13 @@
 #include "MCFirstStartPainting.h"
 #include "platform/MCUiDraws.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlRecorder.h"
 #include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
-#include <RmlUi/Core/StringUtilities.h>
 
 namespace
 {
@@ -116,7 +116,7 @@ namespace
         while (!line.empty())
         {
             const size_t end = std::min(line.find_first_of(Breaks), line.size() - 1) + 1;
-            made += std::format("<span>{}</span>", Rml::StringUtilities::EncodeRml(std::string(line.substr(0, end))));
+            made += std::format("<span>{}</span>", MCRmlDialog::Escape(line.substr(0, end)));
             line.remove_prefix(end);
         }
 
@@ -136,7 +136,7 @@ namespace
             const std::string_view line(part);
             made += line.empty()         ? "<p class=\"gap\"></p>"
                     : line.contains('/') ? std::format("<p>{}</p>", WithFolder(line))
-                                         : std::format("<p>{}</p>", Rml::StringUtilities::EncodeRml(std::string(line)));
+                                         : std::format("<p>{}</p>", MCRmlDialog::Escape(line));
         }
 
         return made;
@@ -218,7 +218,7 @@ Rml::Element& MCFirstStartPainting::Part(const std::string& id) const
 
 void MCFirstStartPainting::Say(const std::string& id, std::string_view text) const
 {
-    Part(id).SetInnerRML(Rml::StringUtilities::EncodeRml(std::string(text)));
+    Part(id).SetInnerRML(MCRmlDialog::Escape(text));
 }
 
 void MCFirstStartPainting::SayHeading(std::string_view heading) const
@@ -350,7 +350,7 @@ void MCFirstStartPainting::Ask(std::string_view text, std::span<const std::strin
 
     for (const std::string_view button : buttons)
     {
-        answers += std::format("<div class=\"answer\">{}</div>", Rml::StringUtilities::EncodeRml(std::string(button)));
+        answers += std::format("<div class=\"answer\">{}</div>", MCRmlDialog::Escape(button));
     }
 
     _Screen->Document()->get().SetClass(AsksClass, true);

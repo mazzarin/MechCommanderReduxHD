@@ -62,6 +62,15 @@ namespace
         };
     }
 
+    /// <summary>Tells the player why the start ends, where no window can (<see cref="MCStart::Tell"/>).</summary>
+    void Tell(const MCStart& start, const std::string& why)
+    {
+        if (start.Tell)
+        {
+            start.Tell(why);
+        }
+    }
+
     /// <summary>
     /// Whether the folder holds a Windows Redux HD, and this program is another system's: its files stay. One that can't
     /// be looked at counts as held, as this system's game uses none of them.
@@ -107,7 +116,15 @@ namespace
             const std::string text = MCFirstStart::Said(
                 std::format("{}.\n\n{}{}", problem, RecoveryStep, repairs ? std::format(" {}", RepairStep) : ""),
                 start.Window);
-            const std::optional<size_t> answer = MCFirstStart::Ask(RecoveryHeading, text, buttons, start.Window);
+            const auto asked = MCFirstStart::TryAsk(RecoveryHeading, text, buttons, start.Window);
+
+            if (!asked)
+            {
+                Tell(start, std::format("The game's files can't be played: {}.\n\n{}", problem, RecoveryStep));
+                return false;
+            }
+
+            const std::optional<size_t> answer = *asked;
 
             if (!answer || buttons[*answer] == MCFirstStart::QuitButton)
             {
@@ -292,6 +309,9 @@ namespace
         if (!done)
         {
             SDL_Log("Updates: the game's content can't come: %s", done.error().c_str());
+
+            Tell(start, std::format("The game's download can't start: {}.", done.error()));
+
             return MCOutcome::Failed;
         }
 
@@ -367,6 +387,7 @@ namespace
             // (Elsewhere a question that can't be shown ends the start as QUIT does.)
             if (!asked && start.NoSetup)
             {
+                Tell(start, held ? std::string(HeldText) : MCFirstStart::ProblemSentence({}));
                 return MCOutcome::Failed;
             }
 

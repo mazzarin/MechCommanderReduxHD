@@ -3,6 +3,7 @@
 #include "IconPaths.h"
 #include "ThemeColors.h"
 #include "platform/MCWindows1252.h"
+#include "ui/MCRmlDialog.h"
 #include "window/IconPicture.h"
 #include "window/WindowNumbers.h"
 
@@ -11,7 +12,6 @@
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <RmlUi/Core/Factory.h>
-#include <RmlUi/Core/StringUtilities.h>
 
 #include <format>
 #include <fstream>
@@ -122,7 +122,7 @@ std::string uiText(const CString& text)
 
 std::string uiText(std::string_view text)
 {
-    return Rml::StringUtilities::EncodeRml(std::string(text));
+    return MCRmlDialog::Escape(text);
 }
 
 std::string signRml(FindingTone tone)

@@ -316,21 +316,29 @@ namespace
     /// name="install"/>, where <paramref name="offersDownload"/>: in the start's painted <paramref name="window"/>; else
     /// in a message box, or in a plain window where the desktop shows none. An install there that has lost its game is
     /// told of: there's no setup to run again, and the download gets what's missing. A folder picked where a download
-    /// isn't finished goes on with it, in a build that updates its content (<paramref name="contentUpdates"/>).
+    /// isn't finished goes on with it, in a build that updates its content (<paramref name="contentUpdates"/>). Its windows
+    /// copy <paramref name="log"/> for the player who asks.
     /// </summary>
     MCGameFolder::MCAskOptions LinuxQuestion(const std::filesystem::path& install, bool offersDownload,
-                                             bool contentUpdates, MCFirstStart::MCKeptWindow& window)
+                                             bool contentUpdates, const MCFirstStart::MCStartLog& log,
+                                             MCFirstStart::MCKeptWindow& window)
     {
         using MCContentUpdater::MCSetupInstall;
         MCGameFolder::MCAskOptions options{
             .Painted =
-                [&window](std::string_view heading, std::string_view text, std::span<const std::string_view> buttons)
+                [&log, &window](std::string_view heading, std::string_view text,
+                                std::span<const std::string_view> buttons)
             {
-                return MCFirstStart::TryAsk(heading, text, buttons,
-                                            {.MostLines = MostQuestionLines, .Painted = PaintsStart, .Kept = window});
+                return MCFirstStart::TryAsk(
+                    heading, text, buttons,
+                    {.MostLines = MostQuestionLines, .Log = log, .Painted = PaintsStart, .Kept = window});
             },
-            .OwnWindow = [](std::string_view text, std::span<const std::string_view> buttons)
-            { return MCFirstStart::TryAsk(WhichGameHeading, text, buttons, {.MostLines = MostQuestionLines}); },
+            .OwnWindow =
+                [&log](std::string_view text, std::span<const std::string_view> buttons)
+            {
+                return MCFirstStart::TryAsk(WhichGameHeading, text, buttons,
+                                            {.MostLines = MostQuestionLines, .Log = log});
+            },
             .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
             .Unfinished = [contentUpdates](const std::filesystem::path& folder)
             { return AwaitsInstall(folder, contentUpdates); }};
@@ -368,10 +376,11 @@ namespace
     /// download waits in, the current and the program's folder too, and MCREDUX_CHOOSE_FOLDER before both. The folder is
     /// empty when the player quits; an error naming every folder tried when --data names no game (a script gets no
     /// questions), or why the question can't be asked. Linux's question opens <paramref name="window"/>, and leaves it
-    /// open.
+    /// open; it copies <paramref name="log"/> for the player who asks.
     /// </summary>
     std::expected<MCGameFound, std::string> FindGameData(const std::filesystem::path& dataArgument,
                                                          const std::filesystem::path& userFolder, bool contentUpdates,
+                                                         [[maybe_unused]] const MCFirstStart::MCStartLog& log,
                                                          [[maybe_unused]] MCFirstStart::MCKeptWindow& window)
     {
         std::vector<std::filesystem::path> candidates;
@@ -475,7 +484,7 @@ namespace
             // on where one stopped and gets what an install there has lost.
             const bool offersDownload = contentUpdates && !install.empty() &&
                                         (!MCGameFolder::HasGameData(install) || AwaitsInstall(install, contentUpdates));
-            question = LinuxQuestion(install, offersDownload, contentUpdates, window);
+            question = LinuxQuestion(install, offersDownload, contentUpdates, log, window);
 #else
             const bool offersDownload = false;
 #endif
@@ -833,7 +842,11 @@ namespace
 #endif
                 .Window = {.Log = log,
                            .Painted = PaintsStart,
-                           .Kept = PaintsStart ? MCOptionalRef<MCFirstStart::MCKeptWindow>(window) : std::nullopt}};
+                           .Kept = PaintsStart ? MCOptionalRef<MCFirstStart::MCKeptWindow>(window) : std::nullopt},
+#ifdef __linux__
+                .Tell = [](const std::string& why) { ReportEarlyStop(why); }
+#endif
+        };
     }
 
     /// <summary>
@@ -1157,7 +1170,10 @@ int main(int argc, char** argv)
     const bool contentUpdates = !rootKeys.empty();
     // The start's painted window, closed before the game's own opens, before what a message box says, and before SDL ends.
     MCFirstStart::MCKeptWindow startWindow;
-    const auto gameFound = FindGameData(options->DataFolder, options->UserFolder, contentUpdates, startWindow);
+    // The start's log, kept until the game opens, for its windows to copy (the game keeps none on Windows).
+    MCFirstStart::MCStartLog startLog;
+    const auto gameFound =
+        FindGameData(options->DataFolder, options->UserFolder, contentUpdates, startLog, startWindow);
 
     if (!gameFound || gameFound->Folder.empty())
     {
@@ -1227,8 +1243,6 @@ int main(int argc, char** argv)
         updates ? MCUpdateLock::Open(options->DataFolder, MCUpdateLock::GameLock) : nullptr;
     const MCOptionalRef<MCUpdateLock> heldLock =
         gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock) : std::nullopt;
-    // The start's log, kept until the game opens, for its windows to copy (the game keeps none on Windows).
-    MCFirstStart::MCStartLog startLog;
     const MCContentAtStart::MCStart start = StartFor(*options, rootKeys, startLog, startWindow);
 
     if (played.Updates && !MCContentAtStart::SwapStaged(start, options->GameCommandLine, heldLock))

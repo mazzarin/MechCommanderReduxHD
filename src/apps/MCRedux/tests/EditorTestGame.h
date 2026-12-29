@@ -141,7 +141,7 @@ public:
         TakeFolder(game / Data / MissionsName, DataFolder() / MissionsName);
         TakeFolder(game / MapsName, _Folder.Path() / MapsName);
         LinkMissing(game, _Folder.Path());
-        LinkMissing(game / Data, DataFolder());
+        LinkMissing(Found(game / Data), DataFolder());
     }
 
     /// <summary>Puts the game's map <paramref name="name"/> in the folder, out of the game's archives.</summary>
