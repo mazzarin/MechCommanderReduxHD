@@ -45,5 +45,9 @@ is named at the end, with its first failed checks above. To see how far the suit
 grep -c '^\[ PROC \]' linux-game-results/suite.txt
 ```
 
+On a machine without a graphics card, Mesa's processor-drawn OpenGL rounds two pictures its own way, and their tests fail by
+it: "game: the campaign's screens are drawn by the graphics chip as by the CPU, CLASSIC" (one column of pixels beside the
+tabs) and "game: the mission results screen matches the recorded frames" (one level of colour). Any other failure is news.
+
 The results have the game's texts and art in them. Look at them, then delete them: they don't go in the repository, in a
 GitHub run or anywhere else public.

@@ -18,7 +18,16 @@ std::expected<void, std::string> MCUiPainter::Draw(const std::shared_ptr<const M
         return DrawWithoutChip(*draws);
     }
 
-    if (const auto drawn = _Chip->Draw(draws, 1.0f); !drawn)
+    auto drawn = _Chip->Draw(draws, 1.0f);
+
+    // The renderer runs what it was given only later, and the present says nothing of a failure then: run here, as the
+    // game's own menus are (MCSdlPresenter).
+    if (drawn && !SDL_FlushRenderer(&_Renderer))
+    {
+        drawn = std::unexpected(MCUiSdl::MCFailure{.What = SDL_GetError(), .PartlyDrawn = true});
+    }
+
+    if (!drawn)
     {
         SDL_Log("The window's picture isn't drawn by the graphics chip (%s): the CPU draws it",
                 drawn.error().What.c_str());

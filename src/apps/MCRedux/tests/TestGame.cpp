@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCInterfaceTypes.h"
-#include "MCGameFolder.h"
+#include "../MCGameFolder.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"

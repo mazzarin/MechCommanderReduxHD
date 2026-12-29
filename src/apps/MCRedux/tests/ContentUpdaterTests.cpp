@@ -6159,9 +6159,7 @@ TEST_CASE_ISOLATED("first start: the painted question shows folders whose names 
         return;
     }
 
-    const MCPaintedLook painted(1);
-
-    if (painted.Look != nullptr)
+    if (const MCPaintedLook painted(1); painted.Look != nullptr)
     {
         constexpr std::array<std::string_view, 4> Words = {"1. Gold", "2. Gold}}", "3. {{Gold", "QUIT"};
         painted.Look->Ask("1. /games/Gold", Words, MCFirstStart::MostLines);

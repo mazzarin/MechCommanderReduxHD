@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "MCMemorySystem.h"
+#include "../MCMemorySystem.h"
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
