@@ -14,6 +14,7 @@
 #include "update/MCHttpSource.h"
 #include "update/MCInstalled.h"
 #include "update/MCReleaseFile.h"
+#include "update/MCReleaseHosts.h"
 #include "update/MCSetupBackend.h"
 #include "update/MCSignedFile.h"
 #include "update/MCUpdateDisk.h"
@@ -1124,11 +1125,11 @@ TEST_CASE("setup download: letting go of it ends its download at once, even whil
 }
 
 /// <summary>
-/// Tool: <c>--content-install &lt;game folder&gt; --content-host &lt;host folder or address&gt; --root-key
-/// &lt;base64&gt; [--content-sets game,hd]</c> installs or updates the content of a release the release script made
-/// (tools/release/make_release.py), as the game will: from a folder, or over https (the downloads Worker) through this
-/// platform's transfer, the key list and <c>release.json</c> checked against the root key, the list against its
-/// hash, then planned, staged and swapped in. Prints what it did.
+/// Tool: <c>--content-install &lt;game folder&gt; [--content-host &lt;host folder or address&gt; --root-key
+/// &lt;base64&gt;] [--content-sets game,hd]</c> installs or updates the content of a release the release script made
+/// (tools/release/make_release.py), as the game will: from a folder, or over https (without either, the game's own host,
+/// the downloads Worker, by its own root key) through this platform's transfer, the key list and <c>release.json</c>
+/// checked against the root key, the list against its hash, then planned, staged and swapped in. Prints what it did.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --content-install installs a release's content from a host folder")
 {
@@ -1141,11 +1142,12 @@ TEST_CASE_ISOLATED("tool: --content-install installs a release's content from a 
 
     const std::optional<std::string_view> hostOption = MCTest::Option("content-host");
     const std::optional<std::string_view> rootOption = MCTest::Option("root-key");
-    REQUIRE(hostOption.has_value());
-    REQUIRE(rootOption.has_value());
+    // A host of one's own has a key of its own.
+    REQUIRE(hostOption.has_value() == rootOption.has_value());
+    const std::string_view hosted = hostOption.value_or(MCReleaseHosts::Downloads);
     const std::filesystem::path game = MCFileSystem::FromUtf8(*gameOption);
-    const std::filesystem::path host = MCFileSystem::FromUtf8(*hostOption);
-    const std::optional<MCSignedFile::MCPublicKey> root = MCSignedFile::KeyFromBase64(*rootOption);
+    const std::optional<MCSignedFile::MCPublicKey> root =
+        MCSignedFile::KeyFromBase64(rootOption.value_or(MCReleaseHosts::RootKeys.front()));
     REQUIRE(root.has_value());
     const std::array<MCSignedFile::MCPublicKey, 1> roots = {*root};
     std::set<std::string, std::less<>> sets = {"game", "hd"};
@@ -1164,9 +1166,9 @@ TEST_CASE_ISOLATED("tool: --content-install installs a release's content from a 
     constexpr size_t MostBytes = 64 << 20;
     std::unique_ptr<MCContentStage::MCSource> source;
 
-    if (hostOption->starts_with("http"))
+    if (hosted.starts_with("http"))
     {
-        auto made = MCHttpSource::Make(*hostOption, MCMakeHttpGet);
+        auto made = MCHttpSource::Make(hosted, MCMakeHttpGet);
 
         if (!made)
         {
@@ -1178,7 +1180,7 @@ TEST_CASE_ISOLATED("tool: --content-install installs a release's content from a 
     }
     else
     {
-        source = std::make_unique<MCFolderSource>(host);
+        source = std::make_unique<MCFolderSource>(MCFileSystem::FromUtf8(hosted));
     }
 
     const auto readHosted = [&](std::string_view name)

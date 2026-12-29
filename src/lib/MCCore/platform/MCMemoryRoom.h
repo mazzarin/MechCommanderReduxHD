@@ -19,7 +19,8 @@
 // and falling by what the system is short of while it's low. A card that shares the machine's memory (Apple silicon, integrated
 // graphics) follows both: the art's room holds the pictures too, and the card's room falling below what they hold counts
 // as low. Both are what may be kept, never memory set aside. The platform's answers come from an MCSystem the app sets
-// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp); with none, there's plenty and the pictures keep up to MostHdBytes.
+// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp, MCMemorySystemLinux.cpp); with none, there's plenty and the pictures
+// keep up to MostHdBytes.
 
 namespace MCMemoryRoom
 {

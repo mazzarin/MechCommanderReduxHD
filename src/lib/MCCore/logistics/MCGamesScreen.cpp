@@ -800,6 +800,12 @@ void MCGamesScreen::OnFrame()
     {
         ShowList();
         MoveIntoCarryingGame();
+
+        if (_List.TurnedAway())
+        {
+            PutAwayAsks();
+            CallOffMcoJoin();
+        }
     }
 
     // The maps looked at again, a changed one (a map added) naming the picked game's anew.
@@ -1809,6 +1815,19 @@ void MCGamesScreen::AskFor(const MCListedGame& game, MCPasswordWindow::MCAsks as
     window->OpenFor(game.Name);
 }
 
+void MCGamesScreen::PutAwayAsks()
+{
+    _Locked.reset();
+
+    for (const std::shared_ptr<MCPasswordWindow>& window : {_PasswordWindow.Lock(), _CodeWindow.Lock()})
+    {
+        if (window != nullptr && window->Shown())
+        {
+            window->Back();
+        }
+    }
+}
+
 void MCGamesScreen::AskPassword(const MCListedGame& game)
 {
     AskFor(game, MCPasswordWindow::MCAsks::Password, _PasswordWindow, &MCGamesScreen::JoinMco);
@@ -1853,7 +1872,8 @@ void MCGamesScreen::JoinPrivate(const MCListedGame& game, std::string typed)
 
 void MCGamesScreen::JoinMco(const MCListedGame& game, std::string password)
 {
-    if (!MCMcoRooms::Available())
+    // Turned away while the room's password was typed: the list says why.
+    if (!MCMcoRooms::Available() || _List.TurnedAway())
     {
         return;
     }
@@ -1895,6 +1915,18 @@ void MCGamesScreen::ShowMcoWait(std::string text)
                                                   games.PressLeave();
                                               }
                                           }});
+}
+
+void MCGamesScreen::CallOffMcoJoin()
+{
+    if (!_McoWaiting || !MCMcoRooms::Available() || MCMcoRooms::Now().Seen().Room.has_value())
+    {
+        return;
+    }
+
+    _McoWaiting = false;
+    MCRmlDialogs::Close();
+    PressLeave();
 }
 
 void MCGamesScreen::TendMco()

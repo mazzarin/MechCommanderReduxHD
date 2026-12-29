@@ -9,6 +9,8 @@
 #include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 
+#include <stop_token>
+
 // A stand-in for the app's backend to the reports (main/MCTelemetry.h): what they would send is kept for a test to read.
 
 namespace MCReportsTest
@@ -19,6 +21,8 @@ namespace MCReportsTest
         /// <summary>Each request's path and body, and how to answer it.</summary>
         std::vector<std::pair<std::string, std::string>> Requests;
         std::vector<std::function<void(int32_t, std::string)>> Replies;
+        /// <summary>What says each request is withdrawn (the player turned REPORTS off).</summary>
+        std::vector<std::stop_token> Withdrawn;
         /// <summary>Whether the game's display, and its archives, were open at each request.</summary>
         std::vector<bool> DisplayOpen;
         std::vector<bool> ArchivesOpen;
@@ -94,8 +98,10 @@ namespace MCReportsTest
 
         std::string Adapter() override { return _Log->Adapter; }
 
-        void Request(std::string path, std::string body, std::function<void(int32_t, std::string)> done) override
+        void Request(std::string path, std::string body, std::stop_token withdrawn,
+                     std::function<void(int32_t, std::string)> done) override
         {
+            _Log->Withdrawn.push_back(std::move(withdrawn));
             _Log->Requests.emplace_back(std::move(path), std::move(body));
             _Log->DisplayOpen.push_back(HasGuiSystem() && GuiSystem().Display() != nullptr);
             _Log->ArchivesOpen.push_back(!MCGameContext::Current().FastFiles().Files().empty());
@@ -157,6 +163,7 @@ namespace MCReportsTest
             auto log = std::make_shared<MCBackendLog>(*Log);
             log->Requests.clear();
             log->Replies.clear();
+            log->Withdrawn.clear();
             log->DisplayOpen.clear();
             log->ArchivesOpen.clear();
             Log = log;
@@ -197,5 +204,6 @@ namespace MCReportsTest
         REQUIRE(MCTelemetry::Reporting());
         reports.Log->Requests.clear();
         reports.Log->Replies.clear();
+        reports.Log->Withdrawn.clear();
     }
 }

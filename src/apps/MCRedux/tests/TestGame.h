@@ -63,6 +63,11 @@ namespace MCTestGame
         /// </summary>
         bool PicturesAtOnce = true;
         /// <summary>
+        /// Port-only (Redux HD): whether Vulkan may draw on the processor, on a Linux machine without a graphics card
+        /// (GitHub's), so what the GPU draws is tested there too; off, as the game has it (MCDisplayOptions).
+        /// </summary>
+        bool ProcessorDevice = true;
+        /// <summary>
         /// Port-only (CLASSIC; SPEC-menus.md's INTERFACE STYLE): the style a menus' boot (StartLogistics, StartLobby)
         /// shows: MODERN, which the menus' tests were written for, or CLASSIC, the original's (CLASSIC's tests, and those
         /// that find every setting the original's). A mission's boot keeps the original's.
@@ -114,7 +119,7 @@ namespace MCTestGame
     std::shared_ptr<MCMover> OrderMissionOneAttack();
 
     /// <summary>
-    /// Boots the whole game as a plain start does (no <c>-mission</c>): the intro, then logistics' main menu. Runs
+    /// Boots the whole game as a plain start does (no <c>-mission</c>): the intro, escaped, then logistics' main menu. Runs
     /// frames until the main menu is up. Same rules as <see cref="StartMission"/>: a TEST_CASE_ISOLATED test only, and
     /// one boot per process (StartMission after it fails, and the reverse).
     /// </summary>

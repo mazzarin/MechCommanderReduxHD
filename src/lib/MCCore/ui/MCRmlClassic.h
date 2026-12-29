@@ -44,6 +44,15 @@ namespace MCRmlClassic
     float PixelsAStagePixel(Rml::Vector2i window, int stageWidth);
 
     /// <summary>
+    /// How far right and down of its place the stage is drawn, in the window's pixels, at <paramref name="scale"/> of them a
+    /// stage pixel: a hair where that isn't whole. A stage's row can then start at the very middle of a window's pixel (rows
+    /// 14 and 102 at 1080 lines), where a page's picture shows the row before and a picture laid over it from that row its
+    /// own, so a line grew a pixel thicker where a wide page's piece starts; a hair on, that pixel is the row before's for
+    /// both. The drawing alone (MCRmlRecorder::SetTransform): the mouse on a row's first pixel stays on that row.
+    /// </summary>
+    float DrawnOn(float scale);
+
+    /// <summary>
     /// The width of a stage 480 tall that fills a window of <paramref name="width"/> x <paramref name="height"/> (rounded
     /// down): wider than 640 in a window wider than 4:3, else 640.
     /// </summary>
@@ -101,7 +110,8 @@ namespace MCRmlClassic
     /// and words land at 0.7.3's places, between the window's pixels where its scale isn't whole. A stage wider than 640
     /// (its <c>stage-width</c> attribute; a campaign page in a wide window) is shown the same way, the window's whole height. Each frame it tells
     /// the game's fonts (ui/MCRmlGameFonts) whether its words are sharp, <paramref name="hd"/> saying whether HD art is
-    /// on.
+    /// on. <c>&lt;classic-carried&gt;</c> is a box on it that a drag carries (<c>drag: clone</c>): the copy under the
+    /// pointer is drawn at the stage's scale.
     /// </summary>
     void Register(std::function<bool()> hd);
 

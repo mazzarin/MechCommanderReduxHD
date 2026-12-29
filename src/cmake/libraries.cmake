@@ -1,4 +1,4 @@
-# MCCore, the game's library, and the libraries under it (src/lib): what the builds made with CMake share (src/mac today).
+# MCCore, the game's library, and the libraries under it (src/lib): what the builds made with CMake share (src/mac, src/linux).
 # Each system's CMakeLists.txt includes this once it has SDL, mimalloc, sources.cmake's lists and the targets mc_shaders
 # and mc_version, which make the headers MCCore includes. What differs from one system to another is a variable it sets
 # first, so nothing here asks which system it is:
@@ -6,7 +6,7 @@
 #   MC_SRC                   the src folder
 #   MC_GENERATED_DIR         where the headers made by the build are
 #   MC_USRSCTP_DEFINITIONS   what usrsctp's own CMake finds on the system
-#   MC_DAV1D_ASM_SOURCES     dav1d's assembly for the processor, with the C files that choose it (none: it decodes in C)
+#   MC_DAV1D_ASM_SOURCES     dav1d's assembly for the processor, with the C file that chooses among it (none: it decodes in C)
 #   MC_DAV1D_DEFINITIONS     dav1d's settings for it
 #   MC_EXPERIMENTAL_LIBRARY  the option std::jthread needs, where the C++ library still holds it back
 
@@ -156,7 +156,7 @@ target_compile_options(mc_flac PRIVATE -w)
 target_include_directories(mc_flac PUBLIC ${MC_SRC}/lib/dr_flac)
 target_link_libraries(MCCore PUBLIC mc_flac)
 # dav1d (the HD art pack's movies' AV1 decoder): its C code, the files MCCore.vcxproj lists, as on Windows, but for
-# src/x86/cpu.c, Windows' x86-64 assembly's C half; the template files are built for 8 bits a sample
+# src/x86/cpu.c, the x86-64 assembly's C half; the template files are built for 8 bits a sample
 # (src/lib/dav1d-1.5.5/README.md). The system's assembly too.
 set(MC_DAV1D_DIR ${MC_SRC}/lib/dav1d-1.5.5)
 mc_vcxproj_items(MC_DAV1D_ITEMS ${MC_SRC}/lib/MCCore/MCCore.vcxproj "" ClCompile
@@ -168,7 +168,8 @@ target_compile_definitions(mc_dav1d PRIVATE ${MC_DAV1D_DEFINITIONS})
 list(FILTER MC_DAV1D_ITEMS INCLUDE REGEX "_tmpl\\.c$")
 set_source_files_properties(${MC_DAV1D_ITEMS} PROPERTIES COMPILE_DEFINITIONS BITDEPTH=8)
 set_target_properties(mc_dav1d PROPERTIES C_STANDARD 11)
-target_compile_options(mc_dav1d PRIVATE -w)
+# (NASM's -w takes a warning's name.)
+target_compile_options(mc_dav1d PRIVATE $<$<NOT:$<COMPILE_LANGUAGE:ASM_NASM>>:-w>)
 target_include_directories(mc_dav1d PRIVATE ${MC_DAV1D_DIR} PUBLIC ${MC_DAV1D_DIR}/include)
 target_link_libraries(MCCore PUBLIC mc_dav1d)
 target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)

@@ -293,10 +293,8 @@ private:
         return _Trades ? MCClassicTokens::Campaign::MostButtons : MCClassicTokens::Campaign::Buttons;
     }
 
-    /// <summary>TRADE's button <paramref name="face"/> (plain, lit, its page's own) on the bar, and its lamp.</summary>
+    /// <summary>TRADE's button <paramref name="face"/> (plain, lit, its page's own) on the bar, its lamp and word.</summary>
     void PaintTradeButton(MCPainter& painter, int face) const;
-    /// <summary>TRADE's button's word, over it.</summary>
-    std::vector<MCClassicLetters::MCWords> BarWords() const;
     /// <summary>The window's pixels a 1998 pixel of the right part is drawn at (TRADE's lettered words').</summary>
     double PanePixels() const;
     /// <summary>BRIEFING's row <paramref name="y"/> as 1998's tabs had it, where TRADE's button moved them down.</summary>
@@ -407,7 +405,6 @@ private:
     double _PaneScale = 1.0;
     int _PaneCut = 0;
     bool _Trades = false;
-    std::vector<MCClassicLetters::MCWords> _BarWords;
     std::string _PaneTransform;
     std::string _PaneHeightShown;
     int _BoxFadeLeft = 0;

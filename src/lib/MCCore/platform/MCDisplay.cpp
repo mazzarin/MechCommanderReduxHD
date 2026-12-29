@@ -3,10 +3,12 @@
 #include "main/MCGameContext.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCGpuLimits.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCSdlHandle.h"
 #include "platform/MCSdlPresenter.h"
 #include "platform/MCVulkanPresenter.h"
+#include "platform/MCWindowIcon.h"
 #include "sprite/MCHdArt.h"
 
 namespace
@@ -50,14 +52,16 @@ namespace
         }
     }
 
-    /// <summary>The presenter for <paramref name="kind"/>; Vulkan falls back to software when it can't start.</summary>
+    /// <summary>The presenter <paramref name="options"/> ask for; Vulkan falls back to software when it can't start.</summary>
     std::expected<std::unique_ptr<MCPresenter>, std::string> CreatePresenter(std::shared_ptr<SDL_Window> window,
-                                                                             MCRendererKind kind, bool vsync,
+                                                                             const MCDisplayOptions& options,
                                                                              const MCPresentation& presentation)
     {
-        if (kind == MCRendererKind::Vulkan)
+        if (options.Renderer == MCRendererKind::Vulkan)
         {
-            auto vulkan = MCVulkanPresenter::Create(window, vsync, presentation);
+            auto vulkan = MCVulkanPresenter::Create(window, options.VSync, presentation,
+                                                    options.ProcessorDevice ? MCGpuLimits::MCDevices::Any
+                                                                            : MCGpuLimits::MCDevices::Cards);
 
             if (vulkan)
             {
@@ -67,7 +71,7 @@ namespace
             SDL_Log("MCDisplay: Vulkan can't start (%s); using the software renderer", vulkan.error().c_str());
         }
 
-        auto software = MCSdlPresenter::Create(window, vsync, presentation);
+        auto software = MCSdlPresenter::Create(window, options.VSync, presentation);
 
         if (!software)
         {
@@ -140,12 +144,13 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
     }
 
     display->_Window = std::shared_ptr<SDL_Window>(window, &SDL_DestroyWindow);
+    MCTakeWindowIcon(*window);
 
     MCPresentation presentation;
     presentation.IntegerScale = options.IntegerScale;
     presentation.Stretch = options.Stretch;
     presentation.Linear = options.LinearFilter;
-    auto presenter = CreatePresenter(display->_Window, options.Renderer, options.VSync, presentation);
+    auto presenter = CreatePresenter(display->_Window, options, presentation);
 
     if (!presenter)
     {

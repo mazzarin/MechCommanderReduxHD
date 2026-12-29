@@ -25,6 +25,8 @@
 *.FIT
 *.sav
 /**/MCX*.EXE
+# What src/linux/test_with_game.sh leaves: the game's texts and art are in it.
+/linux-game-results/
 # Output of mctool and the port's debug dumps (including the Ghidra export in dumps/ghidra).
 # *.png / *.wav aren't ignored globally because vendored libraries ship some.
 dumps/

@@ -687,8 +687,11 @@ TEST_CASE("Added maps: none stands in for the game's files, a map copied in by h
 
     // Copied in by hand: other files, then the same.
     files = FilesFor(MapFile);
-    Write(game.Places.Game / "data" / "Terrain" / "STARFALL.ELV", "another map's");
+    const std::filesystem::path another = game.Places.Game / "data" / "Terrain" / "STARFALL.ELV";
+    Write(another, "another map's");
     CHECK_EQ(refused(FactsFor(MapFile), files), "The game's folder has another data/terrain/starfall.elv already.");
+    // (Linux's disks would keep both spellings.)
+    std::filesystem::remove(another);
 
     for (const MCMapFile& file : files)
     {

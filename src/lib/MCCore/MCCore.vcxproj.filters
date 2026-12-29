@@ -1654,6 +1654,9 @@
     <ClCompile Include="platform\MCUiGpu.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCUiPainter.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCUiSdl.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1670,6 +1673,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCVulkanShaders.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCWindowIcon.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCWindows1252.cpp">
@@ -2001,6 +2007,9 @@
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCKeyList.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
+    <ClCompile Include="update\MCProgramDownload.cpp">
       <Filter>update</Filter>
     </ClCompile>
     <ClCompile Include="update\MCProgramSwap.cpp">
@@ -2513,6 +2522,9 @@
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCRetryDelay.h">
+      <Filter>lib</Filter>
+    </ClInclude>
+    <ClInclude Include="lib\MCSameMaths.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCSha256.h">
@@ -3669,6 +3681,9 @@
     <ClInclude Include="platform\MCUiGpu.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCUiPainter.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCUiSdl.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3694,6 +3709,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWin32Defs.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCWindowIcon.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWindows1252.h">
@@ -4035,6 +4053,9 @@
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCKeyList.h">
+      <Filter>update</Filter>
+    </ClInclude>
+    <ClInclude Include="update\MCProgramDownload.h">
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCProgramSwap.h">

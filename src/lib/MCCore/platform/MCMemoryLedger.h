@@ -139,7 +139,8 @@ namespace MCMemoryLedger
     {
         /// <summary>
         /// The system's figure for the game's own memory: on macOS its physical footprint (which takes in Metal's memory:
-        /// never add the GPU's allocations to it); on Windows its private bytes (the GPU's mapped pages among them).
+        /// never add the GPU's allocations to it); on Windows its private bytes (the GPU's mapped pages among them); on
+        /// Linux its own pages, in memory and swapped out.
         /// </summary>
         uint64_t Footprint = 0;
         /// <summary>Windows: what the game uses on the GPU's own memory and in the machine's (DXGI's local and non-local).</summary>
@@ -151,8 +152,9 @@ namespace MCMemoryLedger
         /// </summary>
         uint64_t GpuMapped = 0;
         /// <summary>
-        /// What of the system's figure is the heap every CPU holder allocates from: on macOS its regions' pages (dirty
-        /// or compressed, the footprint's), on Windows what mimalloc has committed (private bytes all).
+        /// What of the system's figure is the heap every CPU holder allocates from: on macOS and Linux its regions' pages
+        /// (dirty or compressed, the footprint's; in memory or swapped out), on Windows what mimalloc has committed
+        /// (private bytes all).
         /// </summary>
         uint64_t Heap = 0;
     };

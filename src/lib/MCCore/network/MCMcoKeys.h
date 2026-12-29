@@ -35,9 +35,9 @@ public:
 };
 
 /// <summary>
-/// The sign-in kept in the user folder's <see cref="FileName"/>, which only its owner may read (on the Mac by its
-/// permissions; on Windows by the folder's own, in the user's profile). A save is written beside it, flushed and moved
-/// over it, so a stop at any moment leaves the old sign-in or the new one, whole. From any thread.
+/// The sign-in kept in the user folder's <see cref="FileName"/>, which only its owner may read (on the Mac and Linux by
+/// its permissions; on Windows by the folder's own, in the user's profile). A save is written beside it, flushed and
+/// moved over it, so a stop at any moment leaves the old sign-in or the new one, whole. From any thread.
 /// </summary>
 class MCMcoKeysFile final : public MCMcoKeys
 {

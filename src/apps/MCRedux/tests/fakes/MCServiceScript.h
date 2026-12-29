@@ -24,10 +24,19 @@ namespace MCServiceScript
         bool ClosedByGame = false;
         /// <summary>The game closed it as a drop (CloseAway).</summary>
         bool ClosedAway = false;
-        /// <summary>Why it closed, as the platform's socket says it (a drop's code; the Mac's words when offline).</summary>
+        /// <summary>Why it closed, as the platform's socket says it (a drop's code; the Mac's error when offline).</summary>
         std::string WhyClosed = "closed (1006)";
 
+        /// <summary>The service's last word (<see cref="Part"/>), still to come.</summary>
+        std::optional<MCWebSocket::Message> Parting;
+
         void Send(const nlohmann::json& message) { Inbox.push_back({false, message.dump()}); }
+
+        /// <summary>
+        /// The service's last word and its close, both coming just after the game next takes its messages: before it can
+        /// look at anything else.
+        /// </summary>
+        void Part(const nlohmann::json& message) { Parting = MCWebSocket::Message{false, message.dump()}; }
 
         /// <summary>The service's end closed (or never reached, <paramref name="why"/> saying so) before it listed games.</summary>
         void Drop(std::string why)
@@ -44,7 +53,19 @@ namespace MCServiceScript
 
         void SendText(std::string_view text) override { _Script.Said.emplace_back(text); }
         void SendBinary(std::span<const uint8_t>) override {}
-        std::vector<Message> Take() override { return std::exchange(_Script.Inbox, {}); }
+        std::vector<Message> Take() override
+        {
+            std::vector<Message> taken = std::exchange(_Script.Inbox, {});
+
+            if (_Script.Parting.has_value())
+            {
+                _Script.Inbox.push_back(*std::exchange(_Script.Parting, std::nullopt));
+                _Script.State = State::Closed;
+            }
+
+            return taken;
+        }
+
         State GetState() const override { return _Script.State; }
         std::string WhyClosed() const override { return _Script.WhyClosed; }
         size_t Unsent() const override { return 0; }

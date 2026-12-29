@@ -143,10 +143,18 @@ namespace
     /// <summary>The service's rate limit (shared by a network's players): a socket coming back tries again later.</summary>
     constexpr std::string_view SlowType = "slow";
 
-    std::optional<MCServiceRefusal> RefusalNamed(std::string_view type)
+    /// <summary>MCServiceTurnedAway's: why, how often it was said, and the lock over both (sockets are read on more than one thread).</summary>
+    struct MCTurnedAwayHeard
     {
-        const auto found = std::ranges::find(Refusals, type, &std::pair<std::string_view, MCServiceRefusal>::first);
-        return found != Refusals.end() ? std::optional(found->second) : std::nullopt;
+        std::mutex Lock;
+        std::optional<MCServiceRefusal> Why;
+        uint64_t Times = 0;
+    };
+
+    MCTurnedAwayHeard& TurnedAwayHeard()
+    {
+        static MCTurnedAwayHeard heard;
+        return heard;
     }
 
     bool IsCode(std::string_view text)
@@ -1209,6 +1217,8 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
 
             if (type != McoGameType)
             {
+                // Port-only (Redux HD): its answer to a game too old, or blocked, among them.
+                MCServiceRefusalHeard(type.value_or(std::string()));
                 SDL_Log("MCServiceSignaling: no game for MCO session %.*s (%s)", static_cast<int>(mcoSession.size()),
                         mcoSession.data(), type.value_or("an answer it doesn't take").c_str());
                 return std::nullopt;
@@ -1419,7 +1429,7 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
 
         return;
     }
-    else if (const std::optional<MCServiceRefusal> refusal = type ? RefusalNamed(*type) : std::nullopt)
+    else if (const std::optional<MCServiceRefusal> refusal = type ? MCServiceRefusalHeard(*type) : std::nullopt)
     {
         SDL_Log("MCServiceSignaling: the service refused the hosted game: %s", type->c_str());
         _Host->Asking = false;
@@ -1540,7 +1550,7 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
                 static_cast<int>(game.size()), game.data(), type->c_str());
         return;
     }
-    else if (const std::optional<MCServiceRefusal> refusal = type ? RefusalNamed(*type) : std::nullopt)
+    else if (const std::optional<MCServiceRefusal> refusal = type ? MCServiceRefusalHeard(*type) : std::nullopt)
     {
         SDL_Log("MCServiceSignaling: game \"%.*s\": the service said %s", static_cast<int>(game.size()), game.data(),
                 type->c_str());
@@ -1621,7 +1631,60 @@ bool MCIsGameCode(std::string_view text)
     return IsCode(text);
 }
 
-std::optional<MCServiceRefusal> MCServiceRefusalNamed(std::string_view type)
+std::optional<MCServiceRefusal> MCServiceTurnedAway::Now()
 {
-    return RefusalNamed(type);
+    MCTurnedAwayHeard& heard = TurnedAwayHeard();
+    const std::scoped_lock lock(heard.Lock);
+    return heard.Why;
+}
+
+uint64_t MCServiceTurnedAway::Times()
+{
+    MCTurnedAwayHeard& heard = TurnedAwayHeard();
+    const std::scoped_lock lock(heard.Lock);
+    return heard.Times;
+}
+
+void MCServiceTurnedAway::Heard(MCServiceRefusal refusal)
+{
+    if (refusal != MCServiceRefusal::Update && refusal != MCServiceRefusal::Banned)
+    {
+        return;
+    }
+
+    MCTurnedAwayHeard& heard = TurnedAwayHeard();
+    const std::scoped_lock lock(heard.Lock);
+    heard.Why = refusal;
+    heard.Times++;
+}
+
+void MCServiceTurnedAway::Listed(uint64_t times)
+{
+    MCTurnedAwayHeard& heard = TurnedAwayHeard();
+    const std::scoped_lock lock(heard.Lock);
+
+    if (heard.Times == times && heard.Why == MCServiceRefusal::Update)
+    {
+        heard.Why.reset();
+    }
+}
+
+void MCServiceTurnedAway::Forget()
+{
+    MCTurnedAwayHeard& heard = TurnedAwayHeard();
+    const std::scoped_lock lock(heard.Lock);
+    heard.Why.reset();
+}
+
+std::optional<MCServiceRefusal> MCServiceRefusalHeard(std::string_view type)
+{
+    const auto found = std::ranges::find(Refusals, type, &std::pair<std::string_view, MCServiceRefusal>::first);
+
+    if (found == Refusals.end())
+    {
+        return std::nullopt;
+    }
+
+    MCServiceTurnedAway::Heard(found->second);
+    return found->second;
 }

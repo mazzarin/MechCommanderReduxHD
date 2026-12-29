@@ -10,7 +10,7 @@
 
 /// <summary>
 /// Port-only (the memory ledger): a figure of the game's memory that takes a walk of its address space to count (the
-/// GPU's mapped pages on Windows, the heap's regions on macOS), walked once a second on a thread of its own from the
+/// GPU's mapped pages on Windows, the heap's regions on macOS and Linux), walked once a second on a thread of its own from the
 /// first time it's asked (a frame log's first line): a walk took 1.55 ms on the A10 (17 Nov), too long for the game's
 /// thread.
 /// </summary>

@@ -17,7 +17,8 @@
 /// Port-only (Redux HD): a TLS client connection over the system's TCP socket (Mbed TLS), for MechCommander Online's
 /// match relay (network/MCMcoRelay.h). TLS 1.2 or later, its application protocol asked for and held to. The server's
 /// certificates are checked by the computer's own trust (an <see cref="MCTrust"/>: the Mac's Security framework,
-/// Windows' certificate chain engine) as its browser would, or, in a lab or a test, against one authority alone.
+/// Windows' certificate chain engine, the authorities Linux keeps in a file) as its browser would, or, in a lab or a
+/// test, against one authority alone.
 /// One thread uses a link: it is read when its socket or <see cref="Buffered"/> says so, and written whole.
 /// </summary>
 class MCTlsLink

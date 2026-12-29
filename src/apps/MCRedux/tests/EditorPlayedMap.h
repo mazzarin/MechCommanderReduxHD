@@ -83,7 +83,9 @@ namespace MCEditorPlay
             {
                 if (entry.is_regular_file() && !entry.is_symlink())
                 {
-                    _Files.push_back(to / entry.path().lexically_relative(from));
+                    // In the folders that are there, however they're spelled: an earlier test's data/savegame is the one
+                    // the game reads on Linux.
+                    _Files.push_back(MCEditorTestGame::Found(to / entry.path().lexically_relative(from)));
                     std::filesystem::create_directories(_Files.back().parent_path());
                     std::filesystem::copy_file(entry.path(), _Files.back(),
                                                std::filesystem::copy_options::overwrite_existing);
@@ -276,7 +278,8 @@ namespace MCEditorPlay
     /// <summary>The file <paramref name="name"/> of the mission given to the game last.</summary>
     inline std::string Written(std::string_view name)
     {
-        std::ifstream file(MCTestGame::UserFolder() / "data" / "Missions" / name, std::ios::binary);
+        std::ifstream file(MCEditorTestGame::Found(MCTestGame::UserFolder() / "data" / "Missions" / name),
+                           std::ios::binary);
         REQUIRE(file.is_open());
         return {std::istreambuf_iterator<char>(file), {}};
     }

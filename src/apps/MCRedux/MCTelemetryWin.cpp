@@ -3,6 +3,7 @@
 
 #ifdef _WIN32
 
+#include "MCCrashRecord.h"
 #include "MCCrashTrace.h"
 #include "MCVersion.h"
 
@@ -20,30 +21,27 @@
 #include <cmath>
 #include <cwchar>
 #include <format>
-#include <fstream>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <vector>
 
-// The server: the project's reports Worker, as the Mac build's MC_REPORTS_URL (src/mac/CMakeLists.txt). A build can
-// define another; defined empty, it sends nothing.
-#ifndef MC_REPORTS_URL
-#define MC_REPORTS_URL "https://mechcommander-redux-reports.mazzarin.workers.dev"
-#endif
-
 namespace
 {
     constexpr std::string_view ServerUrl = MC_REPORTS_URL;
     constexpr std::string_view SecureScheme = "https://";
-    /// <summary>The black box's file, and MCCrashTrace's record of a crash, in the user folder.</summary>
+    /// <summary>The black box's file in the user folder.</summary>
     constexpr std::wstring_view BlackBoxName = L"blackbox.bin";
-    constexpr std::wstring_view CrashRecordName = L"crash-record.txt";
     /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
     constexpr size_t MostStackCalls = 40;
     /// <summary>A request waits this long for each step (resolve, connect, send, receive).</summary>
     constexpr int RequestMilliseconds = 20000;
+    /// <summary>A report's bytes sent at a time.</summary>
+    constexpr size_t PieceBytes = 64 * 1024;
+    /// <summary>How often a request is sent, at most, where WinHTTP asks for it again.</summary>
+    constexpr int32_t MostSendings = 4;
     /// <summary>A reply's bytes kept, at most (the server's are a line).</summary>
     constexpr size_t MaxReplyBytes = 4096;
     constexpr double BytesPerGb = 1024.0 * 1024.0 * 1024.0;
@@ -157,10 +155,59 @@ namespace
     }
 
     /// <summary>
+    /// Sends <paramref name="request"/> with <paramref name="headers"/> and <paramref name="body"/>, and waits for its
+    /// answer to begin. The body goes in pieces once the server is reached, and no more of it once
+    /// <paramref name="withdrawn"/>.
+    /// </summary>
+    /// <returns>Whether an answer came (GetLastError says why not).</returns>
+    bool Exchange(HINTERNET request, const wchar_t* headers, const std::string& body, DWORD_PTR context,
+                  const std::stop_token& withdrawn)
+    {
+        const auto goesOn = [&withdrawn]
+        {
+            if (withdrawn.stop_requested())
+            {
+                SetLastError(ERROR_WINHTTP_OPERATION_CANCELLED);
+                return false;
+            }
+
+            return true;
+        };
+
+        if (!goesOn() || !WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0,
+                                             static_cast<DWORD>(body.size()), context))
+        {
+            return false;
+        }
+
+        for (size_t at = 0; at < body.size();)
+        {
+            const auto piece = static_cast<DWORD>(std::min(body.size() - at, PieceBytes));
+            DWORD written = 0;
+
+            if (!goesOn() || !WinHttpWriteData(request, body.data() + at, piece, &written))
+            {
+                return false;
+            }
+
+            if (written == 0)
+            {
+                SetLastError(ERROR_WRITE_FAULT);
+                return false;
+            }
+
+            at += written;
+        }
+
+        return goesOn() && WinHttpReceiveResponse(request, nullptr);
+    }
+
+    /// <summary>
     /// Sends <paramref name="body"/> to <paramref name="url"/> (a POST of JSON, or a GET when empty), waiting for the
     /// answer: the HTTP status (0: none) and the reply.
     /// </summary>
-    std::pair<int32_t, std::string> Send(const std::wstring& url, const std::string& body)
+    std::pair<int32_t, std::string> Send(const std::wstring& url, const std::string& body,
+                                         const std::stop_token& withdrawn)
     {
         URL_COMPONENTS parts{};
         parts.dwStructSize = sizeof(parts);
@@ -188,7 +235,6 @@ namespace
                                                                    WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
                                               : nullptr);
         const wchar_t* headers = body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/json";
-        const auto size = static_cast<DWORD>(body.size());
         // Port-only (0.9.3): why a secure connection was refused, which WinHTTP tells only a callback (this thread's,
         // during the send). Without it (the callback refused), a refusal is logged with no reason given.
         DWORD secureFlags = 0;
@@ -200,10 +246,20 @@ namespace
                                      0);
         }
 
-        if (request == nullptr ||
-            !WinHttpSendRequest(request.get(), headers, static_cast<DWORD>(-1L), const_cast<char*>(body.data()), size,
-                                size, context) ||
-            !WinHttpReceiveResponse(request.get(), nullptr))
+        bool answered = false;
+
+        // A proxy that asks who's there wants the whole request again.
+        for (int32_t sending = 0; request != nullptr && !answered && sending < MostSendings; ++sending)
+        {
+            answered = Exchange(request.get(), headers, body, context, withdrawn);
+
+            if (!answered && GetLastError() != ERROR_WINHTTP_RESEND_REQUEST)
+            {
+                break;
+            }
+        }
+
+        if (!answered)
         {
             const DWORD error = GetLastError();
             MCWinHttp::LogSecureFailure(request.get(), host, error, secureFlags);
@@ -248,7 +304,7 @@ namespace
             }
 
             // A crash's stack goes to a record of module names and offsets too, which the next start sends.
-            MCCrashTrace::SetRecordPath(_UserFolder / CrashRecordName);
+            MCCrashTrace::SetRecordPath(_UserFolder / MCCrashRecord::FileName);
             // With it, the graphics driver's last error on the thread that crashed: not proof of the cause.
             MCCrashTrace::SetErrorKeeper([] { MCTelemetry::GameCrashed(SDL_GetError()); });
         }
@@ -386,7 +442,7 @@ namespace
             return {};
         }
 
-        void Request(std::string path, std::string body,
+        void Request(std::string path, std::string body, std::stop_token withdrawn,
                      std::function<void(int32_t status, std::string reply)> done) override
         {
             // A thread of its own: WinHTTP's calls wait; the reply goes to the reports' inbox from there.
@@ -395,9 +451,10 @@ namespace
             try
             {
                 std::thread(
-                    [url = MCWinHttp::Wide(_Server + path), body = std::move(body), reply]
+                    [url = MCWinHttp::Wide(_Server + path), body = std::move(body), withdrawn = std::move(withdrawn),
+                     reply]
                     {
-                        auto [status, text] = Send(url, body);
+                        auto [status, text] = Send(url, body, withdrawn);
                         (*reply)(status, std::move(text));
                     })
                     .detach();
@@ -433,39 +490,7 @@ namespace
 
         std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
         {
-            const std::filesystem::path path = _UserFolder / CrashRecordName;
-            std::error_code error;
-            const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, error);
-
-            if (error || std::chrono::clock_cast<std::chrono::system_clock>(written) <
-                             std::chrono::system_clock::time_point(std::chrono::seconds(started)))
-            {
-                return std::nullopt;
-            }
-
-            // MCCrashTrace's record: the exception's line, then a frame a line (a module's name and offset).
-            std::ifstream record(path);
-            MCTelemetry::MCCrash crash;
-            std::string line;
-
-            while (std::getline(record, line))
-            {
-                if (line.empty())
-                {
-                    continue;
-                }
-
-                if (crash.What.empty())
-                {
-                    crash.What = line;
-                }
-                else
-                {
-                    crash.Frames.push_back(line);
-                }
-            }
-
-            return crash.What.empty() ? std::nullopt : std::optional(std::move(crash));
+            return MCCrashRecord::Read(_UserFolder / MCCrashRecord::FileName, started);
         }
 
         std::vector<std::string> Stack() override

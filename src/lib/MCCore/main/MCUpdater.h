@@ -115,7 +115,8 @@ namespace MCUpdater
         Files,
         /// <summary>
         /// Nothing by itself: the version's program is one this copy can't install (update/MCContentUpdater.h's
-        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped.
+        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped (not
+        /// one that's <see cref="MCStatus::Required"/>).
         /// </summary>
         ByHand,
     };
@@ -266,6 +267,10 @@ namespace MCUpdater
         std::string Version;
         /// <summary>What it puts in (the program's backend alone: a program).</summary>
         MCBrings Brings = MCBrings::Version;
+        /// <summary>
+        /// No copy may stay below it: no SKIP (it came by itself and didn't run here, or the player downloads it by hand).
+        /// </summary>
+        bool Required = false;
         /// <summary>What it brings, as plain text (lines apart by newlines).</summary>
         std::string Notes;
         /// <summary>
@@ -274,6 +279,11 @@ namespace MCUpdater
         /// </summary>
         uint64_t Received = 0;
         uint64_t Expected = 0;
+        /// <summary>
+        /// Downloading: another copy of the game, started from the same AppImage, downloads the program, and this one
+        /// goes on once it's done (Linux).
+        /// </summary>
+        bool AfterAnother = false;
         /// <summary>Failed: what went wrong.</summary>
         std::string Error;
         /// <summary>Failed: whether INSTALL tries again (a fresh check first), the download having failed.</summary>
@@ -322,6 +332,12 @@ namespace MCUpdater
                              [[maybe_unused]] std::string_view version)
         {
         }
+
+        /// <summary>
+        /// Whether the program offered may come by itself, where the update does (no INSTALL): not one that didn't run
+        /// here when it was tried (Linux's AppImage), which waits for the player's INSTALL.
+        /// </summary>
+        virtual bool ComesByItself() { return true; }
 
         /// <summary>Each frame, on the main thread: a backend working on a thread of its own reports its steps here.</summary>
         virtual void Frame() {}
@@ -592,6 +608,11 @@ namespace MCUpdater
 
     /// <summary>The download's progress: <paramref name="received"/> bytes of <paramref name="expected"/> (0: not known).</summary>
     void Downloading(uint64_t received, uint64_t expected);
+
+    /// <summary>
+    /// The download waits for another copy of the game's (<see cref="MCStatus::AfterAnother"/>), or no longer does.
+    /// </summary>
+    void AfterAnother(bool waits);
 
     /// <summary>Downloaded and unpacked: ready to install.</summary>
     void Ready();

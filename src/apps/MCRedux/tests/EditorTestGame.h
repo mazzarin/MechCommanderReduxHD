@@ -7,6 +7,7 @@
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/EditorFiles.h"
+#include "../../MCEditor/EditorPath.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "MCCore.h"
 #include "MCScratchFolder.h"
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,15 +43,16 @@ public:
         const std::filesystem::path game = MCFileSystem::GameRoot();
         const std::filesystem::path& folder = _Folder.Path();
         std::filesystem::create_directories(TerrainFolder());
+        std::filesystem::create_directories(SavesFolder());
 
         for (const char* art : {"tiles", "sprites", "objects"})
         {
-            std::filesystem::create_directory_symlink(game / "data" / art, DataFolder() / art);
+            std::filesystem::create_directory_symlink(Found(game / "data" / art), DataFolder() / art);
         }
 
-        std::filesystem::create_symlink(game / "MISC.FST", folder / "MISC.FST");
-        std::filesystem::copy_file(game / "system.cfg", folder / "system.cfg");
-        std::filesystem::copy(game / EditorFolderName, folder / EditorFolderName);
+        std::filesystem::create_symlink(Found(game / "MISC.FST"), folder / "MISC.FST");
+        std::filesystem::copy_file(Found(game / "system.cfg"), folder / "system.cfg");
+        std::filesystem::copy(Found(game / EditorFolderName), folder / EditorFolderName);
         SetEditorDataPath(folder.c_str());
         // Another test's messages aren't this one's, nor is the terrain set of the last map it opened.
         static_cast<void>(takeEditorMessages());
@@ -60,7 +63,7 @@ public:
     static bool HasEditor()
     {
         return MCTestGame::Available() &&
-               std::filesystem::exists(MCFileSystem::GameRoot() / EditorFolderName / DatabaseName);
+               std::filesystem::exists(Found(MCFileSystem::GameRoot() / EditorFolderName / DatabaseName));
     }
 
     /// <summary>What the editor said since it was last asked, a line a message.</summary>
@@ -78,6 +81,17 @@ public:
 
     std::filesystem::path DataFolder() const { return _Folder.Path() / "Data"; }
     std::filesystem::path TerrainFolder() const { return DataFolder() / "Terrain"; }
+    /// <summary>
+    /// The folder of rooms and saves, there from the start: Linux's disks tell its spellings apart, and the editor, which
+    /// has several, takes the one that's there.
+    /// </summary>
+    std::filesystem::path SavesFolder() const { return DataFolder() / "SaveGame"; }
+    /// <summary>
+    /// <paramref name="file"/> as the disk spells it, whatever its case: the editor writes yard.FIT, and Linux's disks have
+    /// no yard.fit then.
+    /// </summary>
+    static std::filesystem::path Found(const std::filesystem::path& file) { return filePath(CString(file.c_str())); }
+
     /// <summary>The editor's database of missions.</summary>
     std::filesystem::path DatabasePath() const { return _Folder.Path() / EditorFolderName / DatabaseName; }
 
@@ -90,7 +104,7 @@ public:
     /// <summary>The file of mission <paramref name="name"/>'s text.</summary>
     std::filesystem::path TextPath(std::string_view name) const
     {
-        return DataFolder() / "Missions" / std::format("{}.mission.json", name);
+        return DataFolder() / MissionsName / std::format("{}.mission.json", name);
     }
 
     /// <summary>Gives the folder the game's archive of its maps, as an install has it.</summary>
@@ -102,32 +116,32 @@ public:
     /// <summary>Gives the folder the room files of the game's match maps.</summary>
     void TakeRoomFiles() const
     {
-        constexpr std::string_view RoomExtension = ".MPK";
-        const std::filesystem::path rooms = DataFolder() / "savegame";
-        std::filesystem::create_directories(rooms);
+        constexpr std::string_view RoomExtension = ".mpk";
 
         for (const std::filesystem::directory_entry& entry :
-             std::filesystem::directory_iterator(MCFileSystem::GameRoot() / "data" / "savegame"))
+             std::filesystem::directory_iterator(Found(MCFileSystem::GameRoot() / "data" / "savegame")))
         {
-            if (entry.path().extension() == RoomExtension)
+            if (Lower(entry.path().extension().string()) == RoomExtension)
             {
-                std::filesystem::copy_file(entry.path(), rooms / entry.path().filename());
+                std::filesystem::copy_file(entry.path(), SavesFolder() / entry.path().filename());
             }
         }
     }
 
     /// <summary>
-    /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folder of its
-    /// saves, which the editor writes a single-player mission in.
+    /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folders the editor
+    /// writes in (its saves', for a single-player mission, the missions' and the finished maps'), which are copied.
     /// </summary>
     void TakeWholeGame() const
     {
         constexpr std::string_view Data = "data";
         constexpr std::string_view Saves = "savegame";
         const std::filesystem::path game = MCFileSystem::GameRoot();
-        std::filesystem::copy(game / Data / Saves, DataFolder() / Saves, std::filesystem::copy_options::recursive);
+        TakeFolder(game / Data / Saves, SavesFolder());
+        TakeFolder(game / Data / MissionsName, DataFolder() / MissionsName);
+        TakeFolder(game / MapsName, _Folder.Path() / MapsName);
         LinkMissing(game, _Folder.Path());
-        LinkMissing(game / Data, DataFolder());
+        LinkMissing(Found(game / Data), DataFolder());
     }
 
     /// <summary>Puts the game's map <paramref name="name"/> in the folder, out of the game's archives.</summary>
@@ -158,12 +172,8 @@ public:
 
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder))
         {
-            std::string name = entry.path().filename().string();
-            std::ranges::transform(name, name.begin(),
-                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
-
             // SQLite's own files beside the database are named after it.
-            if (name.starts_with(MadeDatabaseName))
+            if (Lower(entry.path().filename().string()).starts_with(MadeDatabaseName))
             {
                 made.push_back(entry.path());
             }
@@ -178,26 +188,54 @@ public:
     }
 
 private:
+    static std::string Lower(std::string name)
+    {
+        std::ranges::transform(name, name.begin(),
+                               [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+        return name;
+    }
+
+    /// <summary>Copies folder <paramref name="from"/> of the game, spelled in any case, to <paramref name="to"/>, if it's there.</summary>
+    static void TakeFolder(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+        const std::filesystem::path found = Found(from);
+
+        if (std::filesystem::is_directory(found))
+        {
+            std::filesystem::copy(found, to, std::filesystem::copy_options::recursive);
+        }
+    }
+
     /// <summary>Links in <paramref name="to"/> what <paramref name="from"/> holds and it doesn't, in any case.</summary>
     static void LinkMissing(const std::filesystem::path& from, const std::filesystem::path& to)
     {
+        std::set<std::string> there;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(to))
+        {
+            there.insert(Lower(entry.path().filename().string()));
+        }
+
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(from))
         {
-            if (const std::filesystem::path place = to / entry.path().filename(); !std::filesystem::exists(place))
+            if (!there.contains(Lower(entry.path().filename().string())))
             {
-                std::filesystem::create_symlink(entry.path(), place);
+                std::filesystem::create_symlink(entry.path(), to / entry.path().filename());
             }
         }
     }
 
     void TakeArchive(std::string_view name) const
     {
-        std::filesystem::create_symlink(MCFileSystem::GameRoot() / name, _Folder.Path() / name);
+        std::filesystem::create_symlink(Found(MCFileSystem::GameRoot() / name), _Folder.Path() / name);
     }
 
     /// <summary>The editor's folder under the game folder, and its database in it, as they came.</summary>
     static constexpr std::string_view EditorFolderName = "teditor";
     static constexpr std::string_view DatabaseName = "fitabl.mdb";
+    /// <summary>The folders of the missions' texts, in the data folder, and of the finished maps, in the game's.</summary>
+    static constexpr std::string_view MissionsName = "Missions";
+    static constexpr std::string_view MapsName = "Maps";
     static constexpr std::string_view MapArchive = "TERRAIN.FST";
     static constexpr std::string_view UnitArchive = "MISSION.FST";
     /// <summary>The database the editor makes of it (DaoDatabase::Open).</summary>

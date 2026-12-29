@@ -2,10 +2,16 @@
 
 #include "MCTest.h"
 #include "platform/MCSocket.h"
+#include "update/MCHttpTransfer.h"
 
+#include <atomic>
+#include <map>
 #include <thread>
 
-/// <summary>A host on this machine for the tests of what fetches a release (ContentSourceTests.cpp, InstallerTests.cpp).</summary>
+/// <summary>
+/// Hosts on this machine for the tests of what fetches a release (ContentSourceTests.cpp, InstallerTests.cpp) or posts
+/// (McoApiTests.cpp), and of a transfer itself (CurlTests.cpp).
+/// </summary>
 namespace MCTestHosts
 {
     constexpr std::string_view HostFolder = "/content/";
@@ -79,7 +85,10 @@ namespace MCTestHosts
             _Net.Close(_Listener);
         }
 
-        std::string Address() const { return std::format("http://127.0.0.1:{}{}", _Port, HostFolder); }
+        std::string Address() const { return Root() + std::string(HostFolder); }
+
+        /// <summary>This host's address without a folder; as a proxy's, it serves its own files' requests.</summary>
+        std::string Root() const { return std::format("http://127.0.0.1:{}", _Port); }
 
         void IgnoreRanges() { _IgnoreRanges = true; }
 
@@ -101,6 +110,16 @@ namespace MCTestHosts
         /// open until the client closes it.
         /// </summary>
         void StallAfter(int64_t bytes) { _StallAfter = bytes; }
+
+        /// <summary>
+        /// Answers with a file have one more line in their heads, sent in <paramref name="pieces"/> pieces,
+        /// <paramref name="wait"/> before each.
+        /// </summary>
+        void SlowHead(int pieces, std::chrono::milliseconds wait)
+        {
+            _HeadPieces = pieces;
+            _HeadWait = wait;
+        }
 
         /// <summary>Answers send their body <paramref name="bytes"/> at a time, waiting <paramref name="wait"/> after each.</summary>
         void Pace(size_t bytes, std::chrono::milliseconds wait)
@@ -209,7 +228,14 @@ namespace MCTestHosts
             }
 
             const size_t pathStart = head.find(' ') + 1;
-            const std::string path = head.substr(pathStart, head.find(' ', pathStart) - pathStart);
+            std::string path = head.substr(pathStart, head.find(' ', pathStart) - pathStart);
+
+            // A proxy is asked for the whole address.
+            if (const std::string root = Root(); path.starts_with(root))
+            {
+                path.erase(0, root.size());
+            }
+
             const std::string lower = Lower(head);
             constexpr std::string_view RangeField = "\r\nrange: ";
             std::string range;
@@ -285,6 +311,18 @@ namespace MCTestHosts
                                      ? std::format("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\n",
                                                    first, bytes.size() - 1, bytes.size())
                                      : std::string("HTTP/1.1 200 OK\r\n");
+
+            if (_HeadPieces > 0)
+            {
+                Send(client, std::exchange(answer, "\r\n") + "X-Slow: ");
+
+                for (int piece = 0; piece < _HeadPieces; piece++)
+                {
+                    std::this_thread::sleep_for(_HeadWait.load());
+                    Send(client, "x");
+                }
+            }
+
             answer += std::format("Content-Length: {}\r\nConnection: close\r\n\r\n", bytes.size() - first);
             const int64_t cut = _CutAfter.exchange(-1);
             const int64_t stall = _StallAfter.exchange(-1);
@@ -379,6 +417,8 @@ namespace MCTestHosts
         std::atomic<int64_t> _CutAfter = -1;
         std::atomic<uint64_t> _Passed = 0;
         std::atomic<int64_t> _StallAfter = -1;
+        std::atomic<int> _HeadPieces = 0;
+        std::atomic<std::chrono::milliseconds> _HeadWait{};
         std::atomic<size_t> _PaceBytes = 0;
         std::atomic<std::chrono::milliseconds> _PaceWait{};
         std::atomic<int> _FailStatus = 0;
@@ -389,5 +429,189 @@ namespace MCTestHosts
         std::vector<std::string> _Ranges;
         std::vector<std::string> _Paths;
         std::map<std::string, std::string, std::less<>> _Redirects;
+    };
+
+    /// <summary>
+    /// A server on this machine for the platform's POST: takes the requests that come, one at a time, each read whole
+    /// (its head, then its Content-Length's body) and kept, and answers each with the next scripted answer. The
+    /// connection is then closed, or with an answer that doesn't say so ("Connection: close") waits for another request
+    /// while new ones are taken too. An empty answer, or none left: the connection closed with no answer.
+    /// </summary>
+    class MCPostServer
+    {
+    public:
+        explicit MCPostServer(std::vector<std::string> answers) : _Answers(std::move(answers))
+        {
+            REQUIRE(_Net.Startup());
+            _Listener = _Net.ListenTcp(0);
+            REQUIRE(_Listener != MCSocket::InvalidHandle);
+            _Port = _Net.LocalPort(_Listener);
+            _Thread = std::thread([this] { Serve(); });
+        }
+
+        MCPostServer(const MCPostServer&) = delete;
+        MCPostServer& operator=(const MCPostServer&) = delete;
+
+        ~MCPostServer()
+        {
+            _Stop = true;
+            _Thread.join();
+            _Net.Close(_Listener);
+        }
+
+        std::string Address(std::string_view path) const { return std::format("http://127.0.0.1:{}{}", _Port, path); }
+
+        /// <summary>Each request as it came (its head and body).</summary>
+        std::vector<std::string> Requests()
+        {
+            const std::scoped_lock lock(_Lock);
+            return _Requests;
+        }
+
+        /// <summary>How many connections have come.</summary>
+        size_t Connections() const { return _Connections; }
+
+    private:
+        void Serve()
+        {
+            constexpr std::string_view Closing = "Connection: close";
+            size_t answered = 0;
+            MCSocket::Handle kept = MCSocket::InvalidHandle;
+
+            while (!_Stop)
+            {
+                std::array<MCSocketTransport::MCWaiting, 2> waiting{{{.Socket = _Listener}, {.Socket = kept}}};
+                MCSocketTransport::Wait(waiting, static_cast<int>(PollTime.count()));
+                MCSocket::Address from;
+                const MCSocket::Handle client =
+                    waiting[1].Ready ? std::exchange(kept, MCSocket::InvalidHandle) : _Net.AcceptTcp(_Listener, from);
+
+                if (client == MCSocket::InvalidHandle)
+                {
+                    continue;
+                }
+
+                _Connections += waiting[1].Ready ? 0 : 1;
+                bool keep = false;
+
+                if (std::string request = Read(client); !request.empty())
+                {
+                    {
+                        const std::scoped_lock lock(_Lock);
+                        _Requests.push_back(std::move(request));
+                    }
+
+                    if (answered < _Answers.size())
+                    {
+                        const std::string& answer = _Answers[answered++];
+                        Send(client, answer);
+                        keep = !answer.empty() && !answer.contains(Closing);
+                    }
+                }
+
+                _Net.Close(keep ? std::exchange(kept, client) : client);
+            }
+
+            _Net.Close(kept);
+        }
+
+        /// <summary>A request whole, or empty when it doesn't come in time.</summary>
+        std::string Read(MCSocket::Handle client)
+        {
+            constexpr std::string_view HeadEnd = "\r\n\r\n";
+            constexpr std::string_view LengthField = "content-length: ";
+            std::string request;
+            std::optional<size_t> whole;
+            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
+
+            while (!whole || request.size() < *whole)
+            {
+                std::array<uint8_t, 4096> buffer{};
+                const int got = _Net.Receive(client, buffer);
+
+                if (got < 0 || _Stop || std::chrono::steady_clock::now() > deadline)
+                {
+                    return {};
+                }
+
+                if (got == 0)
+                {
+                    std::this_thread::sleep_for(PollTime);
+                    continue;
+                }
+
+                request.append(reinterpret_cast<const char*>(buffer.data()), static_cast<size_t>(got));
+                const size_t headEnd = request.find(HeadEnd);
+
+                if (!whole && headEnd != std::string::npos)
+                {
+                    std::string head = request.substr(0, headEnd);
+                    std::ranges::transform(head, head.begin(), [](char c)
+                                           { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+                    const size_t at = head.find(LengthField);
+                    const size_t length =
+                        at != std::string::npos ? std::stoul(head.substr(at + LengthField.size())) : 0;
+                    whole = headEnd + HeadEnd.size() + length;
+                }
+            }
+
+            return request;
+        }
+
+        void Send(MCSocket::Handle client, std::string_view data)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
+
+            while (!data.empty() && !_Stop && std::chrono::steady_clock::now() < deadline)
+            {
+                const int sent = _Net.Send(client, {reinterpret_cast<const uint8_t*>(data.data()), data.size()});
+
+                if (sent < 0)
+                {
+                    return;
+                }
+
+                if (sent == 0)
+                {
+                    std::this_thread::sleep_for(PollTime);
+                }
+
+                data.remove_prefix(static_cast<size_t>(sent));
+            }
+        }
+
+        MCSocketTransport _Net;
+        std::vector<std::string> _Answers;
+        MCSocket::Handle _Listener = MCSocket::InvalidHandle;
+        uint16_t _Port = 0;
+        std::atomic<bool> _Stop = false;
+        std::atomic<size_t> _Connections = 0;
+        std::mutex _Lock;
+        std::vector<std::string> _Requests;
+        std::thread _Thread;
+    };
+
+    /// <summary>Gathers an answer: its status, and how many it was told, its range and its body.</summary>
+    class MCGathered final : public MCHttpSource::MCReply
+    {
+    public:
+        bool Status(int status, std::string_view contentRange) override
+        {
+            Code = status;
+            ContentRange = contentRange;
+            ++Statuses;
+            return true;
+        }
+
+        bool Body(std::span<const char> bytes) override
+        {
+            Text.append(bytes.data(), bytes.size());
+            return true;
+        }
+
+        int Code = 0;
+        int Statuses = 0;
+        std::string ContentRange;
+        std::string Text;
     };
 }

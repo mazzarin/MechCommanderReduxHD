@@ -4,6 +4,7 @@
 #include "MCMenusPictures.h"
 #include "../MCContentAtStart.h"
 #include "../MCFirstStart.h"
+#include "../MCFirstStartPainting.h"
 #include "../MCGameFolder.h"
 #include "../MCHttpGet.h"
 #include "MCTest.h"
@@ -77,6 +78,9 @@
 namespace
 {
     using namespace MCContentFixture;
+    using MCTestUpdater::FramesUntil;
+    using MCTestUpdater::LookAgain;
+    using MCTestUpdater::WorkWait;
     using MCUpdater::MCAnswer;
     using MCUpdater::MCLook;
     using MCUpdater::MCStage;
@@ -87,15 +91,13 @@ namespace
     constexpr uint64_t RunningBuild = 500;
     constexpr uint64_t NewerBuild = 600;
     constexpr uint64_t ProgramSize = 7'000'000;
+    /// <summary>The lowest release a Mac's copy may stay on: release 2, whose build is the newer one.</summary>
+    const MCReleaseFile::MCRequired RequiredRelease2{.Release = 2, .Builds = {{"mac", NewerBuild}}};
     constexpr std::string_view RunningShown = "0.2.1 (500)";
     constexpr std::string_view ReleaseVersion = "0.2.2";
     /// <summary>A system no release has a program for.</summary>
     constexpr std::string_view OtherPlatform = "linux";
     constexpr std::string_view ReleaseNotes = "New missions.";
-
-    /// <summary>How long a test waits for the updater's work, and how often it looks.</summary>
-    constexpr std::chrono::seconds WorkWait{30};
-    constexpr std::chrono::milliseconds LookAgain{5};
 
     /// <summary>The Mac archive's signature the hosted release.json gives (Sparkle's own checks are the backend's).</summary>
     constexpr MCReleaseFile::MCEdSignature MacSignature = []
@@ -429,28 +431,6 @@ namespace
         std::shared_ptr<MCTestUpdater::MCBackendLog> Program = std::make_shared<MCTestUpdater::MCBackendLog>();
         std::shared_ptr<int32_t> Quits = std::make_shared<int32_t>(0);
     };
-
-    /// <summary>
-    /// Runs the updater's frames until <paramref name="done"/>, as the game does; false if it isn't within
-    /// <paramref name="wait"/>.
-    /// </summary>
-    bool FramesUntil(const std::function<bool()>& done, std::chrono::seconds wait = WorkWait)
-    {
-        const auto until = std::chrono::steady_clock::now() + wait;
-
-        while (!done())
-        {
-            if (std::chrono::steady_clock::now() > until)
-            {
-                return false;
-            }
-
-            MCUpdater::Frame();
-            std::this_thread::sleep_for(LookAgain);
-        }
-
-        return true;
-    }
 
     /// <summary>Runs the updater's frames until its work is done.</summary>
     bool FramesUntilIdle()
@@ -1335,16 +1315,17 @@ TEST_CASE(
 }
 
 TEST_CASE("content updater: a Mac copy below the lowest release whose program release.json gives no signature for "
-          "isn't forced: it's the player's to download, skipped or not, none of its files taken")
+          "isn't forced: it's the player's to download, required, skipped or not, none of its files taken")
 {
     MCHostedRelease release("forced-unsigned");
-    release.Publish(1, 2, NewerBuild, false, MCReleaseFile::MCRequired{.Release = 2, .Builds = {{"mac", NewerBuild}}});
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
     MCFolderSource source(release.Host.Path());
     const auto offer = MCContentUpdater::Check(release.Setup(), *MakeDisk(), source);
     REQUIRE(offer.has_value());
     REQUIRE(offer->has_value());
     CHECK(!(*offer)->Forced);
     CHECK((*offer)->ByHand);
+    CHECK((*offer)->RequiredByHand);
     CHECK(!(*offer)->ProgramBuild.has_value());
     CHECK((*offer)->Content == nullptr);
 
@@ -1354,6 +1335,23 @@ TEST_CASE("content updater: a Mac copy below the lowest release whose program re
     REQUIRE(again.has_value());
     REQUIRE(again->has_value());
     CHECK((*again)->ByHand);
+}
+
+TEST_CASE("updater: below the lowest release a copy may stay on, a release to download by hand can't be skipped")
+{
+    MCHostedRelease release("by-hand-required");
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    REQUIRE(Stage() == MCStage::Found);
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+    CHECK(MCUpdater::Status().Required);
+
+    MCUpdater::Answer(MCAnswer::Skip);
+    CHECK(Stage() == MCStage::Found);
+    CHECK(MCUpdater::Status().Required);
+    CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
 }
 
 TEST_CASE("updater: below the lowest release a copy may stay on, the program downloads by itself and goes in as the "
@@ -2887,6 +2885,7 @@ TEST_CASE(
         REQUIRE(FramesUntilIdle());
         CHECK(Stage() == MCStage::Found);
         CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        CHECK(!MCUpdater::Status().Required);
         CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
         CHECK_EQ(MCUpdater::Status().Notes, std::string(ReleaseNotes));
         CHECK_EQ(MCUpdater::Status().Expected, uint64_t{0});
@@ -4709,6 +4708,31 @@ namespace
 
         return true;
     }
+
+    /// <summary>Presses <paramref name="key"/> for the next window to find.</summary>
+    void PushKey(SDL_Keycode key)
+    {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.key = key;
+        event.key.down = true;
+        REQUIRE(SDL_PushEvent(&event));
+    }
+
+    /// <summary>Clicks at (<paramref name="x"/>, <paramref name="y"/>), in the window's points, for the next window.</summary>
+    void PushClick(float x, float y)
+    {
+        for (const SDL_EventType type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
+        {
+            SDL_Event event{};
+            event.type = type;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            event.button.x = x;
+            event.button.y = y;
+            REQUIRE(SDL_PushEvent(&event));
+        }
+    }
 }
 
 TEST_CASE(
@@ -4924,8 +4948,12 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
              std::string("THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN."));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Refused}),
              std::string("A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN."));
-    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}),
-             std::string("THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN."));
+#ifdef __linux__
+    constexpr std::string_view ProxyText = "THIS COMPUTER'S PROXY ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#else
+    constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
+#endif
+    CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Proxy}), std::string(ProxyText));
     CHECK_EQ(MCFirstStart::ProblemText({.Kind = MCFailureKind::Unreachable, .Why = Network}), std::string(NetworkText));
 
     // The host there, but without the release's files: anything else.
@@ -4953,15 +4981,21 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
              std::format("NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY AGAIN.",
                          MCUpdateWork::SizeText(noRoom.BytesShort)));
 
-    // Content that needs a newer program: the newest installer brings one.
+    // Content that needs a newer program: the newest installer brings one (Linux has none: its newest version).
+#ifdef __linux__
+    constexpr std::string_view Newest = "VERSION";
+#else
+    constexpr std::string_view Newest = "INSTALLER";
+#endif
     release.List.LowestProgram = NewerBuild;
     release.ListText = MCContentList::Write(release.List);
     Write(release.Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(release.ListText)) + ".json"), release.ListText);
     release.Publish(2, 2, NewerBuild);
     const MCFailure newer = failure(*disk, source);
     CHECK(newer.Kind == MCFailureKind::NewerProgram);
-    CHECK_EQ(MCFirstStart::ProblemText(newer), std::string("THIS VERSION OF MECHCOMMANDER REDUX HD IS TOO OLD FOR THE "
-                                                           "GAME'S FILES. DOWNLOAD THE NEWEST INSTALLER."));
+    CHECK_EQ(MCFirstStart::ProblemText(newer), std::format("THIS VERSION OF MECHCOMMANDER REDUX HD IS TOO OLD FOR THE "
+                                                           "GAME'S FILES. DOWNLOAD THE NEWEST {}.",
+                                                           Newest));
 
     // The detail is the log's alone.
     for (const MCFailure& failed : {unreachable, other, noRoom, newer})
@@ -5314,6 +5348,271 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     SDL_Quit();
 }
 
+namespace
+{
+    /// <summary>The SYSTEM.CFG of the release's game (<see cref="HostConfig"/>).</summary>
+    constexpr std::string_view HostedConfig = "FITini\nFITend\n";
+
+    /// <summary>A first start's copy, as Linux's question or its --get-content begins the download, HD chosen too.</summary>
+    void PrepareDownload(const MCHostedRelease& release)
+    {
+        PrepareFirstStart(release);
+        REQUIRE(MCContentUpdater::BeginInstall(*MakeDisk(), release.Game.Path()).has_value());
+        REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithHd).has_value());
+    }
+
+    /// <summary>The release's list has a SYSTEM.CFG too, in a zip of its own.</summary>
+    void HostConfig(MCHostedRelease& release)
+    {
+        constexpr std::string_view ZipName = "config-2.zip";
+        const std::string zip = StoredZip({{"SYSTEM.CFG", std::string(HostedConfig)}});
+        Write(release.Host.Path() / ZipName, zip);
+        MCContentList::MCList list = release.List;
+        list.Zips.push_back({std::string(ZipName), zip.size(), MCSha256::Of(zip)});
+        list.Files.push_back({.Path = "SYSTEM.CFG",
+                              .Set = "game",
+                              .Size = HostedConfig.size(),
+                              .Sha256 = MCSha256::Of(HostedConfig),
+                              .Zip = std::string(ZipName)});
+        release.SetList(std::move(list));
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "first start: an install whose game is lost gets what's missing where the start asks for it (Linux's "
+    "question), nothing it still has; elsewhere its record is taken as it is; the player's own copy gets nothing")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("lost-game");
+    const std::filesystem::path& game = release.Game.Path();
+    HostConfig(release);
+    std::deque<MCFolderSource> made;
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    {
+                                        made.emplace_back(release.Host.Path());
+                                        return std::make_unique<MCBorrowedSource>(made.back());
+                                    },
+                                    .NoSetup = true,
+                                    .Window = TestWindow(1)};
+    PrepareDownload(release);
+    REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    REQUIRE_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    made.clear();
+
+    // Its game there, it needs nothing.
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    REQUIRE_EQ(record->Release, uint64_t{2});
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+
+    // Lost, with another file: a start that doesn't get it (Windows', the Mac's) leaves the copy as its record says.
+    std::filesystem::remove(game / "SYSTEM.CFG");
+    std::filesystem::remove(game / "data" / "same.fit");
+    start.NoSetup = false;
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+
+    start.NoSetup = true;
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
+    REQUIRE_EQ(made.size(), size_t{1});
+    CHECK_EQ(std::ranges::count(made.front().Asked(), std::string("update-2.zip")), 0);
+    made.clear();
+
+    // A copy of the player's own, which no download made, has lost its SYSTEM.CFG too: nothing is put into it.
+    std::filesystem::remove_all(game);
+    Write(game / "data" / "same.fit", "the player's own");
+    const std::map<std::string, std::string> own = FolderContents(game);
+    auto noRecord = MCInstalled::Read(game);
+    REQUIRE(noRecord.has_value());
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *noRecord) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: a lost game's files kept out by another copy of the game aren't taken for in place: the "
+    "window says so, and once that copy closes they go in, nothing downloaded again")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("lost-game-held");
+    const std::filesystem::path& game = release.Game.Path();
+    HostConfig(release);
+    std::deque<MCFolderSource> made;
+    // (A lobby's start with no time to wait, so the other copy isn't waited for.)
+    constexpr std::string_view AtOnce = "-host";
+    const MCContentAtStart::MCStart start{.GameFolder = game,
+                                          .RunningBuild = RunningBuild,
+                                          .Content = release.Setup(),
+                                          .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                          {
+                                              made.emplace_back(release.Host.Path());
+                                              return std::make_unique<MCBorrowedSource>(made.back());
+                                          },
+                                          .NoSetup = true,
+                                          .Window = TestWindow(1),
+                                          .LobbyTime = {}};
+    PrepareDownload(release);
+    REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    std::filesystem::remove(game / "SYSTEM.CFG");
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    const std::unique_ptr<MCUpdateLock> own = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(own != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(other->TryShared());
+
+    // Downloaded, then kept out; QUIT. The next start, that copy still open, asks again without the network.
+    for (const size_t downloads : {size_t{1}, size_t{0}})
+    {
+        made.clear();
+        MCFirstStart::MCStartLog log;
+        CHECK(MCContentAtStart::BeforeOpening(start, AtOnce, *own, *record) == MCContentAtStart::MCOutcome::Quit);
+        CHECK(log.Text().contains("another copy of the game holds the folder"));
+        CHECK_EQ(made.size(), downloads);
+        CHECK(release.Armed());
+        CHECK(!std::filesystem::exists(game / "SYSTEM.CFG"));
+    }
+
+    // The question can't be shown (a renderer the machine doesn't have): the start failed, the player quit nothing.
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "none such", SDL_HINT_OVERRIDE));
+    CHECK(MCContentAtStart::BeforeOpening(start, AtOnce, *own, *record) == MCContentAtStart::MCOutcome::Failed);
+    REQUIRE(SDL_ResetHint(SDL_HINT_RENDER_DRIVER));
+
+    // It closes: they go in.
+    other.reset();
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 0);
+    CHECK(made.empty());
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: with no setup (Linux) the player's own copy gets nothing for an HD choice kept in it, "
+                   "nor a REPAIR for one left over in it; a download begun there gets both")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("own-copy");
+    const std::filesystem::path& game = release.Game.Path();
+    HostConfig(release);
+    std::deque<MCFolderSource> made;
+    // The window's second answer: QUIT, or REPAIR where the recovery screen offers it.
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    {
+                                        made.emplace_back(release.Host.Path());
+                                        return std::make_unique<MCBorrowedSource>(made.back());
+                                    },
+                                    .NoSetup = true,
+                                    .Window = TestWindow(1)};
+    const std::filesystem::path repair = game / MCFileSystem::FromUtf8(MCContentSwap::RepairFile);
+
+    // HD OPTIONS' GET keeps its choice, then can't get it: the copy has no release.
+    std::filesystem::remove_all(game);
+    Write(game / "SYSTEM.CFG", "the player's own");
+    Write(game / "data" / "same.fit", "the player's own");
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, WithHd).has_value());
+    std::map<std::string, std::string> own = FolderContents(game);
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+
+    // A repair left over, as a copy made of another copy may hold: QUIT is all there is after TRY AGAIN.
+    std::filesystem::remove(game / MCFileSystem::FromUtf8(MCContentUpdater::ChosenFile));
+    Write(repair, "not a journal");
+    own = FolderContents(game);
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 1);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+
+    // A download begun, its repair not done: REPAIR gets the game.
+    PrepareDownload(release);
+    Write(repair, "not a journal");
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    CHECK(!std::filesystem::exists(repair));
+
+    // Where a setup leaves the answers (Windows, the Mac), they're enough.
+    PrepareFirstStart(release);
+    start.NoSetup = false;
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: with no setup (Linux) --get-content answers for the art its program came for: kept out "
+    "by another copy of the game it isn't in, and once that copy closes it goes in, not downloaded again")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("get-content-due");
+    const std::filesystem::path& game = release.Game.Path();
+    Write(game / "SYSTEM.CFG", "the game's");
+    NoteRelease2Due(release);
+    std::deque<MCFolderSource> made;
+    const MCContentAtStart::MCStart start{.GameFolder = game,
+                                          .RunningBuild = RunningBuild,
+                                          .Content = release.Setup(),
+                                          .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                          {
+                                              made.emplace_back(release.Host.Path());
+                                              return std::make_unique<MCBorrowedSource>(made.back());
+                                          },
+                                          .NoSetup = true,
+                                          .Window = TestWindow(1)};
+    const std::unique_ptr<MCUpdateLock> own = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(own != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(other->TryShared());
+
+    // Downloaded, then kept out; QUIT. Again, that copy still open: the network isn't asked.
+    for (const size_t downloads : {size_t{1}, size_t{0}})
+    {
+        made.clear();
+        MCFirstStart::MCStartLog log;
+        CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 1);
+        CHECK(log.Text().contains("another copy of the game holds the folder"));
+        CHECK_EQ(made.size(), downloads);
+        CHECK(release.Armed());
+    }
+
+    other.reset();
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 0);
+    CHECK(made.empty());
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->Release, uint64_t{2});
+    SDL_Quit();
+}
+
 TEST_CASE_ISOLATED("first start: a file downloaded and then lost before it goes in: the window says something went "
                    "wrong, not that another copy runs; TRY AGAIN or the next start gets it again and the game is in")
 {
@@ -5573,6 +5872,552 @@ TEST_CASE("recovery screen: its text wraps between words, a word too long within
     const std::vector<std::string> one = MCFirstStart::Wrapped(text.substr(0, 20 * 9), Width);
     REQUIRE_EQ(one.size(), size_t{12});
     CHECK_EQ(one.back(), std::string("ABCDEFG..."));
+
+    // A question that asks for more lines has them.
+    CHECK_EQ(MCFirstStart::Wrapped(text, Width, 24).size(), size_t{24});
+}
+
+TEST_CASE_ISOLATED(
+    "first start: a question's buttons that don't fit a row go on in the next, where the mouse finds them; "
+    "Linux's question of which copy to play shows whole")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    // Six buttons: OTHER FOLDER... begins the second row, its middle 160 across and QUIT's 352, 168 down under a line of
+    // text.
+    constexpr std::array<std::string_view, 6> Buttons = {"1. MCX",   "2. MCX",          "3. MCX",
+                                                         "DOWNLOAD", "OTHER FOLDER...", "QUIT"};
+    constexpr float SecondRow = 168;
+    const auto clicked = [&](float across)
+    {
+        PushClick(across, SecondRow);
+        return MCFirstStart::Ask("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true});
+    };
+
+    CHECK(clicked(160) == std::optional<size_t>(4));
+    CHECK(clicked(352) == std::optional<size_t>(5));
+
+    // The question itself, of four copies deep in Bottles' folders and of none, saved as shots with --shots.
+    const std::filesystem::path bottles = "/home/player/.var/app/com.usebottles.bottles/data/bottles/bottles";
+    std::vector<std::filesystem::path> found;
+
+    for (const std::string_view bottle : {"MCG", "Expansion", "Mods", "Old"})
+    {
+        found.push_back(bottles / bottle / "drive_c/Program Files/MicroProse/MCX");
+    }
+
+    constexpr size_t MostLines = 24;
+    MCFirstStart::MCWindowOptions window = TestWindow(4, "first start which copy");
+    window.MostLines = MostLines;
+    const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+    std::string shown;
+    const MCGameFolder::MCAskOptions question{.OwnWindow =
+                                                  [&](std::string_view text, std::span<const std::string_view> buttons)
+                                              {
+                                                  shown = text;
+                                                  return MCFirstStart::Ask("MECHCOMMANDER GOLD", text, buttons, window);
+                                              },
+                                              .NoSystemWindows = true};
+    const auto asked = MCGameFolder::Ask(found, install, question);
+    REQUIRE(asked.has_value());
+    CHECK(*asked == install);
+    CHECK(MCFirstStart::Wrapped(shown, 36, 100).size() <= MostLines);
+
+    window = TestWindow(2, "first start no copy");
+    window.MostLines = MostLines;
+    const auto none = MCGameFolder::Ask({}, install, question);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: a question whose window can't open is an error, one the player closes isn't")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 1> Buttons = {"QUIT"};
+    const auto asked = [&]
+    { return MCFirstStart::TryAsk("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true}); };
+    const MCGameFolder::MCAskOptions question{.OwnWindow = [&](std::string_view, std::span<const std::string_view>)
+                                              { return asked(); },
+                                              .NoSystemWindows = true};
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    REQUIRE(SDL_PushEvent(&quit));
+    const auto closed = MCGameFolder::Ask({}, std::nullopt, question);
+    REQUIRE(closed.has_value());
+    CHECK(closed->empty());
+
+    // A renderer the machine doesn't have, as SDL_RENDER_DRIVER may name.
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "none such", SDL_HINT_OVERRIDE));
+    CHECK(!asked().has_value());
+    CHECK(!MCFirstStart::Ask("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true}).has_value());
+    const auto failed = MCGameFolder::Ask({}, std::nullopt, question);
+    REQUIRE(!failed.has_value());
+    CHECK(failed.error().starts_with("Couldn't ask where MechCommander Gold is: its window can't open"));
+    SDL_Quit();
+}
+
+namespace
+{
+    /// <summary>
+    /// Linux's painted question as MCGameFolder::Ask puts it, of <paramref name="copies"/> copies deep in Bottles' folders
+    /// (none: the game's files are needed), its line about choosing again Linux's on any system.
+    /// </summary>
+    struct MCPaintedQuestion
+    {
+        std::string Heading;
+        std::string Text;
+        std::vector<std::string> Words;
+
+        explicit MCPaintedQuestion(size_t copies)
+        {
+            constexpr std::array<std::string_view, 4> Bottles = {"MCG", "Expansion with every fan campaign", "Mods",
+                                                                 "Old"};
+            const std::filesystem::path bottles = "/home/player/.var/app/com.usebottles.bottles/data/bottles/bottles";
+            std::vector<std::filesystem::path> found;
+
+            for (const std::string_view bottle : Bottles | std::views::take(copies))
+            {
+                found.push_back(bottles / bottle / "drive_c/Program Files/MicroProse/MechCommander Gold");
+            }
+
+            const auto keep = [this](std::string_view heading, std::string_view text,
+                                     std::span<const std::string_view> buttons) -> std::optional<size_t>
+            {
+                Heading = heading;
+                Text = text;
+                Words.assign(buttons.begin(), buttons.end());
+                return std::nullopt;
+            };
+
+            const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+            REQUIRE(MCGameFolder::Ask(found, install, {.Painted = keep, .NoSystemWindows = true}).has_value());
+
+            if (!found.empty())
+            {
+                Text = std::format("{}\n\nTo choose again later, start MechCommander Redux HD with "
+                                   "MCREDUX_CHOOSE_FOLDER=1 set.",
+                                   std::string_view(Text).substr(0, Text.find("\n\n")));
+            }
+        }
+
+        std::vector<std::string_view> Buttons() const { return {Words.begin(), Words.end()}; }
+    };
+
+    /// <summary>The scales a desktop may draw at: pixels a unit of the painted window.</summary>
+    constexpr std::array<float, 4> PaintedScales = {1.0f, 1.25f, 1.5f, 2.0f};
+
+    /// <summary>The painted look's windows for the tests, at <paramref name="scale"/> pixels a unit.</summary>
+    MCFirstStart::MCWindowOptions PaintedWindow(std::optional<size_t> answer, float scale, std::string_view shot = {})
+    {
+        MCFirstStart::MCWindowOptions options =
+            TestWindow(answer, shot.empty() ? std::string() : std::format("painted {} at {}", shot, scale));
+        options.Painted = true;
+        options.Scale = scale;
+        return options;
+    }
+
+    /// <summary>A hidden window with the painted look on it, or none, the test skipped, where it can't open.</summary>
+    struct MCPaintedLook
+    {
+        MCSdlHandle<SDL_Window> Window;
+        MCSdlHandle<SDL_Renderer> Renderer;
+        std::unique_ptr<MCFirstStartPainting> Look;
+
+        explicit MCPaintedLook(float scale)
+        {
+            SDL_Window* window = nullptr;
+            SDL_Renderer* renderer = nullptr;
+
+            if (!SDL_CreateWindowAndRenderer("", MCFirstStartPainting::Width, MCFirstStartPainting::Height,
+                                             SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
+            {
+                MCTest::ReportSkip(std::format("the window can't open: {}", SDL_GetError()));
+                return;
+            }
+
+            Window.reset(window);
+            Renderer.reset(renderer);
+            auto made = MCFirstStartPainting::Make(*window, *renderer, true, scale);
+            REQUIRE(made.has_value());
+            Look = std::move(*made);
+        }
+
+        /// <summary>The window, in its points.</summary>
+        SDL_FRect Whole() const
+        {
+            int width = 0;
+            int height = 0;
+            REQUIRE(SDL_GetWindowSize(Window.get(), &width, &height));
+            return {0, 0, static_cast<float>(width), static_cast<float>(height)};
+        }
+    };
+
+    /// <summary>Whether <paramref name="inner"/> is inside <paramref name="outer"/>, to a pixel's rounding.</summary>
+    bool Inside(const SDL_FRect& inner, const SDL_FRect& outer)
+    {
+        constexpr float Rounding = 1.0f;
+        return inner.x >= outer.x - Rounding && inner.y >= outer.y - Rounding &&
+               inner.x + inner.w <= outer.x + outer.w + Rounding && inner.y + inner.h <= outer.y + outer.h + Rounding;
+    }
+
+    /// <summary>The colours a frame with the painting has at the least.</summary>
+    constexpr size_t PaintedColours = 500;
+
+    /// <summary>
+    /// The colours <paramref name="shot"/> has, counted up to a few hundred: a blank window has one or two, the painting
+    /// thousands.
+    /// </summary>
+    size_t ColoursIn(const std::filesystem::path& shot)
+    {
+        const MCSdlHandle<SDL_Surface> frame(SDL_LoadBMP(MCFileSystem::ToUtf8(shot).c_str()));
+        REQUIRE(frame != nullptr);
+        std::set<std::array<Uint8, 3>> colours;
+
+        for (int y = 0; y < frame->h && colours.size() < PaintedColours; ++y)
+        {
+            for (int x = 0; x < frame->w; ++x)
+            {
+                std::array<Uint8, 3> colour{};
+                SDL_ReadSurfacePixel(frame.get(), x, y, &colour[0], &colour[1], &colour[2], nullptr);
+                colours.insert(colour);
+            }
+        }
+
+        return colours.size();
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted question keeps its words and buttons inside the window, none over another, "
+    "with no copy found, one, two and the most, at any scale")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    for (const float scale : PaintedScales)
+    {
+        for (const size_t copies : {0, 1, 2, 4})
+        {
+            const MCPaintedLook painted(scale);
+
+            if (painted.Look == nullptr)
+            {
+                SDL_Quit();
+                return;
+            }
+
+            const MCPaintedQuestion question(copies);
+            const std::vector<std::string_view> words = question.Buttons();
+            REQUIRE_EQ(words.size(), copies + 3);
+            painted.Look->Ask(question.Text, words, MCFirstStart::MostLines);
+            painted.Look->DrawQuestion(question.Heading, 0);
+
+            const SDL_FRect whole = painted.Whole();
+            const SDL_FRect heading = painted.Look->PlaceOf("heading");
+            const SDL_FRect say = painted.Look->PlaceOf("say");
+            const std::vector<SDL_FRect> buttons = painted.Look->Buttons();
+            REQUIRE_EQ(buttons.size(), words.size());
+            CHECK(Inside(heading, whole));
+            CHECK(Inside(say, whole));
+            CHECK(say.h > 0);
+            CHECK(heading.y + heading.h <= say.y + 1);
+            // The painting has its least height, in the window's points, to a pixel's rounding.
+            CHECK(painted.Look->PlaceOf("foot").y + 1 >=
+                  MCFirstStartPainting::LeastPainting * whole.w / MCFirstStartPainting::Width);
+
+            for (size_t i = 0; i < buttons.size(); ++i)
+            {
+                CHECK(Inside(buttons[i], whole));
+                CHECK(buttons[i].y >= say.y + say.h);
+                CHECK(buttons[i].w > buttons[i].h);
+
+                for (size_t j = 0; j < i; ++j)
+                {
+                    CHECK(!SDL_HasRectIntersectionFloat(&buttons[i], &buttons[j]));
+                }
+            }
+        }
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: the painted question shows folders whose names have braces")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    if (const MCPaintedLook painted(1); painted.Look != nullptr)
+    {
+        constexpr std::array<std::string_view, 4> Words = {"1. Gold", "2. Gold}}", "3. {{Gold", "QUIT"};
+        painted.Look->Ask("1. /games/Gold", Words, MCFirstStart::MostLines);
+        const float line = painted.Look->PlaceOf("say").h;
+        painted.Look->Ask("1. /games/Gold\n2. /games/Gold}}\n3. /games/{{Gold", Words, MCFirstStart::MostLines);
+        painted.Look->DrawQuestion("WHICH COPY OF MECHCOMMANDER GOLD?", 0);
+        const std::vector<SDL_FRect> buttons = painted.Look->Buttons();
+        REQUIRE_EQ(buttons.size(), Words.size());
+        // Each has all its words.
+        CHECK(buttons[1].w > buttons[0].w);
+        CHECK(buttons[2].w > buttons[0].w);
+        CHECK(painted.Look->PlaceOf("say").h >= 3 * line);
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted progress keeps its lines inside the window, one under another, at any scale")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    for (const float scale : PaintedScales)
+    {
+        const MCPaintedLook painted(scale);
+
+        if (painted.Look == nullptr)
+        {
+            SDL_Quit();
+            return;
+        }
+
+        painted.Look->ShowProgress();
+
+        // The longest line the amount's place has, then a download half way.
+        for (const std::string amount : {"Checking what's already downloaded.", "3.2 GB of 6.5 GB"})
+        {
+            painted.Look->DrawProgress({.Heading = "GETTING THE GAME READY",
+                                        .Amount = amount,
+                                        .Under = "12.3 MB/S \xC2\xB7 ABOUT 8 MIN LEFT",
+                                        .Share = 0.5f});
+            const SDL_FRect whole = painted.Whole();
+            const SDL_FRect heading = painted.Look->PlaceOf("heading");
+            const SDL_FRect right = painted.Look->PlaceOf("amount");
+            const SDL_FRect bar = painted.Look->PlaceOf("bar");
+            const SDL_FRect done = painted.Look->PlaceOf("done");
+            const SDL_FRect under = painted.Look->PlaceOf("under");
+
+            for (const SDL_FRect& part : {heading, right, bar, under})
+            {
+                CHECK(Inside(part, whole));
+            }
+
+            CHECK(heading.x + heading.w <= right.x);
+            CHECK(heading.y + heading.h <= bar.y);
+            CHECK(bar.y + bar.h <= under.y);
+            CHECK(Inside(done, bar));
+            CHECK(std::abs(done.w - bar.w / 2) <= 1);
+        }
+
+        if (const std::filesystem::path shot = PaintedWindow(std::nullopt, scale, "progress with its speed").Shot;
+            !shot.empty())
+        {
+            const MCSdlHandle<SDL_Surface> frame(SDL_RenderReadPixels(painted.Renderer.get(), nullptr));
+            REQUIRE(frame != nullptr);
+            CHECK(SDL_SaveBMP(frame.get(), MCFileSystem::ToUtf8(shot).c_str()));
+        }
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted question is answered by the keys and by a click, and closing it is no answer")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    constexpr float Scale = 1.0f;
+    const MCPaintedQuestion question(2);
+    const std::vector<std::string_view> words = question.Buttons();
+    std::vector<SDL_FRect> places;
+
+    {
+        const MCPaintedLook painted(Scale);
+
+        if (painted.Look == nullptr)
+        {
+            SDL_Quit();
+            return;
+        }
+
+        painted.Look->Ask(question.Text, words, MCFirstStart::MostLines);
+        places = painted.Look->Buttons();
+
+        // The menus' RmlUi is one per program, and held here: the question is asked in the plain look.
+        CHECK(MCFirstStart::TryAsk(question.Heading, question.Text, words, PaintedWindow(1, Scale)).value() ==
+              std::optional<size_t>(1));
+    }
+
+    const auto asked = [&]
+    { return MCFirstStart::TryAsk(question.Heading, question.Text, words, PaintedWindow(std::nullopt, Scale)); };
+    const auto pressed = [&](std::initializer_list<SDL_Keycode> keys)
+    {
+        std::ranges::for_each(keys, PushKey);
+        return asked();
+    };
+
+    using MCAnswer = std::expected<std::optional<size_t>, std::string>;
+
+    // At the screen's own scale, whatever it is.
+    MCFirstStart::MCWindowOptions onScreen = PaintedWindow(0, Scale);
+    onScreen.Scale.reset();
+    CHECK(MCFirstStart::TryAsk(question.Heading, question.Text, words, onScreen) == MCAnswer(0));
+
+    CHECK(pressed({SDLK_RETURN}) == MCAnswer(0));
+    CHECK(pressed({SDLK_RIGHT, SDLK_RETURN}) == MCAnswer(1));
+    CHECK(pressed({SDLK_LEFT, SDLK_RETURN}) == MCAnswer(words.size() - 1));
+    CHECK(pressed({SDLK_ESCAPE}) == MCAnswer(words.size() - 1));
+
+    for (size_t i = 0; i < places.size(); ++i)
+    {
+        PushClick(places[i].x + places[i].w / 2, places[i].y + places[i].h / 2);
+        CHECK(asked() == MCAnswer(i));
+    }
+
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    REQUIRE(SDL_PushEvent(&quit));
+    CHECK(asked() == MCAnswer(std::nullopt));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted window shows the question, the download and its failure one after another, "
+    "the painting over each")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    const MCScratchFolder scratch(Group, "painted window");
+
+    for (const float scale : PaintedScales)
+    {
+        MCFirstStart::MCKeptWindow kept;
+        // Each frame saved, for --shots where it's given.
+        const auto window = [&](std::optional<size_t> answer, std::string_view shot)
+        {
+            MCFirstStart::MCWindowOptions options = PaintedWindow(answer, scale, shot);
+            options.Kept = kept;
+
+            if (options.Shot.empty())
+            {
+                options.Shot = scratch.Path() / std::format("{} at {}.bmp", shot, scale);
+            }
+
+            return options;
+        };
+
+        for (const size_t copies : {0, 2, 4})
+        {
+            const MCPaintedQuestion question(copies);
+            const auto options = window(0, std::format("question of {}", copies));
+            const auto asked = MCFirstStart::TryAsk(question.Heading, question.Text, question.Buttons(), options);
+
+            if (!asked)
+            {
+                MCTest::ReportSkip(asked.error());
+                SDL_Quit();
+                return;
+            }
+
+            CHECK(*asked == std::optional<size_t>(0));
+            CHECK(ColoursIn(options.Shot) >= PaintedColours);
+        }
+
+        constexpr std::string_view Heading = "GETTING THE GAME READY";
+        constexpr uint64_t Whole = 6'500'000'000;
+
+        for (const auto& [name, received, expected] :
+             {std::tuple{"progress at the start", uint64_t{0}, uint64_t{0}}, {"progress half way", Whole / 2, Whole}})
+        {
+            const auto options = window(std::nullopt, name);
+            const auto done = MCFirstStart::Run(
+                Heading,
+                [&](MCFirstStart::MCProgress& progress, std::stop_token) -> std::expected<void, MCFailure>
+                {
+                    progress.Set(received, expected);
+                    return {};
+                },
+                options);
+            REQUIRE(done.has_value());
+            CHECK(*done);
+            CHECK(ColoursIn(options.Shot) >= PaintedColours);
+        }
+
+        const MCFailure failure{.Kind = MCFailureKind::Unreachable, .Reason = "no connection"};
+        const auto quitting = window(1, "failure, quit");
+        const auto quit = MCFirstStart::RunAsking(
+            Heading, [&](MCFirstStart::MCProgress&, std::stop_token) -> std::expected<void, MCFailure>
+            { return std::unexpected(failure); }, quitting);
+        REQUIRE(quit.has_value());
+        CHECK(!*quit);
+        CHECK(ColoursIn(quitting.Shot) >= PaintedColours);
+
+        // As it first shows, TRY AGAIN lit.
+        constexpr std::array<std::string_view, 2> Buttons = {MCFirstStart::TryAgainButton, MCFirstStart::QuitButton};
+        const auto options = window(0, "failure");
+        const std::string text = MCFirstStart::Said(MCFirstStart::ProblemSentence(failure), options);
+        CHECK(MCFirstStart::TryAsk(MCFirstStart::ProblemHeading, text, Buttons, options).value() ==
+              std::optional<size_t>(0));
+        CHECK(ColoursIn(options.Shot) >= PaintedColours);
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE(
+    "first start: the painted window asks first, in its own words; one that can't open leaves the question to the "
+    "next")
+{
+    CHECK_EQ(MCFirstStart::Said("one thing. Another.", {}), std::string("ONE THING. ANOTHER."));
+    CHECK_EQ(MCFirstStart::Said("one thing. Another.", {.Painted = true}), std::string("One thing.\nAnother."));
+
+    const MCPaintedQuestion none(0);
+    CHECK_EQ(none.Heading, std::string("THE GAME'S FILES ARE NEEDED"));
+    CHECK_EQ(none.Text, std::string("Download them, or choose the folder MechCommander Gold is in."));
+    CHECK((none.Words == std::vector<std::string>{"DOWNLOAD", "CHOOSE FOLDER...", "QUIT"}));
+
+    const MCPaintedQuestion two(2);
+    CHECK_EQ(two.Heading, std::string("WHICH COPY OF MECHCOMMANDER GOLD?"));
+    CHECK(two.Text.starts_with("1. /home/player/"));
+    CHECK_EQ(two.Words.size(), size_t{5});
+
+    // Its window can't open, nor a message box: the plain window asks, in the message box's words.
+    std::string plain;
+    const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+    const auto asked =
+        MCGameFolder::Ask({}, install,
+                          {.Painted = [](std::string_view, std::string_view, std::span<const std::string_view>)
+                           { return std::expected<std::optional<size_t>, std::string>(std::unexpect, "no window"); },
+                           .OwnWindow =
+                               [&](std::string_view text, std::span<const std::string_view>)
+                           {
+                               plain = text;
+                               return std::optional<size_t>(0);
+                           },
+                           .NoSystemWindows = true});
+    REQUIRE(asked.has_value());
+    CHECK(*asked == install);
+    CHECK(plain.starts_with("MechCommander Redux plays your copy of MechCommander Gold"));
 }
 
 TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its buttons; Enter, the arrows, Escape and the "
@@ -5611,15 +6456,7 @@ TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its button
 
     const auto pressed = [&](std::initializer_list<SDL_Keycode> keys)
     {
-        for (const SDL_Keycode key : keys)
-        {
-            SDL_Event event{};
-            event.type = SDL_EVENT_KEY_DOWN;
-            event.key.key = key;
-            event.key.down = true;
-            REQUIRE(SDL_PushEvent(&event));
-        }
-
+        std::ranges::for_each(keys, PushKey);
         return MCFirstStart::Ask(Heading, Text, Buttons, {.Hidden = true});
     };
 
@@ -6473,6 +7310,24 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCMainMenuScreens::MainOnTop());
     CHECK_EQ(FootWords("update"), "");
     CHECK_EQ(browser.Asked.size(), size_t{2});
+}
+
+TEST_CASE_ISOLATED("game: a version to download in the browser that no copy may stay below has no SKIP on its page")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("by-hand-required-page");
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
+    MCFakeBrowser browser;
+    MCUpdaterScope scope(release, false);
+    StartWithUpdateFound();
+    const std::shared_ptr<MCUpdateScreen> page = OpenUpdatePage();
+    CHECK_EQ(MCRemadeTest::Words(*page, "act"), "Download in browser");
+    CHECK(!MCRemadeTest::Visible(*page, "second"));
+    CheckLaidOutForPlayers("update", "by_hand_required");
 }
 
 TEST_CASE_ISOLATED("game: the main menu's version line, a fan campaign's long name in it, is cut short of UPDATE")

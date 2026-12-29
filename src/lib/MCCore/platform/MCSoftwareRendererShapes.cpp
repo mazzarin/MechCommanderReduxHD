@@ -602,7 +602,8 @@ void MCSoftwareRenderer::DrawFaded(MCWindow& target, const MCRect& box, uint8_t 
 
     for (int32_t y = within.Y0; y <= within.Y1; ++y)
     {
-        under.append_range(rowAt(y));
+        const std::span<uint8_t> row = rowAt(y);
+        under.insert(under.end(), row.begin(), row.end());
     }
 
     draw();

@@ -5,9 +5,11 @@
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 
 #include <array>
+#include <filesystem>
 #include <fstream>
 
 namespace
@@ -451,7 +453,13 @@ TEST_CASE("game: SYSTEM.CFG and PREFS.CFG read as the game reads them")
     CHECK_EQ(system.File.SeekBlock("UseSound"), 0);
 
     // Every PREFS.CFG has DirectDraw; the rest are there once the game has saved its preferences (the installer's has
-    // four lines). Each that is there reads, in range.
+    // four lines). Each that is there reads, in range. The released game's own files have none: the game writes it in the
+    // player's folder.
+    if (!std::filesystem::exists(MCFileSystem::Resolve("prefs.cfg")))
+    {
+        return;
+    }
+
     OpenFit prefs("prefs.cfg");
     REQUIRE_EQ(prefs.Result, 0);
     REQUIRE_EQ(prefs.File.SeekBlock("MechCommander"), 0);

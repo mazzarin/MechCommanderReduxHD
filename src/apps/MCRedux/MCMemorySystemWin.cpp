@@ -68,22 +68,6 @@ namespace
     }
 
     /// <summary>
-    /// What Windows wants available before it says there's plenty: an eighth of the machine's memory, 2.5 GB at most, and
-    /// half of that before it says it's low (measured on 26 Dec, as its documents say less: on 8 GB, Windows 10, plenty
-    /// from 946 MB and low under 471; on 55 GB, Windows Server 2022, plenty from 2,528 MB and low by 1,212).
-    /// </summary>
-    constexpr uint64_t PlentyShare = 8;
-    constexpr uint64_t MostPlentyMark = uint64_t{2560} << 20;
-
-    /// <summary>
-    /// What the art leaves available, of the mark for plenty: a quarter of the way up to it from the mark for low, so what
-    /// other programs take from one moment to the next doesn't make memory low. Measured on 26 Dec: halfway up, a PC short
-    /// of memory all battle froze one or two times in each of three plays, and never at a quarter.
-    /// </summary>
-    constexpr uint64_t LeftOfPlentyNumerator = 5;
-    constexpr uint64_t LeftOfPlentyDenominator = 8;
-
-    /// <summary>
     /// Windows' answers: its low-memory notification, its high-memory one and neither, as they stand (either missing: the
     /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past a quarter
     /// of the way from its mark for low to its mark for plenty. On the card, DXGI's video memory budget for this
@@ -124,9 +108,7 @@ namespace
                 return std::nullopt;
             }
 
-            const uint64_t plenty = std::min<uint64_t>(memory->ullTotalPhys / PlentyShare, MostPlentyMark);
-            const uint64_t left = plenty / LeftOfPlentyDenominator * LeftOfPlentyNumerator;
-            return static_cast<int64_t>(memory->ullAvailPhys) - static_cast<int64_t>(left);
+            return MCMemoryMarks::Of(memory->ullTotalPhys).Spare(memory->ullAvailPhys);
         }
 
         std::optional<uint64_t> AvailableBytes() override

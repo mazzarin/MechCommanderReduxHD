@@ -2,6 +2,8 @@
 #include "VbRuntime.h"
 #include "QuietSave.h"
 
+#include <utility>
+
 namespace
 {
     /// <summary>The title of a MsgBox without one: the VB project's name.</summary>

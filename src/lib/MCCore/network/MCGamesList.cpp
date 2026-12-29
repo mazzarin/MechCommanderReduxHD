@@ -96,11 +96,16 @@ namespace
     /// <summary>What a host's refusal names when it names nothing.</summary>
     constexpr std::string_view LacksNothing = "options";
 
-    /// <summary>How the macOS and Windows sockets say there's no way to the internet (MCWebSocket::WhyClosed).</summary>
-    constexpr std::array<std::string_view, 3> OfflineMarks = {
-        "offline",             // NSURLErrorNotConnectedToInternet's words
-        "could not be found",  // NSURLErrorCannotFindHost's: the service's name not looked up
-        "WinHTTP error 12007", // ERROR_WINHTTP_NAME_NOT_RESOLVED
+    /// <summary>
+    /// How the platforms' sockets say there's no way to the internet (MCWebSocket::WhyClosed): each system's own error.
+    /// </summary>
+    constexpr std::array<std::string_view, 5> OfflineMarks = {
+        "NSURLErrorDomain error -1009", // NSURLErrorNotConnectedToInternet
+        "NSURLErrorDomain error -1003", // NSURLErrorCannotFindHost: the service's name not looked up
+        "WinHTTP error 12007",          // ERROR_WINHTTP_NAME_NOT_RESOLVED
+        // On Linux (the brackets tell them from 60, an untrusted one, and the 50s):
+        "libcurl error 6)", // CURLE_COULDNT_RESOLVE_HOST
+        "libcurl error 5)", // CURLE_COULDNT_RESOLVE_PROXY: the same, where there's a proxy to go through
     };
 
     /// <summary>The continents Cloudflare names a host's location by, as the list says them.</summary>
@@ -247,7 +252,9 @@ std::string_view MCRegionName(std::string_view region)
 
 bool MCSocketOffline(std::string_view whyClosed)
 {
-    return std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark) { return whyClosed.contains(mark); });
+    // The service was reached if it closed the socket, whatever its own words say.
+    return !whyClosed.starts_with(MCWebSocketServiceClosed) &&
+           std::ranges::any_of(OfflineMarks, [whyClosed](std::string_view mark) { return whyClosed.contains(mark); });
 }
 
 // ---- the list ----
@@ -302,7 +309,7 @@ bool MCGamesList::KeepMcoLobby()
     // list has said its switch, or the wait for the list has passed without one: a switch turned off is never crossed.
     // Once heard, a drop of the list's socket leaves MCO's lobby as the switch last said.
     _McoHeard = _McoHeard || _McoSwitch.has_value() || McoWaitOver();
-    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn() && _McoHeard;
+    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn() && _McoHeard && !TurnedAway();
 
     if (wanted == _McoLobby)
     {
@@ -376,6 +383,13 @@ bool MCGamesList::Update()
         if (const bool waitOver = McoWaitOver(); waitOver != _McoWaitWasOver)
         {
             _McoWaitWasOver = waitOver;
+            changed = true;
+        }
+
+        // Port-only (Redux HD): the service turning this game away, or taking it again, on another of its sockets.
+        if (const bool turnedAway = TurnedAway(); turnedAway != _WasTurnedAway)
+        {
+            _WasTurnedAway = turnedAway;
             changed = true;
         }
 
@@ -466,12 +480,13 @@ bool MCGamesList::ReadInternetGames()
 {
     std::vector<MCListedGame> games;
 
-    if (_List != nullptr && _List->Listing().has_value() && !_List->Listing()->Games.empty())
+    if (const MCOptionalRef<const MCInternetListing> listing = Listing();
+        listing.has_value() && !listing->get().Games.empty())
     {
         // This build's release read once for the listing, not for each game (the setup is read under its lock).
         const std::optional<std::vector<int32_t>> ours = ReleaseOf(MCInternetGame::SetupNow().Version);
 
-        for (const MCInternetListing::Game& listed : _List->Listing()->Games)
+        for (const MCInternetListing::Game& listed : listing->get().Games)
         {
             games.push_back(
                 MCListedGame{.Key = listed.Private ? std::format("{}{}", PrivateKeyPrefix, listed.Key) : listed.Code,
@@ -512,13 +527,14 @@ bool MCGamesList::ReadInternetGames()
 std::vector<std::string> MCGamesList::CodesCarrying(std::string_view mcoRoom) const
 {
     std::vector<std::string> codes;
+    const MCOptionalRef<const MCInternetListing> listing = Listing();
 
-    if (_List == nullptr || !_List->Listing().has_value() || mcoRoom.empty())
+    if (!listing.has_value() || mcoRoom.empty())
     {
         return codes;
     }
 
-    for (const MCInternetListing::McoRoom& our : _List->Listing()->McoRooms)
+    for (const MCInternetListing::McoRoom& our : listing->get().McoRooms)
     {
         if (MCMcoApi::SameId(our.Id, mcoRoom) && std::ranges::find(codes, our.Code) == codes.end())
         {
@@ -533,7 +549,7 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
 {
     std::vector<MCListedGame> games;
 
-    if (!MCMcoRooms::Available() || !MCMcoSwitch::RoomsOn() || !McoWaitOver())
+    if (!MCMcoRooms::Available() || !MCMcoSwitch::RoomsOn() || !McoWaitOver() || TurnedAway())
     {
         return games;
     }
@@ -543,9 +559,9 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
     // room against every one.
     std::set<std::pair<std::string_view, std::string_view>> ours;
 
-    if (_List != nullptr && _List->Listing().has_value())
+    if (const MCOptionalRef<const MCInternetListing> listing = Listing(); listing.has_value())
     {
-        for (const MCInternetListing::McoRoom& our : _List->Listing()->McoRooms)
+        for (const MCInternetListing::McoRoom& our : listing->get().McoRooms)
         {
             ours.emplace(our.Id, our.Name);
         }
@@ -579,6 +595,28 @@ bool MCGamesList::McoWaitOver() const
            (!_ListHeard && Clock::now() - _OpenedAt >= McoListWait);
 }
 
+bool MCGamesList::TurnedAway() const
+{
+    return RefusedFor().has_value();
+}
+
+std::optional<MCServiceRefusal> MCGamesList::RefusedFor() const
+{
+    if (_Where != MCGamesWhere::Internet)
+    {
+        return std::nullopt;
+    }
+
+    return _List != nullptr && _List->Refusal().has_value() ? _List->Refusal() : MCServiceTurnedAway::Now();
+}
+
+MCOptionalRef<const MCInternetListing> MCGamesList::Listing() const
+{
+    return _List != nullptr && _List->Listing().has_value() && !TurnedAway()
+               ? MCOptionalRef<const MCInternetListing>(*_List->Listing())
+               : std::nullopt;
+}
+
 MCGamesState MCGamesList::State() const
 {
     if (_Where == MCGamesWhere::Lan)
@@ -586,14 +624,14 @@ MCGamesState MCGamesList::State() const
         return _LanListed ? MCGamesState::Listed : MCGamesState::Looking;
     }
 
+    if (const std::optional<MCServiceRefusal> refusal = RefusedFor(); refusal.has_value())
+    {
+        return *refusal == MCServiceRefusal::Update ? MCGamesState::Update : MCGamesState::Blocked;
+    }
+
     if (_List == nullptr)
     {
         return _Open && !MCInternetGame::Available() ? MCGamesState::Unavailable : MCGamesState::Looking;
-    }
-
-    if (const std::optional<MCServiceRefusal> refusal = _List->Refusal(); refusal.has_value())
-    {
-        return *refusal == MCServiceRefusal::Update ? MCGamesState::Update : MCGamesState::Blocked;
     }
 
     // MCO's rooms shown without the service's list (McoWaitOver): listed, whatever the list's trouble.
@@ -618,12 +656,8 @@ std::optional<MCListedGame> MCGamesList::Find(std::string_view key) const
 
 std::optional<std::pair<int32_t, int32_t>> MCGamesList::Counts() const
 {
-    if (_List == nullptr || !_List->Listing().has_value())
-    {
-        return std::nullopt;
-    }
-
-    return std::pair{_List->Listing()->Online, _List->Listing()->InGames};
+    const MCOptionalRef<const MCInternetListing> listing = Listing();
+    return listing.has_value() ? std::optional(std::pair{listing->get().Online, listing->get().InGames}) : std::nullopt;
 }
 
 // ---- joining and hosting ----

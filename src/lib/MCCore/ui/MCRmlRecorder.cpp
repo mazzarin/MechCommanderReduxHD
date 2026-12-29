@@ -291,7 +291,16 @@ void MCRmlRecorder::SetScissorRegion(Rml::Rectanglei region)
 
 void MCRmlRecorder::SetTransform(const Rml::Matrix4f* transform)
 {
-    _Transform = transform != nullptr ? std::optional<Rml::Matrix4f>(*transform) : std::nullopt;
+    if (transform == nullptr)
+    {
+        _Transform.reset();
+        return;
+    }
+
+    // RmlUi asks for the window's own pixels by an identity too; any other is CLASSIC's stage, or lies on it.
+    const float on =
+        *transform == Rml::Matrix4f::Identity() ? 0.0f : MCRmlClassic::DrawnOn(MCRmlGameFonts::StageScale());
+    _Transform = Rml::Matrix4f::Translate(on, on, 0.0f) * *transform;
 }
 
 namespace

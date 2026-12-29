@@ -9673,7 +9673,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's planning pages draw the same on every machin
     constexpr std::pair<int32_t, int32_t> Ready = {40, 385};
     constexpr std::pair<int32_t, int32_t> Slot = {245, 60};
     StageClick(MissionTab.first, MissionTab.second);
-    drawn("classic_briefing", {0xe3cd9bb1, 0x1bc0e5e4, 0xdad6d244});
+    drawn("classic_briefing", {0xe3cd9bb1, 0xf70ae64c, 0xdad6d244});
     const auto carry = [](const std::pair<int32_t, int32_t>& from, const std::pair<int32_t, int32_t>& over)
     {
         return [from, over](bool down)
@@ -9689,26 +9689,26 @@ TEST_CASE_ISOLATED("game: CLASSIC's planning pages draw the same on every machin
         };
     };
 
-    drawn("classic_briefing_carry", {0xa9e0066d, 0xdd370408, 0x7fc188d4}, carry(Ready, Slot));
+    drawn("classic_briefing_carry", {0xa9e0066d, 0x50081f44, 0x7fc188d4}, carry(Ready, Slot));
     StageDrag(Ready.first, Ready.second, Slot.first, Slot.second);
-    drawn("classic_briefing_drop", {0x52932ba5, 0xb59d8950, 0xdfc906e4});
+    drawn("classic_briefing_drop", {0x52932ba5, 0x3518b0b4, 0xdfc906e4});
 
     // PURCHASING; a buy asked.
     constexpr std::pair<int32_t, int32_t> StoreRow = {300, 80};
     constexpr std::pair<int32_t, int32_t> Inventory = {100, 200};
     show(MCTab::Purchasing);
-    drawn("classic_purchase", {0x4177cca3, 0x5470bac2, 0x6daa3b29});
+    drawn("classic_purchase", {0x4177cca3, 0x009c0997, 0x6daa3b29});
     StageDrag(StoreRow.first, StoreRow.second, Inventory.first, Inventory.second);
-    drawn("classic_purchase_buy", {0xaac5885f, 0xd9a0c7c2, 0xca223519});
+    drawn("classic_purchase_buy", {0xaac5885f, 0x1b2751bb, 0xca223519});
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
 
     // The 'MECH BAY, its first 'Mech arrived damaged; the whole 'Mech carried.
     ArriveDamaged(*GlobalLog()->ForceMechList->Mechs.front());
     show(MCTab::MechBay);
-    drawn("classic_mechbay", {0x65245ac0, 0x2ced5960, 0x72b5773f});
+    drawn("classic_mechbay", {0x65245ac0, 0x3395239a, 0x72b5773f});
     constexpr int32_t MechX = 150;
     constexpr int32_t MechY = 50;
-    drawn("classic_mechbay_carry", {0xb2d9a048, 0x08845794, 0xe39ed17f}, carry(OnFirstRow(MechX, MechY), Inventory));
+    drawn("classic_mechbay_carry", {0xb2d9a048, 0xe06a638e, 0xe39ed17f}, carry(OnFirstRow(MechX, MechY), Inventory));
 }
 
 /// <summary>

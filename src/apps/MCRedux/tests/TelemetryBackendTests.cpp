@@ -1,23 +1,40 @@
 #include "stdafx.h"
+#include "../MCCrashRecord.h"
+#include "../MCCrashTrace.h"
 #include "../MCTelemetryBackend.h"
 #include "MCCommandPipe.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "MCTestTlsServer.h"
+#include "MCTestTrust.h"
+#include "MCTestVariable.h"
 #include "MCTestVersion.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCSocket.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <future>
+#include <mutex>
+#include <stop_token>
+#include <thread>
 
-// Port-only (the personal build): this platform's real reports backend (MCTelemetryMac.mm, MCTelemetryWin.cpp), where
-// TelemetryTests.cpp has a stand-in: what it reads of the computer, the black box it keeps, and, on Windows, the crash
-// record MCCrashTrace writes. With --reports-server <address> (the fork's Windows build passes the reports Worker's),
-// what reaches the server too.
+#ifdef __linux__
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#endif
+
+// Port-only (the personal build): this platform's real reports backend (MCTelemetryMac.mm, MCTelemetryWin.cpp,
+// MCTelemetryLinux.cpp), where TelemetryTests.cpp has a stand-in: what it reads of the computer, the black box it keeps,
+// and, on Windows and Linux, the crash record MCCrashTrace writes. With --reports-server <address> (the fork's Windows
+// build passes the reports Worker's), what reaches the server too; on Linux, what reaches a server of the test's own.
 
 namespace
 {
+    constexpr std::string_view TestGroup = "mc_tests_reports";
     /// <summary>An address the backend is made with when the test sends nothing (never contacted).</summary>
     constexpr std::string_view UnusedServer = "https://reports.invalid";
     /// <summary>The option naming a server to send to, and the one a crashing run of this test gets.</summary>
@@ -25,6 +42,8 @@ namespace
     constexpr std::string_view CrashFolderOption = "reports-crash-folder";
 #ifdef _WIN32
     constexpr std::string_view ThisPlatform = "windows";
+#elif defined(__linux__)
+    constexpr std::string_view ThisPlatform = "linux";
 #else
     constexpr std::string_view ThisPlatform = "mac";
 #endif
@@ -64,29 +83,6 @@ namespace
         }
     }
 
-    /// <summary>A folder of the test's own under the temporary folder, emptied before and after.</summary>
-    class MCScratchFolder
-    {
-    public:
-        explicit MCScratchFolder(std::string_view name) : Path(std::filesystem::temp_directory_path() / name)
-        {
-            std::error_code error;
-            std::filesystem::remove_all(Path, error);
-            std::filesystem::create_directories(Path, error);
-        }
-
-        ~MCScratchFolder()
-        {
-            std::error_code error;
-            std::filesystem::remove_all(Path, error);
-        }
-
-        MCScratchFolder(const MCScratchFolder&) = delete;
-        MCScratchFolder& operator=(const MCScratchFolder&) = delete;
-
-        const std::filesystem::path Path;
-    };
-
     bool IsCountry(std::string_view code)
     {
         return code.size() == CountryLetters &&
@@ -104,7 +100,7 @@ namespace
         // Shared: a late answer, after the wait gave up, still has somewhere to go.
         auto answer = std::make_shared<std::promise<std::pair<int32_t, std::string>>>();
         std::future<std::pair<int32_t, std::string>> answered = answer->get_future();
-        backend.Request(std::move(path), std::move(body),
+        backend.Request(std::move(path), std::move(body), {},
                         [answer](int32_t status, std::string reply) { answer->set_value({status, std::move(reply)}); });
 
         if (answered.wait_for(AnswerWait) != std::future_status::ready)
@@ -155,9 +151,9 @@ namespace
 TEST_CASE("reports' backend: this computer's model, processor, cores, memory, system, power and countries, and the "
           "black box kept from one run to the next")
 {
-    const MCScratchFolder folder("mc_tests_reports_backend");
+    const MCScratchFolder folder(TestGroup, "backend");
     {
-        const auto backend = MCMakeTelemetryBackend(folder.Path, UnusedServer);
+        const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
         REQUIRE(backend != nullptr);
         const MCTelemetry::MCMachine machine = backend->Machine();
         CHECK(machine.Platform == ThisPlatform);
@@ -170,6 +166,7 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
         CHECK(machine.GpuCores >= 0);
         CHECK(machine.MemoryGb > 0);
         CHECK(!machine.System.empty());
+        CHECK(!machine.System.contains('"'));
 
         const MCTelemetry::MCPower power = backend->Power();
         CHECK(power.Thermal >= 0);
@@ -200,7 +197,7 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
     }
 
     // The next run's backend finds what the last left in the box.
-    const auto backend = MCMakeTelemetryBackend(folder.Path, UnusedServer);
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
     REQUIRE(backend != nullptr);
     const std::span<std::byte> box = backend->MapBlackBox(BoxBytes);
     REQUIRE(box.size() == BoxBytes);
@@ -212,7 +209,58 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
     }
 
     CHECK(kept == BoxBytes);
-    CHECK(MCMakeTelemetryBackend(folder.Path, "http://reports.invalid") == nullptr);
+    CHECK(MCMakeTelemetryBackend(folder.Path(), "http://reports.invalid") == nullptr);
+}
+
+TEST_CASE("reports' backend: a crash's record is read as what failed and its calls, and not one from before the run")
+{
+    const MCScratchFolder folder(TestGroup, "record");
+    const std::filesystem::path path = folder.Path() / MCCrashRecord::FileName;
+    const int64_t now =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    CHECK(!MCCrashRecord::Read(path, now - ClockSlackSeconds).has_value());
+    const auto write = [&path](std::string_view text)
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << text;
+        file.close();
+        REQUIRE(file.good());
+    };
+
+    write("");
+    CHECK(!MCCrashRecord::Read(path, now - ClockSlackSeconds).has_value());
+    write("Crash: SIGSEGV at 0x0000000000001000 on thread 1\n\nmc_tests +0x10\nlibc.so.6 +0x20\n");
+    const std::optional<MCTelemetry::MCCrash> crash = MCCrashRecord::Read(path, now - ClockSlackSeconds);
+    REQUIRE(crash.has_value());
+    CHECK_EQ(crash->What, std::string("Crash: SIGSEGV at 0x0000000000001000 on thread 1"));
+    CHECK((crash->Frames == std::vector<std::string>{"mc_tests +0x10", "libc.so.6 +0x20"}));
+    CHECK(!MCCrashRecord::Read(path, now + ClockSlackSeconds).has_value());
+
+    // As Windows writes it (0.9.5 too): an empty line first, and a call's function where it's known.
+    write("\nCrash: exception 0xc0000005 at 0x00007FF612341234 on thread 7 (reading 0x0)\nMCRedux +0x1234 Foo + 0x4\n");
+    const std::optional<MCTelemetry::MCCrash> windows = MCCrashRecord::Read(path, now - ClockSlackSeconds);
+    REQUIRE(windows.has_value());
+    CHECK_EQ(windows->What, std::string("Crash: exception 0xc0000005 at 0x00007FF612341234 on thread 7 (reading 0x0)"));
+    CHECK((windows->Frames == std::vector<std::string>{"MCRedux +0x1234 Foo + 0x4"}));
+}
+
+TEST_CASE("reports' backend: a crash's record cut short says nothing of the line it was cut in")
+{
+    const MCScratchFolder folder(TestGroup, "cut");
+    const std::filesystem::path path = folder.Path() / MCCrashRecord::FileName;
+    const auto readOf = [&path](std::string_view text)
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << text;
+        file.close();
+        REQUIRE(file.good());
+        return MCCrashRecord::Read(path, 0);
+    };
+
+    const std::optional<MCTelemetry::MCCrash> call = readOf("Crash: SIGSEGV\nmc_tests +0x10\nmc_tests +0x12");
+    REQUIRE(call.has_value());
+    CHECK((call->Frames == std::vector<std::string>{"mc_tests +0x10"}));
+    CHECK(!readOf("Crash: SIGSEGV at 0x00").has_value());
 }
 
 #ifdef _WIN32
@@ -231,17 +279,18 @@ TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user fo
         std::abort();
     }
 
-    const MCScratchFolder folder("mc_tests_reports_crash");
-    const auto backend = MCMakeTelemetryBackend(folder.Path, UnusedServer);
+    const MCScratchFolder folder(TestGroup, "crash");
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
     REQUIRE(backend != nullptr);
     const int64_t started = backend->Now();
     wchar_t* program = nullptr;
     REQUIRE(_get_wpgmptr(&program) == 0);
     REQUIRE(program != nullptr);
     // cmd.exe drops the first and last quote of a command that starts with one, so the whole is quoted again.
-    const std::wstring command = std::format(L"\"\"{}\" --only \"{}\" --{} \"{}\" 2>&1\"", program,
-                                             MCFileSystem::FromUtf8(MCTest::CurrentTestName()).native(),
-                                             MCFileSystem::FromUtf8(CrashFolderOption).native(), folder.Path.native());
+    const std::wstring command =
+        std::format(L"\"\"{}\" --only \"{}\" --{} \"{}\" 2>&1\"", program,
+                    MCFileSystem::FromUtf8(MCTest::CurrentTestName()).native(),
+                    MCFileSystem::FromUtf8(CrashFolderOption).native(), folder.Path().native());
     MCCommandPipe pipe(_wpopen(command.c_str(), L"r"));
     REQUIRE(pipe != nullptr);
     std::string output;
@@ -270,6 +319,351 @@ TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user fo
     REQUIRE(box.size() == BoxBytes);
     CHECK(std::string_view(reinterpret_cast<const char*>(box.data()), box.size()).contains(driverError));
 }
+#elifdef __linux__
+namespace
+{
+    /// <summary>The option saying how a crashing run of the test crashes: the name of one of <see cref="CrashKinds"/>.</summary>
+    constexpr std::string_view CrashKindOption = "reports-crash-kind";
+    /// <summary>What the crashing run's reporter leaves in its folder.</summary>
+    constexpr std::string_view ReportedName = "reported.txt";
+    /// <summary>An address nothing is at.</summary>
+    constexpr uintptr_t Nowhere = 0x10;
+    /// <summary>A step of <see cref="FillStack"/>'s, and more of them than any stack holds.</summary>
+    constexpr size_t StackStepBytes = 4096;
+    constexpr int32_t StackSteps = 1 << 24;
+
+    void WriteNowhere()
+    {
+        volatile uintptr_t at = Nowhere;
+        *reinterpret_cast<volatile int32_t*>(at) = 1;
+    }
+
+    void ReadNowhere()
+    {
+        volatile uintptr_t at = Nowhere;
+        static_cast<void>(*reinterpret_cast<volatile int32_t*>(at));
+    }
+
+    void CallNowhere()
+    {
+        volatile uintptr_t at = Nowhere;
+        reinterpret_cast<void (*)()>(at)();
+    }
+
+    [[gnu::noinline]] int32_t FillStack(int32_t left)
+    {
+        std::array<volatile char, StackStepBytes> room;
+        room[0] = static_cast<char>(left);
+        return left == 0 ? 0 : FillStack(left - 1) + room[0];
+    }
+
+    /// <summary>A way to crash, and what its record says of it.</summary>
+    struct MCCrashKind
+    {
+        std::string_view Name;
+        void (*Crash)();
+        /// <summary>How the first line starts and ends, and the module the first call is in.</summary>
+        std::string_view Starts;
+        std::string_view Ends;
+        std::string_view FirstModule;
+    };
+
+    constexpr std::array CrashKinds = {
+        MCCrashKind{"abort", [] { std::abort(); }, "Crash: SIGABRT at 0x", "", "libc.so.6 +0x"},
+        MCCrashKind{"write", &WriteNowhere, "Crash: SIGSEGV at 0x", " (writing 0x10)", "mc_tests +0x"},
+        MCCrashKind{"read", &ReadNowhere, "Crash: SIGSEGV at 0x", " (reading 0x10)", "mc_tests +0x"},
+        MCCrashKind{"call", &CallNowhere, "Crash: SIGSEGV at 0x0000000000000010 on", " (reading 0x10)", "? +0x10"},
+        MCCrashKind{"stack", [] { static_cast<void>(FillStack(StackSteps)); }, "Crash: SIGSEGV at 0x",
+                    " (stack overflow)", "mc_tests +0x"},
+        MCCrashKind{"thread", [] { std::thread(&WriteNowhere).join(); }, "Crash: SIGSEGV at 0x", " (writing 0x10)",
+                    "mc_tests +0x"},
+    };
+
+    /// <summary>The crashing run: its backend points the crash handler at the user folder, as the game's does.</summary>
+    void CrashAs(std::string_view kind, const std::filesystem::path& folder)
+    {
+        // No core dump of a crash that's meant, nor a system's report of it (which a limit of none doesn't stop).
+        REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
+        const auto backend = MCMakeTelemetryBackend(folder, UnusedServer);
+        MCCrashTrace::SetReporter([folder] { std::ofstream(folder / ReportedName) << "reported"; });
+        const auto found = std::ranges::find(CrashKinds, kind, &MCCrashKind::Name);
+        REQUIRE(found != CrashKinds.end());
+        found->Crash();
+        FAIL("it didn't crash");
+    }
+}
+
+TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user folder, which the next start reads: an "
+          "abort, a read, write or call of nothing, a stack run out, on any thread")
+{
+    if (const auto crashFolder = MCTest::Option(CrashFolderOption))
+    {
+        CrashAs(MCTest::Option(CrashKindOption).value_or(""), MCFileSystem::FromUtf8(*crashFolder));
+        return;
+    }
+
+    for (const MCCrashKind& kind : CrashKinds)
+    {
+        const MCTest::Scope scope(kind.Name);
+        const MCScratchFolder folder(TestGroup, "crash");
+        const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+        REQUIRE(backend != nullptr);
+        const int64_t started = backend->Now();
+        const auto [passed, output] =
+            MCTest::StartPeer(MCTest::CurrentTestName(),
+                              {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                               {std::string(CrashKindOption), std::string(kind.Name)}})
+                .get();
+        const MCTest::Scope printed("the crashing run printed:\n" + output);
+        CHECK(!passed);
+        CHECK(std::filesystem::exists(folder.Path() / ReportedName));
+        const std::optional<MCTelemetry::MCCrash> crash = backend->Crash(started);
+        REQUIRE(crash.has_value());
+        CHECK(crash->What.starts_with(kind.Starts));
+        CHECK(crash->What.ends_with(kind.Ends));
+        // The same is on stderr, for a player who starts the game in a terminal.
+        CHECK(output.contains(crash->What));
+        REQUIRE(!crash->Frames.empty());
+        CHECK(crash->Frames.front().starts_with(kind.FirstModule));
+        CHECK(std::ranges::any_of(crash->Frames,
+                                  [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
+        CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('/'); }));
+    }
+}
+
+/// <summary>
+/// The black box's file has its room on the disk before it's written: on a full one, a box with holes in it (made as the
+/// disk filled, or never written) ended every start of the game as it was first written.
+/// </summary>
+TEST_CASE("reports' backend: the black box has its room on the disk as it's mapped")
+{
+    constexpr std::string_view BlackBoxName = "blackbox.bin";
+    // What stat counts a file's room in, whatever the disk's own blocks are.
+    constexpr size_t StatBlock = 512;
+    const MCScratchFolder folder(TestGroup, "room");
+    const std::filesystem::path path = folder.Path() / BlackBoxName;
+    REQUIRE(std::ofstream(path).good());
+    std::filesystem::resize_file(path, BoxBytes);
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    REQUIRE(backend != nullptr);
+    CHECK_EQ(backend->MapBlackBox(BoxBytes).size(), BoxBytes);
+    struct stat status{};
+    REQUIRE_EQ(stat(path.c_str(), &status), 0);
+    CHECK(static_cast<size_t>(status.st_blocks) * StatBlock >= BoxBytes);
+}
+
+/// <summary>
+/// The question that must come before anything is sent (Germany's) hangs on the time zone where the region says nothing: a
+/// zone TZ gives as a file's whole path was no zone, and the server was asked for the country first.
+/// </summary>
+TEST_CASE("reports' backend: the time zone's country is known however TZ says the zone")
+{
+    constexpr std::string_view Zones = "/usr/share/zoneinfo/";
+    constexpr std::string_view Berlin = "Europe/Berlin";
+
+    if (!std::filesystem::exists(std::format("{}zone.tab", Zones)))
+    {
+        MCTest::ReportSkip("this system has no table of the time zones' countries");
+        return;
+    }
+
+    using MCCountries = std::vector<std::string>;
+    const MCScratchFolder folder(TestGroup, "zone");
+    const std::filesystem::path link = folder.Path() / "localtime";
+    std::filesystem::create_symlink(std::format("{}{}", Zones, Berlin), link);
+    const MCVariable region("LC_ALL", "C");
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    REQUIRE(backend != nullptr);
+    const auto countries = [&backend](const std::optional<std::string>& zone)
+    {
+        const MCVariable set("TZ", zone);
+        return backend->LocalCountries();
+    };
+
+    for (const std::string& zone :
+         {std::string(Berlin), std::format(":{}", Berlin), std::format("{}{}", Zones, Berlin),
+          std::format(":{}{}", Zones, Berlin), std::format(":{}", MCFileSystem::ToUtf8(link))})
+    {
+        const MCTest::Scope scope(zone);
+        CHECK((countries(zone) == MCCountries{"DE"}));
+    }
+
+    for (const std::string& zone : {std::string("Nowhere/Nothing"), std::string(":/nowhere"), std::string("CET-1CEST")})
+    {
+        const MCTest::Scope scope(zone);
+        CHECK(countries(zone).empty());
+    }
+
+    // Unset, it's the computer's own, which most systems keep as a link.
+    if (constexpr const char* Own = "/etc/localtime"; std::filesystem::is_symlink(Own))
+    {
+        CHECK((countries(std::nullopt) == countries(std::format(":{}", Own))));
+    }
+}
+
+TEST_CASE("reports' backend: what's asked and reported goes to a server whose certificate is trusted, to no other, and "
+          "isn't waited for as the backend goes")
+{
+    using MCTestTls::MCTlsServer;
+    constexpr std::string_view Region = R"({"country":"PL","ask":false})";
+    constexpr std::string_view Http = "http/1.1";
+    constexpr std::chrono::seconds EndsWithin{5};
+    const MCScratchFolder folder(TestGroup, "sent");
+    const auto backendFor = [&folder](const MCTlsServer& server)
+    { return MCMakeTelemetryBackend(folder.Path(), std::format("https://localhost:{}/", server.Port())); };
+    // What a server was asked, and its answer.
+    std::mutex lock;
+    std::string asked;
+    const auto answering = [&](std::string status, std::string_view body)
+    {
+        return [&lock, &asked, status = std::move(status), body](const std::string& head)
+        {
+            const std::scoped_lock guard(lock);
+            asked = head;
+            return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, body.size(),
+                               body);
+        };
+    };
+
+    {
+        const MCTestTls::MCTrusting trusting(folder, MCTestTls::TestAuthorityPem);
+
+        {
+            const MCTlsServer server({.Alpn = std::string(Http), .AnswerTo = answering("200 OK", Region)});
+            const auto [status, reply] = Ask(*backendFor(server), "region", {});
+            CHECK_EQ(status, HttpOk);
+            CHECK_EQ(reply, std::string(Region));
+            const std::scoped_lock guard(lock);
+            CHECK(asked.starts_with("GET /region HTTP/1.1\r\n"));
+        }
+
+        {
+            const MCTlsServer server(
+                {.Alpn = std::string(Http), .AnswerTo = answering("400 Bad Request", RefusedReply)});
+            const auto [status, reply] = Ask(*backendFor(server), "report", std::string(NotAReport));
+            CHECK_EQ(status, HttpRefused);
+            CHECK_EQ(reply, std::string(RefusedReply));
+            const std::scoped_lock guard(lock);
+            const MCTest::Scope scope(asked);
+            CHECK(asked.starts_with("POST /report HTTP/1.1\r\n"));
+            CHECK(asked.contains("\r\nContent-Type: application/json\r\n"));
+            CHECK(asked.contains(std::format("\r\nContent-Length: {}\r\n", NotAReport.size())));
+        }
+
+        const MCTlsServer silent({.Alpn = std::string(Http), .Speaks = false});
+        const auto start = std::chrono::steady_clock::now();
+        backendFor(silent)->Request("region", {}, {}, [](int32_t, const std::string&) {});
+        CHECK(std::chrono::steady_clock::now() - start < EndsWithin);
+    }
+
+    const MCTestTls::MCTrusting trusting(folder, MCTestTls::OtherAuthorityPem);
+    const MCTlsServer server({.Alpn = std::string(Http), .AnswerTo = answering("200 OK", Region)});
+    const auto [status, reply] = Ask(*backendFor(server), "region", {});
+    CHECK_EQ(status, 0);
+    CHECK_EQ(reply, std::string());
+}
+#endif
+
+#ifndef _WIN32
+namespace
+{
+    /// <summary>A server on this computer that takes connections and never says a word.</summary>
+    class MCSilentServer
+    {
+    public:
+        MCSilentServer() : _Listener(_Sockets.ListenTcpOn(MCSocket::LoopbackIp, 0))
+        {
+            REQUIRE(_Listener != MCSocket::InvalidHandle);
+        }
+
+        ~MCSilentServer()
+        {
+            std::ranges::for_each(_Taken, [this](MCSocket::Handle socket) { _Sockets.Close(socket); });
+            _Sockets.Close(_Listener);
+        }
+
+        MCSilentServer(const MCSilentServer&) = delete;
+        MCSilentServer& operator=(const MCSilentServer&) = delete;
+
+        std::string Address() { return std::format("https://127.0.0.1:{}", _Sockets.LocalPort(_Listener)); }
+
+        /// <summary>
+        /// The connections made to it so far, as soon as they're <paramref name="count"/>, or after
+        /// <paramref name="most"/>.
+        /// </summary>
+        size_t Connections(size_t count, std::chrono::milliseconds most)
+        {
+            const auto until = std::chrono::steady_clock::now() + most;
+
+            while (_Taken.size() < count && std::chrono::steady_clock::now() < until)
+            {
+                std::array<MCSocketTransport::MCWaiting, 1> waiting{MCSocketTransport::MCWaiting{_Listener, false}};
+                MCSocketTransport::Wait(waiting, MCTestTls::ServerLoopMs);
+                MCSocket::Address from;
+
+                if (const MCSocket::Handle socket = _Sockets.AcceptTcp(_Listener, from);
+                    socket != MCSocket::InvalidHandle)
+                {
+                    _Taken.push_back(socket);
+                }
+            }
+
+            return _Taken.size();
+        }
+
+    private:
+        MCSocketTransport _Sockets;
+        MCSocket::Handle _Listener;
+        std::vector<MCSocket::Handle> _Taken;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): the player turns REPORTS off while the server is slow to answer: the reports on their way end at
+/// once, those behind them (Linux sends one at a time) never begin, and the next one goes. Not for Windows, whose requests
+/// are timed by the system's own calls: there nothing of a report's body is sent once it's withdrawn (MCTelemetryWin.cpp).
+/// </summary>
+TEST_CASE("reports' backend: nothing more goes of the requests withdrawn, on their way or waiting for their turn")
+{
+    constexpr size_t Reports = 3;
+    constexpr std::chrono::milliseconds Quiet{500};
+    constexpr std::chrono::seconds EndsWithin{5};
+    const MCScratchFolder folder(TestGroup, "withdrawn");
+    const MCTestTls::MCTrusting trusting(folder, MCTestTls::TestAuthorityPem);
+    MCSilentServer server;
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), server.Address());
+    REQUIRE(backend != nullptr);
+    std::vector<std::future<int32_t>> answers;
+    const auto report = [&](const std::stop_source& leave)
+    {
+        auto answer = std::make_shared<std::promise<int32_t>>();
+        answers.push_back(answer->get_future());
+        backend->Request("report", std::string(NotAReport), leave.get_token(),
+                         [answer](int32_t status, const std::string&) { answer->set_value(status); });
+    };
+
+    std::stop_source leave;
+
+    for (size_t at = 0; at < Reports; ++at)
+    {
+        report(leave);
+    }
+
+    REQUIRE(server.Connections(1, AnswerWait) > 0);
+    const size_t begun = server.Connections(Reports, Quiet);
+    leave.request_stop();
+
+    for (std::future<int32_t>& answer : answers)
+    {
+        REQUIRE(answer.wait_for(EndsWithin) == std::future_status::ready);
+        CHECK_EQ(answer.get(), 0);
+    }
+
+    CHECK_EQ(server.Connections(begun + 1, Quiet), begun);
+
+    report(std::stop_source());
+    CHECK_EQ(server.Connections(begun + 1, AnswerWait), begun + 1);
+}
 #endif
 
 TEST_CASE("tool: --reports-server <address> checks this platform's requests reach the reports server: the region it "
@@ -282,8 +676,8 @@ TEST_CASE("tool: --reports-server <address> checks this platform's requests reac
         return;
     }
 
-    const MCScratchFolder folder("mc_tests_reports_server");
-    const auto backend = MCMakeTelemetryBackend(folder.Path, *server);
+    const MCScratchFolder folder(TestGroup, "server");
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), *server);
     REQUIRE(backend != nullptr);
 
     // The region: nothing in the request; the country and whether to ask in the reply.

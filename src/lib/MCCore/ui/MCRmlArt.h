@@ -122,6 +122,8 @@ namespace MCRmlArt
         std::string AppPiece;
         /// <summary>The page's picture (<c>art:logart/lsbbk00</c>).</summary>
         std::string Page;
+        /// <summary>Only over retail's page as today's pack has it: over any other page, and without HD art, clear.</summary>
+        bool TodaysHdAlone = false;
 
         bool operator==(const MCWide&) const = default;
     };

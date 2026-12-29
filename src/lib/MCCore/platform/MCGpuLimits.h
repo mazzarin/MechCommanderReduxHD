@@ -44,9 +44,30 @@ namespace MCGpuLimits
         std::optional<MCLuid> Luid;
     };
 
+    /// <summary>Which of Vulkan's devices the game may draw on.</summary>
+    enum class MCDevices : uint8_t
+    {
+        /// <summary>
+        /// Port-only (Redux HD): on Linux, graphics cards alone, a virtual machine's with them. Most of its systems install
+        /// a Vulkan that draws on the processor (Mesa's llvmpipe), which SDL takes where there's no card: the game would
+        /// draw HD art on it, far slower than its own renderer draws the original's, which a PC without Vulkan gets. On
+        /// Windows and the Mac, SDL's choice, as Any.
+        /// </summary>
+        Cards,
+        /// <summary>SDL's choice, the processor too: for the tests, on a machine without a card.</summary>
+        Any,
+    };
+
     /// <summary>
-    /// SDL's GPU device of <paramref name="driver"/>, drawing with shaders of <paramref name="format"/>; none when it
-    /// can't be made (SDL_GetError says why). The game makes its device here alone.
+    /// Why <paramref name="device"/> is no graphics card (<see cref="MCDevices::Cards"/>), as SDL counts them; empty for
+    /// one: discrete, integrated or a virtual machine's.
+    /// </summary>
+    std::string_view WhyNotCard(const MCVulkanDevice& device);
+
+    /// <summary>
+    /// SDL's GPU device of <paramref name="driver"/>, drawing with shaders of <paramref name="format"/>, among
+    /// <paramref name="devices"/>; none when it can't be made (SDL_GetError says why, and the log which was turned down).
+    /// The game makes its device here alone.
     ///
     /// Port fix (crashes as the game closed, reported from 0.9.2 on): Vulkan is asked for its devices first, once for
     /// the game's life, when it's the driver SDL will try. The answer needs a Vulkan instance of the game's own, and
@@ -56,7 +77,7 @@ namespace MCGpuLimits
     /// behind SDL's in that list, where the loader's search doesn't get to, as is the instance SDL itself makes and
     /// drops first.
     /// </summary>
-    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver);
+    std::shared_ptr<SDL_GPUDevice> MakeDevice(SDL_GPUShaderFormat format, const char* driver, MCDevices devices);
 
     /// <summary>
     /// The longest side of a 2D texture <paramref name="device"/> holds: its driver's least for Metal and Direct3D 12;

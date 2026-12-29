@@ -9,6 +9,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
@@ -549,7 +550,7 @@ auto MCTerrain::MarkBeamSeen(const MCVector3D& looker, float facingX, float faci
                              std::span<const int32_t> ranges, uint8_t who) const -> void
 {
     const MCLookerVertex at = LookerVertex(looker);
-    const float length = std::hypot(facingX, facingY);
+    const float length = MCLengthOf(facingX, facingY);
 
     if (at.Level >= ranges.size() || length <= 0.0f)
     {
@@ -559,7 +560,7 @@ auto MCTerrain::MarkBeamSeen(const MCVector3D& looker, float facingX, float faci
     // On the grid, columns run with x and rows down the map, against y.
     const float alongCol = facingX / length;
     const float alongRow = -facingY / length;
-    const float edgeCos = std::cos(halfDegrees * std::numbers::pi_v<float> / 180.0f);
+    const float edgeCos = MCCosineOf(halfDegrees * std::numbers::pi_v<float> / 180.0f);
     const int32_t radius = ranges[at.Level];
     MCByteFlag& visibleBits = MarkedBits(who);
 
@@ -571,7 +572,7 @@ auto MCTerrain::MarkBeamSeen(const MCVector3D& looker, float facingX, float faci
 
         for (int32_t dc = -radius; dc <= radius; dc++)
         {
-            const float out = std::hypot(static_cast<float>(dc), static_cast<float>(dr));
+            const float out = MCLengthOf(static_cast<float>(dc), static_cast<float>(dr));
             const bool inside =
                 out <= static_cast<float>(radius) && (out == 0.0f || (dc * alongCol + dr * alongRow) >= out * edgeCos);
 

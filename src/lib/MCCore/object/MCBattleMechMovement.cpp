@@ -9,6 +9,7 @@
 #include "engine/MCCraterManager.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "mission/MCWeatherPlay.h"
@@ -1056,7 +1057,7 @@ namespace
         MCVector3D from = position;
         const auto walk = [&](const MCVector3D& to)
         {
-            units += std::hypot(static_cast<double>(to.X) - from.X, static_cast<double>(to.Y) - from.Y);
+            units += MCLengthOf(static_cast<double>(to.X) - from.X, static_cast<double>(to.Y) - from.Y);
             from = to;
         };
 
@@ -1402,7 +1403,7 @@ auto MCBattleMech::WalksBehind(const MCMovePath& path) -> bool
     {
         const std::shared_ptr<MCMover> holder = HolderOf(CellOf(path.StepList[static_cast<size_t>(*held)]), PartId);
         const MCVector3D velocity = holder != nullptr ? holder->GetVelocity() : MCVector3D();
-        slower = holder == nullptr || std::hypot(velocity.X, velocity.Y) < FollowSlower * CalcMaxSpeed();
+        slower = holder == nullptr || MCLengthOf(velocity.X, velocity.Y) < FollowSlower * CalcMaxSpeed();
     }
 
     // Within a run's stop and FollowStrides stride of that unit's cell, it walks; a stride further off, it runs again.
@@ -1633,7 +1634,7 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
         }
 
         if (goal.has_value() &&
-            std::hypot(goal->X - Position.X, goal->Y - Position.Y) * MetersPerWorldUnit < MoveAheadArrivedMeters)
+            MCLengthOf(goal->X - Position.X, goal->Y - Position.Y) * MetersPerWorldUnit < MoveAheadArrivedMeters)
         {
             goal.reset();
         }
@@ -1672,7 +1673,7 @@ auto MCBattleMech::MoveAhead() -> MCMoveAhead
         const float way = toward(from, next.Destination);
         ahead.Facings.push_back(reverse ? std::remainder(way + HalfTurnDegrees, FullTurnDegrees) : way);
         ahead.Seconds.push_back(speed > 0.0f ? along / speed : 0.0f);
-        along += std::hypot(next.Destination.X - from.X, next.Destination.Y - from.Y) * MetersPerWorldUnit;
+        along += MCLengthOf(next.Destination.X - from.X, next.Destination.Y - from.Y) * MetersPerWorldUnit;
         from = next.Destination;
     }
 

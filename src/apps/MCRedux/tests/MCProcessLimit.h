@@ -6,7 +6,7 @@
 /// <summary>
 /// While it lives, this process's soft limit of <paramref name="resource"/> (<c>RLIMIT_FSIZE</c>, <c>RLIMIT_NOFILE</c>)
 /// is <paramref name="most"/>, its hard limit as it was. For an isolated test only (the limit is the whole process's);
-/// the Mac only (Windows has no such limits).
+/// the Mac and Linux only (Windows has no such limits).
 /// </summary>
 class MCProcessLimit
 {

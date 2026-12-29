@@ -636,6 +636,8 @@ MCInternetList::~MCInternetList()
 
 void MCInternetList::Reopen(Clock::time_point now)
 {
+    // Read first: a refusal heard from here on isn't undone by this socket's list.
+    _TurnedAwayTimes = MCServiceTurnedAway::Times();
     _Ws = _Open(_Url);
     _LastPing = now;
     _NextTry.reset();
@@ -681,6 +683,9 @@ bool MCInternetList::Update()
     }
 
     bool changed = false;
+    // Its state before its messages, as MCServiceSignaling::Take reads them: what the service says as it closes the
+    // socket ("update", "slow") is taken before the close counts, never lost to it.
+    const MCWebSocket::State state = _Ws->GetState();
 
     for (const MCWebSocket::Message& message : _Ws->Take())
     {
@@ -695,7 +700,7 @@ bool MCInternetList::Update()
         }
     }
 
-    switch (_Ws->GetState())
+    switch (state)
     {
         case MCWebSocket::State::Open:
         {
@@ -754,8 +759,9 @@ bool MCInternetList::Hear(const MCWebSocket::Message& message)
             return false;
         }
 
-        // It's in: a later drop starts its tries again.
+        // It's in: a later drop starts its tries again, and this game needs no update.
         _Tries = 0;
+        MCServiceTurnedAway::Listed(_TurnedAwayTimes);
         bool changed = _Listing != listing;
         _Listing = std::move(listing);
         _Trouble.reset();
@@ -775,7 +781,7 @@ bool MCInternetList::Hear(const MCWebSocket::Message& message)
         return changed;
     }
 
-    const std::optional<MCServiceRefusal> refusal = MCServiceRefusalNamed(*type);
+    const std::optional<MCServiceRefusal> refusal = MCServiceRefusalHeard(*type);
 
     if (refusal == MCServiceRefusal::TooManyTries)
     {

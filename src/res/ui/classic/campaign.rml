@@ -34,9 +34,6 @@
             <div class="text" data-attr-style="d.words">{{d.text}}</div>
         </div>
 
-        <!-- Port-only: TRADE's button's word (logistics/MCClassicLetters). -->
-        <div class="lettered" data-for="w : c_bar_words" data-attr-style="w.style">{{w.text}}</div>
-
         <div class="at button" id="style-button"><div class="switch-icon" data-style-image-color="c_switch_ink"></div><div class="switch-held"></div></div>
 
         <div class="at" data-for="d : c_mission" data-attr-style="d.box">

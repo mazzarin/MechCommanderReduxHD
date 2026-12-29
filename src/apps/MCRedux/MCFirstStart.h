@@ -24,7 +24,8 @@
 /// stops the download, and the next start carries on where it stopped. A download that fails says in the same window
 /// what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen, for an update
 /// that stopped partway, is such a window too (<see cref="Ask"/>). In any of them, A, B, C typed in a row copy the start's
-/// log for the player to send us (<see cref="MCStartLog"/>).
+/// log for the player to send us (<see cref="MCStartLog"/>). On Linux, which has no installer, the window wears the shared
+/// installer's look instead (<see cref="MCWindowOptions::Painted"/>, MCFirstStartPainting.h).
 /// </summary>
 namespace MCFirstStart
 {
@@ -45,6 +46,9 @@ namespace MCFirstStart
     constexpr std::string_view ProblemHeading = "THE DOWNLOAD STOPPED.";
     constexpr std::string_view TryAgainButton = "TRY AGAIN";
     constexpr std::string_view QuitButton = "QUIT";
+
+    /// <summary>The most lines a question shows, unless it asks for more (<see cref="MCWindowOptions::MostLines"/>).</summary>
+    constexpr size_t MostLines = 12;
 
     /// <summary>
     /// The start's log, kept in memory from its making until <see cref="Stop"/> (SDL's log passed on as before, and put
@@ -88,6 +92,29 @@ namespace MCFirstStart
         size_t _InRow = 0;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): the one window several questions and a download show in, one after another
+    /// (<see cref="MCWindowOptions::Kept"/>): opened by the first of them, and left open until this goes or
+    /// <see cref="Close"/>, which comes before the game's own window and SDL_Quit.
+    /// </summary>
+    class MCKeptWindow
+    {
+    public:
+        MCKeptWindow();
+        ~MCKeptWindow();
+        MCKeptWindow(const MCKeptWindow&) = delete;
+        MCKeptWindow& operator=(const MCKeptWindow&) = delete;
+
+        void Close();
+
+        /// <summary>The window, behind SDL's types (MCFirstStart.cpp).</summary>
+        struct MCHeld;
+        MCHeld& Held() const { return *_Held; }
+
+    private:
+        std::unique_ptr<MCHeld> _Held;
+    };
+
     /// <summary>How the window is made (the tests': hidden, its last frame saved).</summary>
     struct MCWindowOptions
     {
@@ -98,20 +125,41 @@ namespace MCFirstStart
         std::optional<size_t> Answer;
         /// <summary>The log A, B, C copy to the clipboard (none: nothing is copied).</summary>
         MCOptionalRef<const MCStartLog> Log;
+        /// <summary>The most lines <see cref="Ask"/>'s text shows (<see cref="Wrapped"/>).</summary>
+        size_t MostLines = MCFirstStart::MostLines;
+        /// <summary>
+        /// Port-only (Redux HD): the shared installer's look (MCFirstStartPainting.h), Linux's; else, or where it can't be
+        /// made (logged), the plain one.
+        /// </summary>
+        bool Painted = false;
+        /// <summary>The painted look's pixels a unit (the tests'; none: the screen's scale).</summary>
+        std::optional<float> Scale;
+        /// <summary>The window to show in, kept open for the next (none: a window of its own, closed after).</summary>
+        MCOptionalRef<MCKeptWindow> Kept;
     };
 
     /// <summary>
     /// The line under the heading: what's going on before the bytes are known, or while the files already here are
     /// looked at ("LOOKING AT WHAT'S NEEDED."), while what an earlier start left is checked ("CHECKING WHAT'S ALREADY
-    /// DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); "STOPPING." once the window is closed.
+    /// DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); "STOPPING." once the window is closed. In capitals, as the
+    /// plain look letters its words; the sentences themselves are <see cref="AmountSentence"/>'s.
     /// </summary>
     std::string AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping);
+    std::string AmountSentence(const MCUpdateWork::MCProgressReport& report, bool stopping);
 
     /// <summary>
     /// What the window says when the work failed (<see cref="RunAsking"/>): what's wrong, in plain words, by its kind
-    /// (the detail goes to the log), and the step to take.
+    /// (the detail goes to the log), and the step to take. In capitals, as the plain look letters its words; the
+    /// sentences themselves are <see cref="ProblemSentence"/>'s.
     /// </summary>
     std::string ProblemText(const MCFailure& failure);
+    std::string ProblemSentence(const MCFailure& failure);
+
+    /// <summary>
+    /// <paramref name="sentence"/> as the window <paramref name="options"/> make says it: in capitals (its ASCII letters),
+    /// or in the painted look as written, its first letter a capital and each sentence on a line of its own.
+    /// </summary>
+    std::string Said(std::string sentence, const MCWindowOptions& options);
 
     /// <summary>
     /// Runs <paramref name="work"/> on a thread of its own while a window shows <paramref name="heading"/> and its
@@ -145,16 +193,23 @@ namespace MCFirstStart
 
     /// <summary>
     /// <paramref name="text"/> as <see cref="Ask"/> shows it: lines of at most <paramref name="width"/> letters, broken
-    /// between words (a word too long for a line, within it), each '\n' starting a line. Past 12 lines the last
-    /// paragraph (the step to take) still shows whole and the text before it is cut short, ending "...".
+    /// between words (a word too long for a line, within it), each '\n' starting a line. Past <paramref name="mostLines"/>
+    /// the last paragraph (the step to take) still shows whole and the text before it is cut short, ending "...".
     /// </summary>
-    std::vector<std::string> Wrapped(std::string_view text, size_t width);
+    std::vector<std::string> Wrapped(std::string_view text, size_t width, size_t mostLines = MostLines);
 
     /// <summary>
-    /// Shows <paramref name="heading"/> and <paramref name="text"/>, wrapped, over a row of <paramref name="buttons"/>,
-    /// and waits for the player to press one: by the mouse, or the arrows and Enter (Escape presses the last).
+    /// Shows <paramref name="heading"/> and <paramref name="text"/>, wrapped, over a row of <paramref name="buttons"/> (more
+    /// rows when one can't hold them), and waits for the player to press one: by the mouse, or the arrows and Enter
+    /// (Escape presses the last).
     /// </summary>
     /// <returns>The button pressed; none when the window is closed, or can't open (logged).</returns>
     std::optional<size_t> Ask(std::string_view heading, std::string_view text,
                               std::span<const std::string_view> buttons, const MCWindowOptions& options = {});
+
+    /// <summary>As <see cref="Ask"/>, for a caller that must tell a question closed from one that couldn't be asked.</summary>
+    /// <returns>The button pressed, none when the window is closed; or why the question can't be shown (logged too).</returns>
+    std::expected<std::optional<size_t>, std::string> TryAsk(std::string_view heading, std::string_view text,
+                                                             std::span<const std::string_view> buttons,
+                                                             const MCWindowOptions& options = {});
 }

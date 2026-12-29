@@ -1145,6 +1145,23 @@ namespace MCFileSystem
         return Files().Resolve(gamePath);
     }
 
+    std::filesystem::path AsOnDisk(std::filesystem::path path)
+    {
+#ifdef __linux__
+        // Whole (--data may have given the game's folder as a relative one), so it's looked for from the disk's root and
+        // never by way of Resolve: the read-ahead's threads ask while the game's changes the campaign's folders.
+        std::error_code error;
+        const std::filesystem::path whole = std::filesystem::absolute(path, error);
+
+        if (!error)
+        {
+            return ResolveFrom({}, ToUtf8(whole));
+        }
+#endif
+
+        return path;
+    }
+
     bool IsContainedPath(std::string_view gamePath)
     {
         if (gamePath.empty() || IsAbsoluteGamePath(gamePath) || gamePath.find(':') != std::string_view::npos)

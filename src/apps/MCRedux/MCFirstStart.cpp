@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "MCFirstStart.h"
+#include "MCFirstStartPainting.h"
 #include "MCTelemetryBackend.h"
 #include "MCVersion.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCWindowIcon.h"
 
 #include <array>
 #include <cctype>
@@ -33,12 +35,12 @@ namespace
     /// What the line under the heading says before the bytes are known and while the files already here are looked at,
     /// while what's here is checked, and once closed.
     /// </summary>
-    constexpr std::string_view LookingText = "LOOKING AT WHAT'S NEEDED.";
-    constexpr std::string_view CheckingText = "CHECKING WHAT'S ALREADY DOWNLOADED.";
-    constexpr std::string_view StoppingText = "STOPPING.";
+    constexpr std::string_view LookingText = "Looking at what's needed.";
+    constexpr std::string_view CheckingText = "Checking what's already downloaded.";
+    constexpr std::string_view StoppingText = "Stopping.";
 
     /// <summary>The line under the bar while a file is tried again.</summary>
-    constexpr std::string_view RetryingText = "TRYING THE DOWNLOAD SERVER AGAIN.";
+    constexpr std::string_view RetryingText = "Trying the download server again.";
 
     /// <summary>The heading for a moment once the start's log is copied (A, B, C typed).</summary>
     constexpr std::string_view LogCopiedText = "LOG COPIED.";
@@ -50,20 +52,29 @@ namespace
     constexpr std::string_view HomeShown = "~";
 
     /// <summary>
-    /// What a failed download's window says, by the failure's kind (MCFirstStart::ProblemText); the host out of reach,
-    /// by why: offline, a firewall here, the proxy, the network between.
+    /// What a failed download's window says, by the failure's kind (MCFirstStart::ProblemSentence); the host out of
+    /// reach, by why: offline, a firewall here, the proxy, the network between.
     /// </summary>
     constexpr std::string_view OfflineText =
-        "THIS COMPUTER ISN'T CONNECTED TO THE INTERNET. CONNECT IT, THEN TRY AGAIN.";
-    constexpr std::string_view RefusedText = "A FIREWALL IS BLOCKING THE GAME. ALLOW IT, THEN TRY AGAIN.";
-    constexpr std::string_view ProxyText = "THE PROXY SET IN WINDOWS ISN'T ANSWERING. CHECK IT, THEN TRY AGAIN.";
-    constexpr std::string_view NetworkText = "THIS NETWORK ISN'T LETTING THE GAME THROUGH. TRY ANOTHER, OR TRY AGAIN.";
+        "This computer isn't connected to the internet. Connect it, then try again.";
+    constexpr std::string_view RefusedText = "A firewall is blocking the game. Allow it, then try again.";
+#ifdef __linux__
+    constexpr std::string_view ProxyText = "This computer's proxy isn't answering. Check it, then try again.";
+#else
+    constexpr std::string_view ProxyText = "The proxy set in Windows isn't answering. Check it, then try again.";
+#endif
+    constexpr std::string_view NetworkText = "This network isn't letting the game through. Try another, or try again.";
     constexpr std::string_view DiskFullText =
-        "NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY "
-        "AGAIN.";
+        "Not enough disk space: the download needs {} more. Free some up, then try again.";
+#ifdef __linux__
+    // It has no installer.
     constexpr std::string_view NewerProgramText =
-        "THIS VERSION OF MECHCOMMANDER REDUX HD IS TOO OLD FOR THE GAME'S FILES. DOWNLOAD THE NEWEST INSTALLER.";
-    constexpr std::string_view OtherText = "SOMETHING WENT WRONG. TRY AGAIN, OR QUIT AND START THE GAME LATER.";
+        "This version of MechCommander Redux HD is too old for the game's files. Download the newest version.";
+#else
+    constexpr std::string_view NewerProgramText =
+        "This version of MechCommander Redux HD is too old for the game's files. Download the newest installer.";
+#endif
+    constexpr std::string_view OtherText = "Something went wrong. Try again, or quit and start the game later.";
 
     /// <summary>The question's lines and buttons (<see cref="MCFirstStart::Ask"/>), in the drawing's units.</summary>
     constexpr float TextTop = AmountTop;
@@ -73,8 +84,6 @@ namespace
     constexpr float ButtonHeight = 16.0f;
     constexpr float ButtonSpacing = 8.0f;
     constexpr float LetterWidth = static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE);
-    /// <summary>The most lines a question shows (<see cref="MCFirstStart::Wrapped"/>).</summary>
-    constexpr size_t MostLines = 12;
     constexpr std::string_view CutShort = "...";
 
     /// <summary>How often the window is drawn while the work goes on.</summary>
@@ -105,84 +114,18 @@ namespace
     constexpr MCColor Amber{232, 168, 48};
     constexpr MCColor BarEdge{120, 88, 32};
 
-    /// <summary>The window and its renderer, closed as it goes.</summary>
-    class MCOpenWindow
-    {
-        /// <summary>Only <see cref="Open"/> makes one.</summary>
-        struct Key
-        {
-            explicit Key() = default;
-        };
-
-    public:
-        /// <summary>A window of the width every one has, <paramref name="height"/> points tall; or why it can't open.</summary>
-        static std::expected<std::unique_ptr<MCOpenWindow>, std::string> Open(int height, bool hidden)
-        {
-            const SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden ? SDL_WINDOW_HIDDEN : 0);
-            SDL_Window* window = nullptr;
-            SDL_Renderer* renderer = nullptr;
-
-            if (!SDL_CreateWindowAndRenderer(std::string(MCFirstStart::WindowTitle).c_str(), WindowWidth, height, flags,
-                                             &window, &renderer))
-            {
-                return std::unexpected(std::format("its window can't open ({})", SDL_GetError()));
-            }
-
-            auto open = std::make_unique<MCOpenWindow>(Key{}, MCSdlHandle<SDL_Window>(window),
-                                                       MCSdlHandle<SDL_Renderer>(renderer));
-            const float scale = DrawingScale * SDL_GetWindowPixelDensity(window);
-            SDL_SetRenderScale(renderer, scale, scale);
-
-            // In front of the window the player started it from (the setup's, Explorer's), not behind it.
-            if (!hidden && !SDL_RaiseWindow(window))
-            {
-                SDL_Log("First start: the window can't be brought to the front: %s", SDL_GetError());
-            }
-
-            return open;
-        }
-
-        /// <summary>Takes <paramref name="window"/> and <paramref name="renderer"/> (Open's).</summary>
-        MCOpenWindow(Key, MCSdlHandle<SDL_Window> window, MCSdlHandle<SDL_Renderer> renderer)
-            : _Window(std::move(window)), _Renderer(std::move(renderer))
-        {
-        }
-
-        MCOpenWindow(const MCOpenWindow&) = delete;
-        MCOpenWindow& operator=(const MCOpenWindow&) = delete;
-
-        /// <summary>Makes the window <paramref name="height"/> points tall (a question's, or the progress's).</summary>
-        void SetHeight(int height)
-        {
-            if (!SDL_SetWindowSize(_Window.get(), WindowWidth, height))
-            {
-                SDL_Log("First start: the window can't be made %d points tall: %s", height, SDL_GetError());
-            }
-        }
-
-        /// <summary>The window.</summary>
-        SDL_Window& Window() const { return *_Window; }
-        /// <summary>The window's renderer.</summary>
-        SDL_Renderer& Renderer() const { return *_Renderer; }
-
-    private:
-        /// <summary>The window, and its renderer (destroyed first, as it was made after it).</summary>
-        MCSdlHandle<SDL_Window> _Window;
-        MCSdlHandle<SDL_Renderer> _Renderer;
-    };
-
     void SetColor(SDL_Renderer* renderer, MCColor color)
     {
         SDL_SetRenderDrawColor(renderer, color.Red, color.Green, color.Blue, SDL_ALPHA_OPAQUE);
     }
 
     /// <summary>Shows the frame drawn, saved to <paramref name="shot"/> first when given.</summary>
-    void Present(SDL_Renderer* renderer, const std::filesystem::path& shot)
+    void Present(SDL_Renderer& renderer, const std::filesystem::path& shot)
     {
         if (!shot.empty())
         {
             // Read before the frame is shown, as SDL asks.
-            if (SDL_Surface* frame = SDL_RenderReadPixels(renderer, nullptr); frame != nullptr)
+            if (SDL_Surface* frame = SDL_RenderReadPixels(&renderer, nullptr); frame != nullptr)
             {
                 if (!SDL_SaveBMP(frame, MCFileSystem::ToUtf8(shot).c_str()))
                 {
@@ -193,13 +136,29 @@ namespace
             }
         }
 
-        SDL_RenderPresent(renderer);
+        SDL_RenderPresent(&renderer);
     }
+
+    /// <summary>The drawing's width between its margins.</summary>
+    constexpr float DrawingWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
 
     /// <summary>The letters a line of the drawing holds between its margins.</summary>
     size_t LineLetters()
     {
-        return static_cast<size_t>((static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin) / LetterWidth);
+        return static_cast<size_t>(DrawingWidth / LetterWidth);
+    }
+
+    /// <summary>An ASCII letter's capital, anything else as it is.</summary>
+    char Capital(char letter)
+    {
+        return letter >= 'a' && letter <= 'z' ? static_cast<char>(letter - 'a' + 'A') : letter;
+    }
+
+    /// <summary><paramref name="text"/> in capitals, as the plain look (and 1998's menus) letter their words.</summary>
+    std::string Lettered(std::string text)
+    {
+        std::ranges::transform(text, text.begin(), Capital);
+        return text;
     }
 
     /// <summary>A line cut short to <paramref name="width"/> letters, ending "...".</summary>
@@ -216,15 +175,27 @@ namespace
         std::string_view Label;
     };
 
-    /// <summary>The buttons in a row from the left margin, at <paramref name="top"/>.</summary>
+    /// <summary>
+    /// The buttons in a row from the left margin, at <paramref name="top"/>; one that doesn't fit begins the next row, and a
+    /// word longer than a row is cut.
+    /// </summary>
     std::vector<MCButton> LaidOut(std::span<const std::string_view> labels, float top)
     {
+        constexpr auto MostLetters = static_cast<size_t>((DrawingWidth - 2 * ButtonPadding) / LetterWidth);
         std::vector<MCButton> buttons;
         float left = Margin;
 
-        for (const std::string_view label : labels)
+        for (const std::string_view whole : labels)
         {
+            const std::string_view label = whole.substr(0, MostLetters);
             const float width = static_cast<float>(label.size()) * LetterWidth + 2 * ButtonPadding;
+
+            if (left > Margin && left + width > Margin + DrawingWidth)
+            {
+                left = Margin;
+                top += ButtonHeight + ButtonSpacing;
+            }
+
             buttons.push_back({{left, top, width, ButtonHeight}, label});
             left += width + ButtonSpacing;
         }
@@ -232,21 +203,14 @@ namespace
         return buttons;
     }
 
-    /// <summary>A point of the window, in its points as the mouse gives them, in the drawing's units.</summary>
-    SDL_FPoint DrawingPoint(float x, float y)
+    /// <summary>The button of <paramref name="buttons"/>' places at the window's point (in its points), if any.</summary>
+    std::optional<size_t> ButtonAt(const std::vector<SDL_FRect>& buttons, float x, float y)
     {
-        // The drawing's scale is DrawingScale times the window's pixel density, so it's DrawingScale of its points.
-        return {x / DrawingScale, y / DrawingScale};
-    }
-
-    /// <summary>The button at the window's point (in its points), if any.</summary>
-    std::optional<size_t> ButtonAt(const std::vector<MCButton>& buttons, float x, float y)
-    {
-        const SDL_FPoint point = DrawingPoint(x, y);
+        const SDL_FPoint point{x, y};
 
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            if (SDL_PointInRectFloat(&point, &buttons[i].Area))
+            if (SDL_PointInRectFloat(&point, &buttons[i]))
             {
                 return i;
             }
@@ -256,8 +220,8 @@ namespace
     }
 
     /// <summary>Draws the question: the heading, its lines, and the buttons, <paramref name="lit"/> filled.</summary>
-    void DrawQuestion(SDL_Renderer* renderer, std::string_view heading, const std::vector<std::string>& lines,
-                      const std::vector<MCButton>& buttons, size_t lit, const std::filesystem::path& shot)
+    void DrawPlainQuestion(SDL_Renderer* renderer, std::string_view heading, const std::vector<std::string>& lines,
+                           const std::vector<MCButton>& buttons, size_t lit)
     {
         SetColor(renderer, Background);
         SDL_RenderClear(renderer);
@@ -287,8 +251,6 @@ namespace
             SDL_RenderDebugText(renderer, area.x + ButtonPadding, area.y + (ButtonHeight - LetterWidth) / 2,
                                 std::string(buttons[i].Label).c_str());
         }
-
-        Present(renderer, shot);
     }
 
     /// <summary>The progress's report, whether a file is tried again and the speed measured, as the window draws them.</summary>
@@ -301,11 +263,10 @@ namespace
     };
 
     /// <summary>
-    /// The bar's filled part, in the drawing's units, of a bar <paramref name="width"/> wide: the share in hand; or,
-    /// with nothing to measure yet (no bytes known, not stopping), a block going to and fro, so the window is plainly
-    /// at work.
+    /// The bar's filled part, as shares of its width (where it starts, how long it is): the share in hand; or, with
+    /// nothing to measure yet (no bytes known, not stopping), a block going to and fro, so the window is plainly at work.
     /// </summary>
-    SDL_FRect FilledBar(const MCShown& shown, float width)
+    std::pair<float, float> FilledBar(const MCShown& shown)
     {
         const uint64_t received = shown.Report.Received;
         const uint64_t expected = shown.Report.Expected;
@@ -317,50 +278,219 @@ namespace
             const float half = static_cast<float>(SweepMilliseconds) / 2;
             const float place =
                 at < SweepMilliseconds / 2 ? static_cast<float>(at) / half : 2 - static_cast<float>(at) / half;
-            const float block = width * SweepShare;
-            return {Margin + (width - block) * place, BarTop, block, BarHeight};
+            return {(1 - SweepShare) * place, SweepShare};
         }
 
         const double share =
             expected > 0 ? std::min(1.0, static_cast<double>(received) / static_cast<double>(expected)) : 0.0;
-        return {Margin, BarTop, width * static_cast<float>(share), BarHeight};
+        return {0.0f, static_cast<float>(share)};
     }
 
     /// <summary>
-    /// Draws the window: the heading, the amount (or what's going on), the bar, and under it that a file is tried again
-    /// or, while bytes are to come, the speed and time left (not while checking or stopping); saved to
-    /// <paramref name="shot"/> when given.
+    /// What the window shows of the progress, under <paramref name="heading"/>: the amount (or what's going on), the bar,
+    /// and under it that a file is tried again or, while bytes are to come, the speed and time left (not while checking or
+    /// stopping).
     /// </summary>
-    void Draw(SDL_Renderer* renderer, std::string_view heading, const MCShown& shown, const std::filesystem::path& shot)
+    MCFirstStartLook::MCProgressShown ProgressShown(std::string_view heading, const MCShown& shown,
+                                                    const MCFirstStart::MCWindowOptions& options)
     {
         const auto& [received, expected, checking, planning] = shown.Report;
-        SetColor(renderer, Background);
-        SDL_RenderClear(renderer);
-        SetColor(renderer, Amber);
-        SDL_RenderDebugText(renderer, Margin, HeadingTop, std::string(heading).c_str());
-        SDL_RenderDebugText(renderer, Margin, AmountTop,
-                            MCFirstStart::AmountLine(shown.Report, shown.Stopping).c_str());
+        const auto [from, share] = FilledBar(shown);
+        std::string under;
 
         if (shown.Retrying && !shown.Stopping)
         {
-            SDL_RenderDebugText(renderer, Margin, RateTop, std::string(RetryingText).c_str());
+            under = MCFirstStart::Said(std::string(RetryingText), options);
         }
 
         // Once all is in (the files flushed, the update armed), there's no speed to tell.
         else if (!shown.Stopping && !checking && !planning && received < expected)
         {
-            const std::string rate = shown.Rate.Text();
-            SDL_RenderDebugText(renderer, Margin, RateTop, rate.c_str());
+            under = shown.Rate.Text();
         }
 
-        const float barWidth = static_cast<float>(WindowWidth) / DrawingScale - 2 * Margin;
-        const SDL_FRect filled = FilledBar(shown, barWidth);
+        return {.Heading = heading,
+                .Amount = MCFirstStart::Said(MCFirstStart::AmountSentence(shown.Report, shown.Stopping), options),
+                .Under = std::move(under),
+                .From = from,
+                .Share = share};
+    }
+
+    /// <summary>Draws the progress in the plain look.</summary>
+    void DrawPlainProgress(SDL_Renderer* renderer, const MCFirstStartLook::MCProgressShown& shown)
+    {
+        SetColor(renderer, Background);
+        SDL_RenderClear(renderer);
+        SetColor(renderer, Amber);
+        SDL_RenderDebugText(renderer, Margin, HeadingTop, std::string(shown.Heading).c_str());
+        SDL_RenderDebugText(renderer, Margin, AmountTop, shown.Amount.c_str());
+        SDL_RenderDebugText(renderer, Margin, RateTop, shown.Under.c_str());
+        const SDL_FRect filled{Margin + DrawingWidth * shown.From, BarTop, DrawingWidth * shown.Share, BarHeight};
         SDL_RenderFillRect(renderer, &filled);
         SetColor(renderer, BarEdge);
-        const SDL_FRect edge{Margin, BarTop, barWidth, BarHeight};
+        const SDL_FRect edge{Margin, BarTop, DrawingWidth, BarHeight};
         SDL_RenderRect(renderer, &edge);
-        Present(renderer, shot);
     }
+
+    /// <summary>A question laid out: its lines, its buttons, and the window's height for them, in points.</summary>
+    struct MCQuestion
+    {
+        std::vector<std::string> Lines;
+        std::vector<MCButton> Buttons;
+        int Height = 0;
+    };
+
+    MCQuestion LaidOutQuestion(std::string_view text, std::span<const std::string_view> buttons, size_t mostLines)
+    {
+        MCQuestion question{.Lines = MCFirstStart::Wrapped(text, LineLetters(), mostLines)};
+        const float buttonsTop = TextTop + static_cast<float>(question.Lines.size()) * LineHeight + ButtonsGap;
+        question.Buttons = LaidOut(buttons, buttonsTop);
+        const float lastTop = question.Buttons.empty() ? buttonsTop : question.Buttons.back().Area.y;
+        question.Height = static_cast<int>((lastTop + ButtonHeight + Margin) * DrawingScale);
+        return question;
+    }
+
+    /// <summary>The plain look: SDL's own letters, twice their size, in amber on near black.</summary>
+    class MCPlainLook final : public MCFirstStartLook
+    {
+    public:
+        /// <summary>Draws with <paramref name="renderer"/> on <paramref name="window"/>, both of which outlive it.</summary>
+        MCPlainLook(SDL_Window& window, SDL_Renderer& renderer) : _Window(window), _Renderer(renderer)
+        {
+            const float scale = DrawingScale * SDL_GetWindowPixelDensity(&window);
+            SDL_SetRenderScale(&renderer, scale, scale);
+        }
+
+        void Ask(std::string_view text, std::span<const std::string_view> buttons, size_t mostLines) override
+        {
+            _Question = LaidOutQuestion(text, buttons, mostLines);
+            SetHeight(_Question.Height);
+        }
+
+        void DrawQuestion(std::string_view heading, size_t lit) override
+        {
+            DrawPlainQuestion(&_Renderer, heading, _Question.Lines, _Question.Buttons, lit);
+        }
+
+        std::vector<SDL_FRect> Buttons() const override
+        {
+            std::vector<SDL_FRect> places;
+
+            // The drawing's scale is DrawingScale times the window's pixel density, so it's DrawingScale of its points.
+            for (const MCButton& button : _Question.Buttons)
+            {
+                places.push_back({button.Area.x * DrawingScale, button.Area.y * DrawingScale,
+                                  button.Area.w * DrawingScale, button.Area.h * DrawingScale});
+            }
+
+            return places;
+        }
+
+        void ShowProgress() override { SetHeight(WindowHeight); }
+        void DrawProgress(const MCProgressShown& shown) override { DrawPlainProgress(&_Renderer, shown); }
+
+    private:
+        /// <summary>Makes the window <paramref name="height"/> points tall (a question's, or the progress's).</summary>
+        void SetHeight(int height)
+        {
+            if (!SDL_SetWindowSize(&_Window, WindowWidth, height))
+            {
+                SDL_Log("First start: the window can't be made %d points tall: %s", height, SDL_GetError());
+            }
+        }
+
+        SDL_Window& _Window;
+        SDL_Renderer& _Renderer;
+        MCQuestion _Question;
+    };
+
+    /// <summary>The window and its renderer, closed as it goes.</summary>
+    class MCOpenWindow
+    {
+        /// <summary>Only <see cref="Open"/> makes one.</summary>
+        struct Key
+        {
+            explicit Key() = default;
+        };
+
+    public:
+        /// <summary>
+        /// A window of the width every one has, <paramref name="height"/> points tall in the plain look; or why it can't
+        /// open.
+        /// </summary>
+        static std::expected<std::shared_ptr<MCOpenWindow>, std::string> Open(
+            int height, const MCFirstStart::MCWindowOptions& options)
+        {
+            const bool hidden = options.Hidden;
+            // The painted one shows itself once it's laid out, at its size.
+            const SDL_WindowFlags flags =
+                SDL_WINDOW_HIGH_PIXEL_DENSITY | (hidden || options.Painted ? SDL_WINDOW_HIDDEN : 0);
+            SDL_Window* window = nullptr;
+            SDL_Renderer* renderer = nullptr;
+
+            if (!SDL_CreateWindowAndRenderer(std::string(MCFirstStart::WindowTitle).c_str(), WindowWidth, height, flags,
+                                             &window, &renderer))
+            {
+                return std::unexpected(std::format("its window can't open ({})", SDL_GetError()));
+            }
+
+            auto open = std::make_shared<MCOpenWindow>(Key{}, MCSdlHandle<SDL_Window>(window),
+                                                       MCSdlHandle<SDL_Renderer>(renderer));
+
+            if (options.Painted)
+            {
+                MCTakeWindowIcon(*window);
+
+                if (auto painting = MCFirstStartPainting::Make(*window, *renderer, hidden, options.Scale))
+                {
+                    open->_Look = std::move(*painting);
+                    return open;
+                }
+                else
+                {
+                    SDL_Log("First start: the painted window can't be made (%s): the plain one shows",
+                            painting.error().c_str());
+                }
+
+                if (!hidden && !SDL_ShowWindow(window))
+                {
+                    return std::unexpected(std::format("its window can't be shown ({})", SDL_GetError()));
+                }
+            }
+
+            open->_Look = std::make_unique<MCPlainLook>(*window, *renderer);
+
+            // In front of the window the player started it from (the setup's, Explorer's), not behind it.
+            if (!hidden && !SDL_RaiseWindow(window))
+            {
+                SDL_Log("First start: the window can't be brought to the front: %s", SDL_GetError());
+            }
+
+            return open;
+        }
+
+        /// <summary>Takes <paramref name="window"/> and <paramref name="renderer"/> (Open's).</summary>
+        MCOpenWindow(Key, MCSdlHandle<SDL_Window> window, MCSdlHandle<SDL_Renderer> renderer)
+            : _Window(std::move(window)), _Renderer(std::move(renderer))
+        {
+        }
+
+        MCOpenWindow(const MCOpenWindow&) = delete;
+        MCOpenWindow& operator=(const MCOpenWindow&) = delete;
+
+        /// <summary>The window.</summary>
+        SDL_Window& Window() const { return *_Window; }
+        /// <summary>The window's renderer.</summary>
+        SDL_Renderer& Renderer() const { return *_Renderer; }
+        /// <summary>How it looks.</summary>
+        MCFirstStartLook& Look() const { return *_Look; }
+
+    private:
+        /// <summary>The window, its renderer (destroyed first, as it was made after it), and what draws with it.</summary>
+        MCSdlHandle<SDL_Window> _Window;
+        MCSdlHandle<SDL_Renderer> _Renderer;
+        std::unique_ptr<MCFirstStartLook> _Look;
+    };
 
     /// <summary>
     /// The speed's next sample: only bytes downloaded count, so the samples start again while the work looks at what's
@@ -418,7 +548,8 @@ namespace
                                                        MCFirstStart::MCWork work,
                                                        const MCFirstStart::MCWindowOptions& options)
     {
-        SDL_Renderer* const renderer = &window.Renderer();
+        MCFirstStartLook& look = window.Look();
+        look.ShowProgress();
         MCUpdateWork::MCWork<void, MCFirstStart::MCFailure> running(
             std::string(heading), [work = std::move(work)](MCUpdateWork::MCContext& context)
             { return work(context.Progress, context.Stop); });
@@ -455,17 +586,21 @@ namespace
 
             const MCUpdateWork::MCProgressReport report = running.Progress().Report();
             Sample(rate, report, running.Progress());
-            Draw(renderer, HeadingShown(heading, copiedUntil),
-                 {.Report = report, .Retrying = running.Progress().Retrying(), .Rate = rate, .Stopping = closed}, {});
+            look.DrawProgress(ProgressShown(
+                HeadingShown(heading, copiedUntil),
+                {.Report = report, .Retrying = running.Progress().Retrying(), .Rate = rate, .Stopping = closed},
+                options));
+            Present(window.Renderer(), {});
             SDL_WaitEventTimeout(nullptr, FrameMilliseconds);
         }
 
-        Draw(renderer, heading,
-             {.Report = running.Progress().Report(),
-              .Retrying = running.Progress().Retrying(),
-              .Rate = rate,
-              .Stopping = closed && !running.Finished()},
-             options.Shot);
+        look.DrawProgress(ProgressShown(heading,
+                                        {.Report = running.Progress().Report(),
+                                         .Retrying = running.Progress().Retrying(),
+                                         .Rate = rate,
+                                         .Stopping = closed && !running.Finished()},
+                                        options));
+        Present(window.Renderer(), options.Shot);
 
         if (closed && !running.Finished())
         {
@@ -487,7 +622,60 @@ namespace
     }
 }
 
+struct MCFirstStart::MCKeptWindow::MCHeld
+{
+    std::shared_ptr<MCOpenWindow> Window;
+};
+
+MCFirstStart::MCKeptWindow::MCKeptWindow() : _Held(std::make_unique<MCHeld>())
+{
+}
+
+MCFirstStart::MCKeptWindow::~MCKeptWindow() = default;
+
+void MCFirstStart::MCKeptWindow::Close()
+{
+    _Held->Window.reset();
+}
+
+namespace
+{
+    /// <summary>
+    /// The window <paramref name="options"/> ask for: the one kept, when it's open already; else one opened now, kept or
+    /// not, <paramref name="height"/> points tall in the plain look. Or why it can't open.
+    /// </summary>
+    std::expected<std::shared_ptr<MCOpenWindow>, std::string> WindowFor(const MCFirstStart::MCWindowOptions& options,
+                                                                        int height)
+    {
+        if (!options.Kept)
+        {
+            return MCOpenWindow::Open(height, options);
+        }
+
+        std::shared_ptr<MCOpenWindow>& kept = options.Kept->get().Held().Window;
+
+        if (kept == nullptr)
+        {
+            auto open = MCOpenWindow::Open(height, options);
+
+            if (!open)
+            {
+                return open;
+            }
+
+            kept = std::move(*open);
+        }
+
+        return kept;
+    }
+}
+
 std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping)
+{
+    return Lettered(AmountSentence(report, stopping));
+}
+
+std::string MCFirstStart::AmountSentence(const MCUpdateWork::MCProgressReport& report, bool stopping)
 {
     if (stopping)
     {
@@ -504,10 +692,38 @@ std::string MCFirstStart::AmountLine(const MCUpdateWork::MCProgressReport& repor
         return std::string(CheckingText);
     }
 
-    return std::format("{} OF {}", MCUpdateWork::SizeText(report.Received), MCUpdateWork::SizeText(report.Expected));
+    return std::format("{} of {}", MCUpdateWork::SizeText(report.Received), MCUpdateWork::SizeText(report.Expected));
+}
+
+std::string MCFirstStart::Said(std::string sentence, const MCWindowOptions& options)
+{
+    if (!options.Painted)
+    {
+        return Lettered(std::move(sentence));
+    }
+
+    // Each sentence on a line of its own, as the installer's.
+    constexpr std::string_view Next = ". ";
+
+    for (size_t end = sentence.find(Next); end != std::string::npos; end = sentence.find(Next, end + 1))
+    {
+        sentence[end + 1] = '\n';
+    }
+
+    if (!sentence.empty())
+    {
+        sentence.front() = Capital(sentence.front());
+    }
+
+    return sentence;
 }
 
 std::string MCFirstStart::ProblemText(const MCFailure& failure)
+{
+    return Lettered(ProblemSentence(failure));
+}
+
+std::string MCFirstStart::ProblemSentence(const MCFailure& failure)
 {
     using MCUpdateWork::MCFailureKind;
 
@@ -544,7 +760,7 @@ std::string MCFirstStart::ProblemText(const MCFailure& failure)
 std::expected<bool, MCFirstStart::MCFailure> MCFirstStart::Run(std::string_view heading, MCWork work,
                                                                const MCWindowOptions& options)
 {
-    const auto open = MCOpenWindow::Open(WindowHeight, options.Hidden);
+    const auto open = WindowFor(options, WindowHeight);
 
     if (!open)
     {
@@ -554,7 +770,7 @@ std::expected<bool, MCFirstStart::MCFailure> MCFirstStart::Run(std::string_view 
     return RunIn(**open, heading, std::move(work), options);
 }
 
-std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t width)
+std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t width, size_t mostLines)
 {
     std::vector<std::string> lines;
     // Where the last paragraph's lines begin.
@@ -603,7 +819,7 @@ std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t wid
         lines.push_back(std::move(line));
     }
 
-    if (lines.size() <= MostLines)
+    if (lines.size() <= mostLines)
     {
         return lines;
     }
@@ -612,49 +828,38 @@ std::vector<std::string> MCFirstStart::Wrapped(std::string_view text, size_t wid
     const size_t last = lines.size() - lastStart;
     const size_t blank = lastStart > 0 && lines[lastStart - 1].empty() ? 1 : 0;
 
-    if (last + blank < MostLines)
+    if (last + blank < mostLines)
     {
-        const size_t before = MostLines - last - blank;
+        const size_t before = mostLines - last - blank;
         std::vector<std::string> shown(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
         CutLine(shown.back(), width);
         shown.insert(shown.end(), lines.begin() + static_cast<std::ptrdiff_t>(lastStart - blank), lines.end());
         return shown;
     }
 
-    lines.resize(MostLines);
+    lines.resize(mostLines);
     CutLine(lines.back(), width);
     return lines;
 }
 
 namespace
 {
-    /// <summary>A question laid out: its lines, its buttons, and the window's height for them, in points.</summary>
-    struct MCQuestion
+    /// <summary><see cref="MCFirstStart::TryAsk"/> in a window open already, made the question's height.</summary>
+    std::expected<std::optional<size_t>, std::string> AskIn(MCOpenWindow& window, std::string_view heading,
+                                                            std::string_view text,
+                                                            std::span<const std::string_view> buttons,
+                                                            const MCFirstStart::MCWindowOptions& options)
     {
-        std::vector<std::string> Lines;
-        std::vector<MCButton> Buttons;
-        int Height = 0;
-    };
-
-    MCQuestion LaidOutQuestion(std::string_view text, std::span<const std::string_view> buttons)
-    {
-        MCQuestion question{.Lines = MCFirstStart::Wrapped(text, LineLetters())};
-        const float buttonsTop = TextTop + static_cast<float>(question.Lines.size()) * LineHeight + ButtonsGap;
-        question.Buttons = LaidOut(buttons, buttonsTop);
-        question.Height = static_cast<int>((buttonsTop + ButtonHeight + Margin) * DrawingScale);
-        return question;
-    }
-
-    /// <summary><see cref="MCFirstStart::Ask"/> in a window open already, made the question's height.</summary>
-    std::optional<size_t> AskIn(MCOpenWindow& window, std::string_view heading, std::string_view text,
-                                std::span<const std::string_view> buttons, const MCFirstStart::MCWindowOptions& options)
-    {
-        const MCQuestion question = LaidOutQuestion(text, buttons);
-        const std::vector<std::string>& lines = question.Lines;
-        const std::vector<MCButton>& laidOut = question.Buttons;
-        window.SetHeight(question.Height);
-        SDL_Renderer* const renderer = &window.Renderer();
+        MCFirstStartLook& look = window.Look();
+        look.Ask(text, buttons, options.MostLines);
         SDL_RaiseWindow(&window.Window());
+
+        // Pressed while something else was in front of the window kept (the folder dialog): no answer to this question.
+        if (options.Kept)
+        {
+            SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_WHEEL);
+        }
+
         size_t lit = 0;
         // The button the mouse went down on: one pressed is one let go on where it went down.
         std::optional<size_t> pressedOn;
@@ -663,7 +868,8 @@ namespace
 
         if (options.Answer)
         {
-            DrawQuestion(renderer, heading, lines, laidOut, *options.Answer, options.Shot);
+            look.DrawQuestion(heading, *options.Answer);
+            Present(window.Renderer(), options.Shot);
             return *options.Answer < buttons.size() ? options.Answer : std::nullopt;
         }
 
@@ -671,7 +877,10 @@ namespace
         {
             // The heading drawn and the wait that follows go by the same moment, so LOG COPIED never outstays it.
             const auto now = std::chrono::steady_clock::now();
-            DrawQuestion(renderer, HeadingShown(heading, copiedUntil, now), lines, laidOut, lit, {});
+            look.DrawQuestion(HeadingShown(heading, copiedUntil, now), lit);
+            Present(window.Renderer(), {});
+            // Where they are as drawn: the window may have changed.
+            const std::vector<SDL_FRect> laidOut = look.Buttons();
             SDL_Event event;
 
             // While LOG COPIED shows, the window is drawn again once it's over, an event or not.
@@ -686,8 +895,9 @@ namespace
             }
             else if (!SDL_WaitEvent(&event))
             {
-                SDL_Log("First start: the question's window gets no events: %s", SDL_GetError());
-                return std::nullopt;
+                const std::string error = SDL_GetError();
+                SDL_Log("First start: the question's window gets no events: %s", error.c_str());
+                return std::unexpected(std::format("its window gets no events ({})", error));
             }
 
             do
@@ -773,18 +983,25 @@ namespace
 std::optional<size_t> MCFirstStart::Ask(std::string_view heading, std::string_view text,
                                         std::span<const std::string_view> buttons, const MCWindowOptions& options)
 {
+    return TryAsk(heading, text, buttons, options).value_or(std::nullopt);
+}
+
+std::expected<std::optional<size_t>, std::string> MCFirstStart::TryAsk(std::string_view heading, std::string_view text,
+                                                                       std::span<const std::string_view> buttons,
+                                                                       const MCWindowOptions& options)
+{
     if (buttons.empty())
     {
         return std::nullopt;
     }
 
-    const auto open = MCOpenWindow::Open(LaidOutQuestion(text, buttons).Height, options.Hidden);
+    const auto open = WindowFor(options, LaidOutQuestion(text, buttons, options.MostLines).Height);
 
     if (!open)
     {
         SDL_Log("First start: the question \"%.*s\" can't be asked: %s", static_cast<int>(heading.size()),
                 heading.data(), open.error().c_str());
-        return std::nullopt;
+        return std::unexpected(open.error());
     }
 
     return AskIn(**open, heading, text, buttons, options);
@@ -794,7 +1011,7 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
                                                          const MCWindowOptions& options,
                                                          MCOptionalRef<const MCWayOn> wayOn)
 {
-    const auto open = MCOpenWindow::Open(WindowHeight, options.Hidden);
+    const auto open = WindowFor(options, WindowHeight);
 
     if (!open)
     {
@@ -821,7 +1038,9 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
 
         // Last, as Escape presses it.
         buttons.push_back(QuitButton);
-        const std::optional<size_t> answer = AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options);
+        const std::optional<size_t> answer =
+            AskIn(**open, ProblemHeading, Said(ProblemSentence(done.error()), options), buttons, options)
+                .value_or(std::nullopt);
 
         if (!answer || buttons[*answer] == QuitButton)
         {
@@ -838,8 +1057,6 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
             SDL_Log("First start: the player chose %s", std::string(buttons[*answer]).c_str());
             wayOn->get().Take();
         }
-
-        (*open)->SetHeight(WindowHeight);
     }
 }
 

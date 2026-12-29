@@ -9,8 +9,10 @@
 /// it in Visual Studio with the PDB beside it) before the process dies. The CRT's own failures (a Debug assertion such
 /// as a checked iterator's, abort(), an invalid parameter, a pure virtual call) are reported the same way, with no
 /// dialog. Without a terminal, the report goes to MCRedux.crash.txt
-/// beside the executable instead, and a message box says where (unless <see cref="SetBoxAsk"/> says not). Windows only
-/// (DbgHelp and the build's PDB); elsewhere <see cref="Install"/> does nothing.
+/// beside the executable instead, and a message box says where (unless <see cref="SetBoxAsk"/> says not). That's Windows'
+/// (DbgHelp and the build's PDB). Port-only: on Linux (MCCrashTraceLinux.cpp) it prints the signal and the calls to stderr
+/// as modules' names and offsets, runs the reporter and leaves the rest to the system: no file beside the executable and
+/// no box. On the Mac <see cref="Install"/> does nothing: the system keeps its own reports.
 /// </summary>
 namespace MCCrashTrace
 {
@@ -32,7 +34,8 @@ namespace MCCrashTrace
     /// Port-only (Redux HD): sets what the handler calls at the fault to keep the crashed thread's last error for the
     /// reports (none: nothing). Called on the crashed thread, as SDL keeps each thread's error apart, before the report
     /// is written, so it may touch no heap and take no lock; a fault in it costs only that error. Not called when the
-    /// stack overflowed, which leaves it no room.
+    /// stack overflowed, which leaves it no room. (On Linux it follows the record, and an overflow leaves it the handler's
+    /// own stack.)
     /// </summary>
     void SetErrorKeeper(void (*keepError)());
 
@@ -44,7 +47,7 @@ namespace MCCrashTrace
 
     /// <summary>
     /// Port (personal): a crash's stack also goes to <paramref name="path"/> (none when empty) as the reports' record
-    /// (MCTelemetryWin.cpp): the exception's line, then a frame a line as its module's name and offset, with no paths.
+    /// (MCCrashRecord.h): the exception's line, then a frame a line as its module's name and offset, with no paths.
     /// </summary>
     void SetRecordPath(const std::filesystem::path& path);
 }

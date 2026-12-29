@@ -1611,8 +1611,9 @@ TEST_CASE_ISOLATED("game: a lobby's guest answers only the host's latest map che
     CHECK(whole != 0u);
     CHECK_EQ(reports.size(), 1u);
     CHECK(reports.contains({second, whole}));
-    // Port-only (Redux HD): at version 2, as to a host that says no version 3 (this one says no rules).
-    CHECK(reports.contains({second, MCMissionDataHash(second, MCDataHashVersion::V2)}));
+    // Port-only (Redux HD): at version 2, as to a host that says no version 3 (this one says no rules), as a release
+    // that says no features works it out: without what the fan maps' archives bring to every match.
+    CHECK(reports.contains({second, MCMissionDataHash(second, MCDataHashVersion::V2Stock)}));
     CHECK(bob.DataAnswers().at(second).empty());
 
     // To a host that compares at version 3: after the name, what its hash was worked out from.

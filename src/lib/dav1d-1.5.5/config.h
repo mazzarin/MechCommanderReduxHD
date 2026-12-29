@@ -1,9 +1,9 @@
 /*
  * dav1d's build configuration for MechCommander Redux, in place of the config.h meson writes: 8 bits a sample only,
- * for clang on macOS and MSVC on Windows (see README.md). The C code alone, but for the arm64 assembly the Mac build
- * assembles (it defines MC_DAV1D_ASM) and the x86-64 assembly the Windows build assembles where NASM is on PATH (it
- * defines MC_DAV1D_X86_ASM; the assembly's own switches are config.asm's). Only the switches the vendored files read are
- * set.
+ * for clang on macOS, MSVC on Windows and GCC on Linux (see README.md). The C code alone, but for the arm64 assembly the
+ * Mac build assembles (it defines MC_DAV1D_ASM) and the x86-64 assembly the Linux build assembles, and the Windows build
+ * where NASM is on PATH (they define MC_DAV1D_X86_ASM; the assembly's own switches are config.asm's). Only the switches
+ * the vendored files read are set.
  */
 #pragma once
 
@@ -13,7 +13,7 @@
 #define CONFIG_ASM_DEBUG 0
 #if defined(MC_DAV1D_ASM) && defined(__aarch64__)
 #define HAVE_ASM 1
-#elif defined(MC_DAV1D_X86_ASM) && defined(_M_X64)
+#elif defined(MC_DAV1D_X86_ASM) && (defined(_M_X64) || defined(__x86_64__))
 #define HAVE_ASM 1
 #else
 #define HAVE_ASM 0

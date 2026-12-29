@@ -47,7 +47,7 @@ The Windows installer is signed. The Mac's isn't yet, so macOS may stop it the f
 
 - [MANUAL.md](MANUAL.md): each option, and the anonymous reports the game sends.
 - [EDITOR.md](EDITOR.md): the map editor's guide.
-- [BUILDING.md](BUILDING.md): building on Windows and the Mac, and contributing.
+- [BUILDING.md](BUILDING.md): building on Windows, the Mac and Linux, and contributing.
 - Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues), or the
   [Discord](https://discord.com/invite/R8GPvDVMxY).
 
@@ -55,7 +55,8 @@ The Windows installer is signed. The Mac's isn't yet, so macOS may stop it the f
 
 Redux HD is built on [MechCommander Redux](https://github.com/RevenantBob/MechCommanderRedux), RevenantBob's rebuild
 of the original's code in modern C++. MechCommander Gold was made by FASA Interactive and published by MicroProse. The
-community's map makers are named in the game, in CHOOSE MAP.
+community's map makers are named in the game, in CHOOSE MAP. Much of the code for Linux comes from
+[Lukas-tek-no-logic](https://github.com/Lukas-tek-no-logic)'s pull request.
 
 MechCommander Gold © 1999 Microsoft Corporation. All rights reserved. BattleTech material © 1998-1999 FASA Corporation.
 Redux HD is an unofficial, non-commercial fan project, not affiliated with or endorsed by Microsoft or any other holder

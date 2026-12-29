@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCInterfaceTypes.h"
+#include "../MCGameFolder.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -661,7 +662,7 @@ namespace MCTestGame
             const std::filesystem::path root =
                 option ? MCFileSystem::FromUtf8(*option) : std::filesystem::current_path();
 
-            if (!std::filesystem::is_regular_file(root / "SYSTEM.CFG"))
+            if (!MCGameFolder::HasGameData(root))
             {
                 return false;
             }
@@ -915,10 +916,18 @@ namespace MCTestGame
             afterBoot();
         }
 
-        // The intro movie (if any) and the main menu's entrance.
+        // The intro movies and the main menu's entrance.
         for (int32_t frame = 0; frame < 3000; frame++)
         {
             RunFrame(1.0f / 15.0f);
+
+            // Escape at the first: the released game has them, though a test folder may not, and played whole they outlast
+            // these frames.
+            if (GuiSystem().SmackerWindow != nullptr)
+            {
+                GuiSystem().SmackerWindow->EndSmackerMovie();
+                EscapedSmackerMovie = -1;
+            }
 
             if (Mission()->State == MCMissionState::Logistics && MainMenuUp() && GuiSystem().SmackerWindow == nullptr &&
                 !MCScreenChange::Running())
@@ -1172,6 +1181,7 @@ namespace MCTestGame
             // RunGame, up to MCGuiSystem::Run. SystemInit reads the paths from SYSTEM.CFG; the FastFiles it opens are
             // every *.fst, so none may be open yet.
             GHiddenWindow = 1;
+            GProcessorDevice = BootOptions.ProcessorDevice;
             GNoSound = !BootOptions.Sound;
             // Deterministic runs: game time only moves with RunFrame, and the dice start the same way (RunGame seeds
             // them from the time of day). --seed <n> picks other dice. With the default, mission 1's Uller has its

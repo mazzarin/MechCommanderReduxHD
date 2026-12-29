@@ -7,7 +7,7 @@
 /// <summary>
 /// While it lives, no file this process writes grows past <paramref name="most"/> bytes: a write past it comes up short
 /// (EFBIG, its signal ignored), as on a full disk. For an isolated test only (the limit is the whole process's); the Mac
-/// only (Windows has no such limit).
+/// and Linux only (Windows has no such limit).
 /// </summary>
 class MCFileSizeLimit
 {

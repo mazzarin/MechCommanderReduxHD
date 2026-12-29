@@ -1,5 +1,6 @@
 // Built without the precompiled header: MCGameFolder.h's macOS and the editor's Windows stand-ins can't meet.
 #include "../MapCommand.h"
+#include "../../MCRedux/MCAppImage.h"
 #include "../../MCRedux/MCEditorApp.h"
 #include "../../MCRedux/MCGameFolder.h"
 #include "../../MCRedux/MCRestart.h"
@@ -12,12 +13,17 @@
 #include <system_error>
 #include <vector>
 
-// Port-only (Redux HD): the Mac's map editor, in an app of its own inside the game's (../MCRedux/MCEditorApp.h), and MCEditor
-// in a developer's build: its window (window/MainWindow.h), and with --map the map command (MapCommand.h), as Windows'
-// MCEditor.exe has both.
+// Port-only (Redux HD): the Mac's map editor, in an app of its own inside the game's (../MCRedux/MCEditorApp.h), Linux's
+// beside the game's program in the AppImage, and MCEditor in a developer's build: its window (window/MainWindow.h), and
+// with --map the map command (MapCommand.h), as Windows' MCEditor.exe has both.
 
 namespace
 {
+#ifdef __linux__
+    /// <summary>The game beside it, which plays a map for the command and shows one for the window.</summary>
+    constexpr std::string_view GAME_PROGRAM = "MCRedux";
+#endif
+
     /// <summary>
     /// The game's folder: <paramref name="named"/>, a game's or not; else the one the game would find, asking nothing;
     /// else the current folder, which the command then says isn't one.
@@ -32,6 +38,14 @@ namespace
             return named.empty() ? current : named;
         }
 
+#ifdef __linux__
+        if (const std::filesystem::path beside = MCGameFolder::ProgramFolder();
+            !beside.empty() && MCGameFolder::HasGameData(beside))
+        {
+            return beside;
+        }
+#endif
+
         if (const auto player = MCGameFolder::PlayerFolder(); player.has_value())
         {
             if (const std::filesystem::path chosen = MCGameFolder::Remembered(*player);
@@ -41,19 +55,27 @@ namespace
             }
         }
 
-        const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
-        return found.size() == 1 ? found.front() : current;
+        const std::filesystem::path only = MCGameFolder::FindInUsualPlaces().Only();
+        return only.empty() ? current : only;
     }
 }
 
 int main(int argc, char* argv[])
 {
+#ifdef __linux__
+    // Held until the command is done: the games it starts run from the same unpacked copy.
+    const MCAppImage::MCUnpackedCopy unpacked(MCProgramPath());
+#endif
     const std::vector<std::string_view> words(argv + 1, argv + argc);
     const MapCommandLine line = mapCommandLineOf(words);
     const std::filesystem::path folder = gameFolder(line.folder);
     setMapCommandFolder(folder);
     // It plays a map for the command and shows one for the window.
+#ifdef __linux__
+    const std::filesystem::path game = MCProgramPath().parent_path() / GAME_PROGRAM;
+#else
     const std::filesystem::path game = MCEditorApp::GameFor(MCProgramPath());
+#endif
     setMapCommandGame(game);
     // The Campaign box has its missions built by this program again.
     setMapCommandProgram(MCProgramPath());

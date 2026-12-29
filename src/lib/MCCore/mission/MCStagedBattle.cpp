@@ -959,7 +959,7 @@ volley 2545:5
             }
         }
 
-        std::ranges::sort(shooters, {}, &std::pair<float, std::shared_ptr<MCMover>>::first);
+        std::ranges::stable_sort(shooters, {}, &std::pair<float, std::shared_ptr<MCMover>>::first);
         int32_t readied = 0;
         int32_t fired = 0;
 
@@ -2765,7 +2765,7 @@ struct MCStagedBattle::MCState
                 }
             }
 
-            std::ranges::sort(forests, {}, &std::pair<float, std::shared_ptr<MCMiscTerrainObject>>::first);
+            std::ranges::stable_sort(forests, {}, &std::pair<float, std::shared_ptr<MCMiscTerrainObject>>::first);
             size_t alight = 0;
 
             for (const auto& [meters, forest] : forests | std::views::take(SmokeTrees))

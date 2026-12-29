@@ -710,12 +710,14 @@
     <ClCompile Include="platform\MCTlsThreading.cpp" />
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
+    <ClCompile Include="platform\MCUiPainter.cpp" />
     <ClCompile Include="platform\MCUiSdl.cpp" />
     <ClCompile Include="platform\MCUiSoftware.cpp" />
     <ClCompile Include="platform\MCUploadSlots.cpp" />
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
+    <ClCompile Include="platform\MCWindowIcon.cpp" />
     <ClCompile Include="platform\MCWindows1252.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -856,6 +858,7 @@
     <ClCompile Include="update\MCHttpSource.cpp" />
     <ClCompile Include="update\MCInstalled.cpp" />
     <ClCompile Include="update\MCKeyList.cpp" />
+    <ClCompile Include="update\MCProgramDownload.cpp" />
     <ClCompile Include="update\MCProgramSwap.cpp" />
     <ClCompile Include="update\MCReleaseCopy.cpp" />
     <ClCompile Include="update\MCReleaseFile.cpp" />
@@ -1038,6 +1041,7 @@
     <ClInclude Include="lib\MCRandomId.h" />
     <ClInclude Include="lib\MCReleaseData.h" />
     <ClInclude Include="lib\MCRetryDelay.h" />
+    <ClInclude Include="lib\MCSameMaths.h" />
     <ClInclude Include="lib\MCSha256.h" />
     <ClInclude Include="lib\MCThreadKeeper.h" />
     <ClInclude Include="lib\MCVector2D.h" />
@@ -1424,6 +1428,7 @@
     <ClInclude Include="platform\MCTlsThreading.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />
+    <ClInclude Include="platform\MCUiPainter.h" />
     <ClInclude Include="platform\MCUiSdl.h" />
     <ClInclude Include="platform\MCUiSoftware.h" />
     <ClInclude Include="platform\MCUploadSlots.h" />
@@ -1433,6 +1438,7 @@
     <ClInclude Include="platform\MCVulkanShaders.h" />
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
+    <ClInclude Include="platform\MCWindowIcon.h" />
     <ClInclude Include="platform\MCWindows1252.h" />
     <ClInclude Include="platform\MCWindowShade.h" />
     <ClInclude Include="save\MCBattleSave.h" />
@@ -1548,6 +1554,7 @@
     <ClInclude Include="update\MCInstalled.h" />
     <ClInclude Include="update\MCInstalledJson.h" />
     <ClInclude Include="update\MCKeyList.h" />
+    <ClInclude Include="update\MCProgramDownload.h" />
     <ClInclude Include="update\MCProgramSwap.h" />
     <ClInclude Include="update\MCReleaseCopy.h" />
     <ClInclude Include="update\MCReleaseFile.h" />

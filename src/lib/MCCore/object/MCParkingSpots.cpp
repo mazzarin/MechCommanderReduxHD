@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCParkingSpots.h"
+#include "lib/MCSameMaths.h"
 
 #include <queue>
 
@@ -141,7 +142,8 @@ auto MCParkingSpots::Pick(const MCCell& goal, const MCCell& here, std::span<cons
             const int32_t walked = walks.has_value() ? (*walks)[IndexOf(goal, spot)] : NoWalk;
             return walked != NoWalk
                        ? walked
-                       : static_cast<int32_t>(SideCost * std::hypot(spot[0] - entry[0], spot[1] - entry[1]));
+                       : static_cast<int32_t>(SideCost * MCLengthOf(static_cast<double>(spot[0] - entry[0]),
+                                                                    static_cast<double>(spot[1] - entry[1])));
         };
 
         const auto nearest = std::span(spots).first(count);

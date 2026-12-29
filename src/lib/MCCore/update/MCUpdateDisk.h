@@ -93,8 +93,9 @@ public:
 
 /// <summary>
 /// How the disk moves an update's files where nothing may be (MCUpdateDisk::Move): as the system does in one step (on
-/// the Mac renamex_np's RENAME_EXCL; Windows' MoveFileExW without replacing), falling back on a volume without it to
-/// looking at the place first, then the rename; or always looking first (the tests', for that fallback).
+/// the Mac renamex_np's RENAME_EXCL, on Linux renameat2's RENAME_NOREPLACE; Windows' MoveFileExW without replacing),
+/// falling back on a volume without it to looking at the place first, then the rename; or always looking first (the
+/// tests', for that fallback).
 /// </summary>
 enum class MCMoves : uint8_t
 {
@@ -146,7 +147,7 @@ private:
     MCNewFile(std::filesystem::path path, intptr_t handle) : _Path(std::move(path)), _Handle(handle) {}
 
     std::filesystem::path _Path;
-    /// <summary>The descriptor (the Mac's) or HANDLE (Windows'); <see cref="Closed"/> once closed.</summary>
+    /// <summary>The descriptor (the Mac's, Linux's) or HANDLE (Windows'); <see cref="Closed"/> once closed.</summary>
     intptr_t _Handle;
     static constexpr intptr_t Closed = -1;
 };

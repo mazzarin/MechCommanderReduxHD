@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCContentAtStart.h"
+#include "MCGameFolder.h"
 #include "gui/MCGuiStartup.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
@@ -17,14 +18,14 @@ namespace
 
     /// <summary>The recovery screen, for an update that stopped partway (<see cref="Recover"/>), and REPAIR's window.</summary>
     constexpr std::string_view RecoveryHeading = "THE UPDATE STOPPED PARTWAY.";
-    constexpr std::string_view RecoveryStep = "CLOSE ANY PROGRAM USING THE GAME'S FOLDER, THEN TRY AGAIN.";
-    constexpr std::string_view RepairStep = "REPAIR DOWNLOADS ANY FILE THAT'S WRONG OR MISSING.";
+    constexpr std::string_view RecoveryStep = "Close any program using the game's folder, then try again.";
+    constexpr std::string_view RepairStep = "Repair downloads any file that's wrong or missing.";
     constexpr std::string_view RepairButton = "REPAIR";
     constexpr std::string_view RepairHeading = "REPAIRING THE GAME";
 
     /// <summary>The content downloaded, but another copy of the game holds the folder, so it can't go in yet.</summary>
     constexpr std::string_view HeldHeading = "THE GAME'S FILES ARE DOWNLOADED.";
-    constexpr std::string_view HeldText = "ANOTHER COPY OF THE GAME IS RUNNING. CLOSE IT, THEN TRY AGAIN.";
+    constexpr std::string_view HeldText = "Another copy of the game is running. Close it, then try again.";
 
     /// <summary>The starts a swap must fail, for the same or another file in its way, before the player is told.</summary>
     constexpr uint64_t ToldFailedStarts = 3;
@@ -61,18 +62,13 @@ namespace
         };
     }
 
-    /// <summary><paramref name="text"/>'s ASCII letters upper-cased, as the game's menus letter their words.</summary>
-    std::string Lettered(std::string text)
+    /// <summary>Tells the player why the start ends, where no window can (<see cref="MCStart::Tell"/>).</summary>
+    void Tell(const MCStart& start, const std::string& why)
     {
-        for (char& letter : text)
+        if (start.Tell)
         {
-            if (letter >= 'a' && letter <= 'z')
-            {
-                letter = static_cast<char>(letter - 'a' + 'A');
-            }
+            start.Tell(why);
         }
-
-        return text;
     }
 
     /// <summary>
@@ -89,17 +85,19 @@ namespace
     /// <summary>
     /// The recovery screen (SPEC-install-and-updates.md's If it can't finish): an update stopped partway that can
     /// neither finish nor go back, or a repair not done. TRY AGAIN swaps again; REPAIR, in a build that updates its
-    /// content, gives the update up and installs the release over the files as they are, under the game's lock held
-    /// exclusive; QUIT ends the game. It asks again while the files can't be played. While it asks, the game holds no
-    /// lock, so another copy may finish the update meanwhile: each answer takes the lock again and looks at the folder as
-    /// it is then.
+    /// content (on Linux only in the game's own download, MCGameFolder::HoldsDownload), gives the update up and installs
+    /// the release over the files as they are, under the game's lock held exclusive; QUIT ends the game. It asks again
+    /// while the files can't be played. While it asks, the game holds no lock, so another copy may finish the update
+    /// meanwhile: each answer takes the lock again and looks at the folder as it is then.
     /// </summary>
     /// <returns>Whether the game can play the files now.</returns>
     bool Recover(const MCStart& start, std::string problem, MCOptionalRef<MCUpdateLock> lock)
     {
         std::vector<std::string_view> buttons{MCFirstStart::TryAgainButton};
+        const bool repairs =
+            start.Content && (!start.NoSetup || MCGameFolder::HoldsDownload(*MakeDisk(), start.GameFolder));
 
-        if (start.Content)
+        if (repairs)
         {
             buttons.push_back(RepairButton);
         }
@@ -115,10 +113,18 @@ namespace
             }
 
             SDL_Log("Updates: the game's files can't be played (%s): the recovery screen asks", problem.c_str());
-            const std::string text = start.Content
-                                         ? std::format("{}.\n\n{} {}", Lettered(problem), RecoveryStep, RepairStep)
-                                         : std::format("{}.\n\n{}", Lettered(problem), RecoveryStep);
-            const std::optional<size_t> answer = MCFirstStart::Ask(RecoveryHeading, text, buttons, start.Window);
+            const std::string text = MCFirstStart::Said(
+                std::format("{}.\n\n{}{}", problem, RecoveryStep, repairs ? std::format(" {}", RepairStep) : ""),
+                start.Window);
+            const auto asked = MCFirstStart::TryAsk(RecoveryHeading, text, buttons, start.Window);
+
+            if (!asked)
+            {
+                Tell(start, std::format("The game's files can't be played: {}.\n\n{}", problem, RecoveryStep));
+                return false;
+            }
+
+            const std::optional<size_t> answer = *asked;
 
             if (!answer || buttons[*answer] == MCFirstStart::QuitButton)
             {
@@ -175,11 +181,26 @@ namespace
         }
     }
 
-    /// <summary>Whether the start must still get <paramref name="record"/>'s copy's content (MCInstalled::AtStart).</summary>
-    bool StillNeeded(const MCStart& start, const MCInstalled::MCRecord& record)
+    /// <summary>
+    /// What the start needs of <paramref name="record"/>'s copy's content (MCInstalled::AtStart; <see
+    /// cref="MCStart::NoSetup"/>).
+    /// </summary>
+    MCInstalled::MCStartNeed NeedOf(const MCStart& start, const MCInstalled::MCRecord& record)
     {
+        // HD OPTIONS keeps its choice in a copy of the player's own too: only a download begun there goes on.
+        if (start.NoSetup && record.Release == 0 && !MCContentUpdater::InstallBegun(*MakeDisk(), start.GameFolder))
+        {
+            return MCInstalled::MCStartNeed::Nothing;
+        }
+
+        // The file itself: an update that waits to go in isn't the game yet.
+        if (start.NoSetup && record.Release != 0 && !MCGameFolder::HasGameConfig(start.GameFolder))
+        {
+            return MCInstalled::MCStartNeed::Needed;
+        }
+
         return MCInstalled::AtStart(*MakeDisk(), start.GameFolder, record, start.RunningBuild,
-                                    start.LowestContentRelease) == MCInstalled::MCStartNeed::Needed;
+                                    start.LowestContentRelease);
     }
 }
 
@@ -288,6 +309,9 @@ namespace
         if (!done)
         {
             SDL_Log("Updates: the game's content can't come: %s", done.error().c_str());
+
+            Tell(start, std::format("The game's download can't start: {}.", done.error()));
+
             return MCOutcome::Failed;
         }
 
@@ -308,12 +332,20 @@ namespace
             return MCOutcome::Play;
         }
 
-        const bool needed = need == MCInstalled::MCStartNeed::Needed;
-        SDL_Log("Updates: the start gets the game's content%s", needed ? "" : ", which its program was installed for");
+        // The art due may wait for the next start, but on Linux --get-content, which alone gets it here, answers for it.
+        const bool due = need == MCInstalled::MCStartNeed::Due;
+        const bool needed = !due || start.NoSetup;
+        SDL_Log("Updates: the start gets the game's content%s", due ? ", which its program was installed for" : "");
 
-        if (const std::optional<MCOutcome> ended = Download(start); ended)
+        // Linux's, downloaded before but kept out by another copy of the game, only has to go in.
+        const bool downloaded = start.NoSetup && MCContentSwap::Waiting(*MakeDisk(), start.GameFolder) == true;
+
+        if (!downloaded)
         {
-            return *ended;
+            if (const std::optional<MCOutcome> ended = Download(start); ended)
+            {
+                return *ended;
+            }
         }
 
         for (;;)
@@ -335,7 +367,7 @@ namespace
 
             record = std::move(*swapped);
 
-            if (!needed || !StillNeeded(start, record))
+            if (!needed || NeedOf(start, record) < need)
             {
                 return MCOutcome::Play;
             }
@@ -347,9 +379,19 @@ namespace
                     held ? "another copy of the game holds the folder" : "it couldn't go in place");
             constexpr std::array<std::string_view, 2> Buttons = {MCFirstStart::TryAgainButton,
                                                                  MCFirstStart::QuitButton};
-            const std::optional<size_t> answer =
-                MCFirstStart::Ask(held ? HeldHeading : MCFirstStart::ProblemHeading,
-                                  held ? std::string(HeldText) : MCFirstStart::ProblemText({}), Buttons, start.Window);
+            const auto asked = MCFirstStart::TryAsk(
+                held ? HeldHeading : MCFirstStart::ProblemHeading,
+                MCFirstStart::Said(held ? std::string(HeldText) : MCFirstStart::ProblemSentence({}), start.Window),
+                Buttons, start.Window);
+
+            // (Elsewhere a question that can't be shown ends the start as QUIT does.)
+            if (!asked && start.NoSetup)
+            {
+                Tell(start, held ? std::string(HeldText) : MCFirstStart::ProblemSentence({}));
+                return MCOutcome::Failed;
+            }
+
+            const std::optional<size_t> answer = asked.value_or(std::nullopt);
 
             if (!answer || Buttons[*answer] == MCFirstStart::QuitButton)
             {
@@ -371,7 +413,7 @@ namespace
 MCOutcome MCContentAtStart::BeforeOpening(const MCStart& start, std::string_view commandLine,
                                           MCOptionalRef<MCUpdateLock> lock, MCInstalled::MCRecord& record)
 {
-    switch (MCInstalled::AtStart(*MakeDisk(), start.GameFolder, record, start.RunningBuild, start.LowestContentRelease))
+    switch (NeedOf(start, record))
     {
         case MCInstalled::MCStartNeed::Nothing:
             return MCOutcome::Play;
@@ -409,8 +451,7 @@ int MCContentAtStart::GetContentOnly(const MCStart& start, MCOptionalRef<MCUpdat
         return 1;
     }
 
-    const MCInstalled::MCStartNeed need =
-        MCInstalled::AtStart(*MakeDisk(), start.GameFolder, *installed, start.RunningBuild, start.LowestContentRelease);
+    const MCInstalled::MCStartNeed need = NeedOf(start, *installed);
 
     if (need == MCInstalled::MCStartNeed::Nothing)
     {

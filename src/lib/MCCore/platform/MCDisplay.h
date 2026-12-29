@@ -60,6 +60,11 @@ struct MCDisplayOptions
     float InterfaceScale = 1.0f;
     /// <summary>The renderer asked for; Vulkan falls back to software when it can't start.</summary>
     MCRendererKind Renderer = MCRendererKind::Vulkan;
+    /// <summary>
+    /// Port-only (Redux HD): Vulkan may draw on the processor (Linux's, on a machine without a card), as the tests do:
+    /// MCGpuLimits::MCDevices::Any. Off, as the game has it, that machine gets the software renderer.
+    /// </summary>
+    bool ProcessorDevice = false;
 };
 
 /// <summary>

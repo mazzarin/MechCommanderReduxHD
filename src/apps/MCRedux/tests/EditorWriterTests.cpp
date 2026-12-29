@@ -363,8 +363,8 @@ TEST_CASE("Editor database: one that writes waits until another has written")
             second.Open(game.DatabasePath().c_str());
             DaoTransaction transaction(second);
             const Statement count = Prepare(second, "SELECT COUNT(*) FROM Turns");
-            found = std::format("{} row, {}", sqlite3_step(count.get()) == SQLITE_ROW ? "a" : "no",
-                                sqlite3_column_int(count.get(), 0));
+            const bool row = sqlite3_step(count.get()) == SQLITE_ROW;
+            found = std::format("{} row, {}", row ? "a" : "no", sqlite3_column_int(count.get(), 0));
             second.Execute("INSERT INTO Turns VALUES (2)");
             transaction.Commit();
         }

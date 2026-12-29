@@ -2,6 +2,7 @@
 #include "object/MCMechWarrior.h"
 #include "ai/MCOpenedGround.h"
 #include "lib/MCFatal.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "object/MCForces.h"
 #include "object/MCGroupMoves.h"
@@ -1081,7 +1082,7 @@ auto MCMechWarrior::AtWithdrawExit() const -> MCWithdrawExit
     }
 
     const MCVector3D offset = CalcWithdrawGoal(WithdrawRange) - mover->GetPosition();
-    return std::hypot(offset.X, offset.Y) <= WithdrawExitRadius ? MCWithdrawExit::Cornered : MCWithdrawExit::None;
+    return MCLengthOf(offset.X, offset.Y) <= WithdrawExitRadius ? MCWithdrawExit::Cornered : MCWithdrawExit::None;
 }
 
 auto MCMechWarrior::MovingOverBlownBridge() -> int

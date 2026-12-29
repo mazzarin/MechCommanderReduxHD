@@ -1873,8 +1873,13 @@ TEST_CASE_ISOLATED("game: with MechBraking a mech brakes to a halt through its s
             {
                 if (frames[i].Gesture == frames[i - 1].Gesture && frames[i - 1].InStep())
                 {
-                    MCTest::Scope at(std::format("frame {} (gesture {}, parts {} after {})", i, frames[i].Gesture,
-                                                 frames[i].Parts, frames[i - 1].Parts));
+                    // (Part by part: GCC 14's library formats no ranges. From Lukas-tek-no-logic's Linux build,
+                    // pull request 7.)
+                    const auto& parts = frames[i].Parts;
+                    const auto& before = frames[i - 1].Parts;
+                    MCTest::Scope at(std::format("frame {} (gesture {}, parts [{}, {}, {}, {}] after [{}, {}, {}, {}])",
+                                                 i, frames[i].Gesture, parts[0], parts[1], parts[2], parts[3],
+                                                 before[0], before[1], before[2], before[3]));
                     CHECK(frames[i].InStep());
                 }
             }

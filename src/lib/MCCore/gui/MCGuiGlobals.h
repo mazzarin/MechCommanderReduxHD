@@ -69,6 +69,9 @@ extern int GStretchToFit;
 extern int GSoftwareCursor;
 /// <summary>Port-only: open the display's window hidden (the tests that run a mission).</summary>
 extern bool GHiddenWindow;
+/// <summary>Port-only (Redux HD): Vulkan may draw on the processor (the tests that run a mission, on a machine without a
+/// graphics card: MCDisplayOptions::ProcessorDevice).</summary>
+extern bool GProcessorDevice;
 /// <summary>Port-only: the renderer asked for, an <c>MCRendererKind</c> (PREFS "Renderer", read by systemInit, then
 /// the command line's <c>-renderer</c>).</summary>
 extern int GRenderer;

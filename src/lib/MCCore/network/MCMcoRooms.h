@@ -650,6 +650,14 @@ private:
     /// lasts: a Redux HD room's alone, once a match (its host's Redux HD may be older, its room's battle not there).
     /// </summary>
     std::optional<MCServiceMcoGame> OurGame(const MCMcoApi::MCMatch& match);
+    /// <summary>Port-only (Redux HD): whether the join or the look under way was called off by a leave (<see cref="_LeavesAsked"/>).</summary>
+    bool CalledOff() const { return _LeavesAsked > 0; }
+    /// <summary>Port-only (Redux HD): a join over with nothing to say of it; busy still while another waits its turn.</summary>
+    void EndJoinUnsaid();
+    /// <summary>Out of MCO's lobby, its rooms no longer listed; a player in a room stays in it.</summary>
+    void LeaveLobby();
+    /// <summary>Port-only (Redux HD): <paramref name="seat"/> given back to MCO; whether that put the player in its lobby.</summary>
+    bool GiveBack(const MCMcoApi::MCSeat& seat);
     /// <summary>Whether the model is closing (the game quitting): a wait under way ends.</summary>
     bool StoppingNow() const;
     /// <summary>A guest's match joined over MCO's relay: the bridge on this computer, its port for the game.</summary>
@@ -796,8 +804,13 @@ private:
     std::string _MatchTriesFor;
     /// <summary>Set by the screens' thread when the game couldn't host: the wait for its answer gives up at once.</summary>
     std::atomic<bool> _Cancel = false;
-    /// <summary>Port-only (Redux HD): Leave was asked, its DoLeave not yet run (a look on our games service stops).</summary>
-    std::atomic<bool> _LeaveAsked = false;
+    /// <summary>
+    /// Port-only (Redux HD): how many leaves (<see cref="Leave"/>) were asked and haven't run yet. The jobs run in turn,
+    /// so one while a join or a look on our games service runs was asked after it, and stops it.
+    /// </summary>
+    std::atomic<int> _LeavesAsked = 0;
+    /// <summary>Port-only (Redux HD): how many joins (<see cref="Join"/>) were asked and haven't run yet.</summary>
+    std::atomic<int> _JoinsAsked = 0;
     /// <summary>Port-only (Redux HD): the internet game the room is (the host's), its description and seats told.</summary>
     std::optional<MCMcoBoth> _Both;
     std::string _Described;

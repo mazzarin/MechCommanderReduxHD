@@ -53,6 +53,8 @@ void MCInternetGame::Setup(MCInternetSetup setup)
         setup.Copy = MCInternetCopyId();
     }
 
+    // Port-only (Redux HD): nothing said by the service set up before, if one was, holds for this one.
+    MCServiceTurnedAway::Forget();
     const std::scoped_lock lock(SetupLock);
     TheSetup() = std::move(setup);
 }

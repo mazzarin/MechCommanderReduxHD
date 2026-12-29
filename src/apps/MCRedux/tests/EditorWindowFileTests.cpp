@@ -39,7 +39,7 @@ namespace
     /// <summary>More than the time between two recovery copies, in the script's seconds.</summary>
     constexpr std::string_view PassTwoMinutes = "later 121\n";
     /// <summary>The first recovery copy's file that says it's whole.</summary>
-    constexpr std::string_view FirstCopy = "Teditor/Recovery/1/copy.txt";
+    constexpr std::string_view FirstCopy = "teditor/Recovery/1/copy.txt";
 
     std::filesystem::path Folder(const MCEditorTestGame& game)
     {
@@ -275,7 +275,7 @@ TEST_CASE_ISOLATED("Editor window: a copy refused is forgotten, and one that can
     const std::filesystem::path copy = Folder(game) / FirstCopy;
     {
         // A file where the copies' folder goes.
-        const std::filesystem::path recovery = Folder(game) / "Teditor/Recovery";
+        const std::filesystem::path recovery = Folder(game) / "teditor/Recovery";
         MCEditorTestFiles::WriteBytes(recovery, "not a folder");
         CHECK_EQ(SaidBy(game, OpenOwnMap + std::string(PlaceHangar) + std::string(PassTwoMinutes) +
                                   "expect status Couldn't keep a copy of this mission.\n"
@@ -634,7 +634,7 @@ TEST_CASE_ISOLATED("Editor window: a script tells why the editor can't start bef
     }
 
     const MCEditorTestGame game("window-no-database");
-    MCEditorTestFiles::WriteBytes(Folder(game) / "Teditor" / "FitAbl.db", "not a database");
+    MCEditorTestFiles::WriteBytes(Folder(game) / "teditor" / "fitabl.db", "not a database");
     const std::filesystem::path script = Folder(game) / "window.txt";
     MCEditorTestFiles::WriteBytes(script, "");
     std::ostringstream said;

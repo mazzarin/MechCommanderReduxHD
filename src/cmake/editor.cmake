@@ -1,7 +1,7 @@
 # The map editor's core without its windows (src/apps/MCEditor, an MFC program on Windows): the same source files, built
 # with portable/'s stand-ins for the few MFC and Windows types they use (MC_EDITOR_PORTABLE, see its stdafx.h), so a
 # command or a test opens, changes, checks and saves a map or a mission as the editor does. A file with one of MFC's
-# windows in it stays out; the window of the systems without MFC is another library (src/mac/editor.cmake).
+# windows in it stays out; the window of the systems without MFC is another library (editor_window.cmake).
 #
 # What the builds made with CMake share, as libraries.cmake, which comes first. MC_EDITOR_OPTIONS, set by the system's
 # CMakeLists.txt, are the compiler's options for it.

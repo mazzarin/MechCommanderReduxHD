@@ -49,8 +49,8 @@ enum class MCDiskFileReads : uint8_t
 };
 
 /// <summary>
-/// An open file on disk, the system's own (Windows' <c>CreateFileW</c>, the Mac's <c>open</c>), closed when destroyed.
-/// Every read and write names its offset to the system (<c>ReadFile</c> with an <c>OVERLAPPED</c>'s offset,
+/// An open file on disk, the system's own (Windows' <c>CreateFileW</c>, the Mac's and Linux's <c>open</c>), closed when
+/// destroyed. Every read and write names its offset to the system (<c>ReadFile</c> with an <c>OVERLAPPED</c>'s offset,
 /// <c>pread</c>), so a read is one call however large: a C++ stream split each into reads up to its 4 KB boundaries
 /// (MSVC's: a 108 KB run was 28 reads), which a slow disk's cache took as that many reads of the disk.
 /// </summary>

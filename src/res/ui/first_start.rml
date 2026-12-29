@@ -1,0 +1,19 @@
+<rml>
+<head>
+    <title>First start</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="first_start.rcss"/>
+</head>
+<!-- Port-only (Redux HD): the first start's window on Linux (MCFirstStartPainting): the painting over a question and its
+     answers (the body's "asks"), or over the download's progress. -->
+<body>
+    <div id="painting"><img id="picture" src="live:first-start"/></div>
+    <div id="foot">
+        <div class="row"><div id="heading" class="grow"></div><div id="amount"></div></div>
+        <div id="say"></div>
+        <div id="answers"></div>
+        <div id="bar"><div id="done"></div></div>
+        <div id="under"></div>
+    </div>
+</body>
+</rml>

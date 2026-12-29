@@ -941,6 +941,27 @@
     <CopyFileToFolders Include="..\..\res\ui\art\trade_lamp_lit.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\trade_word.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\trade_word.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\wide_lsbdw04_0.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\379f1701f28f7681.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbdw04_0.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\first_start.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\first_start.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
@@ -952,6 +973,7 @@
     <ClCompile Include="MCContentAtStart.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -961,6 +983,7 @@
     <ClCompile Include="MCFirstStart.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCFirstStartPainting.cpp" />
     <ClCompile Include="MCGameFolder.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -989,6 +1012,7 @@
     <ClCompile Include="tests\AblTests.cpp" />
     <ClCompile Include="tests\AiTests.cpp" />
     <ClCompile Include="tests\AllocatorTests.cpp" />
+    <ClCompile Include="tests\AppImageTests.cpp" />
     <ClCompile Include="tests\BattleApartTests.cpp" />
     <ClCompile Include="tests\BattleState.cpp" />
     <ClCompile Include="tests\BlockStoreTests.cpp" />
@@ -1024,6 +1048,7 @@
     <ClCompile Include="tests\CoopPackageTests.cpp" />
     <ClCompile Include="tests\CoopRoomTests.cpp" />
     <ClCompile Include="tests\CoopTests.cpp" />
+    <ClCompile Include="tests\CurlTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EarthquakeTests.cpp" />
@@ -1255,9 +1280,12 @@
     <ClInclude Include="..\MCInstaller\MCSetupPlace.h" />
     <ClInclude Include="MCConsole.h" />
     <ClInclude Include="MCContentAtStart.h" />
+    <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
+    <ClInclude Include="MCFirstStartLook.h" />
+    <ClInclude Include="MCFirstStartPainting.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
@@ -1302,6 +1330,7 @@
     <ClInclude Include="tests\MCCommandPipe.h" />
     <ClInclude Include="tests\MCContentFixture.h" />
     <ClInclude Include="tests\MCCoopHostSide.h" />
+    <ClInclude Include="tests\MCCrashDisk.h" />
     <ClInclude Include="tests\MCEditorMarks.h" />
     <ClInclude Include="tests\MCEditorOverlayWeights.h" />
     <ClInclude Include="tests\MCFakeUpdaterBackend.h" />
@@ -1326,6 +1355,9 @@
     <ClInclude Include="tests\MCTestLog.h" />
     <ClInclude Include="tests\MCTestMenus.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
+    <ClInclude Include="tests\MCTestTlsServer.h" />
+    <ClInclude Include="tests\MCTestTrust.h" />
+    <ClInclude Include="tests\MCTestVariable.h" />
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\MCWavesMap.h" />

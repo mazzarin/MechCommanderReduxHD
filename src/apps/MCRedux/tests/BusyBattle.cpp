@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "BusyBattle.h"
 #include "main/MCHdSettings.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiTimerManager.h"
@@ -291,6 +292,58 @@ auto MCBusyBattle::SendInto(int32_t turn) -> void
             AttackNearest(false, false);
             break;
     }
+}
+
+auto MCBusyBattle::LongFight(int32_t turn) -> void
+{
+    constexpr int32_t FirstLanding = 5;
+    constexpr int32_t TurnsBetweenLandings = 600;
+    constexpr int32_t TurnsBetweenFires = 90;
+    constexpr float FarFromTarget = 700.0f;
+    constexpr float MostAsideMeters = 100.0f;
+    constexpr float BurnSeconds = 30.0f;
+    const std::shared_ptr<MCTeam> home = HomeTeam();
+    const std::shared_ptr<MCTeam> enemy = EnemyTeam();
+    REQUIRE(home != nullptr);
+    REQUIRE(enemy != nullptr);
+    std::vector<std::shared_ptr<MCMover>> targets;
+    std::ranges::copy_if(enemy->GetRoster(), std::back_inserter(targets), InPlay);
+
+    if (turn % TurnsBetweenLandings == FirstLanding && !targets.empty())
+    {
+        size_t landed = 0;
+
+        for (const std::shared_ptr<MCMover>& unit : home->GetRoster())
+        {
+            if (!InPlay(unit))
+            {
+                continue;
+            }
+
+            const MCVector3D by = targets[landed++ % targets.size()]->GetPosition();
+            const std::optional<MCVector3D> spot =
+                MCNearestSpot(MCVector3D(by.X - FarFromTarget, by.Y - FarFromTarget, 0.0f), MostAsideMeters,
+                              [](const MCVector3D& at) { return GameMap().CellPassable(at); });
+
+            if (spot.has_value())
+            {
+                MCVector3D at = OnTheGround(spot->X, spot->Y);
+                unit->SetPosition(at);
+            }
+        }
+    }
+
+    // The nearest tree standing, whose fire the dice may spread.
+    if (turn % TurnsBetweenFires == TurnsBetweenFires / 2 && !targets.empty())
+    {
+        const MCVector3D by = targets.front()->GetPosition();
+        const std::shared_ptr<MCGameObject> tree =
+            Nearest(by.X, by.Y, [](MCGameObject& object)
+                    { return object.ObjectClass == MCObjectClass::Tree && object.IsDisabled() == 0; });
+        static_cast<MCTree&>(*tree).LightOnFire(BurnSeconds);
+    }
+
+    SendInto(turn);
 }
 
 auto MCBusyBattle::Stage(int32_t turn) -> void

@@ -436,6 +436,28 @@ TEST_CASE(
 /// device runs on, by the name SDL gives it: a budget, and the game's own use there, which a texture made through SDL
 /// adds to (Metal's count is the device SDL draws with; DXGI's counts Vulkan's allocations). Skipped without a GPU.
 /// </summary>
+TEST_CASE("hd caches: how memory stands and what there is to spare, by Windows' marks, which Linux is held to")
+{
+    using MCMemoryRoom::MCStanding;
+    constexpr uint64_t GB = 1024 * MB;
+
+    // 8 GB: plenty from 1 GB, low under 512 MB, and the art leaves 640 MB.
+    constexpr MCMemoryMarks Small = MCMemoryMarks::Of(8 * GB);
+    CHECK(Small.Standing(1024 * MB) == MCStanding::Plenty);
+    CHECK(Small.Standing(1024 * MB - 1) == MCStanding::Between);
+    CHECK(Small.Standing(512 * MB) == MCStanding::Between);
+    CHECK(Small.Standing(512 * MB - 1) == MCStanding::Low);
+    CHECK_EQ(Small.Spare(640 * MB), int64_t{0});
+    CHECK_EQ(Small.Spare(2 * GB), static_cast<int64_t>(1408 * MB));
+    CHECK_EQ(Small.Spare(512 * MB), -static_cast<int64_t>(128 * MB));
+
+    // 64 GB: 2.5 GB is plenty, never an eighth.
+    constexpr MCMemoryMarks Large = MCMemoryMarks::Of(64 * GB);
+    CHECK(Large.Standing(2560 * MB) == MCStanding::Plenty);
+    CHECK(Large.Standing(1280 * MB - 1) == MCStanding::Low);
+    CHECK_EQ(Large.Spare(1600 * MB), int64_t{0});
+}
+
 TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on, counting the game's textures there")
 {
     constexpr uint32_t Side = 4096;
@@ -447,7 +469,8 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
         return;
     }
 
-    std::shared_ptr<SDL_GPUDevice> device = MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver);
+    std::shared_ptr<SDL_GPUDevice> device =
+        MCGpuLimits::MakeDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver, MCGpuLimits::MCDevices::Any);
 
     if (device == nullptr)
     {
@@ -467,6 +490,16 @@ TEST_CASE_ISOLATED("hd caches: this platform says the card SDL's device runs on,
     if (!before.has_value())
     {
         MCTest::ReportSkip(std::format("DXGI says nothing of {}", name));
+        device.reset();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        return;
+    }
+#elifdef __linux__
+    // Mesa's software device (a build machine's), whose figures would be the whole computer's.
+    if (constexpr std::string_view Software = "llvmpipe"; std::string_view(name).starts_with(Software))
+    {
+        CHECK(!before.has_value());
+        MCTest::ReportSkip(std::format("{} has no memory of the game's to say", Software));
         device.reset();
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
         return;

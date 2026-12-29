@@ -6,6 +6,7 @@
 #include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCWalkRoute.h"
+#include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
@@ -73,7 +74,7 @@ namespace
             }
 
             const MCMoveOrders& orders = unit->GetPilot()->MoveOrders;
-            const float apart = std::hypot(orders.GlobalGoalLocation.X - goal.X, orders.GlobalGoalLocation.Y - goal.Y) *
+            const float apart = MCLengthOf(orders.GlobalGoalLocation.X - goal.X, orders.GlobalGoalLocation.Y - goal.Y) *
                                 MetersPerWorldUnit;
 
             if (!orders.Route.empty() && apart <= SamePlaceMetres &&

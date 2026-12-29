@@ -739,7 +739,7 @@ void MCResultsScreen::FillSalvage()
 
     for (const std::shared_ptr<MCGameObject>& object : MCResultsReads::Salvage())
     {
-        _Wrecks.append_range(MCSalvageLines::Of(*object));
+        std::ranges::copy(MCSalvageLines::Of(*object), std::back_inserter(_Wrecks));
 
         if (object->ObjectClass == MCObjectClass::BattleMech)
         {
@@ -788,7 +788,7 @@ void MCResultsScreen::FillCoopSalvage()
                 mech != nullptr)
             {
                 _Salvage.push_back(SalvagedMech(*mech));
-                _Wrecks.append_range(MCSalvageLines::Of(*mech));
+                std::ranges::copy(MCSalvageLines::Of(*mech), std::back_inserter(_Wrecks));
             }
         }
 
@@ -812,7 +812,7 @@ void MCResultsScreen::FillCoopSalvage()
         if (first < _Salvage.size())
         {
             _Salvage[first].Head = player.Name;
-            _Wrecks.insert_range(_Wrecks.begin() + static_cast<std::ptrdiff_t>(firstLine), std::move(loose));
+            _Wrecks.insert(_Wrecks.begin() + static_cast<std::ptrdiff_t>(firstLine), loose.begin(), loose.end());
         }
     }
 }
