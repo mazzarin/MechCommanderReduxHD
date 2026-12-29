@@ -215,8 +215,7 @@ void UiListener::ProcessEvent(Rml::Event& event)
 }
 
 WindowUi::WindowUi(SDL_Window& window, SDL_Renderer& renderer, PictureSource pictures)
-    : _renderer(renderer)
-    , _pictures(std::move(pictures))
+    : _pictures(std::move(pictures))
     , _system(window)
     , _files(folder())
     , _recorder(
@@ -247,7 +246,7 @@ WindowUi::WindowUi(SDL_Window& window, SDL_Renderer& renderer, PictureSource pic
                                                           picture.isSmooth);
               return loaded;
           })
-    , _painter(MCUiSdl::DrawsOnChip(renderer) ? std::make_unique<MCUiSdl>(renderer) : nullptr)
+    , _painter(renderer)
 {
 }
 
@@ -418,46 +417,5 @@ std::expected<void, std::string> WindowUi::draw()
     _recorder.Begin(_width, _height);
     _context->Render();
 
-    const std::shared_ptr<const MCUiDraws> draws = _recorder.Finish();
-
-    if (_painter == nullptr)
-    {
-        return drawWithoutChip(*draws);
-    }
-
-    if (auto drawn = _painter->Draw(draws, 1.0f); !drawn)
-    {
-        // The next picture is drawn without it.
-        SDL_Log("The map editor's window: %s", drawn.error().What.c_str());
-        _painter.reset();
-    }
-
-    return {};
-}
-
-std::expected<void, std::string> WindowUi::drawWithoutChip(const MCUiDraws& draws)
-{
-    // SDL draws small triangles with gaps between them: the menus' own drawing has none.
-    if (auto drawn = _software.Draw(draws); !drawn)
-    {
-        return drawn;
-    }
-
-    const SDL_Surface& picture = *_software.Picture();
-
-    if (_softwarePicture == nullptr || _softwarePicture->w != picture.w || _softwarePicture->h != picture.h)
-    {
-        _softwarePicture.reset(
-            SDL_CreateTexture(&_renderer, picture.format, SDL_TEXTUREACCESS_STREAMING, picture.w, picture.h));
-    }
-
-    if (_softwarePicture == nullptr ||
-        !SDL_SetTextureBlendMode(_softwarePicture.get(), SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
-        !SDL_UpdateTexture(_softwarePicture.get(), nullptr, picture.pixels, picture.pitch) ||
-        !SDL_RenderTexture(&_renderer, _softwarePicture.get(), nullptr, nullptr))
-    {
-        return std::unexpected(SDL_GetError());
-    }
-
-    return {};
+    return _painter.Draw(_recorder.Finish());
 }

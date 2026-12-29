@@ -3,8 +3,7 @@
 #include "FindingTone.h"
 #include "window/WindowSdl.h"
 
-#include "platform/MCUiSdl.h"
-#include "platform/MCUiSoftware.h"
+#include "platform/MCUiPainter.h"
 #include "ui/MCRmlRecorder.h"
 #include "ui/MCRmlSystem.h"
 
@@ -134,20 +133,14 @@ public:
 private:
     WindowUi(SDL_Window& window, SDL_Renderer& renderer, PictureSource pictures);
     std::expected<void, std::string> start();
-    std::expected<void, std::string> drawWithoutChip(const MCUiDraws& draws);
     /// <summary>Reads the font file <paramref name="file"/> as the sheets' <paramref name="family"/>.</summary>
     bool loadFace(const std::filesystem::path& file, Rml::Style::FontWeight weight, const char* family);
 
-    SDL_Renderer& _renderer;
     PictureSource _pictures;
     MCRmlSystem _system;
     MCRmlFiles _files;
     MCRmlRecorder _recorder;
-    /// <summary>Draws on the graphics chip; none where SDL draws without one, as in a script's window.</summary>
-    std::unique_ptr<MCUiSdl> _painter;
-    /// <summary>Draws in their place, and the window's copy of its picture.</summary>
-    MCUiSoftware _software;
-    MCSdlHandle<SDL_Texture> _softwarePicture;
+    MCUiPainter _painter;
     Rml::Context* _context = nullptr;
     /// <summary>The font files read, which RmlUi keeps using.</summary>
     std::vector<std::vector<Rml::byte>> _faces;
