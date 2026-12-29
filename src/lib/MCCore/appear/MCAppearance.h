@@ -24,7 +24,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): another of it, as it is now, that goes its own way from here (a unit's fading out:
-    /// MCMover::FadedLeaving); null for the kinds that have none.
+    /// MCMover::FadedLeaving). Null for the kinds no unit that fades has: a 'Mech's, a vehicle's and a pop-up turret's
+    /// (a few vehicles') have one.
     /// </summary>
     virtual std::shared_ptr<MCAppearance> Copy() const { return nullptr; }
 

@@ -88,6 +88,16 @@ namespace
     }
 }
 
+auto MCPUAppearance::Copy() const -> std::shared_ptr<MCAppearance>
+{
+    if (AppearType != nullptr)
+    {
+        ++AppearType->NumUsers;
+    }
+
+    return std::make_shared<MCPUAppearance>(*this);
+}
+
 MCPUAppearance::~MCPUAppearance()
 {
     if (AppearType != nullptr)
@@ -300,6 +310,12 @@ auto MCPUAppearance::Render(int32_t depthFixup) -> int32_t
         // Port-only (sun shadows): its own shadow at dusk.
         const MCSceneLights::MCSunShadowPart part{shape->FrameList(), ScreenPos.X, ScreenPos.Y, CurrentFrame};
         MCSceneLights::AddRecastShadows(std::span(&part, 1), depth, false);
+    }
+
+    // Port-only (Redux HD): fading out, withdrawn (MCMover::FadedLeaving), it has no marks.
+    if (obj->HasWithdrawn())
+    {
+        return 0;
     }
 
     const int32_t selected = obj->Selected;

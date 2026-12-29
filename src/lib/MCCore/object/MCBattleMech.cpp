@@ -1786,7 +1786,8 @@ auto MCBattleMech::Render() -> void
         }
     }
 
-    if (drawMech != 0)
+    // Port-only (Redux HD): one fading out leaves its smoke and jets, the unit's own, which stand still from then on.
+    if (drawMech != 0 && !leaving.has_value())
     {
         for (const std::shared_ptr<MCSmoke>& smoke : Smoke)
         {

@@ -1218,7 +1218,8 @@ auto MCGroundVehicle::Render() -> void
                 DrawnLast = true;
             }
 
-            if (Smoke != nullptr)
+            // Port-only (Redux HD): one fading out leaves its smoke, the unit's own, which stands still from then on.
+            if (Smoke != nullptr && !leaving.has_value())
             {
                 Smoke->Render();
             }

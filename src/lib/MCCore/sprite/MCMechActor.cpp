@@ -3285,7 +3285,9 @@ auto MCMechActor::Update() -> int32_t
         }
     }
 
-    if (InTransition && GestureDone)
+    // Port-only (Redux HD): the picture of one that has withdrawn (MCMover::FadedLeaving) ends in the gesture it's in: the
+    // next one may turn the unit about, or fire its jump jets.
+    if (InTransition && GestureDone && !mech->HasWithdrawn())
     {
         // The last gesture played out: on to the next one. Port-only (MechBraking): a run into the walk by the one made
         // for a tree without a run to walk drawn goes on at its walk frame.
@@ -3922,18 +3924,12 @@ auto MCMechActor::Update() -> int32_t
 
 auto MCMechActor::Copy() const -> std::shared_ptr<MCAppearance>
 {
-    /// <summary>What std::make_shared may make of the copy, whose constructor is for copies alone.</summary>
-    struct MCCopied : MCMechActor
-    {
-        explicit MCCopied(const MCMechActor& of) : MCMechActor(of) {}
-    };
-
     if (MechTree != nullptr)
     {
         ++MechTree->NumUsers;
     }
 
-    return std::make_shared<MCCopied>(*this);
+    return std::make_shared<MCMechActor>(*this);
 }
 
 MCMechActor::~MCMechActor()

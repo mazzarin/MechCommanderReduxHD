@@ -15,6 +15,9 @@ public:
     /// <summary>Drops the appearance's use of its type.</summary>
     ~MCPUAppearance() override;
 
+    /// <summary>Another of it, a user of its type too (its end takes one off).</summary>
+    std::shared_ptr<MCAppearance> Copy() const override;
+
     int32_t Init(std::shared_ptr<MCAppearanceType> tree = nullptr, std::weak_ptr<MCGameObject> obj = {}) override;
 
     /// <summary>Advances the animation (stopping on the state's last frame) and starts the target highlight.</summary>
