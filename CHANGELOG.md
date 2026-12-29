@@ -12,10 +12,12 @@ only the characters on a keyboard. The release script takes the entry under the 
 
 ## 0.9.7
 
+- Linux: The game now runs on Linux in a convenient AppImage
 - Co-op: A TRADE screen. Give or trade 'Mechs, vehicles, MechWarriors, parts and RP
 - Co-op: Borrow RP or lease a Mad Cat from ComStar, for a price
 - Gameplay: Your units walk and run through forest that has burned down and walls that have been knocked down
 - Gameplay: A killing hit always kills the pilot again. The last health bar is a last stand
+- Gameplay: Units stop shooting at a unit that has left the map
 - Gameplay: On Windows 11 laptops, hold SPACE and tap the touchpad to make a unit run
 - Darkest Hours: The venerable Monkeydude104, scholar of crates and liberator of salvage, has mended the first mission. Crate Group West can at last be captured
 - Prometheus: Two crates that couldn't be captured now can be (Clan missions 19 and 22)
