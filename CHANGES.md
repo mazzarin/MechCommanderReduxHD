@@ -466,6 +466,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - Clicking, moving or jumping toward a point past the edge of the map, or a missed shot landing off the map, no longer
   reads and writes memory outside the map.
+- A vehicle or 'Mech at the very edge of the map no longer reads the slope of ground outside it (OB-325), as a co-op
+  guest's vehicles did when the host's game went silent and they drove on to the edge.
 - A missing target, owner, pilot or appearance no longer crashes combat, the interface, the briefing or the mission
   results.
 - An artillery strike, explosion, fire or train meeting an object without a type no longer hangs the game.
