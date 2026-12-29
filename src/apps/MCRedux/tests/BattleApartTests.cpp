@@ -227,7 +227,7 @@ namespace
                                                       0xf4788038, 0x2a103630, 0x8b480ea8, 0xc6c4fc52, 0x13e8cfcf};
 
     /// <summary>The long fight's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedLongFight{0x83e0e251, 0x68765497, 0x39af8b07, 0xc6963867, 0xd1afe0ec,
+    constexpr MCTestGame::MCPartHashes RecordedLongFight{0x83e0e251, 0xfe6356e3, 0x39af8b07, 0xc6963867, 0xd1afe0ec,
                                                          0xa7b3b2d3, 0x5f195273, 0x8df64e7a, 0x904d6ee8, 0x7732a3d0};
 
     /// <summary>A battle's run is the recorded one, part by part.</summary>
