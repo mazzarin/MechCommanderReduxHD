@@ -47,12 +47,12 @@ public:
 
         for (const char* art : {"tiles", "sprites", "objects"})
         {
-            std::filesystem::create_directory_symlink(game / "data" / art, DataFolder() / art);
+            std::filesystem::create_directory_symlink(Found(game / "data" / art), DataFolder() / art);
         }
 
-        std::filesystem::create_symlink(game / "MISC.FST", folder / "MISC.FST");
-        std::filesystem::copy_file(game / "system.cfg", folder / "system.cfg");
-        std::filesystem::copy(game / EditorFolderName, folder / EditorFolderName);
+        std::filesystem::create_symlink(Found(game / "MISC.FST"), folder / "MISC.FST");
+        std::filesystem::copy_file(Found(game / "system.cfg"), folder / "system.cfg");
+        std::filesystem::copy(Found(game / EditorFolderName), folder / EditorFolderName);
         SetEditorDataPath(folder.c_str());
         // Another test's messages aren't this one's, nor is the terrain set of the last map it opened.
         static_cast<void>(takeEditorMessages());
@@ -63,7 +63,7 @@ public:
     static bool HasEditor()
     {
         return MCTestGame::Available() &&
-               std::filesystem::exists(MCFileSystem::GameRoot() / EditorFolderName / DatabaseName);
+               std::filesystem::exists(Found(MCFileSystem::GameRoot() / EditorFolderName / DatabaseName));
     }
 
     /// <summary>What the editor said since it was last asked, a line a message.</summary>
@@ -104,7 +104,7 @@ public:
     /// <summary>The file of mission <paramref name="name"/>'s text.</summary>
     std::filesystem::path TextPath(std::string_view name) const
     {
-        return DataFolder() / "Missions" / std::format("{}.mission.json", name);
+        return DataFolder() / MissionsName / std::format("{}.mission.json", name);
     }
 
     /// <summary>Gives the folder the game's archive of its maps, as an install has it.</summary>
@@ -119,7 +119,7 @@ public:
         constexpr std::string_view RoomExtension = ".mpk";
 
         for (const std::filesystem::directory_entry& entry :
-             std::filesystem::directory_iterator(MCFileSystem::GameRoot() / "data" / "savegame"))
+             std::filesystem::directory_iterator(Found(MCFileSystem::GameRoot() / "data" / "savegame")))
         {
             if (Lower(entry.path().extension().string()) == RoomExtension)
             {
@@ -129,15 +129,17 @@ public:
     }
 
     /// <summary>
-    /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folder of its
-    /// saves, which the editor writes a single-player mission in.
+    /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folders the editor
+    /// writes in (its saves', for a single-player mission, the missions' and the finished maps'), which are copied.
     /// </summary>
     void TakeWholeGame() const
     {
         constexpr std::string_view Data = "data";
         constexpr std::string_view Saves = "savegame";
         const std::filesystem::path game = MCFileSystem::GameRoot();
-        std::filesystem::copy(game / Data / Saves, SavesFolder(), std::filesystem::copy_options::recursive);
+        TakeFolder(game / Data / Saves, SavesFolder());
+        TakeFolder(game / Data / MissionsName, DataFolder() / MissionsName);
+        TakeFolder(game / MapsName, _Folder.Path() / MapsName);
         LinkMissing(game, _Folder.Path());
         LinkMissing(game / Data, DataFolder());
     }
@@ -193,6 +195,17 @@ private:
         return name;
     }
 
+    /// <summary>Copies folder <paramref name="from"/> of the game, spelled in any case, to <paramref name="to"/>, if it's there.</summary>
+    static void TakeFolder(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+        const std::filesystem::path found = Found(from);
+
+        if (std::filesystem::is_directory(found))
+        {
+            std::filesystem::copy(found, to, std::filesystem::copy_options::recursive);
+        }
+    }
+
     /// <summary>Links in <paramref name="to"/> what <paramref name="from"/> holds and it doesn't, in any case.</summary>
     static void LinkMissing(const std::filesystem::path& from, const std::filesystem::path& to)
     {
@@ -214,12 +227,15 @@ private:
 
     void TakeArchive(std::string_view name) const
     {
-        std::filesystem::create_symlink(MCFileSystem::GameRoot() / name, _Folder.Path() / name);
+        std::filesystem::create_symlink(Found(MCFileSystem::GameRoot() / name), _Folder.Path() / name);
     }
 
     /// <summary>The editor's folder under the game folder, and its database in it, as they came.</summary>
     static constexpr std::string_view EditorFolderName = "teditor";
     static constexpr std::string_view DatabaseName = "fitabl.mdb";
+    /// <summary>The folders of the missions' texts, in the data folder, and of the finished maps, in the game's.</summary>
+    static constexpr std::string_view MissionsName = "Missions";
+    static constexpr std::string_view MapsName = "Maps";
     static constexpr std::string_view MapArchive = "TERRAIN.FST";
     static constexpr std::string_view UnitArchive = "MISSION.FST";
     /// <summary>The database the editor makes of it (DaoDatabase::Open).</summary>
