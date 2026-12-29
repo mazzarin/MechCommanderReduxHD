@@ -1275,6 +1275,7 @@
     <ClCompile Include="tests\WeatherPaceTests.cpp" />
     <ClCompile Include="tests\WebSocketTests.cpp" />
     <ClCompile Include="tests\WindowRecorderTool.cpp" />
+    <ClCompile Include="tests\WithdrawalTests.cpp" />
     <ClCompile Include="tests\ZoomTests.cpp" />
     <ClInclude Include="..\MCInstaller\MCSetupPlace.h" />
     <ClInclude Include="MCConsole.h" />

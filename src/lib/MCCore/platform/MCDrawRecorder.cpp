@@ -774,7 +774,7 @@ void MCDrawRecorder::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& comma
     HoldWhole(held, MCReachOf(command),
               DrawKey(DrawKind::ShapeBlit, *stamp, command.ShapeNum, command.Width, command.Height, tableHash,
                       blit.Offset, blit.Pitch, PlacedX(blit.Left), PlacedY(blit.Top), blit.Columns, blit.Rows,
-                      blit.Mirror, blit.FullSize)
+                      blit.Mirror, blit.FullSize, FadedKey(command.Faded))
                   .Hash());
 }
 
@@ -829,7 +829,7 @@ void MCDrawRecorder::Shape(MCWindow& target, const MCShapeCommand& command)
     Counts.RowsKnown += held.Command.RowStarts.empty() ? 0 : 1;
     Hold(held, reach,
          DrawKey(DrawKind::Shape, *stamp, command.ShapeNum, PlacedX(command.Left),
-                 PlacedY(command.Top - command.SkipRows), command.Op, tableHash)
+                 PlacedY(command.Top - command.SkipRows), command.Op, tableHash, FadedKey(command.Faded))
              .Hash());
 }
 

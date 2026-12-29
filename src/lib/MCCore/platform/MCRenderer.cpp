@@ -8,6 +8,7 @@
 #include "platform/MCShapeColumns.h"
 #include "platform/MCSoftwareRenderer.h"
 #include "platform/MCWindowShade.h"
+#include "shaders/draws.hlsli"
 #include "vfx/MCVfxView.h"
 // xxHash, header-only: its functions inline in this file alone (the op tables' rows).
 #define XXH_INLINE_ALL
@@ -1020,6 +1021,9 @@ namespace
     /// <summary>How far past their whole pixels a <see cref="MCRenderer::SubPixelScope"/>'s draws lie, none outside one.</summary>
     std::optional<std::array<float, 2>> SubPixelDrawn;
 
+    /// <summary>How much of a <see cref="MCRenderer::FadingScope"/>'s draws has faded, of 255; 0 outside one.</summary>
+    uint8_t FadedDrawn = 0;
+
     /// <summary>A window's pixels as a span (none for a window without them).</summary>
     std::span<uint8_t> WindowPixels(const MCWindow& window)
     {
@@ -1356,6 +1360,27 @@ MCRenderer::SubPixelScope::~SubPixelScope()
 std::optional<std::array<float, 2>> MCRenderer::DrawingSubPixel()
 {
     return SubPixelDrawn;
+}
+
+MCRenderer::FadingScope::FadingScope(float faded)
+    : FadingScope(
+          static_cast<uint8_t>(std::lround(std::clamp(faded, 0.0f, 1.0f) * static_cast<float>(MCGpuDraws::FadedMask))))
+{
+}
+
+MCRenderer::FadingScope::FadingScope(uint8_t level) : _Was(FadedDrawn)
+{
+    FadedDrawn = std::max(_Was, level);
+}
+
+MCRenderer::FadingScope::~FadingScope()
+{
+    FadedDrawn = _Was;
+}
+
+uint8_t MCRenderer::DrawingFaded()
+{
+    return FadedDrawn;
 }
 
 void MCRenderer::AddFrameSurface(std::shared_ptr<MCWindow> window, bool kept)

@@ -407,7 +407,9 @@ auto MCTurret::Update() -> int32_t
         const float dy = targetPosition.Y - Position.Y;
         const float reach = GetExtentRadius();
 
+        // OB-323 (fixed): one that has withdrawn is out of it too.
         if (LockObject(Target)->IsDisabled() != 0 || LockObject(Target)->IsDestroyed() != 0 ||
+            LockObject(Target)->HasWithdrawn() ||
             static_cast<double>(reach) * reach < static_cast<double>(dy) * dy + static_cast<double>(dx) * dx)
         {
             Target.reset();

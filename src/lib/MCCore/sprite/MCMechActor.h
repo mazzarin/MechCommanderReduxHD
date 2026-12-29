@@ -177,6 +177,9 @@ public:
     /// <summary>Drops the actor's use of its tree.</summary>
     ~MCMechActor() override;
 
+    /// <summary>Another of it, a user of its type too (its end takes one off).</summary>
+    std::shared_ptr<MCAppearance> Copy() const override;
+
     /// <summary>Binds to the tree and resets every part.</summary>
     int32_t Init(std::shared_ptr<MCAppearanceType> tree = nullptr, std::weak_ptr<MCGameObject> obj = {}) override;
 

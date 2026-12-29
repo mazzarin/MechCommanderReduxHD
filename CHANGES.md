@@ -69,9 +69,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
   whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
-- **Redux HD.** VSync is off to begin with on a PC that shows the game through Direct3D 9, where a frame that just missed
-  the screen's refresh could wait for the whole of the next, battle after battle (37 frames a second at 75 Hz). The game
-  turns it off once; turned on again in Preferences, it stays on.
+- **Redux HD.** VSync is on to begin with on a PC that shows the game through Direct3D 9 too. 0.9.6 turned it off there
+  once, and the view jumped as it panned; it goes on again by itself, and turned off in Preferences it stays off.
 - **Redux HD.** Battle resolution, in Preferences, draws the battlefield at fewer pixels on a slow graphics card, for
   more frames a second and a softer picture. It offers sizes of your screen's own shape, 1440 lines to 720; the same
   part of the map shows, and the interface, its text and the menus stay as sharp as ever. Native is the default.
@@ -528,6 +527,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
   bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
   the moment they were off your screen. A match keeps the original's rule for both.
+- Units stop shooting at a 'Mech or vehicle once it has left the map, and an order to attack it is over (OB-323). Nor
+  does it still show on sensors, guard a building from capture or keep its ground blocked. In the original they fired on
+  at the empty ground where it left, wasting ammo and holding their order.
+- A 'Mech or vehicle shot down on its way out blows up and leaves its wreck, and counts as a kill (OB-324). In the
+  original it could vanish where it stood, as if it had got away.
+- **Redux HD.** A 'Mech or vehicle that leaves the map while you're looking at it fades out over a second, walking or
+  driving on. In the original it was gone from one moment to the next.
 - **Redux HD.** A group sent running finds its way as a group (BETTER PATHFINDING). Each of your units takes the shortest
   walk there. The faster ones take another street where one is nearly as short, go round a slower one in their way, and
   leave the last to arrive the nearest place to stop. In the original they all take the same route through the middle of

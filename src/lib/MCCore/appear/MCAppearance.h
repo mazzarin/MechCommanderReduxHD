@@ -20,8 +20,14 @@ class MCAppearance
 public:
     MCAppearance() = default;
     virtual ~MCAppearance() = default;
-    MCAppearance(const MCAppearance&) = delete;
     MCAppearance& operator=(const MCAppearance&) = delete;
+
+    /// <summary>
+    /// Port-only (Redux HD): another of it, as it is now, that goes its own way from here (a unit's fading out:
+    /// MCMover::FadedLeaving). Null for the kinds no unit that fades has: a 'Mech's, a vehicle's and a pop-up turret's
+    /// (a few vehicles') have one.
+    /// </summary>
+    virtual std::shared_ptr<MCAppearance> Copy() const { return nullptr; }
 
     /// <summary>
     /// Binds the appearance to its type <paramref name="tree"/> (shared while bound) and its object
@@ -159,4 +165,8 @@ public:
     /// original's whole pixels (0 for one drawn on them); its overlays (bars, selection marks) follow it.
     /// </summary>
     MCVector2D DrawnShift;
+
+protected:
+    /// <summary><see cref="Copy"/>'s alone.</summary>
+    MCAppearance(const MCAppearance&) = default;
 };

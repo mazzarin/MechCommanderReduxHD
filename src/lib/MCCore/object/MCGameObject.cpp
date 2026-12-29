@@ -381,8 +381,9 @@ auto MCGameObject::GetCaptureBlocker(int32_t side) -> std::shared_ptr<MCGameObje
 
             MCVector3D moverPosition = mover->GetPosition();
 
+            // OB-323 (fixed): one that has withdrawn guards nothing.
             if (DistanceFrom(moverPosition) < BlockCaptureRange && mover->IsDestroyed() == 0 &&
-                mover->IsDisabled() == 0 && mover->GetAwake() != 0)
+                mover->IsDisabled() == 0 && !mover->HasWithdrawn() && mover->GetAwake() != 0)
             {
                 return mover;
             }

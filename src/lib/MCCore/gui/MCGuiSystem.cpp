@@ -23,7 +23,6 @@
 #include "main/MCBenchmark.h"
 #include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
-#include "main/MCPrefs.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPlanningActions.h"
@@ -698,13 +697,6 @@ auto MCGuiSystem::Run() -> void
     UpdateDisplay(false, false, 0, false, 0);
     bool quit = false;
 
-    // Port-only (Redux HD): a benchmark, a map's trial or its preview leaves the player's settings alone.
-    if (_Display != nullptr && _Display->Presenter().IsDirect3D9() && !MCBenchmark::Running() &&
-        !MCMapTrial::Running() && !MCPreviewMap::Running())
-    {
-        TurnVSyncOffOnce();
-    }
-
     // Port-only: however the loop ends (a quit from inside a frame is thrown: MCGameQuit), the game's thread goes on as
     // it was.
     struct MCLowered
@@ -872,19 +864,6 @@ auto MCGuiSystem::Run() -> void
     // more: both are written before the game closes.
     MCQuickSave::Finish();
     MCFrameRecording::Stop();
-}
-
-auto MCGuiSystem::TurnVSyncOffOnce() -> void
-{
-    if (Direct3D9VSyncOff)
-    {
-        return;
-    }
-
-    Direct3D9VSyncOff = true;
-    SDL_Log("MCGuiSystem: Direct3D 9 shows the game: VSync goes off, once");
-    SetVSync(false);
-    SavePrefs();
 }
 
 auto MCGuiSystem::SetDrawingRaised(bool raised) -> void

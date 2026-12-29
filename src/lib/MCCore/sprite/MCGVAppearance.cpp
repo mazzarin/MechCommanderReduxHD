@@ -38,6 +38,16 @@ namespace
     constexpr int32_t FullTurn = 360;
 }
 
+auto MCGVAppearance::Copy() const -> std::shared_ptr<MCAppearance>
+{
+    if (AppearType != nullptr)
+    {
+        ++AppearType->NumUsers;
+    }
+
+    return std::make_shared<MCGVAppearance>(*this);
+}
+
 MCGVAppearance::~MCGVAppearance()
 {
     if (AppearType != nullptr)
@@ -341,6 +351,12 @@ auto MCGVAppearance::Render(int32_t depthFixup) -> int32_t
     if (objectClass == MCObjectClass::GroundVehicle)
     {
         MCWeather::AddUnit(sunShadow, obj->Position, ScreenPos.X, ScreenPos.Y, depth);
+    }
+
+    // Port-only (Redux HD): fading out, withdrawn (MCMover::FadedLeaving), it has no marks and shines no light.
+    if (obj->HasWithdrawn())
+    {
+        return 0;
     }
 
     const int32_t selected = obj->Selected;

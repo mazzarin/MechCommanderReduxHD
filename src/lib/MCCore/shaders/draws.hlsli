@@ -159,12 +159,28 @@ MC_DRAW uint SubPixelMask = 255;
 // (HD lighting's sun relief): a draw laid on the ground (a terrain overlay's, a crater's or a footprint's:
 // MCRenderer::OnGroundScope), whose pixels are marked as the ground's (TerrainMark), not what stands on it's.
 MC_DRAW uint LaidOnGround = 4u;
+// (Redux HD): how much of the draw has faded (MCRenderer::FadingScope: a unit's that is leaving), of 255; 0: none.
+MC_DRAW uint FadedShift = 24;
+MC_DRAW uint FadedMask = 255;
 
 // What AlphaPal.ini makes of a palette index, as the alpha texture's first row holds it: a translucent draw leaves it out,
 // shows it opaque, or blends it.
 MC_DRAW uint AlphaNothing = 0;
 MC_DRAW uint AlphaOpaque = 1;
 MC_DRAW uint AlphaBlended = 2;
+
+// Port-only (Redux HD): how much a draw has to have faded (FadedMask's levels) for its pixel at (x, y) to be gone: 2 to 254,
+// each of 64 levels once in every 8 x 8 pixels, spread as evenly as they go (Bayer's ordered dither).
+#ifdef __cplusplus
+constexpr
+#endif
+uint FadeThreshold(uint x, uint y)
+{
+    const uint across = x ^ y;
+    const uint level = ((across & 1u) << 5) | ((y & 1u) << 4) | ((across & 2u) << 2) | ((y & 2u) << 1) |
+                       ((across & 4u) >> 1) | ((y & 4u) >> 2);
+    return level * 4u + 2u;
+}
 
 #ifdef __cplusplus
 } // namespace MCGpuDraws

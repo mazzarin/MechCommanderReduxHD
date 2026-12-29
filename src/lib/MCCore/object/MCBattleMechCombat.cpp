@@ -675,6 +675,12 @@ auto MCBattleMech::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayC
         return 0;
     }
 
+    // OB-323 (fixed): a shot still in the air does nothing to one that has withdrawn, here or in the other players' games.
+    if (HasWithdrawn())
+    {
+        return 0;
+    }
+
     if (addMultiplayChunk != 0)
     {
         MultiPlayer()->AddWeaponHitChunk(*this, shotInfo, 0);

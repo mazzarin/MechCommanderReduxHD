@@ -205,12 +205,14 @@ void ReadPreferences(MCFitIniFile& file)
     GShowFpsPreference = showFps ? 1 : 0;
     GShowFps = showFps ? 1 : GShowFps;
     // Port-only (Redux HD): the command line's -novsync wins for the run.
-    GVSyncPreference = file.Read<bool>("VSync").value_or(MCPrefsDefaults::VSync);
+    // 0.9.6 and 0.9.7 turned VSync off by themselves, once, on a PC that shows the game through Direct3D 9, and marked
+    // it "Direct3D9VSyncOff": on again there. The mark goes with the next save of the settings, so a later choice stays.
+    const bool turnedOffByGame = file.Read<bool>("Direct3D9VSyncOff").value_or(false);
+    GVSyncPreference = turnedOffByGame || file.Read<bool>("VSync").value_or(MCPrefsDefaults::VSync);
     GVSync = GVSyncPreference && !GUnlimitedFrames;
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
     GraphicsDriverNoticeSeen =
         file.Read<bool>("GraphicsDriverNoticeSeen").value_or(MCPrefsDefaults::GraphicsDriverNoticeSeen);
-    Direct3D9VSyncOff = file.Read<bool>("Direct3D9VSyncOff").value_or(MCPrefsDefaults::Direct3D9VSyncOff);
     // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 

@@ -505,6 +505,12 @@ auto MCSensorSystem::OnSensors(MCGameObject& target) -> int
         return 0;
     }
 
+    // OB-323 (fixed): nor one that has withdrawn, which would be a new contact at every scan.
+    if (target.HasWithdrawn())
+    {
+        return 0;
+    }
+
     if (SensorAutomaticSuccess != 0)
     {
         return 1;

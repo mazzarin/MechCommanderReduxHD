@@ -67,11 +67,13 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="target"/>, <paramref name="pilot"/>'s last target, is still worth shooting: not destroyed,
-    /// not disabled unless it's to be obliterated, and not of the pilot's side unless meant to be.
+    /// not disabled unless it's to be obliterated, and not of the pilot's side unless meant to be. OB-323 (fixed): nor one
+    /// that has withdrawn. The original's units fired on at the spot where they last saw it.
     /// </summary>
     bool LastTargetHolds(const MCMechWarrior& pilot, MCGameObject& target)
     {
-        return target.IsDestroyed() == 0 && (target.IsDisabled() == 0 || pilot.LastTargetObliterate != 0) &&
+        return target.IsDestroyed() == 0 && !target.HasWithdrawn() &&
+               (target.IsDisabled() == 0 || pilot.LastTargetObliterate != 0) &&
                (target.GetAlignment() != pilot.Alignment || pilot.LastTargetFriendly != 0);
     }
 }
@@ -828,7 +830,7 @@ auto MCMechWarrior::GetLastTarget() -> std::shared_ptr<MCGameObject>
         return target;
     }
 
-    // Dead, disabled or friendly: forget it (and an attack order on it).
+    // Dead, gone, disabled or friendly: forget it (and an attack order on it).
     SetLastTarget(nullptr, 0, 0);
     LastTargetTime = -1.0f;
     LastTargetObliterate = 0;

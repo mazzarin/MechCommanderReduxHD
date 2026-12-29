@@ -3142,6 +3142,12 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
 
     MCWeather::AddUnit(std::span(wetParts.data(), wetCount), mech->Position, ScreenPos.X, ScreenPos.Y, partsDepth);
 
+    // Port-only (Redux HD): fading out, withdrawn (MCMover::FadedLeaving), it has no marks and shines no light.
+    if (mech->HasWithdrawn())
+    {
+        return 0;
+    }
+
     // Selection: -1 and 1 draw the bars; 3 white brackets; anything else the alignment's brackets.
     const int32_t selected = mech->Selected;
     bool attackerBars = true;
@@ -3281,7 +3287,9 @@ auto MCMechActor::Update() -> int32_t
         }
     }
 
-    if (InTransition && GestureDone)
+    // Port-only (Redux HD): the picture of one that has withdrawn (MCMover::FadedLeaving) ends in the gesture it's in: the
+    // next one may turn the unit about, or fire its jump jets.
+    if (InTransition && GestureDone && !mech->HasWithdrawn())
     {
         // The last gesture played out: on to the next one. Port-only (MechBraking): a run into the walk by the one made
         // for a tree without a run to walk drawn goes on at its walk frame.
@@ -3914,6 +3922,16 @@ auto MCMechActor::Update() -> int32_t
     StepDrawnStride(*mech);
     StepDrawnHeight(*mech);
     return 1;
+}
+
+auto MCMechActor::Copy() const -> std::shared_ptr<MCAppearance>
+{
+    if (MechTree != nullptr)
+    {
+        ++MechTree->NumUsers;
+    }
+
+    return std::make_shared<MCMechActor>(*this);
 }
 
 MCMechActor::~MCMechActor()

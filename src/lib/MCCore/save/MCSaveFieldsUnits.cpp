@@ -168,6 +168,9 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCMover& o) -> void
     MC_SAVED(DeathTimer);
     MC_SAVED(DeathExplosionDone);
     MC_SAVED(Withdrawing);
+    MC_NOT_NEEDED(DrawnLast, "whether the last frame drew it");
+    MC_NOT_NEEDED(LeavingTime, "a unit that withdrew is gone from a save's battle");
+    MC_NOT_NEEDED(LeavingPicture, "a unit that withdrew is gone from a save's battle");
     MC_SAVED(LastValidPosition);
     MC_SAVED(PivotDirection);
     MC_SAVED(LastHustleTime);

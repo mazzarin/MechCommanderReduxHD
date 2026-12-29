@@ -69,6 +69,7 @@
 #include "object/MCMoverGameSystem.h"
 #include "sound/MCRadio.h"
 #include "sound/MCSoundSystem.h"
+#include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
@@ -1292,9 +1293,9 @@ auto MCBattleMech::Update() -> int32_t
         CollisionsOn = 0;
     }
 
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
+    if (HasWithdrawn())
     {
-        CollisionsOn = 0;
+        UpdateLeaving();
         return 1;
     }
 
@@ -1704,7 +1705,15 @@ auto MCBattleMech::Update() -> int32_t
 
 auto MCBattleMech::EndTurn() -> bool
 {
-    if (Withdrawing == 0 || Pilot.lock()->Status != 2)
+    // Port-only (Redux HD): one fading out ends its picture's.
+    std::optional<MCLeavingPlace> leaving;
+
+    if (FadedLeaving().has_value())
+    {
+        leaving.emplace(*this);
+    }
+
+    if (!HasWithdrawn() || leaving.has_value())
     {
         static_cast<MCMechActor&>(*Appearance).EndTurn();
     }
@@ -1714,21 +1723,33 @@ auto MCBattleMech::EndTurn() -> bool
 
 auto MCBattleMech::Render() -> void
 {
-    if (GamePaused != 0)
+    // Port-only (Redux HD): one that withdrew in the player's sight fades out, going on as it was.
+    const std::optional<float> faded = FadedLeaving();
+    std::optional<MCLeavingPlace> leaving;
+
+    if (HasWithdrawn())
     {
-        OnScreen();
+        if (!faded.has_value())
+        {
+            DrawnLast = false;
+            return;
+        }
+
+        leaving.emplace(*this);
     }
 
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
+    const MCRenderer::FadingScope fading(faded.value_or(0.0f));
+
+    if (GamePaused != 0 || leaving.has_value())
     {
-        return;
+        OnScreen();
     }
 
     auto& actor = static_cast<MCMechActor&>(*Appearance);
     int tagged = 0;
     int drawMech = 0;
 
-    if (Alignment == HomeTeam()->Alignment)
+    if (leaving.has_value() || Alignment == HomeTeam()->Alignment)
     {
         if (WindowsVisible == Turn)
         {
@@ -1766,7 +1787,8 @@ auto MCBattleMech::Render() -> void
         }
     }
 
-    if (drawMech != 0)
+    // Port-only (Redux HD): one fading out leaves its smoke and jets, the unit's own, which stand still from then on.
+    if (drawMech != 0 && !leaving.has_value())
     {
         for (const std::shared_ptr<MCSmoke>& smoke : Smoke)
         {
@@ -1783,6 +1805,13 @@ auto MCBattleMech::Render() -> void
                 jet->Render();
             }
         }
+    }
+
+    DrawnLast = drawMech != 0;
+
+    if (leaving.has_value())
+    {
+        return;
     }
 
     if (DrawTerrainGrid != 0)

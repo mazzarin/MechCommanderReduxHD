@@ -950,10 +950,10 @@ TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is p
 }
 
 /// <summary>
-/// Port-only (Redux HD): a game Direct3D 9 shows starts with VSync turned off, kept in PREFS as the player's own choice is;
-/// the player who turns it on again keeps it on at the next starts.
+/// Port-only (Redux HD): the VSync 0.9.6 turned off by itself for Direct3D 9 (PREFS "Direct3D9VSyncOff") is on again at the
+/// next start, and its mark goes with the next save: turned off by the player then, it stays off.
 /// </summary>
-TEST_CASE_ISOLATED("game: VSync goes off once for Direct3D 9, and the player's on stays on")
+TEST_CASE_ISOLATED("game: VSync 0.9.6 turned off by itself is on again, and the player's off stays off")
 {
     if (!MCTestGame::Available())
     {
@@ -964,42 +964,54 @@ TEST_CASE_ISOLATED("game: VSync goes off once for Direct3D 9, and the player's o
     GRenderer = static_cast<int>(MCRendererKind::Software);
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();
-    GVSync = GVSyncPreference = true;
-    GUnlimitedFrames = Direct3D9VSyncOff = false;
-    const auto kept = [](std::string_view key)
+    GUnlimitedFrames = false;
+    const auto open = [](MCFitIniFile& prefs)
     {
         FinishPrefsWrites();
-        MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
-        const MCFitResult<bool> value = prefs.Read<bool>(key);
-        return value.has_value() ? std::optional(*value) : std::nullopt;
     };
 
-    GuiSystem().TurnVSyncOffOnce();
-    RunFrames(SettleFrames);
-    CHECK(!GVSync);
-    CHECK(!GVSyncPreference);
-    CHECK_EQ(kept("VSync"), std::optional(false));
-    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
+    // As a start reads them.
+    const auto start = [&open]
+    {
+        MCFitIniFile prefs;
+        open(prefs);
+        ReadPreferences(prefs);
+    };
+
+    FinishPrefsWrites();
+    std::ofstream(MCTestGame::PrefsPath(), std::ios::binary | std::ios::trunc)
+        << "FITini\r\n[MechCommander]\r\nst Renderer=\"software\"\r\nb VSync=FALSE\r\n"
+           "b Direct3D9VSyncOff=TRUE\r\nFITend\r\n";
+
+    // Until the settings are saved, each start.
+    for (int starts = 0; starts < 2; ++starts)
+    {
+        start();
+        CHECK(GVSync);
+        CHECK(GVSyncPreference);
+    }
 
     const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
     prefs->ShowSection(MCSection::Display);
     RunFrames(SettleFrames);
     Find(*prefs, "vsync").Focus();
-    CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 0);
-    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 1);
+    MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
     RunFrames(SettleFrames);
     ClickOn(Find(*prefs, "accept"));
     CheckOnMainMenu();
-    CHECK(GVSync);
+    CHECK(!GVSync);
 
-    // The next starts.
-    GuiSystem().TurnVSyncOffOnce();
-    RunFrames(SettleFrames);
-    CHECK(GVSync);
-    CHECK(!kept("VSync").has_value());
-    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
+    MCFitIniFile kept;
+    open(kept);
+    CHECK_EQ(kept.Read<bool>("VSync"), MCFitResult<bool>(false));
+    CHECK(!kept.Read<bool>("Direct3D9VSyncOff").has_value());
+
+    start();
+    CHECK(!GVSync);
+    CHECK(!GVSyncPreference);
 }
 
 /// <summary>

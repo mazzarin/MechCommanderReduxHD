@@ -236,6 +236,13 @@ protected:
     /// <summary>Nothing to do: shapes are read straight from the game's memory.</summary>
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD): makes <paramref name="draw"/>, which writes within <paramref name="box"/> of
+    /// <paramref name="target"/> (and no one else does meanwhile), and gives back what lay under the pixels gone from a unit that has faded
+    /// <paramref name="faded"/> of 255 (MCGpuDraws::FadeThreshold).
+    /// </summary>
+    static void DrawFaded(MCWindow& target, const MCRect& box, uint8_t faded, const std::function<void()>& draw);
+
     /// <summary>The asm's globals the polygon and quadrilateral walks keep between calls.</summary>
     MCSpanState _Spans;
     /// <summary>The picture a shape transform renders its shape into before blending it.</summary>

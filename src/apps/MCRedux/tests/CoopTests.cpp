@@ -1046,14 +1046,15 @@ TEST_CASE_ISOLATED("game: a co-op host's cornered withdrawing unit stays while a
     const std::vector<std::shared_ptr<MCMover>> players = InnerSphereTeam()->GetRoster();
     REQUIRE(!players.empty());
     const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
-    unit->Withdrawing = true;
     MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
 
-    // A tile in from the east edge: the map's last column (columns run with X) less one.
+    // A tile in from the east edge: the map's last column (columns run with X) less one. It withdraws from there on: put
+    // there withdrawing, past the ground a unit may stand on, it would have left (MCMover::SetPosition).
     const float tileSide = 1.0f / MCTerrain::OneOvermetersPerVertex;
     MCVector3D cornerPlace = unit->GetPosition();
     cornerPlace.X += static_cast<float>(GameMap().Width - 2 - MCScenarioMap::TileColumnOf(cornerPlace)) * tileSide;
     unit->SetPosition(cornerPlace);
+    unit->Withdrawing = true;
     MCByteFlag* const sight = Terrain()->SideVisibleBits(InnerSphereTeam()->Alignment);
     REQUIRE(sight != nullptr);
     // The players' units at a place, their side's sight what they see from there alone, as each unit marks it.

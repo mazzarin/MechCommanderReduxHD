@@ -4,9 +4,6 @@
 
 namespace
 {
-    /// <summary>SDL's name for its Direct3D 9 renderer.</summary>
-    constexpr const char* Direct3D9Renderer = "direct3d";
-
     std::string SdlError(std::string_view what)
     {
         return std::format("{}: {}", what, SDL_GetError());
@@ -59,7 +56,6 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
-    presenter->_IsDirect3D9 = SDL_strcmp(SDL_GetRendererName(presenter->_Renderer.get()), Direct3D9Renderer) == 0;
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);

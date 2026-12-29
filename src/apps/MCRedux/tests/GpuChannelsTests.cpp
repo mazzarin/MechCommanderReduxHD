@@ -138,7 +138,7 @@ namespace
     // place.w.
     static_assert(Apart(std::array{Gd::HdMarksSource, Gd::SubPixelPlaced, Gd::LaidOnGround,
                                    Field(Gd::SubPixelMask, Gd::SubPixelXShift),
-                                   Field(Gd::SubPixelMask, Gd::SubPixelYShift)}));
+                                   Field(Gd::SubPixelMask, Gd::SubPixelYShift), Field(Gd::FadedMask, Gd::FadedShift)}));
     // What the tree build takes as given lies in what it knows.
     static_assert((Gd::TreeFlags & ~Gd::TreeKnown) == 0);
 

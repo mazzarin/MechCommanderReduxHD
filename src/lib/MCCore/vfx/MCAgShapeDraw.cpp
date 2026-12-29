@@ -55,6 +55,7 @@ void MCAgDrawShape(const MCPane& pane, std::span<const uint8_t> shapeTable, int3
     command.ClipBottom = clip.Y1;
     command.Op = op;
     command.Table = xlat;
+    command.Faded = MCRenderer::DrawingFaded();
     MCRenderer::For(clip.Target()).Shape(clip.Target(), command);
 }
 

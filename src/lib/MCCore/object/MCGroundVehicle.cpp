@@ -68,6 +68,7 @@
 #include "sprite/MCGVAppearance.h"
 #include "sprite/MCElementalActor.h"
 #include "sprite/MCPUAppearance.h"
+#include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
 #include "object/MCObjectType.h"
 #include "object/MCWeaponChunkDebug.h"
@@ -844,9 +845,15 @@ namespace
 
 auto MCGroundVehicle::Update() -> int32_t
 {
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
+    if (HasWithdrawn())
     {
-        CollisionsOn = 0;
+        // OB-323 (fixed): the ground it stood on and its way ahead are free from its first turn gone, as a 'Mech's are.
+        if (CollisionsOn != 0)
+        {
+            UpdatePathLock(0);
+        }
+
+        UpdateLeaving();
         return 1;
     }
 
@@ -1169,19 +1176,31 @@ auto MCGroundVehicle::Update() -> int32_t
 
 auto MCGroundVehicle::Render() -> void
 {
-    if (GamePaused != 0)
+    // Port-only (Redux HD): one that withdrew in the player's sight fades out, going on as it was.
+    const std::optional<float> faded = FadedLeaving();
+    std::optional<MCLeavingPlace> leaving;
+    DrawnLast = false;
+
+    if (HasWithdrawn())
+    {
+        if (!faded.has_value())
+        {
+            return;
+        }
+
+        leaving.emplace(*this);
+    }
+
+    const MCRenderer::FadingScope fading(faded.value_or(0.0f));
+
+    if (GamePaused != 0 || leaving.has_value())
     {
         OnScreen();
     }
 
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
-    {
-        return;
-    }
-
     int tagged = 0;
 
-    if (Alignment == HomeTeam()->Alignment)
+    if (leaving.has_value() || Alignment == HomeTeam()->Alignment)
     {
         if (WindowsVisible == Turn)
         {
@@ -1190,14 +1209,17 @@ auto MCGroundVehicle::Render() -> void
                 if (IsRevealed() != 0)
                 {
                     Appearance->Render(0);
+                    DrawnLast = true;
                 }
             }
             else
             {
                 Appearance->Render(0);
+                DrawnLast = true;
             }
 
-            if (Smoke != nullptr)
+            // Port-only (Redux HD): one fading out leaves its smoke, the unit's own, which stands still from then on.
+            if (Smoke != nullptr && !leaving.has_value())
             {
                 Smoke->Render();
             }
@@ -1213,6 +1235,7 @@ auto MCGroundVehicle::Render() -> void
             {
                 // A wreck draws behind the living.
                 Appearance->Render(IsDestroyed() == 0 && IsDisabled() == 0 ? 0 : WreckDepth);
+                DrawnLast = true;
 
                 if (Smoke != nullptr)
                 {

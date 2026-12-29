@@ -2449,6 +2449,17 @@ Output main(Input input)
     targetOffset = offset.xy + SubPixelOffset(input.place.w, scale.zw);
     cycledShare = float3(0.0, 0.0, 0.0);
     keptSlot = 0;
+
+    // Port-only (Redux HD): a unit fading out as it leaves (FadedShift): the pixels already gone. No ground or tree fades.
+#if DRAW_VARIANT != DRAW_TERRAIN_KINDS && DRAW_VARIANT != DRAW_TREE_KINDS
+    const uint faded = input.place.w >> FadedShift;
+
+    if (faded != 0 && FadeThreshold(uint(input.position.x), uint(input.position.y)) < faded)
+    {
+        discard;
+    }
+#endif
+
     Output output = DrawnOutput(input);
 
     // Port-only (the sun's relief): the terrain layer's ground without a mark of its own (a relief map's, fogged water's)

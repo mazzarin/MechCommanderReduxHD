@@ -125,6 +125,8 @@ public:
     virtual int IsCrippled() { return 0; }
     virtual int IsDisabled() { return Status == 1 || Status == 2; }
     virtual int IsDestroyed() { return Status == 2; }
+    /// <summary>Port-only (Redux HD): whether it is a unit that has withdrawn (<see cref="MCMover::HasWithdrawn"/>).</summary>
+    virtual bool HasWithdrawn() const { return false; }
     virtual float GetDamage() { return 0.0f; }
     virtual void SetDamage(float newDamage) {}
     virtual void SetAlignment(int32_t newAlignment) { Alignment = newAlignment; }

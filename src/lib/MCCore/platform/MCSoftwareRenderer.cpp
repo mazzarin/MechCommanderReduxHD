@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "platform/MCDrawReach.h"
 #include "vfx/MCVfxClip.h"
 
 // The software renderer's fills, copies, pixels, lines, ellipses, status bars, glyphs and sprites: the pixel loops of
@@ -319,6 +320,14 @@ void MCSoftwareRenderer::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& c
     // Port-only: sun shadows are drawn by the hardware renderer alone.
     if (DrawingSunShadow())
     {
+        return;
+    }
+
+    if (command.Faded != 0)
+    {
+        MCShapeBlitCommand whole = command;
+        whole.Faded = 0;
+        DrawFaded(target, MCWidened(MCReachOf(command)), command.Faded, [&] { ShapeBlit(target, whole); });
         return;
     }
 

@@ -24,7 +24,6 @@ bool Force32MB = false;
 bool Force16MB = false;
 bool TouchpadNoticeSeen = MCPrefsDefaults::TouchpadNoticeSeen;
 bool GraphicsDriverNoticeSeen = MCPrefsDefaults::GraphicsDriverNoticeSeen;
-bool Direct3D9VSyncOff = MCPrefsDefaults::Direct3D9VSyncOff;
 
 namespace
 {
@@ -91,7 +90,6 @@ namespace
         WriteChanged(prefs, "TouchpadNoticeSeen", TouchpadNoticeSeen, MCPrefsDefaults::TouchpadNoticeSeen);
         WriteChanged(prefs, "GraphicsDriverNoticeSeen", GraphicsDriverNoticeSeen,
                      MCPrefsDefaults::GraphicsDriverNoticeSeen);
-        WriteChanged(prefs, "Direct3D9VSyncOff", Direct3D9VSyncOff, MCPrefsDefaults::Direct3D9VSyncOff);
         // Port: never a debug console's art mode (MCArtModes.h), but the player's own.
         {
             const MCPlayersArtScope playersArt;

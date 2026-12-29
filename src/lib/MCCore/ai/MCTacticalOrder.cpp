@@ -1156,7 +1156,8 @@ auto MCTacticalOrder::Status(MCMechWarrior& pilot) -> bool
                 Target = attackTarget;
             }
 
-            if (attackTarget->IsDestroyed() != 0)
+            // OB-323 (fixed): one that has withdrawn is attacked no more.
+            if (attackTarget->IsDestroyed() != 0 || attackTarget->HasWithdrawn())
             {
                 return true;
             }
@@ -1198,8 +1199,8 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
     // OB-313 (fixed): the mission's script may take off the map what a unit is on its way to capture (objectSuicide): the
     // order is over. The original looked for where it stood all the same, and the game ended, for every player of a co-op
-    // mission (their host's).
-    if (prize == nullptr)
+    // mission (their host's). OB-323 (fixed): so too once it has withdrawn.
+    if (prize == nullptr || prize->HasWithdrawn())
     {
         return true;
     }
