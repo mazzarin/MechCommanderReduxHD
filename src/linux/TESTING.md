@@ -17,7 +17,7 @@ to what only Linux has (its window, drawing, downloads or files).
 
 Ubuntu 24.04 on a 64-bit Intel or AMD processor, with 16 GB of memory, 30 GB of disk free and `sudo`. A rented virtual
 machine will do: it needs no graphics card or monitor, as Mesa draws on the processor. Every core shortens the suite, so
-take 8 or more.
+take 8 or more, with 2.5 GB of memory for each: the script starts no more tests at once than the memory holds.
 
 ```bash
 sudo apt-get update
@@ -36,7 +36,7 @@ src/linux/test_with_game.sh --game <folder>    # with a game folder you have
 ```
 
 Without `--game` it fetches the released game's own files (about 650 MB, none of the HD art) as the game's first start does,
-each checked against the signed list, and deletes them at the end. A folder you give is only read.
+each checked against the signed list, and deletes them at the end. A folder you give is copied first, and only read.
 
 What each part said, and the pictures, are left in `linux-game-results` (`--out` names another folder). A part that fails
 is named at the end, with its first failed checks above. To see how far the suite is:

@@ -5,8 +5,8 @@
 #
 #   src/linux/test_with_game.sh [--game <folder>] [--build <folder>] [--out <folder>] [battles] [play] [pictures] [suite]
 #
-# Without a part named, all four. The game is read from --game's folder, which stays as it is, or fetched as a first start
-# fetches it into a folder of its own, deleted at the end with all else the tests made. What's left is in --out (by default
+# Without a part named, all four. The game is a copy of --game's folder, which stays as it is, or fetched as a first start
+# fetches it, in a folder of its own, deleted at the end with all else the tests made. What's left is in --out (by default
 # linux-game-results, here): what each part said, and the pictures. They have the game's texts and art in them, so they
 # aren't to be put anywhere public.
 set -euo pipefail
@@ -14,6 +14,8 @@ set -euo pipefail
 SCREEN="-screen 0 1920x1080x24"
 FETCH_SECONDS=1800
 PLAY_SECONDS=600
+# What a battle's test takes at most, about: more of them at once than the memory holds stop the machine.
+TEST_MEGABYTES=2500
 # Mesa's Vulkan that draws on the processor: the only one of a computer without a graphics card.
 SOFTWARE_DRIVER=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 
@@ -80,10 +82,17 @@ mkdir -p "$scratch" "$out"
 # The tests read a few of the repository's files.
 cd "$repository"
 export SDL_AUDIO_DRIVER=dummy
+fits=$(($(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1024 / TEST_MEGABYTES))
+jobs=$(nproc)
+[ "$fits" -ge "$jobs" ] || jobs=$((fits > 0 ? fits : 1))
+given=$game
+game=$work/game
 
-if [ -z "$game" ]; then
+if [ -n "$given" ]; then
+  # The game takes in an update that waits in its folder, and the editor's tests write maps there.
+  cp -a --reflink=auto "$given" "$game"
+else
   # By the game's own updater's code: the signed list, then each file held to it. The game's files alone, no HD art.
-  game=$work/game
   echo "== The game's files"
   TMPDIR=$scratch timeout "$FETCH_SECONDS" "$build/mc_tests" \
     --only "tool: --content-install installs a release's content from a host folder" \
@@ -100,7 +109,7 @@ on_screen() {
 run_tests() {
   local said=$out/$1.txt code=0
   shift
-  on_screen --jobs "$(nproc)" "$@" > "$said" 2>&1 || code=$?
+  on_screen --jobs "$jobs" "$@" > "$said" 2>&1 || code=$?
   python3 -I scripts/ci/failed_tests.py "$said" || return 1
   return "$code"
 }
