@@ -38,7 +38,11 @@ fail() {
 here=$(cd "$(dirname "$0")" && pwd)
 source=$(cd "$here/.." && pwd)
 build=$(cd "$1" && pwd)
-output=$2
+# Run by its path below, never looked for as a command.
+case $2 in
+  */*) output=$2 ;;
+  *) output=./$2 ;;
+esac
 work=${3:-$build/appimage}
 
 # fetch <address> <SHA-256> <file>: downloads the file, unless it's there already, and stops at one that isn't it.

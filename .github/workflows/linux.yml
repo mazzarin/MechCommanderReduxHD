@@ -208,7 +208,8 @@ jobs:
             id=$(build_id "dist/symbols/$name")
             packed=$(build_id "$programs/$name")
             echo "$name: build ID $id, packed $packed"
-            [ -n "$id" ] && [ "$id" = "$packed" ]
+            [ -n "$id" ]
+            [ "$id" = "$packed" ]
             place=$(nm "dist/symbols/$name" | awk '$3 == "main" { print "0x" $1 }')
             line=$(addr2line -e "dist/symbols/$name" "$place")
             echo "$name: main at $place is $line"

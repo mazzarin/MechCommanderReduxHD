@@ -246,7 +246,7 @@ namespace
         MCTryFolder(const MCTryFolder&) = delete;
         MCTryFolder& operator=(const MCTryFolder&) = delete;
 
-        /// <summary>The folder; empty when none could be made, and the try uses everyone's.</summary>
+        /// <summary>The folder; empty when none could be made.</summary>
         const std::string& Path() const { return _Path; }
 
     private:
@@ -829,6 +829,12 @@ std::expected<MCAppImage::MCMark, MCAppImage::MCFailedTry> MCAppImage::Try(MCUpd
     if (file.Unpacked)
     {
         temporary.emplace();
+
+        // Where no folder can be made (the disk of temporary files is full), nothing unpacks: the moment's fault.
+        if (temporary->Path().empty())
+        {
+            return untried("no temporary folder can be made");
+        }
     }
 
     const std::string unpacksInto = temporary ? temporary->Path() : std::string();
