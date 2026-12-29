@@ -4,7 +4,7 @@
 // rewritten to include the copies, and the FastFile packer that makes the .dpk (0x00429460, 0x00429530 and the game
 // tools' makefst at 0x0047e1f0). Their source file names weren't kept; the names are the port's.
 
-#include <optional>
+#include <span>
 
 class CStringArray;
 
@@ -19,7 +19,8 @@ bool copyMissionFile(const CString& name, const CString& copyName, const char* f
 /// <summary>
 /// Port-only (Redux HD): copies the map's own Redux HD pictures in <paramref name="folder"/> (its briefing map and
 /// minimap, NAME.log.hd and NAME.tga.hd, which its save drew: EditorHdPictures.h) as <see cref="copyMissionFile"/>
-/// copies its other files, where they are there.
+/// copies its other files, where they are there. One that couldn't be copied is listed too, so that no file is made without
+/// it.
 /// </summary>
 /// <returns>The response file's lines for the copies, each ending a line.</returns>
 CString copyHdPictures(const CString& name, const CString& copyName, const char* folder);
@@ -79,9 +80,9 @@ struct ListedElsewhere
 /// to the last line: each entry named as its line, LZ packed when that is smaller.
 /// </summary>
 /// <param name="elsewhere">
-/// Port-only (Redux HD): the one kept under another name. A distribution file's archive is, while it is made: the
-/// original made it as NAME.FST in the game's folder and deleted that, the game's own TERRAIN.FST for a map called
-/// Terrain.
+/// Port-only (Redux HD): those kept under another name. A distribution file's archive is, while it is made: the original
+/// made it as NAME.FST in the game's folder and deleted that, the game's own TERRAIN.FST for a map called Terrain. So are
+/// a match map's save and a solo mission's campaign file, for whose sake the original moved the mission's own away.
 /// </param>
 /// <remarks>
 /// 0x0047e1f0. EB-128 fixed: when the list or a listed file doesn't open, or the FastFile can't be made, the original
@@ -89,5 +90,4 @@ struct ListedElsewhere
 /// written beside the file there and takes its place once whole, so one that can't be made leaves that as it was.
 /// </remarks>
 /// <returns>Whether all of it was written.</returns>
-bool buildFastFile(const char* responseName, const char* fastFileName,
-                   const std::optional<ListedElsewhere>& elsewhere = std::nullopt);
+bool buildFastFile(const char* responseName, const char* fastFileName, std::span<const ListedElsewhere> elsewhere = {});

@@ -37,10 +37,12 @@
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenarioReading.h"
+#include "mission/MCScriptCheck.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCBuildingName.h"
 #include "object/MCCollisionSystem.h"
 #include "object/MCContactSystem.h"
 #include "object/MCEffectSystem.h"
@@ -527,6 +529,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     LoadScript(file);
     LoadWarriors(file);
     LoadParts(file);
+    // Port-only (Redux HD): the names the map maker gave its buildings, before the script's.
+    MCNameBuildings(MCBuildingLabelsOf(file));
     LoadCarriers(file);
     LoadObjectives(file);
     LoadGroups(file);
@@ -1119,22 +1123,12 @@ auto MCScenario::LoadTerrain(MCFitIniFile& file, std::string_view terrainName) -
 
 auto MCScenario::LoadScript(MCFitIniFile& file) -> void
 {
-    if (file.SeekBlock("ABLibraries") == 0)
+    // Port-only (Redux HD): read as the check before it reads them (mission/MCScriptCheck.h).
+    for (const std::string& libraryName : MCLibrariesOf(MCMissionEntriesOf(file)))
     {
-        for (int32_t libraryNumber = 0;; libraryNumber++)
+        if (AblLoadLibrary(GamePath(MissionPath, libraryName, ".abx")) != 0)
         {
-            const MCFitResult<std::string> libraryName =
-                file.Read<std::string>(std::format("Library{}", libraryNumber));
-
-            if (!libraryName)
-            {
-                break;
-            }
-
-            if (AblLoadLibrary(GamePath(MissionPath, *libraryName, ".abx")) != 0)
-            {
-                Fatal(0, std::format(" Cannot load ABL Library {} ", *libraryName));
-            }
+            Fatal(0, std::format(" Cannot load ABL Library {} ", libraryName));
         }
     }
 
@@ -1536,8 +1530,8 @@ auto MCScenario::LoadObjectives(MCFitIniFile& file) -> void
 
     if (file.SeekBlock("Campaign") == 0)
     {
-        briefingFile = file.Read<std::string>("BriefingFile")
-                           .or_else([&file](const auto&) { return file.Read<std::string>("ISBriefingFile"); })
+        briefingFile = file.Read<std::string>("ISBriefingFile")
+                           .or_else([&file](const auto&) { return file.Read<std::string>("BriefingFile"); })
                            .value_or(std::string());
     }
 

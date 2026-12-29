@@ -12,7 +12,7 @@
 // the battle's interface through mission/MCResultsReads; its presses go the 1998 screen's ways
 // (MCMission::LeaveResults, MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
 // Port-only (SPEC-menus.md's INTERFACE STYLE): in CLASSIC the same rows are drawn as release 12 drew its results
-// (mission/MCResultsClassic, ui/classic/results.rml); F7 or the switch turns one into the other where they stand.
+// (mission/MCResultsClassic, ui/classic/results.rml); F7 turns one into the other where they stand.
 
 #include "mission/MCMissionEnd.h"
 #include "mission/MCSalvageLines.h"

@@ -237,6 +237,17 @@ namespace
                 case MCEventAsk::UnitsLeft:
                     Units(path, key, ask.Units);
                     break;
+                case MCEventAsk::Fighting:
+                {
+                    Units(path, key, ask.Units);
+
+                    if (ask.Number > static_cast<int32_t>(ask.Units.size()))
+                    {
+                        Note(path, std::format("{} of {} units can't fight", ask.Number, ask.Units.size()));
+                    }
+
+                    break;
+                }
                 case MCEventAsk::After:
                 {
                     if (ask.Event == _event)
@@ -467,7 +478,7 @@ namespace
         bool ComesIn(const std::string& name) const { return !_absent.contains(name); }
 
         /// <summary>Why too few of the units <paramref name="ask"/> names are ever in play to be near; none if they may be.</summary>
-        std::optional<std::string> WhyNotNear(const MCEventCondition& ask) const
+        std::optional<std::string> WhyNotIn(const MCEventCondition& ask) const
         {
             // Units named before a force was picked instead (the Events box keeps them) aren't asked about.
             if (ask.Force.has_value())
@@ -535,7 +546,8 @@ namespace
                     return why;
                 }
                 case MCEventAsk::Near:
-                    return WhyNotNear(ask);
+                case MCEventAsk::Fighting:
+                    return WhyNotIn(ask);
                 default:
                     return std::nullopt;
             }

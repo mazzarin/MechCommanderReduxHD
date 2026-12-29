@@ -113,13 +113,13 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): whether a save writes the orders of <paramref name="unit"/> in the mission's own script: those
-    /// no brain of 1998's can do, and those of a unit that goes for repairs or that events give others
+    /// no brain of 1998's can do, and those of a unit that goes for repairs, focuses its fire or gets others from events
     /// (<paramref name="given"/>). One that runs the map maker's own script has none.
     /// </summary>
     bool isOrderedByScript(const MoverObject& unit, const std::vector<MCScriptGivenOrders>& given)
     {
         return unit.script.empty() && unit.brain != nullptr &&
-               (unit.brain->isScripted() || !given.empty() || unit.repairsAt > 0);
+               (unit.brain->isScripted() || !given.empty() || unit.repairsAt > 0 || unit.focusFire);
     }
 
     /// <summary>
@@ -791,6 +791,21 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
     return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
+std::array<MCScriptPlace, 1 + MCDropZone::Others> EditorMap::dropZonePlaces(const EditorObject& zone) const
+{
+    std::array<MCScriptPlace, 1 + MCDropZone::Others> places;
+    cellToWorld(zone.cellCol, zone.cellRow, &places[0].X, &places[0].Y);
+    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)];
+
+    for (size_t i = 0; i < square.size(); i++)
+    {
+        places[i + 1] = {.X = places[0].X + square[i].X * static_cast<int32_t>(DROP_ZONE_SPACING),
+                         .Y = places[0].Y + square[i].Y * static_cast<int32_t>(DROP_ZONE_SPACING)};
+    }
+
+    return places;
+}
+
 bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
 {
     DropZoneRecord zones(&database);
@@ -814,10 +829,15 @@ bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
             cellToWorld(zone->cellCol, zone->cellRow, &x, &y);
             zones.m_PlayerEntryPointX = x;
             zones.m_PlayerEntryPointY = y;
-            zones.m_Formation = DROP_ZONE_FORMATION;
+            // Redux HD: 1998's "Diamond" at 0 degrees is the square that goes south; one that goes another way, or whose
+            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets).
+            const auto& [facing, square] = zone->formation;
+            zones.m_Formation = zone->formation == MCDropZoneFormation{}
+                                    ? CString(DROP_ZONE_FORMATION)
+                                    : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(square)]).c_str());
             zones.m_Slots = DROP_ZONE_SLOTS;
             zones.m_MissionID = missionId;
-            zones.m_Rotation = 0;
+            zones.m_Rotation = MCDropZone::DegreesOf(facing);
             zones.m_Spacing = DROP_ZONE_SPACING;
             zones.Update();
         }
@@ -1010,9 +1030,15 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
                 continue;
             }
 
-            const int32_t controllerClass = objectIdClass(controller->id);
+            const int32_t controllerClass = objectLibrary->linkClass(controller->id);
 
             if (controllerClass == 0 || !ControlLink::isControllerClass(controllerClass))
+            {
+                continue;
+            }
+
+            // A plant that stands still is scenery until it feeds something.
+            if (link->linked.empty() && objectLibrary->isIdlePlant(controller->id))
             {
                 continue;
             }
@@ -1024,6 +1050,15 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
             const long controllerId = structures.m_StructureID;
             std::vector<POINT> cells(static_cast<size_t>(link->linkedCount()));
             link->getLinkedCells(cells.data(), static_cast<int32_t>(cells.size()));
+            // Once each: a power station may feed a turret by itself and by its control.
+            std::set<const EditorObject*> written;
+            const auto addOnce = [&](const EditorObject& structure)
+            {
+                if (written.insert(&structure).second)
+                {
+                    addStructureLink(database, structure, controllerId);
+                }
+            };
 
             for (const POINT& linkedCell : cells)
             {
@@ -1034,14 +1069,14 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
                     continue;
                 }
 
-                addStructureLink(database, *linked, controllerId);
+                addOnce(*linked);
 
                 if (controllerClass != OBJECT_CLASS_POWER_STATION)
                 {
                     continue;
                 }
 
-                // A power station also controls the turrets of the turret controls it is linked to.
+                // A power station also controls what the controls it is linked to have: their turrets or sensor towers.
                 for (ControlLink* controls : controlLinks)
                 {
                     if (!controls->isFor(*linked))
@@ -1054,11 +1089,11 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
 
                     for (const POINT& turretCell : turretCells)
                     {
-                        const EditorObject* turret = objectCoveringCell(turretCell.x, turretCell.y);
+                        const EditorObject* fed = objectCoveringCell(turretCell.x, turretCell.y);
 
-                        if (turret != nullptr && objectIdClass(turret->id) == OBJECT_CLASS_TURRET)
+                        if (fed != nullptr && ControlLink::controls(objectIdClass(linked->id), objectIdClass(fed->id)))
                         {
-                            addStructureLink(database, *turret, controllerId);
+                            addOnce(*fed);
                         }
                     }
 
@@ -1079,7 +1114,7 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
 
             if (objectClass == OBJECT_CLASS_TURRET &&
                 std::ranges::any_of(controlLinks, [&](const ControlLink* link)
-                                    { return link->isFor(*object) || link->isLinked(*object); }))
+                                    { return !link->isPower() && (link->isFor(*object) || link->isLinked(*object)); }))
             {
                 continue;
             }
@@ -1248,6 +1283,29 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
         ThrowCannotWrite(dispatchPath);
     }
 
+    if (!saveRows(database, name, save))
+    {
+        return false;
+    }
+
+    // The campaign file: Teditor\campaign.txt with the mission's name in it.
+    const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
+    const CString campaignPath = campaignPathOf(name);
+    FILE* file = openFile(campaignPath, "w+b");
+
+    if (file == nullptr)
+    {
+        ThrowCannotWrite(campaignPath);
+    }
+
+    std::fprintf(file, campaign.data(), static_cast<LPCTSTR>(name));
+    closeWritten(file, campaignPath);
+    writeSave(name, nullptr);
+    return true;
+}
+
+bool SingleMap::saveRows(DaoDatabase& database, const CString& name, MissionSave save)
+{
     MissionRecordSet mission(&database);
     mission.Open(dbOpenDynaset, nullptr, 0);
     CString filter;
@@ -1285,26 +1343,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
     const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
-
-    if (!rowsWritten)
-    {
-        return false;
-    }
-
-    // The campaign file: Teditor\campaign.txt with the mission's name in it.
-    const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
-    const CString campaignPath = campaignPathOf(name);
-    FILE* file = openFile(campaignPath, "w+b");
-
-    if (file == nullptr)
-    {
-        ThrowCannotWrite(campaignPath);
-    }
-
-    std::fprintf(file, campaign.data(), static_cast<LPCTSTR>(name));
-    closeWritten(file, campaignPath);
-    writeSave(name, nullptr);
-    return true;
+    return rowsWritten;
 }
 
 std::vector<EditorSaveFile> SingleMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)

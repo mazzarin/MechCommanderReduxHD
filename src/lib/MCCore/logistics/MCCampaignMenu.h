@@ -86,12 +86,17 @@ public:
     };
 
     /// <summary>The bar's tabs, in their order: BRIEFING is 1998's BRIEFING/DEPLOYMENT (the orders and the drop together).</summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): TRADE, shown in a co-op campaign alone.
     enum class MCTab : uint8_t
     {
         Briefing,
         Purchasing,
         MechBay,
+        Trade,
     };
+
+    /// <summary>Whether <paramref name="tab"/> works on the player's 'Mechs, MechWarriors and parts: every one but BRIEFING.</summary>
+    static constexpr bool OfLogistics(MCTab tab) { return tab != MCTab::Briefing; }
 
     /// <summary>
     /// A list's kind chosen with its switch, as its OnChange gives it: PURCHASING's (an MCLogisticsTabs::MCKind) or the
@@ -585,6 +590,11 @@ private:
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
     bool FillBar();
+    /// <summary>
+    /// Port-only (co-op's TRADE): its tab while every game in the room has trades; without them, BRIEFING in its
+    /// place. Whether that changed.
+    /// </summary>
+    bool FollowTrades();
     /// <summary>The operation's video's strip placed at the foot of BRIEFING's orders, as their column lies now.</summary>
     void DockVideo() const;
     MCWeight Weighed() const;
@@ -778,6 +788,8 @@ private:
     std::string _BeginWord;
     /// <summary>A match's player ready (MCDeploy::Locked): PURCHASING's and the 'MECH BAY's tabs dim, held.</summary>
     bool _Locked = false;
+    /// <summary>Port-only (Redux HD): TRADE's tab shows (MCTradeTable::Here).</summary>
+    bool _Trades = false;
     /// <summary>A unit carried by the keys: the empty slots take the focus.</summary>
     bool _KeysCarry = false;
     std::vector<MCBarPlayer> _Ours;

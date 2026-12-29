@@ -6,6 +6,8 @@
 #include <optional>
 #include <vector>
 
+class DrawnState;
+
 /// <summary>What a view of the map shows: the view position at its middle, and its tile art level.</summary>
 struct ViewPlace
 {
@@ -64,6 +66,8 @@ public:
     /// <paramref name="dc"/>, <paramref name="size"/> large, isn't drawn.
     /// </summary>
     void drawMarks(EditorMap& map, const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const;
+    /// <summary>Adds to <paramref name="state"/> what <see cref="drawMarks"/> would mark now.</summary>
+    void addMarks(EditorMap& map, DrawnState& state) const;
 
 private:
     /// <summary>How far out a mark lies, in the map's pixels at full zoom, and one on a tile of a wall or bridge.</summary>

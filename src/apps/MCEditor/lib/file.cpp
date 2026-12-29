@@ -236,7 +236,7 @@ int32_t File::open(File* _parent, uint32_t child_length, int32_t numChild)
         if (_parent->getFileClass() == PACKETFILE)
         {
             PacketFile* packets = static_cast<PacketFile*>(_parent);
-            packets->readPacket(packets->getCurrentPacket(), fileImage);
+            packets->readPacket(packets->getCurrentPacket(), {fileImage, child_length});
             return NO_ERR;
         }
 

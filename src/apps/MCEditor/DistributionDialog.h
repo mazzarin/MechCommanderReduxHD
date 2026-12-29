@@ -1,20 +1,29 @@
 #pragma once
 
+#include <expected>
+#include <functional>
+#include <optional>
+
+#include "MapPack.h"
+
 class DreditorDoc;
 
 /// <summary>
-/// Port-only (Redux HD): asks where map <paramref name="name"/>'s distribution file goes, and writes it when it's Redux
-/// HD's own (.mcgmap, MapPack.h), with who made the map and the version, which the box has too. Asked again until a file
-/// is written there, or for a .dpk can be. The map is to be saved.
+/// File > Write Distribution File of <paramref name="document"/>'s map, open in <paramref name="parent"/>: saves the map in
+/// full, asks where the file goes, and writes it: Redux HD's own (.mcgmap, MapPack.h), with who made the map and the version,
+/// which the box has too, or a .dpk for the original game's players (DistributionWrite.h). It's asked again until a file is
+/// written there.
 /// </summary>
-/// <returns>The path of the .dpk to write, for the original game's players; empty when there's none to.</returns>
-CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& name);
+void writeDistributionFile(CWnd& parent, DreditorDoc& document);
 
-/// <summary>Plays the sound a distribution file is done with.</summary>
-void playDistributionSound();
+/// <summary>Writes a distribution file, or gives why it couldn't be: empty when the map maker gave it up.</summary>
+using WriteDistribution = std::function<std::expected<void, CString>(const CString& path, const MapPackAsked& asked)>;
 
 /// <summary>
-/// Port-only (Redux HD): plays that sound for the distribution file <paramref name="path"/>, or says that it couldn't be
-/// written when it isn't <paramref name="isWritten"/>. The original played it either way.
+/// Asks in <paramref name="parent"/> where the distribution file of the map or campaign with the files' name
+/// <paramref name="name"/> goes and what it says, and again until <paramref name="write"/> has written it. Only a map
+/// <paramref name="canBeDpk"/>.
 /// </summary>
-void tellDistributionFile(const CString& path, bool isWritten);
+/// <returns>Its path; none when the box was cancelled.</returns>
+std::optional<CString> askDistributionFile(CWnd& parent, const CString& name, bool canBeDpk,
+                                           const WriteDistribution& write);

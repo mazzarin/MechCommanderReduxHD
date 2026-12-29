@@ -13,6 +13,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
 #include "object/MCBuilding.h"
+#include "object/MCBuildingName.h"
 #include "object/MCForces.h"
 #include "object/MCGate.h"
 #include "object/MCGroundVehicle.h"
@@ -465,23 +466,7 @@ namespace
             return 0;
         }
 
-        const std::string name = LoadGameString(static_cast<uint32_t>(stringId), 0xfe);
-
-        if (object->ObjectClass == MCObjectClass::Building)
-        {
-            static_cast<MCBuilding&>(*object).Name = name;
-        }
-
-        if (object->ObjectClass == MCObjectClass::TreeBuilding)
-        {
-            static_cast<MCTreeBuilding&>(*object).Name = name;
-        }
-
-        if (object->ObjectClass == MCObjectClass::Turret)
-        {
-            static_cast<MCTurret&>(*object).Name = name;
-        }
-
+        MCNameBuilding(*object, LoadGameString(static_cast<uint32_t>(stringId), 0xfe));
         return 0;
     }
 

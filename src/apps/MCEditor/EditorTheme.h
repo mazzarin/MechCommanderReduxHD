@@ -1,39 +1,9 @@
 #pragma once
 
+#include "ThemeColors.h"
+
 // The editor's look (Redux HD): its colours, dark or light, its fonts and sizes at the screen's scale, and the painting
 // its windows share. The frame's bars and menus take it through EditorVisualManager, the dialogs through DialogTheme.
-
-/// <summary>The colours of the editor's windows.</summary>
-struct ThemeColors
-{
-    /// <summary>The title bar and a dialog's heading.</summary>
-    COLORREF title;
-    /// <summary>The menu bar, the tool bars, the status bar and the dialogs.</summary>
-    COLORREF bar;
-    /// <summary>The docked panes and the open menus.</summary>
-    COLORREF pane;
-    /// <summary>Text, quieter text, and text that can't be used now.</summary>
-    COLORREF text;
-    COLORREF dimText;
-    COLORREF disabledText;
-    /// <summary>The line between two areas.</summary>
-    COLORREF line;
-    /// <summary>A field or button, its outline, and the outline's stronger lower edge.</summary>
-    COLORREF field;
-    COLORREF edge;
-    COLORREF underEdge;
-    /// <summary>What the cursor is over, and what is switched on.</summary>
-    COLORREF hover;
-    COLORREF on;
-    /// <summary>The accent, and text on it.</summary>
-    COLORREF accent;
-    COLORREF onAccent;
-    /// <summary>The ground a thumbnail lies on.</summary>
-    COLORREF tile;
-    /// <summary>The signs of what stops a save and of a warning.</summary>
-    COLORREF stop;
-    COLORREF warning;
-};
 
 /// <summary>The editor's theme: one for the process, started by the application.</summary>
 class EditorTheme
@@ -108,6 +78,11 @@ private:
 
 /// <summary>Fills <paramref name="rect"/> with <paramref name="color"/>.</summary>
 void fillRect(HDC dc, const RECT& rect, COLORREF color);
+/// <summary>
+/// Fills <paramref name="line"/> of a list with the list's <paramref name="ground"/>, or as a line that's
+/// <paramref name="isPicked"/>.
+/// </summary>
+void fillListLine(HDC dc, const RECT& line, COLORREF ground, bool isPicked);
 /// <summary>
 /// Fills <paramref name="rect"/> with <paramref name="fill"/>, its corners rounded by <paramref name="radius"/>, and
 /// outlines it with <paramref name="edge"/>, <paramref name="edgeWidth"/> wide.

@@ -25,12 +25,14 @@
     <ClCompile Include="MCContentAtStart.cpp" />
     <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
+    <ClCompile Include="MCEditorApp.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
     <ClCompile Include="MCMemorySystemWin.cpp" />
     <ClCompile Include="MCSystemTrustWin.cpp" />
     <ClCompile Include="MCTelemetryWin.cpp" />
+    <ClCompile Include="MCTouchpadWatchWin.cpp" />
     <ClCompile Include="MCWebSocketWin.cpp" />
     <ClCompile Include="stdafx.cpp" />
     <ClCompile Include="tests\AblRuntimeTests.cpp">
@@ -64,6 +66,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\CameraTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CampaignBoxTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\CampaignEventTests.cpp">
@@ -144,16 +149,58 @@
     <ClCompile Include="tests\EarthquakeTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorAppTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorBuildingBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorCampaignBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorDrawnMapTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorDropZoneBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorEventBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorEventTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorFieldTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\EditorMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorObjectiveTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorPacketTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorPlayTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorUnitBoxTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowFileTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowInputTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowPaneTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\EditorWriterTests.cpp">
@@ -516,6 +563,9 @@
     <ClCompile Include="tests\ScreenInput.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\ScriptCheckTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\SdlPresenterResetTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -618,6 +668,7 @@
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
+    <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
@@ -625,6 +676,7 @@
     <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
+    <ClInclude Include="MCTouchpadWatch.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="MCWinHttpRefusal.h" />
@@ -641,6 +693,12 @@
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\EditorCampaign.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorGlobalMap.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\EditorPlayedMap.h">
       <Filter>tests</Filter>
     </ClInclude>
@@ -648,6 +706,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\EditorTestGame.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorWindowRun.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeGamesService.h">
@@ -810,6 +871,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCWavesMap.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\NamedBuilding.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">

@@ -11,6 +11,8 @@ struct MCScriptPlace
 {
     int32_t X = 0;
     int32_t Y = 0;
+
+    bool operator==(const MCScriptPlace&) const = default;
 };
 
 /// <summary>The scripts' names for the forces (UnitConst.abi, MisConst.abi).</summary>

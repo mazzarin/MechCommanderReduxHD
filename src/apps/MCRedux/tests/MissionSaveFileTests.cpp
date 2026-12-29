@@ -60,6 +60,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "ui/MCRmlDialog.h"
 
+#include <RmlUi/Core/Element.h>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -529,6 +530,18 @@ namespace
         return notice != nullptr && notice->PlateShown() ? notice->Words() : std::string();
     }
 
+    /// <summary>Whether the notice's words lie within its plate, as the next frame lays them out.</summary>
+    bool NoticeHoldsItsWords()
+    {
+        MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+        const std::shared_ptr<MCBattleNotice> notice = MCBattleNotice::Made();
+        const MCOptionalRef<Rml::Element> plate =
+            notice != nullptr ? notice->ElementById("plate") : MCOptionalRef<Rml::Element>(std::nullopt);
+        return plate.has_value() && plate->get().GetClientWidth() > 0.0f &&
+               plate->get().GetScrollWidth() <= plate->get().GetClientWidth() &&
+               plate->get().GetScrollHeight() <= plate->get().GetClientHeight();
+    }
+
     /// <summary>The save's battle come in: the change over, the pause menu over it.</summary>
     void ComesInPaused()
     {
@@ -622,6 +635,8 @@ TEST_CASE_ISOLATED("game: a solo mission's script tells its lines over the battl
     CHECK_EQ(NoticeWords(), "Two.");
     MCBattleNotice::Say("Saved.");
     CHECK_EQ(NoticeWords(), "Saved.");
+    CHECK(NoticeHoldsItsWords());
+    MCScreenInput::SaveWindowShot("quick_save_notice");
 
     for (const std::string_view line : {"4", "5", "6", ""})
     {
@@ -634,7 +649,16 @@ TEST_CASE_ISOLATED("game: a solo mission's script tells its lines over the battl
     TacticalInterface()->ShowScriptLine("Renegade reinforcements head for the tower. Hold it until the dropship lands, "
                                         "and keep the gates to the north closed: nothing else stands in their way.");
     REQUIRE(WaitFor([] { return !NoticeWords().empty(); }));
+    CHECK(NoticeHoldsItsWords());
     MCScreenInput::SaveWindowShot("mission_line");
+
+    // And one with no space to break it at.
+    constexpr size_t WordLetters = 100;
+    const std::string before = NoticeWords();
+    TacticalInterface()->ShowScriptLine(std::string(WordLetters, 'W'));
+    REQUIRE(WaitFor([&before] { return NoticeWords() != before && !NoticeWords().empty(); }));
+    CHECK(NoticeHoldsItsWords());
+    MCScreenInput::SaveWindowShot("mission_word");
 }
 
 /// <summary>

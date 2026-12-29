@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "MissionRecovery.h"
-#include "DialogTheme.h"
 #include "EditorFiles.h"
-#include "resource.h"
+#include "EditorPath.h"
 
-#include <algorithm>
+#ifndef MC_EDITOR_PORTABLE
 #include <direct.h>
-#include <fstream>
+#endif
+#include <algorithm>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -22,6 +22,11 @@ namespace
     /// <summary>What the copy file calls a match map and a single-player one.</summary>
     const char* const MATCH_MAP = "match";
     const char* const SOLO_MAP = "solo";
+    /// <summary>
+    /// There beside it for a map a save of which loses something its script does: a line in the copy's own file would have
+    /// an earlier editor pass over the copy.
+    /// </summary>
+    const char* const SCRIPT_LOST_FILE = "\\script-lost.txt";
     /// <summary>The mission database.</summary>
     const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
     /// <summary>What SQLite adds to a database's name for the file it undoes an unfinished change from.</summary>
@@ -49,14 +54,18 @@ namespace
     {
         const CString path = slotFolder(EditorDataPath(), slot) + COPY_FILE;
         WIN32_FILE_ATTRIBUTE_DATA attributes = {};
-        std::ifstream file(static_cast<LPCTSTR>(path));
+        FileIn file(path);
         std::string name;
         std::string map;
         std::string kind;
 
         if (GetFileAttributesExA(path, GetFileExInfoStandard, &attributes) == FALSE || !std::getline(file, name) ||
-            !std::getline(file, map) || !std::getline(file, kind) || name.empty() ||
-            (kind != MATCH_MAP && kind != SOLO_MAP))
+            !std::getline(file, map) || !std::getline(file, kind) || name.empty())
+        {
+            return std::nullopt;
+        }
+
+        if (kind != MATCH_MAP && kind != SOLO_MAP)
         {
             return std::nullopt;
         }
@@ -73,7 +82,23 @@ namespace
                             .path = map.c_str(),
                             .multiplayer = kind == MATCH_MAP,
                             .written = attributes.ftLastWriteTime,
-                            .notes = std::move(notes)};
+                            .notes = std::move(notes),
+                            .isScriptLost = GetFileAttributesA(slotFolder(EditorDataPath(), slot) + SCRIPT_LOST_FILE) !=
+                                            INVALID_FILE_ATTRIBUTES};
+    }
+
+    /// <summary>Makes the file <paramref name="path"/>, empty, or leaves none there.</summary>
+    /// <returns>Whether it is there or not as <paramref name="isThere"/> says.</returns>
+    bool mark(const CString& path, bool isThere)
+    {
+        if (isThere)
+        {
+            FileOut file(path);
+            file.close();
+            return static_cast<bool>(file);
+        }
+
+        return DeleteFileA(path) != FALSE || GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES;
     }
 
     /// <summary>Deletes the file that says the copy in the folder <paramref name="folder"/> is whole.</summary>
@@ -124,7 +149,7 @@ void ForgetRecoveryCopy(int32_t slot)
 
 CString RecoveryTime(const RecoveryCopy& copy)
 {
-    return COleDateTime(copy.written).Format(0, LANG_USER_DEFAULT);
+    return COleDateTime(copy.written).Format();
 }
 
 RecoveryFolder::RecoveryFolder(int32_t slot) : _slot(slot), _gameFolder(EditorDataPath())
@@ -194,8 +219,13 @@ bool RecoveryFolder::prepare()
 
 bool RecoveryFolder::complete(const RecoveryCopy& copy)
 {
+    if (!mark(EditorDataPath() + SCRIPT_LOST_FILE, copy.isScriptLost))
+    {
+        return false;
+    }
+
     const CString path = EditorDataPath() + COPY_FILE;
-    std::ofstream file(static_cast<LPCTSTR>(path));
+    FileOut file(path);
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
          << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';

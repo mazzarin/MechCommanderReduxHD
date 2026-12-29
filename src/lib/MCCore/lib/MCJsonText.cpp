@@ -545,17 +545,22 @@ namespace
                 names.push_back(std::move(keys[from]));
             }
 
-            // The one that was first may have stood right after the bracket: it's now set out as the first is.
             const auto first = std::ranges::find(order, size_t{0}, &std::pair<ptrdiff_t, size_t>::second);
-
-            if (MCPiece& piece = moved[static_cast<size_t>(first - order.begin())];
-                !HasLine(piece.Lead) && !HasComment(piece.Lead))
-            {
-                piece.Lead = LayoutOf(moved.front().Lead);
-            }
-
+            SetInAsNext(moved[static_cast<size_t>(first - order.begin())], moved.front());
             pieces = std::move(moved);
             keys = std::move(names);
+        }
+
+        /// <summary>
+        /// Sets in <paramref name="piece"/>, once the first, as <paramref name="beside"/> is: it may have stood right after
+        /// the bracket.
+        /// </summary>
+        static void SetInAsNext(MCPiece& piece, const MCPiece& beside)
+        {
+            if (!HasLine(piece.Lead) && !HasComment(piece.Lead))
+            {
+                piece.Lead = LayoutOf(beside.Lead);
+            }
         }
 
         std::string Copied(size_t from, size_t to) const { return std::string(_text.substr(from, to - from)); }
@@ -787,31 +792,45 @@ namespace
                 }
             }
 
-            const bool same = after.size() == before.size() && std::ranges::all_of(kept, &MCPiece::IsOld);
+            const std::optional<size_t> first = [&from]() -> std::optional<size_t>
+            {
+                const auto place = std::ranges::find(from, std::optional<size_t>(0));
+                return place != from.end() ? std::optional(static_cast<size_t>(place - from.begin())) : std::nullopt;
+            }();
+
+            if (first.has_value() && *first > 0)
+            {
+                SetInAsNext(kept[*first], kept.front());
+            }
+
+            bool same = after.size() == before.size();
+
+            for (size_t i = 0; i < from.size() && same; i++)
+            {
+                same = from[i] == i;
+            }
+
             return same ? InPlace(node, kept) : Rebuilt(node, kept, closing);
         }
 
         /// <summary>
         /// For each value of <paramref name="after"/>, the one of <paramref name="before"/> it was: the longest run of
-        /// the same values in the same order, then those between two of them taken in turn.
+        /// the same values in the same order, then the same ones that moved, then those between two of the run taken in
+        /// turn.
         /// </summary>
         static std::vector<std::optional<size_t>> Matched(const MCOrderedJson& before, const MCOrderedJson& after)
         {
             const size_t rows = before.size();
             const size_t cols = after.size();
             std::vector<std::optional<size_t>> from(cols);
-            size_t row = 0;
-            size_t col = 0;
+            std::vector<uint8_t> isTaken(rows);
+            // The run's pairs, and the ends of both lists.
+            std::vector<std::pair<size_t, size_t>> run;
 
-            const auto inTurn = [&](size_t rowEnd, size_t colEnd)
+            const auto take = [&](size_t r, size_t c)
             {
-                for (; row < rowEnd && col < colEnd; row++, col++)
-                {
-                    from[col] = row;
-                }
-
-                row = rowEnd;
-                col = colEnd;
+                from[c] = r;
+                isTaken[r] = 1;
             };
 
             if (rows * cols <= PairsMost)
@@ -833,10 +852,8 @@ namespace
                 {
                     if (MCJsonText::Same(before[r], after[c]))
                     {
-                        inTurn(r, c);
-                        from[col++] = row++;
-                        r++;
-                        c++;
+                        take(r, c);
+                        run.emplace_back(r++, c++);
                     }
                     else if (longest[r + 1][c] >= longest[r][c + 1])
                     {
@@ -847,9 +864,45 @@ namespace
                         c++;
                     }
                 }
+
+                for (size_t c = 0; c < cols; c++)
+                {
+                    for (size_t r = 0; r < rows && !from[c].has_value(); r++)
+                    {
+                        if (isTaken[r] == 0 && MCJsonText::Same(before[r], after[c]))
+                        {
+                            take(r, c);
+                        }
+                    }
+                }
             }
 
-            inTurn(rows, cols);
+            run.emplace_back(rows, cols);
+            size_t row = 0;
+            size_t col = 0;
+
+            for (const auto& [rowEnd, colEnd] : run)
+            {
+                while (row < rowEnd && col < colEnd)
+                {
+                    if (isTaken[row] != 0)
+                    {
+                        row++;
+                    }
+                    else if (from[col].has_value())
+                    {
+                        col++;
+                    }
+                    else
+                    {
+                        take(row++, col++);
+                    }
+                }
+
+                row = rowEnd + 1;
+                col = colEnd + 1;
+            }
+
             return from;
         }
 
@@ -910,6 +963,15 @@ namespace
                 pieces.front().Lead = HasLine(lead) ? LayoutOf(lead) : (HasComment(lead) ? " " : lead);
             }
 
+            if (pieces.empty())
+            {
+                closing = HasComment(closing) ? closing : "";
+            }
+            else if (!HasLine(closing) && HasLine(pieces.back().Lead))
+            {
+                closing += "\n" + std::string(IndentAt(node.Start), ' ');
+            }
+
             for (size_t i = 0; i < pieces.size(); i++)
             {
                 const MCPiece& piece = pieces[i];
@@ -924,15 +986,6 @@ namespace
                 {
                     text += "\n";
                 }
-            }
-
-            if (pieces.empty())
-            {
-                closing = HasComment(closing) ? closing : "";
-            }
-            else if (!HasLine(closing) && HasLine(pieces.back().Lead))
-            {
-                closing += "\n" + std::string(IndentAt(node.Start), ' ');
             }
 
             return text + closing + _text[node.End - 1];
@@ -1035,6 +1088,55 @@ bool MCJsonText::Same(const MCOrderedJson& a, const MCOrderedJson& b)
     }
 
     return a == b;
+}
+
+std::vector<std::string> MCJsonText::Comments(std::string_view text)
+{
+    std::vector<std::string> comments;
+
+    // One that isn't ended can't be told from what follows it.
+    if (!Read(text).has_value())
+    {
+        return comments;
+    }
+
+    bool isInQuotes = false;
+
+    for (size_t at = 0; at < text.size();)
+    {
+        if (!isInQuotes && IsComment(text, at))
+        {
+            const size_t end = CommentEnd(text, at);
+            std::string comment(text.substr(at, end - at));
+            std::erase(comment, '\r');
+            comment.erase(comment.find_last_not_of(Spaces) + 1);
+            comments.push_back(std::move(comment));
+            at = end;
+            continue;
+        }
+
+        // What a \ is before is no quote that ends the text.
+        const bool isPair = isInQuotes && text[at] == '\\';
+        isInQuotes = isInQuotes != (text[at] == '"');
+        at += isPair ? 2 : 1;
+    }
+
+    return comments;
+}
+
+std::vector<std::string> MCJsonText::LostComments(std::string_view before, std::string_view after)
+{
+    std::vector<std::string> lost = Comments(before);
+
+    for (const std::string& kept : Comments(after))
+    {
+        if (const auto same = std::ranges::find(lost, kept); same != lost.end())
+        {
+            lost.erase(same);
+        }
+    }
+
+    return lost;
 }
 
 std::string MCJsonText::Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after,

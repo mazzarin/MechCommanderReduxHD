@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCMechWarrior.h"
+#include "ai/MCOpenedGround.h"
 #include "lib/MCFatal.h"
 #include "lib/MCSameMaths.h"
 #include "main/MCMissionGlobals.h"
@@ -594,6 +595,15 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         const int32_t longRange = LongRangeMovementEnabled[teamId == MCForces::RenegadesId ? MCForces::ClanId : teamId];
         const bool startAreaOpen = startArea >= 0 && GlobalMoveMap().Areas[startArea].Closed == 0;
 
+        // Port-only (Redux HD): whether ground opened in the battle may make a way where 1998's areas have none, for a unit
+        // whose routes go by it (object/MCGroupMoves.h). Looked at only where they have none.
+        const auto mayGoByOpenedGround = [&]
+        {
+            return MCGroupMoves::Searches(*mover) &&
+                   MCOpenedGround::MayJoin(GlobalMoveMap(), GameMap(), {startTileR, startTileC},
+                                           {goalTileR, goalTileC});
+        };
+
         next = Next::GlobalPath;
         bool planLocal = simple;
 
@@ -671,7 +681,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
 
         if (next == Next::GlobalPath)
         {
-            if (planLocal && numSteps < 1 && startArea == -1)
+            if (planLocal && numSteps < 1 && startArea == -1 && !mayGoByOpenedGround())
             {
                 // No local path out of an area-less tile: first walk out as an alarm order.
                 Assert(pathNum == 0 || pathNum == 1, static_cast<uint32_t>(pathNum),
@@ -698,14 +708,15 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             if (startAreaOpen)
             {
                 numGlobalSteps = GlobalMoveMap().CalcPath(startArea, goalArea, MoveOrders.GlobalPath);
+            }
 
-                // Port-only (Redux HD): a group's unit by the shortest walk (object/MCGroupMoves.h), where there's any: in
-                // one area too, whose parts may join only by way of another.
-                if (numGlobalSteps > 0 || startArea == goalArea)
-                {
-                    const int32_t walked = MCGroupMoves::PlanRoute(*mover, start, goal);
-                    numGlobalSteps = walked > 0 ? walked : numGlobalSteps;
-                }
+            // Port-only (Redux HD): a group's unit by the shortest walk (object/MCGroupMoves.h), where there's any: in one
+            // area too, whose parts may join only by way of another, and by ground opened in the battle.
+            if (numGlobalSteps > 0 || (startAreaOpen && startArea == goalArea) ||
+                ((startAreaOpen || startArea == -1) && mayGoByOpenedGround()))
+            {
+                const int32_t walked = MCGroupMoves::PlanRoute(*mover, start, goal);
+                numGlobalSteps = walked > 0 ? walked : numGlobalSteps;
             }
 
             if (numGlobalSteps == -1)
@@ -783,9 +794,10 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
 
             const int32_t lastStep = MoveOrders.NumGlobalSteps - 1;
 
-            // Port-only (Redux HD): sent to the cell just past a door, a group's unit is there once through it. 1998's
-            // looks for a way from that cell to itself, finds none, and looks again for as long as the unit stands there.
-            if (step != 0 && step == lastStep && MCGroupMoves::Plans(*mover) &&
+            // Port-only (Redux HD): sent to the cell just past a door, a unit on a route of MCGroupMoves' is there once
+            // through it. 1998's looks for a way from that cell to itself, finds none, and looks again for as long as the
+            // unit stands there.
+            if (step != 0 && step == lastStep && (MCGroupMoves::Plans(*mover) || !MoveOrders.Route.empty()) &&
                 MCScenarioMap::MapCellAt(start) == MCScenarioMap::MapCellAt(MoveOrders.OriginalGlobalGoal[1]))
             {
                 MoveOrders.NumGlobalSteps--;
@@ -803,7 +815,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
 
             MCGlobalPathStep& curStep = MoveOrders.GlobalPath[step];
 
-            if (step < lastStep && GlobalMoveMap().Doors[curStep.GoalDoor].Open == 0)
+            if (step < lastStep && MCOpenedGround::LegDoor(GlobalMoveMap(), GameMap(), curStep.GoalDoor).Open == 0)
             {
                 // The door out is shut: plan again from the start.
                 LastMoveCalcErr = -11;
@@ -846,6 +858,13 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
                 if (numSteps >= 1 && selectionIndex > 0 && !MCGroupMoves::Plans(*mover))
                 {
                     numSteps -= (selectionIndex / GroupMoveTrailLen[1]) * GroupMoveTrailLen[0];
+
+                    // Port-only (Redux HD): nor is one on a walk by opened ground, whose last leg can be a step long where
+                    // 1998's route round had more.
+                    if (!MoveOrders.Route.empty())
+                    {
+                        numSteps = std::max(numSteps, 1);
+                    }
 
                     if (numSteps < 1)
                     {
@@ -1101,7 +1120,7 @@ auto MCMechWarrior::MovingOverBlownBridge() -> int
         // Port fix: the original read the leg before the first, the step back a failed first leg leaves.
         for (int32_t step = std::max<int32_t>(MoveOrders.CurGlobalStep, 0); step < MoveOrders.NumGlobalSteps; step++)
         {
-            const MCGlobalMapArea& area = GlobalMoveMap().Areas[MoveOrders.GlobalPath[step].ThruArea];
+            const MCGlobalMapArea area = MCOpenedGround::LegArea(GlobalMoveMap(), MoveOrders.GlobalPath[step].ThruArea);
 
             if (area.Type != 1 && area.Type != 2)
             {

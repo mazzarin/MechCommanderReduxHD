@@ -4,12 +4,15 @@
 #include <charconv>
 #include <expected>
 #include <format>
+#include <functional>
+#include <numeric>
 #include <set>
 #include <span>
 #include <sstream>
 #include <tuple>
 #include <utility>
 
+#include "BuildingLooks.h"
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "EditorMap.h"
@@ -26,7 +29,7 @@
 #include "PilotRecord.h"
 #include "StaticObject.h"
 #include "UnitBrain.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "mission/MCOrdersScript.h"
 #include "platform/MCWindows1252.h"
 
@@ -34,6 +37,8 @@ namespace
 {
     /// <summary>The lines of a script that a note each quotes; of more, one note says how many there are.</summary>
     constexpr size_t LINES_QUOTED = 20;
+    /// <summary>The units or buildings that a note each names; of more, one note names the first.</summary>
+    constexpr size_t PIECES_NAMED = 3;
     /// <summary>The longest line a note quotes.</summary>
     constexpr size_t MOST_QUOTED = 120;
     /// <summary>The most notes a map gets; of more, one says how many there are.</summary>
@@ -117,6 +122,12 @@ namespace
         return MCMissionWords::MatchSides[static_cast<size_t>(side)];
     }
 
+    /// <summary>The same in a sentence: "the third side".</summary>
+    std::string sideInSentence(int32_t side)
+    {
+        return std::format("{}{}", side == MCMapSide::Third ? "the " : "", sideName(side));
+    }
+
     /// <summary>A file's text (Windows-1252, one letter a byte) in a note, cut where it is too long.</summary>
     std::string inQuotes(std::string_view text)
     {
@@ -188,8 +199,7 @@ namespace
                 // Its size unpacked, then its data.
                 const size_t size = end - start - NumberSize;
                 std::vector<uint8_t> unpacked(size * MostOfACode);
-                const int32_t length =
-                    LZDecomp(unpacked.data(), bytes.data() + start + NumberSize, static_cast<uint32_t>(size));
+                const int32_t length = LZDecomp(unpacked, std::span(bytes).subspan(start + NumberSize, size));
                 packet.assign(unpacked.begin(), unpacked.begin() + length);
             }
         }
@@ -246,6 +256,9 @@ namespace
         std::optional<int32_t> alignment;
         /// <summary>What it controls, in the script's order.</summary>
         std::vector<EditorObject*> controlled;
+        /// <summary>Its name for a player and its animation (EditorObject::label, animation).</summary>
+        std::string label;
+        int32_t animation = 0;
     };
 
     /// <summary>What a check of an objective asks.</summary>
@@ -275,6 +288,12 @@ namespace
         std::array<std::optional<int32_t>, 3> point;
     };
 
+    /// <summary>The name of the script the settings <paramref name="fit"/> of the mission <paramref name="mission"/> give.</summary>
+    std::string scriptOf(const FitText& fit, const std::string& mission)
+    {
+        return fit.find("Script", "ScenarioScript").value_or(mission);
+    }
+
     /// <summary>Reads a finished map's mission onto its ground: <see cref="readMissionBack"/>.</summary>
     class MissionReader
     {
@@ -285,20 +304,22 @@ namespace
             , _database(database)
             , _finished(finished)
             , _read(read)
+            , _fitText(fit)
             , _fit(fit)
-            , _script(read, _fit.find("Script", "ScenarioScript").value_or(finished.Mission))
+            , _script(read, scriptOf(_fit, finished.Mission))
         {
         }
 
         MissionReadBack run()
         {
-            findOldNumbers();
             putMission(_map, settings());
             readTexts();
 
             noteUnreadFiles();
 
+            findNumbersByCell();
             readBuildings();
+            readLabels();
             const std::vector<ScriptCheck> checks = _script.checks();
             readStations(checks);
             placeBuildings();
@@ -308,9 +329,12 @@ namespace
             checkKept();
             checkWritten();
 
+            _result.IsScriptLost = _result.IsScriptLost || !_script.missing.empty() || _script.hasMoreFiles ||
+                                   _script.hasMoreLines || !_ownBrains.empty();
+
             if (_notesLeftOut > 0)
             {
-                _result.Notes.push_back(std::format("{} more notes are left out.", _notesLeftOut));
+                _result.Notes.push_back(std::format("There are {} more differences.", _notesLeftOut));
             }
 
             return std::move(_result);
@@ -320,6 +344,12 @@ namespace
         template <typename... Values> void note(std::format_string<Values...> text, Values&&... values)
         {
             std::string said = std::format(text, std::forward<Values>(values)...);
+
+            // A team's name, "team 1", may come first.
+            if (!said.empty() && said.front() >= 'a' && said.front() <= 'z')
+            {
+                said.front() = static_cast<char>(said.front() - 'a' + 'A');
+            }
 
             if (std::ranges::contains(_result.Notes, said))
             {
@@ -343,8 +373,7 @@ namespace
         {
             if (text.size() > most)
             {
-                note("{} has {} letters, and a mission's text takes {}: the rest is left out.", what, text.size(),
-                     most);
+                note("{} has {} letters. Your copy keeps the first {}.", what, text.size(), most);
                 text.resize(most);
             }
 
@@ -360,18 +389,17 @@ namespace
         {
             for (const std::string& file : _script.missing)
             {
-                note("The script's file {} isn't there, so nothing it does is read.", inQuotes(file));
+                note("The script file {} is missing. The editor cannot read what it does.", inQuotes(file));
             }
 
             if (_script.hasMoreFiles)
             {
-                note("The script has more files than are read, {}: what the rest do isn't read.",
-                     _script.files.size() + _script.missing.size());
+                note("The script has too many files. The editor read {} of them.", _script.files.size());
             }
 
             if (_script.hasMoreLines)
             {
-                note("The script has more lines than are read, {}: what the rest do isn't read.", _script.lines.size());
+                note("The script has too many lines. The editor read the first {}.", _script.lines.size());
             }
         }
 
@@ -384,7 +412,7 @@ namespace
 
             if (kept != value)
             {
-                note("{} is {}, and a mission's text takes {} to {}: {} it is.", what, value, least, most, kept);
+                note("{} is {}. The editor allows {} to {}, so your copy has {}.", what, value, least, most, kept);
             }
 
             return kept;
@@ -404,16 +432,15 @@ namespace
             const int32_t both = room.whole(POINTS_BLOCK, "numPoints", read.ResourcePoints);
             read.ResourcePoints = limited(room.whole(POINTS_BLOCK, MCTeamPointsKeys[team], both), 0,
                                           MCMissionLimit::ResourcePoints, std::format("{}'s resource points", name));
-            read.DropWeight =
-                limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight), MCMissionLimit::DropWeightLeast,
-                        MCMissionLimit::DropWeightMatch, "The drop weight");
+            read.DropWeight = limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight),
+                                      MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight, "The drop weight");
             read.SmallArtillery = strikes("NumSmallStrikes", "small artillery strikes");
             read.LargeArtillery = strikes("NumLargeStrikes", "large artillery strikes");
             read.SensorProbes = strikes("NumSensorStrikes", "sensor probes");
 
             if (_fit.whole(words.artilleryBlock, "NumCameraStrikes") != 0)
             {
-                note("{} has camera drones, which a match's text doesn't give.", name);
+                note("{} has camera drones. Your copy will not have them.", name);
             }
 
             return read;
@@ -429,15 +456,15 @@ namespace
 
             if (roomText.empty())
             {
-                note("It has no room file ({}), so its description, resource points and match options are the map "
-                     "editor's own.",
+                note("The map has no room file ({}). Its description, resource points and match options are the "
+                     "editor's standard ones.",
                      inQuotes(_finished.RoomFile));
             }
 
             if (room.find("Side0Units", "Slot0UnitProfile").has_value() ||
                 room.find("Side1Units", "Slot0UnitProfile").has_value())
             {
-                note("The room gives each team's players mechs of its own, which a mission's text doesn't.");
+                note("The map gives the players their own 'Mechs. Your copy will not have them.");
             }
 
             for (size_t team = 0; team < TEAMS; team++)
@@ -510,7 +537,7 @@ namespace
 
             if (over > 0)
             {
-                note("{} is {} seconds, and a mission's text takes whole minutes past {}: {} minutes it is.", what,
+                note("{} is {} seconds. After {}, the editor uses whole minutes, so your copy has {} minutes.", what,
                      kept, MCUnitEntryTimeText(MCUnitEntry::Latest), kept / SECONDS_A_MINUTE);
             }
 
@@ -567,27 +594,81 @@ namespace
             return x.has_value() && y.has_value() ? groundAt(*x, *y) : std::nullopt;
         }
 
-        /// <summary>
-        /// Whether the places of drop zone <paramref name="block"/> for a force's mechs are the ones a save writes: the
-        /// corners of a square of 100 map units, all facing the same way.
-        /// </summary>
-        bool isEditorsZone(const std::string& block)
+        /// <summary>A number of <paramref name="block"/>, <paramref name="start"/> for one it hasn't.</summary>
+        double numberIn(const std::string& block, std::string_view key, size_t unit, double start)
         {
-            constexpr double Side = 100.0;
-            constexpr std::array<std::pair<double, double>, 4> Places{
-                {{0.0, 0.0}, {0.0, -Side}, {Side, 0.0}, {Side, -Side}}};
-            bool isIt = _fit.whole(block, "NumSlots", static_cast<int32_t>(Places.size())) ==
-                        static_cast<int32_t>(Places.size());
+            return _fit.number(block, std::format("{}{}", key, unit)).value_or(start);
+        }
 
-            for (size_t place = 0; place < Places.size(); place++)
+        /// <summary>
+        /// How many times the size of the editor's the square of <paramref name="block"/>'s units is, if it goes
+        /// <paramref name="way"/>.
+        /// </summary>
+        std::optional<double> spacingOf(const std::string& block, size_t way)
+        {
+            // A place is in whole units of the world.
+            constexpr double Near = 1.0;
+            const MCDropZone::Square& square = MCDropZone::Squares[way];
+            std::array<std::pair<double, double>, MCDropZone::Others> places;
+
+            for (size_t i = 0; i < places.size(); i++)
             {
-                const auto [x, y] = Places[place];
-                isIt = isIt && _fit.number(block, std::format("OffsetX{}", place)).value_or(x) == x &&
-                       _fit.number(block, std::format("OffsetY{}", place)).value_or(y) == y &&
-                       _fit.number(block, std::format("Rotation{}", place)).value_or(0.0) == 0.0;
+                places[i] = {numberIn(block, "OffsetX", i + 1, square[i].X),
+                             numberIn(block, "OffsetY", i + 1, square[i].Y)};
             }
 
-            return isIt;
+            const double spacing = std::hypot(places[0].first, places[0].second) / std::hypot(square[0].X, square[0].Y);
+            const bool isSquare = std::ranges::equal(places, square,
+                                                     [spacing](const auto& place, const MCDropZone::Offset& offset)
+                                                     {
+                                                         return std::abs(place.first - spacing * offset.X) <= Near &&
+                                                                std::abs(place.second - spacing * offset.Y) <= Near;
+                                                     });
+            return isSquare && spacing > 0.0 ? std::optional(spacing) : std::nullopt;
+        }
+
+        /// <summary>
+        /// The way the square of <paramref name="block"/>'s units goes; notes in <paramref name="isExact"/> one the editor
+        /// hasn't.
+        /// </summary>
+        int32_t squareIn(const std::string& block, bool& isExact)
+        {
+            constexpr int32_t Units = static_cast<int32_t>(MCDropZone::Others) + 1;
+            const bool isWhole = _fit.whole(block, "NumSlots", Units) == Units &&
+                                 numberIn(block, "OffsetX", 0, 0.0) == 0.0 && numberIn(block, "OffsetY", 0, 0.0) == 0.0;
+
+            for (size_t way = 0; way < MCDropZone::Squares.size(); way++)
+            {
+                if (const std::optional<double> spacing = spacingOf(block, way); spacing.has_value())
+                {
+                    isExact = isExact && isWhole && *spacing == 1.0;
+                    return static_cast<int32_t>(way);
+                }
+            }
+
+            isExact = false;
+            return 0;
+        }
+
+        /// <summary>
+        /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face
+        /// another, or between two.
+        /// </summary>
+        int32_t facingIn(const std::string& block, bool& isExact)
+        {
+            const double first = numberIn(block, "Rotation", 0, 0.0);
+            const auto ways = static_cast<int32_t>(MCMissionWords::Ways.size());
+            const auto nearest = static_cast<int32_t>(
+                std::lround(std::remainder(first, MCDropZone::WholeTurn) / MCDropZone::DegreesAWay));
+            const int32_t facing = (nearest + ways) % ways;
+
+            for (size_t unit = 0; unit <= MCDropZone::Others; unit++)
+            {
+                const double apart = numberIn(block, "Rotation", unit, first) - MCDropZone::DegreesOf(facing);
+                isExact = isExact && std::remainder(apart, MCDropZone::WholeTurn) == 0.0;
+            }
+
+            return facing;
         }
 
         /// <summary>The first half of the drop zones are team 1's, the rest team 2's: three each.</summary>
@@ -595,7 +676,8 @@ namespace
         {
             constexpr int32_t MostZones = static_cast<int32_t>(TEAMS * MCMissionLimit::DropZones);
             const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
-            bool isEditors = true;
+            bool hasPlaces = true;
+            bool hasDirections = true;
 
             for (int32_t zone = 0; zone < limited(count, 0, MostZones, "The number of drop zones"); zone++)
             {
@@ -604,23 +686,30 @@ namespace
 
                 if (!cell.has_value())
                 {
-                    note("Drop zone {} isn't on the ground.", zone + 1);
+                    note("Drop zone {} is not on the map.", zone + 1);
                     continue;
                 }
 
-                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(*cell);
-                isEditors = isEditors && isEditorsZone(block);
+                const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
+                                                    .Square = squareIn(block, hasPlaces)};
+                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
+                    {.At = *cell, .Formation = formation});
             }
 
-            if (!isEditors)
+            if (!hasPlaces)
             {
-                note("The mechs' own places and facings in the drop zones are the map maker's: a save writes the map "
-                     "editor's.");
+                note(
+                    "The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.");
+            }
+
+            if (!hasDirections)
+            {
+                note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
             }
 
             if (const int32_t tune = _fit.whole(MUSIC_BLOCK, "scenarioTuneNum"); tune != 0)
             {
-                note("The mission's music is tune {}: a mission's text can't say so, and a save writes tune 0.", tune);
+                note("The mission plays music track {}. Your copy plays track 0.", tune);
             }
         }
 
@@ -639,7 +728,7 @@ namespace
 
             if (!file.has_value())
             {
-                note("{}'s briefing {} isn't there.", sideName(words.side), inQuotes(name));
+                note("{}'s briefing file {} is missing.", sideName(words.side), inQuotes(name));
                 return;
             }
 
@@ -650,7 +739,8 @@ namespace
             }
             else
             {
-                note("{}'s briefing {} isn't laid out as the map editor's: all but its title is in the dispatch.",
+                note("{}'s briefing {} has a different layout. The editor put all the text after the title in the "
+                     "dispatch.",
                      sideName(words.side), inQuotes(name));
                 readPlainBriefing(text, plainText(*file));
             }
@@ -808,79 +898,93 @@ namespace
             return plain;
         }
 
-        /// <summary>The building of number <paramref name="partId"/>, or the one the 1998 editor meant by it.</summary>
-        EditorObject* objectOf(int32_t partId)
+        /// <summary>
+        /// The building the script means by number <paramref name="partId"/>: the one the game gives it, or the one the 1998
+        /// editor did where the game has none of it, or another (findNumbersByCell).
+        /// </summary>
+        EditorObject* meantBy(int32_t partId) const
         {
-            if (EditorObject* const object = objectInPlay(partId); object != nullptr)
+            if (_isByCell)
             {
-                return object;
+                return structureByCell(partId);
             }
 
-            const auto old = _oldNumbers.find(partId);
-
-            if (old == _oldNumbers.end())
-            {
-                return nullptr;
-            }
-
-            note("The script's {} is no building's in the game, as the 1998 editor counted a mine there too: it is "
-                 "read as the "
-                 "{} at {}, which a save makes it.",
-                 partId, objectTypeName(old->second->id), placeName(*old->second));
-            return old->second;
+            EditorObject* const object = _map.structureInFile(partId);
+            return object != nullptr ? object : _map.structureOfOldNumber(partId);
         }
 
-        EditorObject* objectInPlay(int64_t partId) const
+        /// <summary>The building the map editor numbers <paramref name="partId"/>: it counts a tile's buildings by their cells.</summary>
+        EditorObject* structureByCell(int32_t partId) const
         {
-            constexpr int64_t IdsPerBlock = int64_t{MCMapBlockTiles} * MCStructurePartIdsPerTile;
-            const int64_t index = partId - MCFirstStructurePartId;
+            const int32_t index = partId - MCFirstStructurePartId;
 
             if (index < 0)
             {
                 return nullptr;
             }
 
-            const int64_t tile = index % IdsPerBlock;
-            return _map.structureAt(static_cast<long>(index / IdsPerBlock),
-                                    static_cast<long>(tile / MCStructurePartIdsPerTile),
-                                    static_cast<long>(tile % MCStructurePartIdsPerTile));
+            const int32_t tile = index / MCStructurePartIdsPerTile;
+            return _map.structureAt(tile / MCMapBlockTiles, tile % MCMapBlockTiles, index % MCStructurePartIdsPerTile);
         }
 
         /// <summary>
-        /// Finds the buildings the 1998 editor gave another number than the game: it counted the mines on their tile, and the
-        /// game passes over them. Read before the map's own Extraction Markers go.
+        /// Finds whether the script counts a tile's buildings by their cells, as the 1998 editor did, where the map's file has
+        /// them in another order: the names it made up ("Perimeter_Alarm_016260003") are then those of other kinds of
+        /// buildings than the game gives their numbers. The map maker meant the buildings of the names' kinds (BaseAssa's
+        /// Perimeter Alarm, which the game takes for a tree).
         /// </summary>
-        void findOldNumbers()
+        void findNumbersByCell()
         {
-            std::map<std::pair<int32_t, int32_t>, int32_t> counts;
-            std::map<std::pair<int32_t, int32_t>, bool> hasMine;
-
-            for (EditorObject* object : _map.objects)
+            for (const ScriptLine& line : linesOfInit())
             {
-                std::pair<int32_t, int32_t> tile;
-                _map.blockVertex(*object, &tile.first, &tile.second);
-                const int32_t number = counts[tile]++;
+                const size_t equals = line.text.find('=');
+                const std::string name = line.said.substr(0, line.said.find_first_of(" ="));
 
-                if (MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+                if (equals == std::string::npos || !isMadeName(name))
                 {
-                    hasMine[tile] = true;
+                    continue;
                 }
-                else if (hasMine[tile])
+
+                const int32_t number = partIdOf(std::string_view(line.text).substr(equals + 1)).value_or(0);
+                const EditorObject* const inPlay = _map.structureInFile(number);
+                const EditorObject* const byCell = structureByCell(number);
+
+                if (inPlay == nullptr || byCell == nullptr || isOfKind(name, *inPlay) || !isOfKind(name, *byCell))
                 {
-                    _oldNumbers[MCStructurePartId(tile.first, tile.second, number)] = object;
+                    continue;
                 }
+
+                _isByCell = true;
+                note("The game uses the number of {} for the {} at {}. The editor reads it as the {} at {}.",
+                     inQuotes(name), objectTypeName(inPlay->id), placeName(*inPlay), objectTypeName(byCell->id),
+                     placeName(*byCell));
             }
         }
 
+        /// <summary>The building of number <paramref name="partId"/> (meantBy), with a note where the game has none of it.</summary>
+        EditorObject* objectOf(int32_t partId)
+        {
+            EditorObject* const object = meantBy(partId);
+
+            if (object != nullptr && !_isByCell && _map.structureInFile(partId) == nullptr)
+            {
+                note("The script uses building number {}, which the game does not have. The editor reads it as the "
+                     "{} at {}.",
+                     partId, objectTypeName(object->id), placeName(*object));
+            }
+
+            return object;
+        }
+
         /// <summary>
-        /// The building a script means by <paramref name="said"/>: its number, or its place (getTerrainObjectPartId). None for
-        /// another value; null where none stands.
+        /// The number a script calls a building by: the number itself, or its place, a block, a vertex and a number on it
+        /// (getTerrainObjectPartId). None for another value; no building's for a place off the map.
         /// </summary>
-        std::optional<EditorObject*> buildingOf(std::string_view said)
+        std::optional<int32_t> partIdOf(std::string_view said) const
         {
             if (const std::optional<int32_t> id = wholeNumberOf(said); id.has_value())
             {
-                return *id >= MCFirstStructurePartId ? std::optional(objectOf(*id)) : std::nullopt;
+                return *id >= MCFirstStructurePartId ? id : std::nullopt;
             }
 
             for (const std::string_view form : {"getterrainobjectpartid(?,?)", "getterrainobjectpartid(?,?,?)"})
@@ -894,11 +998,31 @@ namespace
                         place[i] = wholeNumberOf((*parts)[i]).value_or(-1);
                     }
 
-                    return _map.structureAt(place[0], place[1], place[2]);
+                    const auto [block, vertex, number] = place;
+                    const int32_t blocks = (_map.maxRow + 1) / MAP_BLOCK_TILES;
+                    const bool isPlace = block >= 0 && block < blocks * blocks && vertex >= 0 &&
+                                         vertex < MCMapBlockTiles && number >= 0 && number < MCStructurePartIdsPerTile;
+                    return isPlace ? MCStructurePartId(block, vertex, number) : 0;
                 }
             }
 
             return std::nullopt;
+        }
+
+        /// <summary>
+        /// The building a script means by <paramref name="said"/> (partIdOf). None for another value; null where none stands.
+        /// </summary>
+        std::optional<EditorObject*> buildingOf(std::string_view said)
+        {
+            const std::optional<int32_t> id = partIdOf(said);
+            return id.has_value() ? std::optional(objectOf(*id)) : std::nullopt;
+        }
+
+        /// <summary>The script's first time through, its "function init".</summary>
+        std::span<const ScriptLine> linesOfInit() const
+        {
+            const auto first = std::ranges::find(_script.lines, "function init", &ScriptLine::text);
+            return std::span(first, std::ranges::find(first, _script.lines.end(), "endfunction", &ScriptLine::text));
         }
 
         /// <summary>
@@ -907,15 +1031,12 @@ namespace
         /// </summary>
         void readBuildings()
         {
-            const auto first = std::ranges::find(_script.lines, "function init", &ScriptLine::text);
-            const auto last = std::ranges::find(first, _script.lines.end(), "endfunction", &ScriptLine::text);
-
             // The control named last, whose buildings the lines after it are about.
             std::string control;
 
-            for (const ScriptLine& line : std::ranges::subrange(first, last))
+            for (const ScriptLine& line : linesOfInit())
             {
-                if (!readName(line, control) && !readSide(line, control))
+                if (!readName(line, control) && !readSide(line, control) && !readLook(line))
                 {
                     readMarker(line);
                 }
@@ -950,7 +1071,8 @@ namespace
 
             if (*object == nullptr)
             {
-                note("{}: {} names a building that isn't on the ground.", _script.placeOf(line), inQuotes(line.said));
+                note("At {}, the script names a building that is not on the map: {}.", _script.placeOf(line),
+                     inQuotes(line.said));
                 _gone.insert(name);
                 return true;
             }
@@ -978,6 +1100,17 @@ namespace
             }
 
             return place->second;
+        }
+
+        /// <summary>
+        /// Whether the script has named <paramref name="object"/>, or said its side, apart from the control that has it. What it
+        /// shows is no sign of that: a turret of a control may have a name for the player too.
+        /// </summary>
+        bool isOnItsOwn(const EditorObject& object) const
+        {
+            const auto place = _places.find(&object);
+            return place != _places.end() &&
+                   (!_buildings[place->second].name.empty() || _buildings[place->second].side.has_value());
         }
 
         FoundBuilding* named(const std::string& name)
@@ -1044,7 +1177,7 @@ namespace
 
             if (*object == nullptr)
             {
-                note("{}: {} is about a building that isn't on the ground.", _script.placeOf(line),
+                note("At {}, the script uses a building that is not on the map: {}.", _script.placeOf(line),
                      inQuotes(line.said));
                 return true;
             }
@@ -1060,7 +1193,7 @@ namespace
         {
             FoundBuilding* const owner = named(control);
 
-            if (_places.contains(&object) || owner == nullptr ||
+            if (isOnItsOwn(object) || owner == nullptr || !ControlLink::givesSide(objectIdClass(owner->object->id)) ||
                 !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
             {
                 _buildings[buildingAt(object)].side = side;
@@ -1076,6 +1209,104 @@ namespace
             {
                 note("{}: {} puts what {} controls on another side than it is on.", _script.placeOf(line),
                      inQuotes(line.said), inQuotes(owner->name));
+            }
+        }
+
+        /// <summary>
+        /// "setBuildingName(Aux_Power,857);", a building's name, and "setAnimation(216752,0,1);", its animation, where the
+        /// editor can write them.
+        /// </summary>
+        bool readLook(const ScriptLine& line)
+        {
+            constexpr std::string_view Names = "setbuildingname(";
+            constexpr std::string_view Moves = "setanimation(";
+            // Its type's state in play.
+            constexpr std::string_view State = ",0";
+            const std::string_view text = line.text;
+            const size_t comma = text.rfind(',');
+            const bool isLabel = text.starts_with(Names);
+
+            if ((!isLabel && !text.starts_with(Moves)) || !text.ends_with(')') || comma == std::string_view::npos)
+            {
+                return false;
+            }
+
+            const std::string_view value = text.substr(comma + 1, text.size() - comma - 2);
+            std::string_view what = text.substr(0, comma);
+            what.remove_prefix(isLabel ? Names.size() : Moves.size());
+
+            if (!isLabel && !what.ends_with(State))
+            {
+                return false;
+            }
+
+            if (!isLabel)
+            {
+                what.remove_suffix(State.size());
+            }
+
+            const std::string who(what);
+            const FoundBuilding* const known = named(who);
+            EditorObject* const object = known != nullptr ? known->object
+                                         : isName(who)    ? nullptr
+                                                          : buildingOf(who).value_or(nullptr);
+
+            if (object == nullptr)
+            {
+                return false;
+            }
+
+            FoundBuilding& building = _buildings[buildingAt(*object)];
+
+            if (const std::optional<std::string> label = isLabel ? buildingLabelOf(value) : std::nullopt;
+                label.has_value() && objectLibrary->hasLabel(object->id))
+            {
+                building.label = *label;
+                return true;
+            }
+
+            const std::optional<int32_t> animation = isLabel ? std::nullopt : wholeNumberOf(value);
+
+            if (!animation.has_value() || *animation < 0 || *animation >= objectLibrary->animationsOf(object->id))
+            {
+                return false;
+            }
+
+            building.animation = *animation + 1;
+            return true;
+        }
+
+        /// <summary>
+        /// The names in the map maker's own words, the mission's file's (MCBuildingLabels), by the numbers the game gives the
+        /// buildings.
+        /// </summary>
+        void readLabels()
+        {
+            const MCBuildingLabelsRead read = MCBuildingLabels::In(_fitText);
+
+            for (const MCBuildingLabel& label : read.Labels)
+            {
+                EditorObject* const object = _map.structureInFile(label.PartId);
+                const std::string name = MCWindows1252::Utf8Of(label.Text);
+
+                if (object != nullptr && objectLibrary->hasLabel(object->id))
+                {
+                    _buildings[buildingAt(*object)].label = name;
+                }
+                else
+                {
+                    note("The mission gives building number {} the name {}, but the editor cannot show a name there. "
+                         "Your "
+                         "copy will not have it.",
+                         label.PartId, inQuotes(name));
+                }
+            }
+
+            if (!read.IsWhole)
+            {
+                note("The buildings' names in the mission's file are damaged. Your copy has {}.",
+                     read.Labels.empty() ? std::string("none of them")
+                                         : std::format("only the first {}", read.Labels.size()));
             }
         }
 
@@ -1105,7 +1336,7 @@ namespace
 
             if (!objective.has_value() || !cell.has_value())
             {
-                note("{}: {} puts a marker off the ground.", _script.placeOf(line), inQuotes(line.said));
+                note("At {}, the script puts a marker off the map: {}.", _script.placeOf(line), inQuotes(line.said));
                 return;
             }
 
@@ -1120,7 +1351,7 @@ namespace
                 const auto name = partsOf(_script.lines[check.line].text, "if(isdead(@))then");
                 FoundBuilding* const station = name.has_value() ? named(name->front()) : nullptr;
 
-                if (station != nullptr && objectIdClass(station->object->id) == OBJECT_CLASS_POWER_STATION)
+                if (station != nullptr && objectLibrary->linkClass(station->object->id) == OBJECT_CLASS_POWER_STATION)
                 {
                     readStation(*station, check);
                 }
@@ -1132,63 +1363,65 @@ namespace
 
         void readStation(FoundBuilding& station, const ScriptCheck& check)
         {
-            std::set<const EditorObject*> turnedOff;
-            std::set<const EditorObject*> ofItsControls;
+            std::vector<EditorObject*> turnedOff;
+            size_t others = 0;
 
             for (const ScriptCheck& off : check.then)
             {
                 const auto id = partsOf(_script.lines[off.line].text, "setobjectactive(?,false)");
                 EditorObject* const object = id.has_value() ? buildingOf(id->front()).value_or(nullptr) : nullptr;
 
-                if (object == nullptr)
+                if (object == nullptr || std::ranges::contains(turnedOff, object))
                 {
                     continue;
                 }
 
-                turnedOff.insert(object);
+                if (ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(object->id)))
+                {
+                    turnedOff.push_back(object);
+                }
+                else
+                {
+                    others++;
+                }
+            }
 
-                if (ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(object->id)) &&
-                    !std::ranges::contains(station.controlled, object))
+            // Linked to a control, it turns off what that has too.
+            std::set<const EditorObject*> ofItsControls;
+
+            for (const FoundBuilding& control : _buildings)
+            {
+                if (std::ranges::contains(turnedOff, control.object))
+                {
+                    ofItsControls.insert(control.controlled.begin(), control.controlled.end());
+                }
+            }
+
+            for (EditorObject* const object : turnedOff)
+            {
+                if (!ofItsControls.contains(object) && !std::ranges::contains(station.controlled, object))
                 {
                     station.controlled.push_back(object);
                 }
             }
 
-            // It turns off its controls' turrets with them. The 1998 editor left out the control itself at times.
-            for (const FoundBuilding& control : _buildings)
+            const auto more = std::ranges::count_if(ofItsControls, [&turnedOff](const EditorObject* building)
+                                                    { return !std::ranges::contains(turnedOff, building); });
+
+            if (more > 0)
             {
-                const auto isOff = [&turnedOff](const EditorObject* turret) { return turnedOff.contains(turret); };
-
-                if (!ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(control.object->id)) ||
-                    control.controlled.empty() || !std::ranges::all_of(control.controlled, isOff))
-                {
-                    continue;
-                }
-
-                if (!std::ranges::contains(station.controlled, control.object))
-                {
-                    note("The power station at {} turns off the turrets of the turret control at {}, and not the "
-                         "control: "
-                         "a save turns it off too.",
-                         placeName(*station.object), placeName(*control.object));
-                    _noted.emplace(std::format("if isdead(#{})", _map.objectPartId(*station.object)),
-                                   std::format("setobjectactive(#{},false)", _map.objectPartId(*control.object)));
-                    station.controlled.push_back(control.object);
-                }
-
-                ofItsControls.insert(control.controlled.begin(), control.controlled.end());
+                note("The power station at {} turns off a control, but not all that the control has. Your copy turns "
+                     "off {} "
+                     "more.",
+                     placeName(*station.object), counted(static_cast<size_t>(more), "building", "buildings"));
             }
-
-            ofItsControls.insert(station.controlled.begin(), station.controlled.end());
-            const auto others = std::ranges::count_if(turnedOff, [&ofItsControls](const EditorObject* building)
-                                                      { return !ofItsControls.contains(building); });
 
             if (others > 0)
             {
-                note("The power station at {} turns off {} that no turret control of its own has: a mission's text "
-                     "can't say "
-                     "so.",
-                     placeName(*station.object), counted(static_cast<size_t>(others), "building", "buildings"));
+                note("The power station at {} turns off {} that a power station can't be linked to. Your copy will not "
+                     "do "
+                     "that.",
+                     placeName(*station.object), counted(others, "building", "buildings"));
             }
         }
 
@@ -1203,25 +1436,30 @@ namespace
         }
 
         /// <summary>
+        /// Whether a name the map editor made up is one it makes for a building as <paramref name="object"/> is.
+        /// </summary>
+        static bool isOfKind(const std::string& name, const EditorObject& object)
+        {
+            // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
+            constexpr std::string_view Unlinked = "unlinkedturret";
+            constexpr std::string_view Captured = "mech_bay";
+            std::string own =
+                lowerOf(static_cast<const char*>(ObjectLibrary::className(objectLibrary->linkClass(object.id))));
+            std::ranges::replace(own, ' ', '_');
+            const std::string said = lowerOf(name.substr(0, name.rfind('_')));
+            return said == Captured || said == (own.empty() ? Unlinked : own);
+        }
+
+        /// <summary>
         /// Says so when the script's name for <paramref name="building"/> is of another kind than the building's own, so that
         /// the map editor can't give it the part the script does.
         /// </summary>
         void checkKind(const FoundBuilding& building)
         {
-            // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
-            constexpr std::string_view Unlinked = "unlinkedturret";
-            constexpr std::string_view Captured = "mech_bay";
-            const int32_t objectClass = objectIdClass(building.object->id);
-            std::string own = lowerOf(static_cast<const char*>(ObjectLibrary::className(objectClass)));
-            std::ranges::replace(own, ' ', '_');
-
-            const std::string said = lowerOf(building.name.substr(0, building.name.rfind('_')));
-
-            if (isMadeName(building.name) && said != Captured && said != (own.empty() ? Unlinked : own))
+            if (isMadeName(building.name) && !isOfKind(building.name, *building.object))
             {
-                note("The script has the {} at {} as {}, which isn't what the map editor knows it as: what it controls "
-                     "or does "
-                     "isn't read.",
+                note("The script uses the {} at {} as a different type of building, {}. The editor cannot read what it "
+                     "controls or does.",
                      objectTypeName(building.object->id), placeName(*building.object), inQuotes(building.name));
             }
         }
@@ -1240,13 +1478,15 @@ namespace
                 }
 
                 checkKind(building);
+                object.label = building.label;
+                object.animation = building.animation;
                 object.side = building.side.value_or(building.alignment.value_or(object.side));
 
                 if (building.alignment.value_or(object.side) != object.side)
                 {
-                    note("The script puts the {} at {} on {}'s side and starts it as {}'s: it is read as {}'s.",
-                         objectTypeName(object.id), placeName(object), sideName(object.side),
-                         sideName(*building.alignment), sideName(object.side));
+                    note("The script puts the {} at {} on two sides, {} and {}. Your copy uses {}.",
+                         objectTypeName(object.id), placeName(object), sideInSentence(object.side),
+                         sideInSentence(*building.alignment), sideInSentence(object.side));
                     _noted.emplace("function init", std::format("#{}.alignment", _map.objectPartId(object)));
                 }
             }
@@ -1290,13 +1530,28 @@ namespace
             }
 
             readAllOrders(units);
+            notePutBeside();
 
             if (_unitsMoved > 0)
             {
-                note(
-                    "{} stood between two cells or faced between two of the four ways: each is on its cell, turned the "
-                    "nearest way.",
-                    counted(_unitsMoved, "unit", "units"));
+                note("The editor moved {} to the nearest cell and direction.", counted(_unitsMoved, "unit", "units"));
+            }
+        }
+
+        /// <summary>Says which units are beside the places the map gives them: another is there, or none can stand there.</summary>
+        void notePutBeside()
+        {
+            if (_putBeside.size() > PIECES_NAMED)
+            {
+                const auto& [unit, from, to] = _putBeside.front();
+                note("{} units had no free place. The editor moved each to a near one. The first is {}, from {} to {}.",
+                     _putBeside.size(), unit, from, to);
+                return;
+            }
+
+            for (const auto& [unit, from, to] : _putBeside)
+            {
+                note("{} had no free place at {}. The editor moved it to {}.", unit, from, to);
             }
         }
 
@@ -1310,7 +1565,7 @@ namespace
 
             if (!text.has_value())
             {
-                note("The file of the units' orders, {}, isn't there: they have none here.", inQuotes(file));
+                note("The file with the units' orders, {}, is missing. The units have no orders here.", inQuotes(file));
                 return;
             }
 
@@ -1334,14 +1589,14 @@ namespace
 
                 if (script.has_value() && script->starts_with(MCOrdersScriptMark))
                 {
-                    note(
-                        "The orders of {} are in the script a save writes for several orders or for repairs, {}, which "
-                        "isn't read: they have none here.",
-                        counted(given, "unit", "units"), inQuotes(brain));
+                    note("The orders of {} are in a script that the editor made, {}. The editor cannot read it back, "
+                         "so they have no orders here.",
+                         counted(given, "unit", "units"), inQuotes(brain));
                     continue;
                 }
 
-                note("The orders of {} are the map maker's own script, {}: they have none here.",
+                note("The orders of {} are in a hand-written script, {}. The editor cannot read it, so they have no "
+                     "orders here.",
                      counted(given, "unit", "units"), inQuotes(brain));
             }
         }
@@ -1452,7 +1707,7 @@ namespace
 
             if (!cell.has_value())
             {
-                note("Unit {} ({}) isn't on the ground.", part, inQuotes(profile));
+                note("Unit {} ({}) is not on the map.", part, inQuotes(profile));
                 return nullptr;
             }
 
@@ -1460,7 +1715,7 @@ namespace
 
             if (unit == nullptr)
             {
-                note("Unit {} is of a type the map editor doesn't have, {}.", part, inQuotes(profile));
+                note("Unit {} has a type that the editor does not have, {}.", part, inQuotes(profile));
                 return nullptr;
             }
 
@@ -1486,15 +1741,16 @@ namespace
 
             if (!addNear(*unit))
             {
-                note("Unit {} ({}) is where another is, or where it can't stand, at {}.", part, inQuotes(profile),
+                note("Unit {} ({}) has no free place near {}. The editor left it out.", part, inQuotes(profile),
                      placeName(*cell));
                 return nullptr;
             }
 
             if (unit->cellCol != cell->Col || unit->cellRow != cell->Row)
             {
-                note("Unit {} ({}) is where another is, or where it can't stand, at {}: it is put at {}.", part,
-                     inQuotes(profile), placeName(*cell), placeName(*unit));
+                _putBeside.push_back({.unit = std::format("unit {} ({})", part, inQuotes(profile)),
+                                      .from = placeName(*cell),
+                                      .to = placeName(*unit)});
             }
 
             return unit.release();
@@ -1670,7 +1926,7 @@ namespace
                 e->Delete();
             }
 
-            note("The pilot {} isn't one the map editor has.", inQuotes(profile));
+            note("The editor does not have the pilot {}.", inQuotes(profile));
         }
 
         /// <summary>
@@ -1696,8 +1952,8 @@ namespace
                 if (std::ranges::any_of(BRAIN_NAMES,
                                         [&brain](const char* name) { return lowerOf(name) == lowerOf(brain); }))
                 {
-                    note("Unit {}'s orders, {}, don't read, or what they are about isn't there: it has none here.",
-                         warrior, inQuotes(brain));
+                    note("The editor cannot read unit {}'s orders, {}. The unit has no orders here.", warrior,
+                         inQuotes(brain));
                 }
                 else
                 {
@@ -1714,7 +1970,7 @@ namespace
 
             if (const TargetParameter* const target = read->target(); target != nullptr && !target->isSet())
             {
-                note("Unit {}'s orders, {}, are about something that isn't there: they have no target here.", warrior,
+                note("The target of unit {}'s orders, {}, is not on the map. The orders have no target here.", warrior,
                      inQuotes(brain));
             }
 
@@ -1722,12 +1978,13 @@ namespace
             unit.brain = read.release();
         }
 
-        /// <summary>The building a guard has by the number the 1998 editor gave it (findOldNumbers).</summary>
+        /// <summary>The building a guard has by its number in the map's file; the orders' own reading counts as a save does.</summary>
         void findGuarded(GuardBrain& guard, int32_t warrior)
         {
             TargetParameter& target = guard.structure;
             const int32_t number = _orders.whole(std::format("Warrior{}Static0", warrior), "Value");
-            const EditorObject* const object = target.isSet() ? nullptr : objectOf(number);
+            const EditorObject* const object = objectOf(number);
+            target.reset();
 
             if (object != nullptr)
             {
@@ -1799,7 +2056,8 @@ namespace
                 // Without the one it waits for, it would wait for the one before that.
                 if (read != nullptr && read->afterLastAction != 0 && !isPreviousRead)
                 {
-                    _notUnderstood = std::format("it waits for objective {}, which is left out too", objective - first);
+                    _notUnderstood =
+                        std::format("it waits for objective {}, which the editor cannot read", objective - first);
                     read.reset();
                 }
 
@@ -1807,11 +2065,11 @@ namespace
 
                 if (read == nullptr)
                 {
-                    note("{}'s objective {}, {}, is left out: {}.", sideName(TEAM_WORDS[team].side),
-                         objective - first + 1, inQuotes(name),
-                         _notUnderstood.empty() ? std::string("the script doesn't check it as the map editor's do")
-                                                : _notUnderstood);
+                    note("The editor cannot read {}'s objective {}, {}: {}. Your copy will not have it.",
+                         sideName(TEAM_WORDS[team].side), objective - first + 1, inQuotes(name),
+                         _notUnderstood.empty() ? std::string("the script checks it in its own way") : _notUnderstood);
                     _markers.erase(objective);
+                    _result.IsScriptLost = true;
                     continue;
                 }
 
@@ -1832,8 +2090,7 @@ namespace
 
             for (const auto& [objective, marker] : _markers)
             {
-                note("Objective {} has a marker at {}, and a mission's text gives one only to an objective with a "
-                     "target.",
+                note("Objective {} has a marker at {}, but no target. Your copy will not have the marker.",
                      objective + 1, placeName(marker));
             }
         }
@@ -1852,8 +2109,7 @@ namespace
             const auto isUnknown = [this](const ScriptCheck& unknown)
             {
                 const ScriptLine& line = _script.lines[unknown.line];
-                _notUnderstood = std::format("{} isn't an objective of the map editor's, {}", _script.placeOf(line),
-                                             inQuotes(line.said));
+                _notUnderstood = std::format("{} says {}", _script.placeOf(line), inQuotes(line.said));
                 return nullptr;
             };
 
@@ -2264,7 +2520,7 @@ namespace
                 // The 1998 editor put it on the cell before a building's.
                 if (std::abs(asked.Col - target.Col) > 1 || std::abs(asked.Row - target.Row) > 1)
                 {
-                    note("Objective {}'s marker is at {}, and a save puts it on its first target, at {}.", number + 1,
+                    note("Objective {}'s marker is at {}. Your copy has it on the first target, at {}.", number + 1,
                          placeName(asked), placeName(target));
                 }
             }
@@ -2282,12 +2538,12 @@ namespace
 
             for (const MCTextMistake& mistake : reading.Mistakes)
             {
-                note("A mission's text can't say all of it: {}.", mistake.What);
+                note("Your copy will not have all of the mission: {}.", mistake.What);
             }
 
             for (const MCTextMistake& mistake : mistakesOnMap(_map, reading))
             {
-                note("The mission can't be put on the ground whole: {}.", mistake.What);
+                note("The editor cannot put all of the mission on the map: {}.", mistake.What);
             }
 
             const std::map<std::string, long> directions = escortDirections();
@@ -2299,7 +2555,8 @@ namespace
 
             if (!written.has_value())
             {
-                note("What a save writes can't be compared with the map's files: {}.", written.error());
+                note("The editor cannot compare your copy with the original: {}.", written.error());
+                _result.IsScriptLost = true;
                 return;
             }
 
@@ -2403,15 +2660,15 @@ namespace
 
             if (!own.isWhole() || !saved.isWhole())
             {
-                note("The script does too much to be compared with what a save writes.");
+                note("The script is too large to compare with your copy.");
+                _result.IsScriptLost = true;
                 return;
             }
 
             if (own.hasOldCounts())
             {
-                note("The 1998 editor had each team win by the number of the other's primary objectives, {} and {}: a "
-                     "save has "
-                     "each win by its own.",
+                note("In the original, each team wins by the number of the other team's primary objectives, {} and {}. "
+                     "In your copy, each team wins by its own.",
                      _primaries[1], _primaries[0]);
             }
 
@@ -2446,9 +2703,7 @@ namespace
         {
             const auto building = [this](int32_t number)
             {
-                const auto old = _oldNumbers.find(number);
-                EditorObject* const object = objectInPlay(number);
-                const EditorObject* const meant = object == nullptr && old != _oldNumbers.end() ? old->second : object;
+                const EditorObject* const meant = meantBy(number);
                 return meant != nullptr ? _map.objectPartId(*meant) : number;
             };
 
@@ -2581,21 +2836,24 @@ namespace
                               const auto& [deed, difference] = line.second;
                               return isOfGone(deed->text) || (deed == difference->deed && isNoted(*difference));
                           });
-            size_t shown = own.size() <= LINES_QUOTED ? own.size() : 1;
+            _result.IsScriptLost = _result.IsScriptLost || !own.empty();
+
+            if (own.size() > LINES_QUOTED)
+            {
+                const ScriptLine& first = _script.lines[own.begin()->first];
+                note("The editor cannot read {} of the {} lines in the script. Your copy will not have them. The first "
+                     "is {}: {}.",
+                     own.size(), _script.lines.size(), _script.placeOf(first), inQuotes(first.said));
+                return;
+            }
 
             for (const auto& [index, found] : own)
             {
-                if (shown-- == 0)
-                {
-                    note("{} more of the script's {} lines are the map maker's own: what they do isn't read.",
-                         own.size() - 1, _script.lines.size());
-                    return;
-                }
-
                 const auto& [deed, difference] = found;
                 const ScriptLine& line = _script.lines[index];
-                note("{} is the map maker's own: {}{}{}.", _script.placeOf(line), inQuotes(line.said),
-                     explained(deed->text), deed == difference->deed ? whereOf(*difference, _script) : std::string());
+                note("The editor cannot read {}: {}{}{}. Your copy will not have it.", _script.placeOf(line),
+                     inQuotes(line.said), explained(deed->text),
+                     deed == difference->deed ? whereOf(*difference, _script) : std::string());
             }
         }
 
@@ -2610,20 +2868,20 @@ namespace
         void noteChanged(const std::vector<ScriptChange>& changed, const MissionScript& written)
         {
             const size_t shown = changed.size() <= LINES_QUOTED ? changed.size() : 1;
+            _result.IsScriptLost = _result.IsScriptLost || !changed.empty();
 
             for (const ScriptChange& change : std::span(changed).first(shown))
             {
                 const ScriptLine& line = _script.lines[change.first->line];
                 const std::string own = inQuotes(line.said);
                 const std::string saved = inQuotes(written.lines[change.second->line].said);
-                note("{} is the map maker's own: {}, where a save writes {}.", _script.placeOf(line), own,
+                note("At {}, the script says {}. Your copy says {}.", _script.placeOf(line), own,
                      own != saved ? saved : "the same about another place or number");
             }
 
             if (shown < changed.size())
             {
-                note("{} more of the script's checks are the map maker's own: what they ask isn't read.",
-                     changed.size() - shown);
+                note("{} more checks in the script are different in your copy.", changed.size() - shown);
             }
         }
 
@@ -2631,18 +2889,19 @@ namespace
         void noteMoved(const std::vector<ScriptDifference>& moved)
         {
             const size_t shown = moved.size() <= LINES_QUOTED ? moved.size() : 1;
+            _result.IsScriptLost = _result.IsScriptLost || !moved.empty();
 
             for (const ScriptDifference& difference : std::span(moved).first(shown))
             {
                 const ScriptLine& line = _script.lines[difference.deed->line];
                 const ScriptLine& before = _script.lines[difference.in->line];
-                note("{}, {}, comes after {}, {}: a save has them the other way round.", _script.placeOf(line),
+                note("At {}, {} comes after {}, {}. Your copy has them in the opposite order.", _script.placeOf(line),
                      inQuotes(line.said), _script.placeOf(before), inQuotes(before.said));
             }
 
             if (shown < moved.size())
             {
-                note("{} more of the script's lines come in another order in a save.", moved.size() - shown);
+                note("{} more lines of the script are in a different order in your copy.", moved.size() - shown);
             }
         }
 
@@ -2652,6 +2911,30 @@ namespace
             const std::string& deed = difference.deed->text;
             const std::string in = difference.in != nullptr ? difference.in->text : std::string();
             return _noted.contains({in, deed}) || _noted.contains({in, deed.substr(0, deed.find('='))});
+        }
+
+        /// <summary>
+        /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
+        /// brings a unit in, and counts the rest in <paramref name="plain"/>.
+        /// </summary>
+        static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain)
+        {
+            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+            {
+                for (const ScriptDeed& one : *inside)
+                {
+                    if (explained(one.text).empty())
+                    {
+                        plain++;
+                    }
+                    else
+                    {
+                        deciding.push_back({.deed = &one, .in = &deed});
+                    }
+
+                    addInside(one, deciding, plain);
+                }
+            }
         }
 
         /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
@@ -2664,6 +2947,20 @@ namespace
                               const ScriptDeed& deed = *difference.deed;
                               return deed.isPartial || isNoted(difference) || isOfUnnamed(deed);
                           });
+            // A check only the save's has is one difference, whatever is in it.
+            const bool isQuotedWhole = differences.size() <= LINES_QUOTED;
+            std::vector<ScriptDifference> deciding;
+            size_t plainInside = 0;
+
+            for (const ScriptDifference& difference : differences)
+            {
+                addInside(*difference.deed, deciding, plainInside);
+            }
+
+            differences.insert(differences.end(), deciding.begin(), deciding.end());
+            _result.IsScriptLost =
+                _result.IsScriptLost || std::ranges::any_of(differences, [](const ScriptDifference& difference)
+                                                            { return !explained(difference.deed->text).empty(); });
             // The same line for several buildings is said for the first.
             struct Added
             {
@@ -2694,16 +2991,25 @@ namespace
                                    explained(difference.deed->text), whereOf(difference, written));
             };
 
-            if (added.size() > LINES_QUOTED)
+            // Of many, those that meet or fail an objective or bring a unit in are each said, and the rest together.
+            if (!isQuotedWhole)
             {
-                note("A save adds {} lines or checks that the script doesn't have, the first {}.", differences.size(),
-                     quoted(*added.front().first));
-                return;
+                const auto isPlain = [](const Added& one) { return explained(one.first->deed->text).empty(); };
+                const auto plain = std::ranges::stable_partition(added, std::not_fn(isPlain));
+
+                if (plain.size() > 1)
+                {
+                    const size_t lines = std::transform_reduce(plain.begin(), plain.end(), plainInside, std::plus{},
+                                                               [](const Added& one) { return one.count; });
+                    note("Your copy adds {} lines to the script. The first is {}.", lines,
+                         quoted(*plain.front().first));
+                    added.erase(plain.begin(), plain.end());
+                }
             }
 
             for (const auto& [first, count] : added)
             {
-                note("A save adds {}{}.", quoted(*first),
+                note("Your copy adds {} to the script{}.", quoted(*first),
                      count > 1 ? std::format(", and {} like it for other buildings", count - 1) : std::string());
             }
         }
@@ -2768,8 +3074,9 @@ namespace
                 if (!control.controlled.empty() && !std::ranges::any_of(_result.Mission.Buildings, isIt))
                 {
                     const EditorObject* const over = _map.objectCoveringCell(at.Col, at.Row);
-                    note("The {} at {} controls {}, and not all of it is read: {}.", objectTypeName(control.object->id),
-                         placeName(at), counted(control.controlled.size(), "building", "buildings"),
+                    note("The {} at {} controls {}. Your copy will not have all of them: {}.",
+                         objectTypeName(control.object->id), placeName(at),
+                         counted(control.controlled.size(), "building", "buildings"),
                          over != nullptr && over != control.object
                              ? std::format("it stands under a {}", objectTypeName(over->id))
                              : std::string("some of them stand under another"));
@@ -2809,7 +3116,7 @@ namespace
 
             if (count > 0)
             {
-                note("The script says nothing of {} on the ground, the first {}: a save gives each its part.",
+                note("The script does not use {} on the map, the first {}. Your copy adds each to the script.",
                      counted(count, "building", "buildings"), first);
             }
         }
@@ -2817,14 +3124,30 @@ namespace
         /// <summary>Says what of the mission put on the map its text doesn't have.</summary>
         void checkKept()
         {
+            std::map<int32_t, std::vector<const EditorObject*>> sidesLost;
+
             for (const FoundBuilding& building : _buildings)
             {
                 if (!hasSide(*building.object))
                 {
-                    note("The {} at {} is {}'s: a mission's text can't put one on a side unless an objective or an "
-                         "event takes it.",
-                         objectTypeName(building.object->id), placeName(*building.object),
-                         sideName(building.object->side));
+                    sidesLost[building.object->side].push_back(building.object);
+                }
+            }
+
+            for (const auto& [side, objects] : sidesLost)
+            {
+                if (objects.size() > PIECES_NAMED)
+                {
+                    note("{} buildings belong to {}. In your copy they are neutral. The first is the {} at {}.",
+                         objects.size(), sideInSentence(side), objectTypeName(objects.front()->id),
+                         placeName(*objects.front()));
+                    continue;
+                }
+
+                for (const EditorObject* const object : objects)
+                {
+                    note("The {} at {} belongs to {}. In your copy it is neutral.", objectTypeName(object->id),
+                         placeName(*object), sideInSentence(side));
                 }
             }
 
@@ -2837,8 +3160,8 @@ namespace
 
                 if (kept < _put[team])
                 {
-                    note("{} has {} objectives, and a mission's text takes {}: the last are left out.",
-                         sideName(TEAM_WORDS[team].side), _put[team], kept);
+                    note("{} has {} objectives. Your copy keeps the first {}.", sideName(TEAM_WORDS[team].side),
+                         _put[team], kept);
                 }
             }
         }
@@ -2861,6 +3184,8 @@ namespace
         DaoDatabase& _database;
         const FinishedMap& _finished;
         const GameFileReader& _read;
+        /// <summary>The mission's file: its text, which the caller has, and its values.</summary>
+        std::string_view _fitText;
         FitText _fit;
         /// <summary>The file of the units' orders.</summary>
         FitText _orders{{}};
@@ -2874,8 +3199,8 @@ namespace
         std::vector<FoundBuilding> _buildings;
         std::map<std::string, size_t> _names;
         std::map<const EditorObject*, size_t> _places;
-        /// <summary>The buildings the 1998 editor numbered otherwise, by the numbers it gave them (findOldNumbers).</summary>
-        std::map<int32_t, EditorObject*> _oldNumbers;
+        /// <summary>Whether the script counts a tile's buildings by their cells (findNumbersByCell).</summary>
+        bool _isByCell = false;
         /// <summary>The names of those not on the ground.</summary>
         std::set<std::string> _gone;
         /// <summary>The objectives' markers, by their numbers; those that go on an objective are taken out.</summary>
@@ -2899,6 +3224,15 @@ namespace
         /// <summary>The brains that aren't the map editor's, and how many units have each.</summary>
         std::map<std::string, size_t> _ownBrains;
         size_t _unitsMoved = 0;
+        /// <summary>A unit put beside its place in the map's files.</summary>
+        struct PutBeside
+        {
+            std::string unit;
+            std::string from;
+            std::string to;
+        };
+
+        std::vector<PutBeside> _putBeside;
         size_t _notesLeftOut = 0;
     };
 }
@@ -2912,7 +3246,7 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
         return std::nullopt;
     }
 
-    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}};
+    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}, .Script = {}};
     const FitText room(packets.front());
     finished.Mission = room.find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
     finished.Title = room.find(MULTIPLAYER_BLOCK, "LongMissionName").value_or(std::string());
@@ -2923,7 +3257,16 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
         return std::nullopt;
     }
 
-    finished.Terrain = FitText(*fit).find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
+    const FitText settings(*fit);
+    finished.Terrain = settings.find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
+    finished.Script = scriptOf(settings, finished.Mission);
+
+    // The mission is read without a script that has no file's name, which is said then.
+    if (!isFileName(finished.Script))
+    {
+        finished.Script = finished.Mission;
+    }
+
     return isFileName(finished.Terrain) ? std::optional(std::move(finished)) : std::nullopt;
 }
 

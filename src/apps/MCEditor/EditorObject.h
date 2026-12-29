@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionForce.h"
 
 #include <string>
@@ -9,6 +10,13 @@ struct ShapeSlot;
 
 // The base of the objects placed on the editor's map (its virtual table at 0x004fa9c8, methods 0x00403200-0x00403360).
 // Its source file name wasn't kept; the names are the port's.
+
+/// <summary>Port-only (Redux HD): cell (<paramref name="col"/>, <paramref name="row"/>) as one number, to look things up by.</summary>
+inline int64_t cellKey(int32_t col, int32_t row)
+{
+    constexpr int64_t ROW = int64_t{1} << 32;
+    return ROW * row + static_cast<uint32_t>(col);
+}
 
 /// <summary>An object placed on the map: its look (an object id) and the cell it stands on.</summary>
 /// <remarks>0x1c bytes with the virtual table.</remarks>
@@ -62,6 +70,13 @@ public:
     /// for an object read from a map.
     /// </summary>
     int32_t side = 0;
+    /// <summary>Which of its type's ground tiles the game draws under a building: none of them, as the editor writes.</summary>
+    static constexpr uint8_t NO_GROUND_TILE = 10;
+    /// <summary>
+    /// Port-only (Redux HD): the ground tile the game draws under a building (a hangar's apron, the tracks round it), by its
+    /// number in the building's type. The map's file has it; the editor neither shows nor changes it.
+    /// </summary>
+    uint8_t groundTile = NO_GROUND_TILE;
     /// <summary>The shape slot of <see cref="id"/> in the object library.</summary>
     ShapeSlot* shapeSlot = nullptr;
     /// <summary>
@@ -79,4 +94,16 @@ public:
     /// MCPartNamed knows. In the mission's text alone: a save writes the database's rows from it.
     /// </summary>
     std::vector<MCNamedCount> salvage;
+    /// <summary>
+    /// Port-only (Redux HD): a building's name for the player who points at it, in UTF-8, in place of its type's; empty for
+    /// that. In the mission's text alone too (BuildingLooks.h).
+    /// </summary>
+    std::string label;
+    /// <summary>
+    /// Port-only (Redux HD): which of its type's animations (ObjectLibrary::animationsOf) a building plays from the start,
+    /// from 1; 0 for none. In the mission's text alone too (BuildingLooks.h).
+    /// </summary>
+    int32_t animation = 0;
+    /// <summary>Port-only (Redux HD): how the units of a drop zone stand (DropZoneEdit.h changes it).</summary>
+    MCDropZoneFormation formation;
 };

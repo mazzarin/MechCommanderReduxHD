@@ -26,7 +26,7 @@ public:
     CString mapPath;
 
 protected:
-    /// <summary>Binds the list and the name (at most 8 characters).</summary>
+    /// <summary>Binds the list and the name (at most MAP_NAME_LIMIT characters).</summary>
     /// <remarks>0x00425120.</remarks>
     void DoDataExchange(CDataExchange* pDX) override;
     /// <summary>
@@ -44,7 +44,7 @@ protected:
     /// <summary>Takes the item's name into the name field.</summary>
     afx_msg void OnItemchangedSaveFiles(NMHDR* pNMHDR, LRESULT* pResult);
 
-    /// <summary>The Delete key deletes the named map's and mission's files, after asking.</summary>
+    /// <summary>The Delete key deletes the files of the map picked in the list, and its mission's, after asking.</summary>
     afx_msg void OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult);
 
     /// <summary>Double-clicking an item takes its name and chooses it.</summary>

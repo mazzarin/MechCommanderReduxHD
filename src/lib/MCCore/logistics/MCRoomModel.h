@@ -151,7 +151,8 @@ public:
     std::string MapHeld;
 
     /// <summary>
-    /// Port-only (Redux HD): why the start waits for the room's map now: on the host, the players whose games lack what
+    /// Port-only (Redux HD): why the start waits for the room's map now: on any game, a mistake in its scripts, which
+    /// would end every game as the match loads (MCRoomMap::Fault); on the host, the players whose games lack what
     /// it needs (MCMultiPlayer::RoomNeeds), named, told to upgrade; on any game, this game's own lacking it (a later
     /// build's map). Empty when nothing is lacking, or the room has no map.
     /// </summary>

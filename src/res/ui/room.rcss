@@ -168,7 +168,7 @@
 #maps > * { flex: 0 0 auto; }
 #maps > .scroll-box { flex: 1 1 0; }
 #maps .scroll-box > .fade { decorator: vertical-gradient(var(--c-well-clear) var(--c-well)); }
-.c-file { flex: 0 0 70dp; font-size: var(--font-data); letter-spacing: var(--track-06); }  /* BLOODGRW, the widest name */
+.c-file { flex: 0 0 70dp; text-overflow: ellipsis; font-size: var(--font-data); letter-spacing: var(--track-06); }  /* BLOODGRW, the widest name */
 /* A team's points, or both teams' when they differ ("375,000 / 300,000"), at the right: the file's column keeps the gap
    before them, so the map's name has the room of the longest (BloodMakesTheGrassGrow). */
 .c-rp { flex: 0 0 106dp; padding-left: 0dp; text-align: right; }

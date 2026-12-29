@@ -208,13 +208,12 @@ void EditorVisualManager::OnDrawMenuBorder(CDC* pDC, [[maybe_unused]] CMFCPopupM
     drawEdge(pDC->GetSafeHdc(), inner, colors().pane);
 }
 
-void EditorVisualManager::OnHighlightMenuItem(CDC* pDC, [[maybe_unused]] CMFCToolBarMenuButton* pButton, CRect rect,
-                                              COLORREF& clrText)
+void EditorVisualManager::OnHighlightMenuItem(CDC* pDC, CMFCToolBarMenuButton* pButton, CRect rect, COLORREF& clrText)
 {
     const EditorTheme& theme = EditorTheme::get();
     rect.DeflateRect(theme.scaled(HIGHLIGHT_INSET), 0);
     fillRounded(pDC->GetSafeHdc(), rect, theme.scaled(BUTTON_RADIUS), colors().hover, theme.hotEdge(colors().hover));
-    clrText = colors().text;
+    clrText = GetMenuItemTextColor(pButton, TRUE, (pButton->m_nStyle & TBBS_DISABLED) != 0);
 }
 
 COLORREF EditorVisualManager::GetMenuItemTextColor([[maybe_unused]] CMFCToolBarMenuButton* pButton,

@@ -5,6 +5,7 @@
 #include "MapState.h"
 #include "MissionTextFile.h"
 #include "SaveBackup.h"
+#include "ScriptMistake.h"
 #include "UndoList.h"
 #include "network/MCMapProblems.h"
 
@@ -16,13 +17,20 @@
 #include <string>
 #include <vector>
 
+struct RecoveryCopy;
 class EditorMap;
 class MissionRecordSet;
+class ObjectCopy;
 class ScenarioMap;
 enum class MissionSave; // EditorMap.h
 struct MCMissionReading;
 class MoverObject;
 class UnitBrain;
+
+namespace MCMapPictures
+{
+    struct MCMapData; // terrain/MCMapPictures.h
+}
 
 /// <summary>Port-only (Redux HD): a map there is to open.</summary>
 struct MapListing
@@ -183,7 +191,7 @@ public:
     /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
     /// and what a save of a mission read from the game's files changes.
     /// </summary>
-    void tellOfHiddenObjects() const;
+    void tellOfHiddenObjects();
     /// <summary>
     /// Covers the new map with water, forests and hills (<paramref name="water"/>, <paramref name="forest"/> and
     /// <paramref name="hill"/> percent of it) at random.
@@ -249,7 +257,8 @@ public:
 
     /// <summary>
     /// The path of the working files the cell display writes: the document's path without its
-    /// extension and "~1" added; with no path, the current folder's data\terrain\Working~1 (making data\terrain).
+    /// extension and "~working" added; with no path, the current folder's data\terrain\Working~working (making
+    /// data\terrain).
     /// </summary>
     /// <remarks>0x0044a880.</remarks>
     CString workingPath();
@@ -313,6 +322,11 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): where the map's units that withdraw go, for its mission's script. Without a movement map none
+    /// are known.
+    /// </summary>
+    void findWaysOut();
     /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
     /// <returns>Whether it was written; one that wasn't is said.</returns>
     bool saveText(const CString& name);
@@ -341,6 +355,11 @@ public:
     /// <summary>Port-only (Redux HD): the state <see cref="findProblems"/> works from; another when it may find others.</summary>
     ProblemsState problemsState() const;
     /// <summary>
+    /// Port-only (Redux HD): the mistake in the map maker's own scripts that would stop the game as it loads the mission as
+    /// it is now, a sentence; none without one. For a mission that a save would write.
+    /// </summary>
+    std::optional<std::string> scriptMistake();
+    /// <summary>
     /// Port-only (Redux HD): takes from the open map's own movement map (<paramref name="name"/>, a path without an
     /// extension) what the editor would make otherwise (KeptMovement), if the file is of its ground
     /// <paramref name="elvName"/>, as its settings <paramref name="fit"/> tell.
@@ -348,6 +367,11 @@ public:
     void keepMovement(const CString& name, const CString& elvName, std::string_view fit);
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
+    /// <summary>
+    /// Port-only (Redux HD): the map as it is now, as its HD tactical map is drawn from it: what a save would write,
+    /// kept in memory; what went wrong otherwise.
+    /// </summary>
+    std::expected<MCMapPictures::MCMapData, std::string> mapNow();
     /// <summary>
     /// The full save: makes Data\Missions and its Warriors folder, checks its files can be written
     /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
@@ -360,23 +384,65 @@ public:
     /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
     /// the mission with it (the original does so first, and without the mission too).
     /// </remarks>
-    bool saveAll(const CString& path, bool withMission);
+    virtual bool saveAll(const CString& path, bool withMission);
     /// <summary>
-    /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
+    /// Asks the map maker what to save the map as, a name no other's (SaveName.h): its path, or none when they give up.
     /// </summary>
-    /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
+    using AskPath = std::function<std::optional<CString>()>;
+    /// <summary>
+    /// File > Save: checks the mission, then saves it all under the name it has, or the one <paramref name="ask"/> gives
+    /// when it has none, or is to be saved <paramref name="asNew"/>.
+    /// </summary>
+    /// <returns>Whether it's saved.</returns>
+    bool saveChecked(const AskPath& ask, bool asNew = false);
+    /// <summary>File > Save Map Only: the ground and buildings, and a message when they can't be.</summary>
+    bool saveMapOnly(const AskPath& ask);
+    /// <summary>Saves it all as <paramref name="path"/>, which it's then named.</summary>
+    bool saveUnder(const CString& path);
+    /// <summary>
+    /// Says which units can't move from where they start, in one message, by the cells the status bar shows.
+    /// </summary>
+    /// <remarks>
+    /// Part of 0x0044b560 (0x0044bb4d-0x0044bc63), which says each in a message of its own, by the game's units.
+    /// </remarks>
     void warnStuckMovers();
     /// <summary>
     /// Names the document <paramref name="path"/> (MFC's SetPathName): the map just opened, or saved there (EB-140).
     /// </summary>
     virtual void nameDocument(const CString& path);
-    /// <summary>Counts the change, for <see cref="mapState"/>.</summary>
+    /// <summary>Counts the change, for <see cref="mapState"/> and <see cref="changedSinceRecoveryCopy"/>.</summary>
     void SetModifiedFlag(BOOL bModified = TRUE) override;
+    /// <summary>
+    /// Port-only (Redux HD): whether the mission has changes neither saved nor in the last recovery copy.
+    /// </summary>
+    bool changedSinceRecoveryCopy() const;
+    /// <summary>
+    /// Port-only (Redux HD): keeps a copy of the mission to open after a crash (MissionRecovery.h), in place of the
+    /// original's autosave (0x0044aa60), which nothing started and which wrote the terrain alone.
+    /// </summary>
+    /// <returns>Whether it was kept; nothing is said of one that wasn't.</returns>
+    bool keepRecoveryCopy();
+    /// <summary>
+    /// Port-only (Redux HD): leaves the copies for the next start as the document goes: the window failed, and nothing
+    /// asked about the changes.
+    /// </summary>
+    void leaveRecoveryCopies() { _copyKept = false; }
+    /// <summary>
+    /// Port-only (Redux HD): at the start, asks whether to open the copy of a mission the editor closed on before it was
+    /// saved, and opens it; where it doesn't open, the one before it.
+    /// </summary>
+    /// <returns>Whether one was opened.</returns>
+    bool offerRecoveryCopy();
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
     /// <summary>The map being edited, or null. It goes with the document.</summary>
     EditorMap* map = nullptr;
+    /// <summary>
+    /// Port-only (Redux HD): what Cut or Copy took last, for Paste, in this map or another opened in the same run; null
+    /// before the first.
+    /// </summary>
+    std::shared_ptr<const ObjectCopy> copiedObjects;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
     char* templateText = nullptr;
     /// <summary>The size of <see cref="templateText"/>'s buffer (the port's, for EB-042).</summary>
@@ -404,6 +470,13 @@ public:
     /// (MissionReadBack::Notes), as Problems lists it; none for another mission, and once it's saved.
     /// </summary>
     std::optional<std::vector<std::string>> readBackNotes;
+    /// <summary>Port-only (Redux HD): and whether it loses something its script does (MissionReadBack::IsScriptLost).</summary>
+    bool isScriptLost = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether the map's file of objects ended too soon as it was opened: a save would leave out what
+    /// is lost for good.
+    /// </summary>
+    bool areObjectsLost = false;
     /// <summary>
     /// Port-only (Redux HD): whether the last save that failed left the files as they were; one it couldn't put back is
     /// said.
@@ -477,8 +550,23 @@ protected:
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
     std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
     MapState _movementState;
+    /// <summary>Port-only (Redux HD): what <see cref="scriptMistake"/> last found, and of what; none before it looked.</summary>
+    ScriptLook _scriptLook;
+    std::optional<ProblemsState> _scriptsLookedAt;
 
 private:
+    /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
+    /// <returns>Whether it opened; the caller says so when it didn't.</returns>
+    bool openRecoveryCopy(const RecoveryCopy& copy);
+
+    /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
+    int32_t _changes = 0;
+    int32_t _changesInCopy = 0;
+    /// <summary>The undo list's current action when that copy was kept: an undo or redo is a change too.</summary>
+    int32_t _actionInCopy = -1;
+    /// <summary>This mission has a recovery copy, which goes when the mission closes, saved or not as was chosen.</summary>
+    bool _copyKept = false;
+
     /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;
 
@@ -510,6 +598,11 @@ private:
     bool writeOwnScript(const CString& name);
     /// <summary>What a full save writes after <see cref="saveMap"/>.</summary>
     bool writeRest(const CString& path, bool withMission);
+    /// <summary>
+    /// Port-only (Redux HD): whether the map maker's own scripts let mission <paramref name="name"/>, just written, start in
+    /// the game; if not, says why.
+    /// </summary>
+    bool ownScriptsRun(const CString& name);
     /// <summary>A unit's orders that a save cleared.</summary>
     struct ClearedOrders
     {

@@ -7,6 +7,7 @@
     <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
     <ClCompile Include="MCDisplayDriverWin.cpp" />
+    <ClCompile Include="MCEditorApp.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
@@ -29,6 +30,7 @@
     <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCDisplayDriver.h" />
+    <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />

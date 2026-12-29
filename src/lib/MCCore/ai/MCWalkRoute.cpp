@@ -3,6 +3,7 @@
 #include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveMap.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "terrain/MCTerrain.h"
 
@@ -22,6 +23,8 @@ namespace
     constexpr int32_t NoCell = -1;
     /// <summary>How long a goal found to have no way to it is taken to have none (a gate may open).</summary>
     constexpr float NoWaySeconds = 1.0f;
+    /// <summary>A unit this many cells from ground opened in the battle is still in the way into it.</summary>
+    constexpr int32_t StandingReach = 2;
 
     /// <summary>A cell's best way so far, in the search it was last reached in.</summary>
     struct MCReached
@@ -39,6 +42,8 @@ namespace
         uint32_t Search = 0;
         int32_t Area = NoCell;
         uint32_t Walkable = 0;
+        /// <summary>Its cells that units stand on, in or by ground opened in the battle.</summary>
+        uint32_t Stood = 0;
     };
 
     /// <summary>A search, over memory kept from one to the next: an entry is stale unless it has the search's number.</summary>
@@ -69,17 +74,18 @@ namespace
 
             const int32_t first = start[0] * _Cols + start[1];
 
-            if (FoundNoWay(first))
+            if (FoundNoWay(first) || FoundNoWayRound(first))
             {
                 return std::nullopt;
             }
 
             Begin();
+            MarkStanding();
             const int32_t goalArea = TileOf(_Goal[0], _Goal[1]).Area;
             Reach(first, {.Search = _Memory.Search, .Cost = 0});
             int32_t estimate = Left(start[0], start[1]);
             int32_t empty = 0;
-            const bool goalOpen = Walkable(_Goal[0], _Goal[1]);
+            const bool goalOpen = Walkable(_Goal[0], _Goal[1]) && !StoodOn(_Goal[0], _Goal[1]);
             std::optional<int32_t> beside;
 
             for (; empty < Ring; estimate++)
@@ -120,13 +126,19 @@ namespace
                 return beside;
             }
 
+            // (Kept from it by units that stand there, there may be a way through them.)
             if (_Ask.Now.has_value())
             {
-                _Areas.NoWay = {.Goal = _Goal,
-                                .Alignment = _Ask.Alignment,
-                                .OverlayLevel = _Ask.OverlayLevel,
-                                .At = *_Ask.Now,
-                                .Search = _Memory.Search};
+                if (_KeptOff)
+                {
+                    KeepReached();
+                }
+
+                (_KeptOff ? _Areas.NoWayRound : _Areas.NoWay) = {.Goal = _Goal,
+                                                                 .Alignment = _Ask.Alignment,
+                                                                 .OverlayLevel = _Ask.OverlayLevel,
+                                                                 .At = *_Ask.Now,
+                                                                 .Search = _Memory.Search};
             }
 
             return std::nullopt;
@@ -143,6 +155,10 @@ namespace
             std::vector<MCReached> Cells;
             std::vector<MCTileSeen> Tiles;
             std::array<std::vector<int32_t>, Ring> Open;
+            /// <summary>What the last search that found no way round units standing in its way (MCGlobalMap::NoWayRound)
+            /// went round, and the cells it came to: the next search, through them, writes over its own.</summary>
+            std::vector<MCRouteCell> RoundStanding;
+            std::vector<bool> RoundReached;
         };
 
         static auto TheMemory() -> MCMemory&
@@ -151,16 +167,40 @@ namespace
             return memory;
         }
 
+        /// <summary>Whether <paramref name="none"/> was found just before, for one like this that goes there too.</summary>
+        auto Tells(const std::optional<MCGlobalMap::MCNoWay>& none) const -> bool
+        {
+            return none.has_value() && _Ask.Now.has_value() && *_Ask.Now >= none->At &&
+                   *_Ask.Now < none->At + NoWaySeconds && none->Goal == _Goal && none->Alignment == _Ask.Alignment &&
+                   none->OverlayLevel == _Ask.OverlayLevel;
+        }
+
         /// <summary>Whether the last search, just before, found no way there for one like this: from a cell it came to, as
         /// the rest of a group's are, there's none either.</summary>
         auto FoundNoWay(int32_t first) const -> bool
         {
-            const std::optional<MCGlobalMap::MCNoWay>& none = _Areas.NoWay;
-            return none.has_value() && _Ask.Now.has_value() && none->Search == _Memory.Search &&
-                   *_Ask.Now >= none->At && *_Ask.Now < none->At + NoWaySeconds && none->Goal == _Goal &&
-                   none->Alignment == _Ask.Alignment && none->OverlayLevel == _Ask.OverlayLevel &&
+            return Tells(_Areas.NoWay) && _Areas.NoWay->Search == _Memory.Search &&
                    _Memory.Cells.size() == static_cast<size_t>(_Rows * _Cols) &&
-                   _Memory.Cells[static_cast<size_t>(first)].Search == none->Search;
+                   _Memory.Cells[static_cast<size_t>(first)].Search == _Memory.Search;
+        }
+
+        /// <summary>The same, for the last that went round the units that stand in its way now.</summary>
+        auto FoundNoWayRound(int32_t first) const -> bool
+        {
+            return !_Ask.Standing.empty() && Tells(_Areas.NoWayRound) && _Memory.RoundStanding == _Ask.Standing &&
+                   _Memory.RoundReached.size() == static_cast<size_t>(_Rows * _Cols) &&
+                   _Memory.RoundReached[static_cast<size_t>(first)];
+        }
+
+        void KeepReached()
+        {
+            _Memory.RoundStanding = _Ask.Standing;
+            _Memory.RoundReached.resize(_Memory.Cells.size());
+
+            for (size_t cell = 0; cell < _Memory.Cells.size(); cell++)
+            {
+                _Memory.RoundReached[cell] = _Memory.Cells[cell].Search == _Memory.Search;
+            }
         }
 
         /// <summary>Makes what the last search left stale.</summary>
@@ -184,12 +224,46 @@ namespace
             }
         }
 
+        /// <summary>Marks the cells units stand on (MCRouteAsk::Standing) that are in the way.</summary>
+        void MarkStanding()
+        {
+            for (const auto& [row, col] : _Ask.Standing)
+            {
+                if (OnMap(row, col) && ByOpenedGround(row, col))
+                {
+                    TileOf(row, col).Stood |= CellBit(row, col);
+                }
+            }
+        }
+
+        auto ByOpenedGround(int32_t row, int32_t col) -> bool
+        {
+            for (int32_t r = std::max(row - StandingReach, 0); r <= std::min(row + StandingReach, _Rows - 1); r++)
+            {
+                for (int32_t c = std::max(col - StandingReach, 0); c <= std::min(col + StandingReach, _Cols - 1); c++)
+                {
+                    if (MCOpenedGround::IsOpenedArea(_Areas, TileOf(r, c).Area))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         auto OnMap(int32_t row, int32_t col) const -> bool
         {
             return row >= 0 && col >= 0 && row < _Rows && col < _Cols;
         }
 
-        auto TileOf(int32_t row, int32_t col) -> const MCTileSeen&
+        /// <summary>The cell's bit in its tile's.</summary>
+        static auto CellBit(int32_t row, int32_t col) -> uint32_t
+        {
+            return 1u << (row % MapCellDim * MapCellDim + col % MapCellDim);
+        }
+
+        auto TileOf(int32_t row, int32_t col) -> MCTileSeen&
         {
             const int32_t tileR = row / MapCellDim;
             const int32_t tileC = col / MapCellDim;
@@ -197,7 +271,7 @@ namespace
 
             if (seen.Search != _Memory.Search)
             {
-                seen = {.Search = _Memory.Search, .Area = _Areas.CalcArea(tileR, tileC)};
+                seen = {.Search = _Memory.Search, .Area = MCOpenedGround::AreaOf(_Areas, _Map, tileR, tileC)};
 
                 if (seen.Area >= 0 && _Map.OnMap(tileR, tileC))
                 {
@@ -216,9 +290,10 @@ namespace
 
         auto Walkable(int32_t row, int32_t col) -> bool
         {
-            return OnMap(row, col) &&
-                   (TileOf(row, col).Walkable >> (row % MapCellDim * MapCellDim + col % MapCellDim) & 1u) != 0;
+            return OnMap(row, col) && (TileOf(row, col).Walkable & CellBit(row, col)) != 0;
         }
+
+        auto StoodOn(int32_t row, int32_t col) -> bool { return (TileOf(row, col).Stood & CellBit(row, col)) != 0; }
 
         /// <summary>The least a walk from the cell to the goal costs.</summary>
         auto Left(int32_t row, int32_t col) const -> int32_t
@@ -266,11 +341,20 @@ namespace
                     }
 
                     int32_t door = NoCell;
+                    const int32_t toArea = TileOf(toR, toC).Area;
+
+                    // (Nor across between two of them, as a leg's path can't.)
+                    if (StoodOn(toR, toC) || (across && StoodOn(toR, col) && StoodOn(row, toC)))
+                    {
+                        _KeptOff = true;
+                        continue;
+                    }
 
                     // Into another area only through a door of theirs, straight.
-                    if (const int32_t toArea = TileOf(toR, toC).Area; toArea != area)
+                    if (toArea != area)
                     {
-                        door = across ? NoCell : _Areas.DoorBetween(area, toArea, {row, col}, {toR, toC});
+                        door = across ? NoCell
+                                      : MCOpenedGround::DoorBetween(_Areas, _Map, area, toArea, {row, col}, {toR, toC});
 
                         if (door == NoCell)
                         {
@@ -290,6 +374,8 @@ namespace
         int32_t _Rows;
         MCMemory& _Memory;
         MCRouteCell _Goal{};
+        /// <summary>Whether a unit that stands there (MCRouteAsk::Standing) kept the search from a step.</summary>
+        bool _KeptOff = false;
     };
 
     /// <summary>The metres of a walk of <paramref name="cost"/>.</summary>

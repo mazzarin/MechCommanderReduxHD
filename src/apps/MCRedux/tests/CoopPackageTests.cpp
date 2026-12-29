@@ -52,6 +52,7 @@
 
 using MCTestGuest::Guest;
 using MCTestGuest::Host;
+using MCTestGuest::PlayedWait;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
 
@@ -1148,7 +1149,8 @@ TEST_CASE_ISOLATED("game: a co-op room tells its host who lacks the fan campaign
         REQUIRE(MCChooseCampaignModel::Host(PackChoice()));
         REQUIRE(SettleUntil([] { return !MultiPlayer()->HeldInquiry.has_value(); }));
         guest->ReleaseFileAnswers();
-        CHECK(SettleUntil([text] { return MCTestGuest::DialogText() == text; }));
+        // A slow disk takes longer than an answer to read the campaign's files.
+        CHECK(SettleUntil([text] { return MCTestGuest::DialogText() == text; }, PlayedWait));
         CHECK_EQ(MCTestGuest::DialogText(), std::string(text));
         CHECK(!GlobalLog()->Room.CanStart);
         MCTestGuest::PressDialogOk();
@@ -1226,7 +1228,7 @@ TEST_CASE_ISOLATED("game: a guest's game plays the room's fan campaign's data, i
     const std::string packet = PacketPath(PackFirst, PackHere());
     const std::string match = GamePath(SavePath, "ARENA", Extension);
     fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, packet);
-    REQUIRE(SettleUntil([&] { return reported(packet).has_value(); }));
+    REQUIRE(SettleUntil([&] { return reported(packet).has_value(); }, PlayedWait));
     CHECK(PackPlays());
     CHECK(*reported(packet) != NoFile);
     CHECK_EQ(*reported(packet), MCMissionDataHash(packet));

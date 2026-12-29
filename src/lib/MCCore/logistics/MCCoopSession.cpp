@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCCoopSession.h"
 #include "gui/MCScreenChange.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCPlanningActions.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -617,38 +618,80 @@ bool MCCoopSession::Commit()
 
 bool MCCoopSession::HoldChange(size_t seat)
 {
-    std::expected<MCCoopParts, std::string> parts;
+    return HoldChanges(std::array{seat});
+}
+
+bool MCCoopSession::HoldChanges(std::span<const size_t> seats)
+{
+    std::expected<std::vector<MCCoopParts>, std::string> changed;
     {
         // What the host's screen holds in hand in its place, and its own seat with its campaign, as for any save.
         const MCPlanningActions::MCHandEmptied emptied;
         const MCOwnSeatOut out(*this);
-        MCCoopCompany& company = Campaign.Seats[seat].Company;
-        const std::optional<std::string> refused = Campaign.NotPacked();
-        parts = refused.has_value() ? std::unexpected(*refused) : company.Parts();
 
-        if (parts.has_value())
+        if (const std::optional<std::string> refused = Campaign.NotPacked(); refused.has_value())
         {
-            _SeatUnsaved.resize(Campaign.Seats.size());
-            _SeatUnsaved[seat] = MCCoopUnsaved::Of(company);
+            changed = std::unexpected(*refused);
+        }
+
+        for (const size_t seat : seats)
+        {
+            if (std::expected<MCCoopParts, std::string> parts =
+                    changed.has_value() ? Campaign.Seats[seat].Company.Parts() : std::unexpected(changed.error());
+                parts.has_value())
+            {
+                changed->push_back(std::move(*parts));
+            }
+            else
+            {
+                changed = std::unexpected(std::move(parts.error()));
+            }
+        }
+
+        _SeatUnsaved.resize(Campaign.Seats.size());
+
+        for (const size_t seat : changed.has_value() ? seats : std::span<const size_t>{})
+        {
+            _SeatUnsaved[seat] = MCCoopUnsaved::Of(Campaign.Seats[seat].Company);
         }
     }
 
-    if (!parts.has_value())
+    if (!changed.has_value())
     {
-        SDL_Log("Co-op: seat %zu's change isn't campaign %s's: it's undone: %s", seat, Campaign.Id.c_str(),
-                parts.error().c_str());
-        ReadSeatBack(seat);
+        for (const size_t seat : seats)
+        {
+            SDL_Log("Co-op: seat %zu's change isn't campaign %s's: it's undone: %s", seat, Campaign.Id.c_str(),
+                    changed.error().c_str());
+            ReadSeatBack(seat);
+        }
+
         return false;
     }
 
     // One that changed it is a newer save.
-    if (const auto held = HeldParts(seat); !held.has_value() || held->get() != *parts)
+    bool newer = false;
+
+    for (size_t at = 0; at < seats.size(); at++)
     {
-        NoteUnwritten();
-        Campaign.Serial++;
-        _SaveBehind = Campaign.Header();
-        HoldShop(parts->back());
-        _Newer.Seats.insert_or_assign(seat, std::move(*parts));
+        if (const auto held = HeldParts(seats[at]); !held.has_value() || held->get() != (*changed)[at])
+        {
+            newer = true;
+        }
+    }
+
+    if (!newer)
+    {
+        return true;
+    }
+
+    NoteUnwritten();
+    Campaign.Serial++;
+    _SaveBehind = Campaign.Header();
+    HoldShop(changed->back().back());
+
+    for (size_t at = 0; at < seats.size(); at++)
+    {
+        _Newer.Seats.insert_or_assign(seats[at], std::move((*changed)[at]));
     }
 
     return true;
@@ -1085,7 +1128,7 @@ void MCCoopSession::SendSave(uint32_t player)
     _States.Begin(OwnSeatIn.has_value() ? std::span<const std::vector<uint8_t>>{} : SeatImages());
 }
 
-void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as)
+void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as, bool more)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
@@ -1126,7 +1169,7 @@ void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answ
 
     Revision++;
     game->SendCoopSeatState({.CampaignId = Campaign.Id,
-                             .Serial = Campaign.Serial,
+                             .Serial = more ? Campaign.Serial - 1 : Campaign.Serial,
                              .Revision = Revision,
                              .Order = order,
                              .Seat = static_cast<uint8_t>(seat),
@@ -1583,6 +1626,8 @@ void MCCoopSession::TakeOwnSeatOut()
                 session.Campaign.Id.c_str());
     }
 
+    // Its trades go with a planning; the count of this game's goes on, so no word on an old one is taken for a new one's.
+    session._Trades = {.Made = session._Trades.Made, .Changes = session._Trades.Changes + 1};
     session.OwnSeatIn.reset();
     session._SeatLogistics.reset();
     session.MissionTons = 0;
@@ -2255,6 +2300,14 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
         return;
     }
 
+    if (MCIsComStarOp(order.Op) && !TradesHere())
+    {
+        SDL_Log("Co-op: player %u's order %u (seat %zu) refused: a game in the room has no trades", from, order.Number,
+                *seat);
+        SendSeatState(*seat, order.Number, MCCoopAnswer::Refused);
+        return;
+    }
+
     // Port-only: a change of the host's own not yet sent (MCPlanningActions::Tend sends it at most every quarter
     // second) goes first, in a save of its own. Saved with this order instead, the shop it changed reached the guests
     // in this seat's state, before the host's seat did. (Under the host's hand too: this order's save has it.)
@@ -2288,6 +2341,7 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
     }
 
     SendSeatState(*seat, order.Number, answer);
+    DropOffersOf(*seat);
     // (The shop the host's screens show is the one the order bought from.)
     MCPlanningActions::ChangedElsewhere();
     MCDeploy::Changed();
@@ -2575,6 +2629,8 @@ void MCCoopSession::TakeSeatState(MCToldState told, bool mayWait)
 
 void MCCoopSession::HoldState(size_t seat, MCCoopSeatState state)
 {
+    ++_Trades.Changes;
+
     if (state.Image != _SeatImages[seat])
     {
         NoteUnwritten();
@@ -4000,6 +4056,9 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     for (size_t seat = 0; seat < seats; seat++)
     {
         Campaign.Seats[seat].Company = std::move(companies[seat]);
+
+        // Port-only (the workspace's SPEC-coop.md, "Trades and ComStar"): what ComStar charges a player for the mission.
+        MCComStar::AfterMission(Campaign.Seats[seat].Company, std::ranges::contains(after.Finishers, seat));
     }
 
     // A MechWarrior handed over to one seat is hired, as one a player hires: the others' shops offered him still, and a

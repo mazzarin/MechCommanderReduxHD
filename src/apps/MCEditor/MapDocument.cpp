@@ -10,6 +10,7 @@
 #include "GameFiles.h"
 #include "MapDocumentFiles.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "MultiMap.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
@@ -17,8 +18,6 @@
 #include "TileLibrary.h"
 #include "VertexTool.h"
 #include "ai/move.h"
-#include "lib/ffile.h"
-#include "lib/lzdecomp.h"
 #include "resource.h"
 #include "vfx/alphapalette.h"
 
@@ -51,31 +50,40 @@ namespace
     inline constexpr size_t PALETTE_HEADER_SIZE = 4;
     /// <summary>The colours of a .pal file: 256 RGB triples, 6 bits per component.</summary>
     inline constexpr UINT PALETTE_DATA_SIZE = 0x300;
+    /// <summary>The game's archive with the palettes and their fade tables.</summary>
+    inline constexpr const char* MISC_ARCHIVE = "misc.fst";
 
     /// <summary>The first word of a packet file (.elv, .obj).</summary>
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
     /// <summary>The archive buffer the map files are read through.</summary>
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
     /// <summary>Port-only (Redux HD): what a map maker is told of objects that a save stopped part way left out.</summary>
-    inline constexpr const char* OBJECTS_CUT_SHORT =
-        "%s is cut short, as its save was stopped. The map is open with the "
-        "objects that are in it: the others are missing.";
+    inline constexpr const char* OBJECTS_CUT_SHORT = "The last save of this map stopped before its end, so %s is not "
+                                                     "complete. The map is open, but some of its objects are missing.";
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
-    inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
-                                                  "shown. They stay in the map when you save it.";
+    inline constexpr const char* HIDDEN_OBJECTS = "The editor does not know %d of this map's objects, so it does not "
+                                                  "show them. They stay in the map when you save it.";
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
-    inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
-                                                  "shown. If you save the mission, they are removed from it.";
+    inline constexpr const char* UNLISTED_UNITS = "The editor does not know %d of this mission's units, so it does not "
+                                                  "show them. If you save the mission, it removes them.";
     /// <summary>Port-only (Redux HD): and of a mission read from a finished map's files that a save changes.</summary>
-    inline constexpr const char* READ_BACK_NOTES =
-        "This mission comes from the finished map's own files. Not everything in "
-        "them can be edited here, so a save changes some of it.\n\nThe "
-        "Problems pane says what.";
+    inline constexpr const char* EDIT_A_COPY =
+        "You can edit this map and save it with a new name. The original does not change.";
+    /// <summary>The same for a map with files of its own, which Save writes over.</summary>
+    inline constexpr const char* EDIT_THE_MAP =
+        "You can edit this map. To keep the original, select File > Save As and use a new name.";
+    inline constexpr const char* SCRIPT_LOST =
+        "\n\nThe editor cannot read all of the map's script. When you save the map, some events, objectives or unit "
+        "orders can be lost.";
+    /// <summary>Port-only (Redux HD): and when that leaves a team without an objective, which no save takes.</summary>
+    inline constexpr const char* OBJECTIVES_LOST =
+        "\n\nBefore you save, give each team an objective: select Mission > Objectives - Team 1 and "
+        "Objectives - Team 2.";
+    inline constexpr const char* WHERE_LISTED = "\n\nThe Problems list (View > Problems) shows each difference.";
     /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
     inline constexpr const char* UNREAD_ORDERS =
-        "%d of this mission's units have orders that only its text file has, and "
-        "it is missing or has mistakes. If you save the mission, they attack "
-        "from where they stand instead.";
+        "Units whose orders the editor cannot find: %d. Their orders are only in the mission's text file, and that "
+        "file is missing or has mistakes. If you save the mission, these units attack from where they stand.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -222,6 +230,11 @@ MapDocument::MapDocument()
 
 MapDocument::~MapDocument()
 {
+    if (_copyKept)
+    {
+        ForgetRecoveryCopies();
+    }
+
     // Made from the map, before it goes.
     _movement.reset();
     delete map;
@@ -269,6 +282,14 @@ void MapDocument::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
     _edits++;
+    _changes = bModified != FALSE ? _changes + 1 : 0;
+
+    // The count starts again, so the last copy's says nothing of it.
+    if (bModified == FALSE)
+    {
+        _changesInCopy = 0;
+        _actionInCopy = -1;
+    }
 }
 
 std::unique_ptr<MissionRecordSet> MapDocument::openMissions()
@@ -311,6 +332,8 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     // The text, the notes and the script were the old map's.
     missionText = {};
     readBackNotes.reset();
+    isScriptLost = false;
+    areObjectsLost = false;
     _scriptAsOpened.reset();
     // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
     delete map;
@@ -334,7 +357,7 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     return map != nullptr && generateMap(size, size, settings.water, settings.forest, settings.hill);
 }
 
-void MapDocument::tellOfHiddenObjects() const
+void MapDocument::tellOfHiddenObjects()
 {
     const auto hidden = map != nullptr ? std::ranges::count_if(map->keptObjects, [](const EditorMap::KeptObject& kept)
                                                                { return !kept.id.has_value(); })
@@ -355,9 +378,13 @@ void MapDocument::tellOfHiddenObjects() const
     }
 
     // The map command lists its problems itself.
-    if (readBackNotes.has_value() && !readBackNotes->empty() && !areEditorMessagesCollected())
+    if (isScriptLost && !areEditorMessagesCollected())
     {
-        AfxMessageBox(READ_BACK_NOTES, MB_OK | MB_ICONINFORMATION);
+        const bool lacksObjectives =
+            std::ranges::contains(findProblems().list, MCMapProblemKind::TeamObjectives, &MCMapProblem::Kind);
+        AfxMessageBox(CString(m_strPathName.IsEmpty() ? EDIT_A_COPY : EDIT_THE_MAP) + SCRIPT_LOST +
+                          (lacksObjectives ? OBJECTIVES_LOST : "") + WHERE_LISTED,
+                      MB_OK | MB_ICONINFORMATION);
     }
 
     if (map != nullptr && map->unreadOrders > 0)
@@ -547,6 +574,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     m_strPathName.Empty();
     missionText = {};
     readBackNotes.reset();
+    isScriptLost = false;
     _scriptAsOpened.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
@@ -556,18 +584,8 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
 
     // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
     // twice for a mission), so a map that then didn't open left the one before with another set's objects.
-    bool gTiles = tileSetStringOffset != 0;
-    std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
-
-    // The original reads into a buffer of 256, and loops for ever on a longer line.
-    for (std::string line; std::getline(fit, line);)
-    {
-        if (line.contains("TerrainTileFile"))
-        {
-            gTiles = line.contains("GTiles");
-            break;
-        }
-    }
+    const std::string_view fit(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size());
+    const bool gTiles = isOnGTiles(fit).value_or(tileSetStringOffset != 0);
 
     // The original goes on with nothing loaded when a file of the game's isn't there, or the .fit names no set and this is
     // the first map opened. The libraries are every document's, but the object types' path is this one's.
@@ -599,14 +617,16 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
                      objArchive);
 
     // Port-only (Redux HD): the ground is whole, so it opens, but not without a word: a save writes only what is here.
-    if (!isWholeObjectFile(*objBytes, firstObject))
+    areObjectsLost = !isWholeObjectFile(*objBytes, firstObject);
+
+    if (areObjectsLost)
     {
         CString message;
         message.Format(OBJECTS_CUT_SHORT, static_cast<LPCTSTR>(mapNameOf(name) + ".obj"));
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 
-    keepMovement(name, elvName, std::string_view(reinterpret_cast<const char*>(fitBytes->data()), fitBytes->size()));
+    keepMovement(name, elvName, fit);
     return result;
 }
 
@@ -885,14 +905,14 @@ bool MapDocument::loadPalette(CFile& config)
     // misc.fst names its entries relative to the game folder.
     fadePath.Replace(dataPath, "");
     // Of a loose palette cut short, the archive's is taken.
-    bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
+    const bool paletteLoaded = paletteData.size() >= PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE;
     const uint8_t* rgb = paletteLoaded ? paletteData.data() + PALETTE_HEADER_SIZE : nullptr;
 
     // The archive has what isn't loose: with a loose palette alone the fade table is still its own, which the units' paint
     // schemes and tonnages are read with.
     if (!paletteLoaded || !fadeFound)
     {
-        if (!file.Open(dataPath + "misc.fst", CFile::modeRead | CFile::shareDenyNone))
+        if (!file.Open(dataPath + MISC_ARCHIVE, CFile::modeRead | CFile::shareDenyNone))
         {
             CString message;
             message.LoadString(IDS_YOU_CANNOT_OPEN_MECHCOMMANDER);
@@ -902,79 +922,32 @@ bool MapDocument::loadPalette(CFile& config)
             return false;
         }
 
+        file.Close();
         palettePath.Replace(dataPath, "");
-        int32_t count = 0;
-        file.Read(&count, sizeof(count));
-        bool fadeLoaded = fadeFound;
+        const std::filesystem::path archive = filePath(dataPath + MISC_ARCHIVE);
 
-        for (int32_t i = 0; i < count; i++)
+        if (!fadeFound)
         {
-            FILEENTRY entry;
-            file.Read(&entry, sizeof(entry));
-
-            if (!paletteLoaded && _stricmp(entry.name, palettePath) == 0)
+            if (const std::optional<std::vector<uint8_t>> fade = archivedFile(archive, static_cast<LPCTSTR>(fadePath));
+                fade.has_value())
             {
-                const ULONGLONG position = file.GetPosition();
-                file.Seek(entry.offset, CFile::begin);
-
-                if (entry.size != entry.realSize)
-                {
-                    // The original unpacks into a stack buffer of 0x30c bytes.
-                    std::vector<uint8_t> packed(entry.size);
-                    file.Read(packed.data(), entry.size);
-                    paletteData.resize(std::max<size_t>(entry.realSize, PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE));
-                    LZDecomp(paletteData.data(), packed.data(), entry.size);
-                    rgb = paletteData.data() + PALETTE_HEADER_SIZE;
-                }
-                else
-                {
-                    uint16_t header[2];
-                    file.Read(&header[0], sizeof(header[0]));
-                    file.Read(&header[1], sizeof(header[1]));
-                    paletteData.resize(PALETTE_DATA_SIZE);
-                    file.Read(paletteData.data(), PALETTE_DATA_SIZE);
-                    rgb = paletteData.data();
-                }
-
-                file.Seek(static_cast<LONGLONG>(position), CFile::begin);
-                paletteLoaded = true;
-            }
-            else if (!fadeLoaded && _stricmp(entry.name, fadePath) == 0)
-            {
-                const ULONGLONG position = file.GetPosition();
-                file.Seek(entry.offset, CFile::begin);
-                // The original reads the unpacked size into this buffer of the stored size (EB-040).
-                auto stored = new uint8_t[entry.size];
-                file.Read(stored, entry.size);
-
-                if (entry.size != entry.realSize)
-                {
-                    auto table = new uint8_t[entry.realSize];
-                    LZDecomp(table, stored, entry.size);
-                    editorPaletteInstance.setFadeTable(database, table, entry.realSize);
-                    delete[] stored;
-                }
-                else
-                {
-                    editorPaletteInstance.setFadeTable(database, stored, entry.realSize);
-                }
-
-                file.Seek(static_cast<LONGLONG>(position), CFile::begin);
-                fadeLoaded = true;
-            }
-
-            if (paletteLoaded && fadeLoaded)
-            {
-                break;
+                auto* const table = new uint8_t[fade->size()];
+                std::ranges::copy(*fade, table);
+                editorPaletteInstance.setFadeTable(database, table, static_cast<int32_t>(fade->size()));
             }
         }
 
         if (!paletteLoaded)
         {
-            return false;
-        }
+            paletteData = archivedFile(archive, static_cast<LPCTSTR>(palettePath)).value_or(std::vector<uint8_t>());
 
-        file.Close();
+            if (paletteData.size() < PALETTE_HEADER_SIZE + PALETTE_DATA_SIZE)
+            {
+                return false;
+            }
+
+            rgb = paletteData.data() + PALETTE_HEADER_SIZE;
+        }
     }
 
     if (!InitAlphaLookup(rgb, dataPath))

@@ -104,6 +104,12 @@ struct MCFrame
     /// indices are the window's as ever.
     /// </summary>
     bool SharpScreen = false;
+    /// <summary>
+    /// Port-only (PREFS "BattleResolution"): how much of the size they're shown at the underlays are drawn at (1: all of
+    /// it), by the GPU renderer: a world drawn smaller is lit at its own size, then enlarged under the screen, which
+    /// keeps the output's resolution.
+    /// </summary>
+    float WorldScale = 1.0f;
     /// <summary>The screen's op plane (one byte a pixel, laid out as the pixels).</summary>
     std::span<const uint8_t> Ops;
     /// <summary>The screen's underlays this frame (only those that lie under the screen and have pixels).</summary>
@@ -413,6 +419,12 @@ public:
     /// then on, and nothing waits for the screen.
     /// </summary>
     virtual bool DeviceLost() const { return false; }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether Direct3D 9 shows the frames, where vsync can hold a frame that just misses a refresh
+    /// for the whole of the next (MCGuiSystem::TurnVSyncOffOnce).
+    /// </summary>
+    virtual bool IsDirect3D9() const { return false; }
 
     /// <summary>A name for logs ("vulkan", "software (direct3d11)", ...).</summary>
     virtual std::string Name() const = 0;

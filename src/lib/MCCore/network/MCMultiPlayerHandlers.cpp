@@ -1696,6 +1696,22 @@ void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
+void HandleAppCoopTrade(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<std::pair<MCCoopTradeAct, MCCoopTrade>> said = MCReadCoopTrade(msg);
+
+    if (!said.has_value())
+    {
+        Dropped("a malformed co-op trade", fromID);
+        return;
+    }
+
+    if (CoopSeatsMessageTaken(fromID, MCCoopTradeAsked(said->first), "a co-op trade"))
+    {
+        MCCoopSession::TakeTrade(fromID, said->first, said->second);
+    }
+}
+
 namespace
 {
     /// <summary>
@@ -2514,6 +2530,7 @@ namespace
             case MCMPMessageType::CoopSeats:
             case MCMPMessageType::CoopSeatState:
             case MCMPMessageType::CoopSeatChange:
+            case MCMPMessageType::CoopTradeTold:
             case MCMPMessageType::CoopPause:
             case MCMPMessageType::CoopResults:
             case MCMPMessageType::CoopSpoils:
@@ -2795,6 +2812,13 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopOrder:
         {
             HandleAppCoopOrder(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopTradeAsk:
+        case MCMPMessageType::CoopTradeTold:
+        {
+            HandleAppCoopTrade(fromID, bytes);
             break;
         }
 

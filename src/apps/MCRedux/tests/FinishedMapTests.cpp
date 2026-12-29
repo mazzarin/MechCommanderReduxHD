@@ -9,6 +9,7 @@
 
 #include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/FinishedMaps.h"
 #include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/MapCommand.h"
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -205,9 +207,9 @@ TEST_CASE("Finished map: a match map of the game opens with its mission, and a c
     CHECK(!document.readBackNotes.has_value());
     CHECK_EQ(listed(), size_t{0});
     const std::string text = Bytes(game.TextPath(OwnMap));
-    CHECK_EQ(text,
-             "// Read from the finished map's files. What of them isn't as it was:\n// One thing.\n// Another.\n" +
-                 mission);
+    CHECK_EQ(text, "// The editor read this mission from a finished map's files. These parts are different:\n// One "
+                   "thing.\n// Another.\n" +
+                       mission);
     CHECK(MCReadMission(text).Mistakes.empty());
     CHECK_EQ(MCMissionText(MCReadMission(text).Mission), mission);
 }
@@ -460,6 +462,201 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(Run({"build", OwnMap}).Code, Done);
 }
 
+/// The mission of a finished map may use its maker's script by another map's name: 1998's maps were often copied so.
+TEST_CASE("Finished map: the text of a finished map comes with its maker's script, by the map's own name")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+    static constexpr std::string_view Others = "// Another map's\n";
+    static constexpr std::string_view OwnName = "mybase_OWN.abi";
+    std::vector<std::pair<std::string, std::string>> files;
+
+    {
+        const MCEditorTestGame game("finished-own-script");
+        TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / OwnName, OwnPart);
+        files = MakeOwnMap(game);
+    }
+
+    const MCEditorTestGame game("finished-own-script-other");
+    game.TakeUnitArchive();
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    size_t included = 0;
+
+    for (auto& [file, bytes] : files)
+    {
+        if (const size_t at = bytes.find(OwnName); file.ends_with(".ABL") && at != std::string::npos)
+        {
+            bytes.replace(at, OwnName.size(), "first_OWN.abi");
+            included++;
+        }
+
+        WriteBytes(file.ends_with(OwnName) ? missions / "first_OWN.abi" : game.DataFolder() / file, bytes);
+    }
+
+    REQUIRE_EQ(included, size_t{1});
+    // Another script has the name: nothing is written.
+    WriteBytes(missions / OwnName, Others);
+    const Ran refused = Run({"read", OwnMap});
+    CHECK_EQ(refused.Code, NotRun);
+    CHECK_EQ(refused.Text,
+             "mybase_OWN.abi is there already, with another script than the one the mission uses. Move it "
+             "away first.\n");
+    CHECK_EQ(Bytes(missions / OwnName), Others);
+    CHECK(!std::filesystem::exists(game.TextPath(OwnMap)));
+
+    std::filesystem::rename(missions / OwnName, missions / "others_OWN.abi");
+    const Ran read = Run({"read", OwnMap});
+    CHECK_EQ(std::format("{}: {}", read.Code, read.Code == Done ? "" : read.Text), "0: ");
+    CHECK(read.Text.contains("\n  Data/Missions/mybase_OWN.abi\n"));
+    CHECK_EQ(Bytes(missions / OwnName), OwnPart);
+    CHECK_EQ(Run({"build", OwnMap}).Code, Done);
+    CHECK_EQ(Bytes(missions / OwnName), OwnPart);
+    const std::string script = Bytes(missions / "mybase.ABL");
+    CHECK(script.contains(OwnName));
+    CHECK(script.contains(" OwnPass;"));
+}
+
+/// Units start on closed ground in some of the game's maps, and walk out: that's said of a zone once it's changed.
+TEST_CASE("Finished map: a drop zone's units on closed ground are told of where the zone isn't as the map came")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::vector<std::pair<std::string, std::string>> files;
+    // The second of the zone's units starts on the tile right of it.
+    constexpr MCMapCell Zone = {.Col = 220, .Row = 163};
+    constexpr std::string_view Wall = R"([{ "lay": "Heavy Wall", "area": [222, 162, 224, 164] }])";
+    constexpr std::string_view Told = "Move the Team 1 drop zone at [";
+
+    {
+        const MCEditorTestGame game("finished-zones");
+        TakeMissions(game);
+        REQUIRE_EQ(Run({"new", OwnMap, "--from", std::string(WholeRoom)}).Code, Done);
+        nlohmann::json text = nlohmann::json::parse(Bytes(game.TextPath(OwnMap)), nullptr, true, true);
+        text["drop zones"]["team 1"][0] = {Zone.Col, Zone.Row};
+        WriteBytes(game.TextPath(OwnMap), text.dump(1));
+        const std::filesystem::path list = game.DataFolder() / "list.json";
+        WriteBytes(list, Wall);
+        const Ran edited = Run({"edit", OwnMap, list.string()});
+        REQUIRE_EQ(std::format("{}: {}", edited.Code, edited.Code == Done ? "" : edited.Text), "0: ");
+        const Ran built = Run({"build", OwnMap});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        // The map maker's own is told of.
+        CHECK(Run({"check", OwnMap}).Text.contains(Told));
+
+        for (auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            if (file.contains(OwnMap) && !file.ends_with(".mission.json"))
+            {
+                files.emplace_back(file, bytes);
+            }
+        }
+    }
+
+    const MCEditorTestGame game("finished-zones-other");
+    game.TakeUnitArchive();
+
+    for (const auto& [file, bytes] : files)
+    {
+        WriteBytes(game.DataFolder() / file, bytes);
+    }
+
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(CString(OwnMap), true));
+    const auto zone = std::ranges::find_if(document.map->dropZones, [Zone](const EditorObject* one)
+                                           { return one->cellCol == Zone.Col && one->cellRow == Zone.Row; });
+    REQUIRE(zone != document.map->dropZones.end());
+    const auto isTold = [&document, Told]
+    {
+        return std::ranges::any_of(document.findProblems().list,
+                                   [Told](const MCMapProblem& problem) { return problem.Sentence.starts_with(Told); });
+    };
+
+    CHECK(!isTold());
+    const int32_t square = (*zone)->formation.Square;
+    (*zone)->formation.Facing = 2;
+    CHECK(!isTold());
+    (*zone)->cellRow--;
+    CHECK(isTold());
+    (*zone)->cellRow++;
+    CHECK(!isTold());
+    // Southeast goes over the wall too, and west doesn't.
+    (*zone)->formation.Square = 1;
+    CHECK(isTold());
+    (*zone)->formation.Square = 6;
+    CHECK(!isTold());
+    (*zone)->formation.Square = square;
+    CHECK(!isTold());
+    // Another team's zone in its place isn't the one the map came with.
+    (*zone)->side = MCMapSide::Team2;
+    CHECK(std::ranges::any_of(document.findProblems().list, [](const MCMapProblem& problem)
+                              { return problem.Sentence.starts_with("Move the Team 2 drop zone at ["); }));
+    (*zone)->side = MCMapSide::Team1;
+    CHECK(!isTold());
+    // Saved, it's the map maker's own, as it is when it's opened again.
+    REQUIRE(document.saveAll(game.MapPath("yard"), true));
+    CHECK(isTold());
+}
+
+/// An added map's script may include others that its package brings. A copy takes the script alone, and says so.
+TEST_CASE("Finished map: a copy tells which files its script includes that only the added map has")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // One of the game's, one that the package brings, with another in it, and one the maker of the copy has too.
+    static constexpr std::string_view OwnPart = "#include \"data\\missions\\warriors\\helper.abi\"\n"
+                                                "#include \"data\\missions\\warriors\\shared.abi\"\n"
+                                                "function OwnPass;\nconst\n#include_ \"misconst.abi\"\n"
+                                                "code\n    Flag1 = TRUE;\nendfunction;\n";
+    std::string packed;
+
+    {
+        const MCEditorTestGame game("finished-includes");
+        TakeMissions(game);
+        const std::filesystem::path missions = game.DataFolder() / "Missions";
+        WriteBytes(missions / "mybase_OWN.abi", OwnPart);
+        WriteBytes(missions / "Warriors" / "helper.abi", "#include \"data\\missions\\warriors\\deeper.abi\"\n");
+        WriteBytes(missions / "Warriors" / "deeper.abi", "// deeper\n");
+        WriteBytes(missions / "Warriors" / "shared.abi", "// shared\n");
+        static_cast<void>(MakeOwnMap(game));
+        const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
+        const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        packed = Bytes(package);
+    }
+
+    const MCEditorTestGame game("finished-includes-other");
+    TakeMissions(game);
+    WriteBytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap", packed);
+    WriteBytes(game.DataFolder() / "Missions" / "Warriors" / "shared.abi", "// shared\n");
+    const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+    CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+    std::string notes;
+
+    for (const std::string_view line : std::views::split(std::string_view(copied.Text), '\n') |
+                                           std::views::transform([](auto&& part) { return std::string_view(part); }))
+    {
+        notes += line.starts_with("The script") ? std::format("{}\n", line) : "";
+    }
+
+    CHECK_EQ(notes,
+             "The script uses the file \"data\\missions\\warriors\\helper.abi\", which only the added map has. Your "
+             "copy will not have it.\n"
+             "The script uses the file \"data\\missions\\warriors\\deeper.abi\", which only the added map has. Your "
+             "copy will not have it.\n");
+}
+
 TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission, and stays as it is")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -471,6 +668,7 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
     static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     std::string packed;
     std::string text;
+    std::string ground;
 
     {
         const MCEditorTestGame game("finished-packed");
@@ -482,6 +680,7 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
         REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
         packed = Bytes(package);
         text = Bytes(game.TextPath(OwnMap));
+        ground = Bytes(game.DataFolder() / "Terrain" / "mybase.fit");
     }
 
     const MCMissionReading was = MCReadMission(text);
@@ -600,6 +799,19 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
             CHECK_EQ(Bytes(missions / "quick_OWN.abi"), OwnPart);
         }
 
+        // A file of the ground beside the package's, as a mod may have, is no sign that the script is there too.
+        {
+            const std::filesystem::path loose = game.DataFolder() / "Terrain" / "mybase.fit";
+            WriteBytes(loose, ground);
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            const auto script = document.ownScript();
+            REQUIRE(script.has_value() && script->has_value());
+            CHECK_EQ(std::string((*script)->begin(), (*script)->end()), OwnPart);
+            std::filesystem::remove(loose);
+        }
+
         for (const std::string_view copy : {"mycopy", "saved", "ground", "theirs", "quick"})
         {
             CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
@@ -619,8 +831,11 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
         return;
     }
 
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
     constexpr std::string_view GroundName = "3f2504e0_4f89_11d3_9a0c_0305e82c3301";
     constexpr std::string_view Terrain = "terrain/";
+    // Its script has a name of its own too, as a map made by hand may, and includes the maker's part by the old one.
+    constexpr std::string_view ScriptName = "script";
     std::vector<FastEntry> packed;
     FastEntry room;
     MCMissionReading was;
@@ -628,6 +843,15 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     {
         const MCEditorTestGame game("finished-dpk-made");
         TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
+
+        const auto rename = [](std::string& bytes, std::string_view format, std::string_view name)
+        {
+            const std::string named = std::vformat(format, std::make_format_args(OwnMap));
+            const size_t at = bytes.find(named);
+            REQUIRE(at != std::string::npos);
+            bytes.replace(at, named.size(), std::vformat(format, std::make_format_args(name)));
+        };
 
         for (auto& [file, bytes] : MakeOwnMap(game))
         {
@@ -640,10 +864,12 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
             }
             else if (path == std::format("missions/{}.fit", OwnMap))
             {
-                const std::string named = std::format("TerrainFileName = \"{}\"", OwnMap);
-                const size_t at = bytes.find(named);
-                REQUIRE(at != std::string::npos);
-                bytes.replace(at, named.size(), std::format("TerrainFileName = \"{}\"", GroundName));
+                rename(bytes, "TerrainFileName = \"{}\"", GroundName);
+                rename(bytes, "ScenarioScript = \"{}\"", ScriptName);
+            }
+            else if (path == std::format("missions/{}.abl", OwnMap))
+            {
+                path = std::format("missions/{}.abl", ScriptName);
             }
 
             std::ranges::replace(path, '/', '\\');
@@ -667,7 +893,10 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCEditorTestGame game("finished-dpk");
     game.TakeUnitArchive();
     const std::filesystem::path maps = game.DataFolder().parent_path() / "Maps";
+    // With other heights by the map's name, which its mission doesn't name.
+    packed.push_back({.Name = std::format("data\\terrain\\{}.elv", OwnMap), .Data = {'x'}});
     WriteBytes(maps / "sent.dpk", dpk(room));
+    packed.pop_back();
 
     {
         MapDocument document;
@@ -683,6 +912,24 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
         REQUIRE(document.openMission(map->name, true, map->room));
         CHECK_EQ(document.GetTitle(), CString(OwnMap));
         CHECK(document.GetPathName().IsEmpty());
+        // The map maker's own part of the script, which a copy keeps, is no difference.
+        REQUIRE(document.readBackNotes.has_value());
+        CHECK_EQ(std::ranges::count_if(*document.readBackNotes, [](const std::string& note)
+                                       { return note.contains("Own") || note.contains("Flag1"); }),
+                 0);
+    }
+
+    // One that CHOOSE MAP leaves out has the ground its mission names too.
+    {
+        const std::filesystem::path table = game.DataFolder() / "savegame" / "fan_maps.json";
+        WriteBytes(table, std::format("{{\"maps\": {{\"{}.mpk\": {{\"listed\": false}}}}}}", OwnMap));
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> listed = document.listMaps();
+        const MapListing* const map = ByRoom(listed, OwnMap);
+        REQUIRE(map != nullptr);
+        CHECK_EQ(map->name, CString(std::string(GroundName).c_str()));
+        std::filesystem::remove(table);
     }
 
     CHECK_EQ(Run({"check", OwnMap}).Code, Done);
@@ -691,6 +938,33 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
     CHECK(is.Mistakes.empty());
     CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+    // Its script comes too, by the name the mission's script gives it.
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "mycopy_OWN.abi"), OwnPart);
+    CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+    CHECK(Bytes(game.DataFolder() / "Missions" / "mycopy.ABL").contains(" OwnPass;"));
+
+    // So does one it includes by its folder too, as the game takes it, and not another by the script's own name.
+    const std::string scriptFile = std::format("data\\missions\\{}.abl", ScriptName);
+    const auto script = std::ranges::find(packed, scriptFile, &FastEntry::Name);
+    REQUIRE(script != packed.end());
+    std::string words(script->Data.begin(), script->Data.end());
+    constexpr std::string_view Included = "#include_ \"mybase_OWN.abi\"";
+    const size_t include = words.find(Included);
+    REQUIRE(include != std::string::npos);
+    words.replace(include, Included.size(), "#include \"data\\missions\\mybase_OWN.abi\"");
+    script->Data.assign(words.begin(), words.end());
+    WriteBytes(maps / "sent.dpk", dpk(room));
+    WriteBytes(game.DataFolder() / "Missions" / std::format("{}_OWN.abi", ScriptName), "// theirs\n");
+    CHECK_EQ(Run({"new", "bypath", "--from", OwnMap}).Code, Done);
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "bypath_OWN.abi"), OwnPart);
+    CHECK(!Bytes(game.TextPath("bypath")).contains("is missing"));
+
+    // Without the file, a copy has none, and the notes say so.
+    std::erase_if(packed, [](const FastEntry& entry) { return entry.Name == "data\\missions\\mybase_own.abi"; });
+    WriteBytes(maps / "sent.dpk", dpk(room));
+    CHECK_EQ(Run({"new", "without", "--from", OwnMap}).Code, Done);
+    CHECK(!std::filesystem::exists(game.DataFolder() / "Missions" / "without_OWN.abi"));
+    CHECK(Bytes(game.TextPath("without")).contains("The script file \"mybase_own.abi\" is missing."));
 
     // A single-player one is a ground to the editor, which reads only the match maps' finished missions.
     const MCEditorTestGame other("finished-dpk-solo");
@@ -709,6 +983,103 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const Ran shown = Run({"show", OwnMap});
     CHECK_EQ(shown.Code, Done);
     CHECK(shown.Text.contains("Its mission isn't shown: it came without its text"));
+}
+
+/// A map of the game's own that was made in the editor (the Starbase) is in its archives with its mission's text and script.
+TEST_CASE("Finished map: a map in the game's archives with its mission's text opens from that")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+    constexpr std::string_view MissingPart =
+        "The script uses the file \"mybase_OWN.abi\", which is missing. Your copy will not have it.";
+    std::vector<FastEntry> packed;
+    std::string text;
+    std::string room;
+    std::string settings;
+
+    {
+        const MCEditorTestGame game("finished-archived-made");
+        TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
+
+        for (auto& [file, bytes] : MakeOwnMap(game))
+        {
+            std::string path = "data\\" + file;
+            std::ranges::replace(path, '/', '\\');
+            std::ranges::transform(path, path.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+            settings = path == "data\\missions\\mybase.fit" ? bytes : settings;
+
+            if (path.ends_with(".mpk"))
+            {
+                room = bytes;
+            }
+            else
+            {
+                packed.push_back({.Name = std::move(path), .Data = {bytes.begin(), bytes.end()}});
+            }
+        }
+
+        text = Bytes(game.TextPath(OwnMap));
+    }
+
+    REQUIRE(!room.empty());
+    REQUIRE(!settings.empty());
+    packed.push_back({.Name = "data\\missions\\mybase.mission.json", .Data = {text.begin(), text.end()}});
+
+    // Without the script that the mission's includes, it opens with a note.
+    {
+        std::vector<FastEntry> fewer = packed;
+        std::erase_if(fewer, [](const FastEntry& entry) { return entry.Name == "data\\missions\\mybase_own.abi"; });
+        REQUIRE_EQ(fewer.size() + 1, packed.size());
+        const std::vector<uint8_t> without = BuildFastFile(fewer);
+        const MCEditorTestGame game("finished-archived-without");
+        game.TakeUnitArchive();
+        WriteBytes(game.DataFolder().parent_path() / "MYBASE.FST", std::string(without.begin(), without.end()));
+        WriteBytes(game.DataFolder() / "savegame" / "mybase.mpk", room);
+        const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+        CHECK_EQ(copied.Code, Done);
+        CHECK(copied.Text.contains(std::format("\n{}\n", MissingPart)));
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> maps = document.listMaps();
+        const MapListing* const listed = ByRoom(maps, OwnMap);
+        REQUIRE(listed != nullptr);
+        REQUIRE(document.openMission(listed->name, true, listed->room));
+        REQUIRE(document.readBackNotes.has_value());
+        CHECK(*document.readBackNotes == std::vector<std::string>{std::string(MissingPart)});
+    }
+
+    const std::vector<uint8_t> archive = BuildFastFile(packed);
+    const MCEditorTestGame game("finished-archived");
+    game.TakeUnitArchive();
+    WriteBytes(game.DataFolder().parent_path() / "MYBASE.FST", std::string(archive.begin(), archive.end()));
+    WriteBytes(game.DataFolder() / "savegame" / "mybase.mpk", room);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const MapListing* const listed = ByRoom(maps, OwnMap);
+    REQUIRE(listed != nullptr);
+    REQUIRE(document.openMission(listed->name, true, listed->room));
+    // Nothing is read back out of the finished files.
+    CHECK(!document.readBackNotes.has_value());
+    CHECK_EQ(document.missionText.text, text);
+    const std::string mission = MCMissionText(MCReadMission(text).Mission);
+    CHECK_EQ(MCMissionText(missionOf(*document.map)), mission);
+    const auto script = document.ownScript();
+    REQUIRE(script.has_value() && script->has_value());
+    CHECK_EQ(std::string((*script)->begin(), (*script)->end()), OwnPart);
+    REQUIRE(document.saveAll(game.MapPath("mycopy"), true));
+    CHECK_EQ(MCMissionText(MCReadMission(Bytes(game.TextPath("mycopy"))).Mission), mission);
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "mycopy_OWN.abi"), OwnPart);
+
+    // The game plays a loose mission of the name instead, which the archive's text says nothing of.
+    WriteBytes(game.DataFolder() / "Missions" / "mybase.fit", settings);
+    REQUIRE(document.openMission(listed->name, true, listed->room));
+    CHECK(document.readBackNotes.has_value());
 }
 
 TEST_CASE("Finished map: a mission on another map's ground is never saved as that map's own")

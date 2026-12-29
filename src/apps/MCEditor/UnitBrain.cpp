@@ -289,6 +289,8 @@ UnitBrain::UnitBrain(const UnitBrain& other)
     , tactic(other.tactic)
     , until(other.until)
     , rounds(other.rounds)
+    , chase(other.chase)
+    , leastValue(other.leastValue)
 {
     for (const std::unique_ptr<UnitBrain>& next : other.then)
     {
@@ -304,6 +306,25 @@ const char* UnitBrain::brainName() const
 bool OrderEnd::isSet() const
 {
     return seconds > 0 || hit || enemyWithin > 0 || damagedTo > 0 || destroyed.isSet() || captured.isSet();
+}
+
+bool OrderEnd::equals(const OrderEnd& other) const
+{
+    return seconds == other.seconds && hit == other.hit && enemyWithin == other.enemyWithin &&
+           damagedTo == other.damagedTo && destroyed.equals(other.destroyed) && captured.equals(other.captured);
+}
+
+bool UnitBrain::equals(const UnitBrain& other) const
+{
+    // The orders of one kind have the same table.
+    return type == other.type &&
+           std::ranges::equal(table, other.table,
+                              [](const Parameter* one, const Parameter* another) { return one->equals(*another); }) &&
+           until.equals(other.until) && rounds == other.rounds && chase == other.chase &&
+           leastValue == other.leastValue &&
+           std::ranges::equal(then, other.then,
+                              [](const std::unique_ptr<UnitBrain>& one, const std::unique_ptr<UnitBrain>& another)
+                              { return one->equals(*another); });
 }
 
 TargetParameter* UnitBrain::target()
@@ -415,7 +436,9 @@ bool UnitBrain::isScripted() const
         type == BRAIN_PATROL && static_cast<const PathBrain&>(*this).path.points.size() == 1;
     // Its scripts take no engage radius past its editor's longest.
     const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
-    return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
+    // Its script to destroy a unit tells the library which in an assert, which the game leaves out: no preference at all.
+    return type == BRAIN_KILL || !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 ||
+           type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const

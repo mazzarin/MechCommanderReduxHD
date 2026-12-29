@@ -220,6 +220,25 @@ TEST_CASE("sound: an interface sound plays at the interface volume, an effect at
 }
 
 /// <summary>
+/// With the sound off in SYSTEM.CFG the levels are the player's too: at full, any save of the settings wrote them over the
+/// player's, which the first start with Direct3D 9 makes by itself.
+/// </summary>
+TEST_CASE("sound: the levels are the settings' with the sound off, for a save of them to keep")
+{
+    MCTestContextScope scope;
+    scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
+    const std::array was{UseSound, MusicVolume, RadioVolume, SfxVolume, InterfaceVolume};
+    UseSound = 0;
+    std::tie(MusicVolume, RadioVolume, SfxVolume, InterfaceVolume) = std::tuple(20, 30, 40, 10);
+    const MCSoundSystem sound("sound");
+    CHECK_EQ(int32_t{sound.MusicLevel}, 20);
+    CHECK_EQ(int32_t{sound.RadioLevel}, 30);
+    CHECK_EQ(int32_t{sound.DigitalMasterVolume}, 40);
+    CHECK_EQ(int32_t{sound.InterfaceLevel}, 10);
+    std::tie(UseSound, MusicVolume, RadioVolume, SfxVolume, InterfaceVolume) = std::tuple_cat(was);
+}
+
+/// <summary>
 /// A channel volume becomes a fader taper (the gain is the volume squared): full volume is 0 dB, half is -12 dB, a
 /// slider's first step (1 of 127) is nearly silent and 0 is silence (OB-176; the original stopped at -20 dB).
 /// </summary>

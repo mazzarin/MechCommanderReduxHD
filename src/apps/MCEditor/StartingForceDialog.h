@@ -51,8 +51,6 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>A line's columns: its name, how many, and whether a unit has its type's equipment.</summary>
-    std::vector<CString> textsOf(size_t line) const;
     /// <summary>Lists the force, and says how many units it has and what's wrong.</summary>
     void showForce();
     void showCount();

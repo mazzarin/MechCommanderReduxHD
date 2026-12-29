@@ -935,6 +935,165 @@ TEST_CASE_ISOLATED("game: a mission's events give units new orders, in place of 
              "40: move: [400, 210] is off the map, which has 357 columns and 357 rows\n");
 }
 
+/// <summary>
+/// A unit an event gives the way it is on, to run now, goes on from where it is, with its target: it stops and starts over
+/// only for another way.
+/// </summary>
+TEST_CASE_ISOLATED("game: a unit an event gives the way it is on goes on from where it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Ways = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "The same way",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "walker": {
+      "type": "Bulldog", "at": [140, 120], "side": "team 1",
+      "orders": { "do": "go to", "path": [[150, 120], [165, 120], [165, 140]] }
+    },
+    "looper": {
+      "type": "Bulldog", "at": [140, 215], "side": "team 1",
+      "orders": { "do": "patrol loop", "path": [[150, 215], [165, 215], [165, 235]] }
+    },
+    "other": {
+      "type": "Bulldog", "at": [140, 235], "side": "team 1",
+      "orders": { "do": "go to", "path": [[150, 235], [165, 235], [165, 255]] }
+    }
+  },
+  "events": {
+    "hurry": {
+      "when": { "near": [165, 120], "within": 60, "who": ["walker"] },
+      "do": { "orders": { "do": "go to", "path": [[150, 120], [165, 120], [165, 140]], "speed": "run" }, "for": "walker" }
+    },
+    "hurry too": {
+      "when": { "near": [165, 215], "within": 60, "who": ["looper"] },
+      "do": [
+        {
+          "orders": { "do": "patrol loop", "path": [[150, 215], [165, 215], [165, 235]], "speed": "run" }, "for": "looper"
+        },
+        { "orders": { "do": "go to", "path": [[150, 235], [165, 235]], "speed": "run" }, "for": "other" }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    const PlayedMission played = Start(Ways);
+    // How far back towards the first place of its way each was seen going once it had its orders, in cells.
+    struct Seen
+    {
+        size_t Event;
+        std::string_view Unit;
+        float Furthest = 0.0f;
+        float Back = 0.0f;
+    };
+
+    std::array<Seen, 3> units = {
+        {{.Event = 0, .Unit = "walker"}, {.Event = 1, .Unit = "looper"}, {.Event = 1, .Unit = "other"}}};
+
+    for (int32_t second = 0; second < 40; second++)
+    {
+        Play(1);
+
+        for (Seen& unit : units)
+        {
+            const Place at = played.At(unit.Unit);
+
+            // Until it has turned off towards the last place, the column says how far along it is.
+            if (CountOf(unit.Event, MCEventCount::Times) > 0 && unit.Furthest < 164.0f)
+            {
+                unit.Furthest = (std::max)(unit.Furthest, at.Col);
+                unit.Back = (std::max)(unit.Back, unit.Furthest - at.Col);
+            }
+        }
+    }
+
+    CHECK_EQ(CountOf(0, MCEventCount::Times), 1);
+    CHECK_EQ(CountOf(1, MCEventCount::Times), 1);
+    CHECK(units[0].Back < 1.0f);
+    CHECK(units[1].Back < 1.0f);
+    CHECK(units[0].Furthest >= 164.0f);
+    CHECK(units[1].Furthest >= 164.0f);
+    // Given another way, it does begin with its first place.
+    CHECK(units[2].Back > 1.0f);
+    CHECK(played.IsAt("walker", 165.0f, 140.0f));
+    const std::string script = Written("Warriors/zzordersOrders.abl");
+    CHECK(!script.contains("{"));
+
+    // One is on the way that an event gives it already only when it can come again.
+    const auto goesOn = [](std::string_view text)
+    {
+        const PlayedMission given = GiveMap(text);
+        const std::string orders = Written("Warriors/zzordersOrders.abl");
+        constexpr std::string_view GoesOn = "GoOn;";
+        int32_t count = 0;
+
+        for (size_t at = orders.find(GoesOn); at != std::string::npos; at = orders.find(GoesOn, at + 1))
+        {
+            count++;
+        }
+
+        return count;
+    };
+
+    const std::string elsewhere = With(Ways, "[165, 140]", "[165, 145]");
+    const int32_t once = goesOn(elsewhere);
+    CHECK_EQ(goesOn(Ways), once + 1);
+    CHECK_EQ(goesOn(With(elsewhere, "\"hurry\": {", "\"hurry\": { \"again\": true,")), once + 1);
+}
+
+/// <summary>A unit is fighting while it has a target; one that is destroyed is not.</summary>
+TEST_CASE_ISOLATED("game: a mission's events know which units are fighting")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Fights",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "guard": {
+      "type": "Bulldog", "at": [140, 215], "side": "team 1",
+      "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "attack" }]
+    },
+    "idle": { "type": "Bulldog", "at": [250, 100], "side": "team 1", "orders": { "do": "none" } },
+    "late": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "comes in at": "never" },
+    "foe": { "type": "Bulldog", "at": [146, 215], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "meets": { "when": { "fighting": "guard" }, "do": { "alarm": "on" } },
+    "either": { "when": { "fighting": ["late", "idle", "guard"] }, "do": { "alarm": "on" } },
+    "both": { "when": { "fighting": ["idle", "guard"], "at least": "all" }, "do": { "alarm": "on" } },
+    "calm": { "when": { "not": { "fighting": "guard" } }, "again": true, "do": { "alarm": "off" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies", "primary": false }],
+    "team 2": [{ "do": "destroy all enemies", "primary": false }]
+  }
+}
+)");
+    Play(3);
+    CHECK_EQ(Happened(4), "0001");
+    Play(6);
+    CHECK_EQ(Happened(4), "1101");
+    // It is gone, whatever its last target was.
+    Destroy(played.Unit("guard"));
+    Play(2);
+    CHECK_EQ(Happened(4), "1102");
+}
+
 /// <summary>A strike and an earthquake fall where the map maker put them and nowhere else, and are no side's.</summary>
 TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
 {

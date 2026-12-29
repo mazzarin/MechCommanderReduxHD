@@ -14,6 +14,8 @@
 #include "X87Extended.h"
 #include "resource.h"
 
+#include <ranges>
+
 namespace
 {
     /// <summary>Where the object's hot spot is in the cursor image.</summary>
@@ -129,10 +131,7 @@ ObjectsAction::ObjectsAction(const std::string& name, EditorMap* map, bool erase
 
 ObjectsAction::~ObjectsAction()
 {
-    for (EditorObject* object : objects)
-    {
-        delete object;
-    }
+    forgetObjects();
 }
 
 bool ObjectsAction::redo()
@@ -150,15 +149,34 @@ bool ObjectsAction::isRecorded(const EditorObject& object) const
 {
     // Port: one a stroke turns more than once has one record, of how it was before the first. In the original each turn has its
     // own, and an undo, which swaps them in the same order, leaves it turned.
-    return std::ranges::any_of(objects, [this, &object](const EditorObject* recorded)
+    const auto [first, last] = _byCell.equal_range(cellKey(object.cellCol, object.cellRow));
+    return std::ranges::any_of(std::ranges::subrange(first, last) | std::views::values,
+                               [this, &object](const EditorObject* recorded)
                                { return replace ? object.isLike(*recorded) : object.isSameAs(*recorded); });
+}
+
+void ObjectsAction::addRecord(EditorObject* object)
+{
+    objects.push_back(object);
+    _byCell.emplace(cellKey(object->cellCol, object->cellRow), object);
+}
+
+void ObjectsAction::forgetObjects()
+{
+    for (EditorObject* recorded : objects)
+    {
+        delete recorded;
+    }
+
+    objects.clear();
+    _byCell.clear();
 }
 
 void ObjectsAction::recordObject(EditorObject& object)
 {
     if (!isRecorded(object))
     {
-        objects.push_back(object.clone());
+        addRecord(object.clone());
     }
 }
 
@@ -195,7 +213,7 @@ bool ObjectsAction::takeOff(const std::vector<EditorObject*>& group)
 
     for (EditorObject* object : _taken.back()->objects)
     {
-        objects.push_back(object->clone());
+        addRecord(object->clone());
     }
 
     return true;

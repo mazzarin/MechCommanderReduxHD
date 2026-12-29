@@ -17,8 +17,10 @@
 #include "OwnScript.h"
 #include "QuietSave.h"
 #include "TileLibrary.h"
+#include "platform/MCWindows1252.h"
 
 #include <format>
+#include <iterator>
 
 // The map command's verbs about a map's files: check, build and new, and a map opened and saved for the others.
 
@@ -212,6 +214,11 @@ namespace
                                                        : "a map of the game's own");
         }
 
+        if (startsAsCampaignFile(name.c_str()))
+        {
+            return CAMPAIGN_FILE_NAME;
+        }
+
         if (known != maps.end())
         {
             return std::format("There is a map called {0} already: --map edit {0} changes it. A new map needs another "
@@ -377,7 +384,9 @@ bool addProblems(CommandReport& report, CommandMap& open)
                 line += std::format(" \"{}\"", object->name);
             }
 
-            line += " " + cellText(piece.Col, piece.Row);
+            // Unless the sentence says it.
+            const std::string at = cellText(piece.Col, piece.Row);
+            line += line.contains(at) ? "" : " " + at;
         }
 
         report.text += line + "\n";
@@ -628,6 +637,16 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
     return open;
 }
 
+std::optional<std::string> whyObjectsLost(const CommandMap& open)
+{
+    return open.document.areObjectsLost
+               ? std::optional(
+                     std::format("Open {0} in the map editor, look for missing objects, and save it. Its last "
+                                 "save stopped before its end, so {0}.obj is not complete.",
+                                 open.name))
+               : std::nullopt;
+}
+
 CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
 {
     if (isChangedSince(open))
@@ -721,6 +740,11 @@ CommandReport buildCommand(const CommandOptions& options)
         return CommandReport::notRun(*why);
     }
 
+    if (const std::optional<std::string> why = whyObjectsLost(map); why.has_value())
+    {
+        return CommandReport::notRun(*why);
+    }
+
     if (addProblems(report, map))
     {
         report.end = CommandEnd::Mistakes;
@@ -738,6 +762,34 @@ CommandReport buildCommand(const CommandOptions& options)
 
     addWritten(report, *written);
     return report;
+}
+
+/// <summary>
+/// The map maker's own script that the mission of <paramref name="open"/> uses, for the map <paramref name="name"/> to have
+/// under its own name; none without one. An error where that would go over another script than it, which the text calls
+/// <paramref name="whose"/>, or where one of the two can't be read.
+/// </summary>
+CommandResult<std::optional<std::vector<uint8_t>>> ownScriptFor(const CommandMap& open, const std::string& name,
+                                                                std::string_view whose)
+{
+    const std::expected<std::optional<std::vector<uint8_t>>, CString> script = open.document.ownScript();
+    const CString path = ownScriptPath(CString(name.c_str()));
+
+    if (!script.has_value() || (script->has_value() && isFileUnread(path)))
+    {
+        return std::unexpected(
+            std::format("{} can't be read. Nothing was written.", utf8(script.has_value() ? path : script.error())));
+    }
+
+    const std::optional<std::vector<uint8_t>> there = FileBytes(path);
+
+    if (script->has_value() && there.has_value() && *script != there)
+    {
+        return std::unexpected(std::format("{}{} is there already, with another script than {}. Move it away first.",
+                                           name, OWN_SCRIPT_SUFFIX, whose));
+    }
+
+    return *script;
 }
 
 CommandReport readCommand(const CommandOptions& options)
@@ -770,15 +822,38 @@ CommandReport readCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("{} has no mission to read.", open.name));
     }
 
+    // Its script may include the map maker's by another map's name. With a text the map has it by its own name alone.
+    const CommandResult<std::optional<std::vector<uint8_t>>> script =
+        ownScriptFor(open, open.name, "the one the mission uses");
+
+    if (!script)
+    {
+        return CommandReport::notRun(script.error());
+    }
+
     CommandReport report;
     static_cast<void>(addProblems(report, open));
+    const CString scriptPath = ownScriptPath(name);
+    const bool isScriptNew = script->has_value() && !isThere(scriptPath);
+
+    if (!copyOwnScript(*script, name))
+    {
+        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(scriptPath)));
+    }
 
     if (!writeMissionText(name, open.document.writtenText()))
     {
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
     }
 
-    addWritten(report, {.written = {std::format("Data/Missions/{}", open.textName())}, .notes = {}});
+    SavedFiles saved = {.written = {std::format("Data/Missions/{}", open.textName())}, .notes = {}};
+
+    if (isScriptNew)
+    {
+        saved.written.push_back(std::format("Data/Missions/{}{}", open.name, OWN_SCRIPT_SUFFIX));
+    }
+
+    addWritten(report, saved);
     return report;
 }
 
@@ -822,24 +897,14 @@ CommandReport newCommand(const CommandOptions& options)
     CommandMap& open = **made;
     // A copy brings the map maker's own script, which isn't to go over another. A new map has none, but may take one that
     // was written for it.
-    const std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript = open.document.ownScript();
+    const CommandResult<std::optional<std::vector<uint8_t>>> ownScript =
+        ownScriptFor(open, options.name, options.from + OWN_SCRIPT_SUFFIX);
     // All of the map it copies is read: others may have it.
     open.turn.reset();
-    const CString scriptPath = ownScriptPath(name);
 
-    if (!ownScript.has_value() || (ownScript->has_value() && isFileUnread(scriptPath)))
+    if (!ownScript)
     {
-        return CommandReport::notRun(std::format("{} can't be read. Nothing was written.",
-                                                 utf8(ownScript.has_value() ? scriptPath : ownScript.error())));
-    }
-
-    const std::optional<std::vector<uint8_t>> there = FileBytes(scriptPath);
-
-    if (ownScript->has_value() && there.has_value() && *ownScript != there)
-    {
-        return CommandReport::notRun(std::format("{0}{1} is there already, with another script than {2}{1}. Move it "
-                                                 "away first.",
-                                                 options.name, OWN_SCRIPT_SUFFIX, options.from));
+        return CommandReport::notRun(ownScript.error());
     }
 
     if (const std::optional<BriefingOwner> other =
@@ -857,7 +922,11 @@ CommandReport newCommand(const CommandOptions& options)
     open.name = options.name;
     // All of it or nothing: a map left without its mission would keep the next try from the name.
     open.document.newMission = {.text = text, .script = *ownScript};
-    const CommandResult<SavedFiles> written = saveCommandMap(open, false);
+    // What the copy hasn't of the map it's made from, which a save forgets.
+    std::vector<std::string> notes;
+    std::ranges::transform(open.document.readBackNotes.value_or(std::vector<std::string>()), std::back_inserter(notes),
+                           MCWindows1252::Utf8Of);
+    CommandResult<SavedFiles> written = saveCommandMap(open, false);
 
     if (!written)
     {
@@ -872,6 +941,7 @@ CommandReport newCommand(const CommandOptions& options)
     report.text =
         std::format("{}: a {} map of {} tiles, {} cells a side.\n", open.name,
                     map.isMatchMap() ? "match" : "single-player", map.maxRow + 1, map.maxRow * MAP_CELLS_PER_TILE);
+    written->notes.insert(written->notes.begin(), notes.begin(), notes.end());
     addWritten(report, *written);
     report.text += std::format("Its mission is yours to write, in Data/Missions/{}.\n", open.textName());
     return report;

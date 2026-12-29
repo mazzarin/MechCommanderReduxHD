@@ -121,6 +121,11 @@ void HandleAppCoopSeats(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op host takes a guest's logistics operation (MCMPMessageType::CoopOrder).</summary>
 void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): what's said of a co-op trade: a guest's word,
+/// taken by the host (MCMPMessageType::CoopTradeAsk), or the host's, taken by a guest (CoopTradeTold).
+/// </summary>
+void HandleAppCoopTrade(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op guest takes a piece of a seat's state (MCMPMessageType::CoopSeatState).</summary>
 void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op guest takes a piece of what changed in a seat's state (MCMPMessageType::CoopSeatChange).</summary>

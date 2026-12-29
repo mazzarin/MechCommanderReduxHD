@@ -257,21 +257,23 @@ bool PasteTool::canApply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] 
     return true;
 }
 
-bool PasteTool::drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas)
+std::optional<bool> PasteTool::drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas)
 {
     POINT offset = {};
 
     if (_done || !_pieces || !offsetAt(map, position.x, position.y, offset))
     {
-        return true;
+        return false;
     }
+
+    bool isShown = false;
 
     if (!_tiles.isEmpty())
     {
         std::vector<bool> refused;
         std::ranges::transform(tileRefusalsAt(map, offset), std::back_inserter(refused),
                                [](Refusal refusal) { return refusal != Refusal::None; });
-        _tiles.draw(map, inTiles(offset), canvas, refused, editorPalette->greenTint, editorPalette->redTint);
+        isShown = _tiles.draw(map, inTiles(offset), canvas, refused, editorPalette->greenTint, editorPalette->redTint);
     }
 
     const std::vector<Refusal> refusals = refusalsAt(map, offset);
@@ -292,9 +294,10 @@ bool PasteTool::drawOnMap(EditorMap& map, const POINT& position, const ToolCanva
 
         drawSlot(canvas, *piece.shapeSlot, x, y,
                  refusals[i] == Refusal::None ? editorPalette->greenTint : editorPalette->redTint);
+        isShown = true;
     }
 
-    return true;
+    return isShown;
 }
 
 CString PasteTool::clearedOrdersText() const

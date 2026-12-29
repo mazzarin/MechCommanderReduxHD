@@ -217,6 +217,8 @@ public:
     void CloseDoor(int32_t door);
     /// <summary>Closes an area and its doors and clears its path cost entries.</summary>
     void CloseArea(int32_t area);
+    /// <summary>Port-only (Redux HD): ground on the map was opened or closed: what was found out about it goes.</summary>
+    void GroundChanged();
     /// <summary>Dumps a rectangle of a computed map's areas to a text file (nothing for a loaded one).</summary>
     void Print(std::string_view fileName, int32_t uLr, int32_t uLc, int32_t height, int32_t width) const;
 
@@ -258,6 +260,13 @@ public:
     };
 
     std::optional<MCNoWay> NoWay;
+    /// <summary>Port-only (Redux HD): the same, for one that goes round units standing in its way (MCRouteAsk::Standing).</summary>
+    std::optional<MCNoWay> NoWayRound;
+    /// <summary>
+    /// Port-only (Redux HD; ai/MCOpenedGround.h): each area's group, the file's areas and then opened ground's: there's no
+    /// way from one group to another. Empty with no ground opened; none until it's asked for.
+    /// </summary>
+    std::optional<std::vector<int32_t>> OpenedGroups;
     int32_t GoalSectorR = 0;
     int32_t GoalSectorC = 0;
 

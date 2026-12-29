@@ -66,11 +66,23 @@ COLORREF vertexMarkColor = RGB(0xff, 0xff, 0);
 bool showVertexHeights = true;
 COLORREF linkLineColor = RGB(0x8b, 0x8d, 0xd1);
 
-bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
-                               [[maybe_unused]] int32_t height, bool cells, int32_t zoom)
+bool EditorMap::drawFootprints(const POINT& origin, HDC dc, int32_t width, int32_t height, bool cells, int32_t zoom)
 {
     constexpr int32_t FOOTPRINT_SIDE = 8;
     constexpr int32_t FOOTPRINT_CENTRE = 4;
+    const RECT area = {origin.x, origin.y, origin.x + width, origin.y + height};
+    // Port-only (Redux HD): those out of view are left out, where the original outlines every building of the map.
+    const auto drawIfSeen = [&](const POINT& cell)
+    {
+        const RECT reach = outlineReach(cell, CELL_OUTLINE_TOP);
+        RECT seen;
+
+        if (IntersectRect(&seen, &reach, &area) != FALSE)
+        {
+            drawCellOutline(dc, cell, origin, zoom);
+        }
+    };
+
     std::list<POINT> covered;
 
     for (const EditorObject* object : objects)
@@ -94,7 +106,7 @@ bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int
 
     for (const POINT& cell : covered)
     {
-        drawCellOutline(dc, cell, origin, zoom);
+        drawIfSeen(cell);
     }
 
     SelectObject(dc, oldPen);
@@ -136,13 +148,13 @@ bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int
                     if ((tileCells >> (shift + PASSABLE_CELL_BIT) & 1) == 0)
                     {
                         SelectObject(dc, blockedPen);
-                        drawCellOutline(dc, cell, origin, zoom);
+                        drawIfSeen(cell);
                     }
 
                     if ((tileCells >> (shift + SEE_THROUGH_CELL_BIT) & 1) == 0)
                     {
                         SelectObject(dc, sightPen);
-                        drawCellOutline(dc, cell, origin, zoom);
+                        drawIfSeen(cell);
                     }
                 }
             }
@@ -245,15 +257,19 @@ bool EditorMap::drawMarks(const POINT& origin, HDC dc, int32_t width, int32_t he
 
     const bool drawn = drawVertexMarks(origin, dc, width, height) && marksDrawn;
 
+    const auto colorOf = [](const EditorObject& object)
+    {
+        return object.side == MCMapSide::Team1   ? SIDE_2_BOX_COLOR
+               : object.side == MCMapSide::Third ? THIRD_SIDE_BOX_COLOR
+                                                 : OTHER_SIDE_BOX_COLOR;
+    };
+
     // The objects, then the drop zones (one iterator runs through both lists), then the movers.
     const auto drawBoxes = [&](const EditorObject& object)
     {
         if (object.side != 0)
         {
-            const COLORREF color = object.side == MCMapSide::Team1   ? SIDE_2_BOX_COLOR
-                                   : object.side == MCMapSide::Third ? THIRD_SIDE_BOX_COLOR
-                                                                     : OTHER_SIDE_BOX_COLOR;
-            drawObjectBox(origin, dc, object, zoom, color, SIDE_BOX_SIZE, SIDE_BOX_MARGIN);
+            drawObjectBox(origin, dc, object, zoom, colorOf(object), SIDE_BOX_SIZE, SIDE_BOX_MARGIN);
         }
 
         if (object.selected)
@@ -270,6 +286,7 @@ bool EditorMap::drawMarks(const POINT& origin, HDC dc, int32_t width, int32_t he
     for (const EditorObject* object : dropZones)
     {
         drawBoxes(*object);
+        drawZoneUnits(origin, dc, *object, colorOf(*object));
     }
 
     for (const EditorObject* mover : movers)
@@ -368,6 +385,52 @@ bool EditorMap::drawVertexMarks(const POINT& origin, HDC dc, int32_t width, int3
     SetBkColor(dc, oldColor);
     SetBkMode(dc, oldMode);
     return drawn;
+}
+
+void EditorMap::drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& zone, COLORREF color)
+{
+    // In the world's units, of which a tile's side has 128: the arrow's half length, and its head's.
+    constexpr double TILE_UNITS = 128.0;
+    constexpr double ARROW_HALF = 22.0;
+    constexpr double ARROW_HEAD = 14.0;
+    constexpr double HALF_CELL = 0.5;
+    const double unit = tileWorldWidth / TILE_UNITS;
+    const double cell = static_cast<double>(tileWorldWidth) / MAP_CELLS_PER_TILE;
+    const MCDropZone::Step& way = MCDropZone::Steps[static_cast<size_t>(zone.formation.Facing)];
+    const double length = std::hypot(way.Columns, way.Rows);
+    // Along the map's columns and rows, from the zone's place.
+    const auto toView = [&](double across, double down)
+    {
+        const auto x = static_cast<int32_t>((zone.cellCol + HALF_CELL) * cell + across * unit);
+        const auto y = static_cast<int32_t>((zone.cellRow + HALF_CELL) * cell + down * unit);
+        int32_t viewX = 0;
+        int32_t viewY = 0;
+        mapToView(x, y, terrainHeight(x, y), &viewX, &viewY);
+        return POINT{viewX - origin.x, viewY - origin.y};
+    };
+
+    HPEN pen = CreatePen(PS_SOLID, 1, color);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+
+    const auto drawArrow = [&](const MCDropZone::Offset& at)
+    {
+        // Forward along the way it faces, and to its side.
+        const auto point = [&](double forward, double aside)
+        {
+            return toView(at.X + (way.Columns * forward - way.Rows * aside) / length,
+                          -at.Y + (way.Rows * forward + way.Columns * aside) / length);
+        };
+
+        const std::array<POINT, 5> arrow = {point(-ARROW_HALF, 0), point(ARROW_HALF, 0),
+                                            point(ARROW_HALF - ARROW_HEAD, ARROW_HEAD), point(ARROW_HALF, 0),
+                                            point(ARROW_HALF - ARROW_HEAD, -ARROW_HEAD)};
+        Polyline(dc, arrow.data(), static_cast<int>(arrow.size()));
+    };
+
+    drawArrow({});
+    std::ranges::for_each(MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)], drawArrow);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
 }
 
 void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color, int32_t width)

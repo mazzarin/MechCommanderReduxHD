@@ -153,7 +153,7 @@ namespace
                 const EditorObject* object = _map.objectCoveringCell(building.At.Col, building.At.Row);
 
                 if (building.Side.has_value() && object != nullptr && !isMissionStructure(objectIdClass(object->id)) &&
-                    !_mission.IsToCapture(building.Name))
+                    !_map.isPlantInUse(*object) && !_mission.IsToCapture(building.Name))
                 {
                     sides.emplace_back(partOf({.Name = building.Name, .Cell = std::nullopt}),
                                        scriptSideOf(*building.Side));
@@ -399,6 +399,7 @@ namespace
                     break;
                 }
                 case MCEventAsk::UnitsLeft:
+                case MCEventAsk::Fighting:
                     ask.Who = unitsOf(source);
                     break;
                 case MCEventAsk::Objective:
@@ -797,7 +798,7 @@ std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject
 
             if (!unit.name.empty() && std::ranges::contains(act.Units, unit.name))
             {
-                given.push_back({.Number = number, .Orders = scriptOrdersOf(map, act.Orders)});
+                given.push_back({.Number = number, .Again = event.Again, .Orders = scriptOrdersOf(map, act.Orders)});
             }
         }
     }

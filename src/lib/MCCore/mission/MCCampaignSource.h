@@ -64,6 +64,11 @@ struct MCCampaignReading
     MCCampaignSource Campaign;
     /// <summary>Every mistake, from the top down; none when the text is right.</summary>
     std::vector<MCTextMistake> Mistakes;
+    /// <summary>
+    /// Whether the campaign has all the text says: a text with a mistake that isn't so, as a mission named twice or a word
+    /// that means nothing here, would lose something if it were written again from the campaign.
+    /// </summary>
+    bool IsWhole = false;
     /// <summary>Where its name stands.</summary>
     MCTextPlace NamePlace;
     /// <summary>Where each mission's name stands, in <see cref="MCCampaignMissions"/>' order.</summary>
@@ -72,3 +77,9 @@ struct MCCampaignReading
 
 /// <summary>Reads a campaign's <paramref name="text"/>.</summary>
 MCCampaignReading MCReadCampaign(std::string_view text);
+
+/// <summary>
+/// <paramref name="campaign"/>'s text: <paramref name="old"/>, when all of it was read (<see cref="MCCampaignReading::IsWhole"/>),
+/// with only what is another now changed, its comments and its layout as they were; otherwise a new one.
+/// </summary>
+std::string MCCampaignText(const MCCampaignSource& campaign, std::string_view old = {});

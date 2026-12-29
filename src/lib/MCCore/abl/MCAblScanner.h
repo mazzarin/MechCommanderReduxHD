@@ -3,6 +3,17 @@
 #include "abl/MCAblErrors.h"
 #include "abl/MCAblToken.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>A source file's text by its name, as a script or an include names it; none when it won't open.</summary>
+using MCAblSourceReader = std::function<std::optional<std::string>(std::string_view fileName)>;
+
 /// <summary>What the literal of a number or string token is.</summary>
 enum class MCAblLiteralType : int32_t
 {
@@ -45,7 +56,8 @@ class MCAblScanner
 public:
     /// <param name="directives">The switches the directives set.</param>
     /// <param name="inLibrary">Whether a library is compiled (its end keyword is <c>endlibrary</c>).</param>
-    MCAblScanner(MCAblDirectives& directives, bool inLibrary);
+    /// <param name="read">Reads its files; borrowed, as the directives are.</param>
+    MCAblScanner(MCAblDirectives& directives, bool inLibrary, const MCAblSourceReader& read);
     ~MCAblScanner();
 
     MCAblScanner(const MCAblScanner&) = delete;
@@ -144,6 +156,7 @@ private:
 
     MCAblDirectives& _Directives;
     bool _InLibrary = false;
+    const MCAblSourceReader& _Read;
     /// <summary>The include stack: the module's own file, then each file included from the one before.</summary>
     std::vector<SourceFile> _OpenFiles;
     std::vector<std::string> _SourceFiles;

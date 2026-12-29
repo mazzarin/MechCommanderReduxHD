@@ -1,5 +1,8 @@
 #pragma once
 
+#include <filesystem>
+#include <vector>
+
 /// <summary>
 /// One entry of a FastFile's directory, as stored in the file: where the data is, its stored and unpacked sizes and
 /// its game path. <c>size == realSize</c> means stored raw, otherwise LZ-packed.
@@ -18,6 +21,19 @@ struct FILEENTRY
 };
 #pragma pack(pop)
 static_assert(sizeof(FILEENTRY) == 0x106);
+
+/// <summary>
+/// Port-only (Redux HD): the largest file read, in bytes: what a damaged directory says isn't trusted. The largest of the
+/// maps' and missions' is under a megabyte.
+/// </summary>
+inline constexpr uintmax_t LARGEST_GAME_FILE = 64 * 1024 * 1024;
+
+/// <summary>
+/// Port-only (Redux HD): the directory of the archive at <paramref name="archive"/>, but for the entries of a damaged one
+/// that lie outside it or are larger than any file of the game's; empty for one that can't be read. The original took a
+/// directory at its word.
+/// </summary>
+std::vector<FILEENTRY> archiveDirectory(const std::filesystem::path& archive);
 
 /// <summary>An open entry of a FastFile: whether it is open, the read position within it, and its directory entry.</summary>
 struct FILE_HANDLE

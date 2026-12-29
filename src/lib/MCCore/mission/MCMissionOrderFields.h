@@ -111,6 +111,8 @@ namespace MCMissionFields
         constexpr int32_t EngageStart = MCEngageRadii[1];
         io.WordOrNumber("engage", orders.Engage, MCMissionWords::Engages, MCEngageRadii, MCMissionLimit::EngageMost,
                         EngageStart);
+        io.Number("chase", orders.Chase, MCMissionLimit::ChaseLeast, MCMissionLimit::EngageMost);
+        io.Number("least value", orders.LeastValue, 1, MCMissionLimit::TargetValue);
         io.Word("tactic", orders.Tactic, MCMissionWords::Tactics, MCNeed::May);
         int32_t speed = orders.Run ? 1 : 0;
         io.Word("speed", speed, MCMissionWords::Speeds, MCNeed::May);

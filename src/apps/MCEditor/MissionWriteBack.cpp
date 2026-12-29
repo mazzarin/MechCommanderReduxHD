@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <system_error>
 
@@ -12,6 +13,7 @@
 #include "EditorPath.h"
 #include "FitAbl.h"
 #include "MapDocumentFiles.h"
+#include "MissionEvents.h"
 #include "MissionRecordSet.h"
 #include "MissionScriptText.h"
 #include "MultiMap.h"
@@ -120,6 +122,9 @@ namespace
         std::vector<CString> said;
     };
 
+    /// <summary>Writes a mission's rows, and what goes with them, in a database: whether it did.</summary>
+    using RowsWriter = std::function<bool(DaoDatabase&)>;
+
     /// <summary>A map's briefings, which a save makes a space where they are empty: as they were, once it goes.</summary>
     class KeptBriefings
     {
@@ -142,19 +147,18 @@ namespace
     };
 
     /// <summary>
-    /// The number of the mission's row that a save of <paramref name="map"/>'s mission writes in <paramref name="folder"/>'s
+    /// The number of mission <paramref name="name"/>'s row that <paramref name="save"/> writes in <paramref name="folder"/>'s
     /// database; none when it writes none.
     /// </summary>
-    std::optional<short> writeRows(MultiMap& map, const CString& folder)
+    std::optional<short> writeRows(const CString& folder, const CString& name, const RowsWriter& save)
     {
         DaoDatabase rows;
         rows.Open(folder + EDITOR_FOLDER + "\\" + FITABL_DATABASE);
         // It isn't kept: its rows needn't reach the disk.
         rows.Execute("PRAGMA synchronous = OFF");
-        CString name(WrittenMission::NAME);
         DaoTransaction transaction(rows);
 
-        if (!map.saveMission(rows, name, MissionSave::Full))
+        if (!save(rows))
         {
             return std::nullopt;
         }
@@ -165,6 +169,48 @@ namespace
         return missions.FindFirst("[MissionName] = '" + name + "'")
                    ? std::optional(static_cast<short>(missions.m_MissionID))
                    : std::nullopt;
+    }
+
+    /// <summary>
+    /// The files of mission <paramref name="name"/> that <paramref name="save"/> and then its FIT's and script's writer
+    /// write, once <paramref name="tell"/> has told that what it needs; or why they can't.
+    /// </summary>
+    std::expected<WrittenMission, std::string> writeApart(const CString& name, const RowsWriter& save,
+                                                          const std::function<void(FitAbl&)>& tell)
+    {
+        const QuietSave quiet;
+        const WriteFolder folder;
+        WriterLog log;
+
+        if (!folder.isWhole())
+        {
+            return std::unexpected(std::format("{} can't be made", folder.path().GetString()));
+        }
+
+        try
+        {
+            const std::optional<short> id = writeRows(folder.path(), name, save);
+            const CString missions = folder.path() + MISSION_FOLDER;
+            const CString editor = folder.path() + EDITOR_FOLDER;
+            FitAbl writer;
+            tell(writer);
+
+            if (!id.has_value() || !writer.WriteMissionFITFile(missions, editor, FITABL_DATABASE, *id) ||
+                !writer.WriteMissionScript(missions, editor, FITABL_DATABASE, *id))
+            {
+                return std::unexpected(log.said.empty() ? std::string("its mission doesn't save")
+                                                        : std::string(log.said.front().GetString()));
+            }
+        }
+        catch (CException* exception)
+        {
+            char error[ERROR_TEXT_SIZE] = {};
+            exception->GetErrorMessage(error, sizeof(error));
+            exception->Delete();
+            return std::unexpected(std::string(error));
+        }
+
+        return folder.files();
     }
 }
 
@@ -186,37 +232,33 @@ std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map)
 
     auto& match = static_cast<MultiMap&>(map);
     const KeptBriefings briefings(match);
-    const QuietSave quiet;
-    const WriteFolder folder;
-    WriterLog log;
-
-    if (!folder.isWhole())
-    {
-        return std::unexpected(std::format("{} can't be made", folder.path().GetString()));
-    }
-
-    try
-    {
-        const std::optional<short> id = writeRows(match, folder.path());
-        const CString missions = folder.path() + MISSION_FOLDER;
-        const CString editor = folder.path() + EDITOR_FOLDER;
-        FitAbl writer;
-        writer.ordersTold = match.ordersTold;
-
-        if (!id.has_value() || !writer.WriteMissionFITFile(missions, editor, FITABL_DATABASE, *id) ||
-            !writer.WriteMissionScript(missions, editor, FITABL_DATABASE, *id))
+    CString name(WrittenMission::NAME);
+    return writeApart(
+        name, [&](DaoDatabase& rows) { return match.saveMission(rows, name, MissionSave::Full); },
+        [&match](FitAbl& writer)
         {
-            return std::unexpected(log.said.empty() ? std::string("its mission doesn't save")
-                                                    : std::string(log.said.front().GetString()));
-        }
-    }
-    catch (CException* exception)
-    {
-        char error[ERROR_TEXT_SIZE] = {};
-        exception->GetErrorMessage(error, sizeof(error));
-        exception->Delete();
-        return std::unexpected(std::string(error));
-    }
+            writer.ordersTold = match.ordersTold;
+            writer.buildingLooks = buildingLooksOf(match);
+        });
+}
 
-    return folder.files();
+void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own)
+{
+    writer.objectiveTargets = map.objectiveTargetIds();
+    writer.events = eventsScriptOf(map);
+    writer.ordersTold = map.ordersTold;
+    writer.capturable = partsToCapture(map);
+    writer.allowedLater = partsAllowedLater(map);
+    writer.takenSides = sidesOfTaken(map);
+    writer.buildingLooks = buildingLooksOf(map);
+    writer.ownScript = own;
+}
+
+std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const CString& name)
+{
+    // Of the game's folder, before the editor works in another.
+    const OwnScript own = ownScriptOf(name);
+    return writeApart(
+        name, [&](DaoDatabase& rows) { return map.saveRows(rows, name, MissionSave::Full); },
+        [&](FitAbl& writer) { tellWriter(writer, map, own); });
 }

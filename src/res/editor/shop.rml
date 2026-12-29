@@ -1,0 +1,44 @@
+<rml>
+<head>
+    <title>Shop</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 740dp; }
+        .line-of { display: flex; flex-direction: row; align-items: center; height: 26dp; }
+        .line-of > .name { margin-right: 12dp; }
+        #shop-start { flex: 0 0 140dp; margin-right: 24dp; }
+        #thing-search { flex: 1 1 0; margin-right: 24dp; }
+        #only-changed { flex: 0 0 auto; }
+        #things { height: 330dp; margin: 12dp 0; }
+        #number { flex: 0 0 52dp; margin-left: -4dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Shop</div>
+            <div class="inside">
+                <div class="line-of">
+                    <div class="name">Starts with</div><select id="shop-start" act="shop-start"></select>
+                    <div class="name">Search</div><input type="text" id="thing-search" act="thing-search"/>
+                    <button id="only-changed" class="check" act="only-changed"><div class="square"><img src="sign:6"/></div><div>Only changed</div></button>
+                </div>
+                <div id="things" class="table"></div>
+                <div class="line-of">
+                    <div class="name">For sale</div>
+                    <button id="for-sale-0" class="radio" act="for-sale" value="0"><span class="mark"><span class="dot"/></span><div>None</div></button>
+                    <button id="for-sale-1" class="radio" act="for-sale" value="1"><span class="mark"><span class="dot"/></span><div>No limit</div></button>
+                    <button id="for-sale-2" class="radio" act="for-sale" value="2"><span class="mark"><span class="dot"/></span><div>Number</div></button>
+                    <input type="text" id="number" act="number"/>
+                </div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

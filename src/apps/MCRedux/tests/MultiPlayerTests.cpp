@@ -34,6 +34,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "mission/MCScenarioPart.h"
+#include "mission/MCScriptCheck.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMapPacket.h"
@@ -1959,13 +1960,13 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                  .EndWounds = DeadlyWounds,
                  .EndStatus = Dead},
         // The same, the hit itself getting him out: an update first, he had one wound more there.
-        MCMoment{.Name = "a hit that ejects him leaves him alive",
+        MCMoment{.Name = "a hit on his last wound that ejects him kills him",
                  .Wounds = 5.0f,
                  .EscapesThruEjection = 1,
                  .ToEarlyShots = MCMultiPlayer::EarlyShotsSeconds,
                  .ToMoverUpdate = MCMultiPlayer::EarlyShotsSeconds / 2.0f,
-                 .EndWounds = 5.0f,
-                 .EndStatus = Ejected},
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead},
         // The last mover update long enough ago for the ejection's to go at once: the guest has both in one pass, and
         // takes the update first.
         MCMoment{.Name = "a hit just before he ejects, told of in one pass, kills him",
@@ -4387,7 +4388,7 @@ TEST_CASE("network: a guest's attack and stop orders say no way point after a ch
 /// The match plays by the server's rules beyond the original (NoArtillery and the like) that every player's build
 /// plays by: a player's rules message is kept by its id; the match's is taken only from the server or host, keeping
 /// the rules this build plays by, and a short one is dropped. Port-only (7 Dec): in a match mechs never brake, whatever
-/// the rules (an earlier server's MechBraking left out) and the player's own MechBraking. This build's game says
+/// the rules (an earlier server's MechBraking left out) and GMechBraking. This build's game says
 /// braking's old rules too (MCMatchRule::Said, so that an older host that chose BRAKING lets it in), and keeps only
 /// what it plays of what it reads. The rules agreed: those wanted that every player said it plays by, none with a
 /// player that said none (a build without them).
@@ -4472,7 +4473,7 @@ TEST_CASE("network: the log names a player's rules, a whole group by its name")
 /// Port: what a match plays of its host's match options (the session screen's MATCH OPTIONS) is taken only from the
 /// host or the server, kept as far as this build knows it (a weather or time of day it doesn't is the mission's own;
 /// rules it doesn't play by are left out, an earlier host's braking among them), and a short message is dropped. The
-/// rules the server wants are the host's, never braking (7 Dec), whatever it chose or its PREFS say.
+/// rules the server wants are the host's, never braking (7 Dec), whatever it chose or GMechBraking says.
 /// </summary>
 TEST_CASE("network: a guest keeps what the match plays of the host's options as far as its build knows them")
 {
@@ -4518,7 +4519,7 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
     CHECK(!game.Played.TimeOfDay.has_value());
     CHECK(game.Played.Rules == 0u);
 
-    // The host's choice, never braking (an earlier launcher's), nor the server's own PREFS'.
+    // The host's choice, never braking (an earlier launcher's), nor GMechBraking.
     game.MatchOptions.Rules = MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::NoMines;
     CHECK_EQ(game.WantedRules(), MCMatchRule::NoMines);
     game.MatchOptions.Rules.reset();
@@ -5473,12 +5474,12 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(!MCIsPluralRow("SENSORS"));
 
     // REMATCH for every player, the MCO room's hand-over, the menus' start, a match's ejections among the hits, co-op's
-    // changes and lances, and the teams by their slots are no map's needs: none has a word.
+    // changes, lances and trades, and the teams by their slots are no map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
              MCMatchFeature::Supported &
                  ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus |
                    MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges | MCMatchFeature::TeamsBySlots |
-                   MCMatchFeature::CoopLances | MCMatchFeature::CoopRoster));
+                   MCMatchFeature::CoopLances | MCMatchFeature::CoopRoster | MCMatchFeature::CoopTrades));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -7161,6 +7162,15 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
     const std::vector<std::vector<size_t>> innerSphereGroups{{2}};
     CHECK(units.Groups[1] == clanGroups);
     CHECK(units.Groups[0] == innerSphereGroups);
+
+    // The check of the map's scripts reads them in this order, the players' first; a mission's own start, by its pilots.
+    const auto scriptsOf = [&file](MCMissionStart start)
+    { return MCMissionScriptsOf(MCMissionEntriesOf(file), {}, start).Units; };
+    CHECK((scriptsOf(MCMissionStart::MatchWithUnits) ==
+           std::vector<std::string>{"pbrain.abl", "brain1.abl", "brain3.abl", "brain2.abl"}));
+    CHECK((scriptsOf(MCMissionStart::Match) == std::vector<std::string>{"pbrain.abl"}));
+    CHECK((scriptsOf(MCMissionStart::Mission) ==
+           std::vector<std::string>{"brain1.abl", "brain2.abl", "brain3.abl", "pbrain.abl"}));
 
     // Written after five players' parts and eight pilots, as a guest writes it (net control); read back as the load does.
     const MCComputerUnitsText text = MCWriteComputerUnits(units, 6, 9, 3);

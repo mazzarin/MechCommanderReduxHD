@@ -227,8 +227,9 @@ public:
         /// <summary>The part of its window the drawn size covers, from its corner.</summary>
         uint32_t MappedWidth = 0;
         uint32_t MappedHeight = 0;
-        /// <summary>Its drawn grid's offset across and down (MCDrawnGrid).</summary>
+        /// <summary>Its drawn grid's offset across and down (MCDrawnGrid), and the camera's fraction in it.</summary>
         std::array<int32_t, 2> Offset{};
+        std::array<int32_t, 2> Fraction{};
     };
 
     /// <summary>

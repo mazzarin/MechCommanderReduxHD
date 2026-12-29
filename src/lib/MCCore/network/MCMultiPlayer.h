@@ -47,6 +47,8 @@ struct MCCoopResults;
 struct MCCoopSpoil;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
+struct MCCoopTrade;
+enum class MCCoopTradeAct : uint8_t;
 class MCTacticalOrder;
 class MCTeam;
 class MCTrainCar;
@@ -1171,6 +1173,12 @@ public:
 
     /// <summary>Port-only (Redux HD): a co-op guest's logistics operation, to the host (MCMPMessageType::CoopOrder).</summary>
     void SendCoopOrder(const MCCoopOrder& order);
+
+    /// <summary>
+    /// Port-only (Redux HD): what is said of a co-op trade: a guest's word to the host (MCMPMessageType::CoopTradeAsk), or
+    /// the host's (CoopTradeTold) to every guest, or to player <paramref name="to"/> alone.
+    /// </summary>
+    void SendCoopTrade(MCCoopTradeAct act, const MCCoopTrade& trade, std::optional<uint32_t> to = std::nullopt);
 
     /// <summary>Port-only (Redux HD): the player <paramref name="playerID"/> no longer ready for battle (its check-in cleared).</summary>
     void ClearCheckIn(uint32_t playerID);

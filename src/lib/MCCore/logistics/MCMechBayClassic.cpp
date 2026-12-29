@@ -68,7 +68,7 @@ namespace
 
     /// <summary>The page's help ids by zone (the zones are the page's tokens).</summary>
     constexpr uint32_t PointsHelp = 0x1f;
-    constexpr std::array<uint32_t, MCClassicInventory::Tabs> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
+    using MCClassicTokens::Inventory::TabHelp;
     static_assert(MCClassicTokens::MechBay::TabHover.size() == MCClassicInventory::Tabs);
     static_assert(MCClassicTokens::MechBay::TabClick.size() == MCClassicInventory::Tabs);
     /// <summary>The inventory's help by tab, on its rows and its pane alike.</summary>
@@ -523,7 +523,7 @@ void MCMechBayClassic::GrabbedMouse(int kind, int x, int y)
 
 int MCMechBayClassic::GrabbedTop() const
 {
-    return _Grabbed == MCGrab::Inventory ? MCClassicTokens::InventoryList::Top
+    return _Grabbed == MCGrab::Inventory ? _Inventory.Top()
            : _Grabbed == MCGrab::Units   ? UnitsTop
                                          : _GrabbedTop + MCClassicTokens::UnitRow::RowListTop;
 }
@@ -650,16 +650,13 @@ void MCMechBayClassic::ScreenHover(int x, int y)
         return;
     }
 
-    for (size_t tab = 0; tab < TabHover.size(); ++tab)
+    if (const std::optional<size_t> tab = _Inventory.TabAt(TabHover, x, y); tab.has_value())
     {
-        if (TabHover[tab].Holds(paneX, y))
-        {
-            _Host.ShowHelp(TabHelp[tab]);
-            return;
-        }
+        _Host.ShowHelp(TabHelp[*tab]);
+        return;
     }
 
-    if (MCClassicTokens::InventoryList::Hover.Widened(extra).Holds(x, y))
+    if (_Inventory.OverHover(x, y))
     {
         _Host.ShowHelp(InventoryHelp[static_cast<size_t>(_Inventory.Tab())]);
     }
@@ -684,13 +681,10 @@ void MCMechBayClassic::ScreenClick(int x, int y)
         return;
     }
 
-    for (size_t tab = 0; tab < TabClick.size(); ++tab)
+    if (const std::optional<size_t> tab = _Inventory.TabAt(TabClick, x, y); tab.has_value())
     {
-        if (TabClick[tab].Holds(PaneX(x), y))
-        {
-            PlayLogSound(TabSound);
-            _Inventory.SetUp(static_cast<MCTab>(tab), true, true);
-        }
+        PlayLogSound(TabSound);
+        _Inventory.SetUp(static_cast<MCTab>(*tab), true, true);
     }
 }
 
@@ -701,7 +695,7 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
         if (_Inventory.Scroll().ContentHeight() > 0)
         {
             _Grabbed = MCGrab::Inventory;
-            _Inventory.Scroll().Press(y - MCClassicTokens::InventoryList::Top);
+            _Inventory.Scroll().Press(y - _Inventory.Top());
             _RepeatAt = NowMs() + RepeatMs;
         }
 

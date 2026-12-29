@@ -65,6 +65,8 @@ namespace
     alignas(std::max_align_t) std::array<std::byte, SignalStackBytes> SignalStack;
     /// <summary>The reports' record's path (<see cref="MCCrashTrace::SetRecordPath"/>), else empty.</summary>
     std::array<char, PATH_MAX> RecordPath{};
+    /// <summary>Keeps the crashed thread's last error (<see cref="MCCrashTrace::SetErrorKeeper"/>), if set.</summary>
+    std::atomic<void (*)()> KeepError = nullptr;
     /// <summary>The thread whose crash is being written; 0 before one is.</summary>
     std::atomic<pid_t> Handling = 0;
 
@@ -227,6 +229,12 @@ namespace
         Print(STDERR_FILENO, "\n");
         PrintCrash(STDERR_FILENO, number, *info, registers);
 
+        // The record is whole by now: a fault in this ends the game without it.
+        if (void (*const keepError)() = KeepError.load(); keepError != nullptr)
+        {
+            keepError();
+        }
+
         if (Reporter())
         {
             Reporter()();
@@ -302,6 +310,11 @@ void MCCrashTrace::SetReporter(std::function<void()> reporter)
 void MCCrashTrace::SetBoxAsk(bool (*)())
 {
     // No box is shown.
+}
+
+void MCCrashTrace::SetErrorKeeper(void (*keepError)())
+{
+    KeepError = keepError;
 }
 
 void MCCrashTrace::KeepNoFiles()

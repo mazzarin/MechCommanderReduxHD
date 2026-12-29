@@ -682,6 +682,44 @@ namespace
     }
 }
 
+TEST_CASE("game: a global map with sectors of another size than every map's is refused")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    MCFile original;
+    REQUIRE_EQ(original.Open("data\\terrain\\m0101.gmm"), 0);
+    std::vector<uint8_t> bytes(original.GetLength());
+    original.Read(bytes);
+    original.Close();
+
+    // The header's sixth word.
+    constexpr size_t SectorDimAt = 5 * sizeof(int32_t);
+    const std::string path = MCFileSystem::ToUtf8(std::filesystem::temp_directory_path() / "mc_sectors_m0101.gmm");
+    const auto openList =
+        std::make_shared<MCPriorityQueue>(MCMoveSystem::OpenListItems, MCMoveSystem::OpenListKeyMinimum);
+
+    for (const int32_t sectorDim :
+         {MCGlobalMap::DefaultSectorDim, 0, -1, MCGlobalMap::DefaultSectorDim + 1, std::numeric_limits<int32_t>::max()})
+    {
+        MCTest::Scope scope(std::format("sectors of {}", sectorDim));
+        std::memcpy(std::span(bytes).subspan(SectorDimAt).data(), &sectorDim, sizeof(sectorDim));
+        MCFile out;
+        REQUIRE_EQ(out.Create(path), 0);
+        out.Write(bytes);
+        out.Close();
+        MCFile in;
+        REQUIRE_EQ(in.Open(path), 0);
+        CHECK_EQ(MCGlobalMap::Read(in, openList).has_value(), sectorDim == MCGlobalMap::DefaultSectorDim);
+        in.Close();
+    }
+
+    std::filesystem::remove(path);
+}
+
 /// <summary>
 /// Every retail terrain's movement map (.dat) and global map (.gmm) passes the readers' checks (issue #25: sizes the file
 /// holds, areas, doors and links that name ones the map has), so the checks refuse only damaged maps.

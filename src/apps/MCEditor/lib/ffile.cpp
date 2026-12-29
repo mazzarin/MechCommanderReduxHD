@@ -1,10 +1,51 @@
 #include "stdafx.h"
 #include "lib/ffile.h"
+#include "EditorPath.h"
 #include "lib/file.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
+
+#include <fstream>
+#include <system_error>
 
 uint8_t* LZPacketBuffer = nullptr;
 uint32_t LZPacketBufferSize = 512000;
+
+std::vector<FILEENTRY> archiveDirectory(const std::filesystem::path& archive)
+{
+    std::ifstream file(archive, std::ios::binary);
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(archive, error);
+    int32_t count = 0;
+
+    if (error || !file.read(reinterpret_cast<char*>(&count), sizeof(count)) || count <= 0 ||
+        static_cast<uintmax_t>(count) > size / sizeof(FILEENTRY))
+    {
+        return {};
+    }
+
+    std::vector<FILEENTRY> directory(static_cast<size_t>(count));
+
+    if (!file.read(reinterpret_cast<char*>(directory.data()),
+                   static_cast<std::streamsize>(directory.size() * sizeof(FILEENTRY))))
+    {
+        return {};
+    }
+
+    std::erase_if(directory,
+                  [size](const FILEENTRY& entry)
+                  {
+                      return entry.offset < 0 || entry.size < 0 || entry.realSize < 0 ||
+                             static_cast<uintmax_t>(entry.offset) + static_cast<uintmax_t>(entry.size) > size ||
+                             static_cast<uintmax_t>(entry.realSize) > LARGEST_GAME_FILE;
+                  });
+
+    for (FILEENTRY& entry : directory)
+    {
+        entry.name[sizeof(entry.name) - 1] = '\0';
+    }
+
+    return directory;
+}
 
 FastFile::~FastFile()
 {
@@ -48,14 +89,14 @@ int32_t FastFile::open(const char* fName)
         return static_cast<int32_t>(GetLastError());
     }
 
-    files = static_cast<FILE_HANDLE*>(std::malloc(sizeof(FILE_HANDLE) * static_cast<size_t>(numFiles)));
+    const std::vector<FILEENTRY> directory = archiveDirectory(filePath(fileName));
+    numFiles = static_cast<int32_t>(directory.size());
+    files = static_cast<FILE_HANDLE*>(std::malloc(sizeof(FILE_HANDLE) * directory.size()));
 
     for (int32_t i = 0; i < numFiles; ++i)
     {
         files[i].file = static_cast<FILEENTRY*>(std::malloc(sizeof(FILEENTRY)));
-        std::memset(files[i].file, 0, sizeof(FILEENTRY));
-        bytesRead = 0;
-        ReadFile(handle, files[i].file, sizeof(FILEENTRY), &bytesRead, nullptr);
+        *files[i].file = directory[static_cast<size_t>(i)];
         files[i].inuse = 0;
         files[i].pos = 0;
     }
@@ -241,7 +282,8 @@ int32_t FastFile::readFast(int32_t fastFileHandle, void* bfr, int32_t size)
         return static_cast<int32_t>(GetLastError());
     }
 
-    const int32_t unpacked = LZDecomp(static_cast<uint8_t*>(bfr), LZPacketBuffer, static_cast<uint32_t>(fh.file->size));
+    const int32_t unpacked = LZDecomp({static_cast<uint8_t*>(bfr), static_cast<size_t>(size)},
+                                      {LZPacketBuffer, static_cast<size_t>(fh.file->size)});
     return unpacked == fh.file->realSize ? unpacked : 0;
 }
 

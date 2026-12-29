@@ -43,33 +43,64 @@
   <!-- The file list and MCCore.vcxproj.filters (one filter per folder on disk) are written by
        scripts/ci/sync_projects.py: run it after adding, moving or deleting a .cpp/.h. -->
   <ItemGroup>
-    <ClCompile Include="abl\MCAblCallCompiler.cpp" />
-    <ClCompile Include="abl\MCAblCodeWriter.cpp" />
-    <ClCompile Include="abl\MCAblCompiler.cpp" />
+    <ClCompile Include="abl\MCAblCallCompiler.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblCodeWriter.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblCompiler.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblCoopLedger.cpp" />
     <ClCompile Include="abl\MCAblDebugger.cpp" />
     <ClCompile Include="abl\MCAblDebuggerWindow.cpp" />
-    <ClCompile Include="abl\MCAblDeclarations.cpp" />
+    <ClCompile Include="abl\MCAblDeclarations.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblEffects.cpp" />
-    <ClCompile Include="abl\MCAblErrors.cpp" />
+    <ClCompile Include="abl\MCAblErrors.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblExecExpressions.cpp" />
     <ClCompile Include="abl\MCAblExecStatements.cpp" />
-    <ClCompile Include="abl\MCAblExpressions.cpp" />
+    <ClCompile Include="abl\MCAblExpressions.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblIncludes.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp" />
     <ClCompile Include="abl\MCAblModule.cpp" />
+    <ClCompile Include="abl\MCAblModuleRegistry.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblObjectActionRoutines.cpp" />
     <ClCompile Include="abl\MCAblObjectRoutines.cpp" />
     <ClCompile Include="abl\MCAblOrderRoutines.cpp" />
     <ClCompile Include="abl\MCAblRoutines.cpp" />
     <ClCompile Include="abl\MCAblRuntime.cpp" />
-    <ClCompile Include="abl\MCAblScanner.cpp" />
-    <ClCompile Include="abl\MCAblStatements.cpp" />
+    <ClCompile Include="abl\MCAblScanner.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="abl\MCAblStatements.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblStdRoutines.cpp" />
-    <ClCompile Include="abl\MCAblSymbolTable.cpp" />
+    <ClCompile Include="abl\MCAblSymbolTable.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblUnitRoutines.cpp" />
     <ClCompile Include="abl\MCScrollingTextWindow.cpp" />
     <ClCompile Include="ai\MCAreaSteps.cpp">
@@ -84,6 +115,7 @@
     <ClCompile Include="ai\MCMovePathManager.cpp" />
     <ClCompile Include="ai\MCMoveSystem.cpp" />
     <ClCompile Include="ai\MCObjectMap.cpp" />
+    <ClCompile Include="ai\MCOpenedGround.cpp" />
     <ClCompile Include="ai\MCRefit.cpp" />
     <ClCompile Include="ai\MCScenarioMap.cpp" />
     <ClCompile Include="ai\MCTacticalOrder.cpp" />
@@ -171,6 +203,7 @@
     <ClCompile Include="iface\MCTacticalInterfaceSupports.cpp" />
     <ClCompile Include="iface\MCTacticalInterfaceUnits.cpp" />
     <ClCompile Include="iface\MCTouchpadNotice.cpp" />
+    <ClCompile Include="iface\MCTouchpadTaps.cpp" />
     <ClCompile Include="lib\MCDice.cpp" />
     <ClCompile Include="lib\MCDiskFile.cpp">
       <!-- The disk file is the system's own, so it includes windows.h, which must not meet the game's Win32
@@ -231,9 +264,11 @@
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCChooserClassic.cpp" />
     <ClCompile Include="logistics\MCClassicInventory.cpp" />
+    <ClCompile Include="logistics\MCClassicLetters.cpp" />
     <ClCompile Include="logistics\MCClassicMatch.cpp" />
     <ClCompile Include="logistics\MCClassicPainter.cpp" />
     <ClCompile Include="logistics\MCClassicParts.cpp" />
+    <ClCompile Include="logistics\MCComStar.cpp" />
     <ClCompile Include="logistics\MCCoopCampaign.cpp" />
     <ClCompile Include="logistics\MCCoopHostWindow.cpp" />
     <ClCompile Include="logistics\MCCoopOrders.cpp" />
@@ -243,7 +278,9 @@
     <ClCompile Include="logistics\MCCoopRoomView.cpp" />
     <ClCompile Include="logistics\MCCoopRows.cpp" />
     <ClCompile Include="logistics\MCCoopSession.cpp" />
+    <ClCompile Include="logistics\MCCoopSessionTrades.cpp" />
     <ClCompile Include="logistics\MCCoopStates.cpp" />
+    <ClCompile Include="logistics\MCCoopTrade.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDriverNotice.cpp" />
@@ -301,6 +338,9 @@
     <ClCompile Include="logistics\MCSoloMenu.cpp" />
     <ClCompile Include="logistics\MCSoloMissions.cpp" />
     <ClCompile Include="logistics\MCStore.cpp" />
+    <ClCompile Include="logistics\MCTradeClassic.cpp" />
+    <ClCompile Include="logistics\MCTradeTab.cpp" />
+    <ClCompile Include="logistics\MCTradeTable.cpp" />
     <ClCompile Include="logistics\MCUnitLimits.cpp" />
     <ClCompile Include="logistics\MCUpdateModel.cpp" />
     <ClCompile Include="logistics\MCUpdateScreen.cpp" />
@@ -346,6 +386,10 @@
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCBuildingLabels.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCCampaignSource.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -371,6 +415,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp" />
+    <ClCompile Include="mission\MCMissionScripts.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionSource.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -388,6 +436,7 @@
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
     <ClCompile Include="mission\MCScenarioPart.cpp" />
+    <ClCompile Include="mission\MCScriptCheck.cpp" />
     <ClCompile Include="mission\MCScriptPlace.cpp" />
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
@@ -480,6 +529,7 @@
     <ClCompile Include="object\MCBrainSchedule.cpp" />
     <ClCompile Include="object\MCBuilding.cpp" />
     <ClCompile Include="object\MCBuildingMarines.cpp" />
+    <ClCompile Include="object\MCBuildingName.cpp" />
     <ClCompile Include="object\MCBuildingType.cpp" />
     <ClCompile Include="object\MCBullet.cpp" />
     <ClCompile Include="object\MCBulletType.cpp" />
@@ -785,6 +835,7 @@
     <ClCompile Include="ui\MCRmlDrawnScroll.cpp" />
     <ClCompile Include="ui\MCRmlFlow.cpp" />
     <ClCompile Include="ui\MCRmlGameFonts.cpp" />
+    <ClCompile Include="ui\MCRmlInput.cpp" />
     <ClCompile Include="ui\MCRmlKit.cpp" />
     <ClCompile Include="ui\MCRmlLayer.cpp" />
     <ClCompile Include="ui\MCRmlMenus.cpp" />
@@ -857,6 +908,7 @@
     <ClInclude Include="abl\MCAblErrors.h" />
     <ClInclude Include="abl\MCAblIncludes.h" />
     <ClInclude Include="abl\MCAblModule.h" />
+    <ClInclude Include="abl\MCAblModuleRegistry.h" />
     <ClInclude Include="abl\MCAblRoutineList.h" />
     <ClInclude Include="abl\MCAblRoutines.h" />
     <ClInclude Include="abl\MCAblRuntime.h" />
@@ -875,6 +927,7 @@
     <ClInclude Include="ai\MCMovePathManager.h" />
     <ClInclude Include="ai\MCMoveSystem.h" />
     <ClInclude Include="ai\MCObjectMap.h" />
+    <ClInclude Include="ai\MCOpenedGround.h" />
     <ClInclude Include="ai\MCRefit.h" />
     <ClInclude Include="ai\MCScenarioMap.h" />
     <ClInclude Include="ai\MCTacticalOrder.h" />
@@ -958,6 +1011,7 @@
     <ClInclude Include="iface\MCRangeRings.h" />
     <ClInclude Include="iface\MCTacticalInterface.h" />
     <ClInclude Include="iface\MCTouchpadNotice.h" />
+    <ClInclude Include="iface\MCTouchpadTaps.h" />
     <ClInclude Include="lib\MCDice.h" />
     <ClInclude Include="lib\MCDiskFile.h" />
     <ClInclude Include="lib\MCFastFile.h" />
@@ -1011,10 +1065,13 @@
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCChooserClassic.h" />
     <ClInclude Include="logistics\MCClassicInventory.h" />
+    <ClInclude Include="logistics\MCClassicLetters.h" />
     <ClInclude Include="logistics\MCClassicMatch.h" />
     <ClInclude Include="logistics\MCClassicPainter.h" />
     <ClInclude Include="logistics\MCClassicParts.h" />
     <ClInclude Include="logistics\MCClassicTokens.h" />
+    <ClInclude Include="logistics\MCComStar.h" />
+    <ClInclude Include="logistics\MCComStarAccount.h" />
     <ClInclude Include="logistics\MCCoopCampaign.h" />
     <ClInclude Include="logistics\MCCoopHostWindow.h" />
     <ClInclude Include="logistics\MCCoopOrders.h" />
@@ -1025,6 +1082,7 @@
     <ClInclude Include="logistics\MCCoopRows.h" />
     <ClInclude Include="logistics\MCCoopSession.h" />
     <ClInclude Include="logistics\MCCoopStates.h" />
+    <ClInclude Include="logistics\MCCoopTrade.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDriverNotice.h" />
@@ -1077,6 +1135,9 @@
     <ClInclude Include="logistics\MCSoloMenu.h" />
     <ClInclude Include="logistics\MCSoloMissions.h" />
     <ClInclude Include="logistics\MCStore.h" />
+    <ClInclude Include="logistics\MCTradeClassic.h" />
+    <ClInclude Include="logistics\MCTradeTab.h" />
+    <ClInclude Include="logistics\MCTradeTable.h" />
     <ClInclude Include="logistics\MCUnitLimits.h" />
     <ClInclude Include="logistics\MCUpdateModel.h" />
     <ClInclude Include="logistics\MCUpdateScreen.h" />
@@ -1117,10 +1178,12 @@
     <ClInclude Include="main\MCWeaponBans.h" />
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCBuildingLabels.h" />
     <ClInclude Include="mission\MCCampaignSource.h" />
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
+    <ClInclude Include="mission\MCDropZone.h" />
     <ClInclude Include="mission\MCEarthquake.h" />
     <ClInclude Include="mission\MCEventSentence.h" />
     <ClInclude Include="mission\MCEventsScript.h" />
@@ -1134,6 +1197,7 @@
     <ClInclude Include="mission\MCMissionOrderFields.h" />
     <ClInclude Include="mission\MCMissionOrders.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
+    <ClInclude Include="mission\MCMissionScripts.h" />
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
     <ClInclude Include="mission\MCOrdersScript.h" />
@@ -1145,6 +1209,7 @@
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />
     <ClInclude Include="mission\MCScenarioReading.h" />
+    <ClInclude Include="mission\MCScriptCheck.h" />
     <ClInclude Include="mission\MCScriptPlace.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
@@ -1208,6 +1273,7 @@
     <ClInclude Include="object\MCBrainSchedule.h" />
     <ClInclude Include="object\MCBuilding.h" />
     <ClInclude Include="object\MCBuildingMarines.h" />
+    <ClInclude Include="object\MCBuildingName.h" />
     <ClInclude Include="object\MCBuildingType.h" />
     <ClInclude Include="object\MCBullet.h" />
     <ClInclude Include="object\MCBulletType.h" />
@@ -1457,6 +1523,7 @@
     <ClInclude Include="ui\MCRmlFigures.h" />
     <ClInclude Include="ui\MCRmlFlow.h" />
     <ClInclude Include="ui\MCRmlGameFonts.h" />
+    <ClInclude Include="ui\MCRmlInput.h" />
     <ClInclude Include="ui\MCRmlKit.h" />
     <ClInclude Include="ui\MCRmlLayer.h" />
     <ClInclude Include="ui\MCRmlLettering.h" />
@@ -1563,6 +1630,15 @@
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
     <CustomBuild Include="shaders\composite_crowns.pshader">
+      <FileType>Document</FileType>
+      <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
+"$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
+      <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)channels.hlsli;%(RootDir)%(Directory)composite.pshader;$(MCDxc)</AdditionalInputs>
+      <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
+      <BuildInParallel>true</BuildInParallel>
+    </CustomBuild>
+    <CustomBuild Include="shaders\composite_over.pshader">
       <FileType>Document</FileType>
       <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
 "$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>

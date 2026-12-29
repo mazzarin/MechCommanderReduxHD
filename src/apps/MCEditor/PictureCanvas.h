@@ -39,7 +39,8 @@ public:
     void square(const Point& at, double half, const Rgb& color);
     /// <summary>A unit's mark, with its nose the way it faces (MCMissionWords::Facings).</summary>
     void unit(const Point& at, double radius, const Rgb& color, int32_t facing);
-    void zone(const Point& at, double radius, const Rgb& color);
+    /// <summary>A drop zone's mark, with a nose the way its units face (MCMissionWords::Ways).</summary>
+    void zone(const Point& at, double radius, const Rgb& color, int32_t facing);
     /// <summary>Writes <paramref name="text"/>, whose characters are the font's own.</summary>
     void write(const std::string& text, int32_t left, int32_t top, const Rgb& color);
     /// <summary>Writes on the map: light, with a dark edge around each letter.</summary>

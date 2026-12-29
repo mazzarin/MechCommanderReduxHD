@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
+#include "FileNumbers.h"
 #include "MapOverlay.h"
 #include "MissionFile.h"
 #include "MoverObject.h"
@@ -14,6 +15,7 @@
 
 #include <format>
 #include <set>
+#include <unordered_map>
 
 // The map command's show: what a map has on it, whole or an area with its ground, and what can be put on it.
 
@@ -25,8 +27,11 @@ namespace
     constexpr int32_t GROUND_TILES_SHOWN = 60;
     /// <summary>The letters of the ground, by TerrainTexture, and what the legend calls them.</summary>
     constexpr std::string_view TEXTURE_LETTERS = "dgrmcwCk";
-    /// <summary>The letters of what's laid on it, by OverlayKind.</summary>
-    constexpr std::string_view OVERLAY_LETTERS = "FWRLTPDBXuHK";
+    /// <summary>The letters of what's laid on it, by OverlayKind and UnlistedKind.</summary>
+    constexpr std::string_view OVERLAY_LETTERS = "FWRLTPDBXuHKEo";
+    /// <summary>The overlays where a dirt road ends at a paved one, in the game's list of tiles.</summary>
+    constexpr int32_t FIRST_ROAD_END = 3572;
+    constexpr int32_t LAST_ROAD_END = 3575;
     constexpr char MIXED_WATER = '~';
 
     /// <summary>Lines of the report, and the same facts in its JSON.</summary>
@@ -254,6 +259,18 @@ namespace
             lines += std::format(", number {}", part);
         }
 
+        /// <summary>
+        /// The number the game gives <paramref name="object"/>, a building, by its place in the map's file: a file the 1998
+        /// editor wrote may have a tile's in another order than the editor counts them.
+        /// </summary>
+        int32_t numberOf(const EditorObject& object) const
+        {
+            const std::unordered_map<int32_t, FileNumbers::Cell>& inFile = _map.numbersInFile.inPlay();
+            const auto found = std::ranges::find(inFile, FileNumbers::Cell(object.cellCol, object.cellRow),
+                                                 [](const auto& numbered) { return numbered.second; });
+            return found != inFile.end() ? found->first : _map.objectPartId(object);
+        }
+
         void showBuildings()
         {
             _report.json["buildings"] = MCOrderedJson::array();
@@ -296,9 +313,21 @@ namespace
                     lines += std::format(", controls {}", names);
                 }
 
+                if (!building.Label.empty())
+                {
+                    json["label"] = building.Label;
+                    lines += std::format(", label \"{}\"", building.Label);
+                }
+
+                if (building.Animation != 0)
+                {
+                    json["animation"] = building.Animation;
+                    lines += std::format(", animation {}", building.Animation);
+                }
+
                 if (object != nullptr)
                 {
-                    addNumber(json, lines, _map.objectPartId(*object));
+                    addNumber(json, lines, numberOf(*object));
                 }
 
                 lines += "\n";
@@ -370,6 +399,12 @@ namespace
                     lines += std::format(", repairs at {} %", unit.RepairsAt);
                 }
 
+                if (unit.FocusFire)
+                {
+                    json["focus fire"] = true;
+                    lines += ", focuses fire";
+                }
+
                 if (!unit.Script.empty())
                 {
                     json["script"] = unit.Script;
@@ -431,12 +466,19 @@ namespace
             {
                 std::string cells;
 
-                for (const MCMapCell& zone : _mission.DropZones[team])
+                for (const auto& [at, formation] : _mission.DropZones[team])
                 {
-                    if (_area.contains(zone.Col, zone.Row))
+                    if (_area.contains(at.Col, at.Row))
                     {
-                        _report.json["drop zones"][teamName(_map, team)].push_back(cellJson(zone.Col, zone.Row));
-                        cells += " " + cellText(zone.Col, zone.Row);
+                        const std::string_view facing = MCMissionWords::Ways[static_cast<size_t>(formation.Facing)];
+                        const std::string_view square = MCMissionWords::Ways[static_cast<size_t>(formation.Square)];
+                        const bool isStart = formation == MCDropZoneFormation{};
+                        const MCOrderedJson place = cellJson(at.Col, at.Row);
+                        _report.json["drop zones"][teamName(_map, team)].push_back(
+                            isStart ? place
+                                    : MCOrderedJson::object({{"at", place}, {"facing", facing}, {"square", square}}));
+                        cells += " " + cellText(at.Col, at.Row);
+                        cells += isStart ? "" : std::format(" (faces {}, square {})", facing, square);
                         count++;
                     }
                 }
@@ -685,7 +727,15 @@ std::string groundName(uint8_t texture)
 
 std::string laidName(int32_t kind)
 {
-    return utf8(tileLibrary->overlayName(kind));
+    switch (kind)
+    {
+        case LAID_ROAD_END:
+            return "Dirt Road End";
+        case LAID_OTHER:
+            return "Other Overlay";
+        default:
+            return utf8(tileLibrary->overlayName(kind));
+    }
 }
 
 int32_t laidOn(const EditorTile& tile)
@@ -697,7 +747,14 @@ int32_t laidOn(const EditorTile& tile)
 
     const auto* const kind =
         std::ranges::find_if(tile.overlay->kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
-    return kind != std::end(tile.overlay->kinds) ? *kind : OVERLAY_NONE;
+
+    if (kind != std::end(tile.overlay->kinds))
+    {
+        return *kind;
+    }
+
+    const int32_t tileId = tile.overlay->tileId;
+    return tileId >= FIRST_ROAD_END && tileId <= LAST_ROAD_END ? LAID_ROAD_END : LAID_OTHER;
 }
 
 bool hasWaterAt(const EditorTile& tile, int32_t corner)

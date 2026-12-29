@@ -7,9 +7,12 @@
 #include <vector>
 
 #include "MissionReadBack.h"
+#include "OwnScript.h"
 
-// Port-only (Redux HD): the files a save writes of the mission on a map, made apart from any save, to compare a finished
-// map's with (MissionReadBack.cpp).
+class FitAbl;
+
+// Port-only (Redux HD): the files a save writes of the mission on a map, made apart from any save: to compare a finished
+// map's with (MissionReadBack.cpp), and to look through its scripts for mistakes before one (ScriptMistake.cpp).
 
 /// <summary>A mission's files as the map editor writes them, under a name of their own.</summary>
 struct WrittenMission
@@ -29,3 +32,15 @@ struct WrittenMission
 /// it is gone again after: nothing of the game's, the map's or the database's is changed.
 /// </summary>
 std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map);
+
+/// <summary>
+/// Tells <paramref name="writer"/> what a full save's FIT and script say of <paramref name="map"/>'s mission beyond its
+/// rows, once those are written, but for its units' own profiles. <paramref name="own"/>: the map maker's own script.
+/// </summary>
+void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own);
+
+/// <summary>
+/// The FIT and the script that a full save of <paramref name="map"/>'s mission as <paramref name="name"/> writes, with its
+/// units' orders, or why it can't: made as <see cref="writeMissionBack"/> makes a match map's files.
+/// </summary>
+std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const CString& name);

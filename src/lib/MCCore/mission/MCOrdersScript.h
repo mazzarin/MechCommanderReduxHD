@@ -23,6 +23,9 @@ struct MCScriptOrder
     MCUnitOrder Do{};
     int32_t Engage = 0;
     int32_t Tactic = 0;
+    /// <summary>As <see cref="MCMissionOrders"/> has them; 0 for as without.</summary>
+    int32_t Chase = 0;
+    int32_t LeastValue = 0;
     bool Run = false;
     bool MoveAndFire = false;
     int32_t Delay = 0;
@@ -48,7 +51,16 @@ struct MCScriptGivenOrders
 {
     /// <summary>Their number among all that the mission's events give, from 1.</summary>
     int32_t Number = 0;
+    /// <summary>Whether the event may give them again.</summary>
+    bool Again = false;
     std::vector<MCScriptOrder> Orders;
+};
+
+/// <summary>The units of a side, by the part numbers of the first and the last: no other side's are between them.</summary>
+struct MCScriptMates
+{
+    int32_t First = 0;
+    int32_t Last = 0;
 };
 
 /// <summary>A unit of the script's.</summary>
@@ -64,6 +76,8 @@ struct MCScriptUnitOrders
     int32_t RepairsAt = 0;
     /// <summary>The part numbers of the repair bays for its kind, whoever's they are: a bay can change sides.</summary>
     std::vector<int32_t> Bays;
+    /// <summary>The units it focuses its fire with; none when it chooses its targets by itself.</summary>
+    std::optional<MCScriptMates> Mates;
     std::vector<MCScriptOrder> Orders;
     std::vector<MCScriptGivenOrders> Given;
 };

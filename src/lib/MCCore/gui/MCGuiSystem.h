@@ -72,7 +72,14 @@ public:
     /// </summary>
     void SetVSync(bool on);
     /// <summary>
-    /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than PREFS "UIResolution",
+    /// Port-only (Redux HD): VSync goes off (<see cref="SetVSync"/>) and is saved so, once (<see cref="Direct3D9VSyncOff"/>):
+    /// for a game Direct3D 9 shows, as <see cref="Run"/> starts. There vsync can hold a frame that just misses a refresh
+    /// for the whole of the next, frame after frame: a player's PC (75 Hz) played 19 of its 41 battles at 37 frames a
+    /// second. It's the player's to turn on again.
+    /// </summary>
+    void TurnVSyncOffOnce();
+    /// <summary>
+    /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than
     /// <see cref="GUiResolution"/>, at the window's aspect, and that many times fewer lines for PREFS "InterfaceSize",
     /// <see cref="GInterfaceSize"/>) when the window or the settings have changed: the display's
     /// buffer, <see cref="GWidth"/>/<see cref="DisplayWidth"/>/<see cref="ScreenWidth"/>, the screen window, then the
@@ -83,10 +90,16 @@ public:
     bool FollowWindowSize();
     /// <summary>
     /// Port-only: the interface size in percent AUTO (<see cref="GInterfaceSize"/>'s) picks for the window as it is
-    /// now, at the UI RESOLUTION set (<see cref="GUiResolution"/>), as the next <see cref="FollowWindowSize"/> takes
+    /// now, as the next <see cref="FollowWindowSize"/> takes
     /// it; the original's size before the display opens.
     /// </summary>
     int AutoInterfaceSizeNow() const;
+    /// <summary>
+    /// Port-only (Redux HD): the size in pixels a battlefield of <paramref name="lines"/> lines is drawn at in the window
+    /// as it is now, or the window's own for 0 (<see cref="GBattleResolution"/>); none for lines the window hasn't more
+    /// of, which play as native does.
+    /// </summary>
+    std::optional<SDL_Point> BattleSize(int lines) const;
     /// <summary>The display, or null before it opens; the caller keeps it as its pin.</summary>
     std::shared_ptr<MCDisplay> Display() const { return _Display; }
     /// <summary>Whether the display is up (palette changes and repaints wait for it).</summary>

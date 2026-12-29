@@ -556,7 +556,8 @@ bool PathParameter::equals(const Parameter& other) const
         ++theirs;
     }
 
-    return true;
+    // Port: nor is a longer one the same, which the original says it is.
+    return theirs == path.points.end();
 }
 
 bool PathParameter::load([[maybe_unused]] ObjectiveRecord& record, [[maybe_unused]] EditorMap& map,

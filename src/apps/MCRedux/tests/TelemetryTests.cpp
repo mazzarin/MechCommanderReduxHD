@@ -500,13 +500,15 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
 
     mission(false);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
-    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":0.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("loggedMinutes":0.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
     reports.Reply(0, HttpOk);
 
     mission(true);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
     CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":1,"minutes":4.00,)"));
-    CHECK(Holds(reports.Log->Requests[1].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[1].second,
+                R"("loggedMinutes":1.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
     reports.Reply(1, ServerError);
 
     reports.Restart();
@@ -514,7 +516,8 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
     mission(false);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,"minutes":7.00,)"));
-    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("loggedMinutes":1.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
 }
 
 TEST_CASE(
@@ -1394,6 +1397,55 @@ TEST_CASE("reports: an error box is sent with the calls that led to it and the g
     MCTelemetry::Start();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("frames":["MCRedux +0x5e6f"]})"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a crash's report has the last driver's error the crashed thread met, as SDL keeps it, and nothing
+/// of any other error's words; an error box's own is kept over a crash's as the game ends after it.
+/// </summary>
+TEST_CASE("reports: a crash is sent with the crashed thread's last graphics driver's error, never SDL's other words")
+{
+    constexpr std::string_view frames = R"("frames":["MCRedux +0x5e6f"])";
+    MCFakeReports reports;
+    StartReporting(reports);
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "Crash: exception 0xc0000005", .Frames = {"MCRedux +0x5e6f"}};
+
+    // What the next start sends of a crash whose thread's last SDL error was this.
+    const auto sent = [&reports](const char* error)
+    {
+        SDL_SetError("%s", error);
+        MCTelemetry::GameCrashed(SDL_GetError());
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    CHECK(Holds(sent("vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY"),
+                std::format(R"({},"driver":"vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY"}})", frames)));
+
+    for (const char* const error : {"", R"(Couldn't open C:\Users\Jane Doe\my save.sav)"})
+    {
+        const MCTest::Scope scope(error);
+        const std::string report = sent(error);
+        CHECK(Holds(report, std::format("{}}}", frames)));
+        CHECK(!Holds(report, "Jane"));
+    }
+
+    // The game's own error box, with a driver's error and without, then a crash as the game ends.
+    for (const auto& [words, driver] : {std::pair{"no picture: vkQueueSubmit VK_ERROR_DEVICE_LOST",
+                                                  R"("driver":"vkQueueSubmit VK_ERROR_DEVICE_LOST")"},
+                                        std::pair{"no mission", ""}})
+    {
+        const MCTest::Scope scope(words);
+        StopsOn([&] { FatalMsg(words); });
+        const std::string report = sent("vkAllocateCommandBuffers VK_ERROR_OUT_OF_DEVICE_MEMORY");
+        CHECK(Holds(report, R"("what":"The game's own error box")"));
+        CHECK(Holds(report, driver));
+        CHECK(!Holds(report, "vkAllocateCommandBuffers"));
+    }
+
+    SDL_ClearError();
 }
 
 /// <summary>
@@ -2482,6 +2534,67 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
     CHECK(Holds(reports.Log->Requests[1].second, Kept));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a battle's report says its frames' work beside their times, so a wait for the screen tells from
+/// long work; kept over a restart, and not said of play a build before it kept, whose frames don't say theirs.
+/// </summary>
+TEST_CASE("reports: a mission's frames say their work alone, unless some of the play is an older build's")
+{
+    constexpr int32_t Frames = 5000;
+    // 27 ms a frame, 15 of it the wait to show it.
+    constexpr std::string_view Times = R"("p50":27.50,"p95":27.50,"p99":27.50,)";
+    constexpr std::string_view Work = R"("workP50":12.50,"workP95":12.50,"loadSeconds")";
+    const auto mission = []
+    {
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+
+        for (int32_t i = 0; i < Frames; i++)
+        {
+            MCTelemetry::Frame(27.0, {.ShowMilliseconds = 15.0});
+        }
+
+        MCTelemetry::PlayEnded();
+    };
+
+    MCFakeReports reports;
+    StartReporting(reports);
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, Work));
+    reports.Reply(0, ServerError);
+
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, Work));
+    reports.Reply(0, ServerError);
+
+    // The same file without the work, as 0.9.5 leaves it.
+    const std::filesystem::path path = MCTest::SettingsFolder() / StateFile;
+    std::string kept;
+    {
+        std::ifstream file(path, std::ios::binary);
+        kept.assign(std::istreambuf_iterator<char>(file), {});
+    }
+
+    constexpr std::string_view Key = "] Work=";
+    const size_t at = kept.find(Key);
+    REQUIRE(at != std::string::npos);
+    kept.replace(at, Key.size(), "] Past=");
+    REQUIRE(std::ofstream(path, std::ios::binary | std::ios::trunc) << kept);
+
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":3,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, Times));
+    CHECK(!Holds(reports.Log->Requests[0].second, "workP50"));
 }
 
 namespace

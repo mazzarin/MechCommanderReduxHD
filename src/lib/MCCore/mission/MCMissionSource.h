@@ -8,6 +8,7 @@
 
 #include "lib/MCJsonText.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionEvents.h"
 #include "mission/MCMissionForce.h"
 #include "mission/MCMissionOrders.h"
@@ -183,12 +184,17 @@ namespace MCMissionLimit
 {
     /// <summary>The most an engage radius given as a number is.</summary>
     inline constexpr int32_t EngageMost = 10000;
+    /// <summary>The least a unit follows an enemy, in metres: 1998's scripts take no less.</summary>
+    inline constexpr int32_t ChaseLeast = 275;
+    inline constexpr int32_t TargetValue = 10000;
     inline constexpr size_t Name = 40;
     inline constexpr size_t Title = 128;
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
     inline constexpr size_t Objective = 40;
+    /// <summary>The animations of the type that has the most, the HPG.</summary>
+    inline constexpr int32_t Animations = 8;
     /// <summary>The most of a part a building's salvage gives: what the game's count holds.</summary>
     inline constexpr int32_t Salvage = 255;
     /// <summary>A side's objectives, and a mission's: a match's two sides share the game's.</summary>
@@ -207,8 +213,8 @@ namespace MCMissionLimit
     inline constexpr int32_t Strikes = 5;
     inline constexpr int32_t ResourcePoints = 9'999'999;
     inline constexpr int32_t DropWeightLeast = 5;
-    inline constexpr int32_t DropWeightMatch = 990;
-    inline constexpr int32_t DropWeightSolo = 1200;
+    /// <summary>1998's editor let a solo mission have it, and a match 990; the game takes it for both (the Starbase).</summary>
+    inline constexpr int32_t DropWeight = 1200;
     /// <summary>The least and the most a time limit is, when there is one.</summary>
     inline constexpr int32_t TimeLimitMinutesLeast = 3;
     inline constexpr int32_t ObjectiveMinutesLeast = 1;
@@ -260,6 +266,10 @@ struct MCMissionBuilding
     std::vector<std::string> Controls;
     /// <summary>A solo mission's: the parts its capture gives, and how many of each.</summary>
     std::vector<MCNamedCount> Salvage;
+    /// <summary>What a player who points at it reads, in place of its type's name; empty for that.</summary>
+    std::string Label;
+    /// <summary>Which of its type's animations it plays from the start, from 1; 0 for none.</summary>
+    int32_t Animation = 0;
 
     bool operator==(const MCMissionBuilding&) const = default;
 };
@@ -286,6 +296,8 @@ struct MCMissionUnitSource
     /// never.
     /// </summary>
     int32_t RepairsAt = 0;
+    /// <summary>Whether it prefers the enemy that most units of its side fire at.</summary>
+    bool FocusFire = false;
     /// <summary>
     /// The map maker's own script it runs in place of its orders, a file of data\missions\warriors without its ".abl"; none
     /// for its orders.
@@ -348,6 +360,15 @@ struct MCMissionObjective
     bool operator==(const MCMissionObjective&) const = default;
 };
 
+/// <summary>Where a lance comes in: the place of its first unit, and how the four stand.</summary>
+struct MCMissionDropZone
+{
+    MCMapCell At;
+    MCDropZoneFormation Formation;
+
+    bool operator==(const MCMissionDropZone&) const = default;
+};
+
 /// <summary>A mission as its text says it. A solo mission has one team: the first of each two.</summary>
 struct MCMissionSource
 {
@@ -370,7 +391,7 @@ struct MCMissionSource
     std::string ThirdSide = "Renegades";
     int32_t ThirdSideFights = 0;
     std::vector<MCMapOptionValue> MatchOptions;
-    std::array<std::vector<MCMapCell>, 2> DropZones;
+    std::array<std::vector<MCMissionDropZone>, 2> DropZones;
     std::vector<MCMissionBuilding> Buildings;
     std::vector<MCMissionUnitSource> Units;
     std::array<std::vector<MCMissionObjective>, 2> Objectives;

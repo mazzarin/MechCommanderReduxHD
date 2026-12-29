@@ -82,3 +82,16 @@ bool MapOverlay::isBuilding() const
     const uint8_t flat[4] = {};
     return damaged || tileLibrary->findOverlayTile(kinds, flat, true) != nullptr;
 }
+
+bool hasOverlayKind(std::span<const int32_t, 4> kinds)
+{
+    return std::ranges::any_of(kinds, [](int32_t kind) { return kind != OVERLAY_NONE; });
+}
+
+bool overlayCrossesWater(std::span<const int32_t, 4> kinds)
+{
+    const auto crosses = [](int32_t kind)
+    { return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE || kind == OVERLAY_DOCK; };
+
+    return hasOverlayKind(kinds) && std::ranges::all_of(kinds, crosses);
+}

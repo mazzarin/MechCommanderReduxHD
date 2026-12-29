@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -19,6 +20,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCMasterComponent.h"
 
+#include <charconv>
 #include <expected>
 
 namespace
@@ -570,10 +572,48 @@ namespace
         return MCCoopAnswer::Done;
     }
 
-    /// <summary>Whether <paramref name="op"/> gives the seat new numbered things: its 'Mechs, vehicles and MechWarriors bought.</summary>
+    /// <summary>The points a ComStar order names (its Name's digits); none when it names no number.</summary>
+    std::optional<int32_t> PointsOf(const MCCoopOrder& order)
+    {
+        int32_t points = 0;
+        const char* const end = order.Name.data() + order.Name.size();
+        const auto [at, error] = std::from_chars(order.Name.data(), end, points);
+        return error == std::errc() && at == end && !order.Name.empty() ? std::optional(points) : std::nullopt;
+    }
+
+    /// <summary>ComStar's loan or its paying back (<paramref name="move"/>) of the points <paramref name="order"/> names.</summary>
+    MCCoopAnswer DoPoints(const MCCoopOrder& order, bool (*move)(int32_t))
+    {
+        const std::optional<int32_t> points = PointsOf(order);
+        return points.has_value() && move(*points) ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
+    }
+
+    /// <summary>The number of the 'Mech a lease's end would give back now; 0 when it's the 'Mech's price that would be owed.</summary>
+    uint32_t LeaseGivesBack()
+    {
+        const std::shared_ptr<MCLogMech> mech = MCComStar::LeasedMech();
+        return mech != nullptr ? mech->SeatNumber : 0;
+    }
+
+    /// <summary>
+    /// The lease <paramref name="order"/> ends: the one its 'Mech's number names, still running, and by giving back the 'Mech
+    /// its player saw go. (A trade that takes it just before a RETURN would else charge its price, or take another Mad Cat.)
+    /// </summary>
+    MCCoopAnswer DoReturnLease(const MCLogistics& logistics, const MCCoopOrder& order)
+    {
+        if (order.Unit != logistics.ComStar.Leased || order.OtherUnit != LeaseGivesBack() || !MCComStar::Return())
+        {
+            return MCCoopAnswer::NotThere;
+        }
+
+        return MCCoopAnswer::Done;
+    }
+
+    /// <summary>Whether <paramref name="op"/> gives the seat new numbered things: its 'Mechs, vehicles and MechWarriors bought, or leased.</summary>
     bool TakesNumbers(MCCoopOp op)
     {
-        return op == MCCoopOp::BuyMechs || op == MCCoopOp::BuyVehicles || op == MCCoopOp::HirePilot;
+        return op == MCCoopOp::BuyMechs || op == MCCoopOp::BuyVehicles || op == MCCoopOp::HirePilot ||
+               op == MCCoopOp::Lease;
     }
 
     /// <summary>The co-op things a seat numbers, a list's numbers in its rows' order.</summary>
@@ -639,6 +679,10 @@ namespace
             case MCCoopOp::RefitForce:
             case MCCoopOp::SaveTaken:
             case MCCoopOp::StateWanted:
+            case MCCoopOp::Borrow:
+            case MCCoopOp::PayBack:
+            case MCCoopOp::Lease:
+            case MCCoopOp::ReturnLease:
                 break;
         }
 
@@ -768,6 +812,14 @@ namespace
                 return DoRefitSpares(logistics, order);
             case MCCoopOp::StripUnrepaired:
                 return DoStripUnrepaired(logistics, order);
+            case MCCoopOp::Borrow:
+                return DoPoints(order, &MCComStar::Borrow);
+            case MCCoopOp::PayBack:
+                return DoPoints(order, &MCComStar::PayBack);
+            case MCCoopOp::Lease:
+                return MCComStar::Lease() ? MCCoopAnswer::Done : MCCoopAnswer::Refused;
+            case MCCoopOp::ReturnLease:
+                return DoReturnLease(logistics, order);
             case MCCoopOp::SaveTaken:
             case MCCoopOp::StateWanted:
                 // The session's (MCCoopSession::TakeOrder): nothing to do on a seat.
@@ -798,6 +850,13 @@ MCCoopOrder MCCoopOrders::Numbered(MCCoopOrder order)
     order.OtherUnit = order.OtherUnit != 0 ? order.OtherUnit : NumberAt(lists.Other, order.Other);
     order.First = TakesNumbers(order.Op) ? logistics->NextSeatNumber : 0;
     order.Pilot = TakesPilot(order.Op) ? PilotAt(*logistics, order.Index) : 0;
+
+    if (order.Op == MCCoopOp::ReturnLease)
+    {
+        order.Unit = logistics->ComStar.Leased;
+        order.OtherUnit = LeaseGivesBack();
+    }
+
     return order;
 }
 
@@ -1092,4 +1151,14 @@ std::optional<MCCoopAnswer> MCCoopOrders::RefitSpares(MCCoopBayList place, int16
 std::optional<MCCoopAnswer> MCCoopOrders::StripUnrepaired(MCCoopBayList place, int16_t mech)
 {
     return Give(BayOrderOf(MCCoopOp::StripUnrepaired, place, mech));
+}
+
+MCCoopOrder MCCoopOrders::BorrowOf(int32_t points)
+{
+    return OrderOf(MCCoopOp::Borrow, 0, std::to_string(points));
+}
+
+MCCoopOrder MCCoopOrders::PayBackOf(int32_t points)
+{
+    return OrderOf(MCCoopOp::PayBack, 0, std::to_string(points));
 }

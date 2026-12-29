@@ -291,6 +291,9 @@ public:
     /// <returns>Whether the tile is an overlay.</returns>
     bool findOverlay(int32_t tileId, int32_t* kinds, bool* damaged);
 
+    /// <summary>Port-only (Redux HD): whether the tile file has a tile <paramref name="tileId"/> with art to draw.</summary>
+    bool hasArt(int32_t tileId) const;
+
     /// <summary>The textures and corner heights of tile <paramref name="tileId"/>.</summary>
     /// <returns>Whether the tile is in its range's set.</returns>
     bool getTileShape(int32_t tileId, uint8_t* textures, uint8_t* heights);

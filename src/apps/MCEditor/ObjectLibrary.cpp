@@ -2,9 +2,10 @@
 #include "ObjectLibrary.h"
 #include "EditorUtil.h"
 #include "TileLibrary.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "vfx/vfx.h"
 
+#include <array>
 #include <sstream>
 
 ObjectLibrary* objectLibrary = nullptr;
@@ -67,8 +68,8 @@ p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
 p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
 p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
 b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
-p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
-b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,Idle Plant,0,1,1,1
+b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,Idle Plant,0,1,1,1
 g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
 b,498,459,Activation Marker,Incidental,NULL,0,2,l,NULL,0,0,0,1
 b,641,597,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
@@ -614,6 +615,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         }
 
         const bool isVehicleBay = std::strcmp(field, "Vehicle Bay") == 0;
+        const bool isIdlePlant = std::strcmp(field, "Idle Plant") == 0;
         next(field);
         const int32_t profile = std::atoi(field);
         next(field);
@@ -639,6 +641,7 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         type.destroyable = destroyable;
         type.showOnTacMap = showOnTacMap;
         type.isVehicleBay = isVehicleBay;
+        type.isIdlePlant = isIdlePlant;
         type.isInfantry = isInfantry;
         // The ids are worked out after the frame was stored, so they only reach the next row's frame (and the spray
         // can list); loadShapes sets the real ones.
@@ -1226,9 +1229,10 @@ uint8_t* ObjectLibrary::getShape(uint32_t id)
         }
 
         const uint32_t offset = frame.shapeOffset[slotIndex];
-        auto* shape = new uint8_t[static_cast<uint32_t>(read32(view + offset))];
+        const auto size = static_cast<uint32_t>(read32(view + offset));
+        auto* shape = new uint8_t[size];
 
-        if (LZDecomp(shape, view + offset + 4, frame.shapeSize[slotIndex]) == 0)
+        if (LZDecomp({shape, size}, {view + offset + 4, frame.shapeSize[slotIndex]}) == 0)
         {
             // EB-025: the original leaks the buffer and the view.
             delete[] shape;
@@ -1306,9 +1310,10 @@ uint8_t* ObjectLibrary::getHalfShape(uint32_t id)
         }
 
         const uint32_t offset = frame.halfShapeOffset[slotIndex];
-        auto* shape = new uint8_t[static_cast<uint32_t>(read32(view + offset))];
+        const auto size = static_cast<uint32_t>(read32(view + offset));
+        auto* shape = new uint8_t[size];
 
-        if (LZDecomp(shape, view + offset + 4, frame.halfShapeSize[slotIndex]) == 0)
+        if (LZDecomp({shape, size}, {view + offset + 4, frame.halfShapeSize[slotIndex]}) == 0)
         {
             delete[] shape;
             UnmapViewOfFile(view);
@@ -1558,6 +1563,45 @@ bool ObjectLibrary::isCapturable(uint32_t id)
 bool ObjectLibrary::isVehicleBay(uint32_t id)
 {
     return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isVehicleBay;
+}
+
+bool ObjectLibrary::isIdlePlant(uint32_t id)
+{
+    return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isIdlePlant;
+}
+
+int32_t ObjectLibrary::linkClass(uint32_t id)
+{
+    return isIdlePlant(id) ? OBJECT_CLASS_POWER_STATION : objectIdClass(id);
+}
+
+int32_t ObjectLibrary::animationsOf(uint32_t id)
+{
+    /// <summary>A type by its FIT id, and its appearance's sub-states.</summary>
+    struct AnimatedType
+    {
+        int32_t fitId;
+        int32_t animations;
+    };
+
+    constexpr AnimatedType ANIMATED[] = {{401, 3}, {483, 3}, {485, 8}, {498, 3}, {506, 4}, {633, 3}, {638, 3}, {639, 7},
+                                         {640, 3}, {641, 3}, {642, 3}, {760, 1}, {761, 1}, {762, 1}, {763, 1}};
+
+    if (isMoverClass(objectIdClass(id)))
+    {
+        return 0;
+    }
+
+    const auto found = std::ranges::find(ANIMATED, objectFrame(id).fitId, &AnimatedType::fitId);
+    return found != std::ranges::end(ANIMATED) ? found->animations : 0;
+}
+
+bool ObjectLibrary::hasLabel(uint32_t id)
+{
+    // The game's MCBuilding, MCTreeBuilding, MCTurret and MCGate by the FIT's numbers (MCObjectTypeManager).
+    constexpr std::array NAMED = {1, 0x12, 0x15, 0x16};
+    return !isMoverClass(objectIdClass(id)) &&
+           std::ranges::contains(NAMED, objectGroups[objectIdGroup(id)].types[objectIdType(id)].objectTypeNum);
 }
 
 bool ObjectLibrary::isInfantry(uint32_t id)

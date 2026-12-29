@@ -291,12 +291,17 @@ namespace
 
 namespace
 {
-    /// <summary>The folder of the program the editor's code runs in.</summary>
-    fs::path programFolder()
+    /// <summary>The program the editor's code runs in.</summary>
+    fs::path programPath()
     {
         char exePath[MAX_PATH] = {};
         GetModuleFileNameA(nullptr, exePath, MAX_PATH);
-        return fs::path(exePath).parent_path();
+        return fs::path(exePath);
+    }
+
+    fs::path programFolder()
+    {
+        return programPath().parent_path();
     }
 }
 
@@ -310,7 +315,19 @@ CString EditorDataPath()
     return CString(programFolder().string().c_str());
 }
 
+bool IsMapOfThisGame(const std::filesystem::path& map)
+{
+    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
+    std::error_code error;
+    return fs::equivalent(map.parent_path(), filePath(EditorDataPath() + MAPS_FOLDER), error);
+}
+
 #ifndef MC_EDITOR_PORTABLE
+CString EditorProgram()
+{
+    return CString(programPath().string().c_str());
+}
+
 CString GameProgram()
 {
     return CString((programFolder() / "MCRedux.exe").string().c_str());
@@ -427,7 +444,7 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     }
 
     std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
-    return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
+    return file.readPacket(packet, bytes) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
 bool IsGameFolder(const CString& folder)

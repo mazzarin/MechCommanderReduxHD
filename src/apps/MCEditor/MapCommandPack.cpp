@@ -213,6 +213,11 @@ CommandReport packCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("{} isn't a map of your own, so it can't be packed.", (*open)->name));
     }
 
+    if (const std::optional<std::string> why = whyObjectsLost(**open); why.has_value())
+    {
+        return CommandReport::notRun(*why);
+    }
+
     if (const std::optional<std::string> why = whyMapNotBuilt((*open)->document.database, name); why.has_value())
     {
         return CommandReport::notRun(*why);

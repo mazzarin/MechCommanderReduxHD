@@ -17,6 +17,8 @@ std::string_view guideHeading(GuideTopic topic)
             return "Buildings";
         case GuideTopic::Units:
             return "Units";
+        case GuideTopic::DropZones:
+            return "Drop Zones";
         case GuideTopic::Select:
             return "Select";
         case GuideTopic::Ground:
@@ -42,4 +44,9 @@ std::string guideAddress(GuideTopic topic)
     std::ranges::transform(anchor, anchor.begin(), [](unsigned char letter)
                            { return letter == ' ' ? '-' : static_cast<char>(std::tolower(letter)); });
     return address + "#" + anchor;
+}
+
+std::string guideNotOpenedText(GuideTopic topic)
+{
+    return "The guide couldn't be opened. It's at " + guideAddress(topic);
 }

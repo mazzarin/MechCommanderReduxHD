@@ -218,7 +218,10 @@ namespace
         std::array<char, 40> Campaign;
         /// <summary>The menus' screen shown (MCMenuScreens::ShownName); none in a mission.</summary>
         std::array<char, 24> Screen;
-        /// <summary>The graphics driver's error the error box had (MCTelemetry::DriverError); empty with none.</summary>
+        /// <summary>
+        /// The graphics driver's error the error box had, or the last that a crashed thread met (GameCrashed), as
+        /// MCTelemetry::DriverError has it; empty with none.
+        /// </summary>
         std::array<char, 80> StopDriver;
         /// <summary>The calls that led to the error box (MCBackend::Stack), the innermost first, a line each.</summary>
         std::array<char, 4096> StopStack;
@@ -241,7 +244,7 @@ namespace
         std::ranges::transform(counts, others, counts.begin(), std::plus<>());
     }
 
-    uint64_t Total(const MCMinuteCounts& counts)
+    uint64_t Total(std::span<const uint32_t> counts)
     {
         return std::accumulate(counts.begin(), counts.end(), uint64_t{0});
     }
@@ -441,8 +444,8 @@ namespace
         bool LowPower = false;
         std::vector<uint32_t> Histogram = std::vector<uint32_t>(Buckets);
         /// <summary>
-        /// Port-only (Redux HD): the menus' frames by their work alone (CountWork), in the histogram's buckets; empty for
-        /// a battle's, which doesn't say.
+        /// Port-only (Redux HD): the frames by their work alone (CountWork), in the histogram's buckets; fewer than the
+        /// histogram's when some are of a build that didn't count a battle's.
         /// </summary>
         std::vector<uint32_t> Work;
 
@@ -832,6 +835,7 @@ namespace
     {
         MCTally& tally = Play.Tally;
         CountFrame(tally, milliseconds, parts);
+        CountWork(tally, milliseconds, parts);
 
         if (weather < 1.0f)
         {
@@ -1052,6 +1056,14 @@ namespace
         const bool lateKept = ReadCounts(file, "LateSlices", tally.Late.Slices);
         const bool histogramKept = ReadCounts(file, "Histogram", tally.Histogram);
         tally.FramesKnown = (freezesKept && lateKept && histogramKept) || tally.Seconds <= 0.0;
+        tally.Work.resize(Buckets);
+
+        // Not kept by an older build: none known.
+        if (!ReadCounts(file, "Work", tally.Work))
+        {
+            tally.Work.clear();
+        }
+
         tally.Freezes.Bursts = CountKept(file.Read<int32_t>("FreezesBursts").value_or(0));
 
         if (const MCFitResult<int32_t> timeouts = file.Read<int32_t>("FreezesWaitTimeouts"); timeouts.has_value())
@@ -1163,6 +1175,11 @@ namespace
         file.WriteIdBoolean("Battery", tally.Battery);
         file.WriteIdBoolean("LowPower", tally.LowPower);
         file.WriteIdLongArray("Histogram", KeptCounts(tally.Histogram));
+
+        if (!tally.Work.empty())
+        {
+            file.WriteIdLongArray("Work", KeptCounts(tally.Work));
+        }
     }
 
     /// <summary>
@@ -1219,6 +1236,47 @@ namespace
     {
         field.fill('\0');
         std::ranges::copy(text.substr(0, field.size() - 1), field.begin());
+    }
+
+    /// <summary>
+    /// Writes the driver's error in <paramref name="words"/> (MCTelemetry::DriverError) into <paramref name="field"/>,
+    /// empty with none, cut to leave a NUL. It touches no heap: a crash's handler calls it (MCTelemetry::GameCrashed).
+    /// </summary>
+    template <size_t Size> void SetDriverError(std::array<char, Size>& field, std::string_view words)
+    {
+        constexpr std::string_view CallPrefix = "vk";
+        constexpr std::string_view ResultPrefix = " VK_";
+        constexpr std::string_view NameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+        // What SDL says of a picture or a buffer the driver has no memory for (SDL_gpu_vulkan.c), the driver's result not
+        // in it.
+        constexpr auto NoMemory = std::to_array<std::string_view>(
+            {"Unable to bind memory for texture!", "Failed to bind memory for buffer!"});
+        field.fill('\0');
+
+        if (const auto said =
+                std::ranges::find_if(NoMemory, [words](std::string_view sentence) { return words.contains(sentence); });
+            said != NoMemory.end())
+        {
+            SetField(field, *said);
+            return;
+        }
+
+        for (size_t gap = words.find(ResultPrefix); gap != std::string_view::npos;
+             gap = words.find(ResultPrefix, gap + 1))
+        {
+            // "vkQueueSubmit VK_...", the fences' "vkGetFenceStatus: VK_..." and a texture's view's, its call in quotes.
+            std::string_view before = words.substr(0, gap);
+            before.remove_suffix(before.ends_with(':') || before.ends_with('"') ? 1 : 0);
+            const std::string_view call = before.substr(before.find_last_not_of(NameLetters) + 1);
+            const std::string_view after = words.substr(gap + 1);
+
+            if (call.starts_with(CallPrefix))
+            {
+                std::format_to_n(field.begin(), field.size() - 1, "{} {}", call,
+                                 after.substr(0, after.find_first_not_of(NameLetters)));
+                return;
+            }
+        }
     }
 
     /// <summary>The campaigns as a crash's report names them: the game's own two, and a package no release lists.</summary>
@@ -1326,7 +1384,8 @@ namespace
             .Text("renderer", display->RendererName())
             // The GPU was asked for but couldn't start: the CPU draws (MCDisplay's fallback).
             .Flag("gpuFailed", GpuFellBack())
-            .Integer("interfaceSize", GInterfaceSize);
+            .Integer("interfaceSize", GInterfaceSize)
+            .Integer("battleLines", GBattleResolution);
 
         // Port-only (Redux HD): the CPU draws, so the renderer names no graphics chip: the one that shows its pictures,
         // where the system says.
@@ -1479,6 +1538,21 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): a tally's frames by their work alone (CountWork), added to <paramref name="json"/> when every
+    /// one of its frames says it: beside the frame times, whether slow frames are long work or a long wait.
+    /// </summary>
+    MCJsonObject& WorkTimes(MCJsonObject& json, const MCTally& tally)
+    {
+        if (!tally.FramesKnown || tally.Work.empty() || Total(tally.Work) != Total(tally.Histogram))
+        {
+            return json;
+        }
+
+        return json.Number("workP50", MCTelemetry::Percentile(tally.Work, MedianShare))
+            .Number("workP95", MCTelemetry::Percentile(tally.Work, SlowShare));
+    }
+
+    /// <summary>
     /// A tally's play: how much, the loads, the frame times, what fell back to keep up, and the computer's heat and
     /// power; and the memory it had available where the system says (Windows): on average, and at the least.
     /// </summary>
@@ -1486,7 +1560,7 @@ namespace
     {
         MCJsonObject play;
         play.Integer("count", tally.Count);
-        FrameTimes(play, tally)
+        WorkTimes(FrameTimes(play, tally), tally)
             .Number("loadSeconds", tally.Count > 0 ? tally.LoadSeconds / tally.Count : 0.0)
             .Integer("moviesBehind", tally.MoviesBehind)
             .Number("weatherThinnedMinutes", tally.WeatherThinnedSeconds / SecondsPerMinute)
@@ -1527,9 +1601,7 @@ namespace
         if (menus != nullptr)
         {
             MCJsonObject json;
-            FrameTimes(json, *menus)
-                .Number("workP50", MCTelemetry::Percentile(menus->Work, MedianShare))
-                .Number("workP95", MCTelemetry::Percentile(menus->Work, SlowShare));
+            WorkTimes(FrameTimes(json, *menus), *menus);
             report.Raw("menus", json.Close());
         }
     }
@@ -2302,35 +2374,9 @@ auto MCTelemetry::Quit() -> void
 
 auto MCTelemetry::DriverError(std::string_view words) -> std::string
 {
-    constexpr std::string_view CallPrefix = "vk";
-    constexpr std::string_view ResultPrefix = " VK_";
-    constexpr std::string_view NameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
-    // What SDL says of a picture or a buffer the driver has no memory for (SDL_gpu_vulkan.c), the driver's result not in it.
-    constexpr auto NoMemory =
-        std::to_array<std::string_view>({"Unable to bind memory for texture!", "Failed to bind memory for buffer!"});
-
-    if (const auto said =
-            std::ranges::find_if(NoMemory, [words](std::string_view sentence) { return words.contains(sentence); });
-        said != NoMemory.end())
-    {
-        return std::string(*said);
-    }
-
-    for (size_t gap = words.find(ResultPrefix); gap != std::string_view::npos; gap = words.find(ResultPrefix, gap + 1))
-    {
-        // "vkQueueSubmit VK_...", the fences' "vkGetFenceStatus: VK_..." and a texture's view's, its call in quotes.
-        std::string_view before = words.substr(0, gap);
-        before.remove_suffix(before.ends_with(':') || before.ends_with('"') ? 1 : 0);
-        const std::string_view call = before.substr(before.find_last_not_of(NameLetters) + 1);
-        const std::string_view after = words.substr(gap + 1);
-
-        if (call.starts_with(CallPrefix))
-        {
-            return std::format("{} {}", call, after.substr(0, after.find_first_not_of(NameLetters)));
-        }
-    }
-
-    return {};
+    decltype(MCBlackBox::StopDriver) error;
+    SetDriverError(error, words);
+    return std::string(FieldText(error));
 }
 
 auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, std::string_view report) -> void
@@ -2347,7 +2393,7 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, 
     file.remove_prefix(file.find_last_of("/\\") + 1);
     box.StopCode = code;
     SetField(box.StopSite, std::format("{}:{}", file.substr(0, file.find('.')), where.line()));
-    SetField(box.StopDriver, DriverError(report));
+    SetDriverError(box.StopDriver, report);
     std::string stack;
 
     // The innermost first, none cut by the box's end.
@@ -2366,6 +2412,17 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, 
     }
 
     SetField(box.StopStack, stack);
+}
+
+auto MCTelemetry::GameCrashed(std::string_view words) -> void
+{
+    MCBlackBox& box = Box.get();
+
+    // An error box's report is of the box, not of a crash as the game ends after it: its own driver's error, or none, stays.
+    if (FieldText(box.StopSite).empty())
+    {
+        SetDriverError(box.StopDriver, words);
+    }
 }
 
 auto MCTelemetry::Prompt() -> MCPrompt

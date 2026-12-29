@@ -414,11 +414,8 @@ TEST_CASE("Distribution file: the archive in it is kept under another name while
     const CString archiveName = distributionArchiveName("Terrain");
     WriteBytes(folder.Path() / "list.rsp",
                std::format("{}\r\n{}\r\n\r\n", path("Terrain.sol").GetString(), archiveName.GetString()));
-    const auto build = [&]
-    {
-        return buildFastFile(path("list.rsp"), path("sent.dpk"),
-                             ListedElsewhere{.name = archiveName, .path = path("copies.FST")});
-    };
+    const ListedElsewhere elsewhere[] = {{.name = archiveName, .path = path("copies.FST")}};
+    const auto build = [&] { return buildFastFile(path("list.rsp"), path("sent.dpk"), elsewhere); };
 
     CHECK(build());
 

@@ -929,6 +929,33 @@
     <CopyFileToFolders Include="..\..\res\ui\art\results_tab_end.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\trade_lamp.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\trade_lamp_lit.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\trade_lamp.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\trade_lamp_lit.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\trade_word.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\trade_word.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\wide_lsbdw04_0.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\own\379f1701f28f7681.png">
+      <DestinationFolders>$(OutDir)ui\art\own</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbdw04_0.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
@@ -942,6 +969,9 @@
     </ClCompile>
     <ClCompile Include="MCCrashRecord.cpp" />
     <ClCompile Include="MCCrashTrace.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="MCEditorApp.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCFirstStart.cpp">
@@ -962,6 +992,9 @@
     <ClCompile Include="MCTelemetryWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="MCTouchpadWatchWin.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCWebSocketWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -979,6 +1012,9 @@
     <ClCompile Include="tests\BriefingTests.cpp" />
     <ClCompile Include="tests\BusyBattle.cpp" />
     <ClCompile Include="tests\CameraTests.cpp" />
+    <ClCompile Include="tests\CampaignBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\CampaignEventTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1009,16 +1045,56 @@
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EarthquakeTests.cpp" />
+    <ClCompile Include="tests\EditorAppTests.cpp" />
+    <ClCompile Include="tests\EditorBuildingBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorCampaignBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorDrawnMapTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorDropZoneBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorEventBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorEventTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorFieldTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\EditorMapTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorObjectiveTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\EditorPacketTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorPlayTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorUnitBoxTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowFileTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowInputTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowPaneTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWindowTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\EditorWriterTests.cpp">
@@ -1161,6 +1237,7 @@
     <ClCompile Include="tests\ScreenChangeTests.cpp" />
     <ClCompile Include="tests\ScreenFlowTests.cpp" />
     <ClCompile Include="tests\ScreenInput.cpp" />
+    <ClCompile Include="tests\ScriptCheckTests.cpp" />
     <ClCompile Include="tests\SdlPresenterResetTests.cpp" />
     <ClCompile Include="tests\ServiceSignalingTests.cpp" />
     <ClCompile Include="tests\ServicesTests.cpp" />
@@ -1197,6 +1274,7 @@
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashRecord.h" />
     <ClInclude Include="MCCrashTrace.h" />
+    <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
@@ -1204,6 +1282,7 @@
     <ClInclude Include="MCRunRefusal.h" />
     <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
+    <ClInclude Include="MCTouchpadWatch.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="MCWinHttpRefusal.h" />
@@ -1212,9 +1291,12 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
+    <ClInclude Include="tests\EditorCampaign.h" />
+    <ClInclude Include="tests\EditorGlobalMap.h" />
     <ClInclude Include="tests\EditorPlayedMap.h" />
     <ClInclude Include="tests\EditorTestFiles.h" />
     <ClInclude Include="tests\EditorTestGame.h" />
+    <ClInclude Include="tests\EditorWindowRun.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoHelper.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
@@ -1269,6 +1351,7 @@
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\MCWavesMap.h" />
+    <ClInclude Include="tests\NamedBuilding.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\SavedPlay.h" />
     <ClInclude Include="tests\ScreenInput.h" />

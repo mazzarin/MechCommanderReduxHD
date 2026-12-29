@@ -806,6 +806,21 @@ void MCRmlKit::SetChoice(Rml::Element& control, int choice)
     }
 }
 
+void MCRmlKit::SetChoices(Rml::Element& stepper, const std::string& choices, int choice)
+{
+    const bool same = stepper.GetAttribute<Rml::String>(ChoicesAttribute, Rml::String()) == choices;
+
+    if (!same)
+    {
+        stepper.SetAttribute(ChoicesAttribute, choices);
+    }
+
+    if (!same || Choice(stepper) != choice)
+    {
+        SetChoice(stepper, choice);
+    }
+}
+
 void MCRmlKit::Choose(Rml::Element& control, int choice, bool tell)
 {
     SetChoice(control, choice);

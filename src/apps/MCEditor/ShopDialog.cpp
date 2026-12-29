@@ -2,7 +2,7 @@
 #include "ShopDialog.h"
 
 #include "EditorText.h"
-#include "ForceKindText.h"
+#include "MissionForceText.h"
 #include "resource.h"
 
 #include <iterator>
@@ -14,40 +14,8 @@ namespace
                                               {.title = IDS_COLUMN_KIND, .share = 2},
                                               {.title = IDS_COLUMN_FOR_SALE, .share = 2},
                                               {.title = IDS_COLUMN_CHANGED_FROM, .share = 2}};
-    /// <summary>The shops it can start with, by <see cref="MCShopStart"/>.</summary>
-    constexpr UINT START_NAMES[] = {IDS_SHOP_INNER_SPHERE, IDS_SHOP_CLAN, IDS_SHOP_NOTHING};
-    /// <summary>The choices of how many are for sale.</summary>
+    /// <summary>The choices of how many are for sale, by <see cref="ForSale"/>.</summary>
     constexpr UINT FOR_SALE_BUTTONS[] = {IDC_FOR_SALE_NONE, IDC_FOR_SALE_NO_LIMIT, IDC_FOR_SALE_NUMBER};
-
-    CString countText(int32_t count)
-    {
-        CString text;
-
-        if (count < 0)
-        {
-            text.LoadString(IDS_FOR_SALE_NO_LIMIT);
-        }
-        else if (count == MCShopCount::None)
-        {
-            text.LoadString(IDS_FOR_SALE_NONE);
-        }
-        else
-        {
-            text.Format("%d", count);
-        }
-
-        return text;
-    }
-
-    UINT buttonOf(int32_t count)
-    {
-        if (count == MCShopCount::None)
-        {
-            return IDC_FOR_SALE_NONE;
-        }
-
-        return count < 0 ? IDC_FOR_SALE_NO_LIMIT : IDC_FOR_SALE_NUMBER;
-    }
 }
 
 ShopDialog::ShopDialog(const MCMissionShop& shop, MCShopStart base, CWnd* pParent)
@@ -76,9 +44,9 @@ BOOL ShopDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
 
-    for (const UINT name : START_NAMES)
+    for (size_t start = 0; start < SHOP_STARTS; start++)
     {
-        _start.AddString(resourceText(name));
+        _start.AddString(shopStartText(start));
     }
 
     _start.SetCurSel(static_cast<int>(_edit.start()));
@@ -120,13 +88,6 @@ BOOL ShopDialog::PreTranslateMessage(MSG* pMsg)
     return _things.takesKey(*pMsg) ? TRUE : CDialog::PreTranslateMessage(pMsg);
 }
 
-std::vector<CString> ShopDialog::textsOf(size_t line) const
-{
-    const ShopEdit::Line& thing = _edit.lines()[line];
-    return {thing.name.c_str(), forceKindText(thing.kind), countText(thing.forSale),
-            thing.forSale != thing.starts ? countText(thing.starts) : CString()};
-}
-
 void ShopDialog::showThings()
 {
     const bool onlyChanged = IsDlgButtonChecked(IDC_ONLY_CHANGED) == BST_CHECKED;
@@ -138,7 +99,7 @@ void ShopDialog::showThings()
 
         if (!onlyChanged || thing.forSale != thing.starts)
         {
-            lines.push_back({.key = line, .texts = textsOf(line), .kind = forceKindText(thing.kind)});
+            lines.push_back({.key = line, .texts = shopLineTexts(thing), .kind = forceKindText(thing.kind)});
         }
     }
 
@@ -146,38 +107,20 @@ void ShopDialog::showThings()
     showPicked();
 }
 
-std::optional<int32_t> ShopDialog::forSaleOfPicked() const
-{
-    const std::vector<size_t> picked = _things.allPicked();
-
-    if (picked.empty())
-    {
-        return std::nullopt;
-    }
-
-    const int32_t first = _edit.lines()[picked.front()].forSale;
-    const bool areSame = std::ranges::all_of(picked, [&](size_t line) { return _edit.lines()[line].forSale == first; });
-    return areSame ? std::optional(first) : std::nullopt;
-}
-
 void ShopDialog::showPicked()
 {
-    const std::vector<size_t> picked = _things.allPicked();
-    const std::optional<int32_t> forSale = forSaleOfPicked();
-    // A shop has one of a pilot, or none.
-    const bool arePilots =
-        std::ranges::all_of(picked, [this](size_t line) { return _edit.lines()[line].kind == ForceKind::Pilot; });
+    const ShopChoice shown = shopChoiceOf(_edit, _things.allPicked());
 
-    for (const UINT button : FOR_SALE_BUTTONS)
+    for (size_t choice = 0; choice < std::size(FOR_SALE_BUTTONS); choice++)
     {
-        GetDlgItem(static_cast<int>(button))
-            ->EnableWindow(!picked.empty() && (button != IDC_FOR_SALE_NO_LIMIT || !arePilots) ? TRUE : FALSE);
-        CheckDlgButton(static_cast<int>(button),
-                       forSale.has_value() && buttonOf(*forSale) == button ? BST_CHECKED : BST_UNCHECKED);
+        const auto forSale = static_cast<ForSale>(choice);
+        const int button = static_cast<int>(FOR_SALE_BUTTONS[choice]);
+        GetDlgItem(button)->EnableWindow(
+            shown.canChoose && (forSale != ForSale::NoLimit || shown.canHaveNoLimit) ? TRUE : FALSE);
+        CheckDlgButton(button, shown.choice == forSale ? BST_CHECKED : BST_UNCHECKED);
     }
 
-    const bool isNumber = forSale.has_value() && *forSale > 0;
-    _number.show(isNumber ? forSale : std::nullopt, arePilots ? 1 : MCForceLimit::Copies);
+    _number.show(shown.number, shown.most);
 }
 
 void ShopDialog::sellPicked(int32_t count)
@@ -185,7 +128,7 @@ void ShopDialog::sellPicked(int32_t count)
     for (const size_t line : _things.allPicked())
     {
         _edit.setForSale(line, count);
-        _things.setTexts(line, textsOf(line));
+        _things.setTexts(line, shopLineTexts(_edit.lines()[line]));
     }
 }
 
@@ -218,17 +161,15 @@ void ShopDialog::OnThingPicked(NMHDR* pNMHDR, LRESULT* pResult)
 
 void ShopDialog::OnForSaleRange(UINT nID)
 {
-    if (nID == IDC_FOR_SALE_NUMBER)
-    {
-        const std::optional<int32_t> forSale = forSaleOfPicked();
-        sellPicked(forSale.has_value() && *forSale > 0 ? *forSale : 1);
-        showPicked();
-        GotoDlgCtrl(&_number);
-        return;
-    }
-
-    sellPicked(nID == IDC_FOR_SALE_NONE ? MCShopCount::None : MCShopCount::NoLimit);
+    const auto button = std::ranges::find(FOR_SALE_BUTTONS, nID);
+    const auto choice = static_cast<ForSale>(button - std::begin(FOR_SALE_BUTTONS));
+    sellPicked(shopChoiceOf(_edit, _things.allPicked()).countFor(choice));
     showPicked();
+
+    if (choice == ForSale::Number)
+    {
+        GotoDlgCtrl(&_number);
+    }
 }
 
 void ShopDialog::OnNumberChanged()

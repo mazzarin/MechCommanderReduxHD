@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "PictureCanvas.h"
+#include "mission/MCDropZone.h"
 #include "mission/MCMissionSource.h"
 #include "platform/MCWindows1252.h"
 
@@ -104,14 +105,21 @@ void PictureCanvas::unit(const Point& at, double radius, const Rgb& color, int32
     line(at, nose, 2.0, PICTURE_TEXT);
 }
 
-void PictureCanvas::zone(const Point& at, double radius, const Rgb& color)
+void PictureCanvas::zone(const Point& at, double radius, const Rgb& color, int32_t facing)
 {
     constexpr double WIDTH = 2.5;
+    constexpr double NOSE = 1.7;
     const double arm = radius * 0.5;
+    const MCDropZone::Step& way = MCDropZone::Steps[static_cast<size_t>(facing)];
+    const double length = std::hypot(way.Columns, way.Rows);
+    const auto along = [&](double distance)
+    { return Point{at.X + way.Columns / length * distance, at.Y + way.Rows / length * distance}; };
+    line(along(radius), along(radius * NOSE), WIDTH + 2, PICTURE_INK, 0.8);
     ring(at, radius, WIDTH + 2, PICTURE_INK, 0.8);
     line({at.X - arm, at.Y}, {at.X + arm, at.Y}, WIDTH + 1, PICTURE_INK, 0.8);
     line({at.X, at.Y - arm}, {at.X, at.Y + arm}, WIDTH + 1, PICTURE_INK, 0.8);
     ring(at, radius, WIDTH, color);
+    line(along(radius), along(radius * NOSE), WIDTH, color);
     line({at.X - arm, at.Y}, {at.X + arm, at.Y}, WIDTH - 1, color);
     line({at.X, at.Y - arm}, {at.X, at.Y + arm}, WIDTH - 1, color);
 }

@@ -3,6 +3,7 @@
 #include "MapDocumentFiles.h"
 #include "DialogTheme.h"
 #include "EditorFiles.h"
+#include "EditorHdPictures.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
@@ -13,10 +14,12 @@
 #include "MissionForce.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "MissionWriteBack.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
 #include "QuietSave.h"
+#include "ScriptMistake.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
 #include "WaysOut.h"
@@ -32,6 +35,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -52,11 +56,20 @@ namespace
     /// <summary>Port-only (Redux HD): what's said of a map that the map command writes.</summary>
     const char* const MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Nothing was saved: save it again when that has finished.";
+    /// <summary>Port-only (Redux HD): what's said of more than one unit that can't move, and the most it names.</summary>
+    const char* const UNITS_CANNOT_MOVE =
+        "The map is saved. These units cannot move in the game. Move them to ground that units can enter.\n";
+    constexpr size_t MOST_UNITS_NAMED = 8;
+    /// <summary>Port-only (Redux HD): what's said after a mistake in the map maker's own script, which stops a save.</summary>
+    const char* const SCRIPT_MISTAKE_HELP =
+        "\nCorrect the script, then save again. Save Map Only saves the map without it.";
     /// <summary>The working files without a document path, under the current folder.</summary>
     const char* const WORKING_FOLDER = "\\data\\terrain";
     const char* const WORKING_NAME = "\\Working";
     /// <summary>Added to the document's name for its working files, which no map's name can have in it.</summary>
-    const char* const WORKING_SUFFIX = "~1";
+    // Port: the original's is "~1", which Windows gives as a short name to a map with a longer one: forest's working files
+    // were forestwinter's own.
+    const char* const WORKING_SUFFIX = "~working";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
@@ -65,6 +78,39 @@ namespace
     const char* const BDG_EXTENSION = ".bdg";
     const char* const TGA_EXTENSION = ".tga";
     const char* const LOGISTIC_TGA_EXTENSION = ".log.tga";
+
+    /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
+    std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
+    {
+        // The magic and the table's end, then where each packet begins.
+        constexpr size_t TABLE_START = 8;
+        const auto offsetAt = [&](size_t at)
+        {
+            uint32_t offset = 0;
+            std::memcpy(&offset, &bytes[at], sizeof(offset));
+            return static_cast<size_t>(offset);
+        };
+
+        std::vector<std::vector<uint8_t>> packets;
+
+        if (bytes.size() < TABLE_START)
+        {
+            return packets;
+        }
+
+        const size_t tableEnd = (std::min)(offsetAt(sizeof(uint32_t)), bytes.size());
+
+        for (size_t at = TABLE_START; at + sizeof(uint32_t) <= tableEnd; at += sizeof(uint32_t))
+        {
+            const size_t next = at + sizeof(uint32_t);
+            const size_t end = next < tableEnd ? (std::min)(offsetAt(next), bytes.size()) : bytes.size();
+            const size_t begin = (std::min)(offsetAt(at), end);
+            packets.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(begin),
+                                 bytes.begin() + static_cast<ptrdiff_t>(end));
+        }
+
+        return packets;
+    }
 
     /// <summary>Port-only (Redux HD): one of the map's files, by its extension, and how a save writes it.</summary>
     struct MapFile
@@ -93,7 +139,7 @@ namespace
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
     /// <summary>Port-only (Redux HD): what a text begins with whose mission was read from a finished map's files.</summary>
     inline constexpr const char* READ_BACK_COMMENT =
-        "// Read from the finished map's files. What of them isn't as it was:\n";
+        "// The editor read this mission from a finished map's files. These parts are different:\n";
     /// <summary>The files the save writes: made, written only, other writers kept out.</summary>
     inline constexpr UINT SAVE_OPEN_FLAGS = CFile::modeCreate | CFile::shareDenyWrite | CFile::modeWrite;
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
@@ -172,7 +218,7 @@ CString MapDocument::workingPath()
         workingName = path.Left(path.ReverseFind('.'));
     }
 
-    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so "~1" is always added.
+    // Original behaviour: the name is compared with a one-character string of 0xfe, never it, so the suffix is always added.
     // The original's of a document without a path are called Working, as a map can be, whose files they went over.
     workingName += WORKING_SUFFIX;
     return workingName;
@@ -310,6 +356,7 @@ bool MapDocument::saveText(const CString& name)
 
     missionText = {.text = std::move(text)};
     readBackNotes.reset();
+    isScriptLost = false;
     return true;
 }
 
@@ -343,10 +390,14 @@ std::string MapDocument::writtenText() const
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
 {
-    // Port-only (Redux HD): where its units that withdraw go. Without a movement map none are known.
+    findWaysOut();
+    return map->saveMission(rows, name, save);
+}
+
+void MapDocument::findWaysOut()
+{
     const ScenarioMap* movement = movementNow();
     map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
-    return map->saveMission(rows, name, save);
 }
 
 bool MapDocument::writeMovement(const CString& datName)
@@ -493,7 +544,25 @@ const ScenarioMap* MapDocument::movementNow()
 
 ProblemsState MapDocument::problemsState() const
 {
-    return {.map = mapState(), .scripts = map != nullptr ? looseUnitScripts(*map) : std::vector<std::string>()};
+    return {.map = mapState(),
+            .mission = std::string(static_cast<LPCTSTR>(missionName())),
+            .scripts =
+                map != nullptr ? ownScriptFiles(*map, missionName(), _scriptLook.files) : std::vector<OwnScriptFile>()};
+}
+
+std::optional<std::string> MapDocument::scriptMistake()
+{
+    // It takes a mission written, and is asked for several times of one: once a change.
+    if (_scriptsLookedAt != problemsState())
+    {
+        findWaysOut();
+        const CString name = m_strPathName.IsEmpty() ? CString(WrittenMission::NAME) : missionName();
+        _scriptLook = hasOwnScripts(*map, name) ? scriptMistakeIn(*map, name) : ScriptLook();
+        // The files it read count from here on, those that a script includes among them.
+        _scriptsLookedAt = problemsState();
+    }
+
+    return _scriptLook.mistake;
 }
 
 MapProblems MapDocument::findProblems()
@@ -521,6 +590,16 @@ MapProblems MapDocument::findProblems()
                                                         MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
         });
     problems.insert(problems.begin(), mistakes.begin(), mistakes.end());
+
+    // Of a mission that a save would write: the game never loads another.
+    if (hasMission && std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind))
+    {
+        if (const std::optional<std::string> mistake = scriptMistake(); mistake.has_value())
+        {
+            problems.insert(problems.begin(),
+                            {.Kind = MCMapProblemKind::ScriptMistake, .Sentence = *mistake, .Piece = {}});
+        }
+    }
 
     for (const std::string& note : readBackNotes.value_or(std::vector<std::string>()))
     {
@@ -564,6 +643,27 @@ void MapDocument::forgetOrdersToClear()
 CString MapDocument::tileTablePath() const
 {
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
+}
+
+std::expected<MCMapPictures::MCMapData, std::string> MapDocument::mapNow()
+{
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    MapFileBytes files;
+    files.gTiles = tileSetStringOffset == GTILES_OFFSET;
+    files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    files.objectBlocks =
+        packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
+
+    if (movementNow() == nullptr)
+    {
+        return std::unexpected(std::string("the map's movement map can't be made"));
+    }
+
+    CMemFile datFile(MEMORY_FILE_GROWTH);
+    _movement->write(&datFile);
+    files.dat = bytesOf(datFile);
+    return mapDataOf(files, objectTypesPath);
 }
 
 bool MapDocument::updatePathMaps(const CString& elvName)
@@ -704,6 +804,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
 
     const OpenMissionText text = missionText;
     const std::optional<std::vector<std::string>> notes = readBackNotes;
+    const bool wasScriptLost = isScriptLost;
     const std::array<FileStamp, 3> stamps = _stamps;
     std::vector<ClearedOrders> cleared = clearOrders();
     const auto putBack = [&]
@@ -712,6 +813,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
         _backup.reset();
         missionText = text;
         readBackNotes = notes;
+        isScriptLost = wasScriptLost;
         // The files have the times they had: only another program's change is one.
         _stamps = stamps;
 
@@ -771,6 +873,7 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
     // Nothing names those of the save before any more.
     if (withMission && save == MissionSave::Full)
     {
+        map->finishedDropZones = {};
         deleteOwnFiles(name, map->ownFiles(name));
     }
 
@@ -915,23 +1018,34 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
                                    return found != own.ofUnits.end() ? found->second : std::string();
                                });
 
-        writer.objectiveTargets = map->objectiveTargetIds();
-        writer.events = eventsScriptOf(*map);
-        writer.ordersTold = map->ordersTold;
-        writer.capturable = partsToCapture(*map);
-        writer.allowedLater = partsAllowedLater(*map);
-        writer.takenSides = sidesOfTaken(*map);
-
-        writer.ownScript = ownScriptOf(name);
+        tellWriter(writer, *map, ownScriptOf(name));
 
         if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
             !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
         {
             return false;
         }
+
+        return !hasOwnScripts(*map, name) || ownScriptsRun(name);
     }
 
     return true;
+}
+
+bool MapDocument::ownScriptsRun(const CString& name)
+{
+    // The files just written, as the game finds them.
+    const std::optional<std::string> mistake =
+        scriptMistakeOf(name, map->isMatchMap(), [](std::string_view) { return std::nullopt; }).mistake;
+
+    if (mistake.has_value())
+    {
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        showMessageBox(CString(mistake->c_str()) + SCRIPT_MISTAKE_HELP, caption, MB_OK);
+    }
+
+    return !mistake.has_value();
 }
 
 bool MapDocument::saveAll(const CString& path, bool withMission)
@@ -945,6 +1059,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
         return false;
     }
 
+    areObjectsLost = false;
     // Drawn from the files written, some after this: not over those a save that failed put back.
     drawHdPictures(withoutExtension(path));
 
@@ -965,13 +1080,100 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
 void MapDocument::warnStuckMovers()
 {
-    for (const MCMapPiece& mover : stuckUnits(*map, *map->scenarioMap))
+    const std::vector<MCMapPiece> stuck = stuckUnits(*map, *map->scenarioMap);
+
+    if (stuck.empty())
     {
-        int32_t x = 0;
-        int32_t y = 0;
-        map->cellToWorld(mover.Col, mover.Row, &x, &y);
-        CString message;
-        message.Format(IDS_THE_S_AT_LD, mover.Name.c_str(), static_cast<long>(x), static_cast<long>(y));
-        AfxMessageBox(message, MB_OK, 0);
+        return;
     }
+
+    CString message;
+
+    if (stuck.size() == 1)
+    {
+        message.Format(IDS_THE_S_AT_LD, stuck.front().Name.c_str(), stuck.front().Col, stuck.front().Row);
+    }
+    else
+    {
+        std::string text = UNITS_CANNOT_MOVE;
+
+        for (const MCMapPiece& mover : stuck | std::views::take(MOST_UNITS_NAMED))
+        {
+            text += std::format("\n{} at cell {}, {}", mover.Name, mover.Col, mover.Row);
+        }
+
+        if (stuck.size() > MOST_UNITS_NAMED)
+        {
+            text += std::format("\nand {} more. The Problems pane shows them all.", stuck.size() - MOST_UNITS_NAMED);
+        }
+
+        message = text.c_str();
+    }
+
+    AfxMessageBox(message, MB_OK, 0);
+}
+
+bool MapDocument::saveUnder(const CString& path)
+{
+    if (!saveAll(path, true))
+    {
+        return false;
+    }
+
+    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
+    // next one went over the map of that name without asking.
+    nameDocument(path);
+    return true;
+}
+
+bool MapDocument::saveChecked(const AskPath& ask, bool asNew)
+{
+    if (!checkMission(CString()))
+    {
+        return false;
+    }
+
+    if (!asNew && !m_strPathName.IsEmpty())
+    {
+        return saveUnder(m_strPathName);
+    }
+
+    // Original behaviour: the mission of a map without a name is checked a second time.
+    if (!asNew && !checkMission(CString()))
+    {
+        return false;
+    }
+
+    const std::optional<CString> path = ask();
+
+    if (!path.has_value())
+    {
+        forgetOrdersToClear();
+        return false;
+    }
+
+    return saveUnder(*path);
+}
+
+bool MapDocument::saveMapOnly(const AskPath& ask)
+{
+    const std::optional<CString> path = m_strPathName.IsEmpty() ? ask() : m_strPathName;
+
+    if (!path.has_value())
+    {
+        return false;
+    }
+
+    if (!saveAll(*path, false))
+    {
+        CString message;
+        message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        showMessageBox(message, caption, MB_OK);
+        return false;
+    }
+
+    nameDocument(*path);
+    return true;
 }

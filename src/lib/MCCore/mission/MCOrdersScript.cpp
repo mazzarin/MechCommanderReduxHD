@@ -16,6 +16,8 @@ namespace
     constexpr int32_t AmbushRange = 125;
     /// <summary>How far a unit follows what it fights, in metres (the Dred scripts').</summary>
     constexpr int32_t DisengageRange = 650;
+    /// <summary>What an enemy must be worth to a unit before it fights it when any will do (the library's).</summary>
+    constexpr int32_t AnyValue = 1;
     /// <summary>What a unit sent to destroy another thinks of it, against its other targets (DredKill01's).</summary>
     constexpr int32_t SoughtRating = 99999;
     /// <summary>How long a unit that withdraws goes on before it is told again, in seconds.</summary>
@@ -27,6 +29,13 @@ namespace
     /// again.
     /// </summary>
     constexpr int32_t AskAgain = 3;
+    /// <summary>
+    /// What a unit that focuses its fire thinks of the enemy most of its side fires at, against its other targets: 1998's
+    /// makes twice as much of the one it is firing at, half as much again of one that fires at it, and four times as much
+    /// of one near it as of one its longest weapon just reaches. So it leaves the one it is firing at only for one that it
+    /// would else like better; at 6 it leaves it for nearly any, which made a map much harder.
+    /// </summary>
+    constexpr int32_t SharedRating = 2;
 
     /// <summary>
     /// What every unit of the script shares: starting an order as a unit fresh in the mission would, going on to the next,
@@ -56,7 +65,7 @@ var
     static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-{WayOutVariables}{RepairVariables}{ToldVariables}
+{WayOutVariables}{RepairVariables}{PreferVariables}{ToldVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -76,9 +85,9 @@ function Init;
         Told = 0;
         Cause = 0;
         LastCause = 0;
-{RepairInit}{ToldInit}
+{RepairInit}{PreferInit}{ToldInit}
 endfunction;
-
+{RateFunction}
 //----------------------------------------------------------------------------------------
 //  An order begins as it would for a unit fresh in the mission.
 //----------------------------------------------------------------------------------------
@@ -86,7 +95,7 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
 
     code
 
-        Orders.defaultBrainInit;
+{BeginAsNew}
         SetSpeed(Run);
         SetTactic(Tactic);
         SetDisEngageRadius({DisengageRange});
@@ -121,7 +130,7 @@ function NextOrder;
         Stage = 0;
         LastCause = Cause;
         Cause = 0;
-{RepairOver}{ToldOver}
+{RepairOver}{PreferOver}{ToldOver}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -173,8 +182,7 @@ function GoAfter(integer Unit);
     code
 
         if (Stage == 1) then
-            MakeTarget(Unit, {SoughtRating});
-            Stage = 2;
+{NoneSought}            Stage = 2;
         endif;
 
         if (isDeadOrFled(Unit) OR HasLeft(Unit)) then
@@ -182,7 +190,7 @@ function GoAfter(integer Unit);
             return;
         endif;
 
-        if (Stage == 2) then
+{PreferSought}        if (Stage == 2) then
             getObjectPosition(Unit, Place);
             GoalX = Place[0];
             GoalY = Place[1];
@@ -332,6 +340,27 @@ function Leave;
             endif;
         endif;
 
+endfunction;
+)";
+
+    // What it has besides when an event gives a unit the order it is on, to do in another way.
+
+    constexpr std::string_view BeginAsNew = "        Orders.defaultBrainInit;";
+    constexpr std::string_view BeginOrGoOn = R"(        if (Stage == 0) then
+            Orders.defaultBrainInit;
+        endif;                      // else it goes on from where it is on its way, with its target)";
+    constexpr std::string_view GoOnFunction = R"(
+//----------------------------------------------------------------------------------------
+//  Its new orders begin with the one it is on, done in another way: it neither stops nor starts over.
+//----------------------------------------------------------------------------------------
+function GoOn;
+
+    code
+
+        Stage = -1;
+        LastCause = Cause;
+        Cause = 0;
+{ToldOver}
 endfunction;
 )";
 
@@ -504,6 +533,166 @@ function AttackFromPlace;
 endfunction;
 )";
 
+    // What it has besides when a unit prefers an enemy to its other targets.
+
+    constexpr std::string_view RateFunction = R"(
+//----------------------------------------------------------------------------------------
+//  What it thinks of an enemy against its other targets. The library's MakeTarget does so in an assert, which the game
+//  leaves out. Its list keeps no more than one from pass to pass.
+//----------------------------------------------------------------------------------------
+function Rate(integer Enemy, real Rating);
+
+    var
+
+        boolean Listed;
+
+    code
+
+        Listed = NewTarget(Enemy, Rating);
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  For the rest of this pass and until the next, it prefers an enemy to its other targets. Each pass begins without one, so
+//  that nothing it does instead of its order (going to be mended) keeps the preference.
+//----------------------------------------------------------------------------------------
+function PreferNone;
+
+    code
+
+        if (Preferred <> 0) then
+            Rate(Preferred, REMOVE_FROM_LIST);
+            Preferred = 0;
+        endif;
+
+endfunction;
+
+function Prefer(integer Enemy, real Rating);
+
+    code
+
+        PreferNone;
+        Rate(Enemy, Rating);
+        Preferred = Enemy;
+
+endfunction;
+)";
+    constexpr std::string_view PreferVariables =
+        R"(    static integer Preferred;       // the enemy it prefers to its other targets; 0 for none
+)";
+    constexpr std::string_view PreferInit = R"(        Preferred = 0;
+)";
+    constexpr std::string_view PreferOver = R"(        PreferNone;
+)";
+
+    /// <summary>What a unit sent after another does in each pass.</summary>
+    constexpr std::string_view PreferSought = "        Prefer(Unit, {SoughtRating});\n\n";
+    /// <summary>
+    /// A script none of whose units is sent after another keeps the line it had, which does nothing: its file stays the
+    /// same.
+    /// </summary>
+    constexpr std::string_view NoneSought = "            MakeTarget(Unit, {SoughtRating});\n";
+
+    // What it has besides when a unit focuses its fire.
+
+    constexpr std::string_view FocusFunction = R"(
+//----------------------------------------------------------------------------------------
+//  Whether it can prefer an enemy because its side fires at it: a unit in the battle that its weapons reach from where it
+//  is, for it goes after none for this. Not a building: the library gives those it is told of to another side.
+//----------------------------------------------------------------------------------------
+function CanShare(integer Enemy, real Reach) : boolean;
+
+    var
+
+        integer Class;
+
+    code
+
+        Class = objectClass(Enemy);
+
+        if ((Class <> MECH_CLASS) AND (Class <> VEHICLE_CLASS) AND (Class <> ELEMENTAL_CLASS)) then
+            return(FALSE);
+        endif;
+
+        if (distanceToObject(Me, Enemy) > Reach) then
+            return(FALSE);
+        endif;
+
+        return(NOT (isDeadOrFled(Enemy) OR HasLeft(Enemy)));
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  In a fight, it prefers the enemy that most units of its side fire at, by their part numbers from First to Last. It
+//  counts itself too, so they all come to the same one; of two alike, the one with the lower number.
+//----------------------------------------------------------------------------------------
+function FocusFire(integer First, integer Last);
+
+    var
+
+        integer[{MostMates}] Enemies;       // no more than those that fire at them
+        integer[{MostMates}] Count;
+        integer Known;              // how many enemies are counted
+        integer Mate;
+        integer Enemy;
+        integer Place;
+        integer Shared;             // the one most of them fire at
+        integer Most;
+        real[3] Reach;              // of its shortest weapon, its best range, of its longest weapon
+
+    code
+
+        if (getTarget(Me) < 1) then
+            return;
+        endif;
+
+        getWeaponRanges(Me, Reach);
+        Known = 0;
+
+        for Mate = First to Last do
+            Enemy = getTarget(Mate);
+
+            if (Enemy > 0) then
+                if (isDeadOrFled(Mate) OR HasLeft(Mate)) then
+                    Enemy = 0;      // it keeps the target it had last
+                endif;
+            endif;
+
+            if (Enemy > 0) then
+                for Place = 0 to (Known - 1) do
+                    if (Enemies[Place] == Enemy) then
+                        Count[Place] = Count[Place] + 1;
+                        Enemy = 0;
+                    endif;
+                endfor;
+            endif;
+
+            if (Enemy > 0) then
+                if (CanShare(Enemy, Reach[2])) then
+                    Enemies[Known] = Enemy;
+                    Count[Known] = 1;
+                    Known = Known + 1;
+                endif;
+            endif;
+        endfor;
+
+        Shared = 0;
+        Most = 0;
+
+        for Place = 0 to (Known - 1) do
+            if ((Count[Place] > Most) OR ((Count[Place] == Most) AND (Enemies[Place] < Shared))) then
+                Shared = Enemies[Place];
+                Most = Count[Place];
+            endif;
+        endfor;
+
+        if (Shared <> 0) then
+            Prefer(Shared, {SharedRating});
+        endif;
+
+endfunction;
+)";
+
     // What a match's units tell the other games, and go on from in one that has become the host (MCOrdersTold).
     constexpr std::string_view ToldVariables =
         R"(    static real    Since;           // when the order it goes on with began, in a new host's game; else -1
@@ -570,6 +759,20 @@ code
     }
 
     /// <summary>
+    /// Whether a unit on <paramref name="now"/> that is given <paramref name="given"/> goes on with it: they are one, but
+    /// for how it moves and fights and what ends it. Not one it does in steps of its own, nor one it does later.
+    /// </summary>
+    bool GoesOnWith(const MCScriptOrder& now, const MCScriptOrder& given)
+    {
+        constexpr std::array<MCUnitOrder, 7> Going = {
+            MCUnitOrder::Attack,     MCUnitOrder::Sentry,       MCUnitOrder::Guard, MCUnitOrder::GoTo,
+            MCUnitOrder::PatrolLoop, MCUnitOrder::PatrolLinear, MCUnitOrder::Escort};
+        return std::ranges::contains(Going, given.Do) && given.Delay == 0 && now.Do == given.Do &&
+               now.Path == given.Path && now.Rounds == given.Rounds && now.Target == given.Target &&
+               now.Direction == given.Direction;
+    }
+
+    /// <summary>
     /// Has <paramref name="use"/> take each order of <paramref name="lists"/>, which are a unit's one after another with an
     /// end after each, with its number.
     /// </summary>
@@ -581,7 +784,7 @@ code
         {
             for (const MCScriptOrder& order : *list)
             {
-                use(order, number++);
+                use(order, number++, *list);
             }
 
             // The list's end.
@@ -589,11 +792,65 @@ code
         }
     }
 
+    /// <summary>
+    /// The unit's orders, by their numbers, that it goes on with when an event gives it <paramref name="given"/>
+    /// (<see cref="GoesOnWith"/>). Not those themselves, of an event that happens once: it is on none of them yet.
+    /// </summary>
+    std::vector<size_t> GoesOnFrom(const std::vector<const std::vector<MCScriptOrder>*>& lists,
+                                   const MCScriptGivenOrders& given)
+    {
+        std::vector<size_t> numbers;
+        ForEachOrder(lists,
+                     [&](const MCScriptOrder& order, size_t number, const std::vector<MCScriptOrder>& of)
+                     {
+                         if ((given.Again || &of != &given.Orders) && GoesOnWith(order, given.Orders.front()))
+                         {
+                             numbers.push_back(number);
+                         }
+                     });
+        return numbers;
+    }
+
+    /// <summary>A unit's lists of orders, one after another: its own, and each an event gives it.</summary>
+    std::vector<const std::vector<MCScriptOrder>*> ListsOf(const MCScriptUnitOrders& unit)
+    {
+        std::vector<const std::vector<MCScriptOrder>*> lists = {&unit.Orders};
+        std::ranges::transform(unit.Given, std::back_inserter(lists),
+                               [](const MCScriptGivenOrders& given) { return &given.Orders; });
+        return lists;
+    }
+
+    /// <summary>Whether <paramref name="unit"/> is sent after another in one of its orders.</summary>
+    bool SeeksUnit(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(
+            ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
+            { return std::ranges::contains(*list, MCUnitOrder::DestroyUnit, &MCScriptOrder::Do); });
+    }
+
+    /// <summary>Whether an event gives <paramref name="unit"/> orders that it may go on with.</summary>
+    bool MayGoOn(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(unit.Given, [lists = ListsOf(unit)](const MCScriptGivenOrders& given)
+                                   { return !GoesOnFrom(lists, given).empty(); });
+    }
+
+    /// <summary>Whether <paramref name="unit"/> leaves an enemy worth little to it alone in one of its orders.</summary>
+    bool ChoosesTargets(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(
+            ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
+            { return std::ranges::any_of(*list, [](const MCScriptOrder& order) { return order.LeastValue > 0; }); });
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
     public:
-        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit) : _text(text), _unit(unit) {}
+        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit)
+            : _text(text), _unit(unit), _mayGoOn(MayGoOn(unit)), _choosesTargets(ChoosesTargets(unit))
+        {
+        }
 
         /// <summary>
         /// Writes <paramref name="order"/>, the unit's order <paramref name="number"/>, of a list that begins with its
@@ -661,9 +918,23 @@ code
         /// <summary>Begins <paramref name="order"/> the first time the unit comes to it.</summary>
         void BeginOrder(int32_t level, const MCScriptOrder& order)
         {
-            _text.Line(level, "if (Stage == 0) then");
+            _text.Line(level, _mayGoOn ? "if (Stage <= 0) then" : "if (Stage == 0) then");
             _text.Line(level + 1, std::format("Begin({}, {}, {}.0, {});", Flag(order.Run), order.Tactic, order.Engage,
                                               Flag(order.MoveAndFire)));
+
+            // After the engage radius, which it would else cut.
+            if (order.Chase > 0)
+            {
+                _text.Line(level + 1, std::format("SetDisEngageRadius({}.0);", (std::max)(order.Chase, order.Engage)));
+            }
+
+            // Every order of a unit with one says its own: one it goes on with keeps the last's.
+            if (_choosesTargets)
+            {
+                _text.Line(level + 1,
+                           std::format("SetMinimumActionRating({}.0);", (std::max)(order.LeastValue, AnyValue)));
+            }
+
             _text.Line(level, "endif;");
         }
 
@@ -863,11 +1134,39 @@ code
 
         MCScriptText& _text;
         const MCScriptUnitOrders& _unit;
+        const bool _mayGoOn;
+        const bool _choosesTargets;
     };
 
     /// <summary>
-    /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
-    /// orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
+    /// Has a unit go on with what it is doing if that is one of its orders <paramref name="goesOnFrom"/> and has begun, or
+    /// let go of it.
+    /// </summary>
+    void WriteNextOrGoOn(MCScriptText& text, const std::vector<size_t>& goesOnFrom)
+    {
+        if (goesOnFrom.empty())
+        {
+            text.Line(5, "NextOrder;");
+            return;
+        }
+
+        std::string isOnOne;
+
+        for (const size_t number : goesOnFrom)
+        {
+            isOnOne += std::format("{}(Order == {})", isOnOne.empty() ? "" : " OR ", number);
+        }
+
+        text.Line(5, std::format("if ((Stage <> 0) AND ({})) then", isOnOne));
+        text.Line(6, "GoOn;");
+        text.Line(5, "else");
+        text.Line(6, "NextOrder;");
+        text.Line(5, "endif;");
+    }
+
+    /// <summary>
+    /// Has a unit an event has just given orders let go of what it is doing and begin them, or go on with it when they begin
+    /// with it; each of its lists' first orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
     /// (<paramref name="isTold"/>), one that goes on with an order in a new host's game begins those it was given last if
     /// that order isn't of them: the host before left first.
     /// </summary>
@@ -904,13 +1203,25 @@ code
         text.Line(2, std::format("if (Told <> {}) then", told));
         text.Line(3, std::format("Told = {};", told));
         text.Line(3, CauseIs(MCOrderCause::NewOrders));
-        text.Line(3, "NextOrder;");
+        const bool mayGoOn = MayGoOn(unit);
+
+        if (!mayGoOn)
+        {
+            text.Line(3, "NextOrder;");
+        }
+
         text.Line(0, "");
         text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
 
         for (size_t i = 0; i < unit.Given.size(); i++)
         {
             text.Line(4, std::format("case {}:", unit.Given[i].Number));
+
+            if (mayGoOn)
+            {
+                WriteNextOrGoOn(text, GoesOnFrom(ListsOf(unit), unit.Given[i]));
+            }
+
             text.Line(5, std::format("Order = {};", firsts[i + 1]));
             text.Line(5, "endcase;");
         }
@@ -927,7 +1238,7 @@ code
     void WriteEndsBeforeRepairs(MCScriptText& text, const std::vector<const std::vector<MCScriptOrder>*>& lists)
     {
         ForEachOrder(lists,
-                     [&text](const MCScriptOrder& order, size_t number)
+                     [&text](const MCScriptOrder& order, size_t number, const auto&)
                      {
                          if (order.UntilDamagedTo == 0 || !StaysToFight(order))
                          {
@@ -942,6 +1253,38 @@ code
                          text.Line(2, "endif;");
                          text.Line(0, "");
                      });
+    }
+
+    /// <summary>
+    /// Writes what a unit does before its orders, which are <paramref name="lists"/> one after another, on those of them
+    /// <paramref name="has"/> says; <paramref name="write"/> writes it, from the column it is given.
+    /// </summary>
+    template <typename Has, typename Write>
+    void WriteOnOrders(MCScriptText& text, const std::vector<const std::vector<MCScriptOrder>*>& lists, Has&& has,
+                       Write&& write)
+    {
+        std::string others;
+        ForEachOrder(lists,
+                     [&](const MCScriptOrder& order, size_t number, const auto&)
+                     {
+                         if (!has(order))
+                         {
+                             others += std::format("{}(Order <> {})", others.empty() ? "" : " AND ", number);
+                         }
+                     });
+
+        if (others.empty())
+        {
+            write(2);
+        }
+        else
+        {
+            text.Line(2, std::format("if ({}) then", others));
+            write(3);
+            text.Line(2, "endif;");
+        }
+
+        text.Line(0, "");
     }
 
     /// <summary>
@@ -968,33 +1311,31 @@ code
         text.Line(0, "");
 
         WriteEndsBeforeRepairs(text, lists);
-        std::string others;
-        ForEachOrder(lists,
-                     [&others](const MCScriptOrder& order, size_t number)
-                     {
-                         if (!StaysToFight(order))
-                         {
-                             others += std::format("(Order <> {}) AND ", number);
-                         }
-                     });
-        int32_t level = 2;
+        WriteOnOrders(text, lists, StaysToFight,
+                      [&](int32_t level)
+                      {
+                          text.Line(level, std::format("if (GoesForRepairs({}.0)) then", unit.RepairsAt));
+                          text.Line(level + 1, "return;");
+                          text.Line(level, "endif;");
+                      });
+    }
 
-        if (!others.empty())
+    /// <summary>
+    /// Has a unit that focuses its fire do so on its orders, which are <paramref name="lists"/> one after another; but for
+    /// those in which it doesn't fight, or goes after one unit.
+    /// </summary>
+    void WriteFocusFire(MCScriptText& text, const MCScriptUnitOrders& unit,
+                        const std::vector<const std::vector<MCScriptOrder>*>& lists)
+    {
+        if (!unit.Mates.has_value())
         {
-            others.resize(others.size() - std::string_view(" AND ").size());
-            text.Line(level++, std::format("if ({}) then", others));
+            return;
         }
 
-        text.Line(level, std::format("if (GoesForRepairs({}.0)) then", unit.RepairsAt));
-        text.Line(level + 1, "return;");
-        text.Line(level, "endif;");
-
-        if (level > 2)
-        {
-            text.Line(2, "endif;");
-        }
-
-        text.Line(0, "");
+        WriteOnOrders(
+            text, lists, [](const MCScriptOrder& order)
+            { return StaysToFight(order) && order.Do != MCUnitOrder::DestroyUnit; }, [&](int32_t level)
+            { text.Line(level, std::format("FocusFire({}, {});", unit.Mates->First, unit.Mates->Last)); });
     }
 
     /// <summary><paramref name="text"/> with <paramref name="value"/> in place of its <paramref name="name"/>.</summary>
@@ -1038,6 +1379,12 @@ code
         PutIn(head, "{ToldBegin}", orNone(ToldBegin));
         PutIn(head, "{ToldOver}", orNone(ToldOver));
 
+        // GoOn's.
+        if (head.contains("{ToldOver}"))
+        {
+            PutIn(head, "{ToldOver}", orNone(ToldOver));
+        }
+
         if (told.has_value())
         {
             PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
@@ -1054,7 +1401,15 @@ code
         std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
         const bool anyRepairs =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.RepairsAt > 0; });
+        const bool anyFocus =
+            std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.Mates.has_value(); });
+        const bool anySeek = std::ranges::any_of(units, SeeksUnit);
+        const auto ifPrefers = [prefers = anySeek || anyFocus](std::string_view text)
+        { return prefers ? text : std::string_view(); };
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
+        const bool anyGoOn = std::ranges::any_of(units, MayGoOn);
+        PutIn(head, "{BeginAsNew}", anyGoOn ? BeginOrGoOn : BeginAsNew);
+        head += anyGoOn ? GoOnFunction : std::string_view();
         std::string wayOutVariables;
 
         if (anyLeave)
@@ -1071,11 +1426,22 @@ code
             head += RepairFunctions;
         }
 
+        if (anyFocus)
+        {
+            head += FocusFunction;
+        }
+
         const auto orNone = [anyRepairs](std::string_view text) { return anyRepairs ? text : std::string_view(); };
         PutIn(head, "{WayOutVariables}", wayOutVariables);
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
+        PutIn(head, "{PreferVariables}", ifPrefers(PreferVariables));
+        PutIn(head, "{PreferInit}", ifPrefers(PreferInit));
+        PutIn(head, "{PreferOver}", ifPrefers(PreferOver));
+        PutIn(head, "{RateFunction}", ifPrefers(RateFunction));
+        PutIn(head, "{NoneSought}", anySeek ? std::string_view() : NoneSought);
+        PutIn(head, "{PreferSought}", anySeek ? PreferSought : std::string_view());
         PutInTold(head, told);
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
@@ -1103,6 +1469,20 @@ code
             PutIn(head, "{BayReach}", std::format("{}.0", BayReach));
             PutIn(head, "{AskAgain}", std::to_string(AskAgain));
             PutIn(head, "{MendsVehicles}", std::to_string(MCMendsVehicles));
+        }
+
+        if (anyFocus)
+        {
+            int32_t most = 1;
+
+            for (const MCScriptUnitOrders& unit : units)
+            {
+                most = (std::max)(most, unit.Mates.has_value() ? unit.Mates->Last - unit.Mates->First + 1 : 0);
+            }
+
+            PutIn(head, "{MostMates}", std::to_string(most));
+            PutIn(head, "{MostMates}", std::to_string(most));
+            PutIn(head, "{SharedRating}", std::format("{}.0", SharedRating));
         }
 
         return head;
@@ -1173,9 +1553,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
         text.Line(0, "");
 
         // Its own orders and each list an event gives it, one after another, with an end between them.
-        std::vector<const std::vector<MCScriptOrder>*> lists = {&unit.Orders};
-        std::ranges::transform(unit.Given, std::back_inserter(lists),
-                               [](const MCScriptGivenOrders& given) { return &given.Orders; });
+        const std::vector<const std::vector<MCScriptOrder>*> lists = ListsOf(unit);
         std::vector<size_t> firsts = {1};
 
         for (const std::vector<MCScriptOrder>* list : lists)
@@ -1183,8 +1561,15 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
             firsts.push_back(firsts.back() + list->size() + 1);
         }
 
+        if (SeeksUnit(unit) || unit.Mates.has_value())
+        {
+            text.Line(2, "PreferNone;");
+            text.Line(0, "");
+        }
+
         WriteGiven(text, unit, firsts, told.has_value());
         WriteRepairs(text, unit, lists);
+        WriteFocusFire(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);
 

@@ -6,7 +6,8 @@
 #include "EditorIcons.h"
 #include "EditorText.h"
 #include "EditorTheme.h"
-#include "MissionForceEdit.h"
+#include "EventSettingsLayout.h"
+#include "EventsBoxEdit.h"
 #include "resource.h"
 
 #include <algorithm>
@@ -15,21 +16,12 @@
 namespace
 {
     using namespace DialogLayout;
+    using namespace EventSettings;
 
     constexpr UINT WM_PLACE_SETTINGS = WM_APP + 1;
     constexpr UINT WM_OPEN_AMONG = WM_APP + 2;
     constexpr UINT WM_REMOVE_AMONG = WM_APP + 3;
 
-    /// <summary>The settings' columns, as the unit orders' are.</summary>
-    constexpr int COLUMNS = 4;
-    constexpr int COLUMN_WIDTH = 88;
-    constexpr int COLUMN_STEP = COLUMN_WIDTH + APART_GAP;
-    /// <summary>The columns of a list, a text or a long name: its button is in the last.</summary>
-    constexpr int WIDE_COLUMNS = COLUMNS - 1;
-    constexpr int LIST_HEIGHT = 60;
-    /// <summary>A cell's column or row: half a column of the box.</summary>
-    constexpr int CELL_WIDTH = (COLUMN_WIDTH - APART_GAP) / 2;
-    constexpr int ROW_HEIGHT = TEXT_HEIGHT + CLOSE_GAP + FIELD_HEIGHT;
     /// <summary>The box's margin, and what's between the settings, what they come to, and its buttons.</summary>
     constexpr int MARGIN = 12;
     /// <summary>Where the settings start, under the kind: IDC_EVENT_SETTINGS in the template.</summary>
@@ -40,11 +32,6 @@ namespace
     constexpr int DROP_DOWN_SIDES = 32;
     /// <summary>Room for the list a drop-down opens, which the theme makes as high as it needs.</summary>
     constexpr int DROP_DOWN_HEIGHT = 100;
-
-    /// <summary>The most characters of a number, a cell's column and a time ("99:59").</summary>
-    constexpr UINT NUMBER_CHARS = 5;
-    constexpr UINT CELL_CHARS = 3;
-    constexpr UINT CLOCK_CHARS = 5;
 
     // A setting's controls have ids of their own: its first one, and the part of it.
     constexpr UINT SETTING_IDS = 8;
@@ -77,21 +64,6 @@ namespace
     constexpr UINT partOf(UINT id)
     {
         return (id - IDC_EVENT_SETTING_FIRST) % SETTING_IDS;
-    }
-
-    bool isList(const EventSetting& setting)
-    {
-        return setting.kind == EventSettingKind::Names || setting.kind == EventSettingKind::Parts;
-    }
-
-    constexpr int columnLeft(int column)
-    {
-        return column * COLUMN_STEP;
-    }
-
-    constexpr int widthOf(int columns)
-    {
-        return columns * COLUMN_STEP - APART_GAP;
     }
 }
 
@@ -133,9 +105,7 @@ BOOL EventPartDialog::OnInitDialog()
     }
 
     _kinds.SetCurSel(static_cast<int>(edit.kind()));
-    SetDlgItemText(IDC_EVENT_KIND_LABEL, resourceText(edit.list() == EventList::When     ? IDS_EVENT_WHEN_KIND
-                                                      : edit.list() == EventList::OnlyIf ? IDS_EVENT_ONLY_IF_KIND
-                                                                                         : IDS_EVENT_DO_KIND));
+    SetDlgItemText(IDC_EVENT_KIND_LABEL, resourceText(wordsOf(edit.list()).kinds));
     CheckDlgButton(IDC_EVENT_NOT, edit.isNot() ? BST_CHECKED : BST_UNCHECKED);
     GetDlgItem(IDC_EVENT_NOT)->ShowWindow(edit.canBeNot() ? SW_SHOW : SW_HIDE);
     placeSettings();
@@ -168,7 +138,7 @@ void EventPartDialog::OnOK()
     }
 }
 
-int EventPartDialog::columnsOf(const std::vector<std::string>& choices)
+bool EventPartDialog::hasRoom(const std::vector<std::string>& choices, int width)
 {
     CClientDC dc(this);
     CFont* before = dc.SelectObject(GetFont());
@@ -180,131 +150,7 @@ int EventPartDialog::columnsOf(const std::vector<std::string>& choices)
     }
 
     dc.SelectObject(before);
-    const int needed = widest + EditorTheme::get().scaled(DROP_DOWN_SIDES);
-    int columns = 1;
-
-    while (columns < WIDE_COLUMNS && across(*this, widthOf(columns)) < needed)
-    {
-        columns++;
-    }
-
-    return columns;
-}
-
-std::pair<std::vector<EventPartDialog::Place>, int> EventPartDialog::places()
-{
-    std::vector<Place> places(_settings.size());
-    int top = 0;
-    int column = 0;
-    std::optional<size_t> last;
-    // A caption has the room up to the next one's.
-    const auto endRow = [&]
-    {
-        if (last.has_value())
-        {
-            places[*last].captionWidth = widthOf(COLUMNS) - places[*last].left;
-            top += ROW_HEIGHT + APART_GAP;
-        }
-
-        column = 0;
-        last.reset();
-    };
-
-    const auto put = [&](size_t index, int columns, int field)
-    {
-        const int left = columnLeft(column);
-
-        if (last.has_value())
-        {
-            places[*last].captionWidth = left - APART_GAP - places[*last].left;
-        }
-
-        places[index] = {.left = left, .top = top, .captionWidth = 0, .width = field, .button = std::nullopt};
-        column += columns;
-        last = index;
-    };
-
-    for (size_t i = 0; i < _settings.size(); i++)
-    {
-        const EventSetting& setting = _settings[i];
-        const bool isAlone = _settings.size() == 1;
-
-        if (isList(setting))
-        {
-            continue;
-        }
-
-        switch (setting.id)
-        {
-            case EventSettingId::Place:
-            {
-                // Its cell, where it has one, comes between it and the button.
-                const bool hasCell = i + 1 < _settings.size() && _settings[i + 1].id == EventSettingId::PlaceCell;
-                const int columns = hasCell ? WIDE_COLUMNS - 1 : WIDE_COLUMNS;
-                endRow();
-                put(i, columns, widthOf(columns));
-
-                if (hasCell)
-                {
-                    i++;
-                    put(i, 1, CELL_WIDTH);
-                }
-
-                places[hasCell ? i - 1 : i].button = columnLeft(WIDE_COLUMNS);
-                endRow();
-                break;
-            }
-            case EventSettingId::MarkerCell:
-            {
-                endRow();
-                put(i, 1, CELL_WIDTH);
-                places[i].button = columnLeft(1);
-                endRow();
-                break;
-            }
-            case EventSettingId::Line:
-            {
-                const int columns = isAlone ? COLUMNS : WIDE_COLUMNS;
-                put(i, columns, widthOf(columns));
-                break;
-            }
-            default:
-            {
-                const bool isLong = setting.id == EventSettingId::Objective || setting.id == EventSettingId::Event;
-                const int columns = isLong                                     ? WIDE_COLUMNS
-                                    : setting.kind == EventSettingKind::Choice ? columnsOf(setting.choices)
-                                                                               : 1;
-                // How many of them there are stays beside its number.
-                const int needed = setting.id == EventSettingId::HowMany ? columns + 1 : columns;
-
-                if (column + needed > COLUMNS)
-                {
-                    endRow();
-                }
-
-                put(i, columns, widthOf(columns));
-                break;
-            }
-        }
-    }
-
-    endRow();
-
-    // The lists come last, however many short settings there are.
-    for (size_t i = 0; i < _settings.size(); i++)
-    {
-        if (isList(_settings[i]))
-        {
-            places[i] = {.left = 0,
-                         .top = top,
-                         .captionWidth = widthOf(WIDE_COLUMNS),
-                         .width = widthOf(WIDE_COLUMNS),
-                         .button = columnLeft(WIDE_COLUMNS)};
-            top += TEXT_HEIGHT + CLOSE_GAP + LIST_HEIGHT + APART_GAP;
-        }
-    }
-
-    return {std::move(places), (std::max)(top - APART_GAP, 0)};
+    return widest + EditorTheme::get().scaled(DROP_DOWN_SIDES) <= across(*this, width);
 }
 
 CWnd& EventPartDialog::addControl(std::unique_ptr<CWnd> control, LPCTSTR windowClass, const CString& text, DWORD style,
@@ -337,14 +183,14 @@ CWnd& EventPartDialog::addField(const CString& text, int left, int top, int widt
     return field;
 }
 
-SearchList& EventPartDialog::addList(size_t index, const Place& place)
+SearchList& EventPartDialog::addList(size_t index, const EventSettingPlace& place)
 {
     const CRect units(CPoint(place.left, place.top + TEXT_HEIGHT + CLOSE_GAP), CSize(place.width, LIST_HEIGHT));
     return static_cast<SearchList&>(addControl(std::make_unique<SearchList>(), WC_LISTVIEW, CString(), LIST_STYLE, 0,
                                                units, idOf(index, FIELD_PART)));
 }
 
-void EventPartDialog::placeNames(size_t index, const Place& place)
+void EventPartDialog::placeNames(size_t index, const EventSettingPlace& place)
 {
     const EventSetting& setting = _settings[index];
     SearchList& list = addList(index, place);
@@ -377,7 +223,7 @@ void EventPartDialog::placeNames(size_t index, const Place& place)
               idOf(index, PICK_PART));
 }
 
-void EventPartDialog::placeAmong(size_t index, const Place& place)
+void EventPartDialog::placeAmong(size_t index, const EventSettingPlace& place)
 {
     SearchList& list = addList(index, place);
     list.start(AMONG_COLUMNS);
@@ -401,16 +247,7 @@ void EventPartDialog::placeAmong(size_t index, const Place& place)
     enableAmong();
 }
 
-void EventPartDialog::showNumber(const EventSetting& setting, UINT id)
-{
-    // One out of its range is shown too, but not what stands for none.
-    if (setting.value.value_or(-1) >= 0)
-    {
-        SetDlgItemInt(static_cast<int>(id), static_cast<UINT>(*setting.value), FALSE);
-    }
-}
-
-void EventPartDialog::placeSetting(size_t index, const Place& place)
+void EventPartDialog::placeSetting(size_t index, const EventSettingPlace& place)
 {
     const EventSetting& setting = _settings[index];
     const int field = place.top + TEXT_HEIGHT + CLOSE_GAP;
@@ -435,11 +272,8 @@ void EventPartDialog::placeSetting(size_t index, const Place& place)
             break;
         }
         case EventSettingKind::Number:
-        {
-            addField(CString(), place.left, field, place.width, ES_NUMBER, NUMBER_CHARS, id);
-            showNumber(setting, id);
+            addField(numberText(setting.value), place.left, field, place.width, ES_NUMBER, NUMBER_CHARS, id);
             break;
-        }
         case EventSettingKind::Clock:
             addField(shownText(setting.text), place.left, field, place.width, 0, CLOCK_CHARS, id);
             break;
@@ -448,18 +282,9 @@ void EventPartDialog::placeSetting(size_t index, const Place& place)
             break;
         case EventSettingKind::Cell:
         {
-            addField(CString(), place.left, field, place.width, ES_NUMBER, CELL_CHARS, id);
-            addField(CString(), place.left + place.width + APART_GAP, field, place.width, ES_NUMBER, CELL_CHARS,
-                     idOf(index, ROW_PART));
-
-            for (const auto& [part, typed] : {std::pair(FIELD_PART, setting.col), std::pair(ROW_PART, setting.row)})
-            {
-                if (typed.has_value())
-                {
-                    SetDlgItemInt(static_cast<int>(idOf(index, part)), static_cast<UINT>(*typed), FALSE);
-                }
-            }
-
+            addField(numberText(setting.col), place.left, field, place.width, ES_NUMBER, CELL_CHARS, id);
+            addField(numberText(setting.row), place.left + place.width + APART_GAP, field, place.width, ES_NUMBER,
+                     CELL_CHARS, idOf(index, ROW_PART));
             break;
         }
         case EventSettingKind::Names:
@@ -503,7 +328,8 @@ void EventPartDialog::placeSettings()
     _isPlacing = true;
     _controls.clear();
     _settings = _draft.edit.settings();
-    const auto [placed, height] = places();
+    const auto [placed, height] = layoutOf(_settings, [this](const std::vector<std::string>& choices, int width)
+                                           { return hasRoom(choices, width); });
 
     // Tab goes from the top down: the lists are the last.
     for (const bool lists : {false, true})
@@ -572,22 +398,6 @@ void EventPartDialog::fitTo(int height)
     MoveWindow(window);
 }
 
-std::vector<EventSetting> EventPartDialog::shapesOf(std::vector<EventSetting> settings)
-{
-    for (EventSetting& setting : settings)
-    {
-        setting.value.reset();
-        setting.least = 0;
-        setting.most = 0;
-        setting.text.clear();
-        setting.col.reset();
-        setting.row.reset();
-        std::ranges::for_each(setting.names, [](EventName& name) { name.isTicked = false; });
-    }
-
-    return settings;
-}
-
 void EventPartDialog::showChange()
 {
     const EventPartEdit& edit = _draft.edit;
@@ -598,24 +408,10 @@ void EventPartDialog::showChange()
         return;
     }
 
-    const std::string mistake = edit.mistake();
     const SearchList* const among = amongList();
-    const std::optional<size_t> line = among != nullptr ? among->picked() : std::nullopt;
-
-    if (!mistake.empty())
-    {
-        _finding.show(shownText(mistake), FindingText::Tone::Mistake);
-    }
-    else if (line.has_value() && !edit.canEditAmong(*line))
-    {
-        _finding.show(resourceText(IDS_EVENT_IN_TEXT), FindingText::Tone::Plain);
-    }
-    else
-    {
-        _finding.show(shownText(sentenceOf(edit.sentence())), FindingText::Tone::Plain);
-    }
-
-    enableButton(*this, IDOK, mistake.empty(), _kinds);
+    const EventRemark remark = eventPartRemark(edit, among != nullptr ? among->picked() : std::nullopt);
+    _finding.show(remark.text, remark.tone);
+    enableButton(*this, IDOK, remark.tone != FindingTone::Mistake, _kinds);
 }
 
 LRESULT EventPartDialog::OnPlaceSettings([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)

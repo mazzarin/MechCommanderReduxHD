@@ -59,9 +59,9 @@ public:
 private:
     /// <summary>
     /// Places a random tree (<paramref name="draw"/> picks it) on cell (<paramref name="col"/>, <paramref name="row"/>)
-    /// where one can stand, recording it.
+    /// where one can stand, recording it, and in <paramref name="planted"/>: the map has its cell, but it's in no list yet.
     /// </summary>
-    void plantTree(EditorMap& map, uint32_t draw, int32_t col, int32_t row);
+    void plantTree(EditorMap& map, uint32_t draw, int32_t col, int32_t row, std::vector<EditorObject*>& planted);
 
     /// <summary>The cursor (the second base, +0x258b4).</summary>
     CursorTool cursor;

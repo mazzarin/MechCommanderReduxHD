@@ -1,0 +1,6 @@
+// Port-only (PREFS "BattleResolution"): the screen over a world drawn and lit smaller than it's shown, enlarged
+// (composite.pshader's Over), alone. It is composite.pshader built for that pass, so its pixels don't pay for the
+// composite's registers.
+
+#define COMPOSITE_PASS COMPOSITE_OVER_PASS
+#include "composite.pshader"

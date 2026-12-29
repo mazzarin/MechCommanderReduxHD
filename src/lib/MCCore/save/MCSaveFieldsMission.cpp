@@ -288,6 +288,8 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     MC_REBUILT(NumDoorInfos, FromFile);
     MC_REBUILT(NumDoorLinks, FromFile);
     MC_NOT_NEEDED(NoWay, "a second's alone: the next search finds it again");
+    MC_NOT_NEEDED(NoWayRound, "a second's alone: the next search finds it again");
+    MC_NOT_NEEDED(OpenedGroups, "worked out from the map and its areas when next asked for");
     MC_SAVED(GoalSectorR);
     MC_SAVED(GoalSectorC);
     MC_NOT_NEEDED(_MinTileR, "the map's making alone uses it");
@@ -308,6 +310,11 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCGlobalMap& o) -> void
     if (a.Noting())
     {
         return;
+    }
+
+    if (a.Reading())
+    {
+        o.GroundChanged();
     }
 
     // The routes' costs that aren't the file's any more, each by its place: found again since, or closed.
@@ -393,7 +400,7 @@ auto MCSaveFields::Fields(MCSaveArchive& a, MCAblRuntime& o) -> void
     MC_SAVED(MissionMessageCode);
     MC_SAVED(MissionMessageParam);
     MC_REBUILT(_Symbols, Compiled);
-    MC_REBUILT(_Modules, Compiled);
+    MC_REBUILT(_Registry, Compiled);
     MC_REBUILT(_Instances, Compiled);
     MC_REBUILT(_InstanceCount, Compiled);
     MC_REBUILT(_Libraries, Compiled);

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionKind.h"
+#include "MapName.h"
 #include "EditorFiles.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
@@ -116,7 +117,7 @@ std::vector<CString> launchFilesOf(const CString& name, bool isMatch)
     }
 
     // No backslash after "campaign", as in the original.
-    return {folder + SAVES_FOLDER + name + ".sol", folder + MISSIONS_FOLDER + "campaign" + name + ".fit"};
+    return {folder + SAVES_FOLDER + name + ".sol", folder + MISSIONS_FOLDER + CAMPAIGN_FILE_START + name + ".fit"};
 }
 
 std::optional<BriefingOwner> briefingOfAnother(DaoDatabase& database, const CString& name, bool isMatch)

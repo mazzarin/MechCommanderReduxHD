@@ -7,6 +7,7 @@
 
 #include "terrain/MCMapPictures.h"
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -65,6 +66,8 @@ struct EditorSaveFile
 };
 
 #ifndef MC_EDITOR_PORTABLE
+/// <summary>Port-only (Redux HD): the editor's program.</summary>
+CString EditorProgram();
 /// <summary>Port-only (Redux HD): the game's program, beside the editor's (MCRedux.exe).</summary>
 CString GameProgram();
 #endif
@@ -74,6 +77,12 @@ CString GameProgram();
 /// the exe's own folder.
 /// </summary>
 CString EditorDataPath();
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="map"/>, a file of a map, is among the maps of the game folder the editor
+/// works in (<see cref="EditorDataPath"/>), not another copy of the game's: a recent map opens by its name.
+/// </summary>
+bool IsMapOfThisGame(const std::filesystem::path& map);
 
 /// <summary>
 /// Port-only (Redux HD): the folder with the game's own files, as <see cref="EditorDataPath"/> gives it: that one, but

@@ -63,15 +63,20 @@ namespace
         return mask;
     }
 
-    /// <summary>Moves <paramref name="source"/>'s records into <paramref name="target"/> and deletes it.</summary>
-    void mergeRecords(EditorAction* source, EditorAction* target)
+    /// <summary>
+    /// The one action of a use that painted and changed heights: <paramref name="height"/> with
+    /// <paramref name="painted"/>'s records, <paramref name="painted"/> deleted; the other one when either is null.
+    /// </summary>
+    EditorAction* joinActions(EditorAction* painted, EditorAction* height)
     {
-        for (const TileAction::TileRecord& record : static_cast<TileAction*>(source)->records)
+        if (painted == nullptr || height == nullptr)
         {
-            static_cast<TileAction*>(target)->recordTile(record.col, record.row, record.tile);
+            return painted != nullptr ? painted : height;
         }
 
-        delete source;
+        static_cast<TileAction*>(height)->takeRecords(*static_cast<TileAction*>(painted));
+        delete painted;
+        return height;
     }
 }
 
@@ -103,25 +108,7 @@ bool WaterTool::begin(EditorMap& map)
 EditorAction* WaterTool::end()
 {
     EditorAction* painted = TextureTool::end();
-    EditorAction* height = vertex.end();
-
-    if (painted == nullptr && height == nullptr)
-    {
-        return nullptr;
-    }
-
-    if (painted != nullptr)
-    {
-        if (height == nullptr)
-        {
-            return painted;
-        }
-
-        mergeRecords(painted, height);
-    }
-
-    action = nullptr;
-    return height;
+    return joinActions(painted, vertex.end());
 }
 
 bool WaterTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
@@ -384,19 +371,7 @@ bool CliffTool::begin(EditorMap& map)
 EditorAction* CliffTool::end()
 {
     EditorAction* painted = TextureTool::end();
-    EditorAction* height = vertex.end();
-
-    if (painted != nullptr)
-    {
-        if (height == nullptr)
-        {
-            return painted;
-        }
-
-        mergeRecords(painted, height);
-    }
-
-    return height;
+    return joinActions(painted, vertex.end());
 }
 
 bool CliffTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
@@ -547,15 +522,18 @@ void CliffTool::paintTerrain(EditorMap& map, int32_t col, int32_t row, const uin
     TileAction::TileRecord record{col, row, *tile};
     bool changed = false;
 
-    if (!tile->setTerrain(textures, elevations, &changed))
-    {
-        failed.push_back(record);
-        return;
-    }
+    const bool fits = tile->setTerrain(textures, elevations, &changed);
 
+    // Port: one that doesn't fit too, before anything else records what became of it.
     if (action != nullptr)
     {
         action->recordTile(col, row, record.tile);
+    }
+
+    if (!fits)
+    {
+        failed.push_back(record);
+        return;
     }
 
     if (changed)
@@ -959,19 +937,7 @@ bool ConcreteTool::begin(EditorMap& map)
 EditorAction* ConcreteTool::end()
 {
     EditorAction* height = vertex.end();
-    EditorAction* painted = BrushTool::end();
-
-    if (painted != nullptr)
-    {
-        if (height == nullptr)
-        {
-            return painted;
-        }
-
-        mergeRecords(painted, height);
-    }
-
-    return height;
+    return joinActions(BrushTool::end(), height);
 }
 
 bool ConcreteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)

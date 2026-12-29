@@ -343,19 +343,33 @@ void MCPainter::WidePiece(int x, int y, std::string_view source, int extra, cons
     const int pieceWidth = PieceWidth(band);
     const int end = band.Through + extra;
     const int key = band.Key.value_or(band.Top);
-    const std::string piece = MCRmlArt::WideSource(MCRmlArt::MCWide{.Top = key,
-                                                                    .Width = pieceWidth,
-                                                                    .Height = rows,
-                                                                    .Retail = retail,
-                                                                    .AppPiece = std::string(band.Piece),
-                                                                    .Page = std::string(source)});
+    MCRmlArt::MCWide wide{.Top = key,
+                          .Width = pieceWidth,
+                          .Height = rows,
+                          .Retail = retail,
+                          .AppPiece = std::string(band.Piece),
+                          .Page = std::string(source)};
 
-    // Past its width (a stage wider than 32:9), the piece again, fading in over its own end or butting on it.
-    for (int at = left; at < end; at += pieceWidth - feather)
+    // The piece's columns from one to another. Past its width (a stage wider than 32:9), the piece again, fading in over
+    // its own end or butting on it.
+    const auto lay = [&](int from, int to)
     {
-        Clipped(x + at, y + band.Top, std::min(pieceWidth, end - at), rows)
-            .Picture(x + at, y + band.Top, pieceWidth, rows, piece);
-    }
+        const std::string piece = MCRmlArt::WideSource(wide);
+
+        for (int at = left; at < to; at += pieceWidth - feather)
+        {
+            const int first = std::max(at, from);
+            const int last = std::min(at + pieceWidth, to);
+
+            if (first < last)
+            {
+                Clipped(x + first, y + band.Top, last - first, rows)
+                    .Picture(x + at, y + band.Top, pieceWidth, rows, piece);
+            }
+        }
+    };
+
+    lay(left, end);
 
     // Where the page goes on, its own last columns coming in over the piece: a fan campaign's end piece, or the app's of
     // 1998's pixels or an earlier pack's, else none.
@@ -367,6 +381,13 @@ void MCPainter::WidePiece(int x, int y, std::string_view source, int extra, cons
                                                                      .Page = std::string(source)});
     Clipped(x + end - EndFeather, y + band.Top, EndFeather, rows)
         .Picture(x + end - EndFeather, y + band.Top, EndFeather, rows, ending);
+
+    // Today's HD page: the same metal on to the frame.
+    if (band.Frame > band.Through)
+    {
+        wide.TodaysHdAlone = true;
+        lay(end, band.Frame + extra);
+    }
 }
 
 void MCPainter::PictureStretched(int x, int y, int width, int height, std::string_view source, int top, int bottom,
@@ -439,6 +460,13 @@ void MCPainter::Text(int x, int y, const MCGuiFont& font, std::string_view bytes
 std::string MCPainter::ColourOf(uint8_t index)
 {
     return Colours()[index];
+}
+
+std::string MCPainter::LetteringInk(std::string_view picture, MCRmlArt::MCZone zone, std::string_view retail)
+{
+    const std::optional<SDL_Color> lettering = MCRmlArt::LetteringColour(picture, zone);
+    return lettering.has_value() ? std::format("#{:02x}{:02x}{:02x}", lettering->r, lettering->g, lettering->b)
+                                 : std::string(retail);
 }
 
 const std::string& MCPainter::FadeOverColour()

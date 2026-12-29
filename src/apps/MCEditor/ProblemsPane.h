@@ -19,7 +19,7 @@ class ProblemsPane : public EditorPane
 public:
     /// <summary>
     /// Lists <paramref name="problems"/>; the line picked stays picked while its problem lasts. With none, the pane says
-    /// <paramref name="emptyText"/>, a string of the resources.
+    /// <paramref name="emptyText"/>, a string of the resources; 0 for nothing.
     /// </summary>
     void setProblems(std::vector<MCMapProblem> problems, UINT emptyText);
     /// <summary>The theme's colours changed.</summary>

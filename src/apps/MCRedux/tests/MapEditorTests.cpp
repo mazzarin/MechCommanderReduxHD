@@ -856,6 +856,89 @@ TEST_CASE("map editor: a single-player mission's units numbered as its load numb
     CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
 }
 
+TEST_CASE("map editor: only a unit that focuses its fire has that in its script, on the orders it fights in")
+{
+    MCScriptUnitOrders guard{
+        .Number = 1, .Name = "Guard", .Orders = {{.Do = MCUnitOrder::Attack}, {.Do = MCUnitOrder::DestroyUnit}}};
+    const MCScriptUnitOrders other{.Number = 2, .Name = "Other", .Orders = {{.Do = MCUnitOrder::Attack}}};
+    const std::string without = MCOrdersScript({guard, other}, {});
+    CHECK(!without.contains("FocusFire"));
+    CHECK(without.contains("Prefer(Unit, 99999.0);"));
+    CHECK(!without.contains("Shared"));
+    CHECK(!without.contains("{"));
+
+    guard.Mates = MCScriptMates{.First = 3584, .Last = 3623};
+    const std::string with = MCOrdersScript({guard, other}, {});
+    constexpr std::string_view Call = "        if ((Order <> 2)) then\n            FocusFire(3584, 3623);\n";
+    CHECK(with.contains(Call));
+    CHECK_EQ(with.find("FocusFire(3584"), with.rfind("FocusFire("));
+    // It has room for as many enemies as there are units to fire at them.
+    CHECK(with.contains("integer[40] Enemies;"));
+
+    // One with neither has the lines it had before there was either.
+    const std::string neither = MCOrdersScript({other}, {});
+    CHECK(neither.contains("            MakeTarget(Unit, 99999.0);\n            Stage = 2;\n"));
+    CHECK(neither.contains("        LastCause = 0;\n\nendfunction;\n\n//--"));
+    CHECK(!neither.contains("Rate("));
+    CHECK(!with.contains("{"));
+}
+
+TEST_CASE("map editor: a unit's script has how it chooses and follows its enemies only where its orders say so")
+{
+    MCScriptUnitOrders guard{.Number = 1,
+                             .Name = "Guard",
+                             .Orders = {{.Do = MCUnitOrder::GoTo, .Engage = 150, .Path = {{.X = 1, .Y = 2}}},
+                                        {.Do = MCUnitOrder::Attack, .Engage = 150}}};
+    const std::string without = MCOrdersScript({guard}, {});
+    const auto countOf = [](const std::string& text, std::string_view words)
+    {
+        size_t count = 0;
+
+        for (size_t at = text.find(words); at != std::string::npos; at = text.find(words, at + 1))
+        {
+            count++;
+        }
+
+        return count;
+    };
+
+    CHECK_EQ(countOf(without, "SetDisEngageRadius("), size_t{1});
+    CHECK(!without.contains("SetMinimumActionRating("));
+
+    guard.Orders[0].Chase = 400;
+    const std::string chases = MCOrdersScript({guard}, {});
+    CHECK(chases.contains(
+        "                    Begin(FALSE, 0, 150.0, FALSE);\n                    SetDisEngageRadius(400.0);\n"));
+    CHECK_EQ(countOf(chases, "SetDisEngageRadius("), size_t{2});
+    CHECK(!chases.contains("SetMinimumActionRating("));
+
+    // It never lets go of one nearer than it goes for.
+    guard.Orders[0].Engage = 900;
+    CHECK(MCOrdersScript({guard}, {}).contains("SetDisEngageRadius(900.0);\n"));
+
+    // One order's least value isn't the next one's; past the last, it goes on as in that.
+    guard.Orders[0].LeastValue = 200;
+    const std::string chooses = MCOrdersScript({guard}, {});
+    CHECK_EQ(countOf(chooses, "SetMinimumActionRating(200.0);"), size_t{1});
+    CHECK_EQ(countOf(chooses, "SetMinimumActionRating(1.0);"), size_t{2});
+}
+
+TEST_CASE("map editor: a unit goes on with orders that an event gives it once only from others")
+{
+    MCScriptUnitOrders guard{
+        .Number = 1, .Name = "Guard", .Orders = {{.Do = MCUnitOrder::GoTo, .Path = {{.X = 1, .Y = 2}}}}};
+    guard.Given = {{.Number = 1, .Orders = {{.Do = MCUnitOrder::Attack}}}};
+    constexpr std::string_view GoesOn = "GoOn";
+    CHECK(!MCOrdersScript({guard}, {}).contains(GoesOn));
+
+    // It may be on them when they come again, or on another's like them.
+    guard.Given.front().Again = true;
+    CHECK(MCOrdersScript({guard}, {}).contains(GoesOn));
+    guard.Given.front().Again = false;
+    guard.Given.push_back({.Number = 2, .Orders = guard.Given.front().Orders});
+    CHECK(MCOrdersScript({guard}, {}).contains(GoesOn));
+}
+
 TEST_CASE("map editor: a match's units tell every game the order they begin, as far as one number goes")
 {
     const auto unitOf = [](int32_t number, size_t orders)
@@ -1674,7 +1757,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
 
     mission.StuckUnits = {carrier};
     mission.UnmendedUnits = {{atlas, "Mech Repair Bay"}};
-    mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
+    mission.BlockedDropZones = {{{"", 11, 12, 13}, 1}, {{"", 14, 15, 16}, 2}, {{"", 17, 18, 19}, 2}};
     mission.BlockedPoints = {{atlas, 17, 18, ""}, {cat, 19, 20, "Reinforce"}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LacksPrimary = {true, false};
@@ -1683,33 +1766,40 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.ShortObjectives = {{"Destroy Enemies", 3, 2}, {"Guard Force", 1, 0}};
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
     CHECK(std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind));
-    CHECK((Sentences(problems) == std::vector<std::string>{
-                                      "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
-                                      "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
-                                      "An LRM Carrier is ordered to escort, but has no target.",
-                                      "This mission has no primary objective, so the player wins whatever happens.",
-                                      "This mission has a guard objective but no time limit. It may never end.",
-                                      "The time limit of \"Guard Units\" is longer than the mission's.",
-                                      "\"Destroy Enemies\" is about 3 units, and the map has 2.",
-                                      "\"Guard Force\" is about 1 unit, and the map has 0.",
-                                      "\"Keep them safe\" guards only the first of its units. Give it a number.",
-                                      "An LRM Carrier is where it can't move.",
-                                      "An Atlas goes for repairs, but its side has no Mech Repair Bay.",
-                                      "A drop zone is where its units can't move.",
-                                      "A Team 2 drop zone is where its units can't move.",
-                                      "The path of an Atlas has a point at [17, 18], where units can't go.",
-                                      "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
-                                      "can't go.",
-                                      "A Gate Control isn't linked to a gate.",
-                                  }));
+    CHECK(
+        (Sentences(problems) == std::vector<std::string>{
+                                    "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
+                                    "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
+                                    "An LRM Carrier is ordered to escort, but has no target.",
+                                    "This mission has no primary objective, so the player wins whatever happens.",
+                                    "This mission has a guard objective but no time limit. It may never end.",
+                                    "The time limit of \"Guard Units\" is longer than the mission's.",
+                                    "\"Destroy Enemies\" is about 3 units, and the map has 2.",
+                                    "\"Guard Force\" is about 1 unit, and the map has 0.",
+                                    "\"Keep them safe\" guards only the first of its units. Give it a number.",
+                                    "An LRM Carrier is where it can't move.",
+                                    "An Atlas goes for repairs, but its side has no Mech Repair Bay.",
+                                    "Move these drop zones, or change the direction of their squares: Team 1 [11, 12], "
+                                    "Team 2 [14, 15] and Team 2 [17, 18]. Some of their units start where units cannot "
+                                    "go.",
+                                    "The path of an Atlas has a point at [17, 18], where units can't go.",
+                                    "In the event \"Reinforce\", the path of a Mad Cat has a point at [19, 20], where "
+                                    "units can't go.",
+                                    "A Gate Control isn't linked to a gate.",
+                                }));
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
     CHECK(problems[10].Piece == atlas);
-    CHECK(problems[12].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[13].Piece == atlas);
-    CHECK(problems[14].Piece == cat);
-    CHECK(problems[15].Piece == control);
+    CHECK(problems[11].Piece == mission.BlockedDropZones.front().Zone);
+    CHECK(problems[12].Piece == atlas);
+    CHECK(problems[13].Piece == cat);
+    CHECK(problems[14].Piece == control);
+    mission.BlockedDropZones.resize(1);
+    CHECK_EQ(
+        MCMapProblemsOf(mission)[11].Sentence,
+        "Move the Team 1 drop zone at [11, 12], or change the direction of its square. Some of its units start where "
+        "units cannot go.");
 
     // The game stops on a unit whose script isn't there.
     mission = SoundMission();

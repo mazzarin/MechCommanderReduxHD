@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionScriptMeaning.h"
+#include "BuildingLooks.h"
 
 #include <format>
 #include <set>
@@ -1286,6 +1287,13 @@ size_t ScriptMeaning::addWord(std::string& said, const Words& words, size_t at, 
                 return at + 1;
             }
         }
+    }
+
+    // A text of the game's that names a building: "LOCAL_TURRET_POWER" is 857.
+    if (const std::optional<int32_t> text = gameTextOf(buildingLabelOf(word).value_or(std::string())); text.has_value())
+    {
+        add(std::to_string(*text));
+        return at + 1;
     }
 
     add(word);

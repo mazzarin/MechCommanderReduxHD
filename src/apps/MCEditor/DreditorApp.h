@@ -51,9 +51,21 @@ protected:
     /// </summary>
     afx_msg void OnFileMruFirstRange(UINT nID);
 
+    /// <summary>
+    /// Port-only (Redux HD): puts the recent maps in File > Open Recent as it opens, and says for each of its lines whether
+    /// it's on.
+    /// </summary>
+    afx_msg void OnUpdateRecentMaps(CCmdUI* pCmdUI);
+
     DECLARE_MESSAGE_MAP()
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD): whether the recent map at this place of the list can be opened: one of this copy of the game,
+    /// and no box waits for a pick on the map.
+    /// </summary>
+    bool canOpenRecentMap(int index) const;
+
     /// <summary>
     /// Port-only (Redux HD): runs the map command (MapCommand.h) on the command line, without a window, on the game folder
     /// --data names, else the current one, else the editor's own.

@@ -10735,8 +10735,8 @@ auto MCVulkanRenderer::SealedSize(MCAddressKey key) const -> std::optional<Seale
     {
         if (key && surface.Key == key && surface.DrawnWidth > 0 && surface.DrawnHeight > 0)
         {
-            return SealedPlace{surface.DrawnWidth, surface.DrawnHeight, surface.MappedWidth, surface.MappedHeight,
-                               surface.Offset};
+            return SealedPlace{surface.DrawnWidth,   surface.DrawnHeight, surface.MappedWidth,
+                               surface.MappedHeight, surface.Offset,      surface.GridFraction};
         }
     }
 

@@ -10,10 +10,13 @@
 #include "MissionFile.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "MissionScriptText.h"
 #include "OwnScript.h"
 #include "QuietSave.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
+
+#include "abl/MCAblIncludes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,11 +43,6 @@ namespace
     constexpr std::string_view ELEVATIONS_EXTENSION = ".elv";
     constexpr const char* OBJECTS_EXTENSION = ".obj";
     constexpr const char* BUILDINGS_EXTENSION = ".bdg";
-    /// <summary>
-    /// In the names of the working files of the cell display (MapDocument::workingPath), which aren't maps; and what those
-    /// of a map without a name were called up to 0.9.5, as a map can be.
-    /// </summary>
-    constexpr char WORKING_MARK = '~';
     constexpr std::string_view OLD_WORKING_FILE = "working";
     /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
     constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
@@ -148,13 +146,16 @@ namespace
     }
 
     /// <summary>
-    /// The mission's text that the map <paramref name="name"/> in the game's Maps folder came with; none when it has none,
-    /// as a .dpk's, or has mistakes: its finished files then have its mission, as those of the game's maps do.
+    /// The text of the mission <paramref name="name"/> where the game has it packed with its finished files: in its Maps
+    /// folder, or in its own archives, as a map of its own made in the editor. None when they came without it, as a .dpk's
+    /// and those of 1998's maps, or it has mistakes: they alone have the mission then.
     /// </summary>
-    std::optional<std::string> addedText(const GameFiles& files, const CString& name)
+    std::optional<std::string> packedText(const GameFiles& files, const std::string& name)
     {
-        const std::string path = missionTextOf(name.GetString());
-        const auto bytes = files.isAdded(path) ? files.read(path) : std::nullopt;
+        const std::string path = missionTextOf(name);
+        const std::string played = "data\\missions\\" + name + FIT_EXTENSION;
+        // The game plays a mission loose in its folder over a packed one of its name, whose text isn't that one's.
+        const auto bytes = files.isLoose(played) ? std::nullopt : files.read(path);
 
         if (!bytes.has_value())
         {
@@ -163,6 +164,61 @@ namespace
 
         std::string text(bytes->begin(), bytes->end());
         return MCReadMission(text).Mistakes.empty() ? std::optional(std::move(text)) : std::nullopt;
+    }
+
+    /// <summary>What to say of a file of a script's that a copy of its map is made without.</summary>
+    std::string noteOfMissing(std::string_view file)
+    {
+        return std::format("The script uses the file \"{}\", which is missing. Your copy will not have it.", file);
+    }
+
+    /// <summary>
+    /// What to say of the files that <paramref name="script"/>, the map maker's own, includes and a copy of the map won't
+    /// have, and of those they include: only an added map has them, or nothing does.
+    /// </summary>
+    std::vector<std::string> notesOfIncluded(const GameFiles& files, const std::vector<uint8_t>& script)
+    {
+        std::vector<std::string> notes;
+        std::vector<std::string> paths;
+        const auto addIncluded = [&paths](const std::vector<uint8_t>& bytes)
+        {
+            for (std::string& path : MCAblIncludes(std::string(bytes.begin(), bytes.end()), MISSIONS_FOLDER))
+            {
+                std::ranges::replace(path, '/', '\\');
+
+                if (std::ranges::none_of(paths,
+                                         [&path](const std::string& other) { return lowerOf(path) == lowerOf(other); }))
+                {
+                    paths.push_back(std::move(path));
+                }
+            }
+        };
+
+        addIncluded(script);
+
+        for (size_t i = 0; i < paths.size(); i++)
+        {
+            // Copied: more are added on the way.
+            const std::string path = paths[i];
+
+            if (const std::optional<std::vector<uint8_t>> bytes = files.read(path); !bytes.has_value())
+            {
+                notes.push_back(noteOfMissing(path));
+            }
+            else
+            {
+                if (!files.isLoose(path) && !files.isArchived(path))
+                {
+                    notes.push_back(std::format(
+                        "The script uses the file \"{}\", which only the added map has. Your copy will not have it.",
+                        path));
+                }
+
+                addIncluded(*bytes);
+            }
+        }
+
+        return notes;
     }
 
     /// <summary>Adds to <paramref name="maps"/> the ground <paramref name="ground"/> with each of its finished missions.</summary>
@@ -192,13 +248,15 @@ std::vector<MapListing> MapDocument::listMaps()
 {
     const GameFiles files(dataPath);
     const std::map<CString, MissionRow> rows = missionRows(database);
-    // The finished missions of each ground.
+    // The finished missions of each ground, and the ground of each by its room file.
     std::multimap<std::string, FinishedListing> finished;
+    std::map<std::string, std::string> grounds;
 
     for (FinishedListing& map : finishedMaps(files))
     {
         CString ground = map.Files.Terrain.c_str();
         ground.MakeLower();
+        grounds.emplace(map.Room, ground.GetString());
         finished.emplace(ground.GetString(), std::move(map));
     }
 
@@ -267,21 +325,34 @@ std::vector<MapListing> MapDocument::listMaps()
     for (const AddedMap& added : files.addedMaps())
     {
         const std::string& file = added.facts.File;
+        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
+        std::string ground = added.ground;
 
-        if (isListed(file) || isListed(added.ground))
+        // A match map's is the one its mission names, as a .dpk may have another's heights too.
+        if (const auto named = grounds.find(file); isMatch && named != grounds.end())
+        {
+            ground = named->second;
+        }
+        else if (isMatch)
+        {
+            // One that CHOOSE MAP leaves out.
+            const std::optional<FinishedMap> left = finishedMapOf(roomFileOf(file), readerOf(files));
+            ground = left.has_value() ? lowerOf(left->Terrain) : ground;
+        }
+
+        if (isListed(file) || isListed(ground))
         {
             continue;
         }
 
-        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
         // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
         const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
-        maps.push_back({.name = added.ground.c_str(),
+        maps.push_back({.name = ground.c_str(),
                         .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
-                        .room = added.ground == file ? std::string() : file,
+                        .room = ground == file ? std::string() : file,
                         .added = true,
                         .match = hasMission ? std::optional(isMatch) : std::nullopt,
-                        .tiles = tilesOf(files, added.ground)});
+                        .tiles = tilesOf(files, ground)});
     }
 
     std::map<std::string, size_t> titles;
@@ -341,9 +412,22 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             return false;
         }
 
-        if (room.empty() && !text.has_value())
+        const bool isLooseText = text.has_value();
+
+        if (room.empty() && !isLooseText)
         {
-            text = addedText(files, mission);
+            text = packedText(files, mission.GetString());
+        }
+
+        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one.
+        std::optional<FinishedMap> finished =
+            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
+        const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
+
+        if (finished.has_value())
+        {
+            text = packedText(files, finished->Mission);
+            finished = text.has_value() ? std::nullopt : std::move(finished);
         }
 
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
@@ -358,18 +442,18 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             match = row->second.match;
         }
 
-        // A finished map has its mission in the files the game plays.
-        const std::optional<FinishedMap> finished =
-            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
         match = match || finished.has_value();
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
-        // An added map's own script is in its package, as the map is: without it, a save under another name would leave it
-        // out of the mission.
-        const std::string scriptPath = ("Data\\Missions\\" + mission + OWN_SCRIPT_SUFFIX).GetString();
-        const bool isPacked = !isAnothers && !hasFiles && files.sizeOf(scriptPath).has_value();
+        // A packed map's own script is packed as its mission is, by the name its script includes it by: without it, a save
+        // under another name would leave it out of the mission.
+        const bool isPackedText = text.has_value() && !isLooseText;
+        const OwnPart ownPart = ownPartOf(readerOf(files), played);
+        const std::string scriptPath = "Data\\Missions\\" + ownPart.file;
+        const bool isPartThere = isFileName(ownPart.file) && files.sizeOf(scriptPath).has_value();
+        const bool isPacked = (!hasFiles || isPackedText || finished.has_value()) && isPartThere;
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
 
         if (isPacked && !script.has_value())
@@ -410,10 +494,31 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 back.has_value())
             {
                 readBackNotes = std::move(back->Notes);
+                isScriptLost = back->IsScriptLost;
             }
             else
             {
                 ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
+            }
+        }
+
+        if (finished.has_value() || isPackedText)
+        {
+            map->finishedDropZones = missionOf(*map).DropZones;
+        }
+
+        if (isPackedText && ownPart.isNamed && !isPartThere)
+        {
+            // Reading the files back, above, says so of any file of the script's.
+            readBackNotes = {noteOfMissing(ownPart.file)};
+        }
+
+        if (_scriptAsOpened.has_value())
+        {
+            for (std::string& note : notesOfIncluded(files, *_scriptAsOpened))
+            {
+                // None at all is a map whose mission isn't read back, with nothing to say of it.
+                (readBackNotes.has_value() ? *readBackNotes : readBackNotes.emplace()).push_back(std::move(note));
             }
         }
 

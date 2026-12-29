@@ -59,6 +59,9 @@
 
 #include "abl/MCAblSymbol.h"
 
+#include <cstdint>
+#include <type_traits>
+
 /// <summary>Which memory an <see cref="MCAblAddress"/> is in (see the file comment).</summary>
 enum class MCAblSpace : uint8_t
 {

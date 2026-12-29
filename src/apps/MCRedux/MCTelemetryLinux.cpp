@@ -8,6 +8,7 @@
 #include "MCHttpGet.h"
 #include "MCVersion.h"
 
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 #include <algorithm>
 #include <array>
@@ -331,10 +332,13 @@ namespace
         {
             // A crash's calls go to a record of module names and offsets, which the next start sends.
             MCCrashTrace::SetRecordPath(_UserFolder / MCCrashRecord::FileName);
+            // With it, the graphics driver's last error on the thread that crashed: not proof of the cause.
+            MCCrashTrace::SetErrorKeeper([] { MCTelemetry::GameCrashed(SDL_GetError()); });
         }
 
         ~MCLinuxBackend() override
         {
+            MCCrashTrace::SetErrorKeeper(nullptr);
             MCCrashTrace::SetRecordPath({});
             _Sender.request_stop();
             _Sender.join();

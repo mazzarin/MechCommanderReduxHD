@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
 #include "DialogTheme.h"
+#include "CampaignDialog.h"
 #include "ChooseEditorDialog.h"
 #include "DreditorApp.h"
 #include "DreditorView.h"
@@ -71,10 +72,15 @@ BOOL DreditorDoc::SaveModified()
 {
     for (POSITION place = GetFirstViewPosition(); place != nullptr;)
     {
-        if (static_cast<DreditorView*>(GetNextView(place))->returnToEvents())
+        DreditorView& view = *static_cast<DreditorView*>(GetNextView(place));
+
+        if (view.returnToBox())
         {
             return FALSE;
         }
+
+        // Port: the original's asks nothing of a stroke under way, whose changes went with the map.
+        view.finishStroke();
     }
 
     return MapDocument::SaveModified();
@@ -98,18 +104,11 @@ void DreditorDoc::letGoOfMap()
     }
 }
 
-DreditorDoc::~DreditorDoc()
-{
-    if (_copyKept)
-    {
-        ForgetRecoveryCopies();
-    }
-}
-
 BEGIN_MESSAGE_MAP(DreditorDoc, CDocument)
 ON_COMMAND(ID_QUICK_SAVE, &DreditorDoc::OnQuickSave)
 ON_COMMAND(ID_FILE_SAVE, &DreditorDoc::OnFileSave)
 ON_COMMAND(ID_FILE_SAVE_AS, &DreditorDoc::OnFileSaveAs)
+ON_COMMAND(ID_FILE_CAMPAIGN, &DreditorDoc::OnFileCampaign)
 ON_COMMAND(ID_FILE_SAVE_MAP_ONLY, &DreditorDoc::OnFileSaveMapOnly)
 END_MESSAGE_MAP()
 
@@ -191,6 +190,12 @@ BOOL DreditorDoc::OnNewDocument()
             result = true;
             break;
         }
+
+        if (choice == ChooseEditorDialog::EDITOR_CAMPAIGN && showCampaign())
+        {
+            result = true;
+            break;
+        }
     }
 
     missions->Close();
@@ -235,13 +240,8 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
 
                 BeginWaitCursor();
                 playSteamSound();
-                const NewMapSettings settings{.size = newMap.mapSize,
-                                              .texture = newMap.terrain == 0,
-                                              .water = newMap.waterCoverage,
-                                              .forest = newMap.forestCoverage,
-                                              .hill = newMap.hillCoverage};
 
-                if (const std::optional<bool> made = makeMap(multiplayer, settings); made.has_value())
+                if (const std::optional<bool> made = makeMap(multiplayer, newMap.model.accept()); made.has_value())
                 {
                     result = *made;
                     done = true;
@@ -277,6 +277,34 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
     // Port-only (Redux HD): the open map's own kind, as the Open box lists both.
     showEditor(map != nullptr ? map->isMatchMap() : multiplayer);
     return result;
+}
+
+bool DreditorDoc::showCampaign()
+{
+    CampaignDialog dialog(*this, _campaign, editorWindow());
+    const bool opens = dialog.DoModal() == IDOK;
+    _campaign = dialog.name();
+
+    if (!opens || !dialog.toOpen().has_value())
+    {
+        return opens;
+    }
+
+    const CWaitCursor wait;
+
+    if (const MapListing& mission = *dialog.toOpen();
+        !openMission(mission.name, mission.match.value_or(false), mission.room))
+    {
+        return false;
+    }
+
+    tellOfHiddenObjects();
+    return true;
+}
+
+void DreditorDoc::OnFileCampaign()
+{
+    showCampaign();
 }
 
 bool DreditorDoc::chooseMap(bool multiplayer, bool retry)

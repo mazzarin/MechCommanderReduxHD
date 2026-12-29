@@ -1,11 +1,14 @@
 #include "stdafx.h"
 #include "MissionScriptText.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <format>
 #include <limits>
 
+#include "OwnScript.h"
+#include "abl/MCAblIncludes.h"
 #include "network/MCMapPacket.h"
 
 namespace
@@ -17,13 +20,17 @@ namespace
     constexpr size_t MOST_LINES = 200'000;
     /// <summary>The deepest one check is in another.</summary>
     constexpr int32_t MOST_DEPTH = 32;
-    /// <summary>How a script's line that includes a file starts, up to the file's name.</summary>
-    constexpr std::string_view INCLUDE = "#include_ \"";
+    constexpr std::string_view SCRIPT_EXTENSION = ".abl";
+    /// <summary>How a script's line that includes a file starts.</summary>
+    constexpr std::string_view INCLUDE = "#include";
     /// <summary>The game's own names, which every script includes.</summary>
     constexpr std::string_view GAME_NAMES = "misconst.abi";
     constexpr std::string_view CHECK_START = "if(";
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
+    /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
+    constexpr std::array<std::string_view, 4> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
+                                                                "ownpass"};
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -94,6 +101,17 @@ namespace
         }
 
         return isNameLetter(line[at]) ? pastAll(at, isNameLetter) : at + 1;
+    }
+
+    /// <summary>
+    /// The name in the missions' folder of <paramref name="file"/>, one a script includes (MCAblIncludes): "#include_ "x"" is
+    /// relative to that folder, and "#include "data\missions\x"" names it. The path as it is for one from elsewhere.
+    /// </summary>
+    std::string inMissionsFolder(const std::string& file)
+    {
+        std::string path = file;
+        std::ranges::replace(path, '/', '\\');
+        return lowerOf(path).starts_with(MISSIONS_FOLDER) ? path.substr(MISSIONS_FOLDER.size()) : file;
     }
 
     /// <summary>
@@ -177,6 +195,17 @@ std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_vi
     std::string text(bytes->begin(), bytes->end());
     std::erase_if(text, [](char letter) { return letter == '\r' || letter == '\0'; });
     return text;
+}
+
+OwnPart ownPartOf(const GameFileReader& read, const std::string& name)
+{
+    const std::string script = gameTextOf(read, MISSIONS_FOLDER, name, SCRIPT_EXTENSION).value_or(std::string());
+    const std::string suffix = lowerOf(OWN_SCRIPT_SUFFIX);
+    const std::vector<std::string> included = MCAblIncludes(script, MISSIONS_FOLDER);
+    const auto part =
+        std::ranges::find_if(included, [&suffix](const std::string& file) { return lowerOf(file).ends_with(suffix); });
+    return part != included.end() ? OwnPart{.file = inMissionsFolder(*part), .isNamed = true}
+                                  : OwnPart{.file = name + OWN_SCRIPT_SUFFIX};
 }
 
 FitText::FitText(std::string_view text)
@@ -268,9 +297,10 @@ std::optional<int32_t> wholeNumberOf(std::string_view text)
     return error == std::errc() && end == text.data() + text.size() ? std::optional(number) : std::nullopt;
 }
 
-MissionScript::MissionScript(const GameFileReader& read, const std::string& name) : _read(read)
+MissionScript::MissionScript(const GameFileReader& read, const std::string& name)
+    : _read(read), _ownPart(lowerOf(ownPartOf(read, name).file))
 {
-    addFile(name, ".abl");
+    addFile(name, SCRIPT_EXTENSION);
 }
 
 void MissionScript::addFile(const std::string& name, std::string_view extension)
@@ -371,15 +401,22 @@ void MissionScript::addText(const std::string& text, size_t file)
 
 void MissionScript::addLine(ScriptLine line)
 {
-    if (line.text.starts_with(INCLUDE) && line.text.ends_with('"') && line.text.size() > INCLUDE.size())
+    if (const std::vector<std::string> included =
+            line.text.starts_with(INCLUDE) ? MCAblIncludes(line.text, MISSIONS_FOLDER) : std::vector<std::string>();
+        !included.empty())
     {
-        const std::string name = line.text.substr(INCLUDE.size(), line.text.size() - INCLUDE.size() - 1);
+        const std::string name = inMissionsFolder(included.front());
 
-        if (name != GAME_NAMES)
+        if (name != GAME_NAMES && (name != _ownPart || !gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value()))
         {
             addFile(name, {});
         }
 
+        return;
+    }
+
+    if (std::ranges::contains(OWN_PART_LINES, line.text))
+    {
         return;
     }
 

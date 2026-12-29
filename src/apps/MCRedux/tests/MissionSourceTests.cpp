@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionSource.h"
 #include "network/MCMapNeeds.h"
@@ -41,7 +42,7 @@ namespace
   },
   "units": {
     "guard 1": {
-      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "northwest", "pilot": "elite", "color": "gray/blue",
+      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "northwest", "pilot": "elite", "color": "gray/blue", "focus fire": true,
       "orders": { "do": "patrol loop", "path": [[203, 300], [210, 296]], "engage": "long", "speed": "run" }
     },
     "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00", "repairs at": 40,
@@ -246,6 +247,12 @@ namespace
                 {
                     ask.Number = Pick(4);
                     force();
+                    break;
+                }
+                case MCEventAsk::Fighting:
+                {
+                    ask.Number = Pick(2);
+                    ask.Units = {"unit 0"};
                     break;
                 }
                 case MCEventAsk::After:
@@ -483,6 +490,12 @@ namespace
                 building.Controls = {"house 0"};
             }
 
+            if (pick(4) == 0)
+            {
+                building.Label = std::format("House {}", i);
+                building.Animation = pick(MCMissionLimit::Animations + 1);
+            }
+
             mission.Buildings.push_back(building);
         }
 
@@ -540,6 +553,8 @@ namespace
                 {
                     orders.Engage = pick(2) == 0 ? pick(700) : MCEngageRadii[static_cast<size_t>(pick(4))];
                     orders.Tactic = pick(MCMissionWords::Tactics.size());
+                    orders.Chase = pick(3) == 0 ? MCMissionLimit::ChaseLeast + pick(900) : 0;
+                    orders.LeastValue = pick(3) == 0 ? 1 + pick(900) : 0;
                     orders.Run = pick(2) == 0;
                 }
 
@@ -586,7 +601,9 @@ namespace
                 mission.Teams[team].Briefing.Title = pick(2) == 0 ? std::nullopt : std::optional(text("Ours"));
             }
 
-            mission.DropZones[team].assign(static_cast<size_t>(pick(4)), cell());
+            mission.DropZones[team].assign(
+                static_cast<size_t>(pick(4)),
+                {.At = cell(), .Formation = {.Facing = pick(8), .Square = pick(2) == 0 ? 0 : pick(8)}});
 
             for (int32_t i = pick(5); i > 0; i--)
             {
@@ -685,7 +702,7 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(mission.Teams[1].ResourcePoints, 100000);
     CHECK_EQ(mission.ThirdSideFights, 2);
     CHECK((mission.MatchOptions == std::vector<MCMapOptionValue>{{"Sensors", "off"}, {"Pilot", "veteran"}}));
-    CHECK((mission.DropZones[1][2] == MCMapCell{.Col = 352, .Row = 52}));
+    CHECK((mission.DropZones[1][2] == MCMissionDropZone{.At = {.Col = 352, .Row = 52}}));
     CHECK((mission.FindBuilding("pad gates")->get().Controls == std::vector<std::string>{"south gate"}));
     CHECK_EQ(mission.FindBuilding("tower")->get().Side.value(), MCMapSide::Third);
     CHECK(!mission.FindBuilding("south gate")->get().Side.has_value());
@@ -704,6 +721,8 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK(!breacher->get().Pilot.has_value());
     CHECK_EQ(breacher->get().RepairsAt, 40);
     CHECK_EQ(mission.FindUnit("shadow")->get().RepairsAt, 0);
+    CHECK(guard->get().FocusFire);
+    CHECK(!breacher->get().FocusFire);
     CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 5);
     REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
     CHECK(mission.Objectives[0][0].Marker);
@@ -726,6 +745,19 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "21: no building is named \"suoth gate\"; did you mean \"south gate\"?");
     CHECK_EQ(MistakesWith("\"target\": \"breacher\"", "\"target\": \"tower\""), "31: no unit is named \"tower\"");
     CHECK_EQ(MistakesWith("\"targets\": [\"tower\"], ", ""), "35: \"capture buildings\" needs \"targets\"");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The Tower\", \"animation\": 8,"), "");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"label\": \"The \\\"Tower\\\"\","),
+             "20: the label of \"tower\" can't have a \" or a line break, or the words [Campaign] or FITend");
+
+    // The game ends a match's copy of the mission's file at these, wherever they are on a line.
+    for (const std::string_view label : {"Depot [Campaign]", "FITend"})
+    {
+        CHECK_EQ(MistakesWith("\"tower\": {", std::format("\"tower\": {{ \"label\": \"{}\",", label)),
+                 "20: the label of \"tower\" can't have a \" or a line break, or the words [Campaign] or FITend");
+    }
+
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"tower\": { \"animation\": 9,"),
+             "20: buildings, tower: \"animation\" must be a whole number from 0 to 8");
     CHECK_EQ(MistakesWith("\"wall\": [102, 69]", "\"wall\": [102, 720]"),
              "30: units, breacher, orders: a place in \"wall\" must be [column, row], each from 0 to 719");
     CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),
@@ -733,6 +765,12 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "\"3:00\", up to \"99:59\", or \"asleep\" or \"never\"");
     CHECK_EQ(MistakesWith("\"repairs at\": 40", "\"repairs at\": 100"),
              "29: units, breacher: \"repairs at\" must be a whole number from 1 to 99");
+    CHECK_EQ(MistakesWith("\"focus fire\": true", "\"focus fire\": 6"),
+             "26: units, guard 1: \"focus fire\" must be true or false");
+    CHECK_EQ(MistakesWith("\"engage\": \"long\"", "\"engage\": \"long\", \"chase\": 100"),
+             "27: units, guard 1, orders: \"chase\" must be a whole number from 275 to 10000");
+    CHECK_EQ(MistakesWith("\"engage\": \"long\"", "\"engage\": \"long\", \"least value\": 0"),
+             "27: units, guard 1, orders: \"least value\" must be a whole number from 1 to 10000");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20 min\""),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
@@ -997,6 +1035,54 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }
 
+/// <summary>
+/// A drop zone is its place alone, as it always was, or with the way its units face and the way their square goes; and a
+/// text that says a start value keeps it.
+/// </summary>
+TEST_CASE("a mission's drop zone has a facing and a square of its own")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "drop zones": [
+    [45, 180],
+    { "at": [60, 180], "facing": "northeast", "square": "north" },
+    { "at": [75, 180], "square": "south" } // As it was.
+  ]
+}
+)";
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE(reading.Mistakes.empty());
+    const std::vector<MCMissionDropZone> zones = {
+        {.At = {.Col = 45, .Row = 180}},
+        {.At = {.Col = 60, .Row = 180}, .Formation = {.Facing = 3, .Square = 4}},
+        {.At = {.Col = 75, .Row = 180}}};
+    CHECK(reading.Mission.DropZones[0] == zones);
+    CHECK_EQ(MCMissionText(reading.Mission, Text), Text);
+    const std::string written = MCMissionText(reading.Mission);
+    CHECK(written.contains("{ \"at\": [60, 180], \"facing\": \"northeast\", \"square\": \"north\" }"));
+    CHECK(!written.contains("{ \"at\": [45, 180]") && !written.contains("{ \"at\": [75, 180]"));
+    CHECK(MCReadMission(written).Mission.DropZones[0] == zones);
+    MCMissionSource turned = reading.Mission;
+    turned.DropZones[0][0].Formation.Facing = 6;
+    CHECK(MCReadMission(MCMissionText(turned, Text)).Mission == turned);
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"facing\": \"nort\" }", Text),
+             "5: drop zones, 0: \"facing\" can't be \"nort\"; did you mean \"north\"?");
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"square\": 90 }", Text),
+             "5: drop zones, 0: \"square\" must be \"south\", \"southeast\", \"east\", \"northeast\", \"north\", "
+             "\"northwest\", \"west\" or \"southwest\"");
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"facing\": \"north\" }", Text), "5: drop zones, 0: \"at\" is missing");
+    // The degrees of a mission's file are the ways', any turns off.
+    CHECK_EQ(MCDropZone::WayOf(-135).value_or(-1), 5);
+    CHECK_EQ(MCDropZone::WayOf(180 + 360).value_or(-1), 4);
+    CHECK(!MCDropZone::WayOf(100).has_value());
+
+    for (int32_t way = 0; way < static_cast<int32_t>(MCMissionWords::Ways.size()); way++)
+    {
+        CHECK_EQ(MCDropZone::WayOf(MCDropZone::DegreesOf(way)).value_or(-1), way);
+    }
+}
+
 TEST_CASE("a unit named as a force stays that unit in a mission's text")
 {
     constexpr std::string_view Text = R"({
@@ -1205,7 +1291,7 @@ TEST_CASE(
          {R"("time": "2:00")", R"("time left": "2:00")", R"("captured": "tower")", R"("destroyed": "tower")",
           R"("damaged": "tower", "to": 50)", R"("near": "tower", "who": "team 2")", R"("units left": "team 1")",
           R"("after": "first")", R"("objective": 1, "of": "team 1", "is": "done")", R"("any of": [{ "time": "2:00" }])",
-          R"("not": { "captured": "tower" })"}},
+          R"("not": { "captured": "tower" })", R"("fighting": "other")"}},
         {"@do",
          {R"("wait": "0:10")", R"("wake": "sleeper")", R"("bring in": "late")", R"("say": "Now.")",
           R"("voice": "objective complete")", R"("alarm": "on")", R"("destroy": "tower")",
@@ -1430,4 +1516,73 @@ TEST_CASE("a damaged mission's text is refused with its mistakes, whatever is in
     }
 
     CHECK(refused > Rounds / 2);
+}
+
+namespace
+{
+    /// <summary>The names read from <paramref name="block"/>, a line each, and whether that is all of them.</summary>
+    std::string NamesIn(std::string_view block)
+    {
+        const MCBuildingLabelsRead read =
+            MCBuildingLabels::In(std::format("FITini \r\n[Script]\r\nst Label0 = \"no\"\r\n{}", block));
+        std::string names = read.IsWhole ? "" : "damaged: ";
+
+        for (const MCBuildingLabel& label : read.Labels)
+        {
+            names += std::format("{} {}; ", label.PartId, label.Text);
+        }
+
+        return names;
+    }
+}
+
+/// <summary>
+/// The names of a mission's buildings are read as they are written, once through the block, by the game and the map editor
+/// alike: to the first line that isn't the next one's, and no more than a map can have.
+/// </summary>
+TEST_CASE("a mission's names for its buildings are read to the first that is damaged")
+{
+    const std::vector<MCBuildingLabel> labels = {{.PartId = 44680, .Text = "West Pump"}, {.PartId = 5000, .Text = ""}};
+    std::string block;
+
+    for (const std::string& line : MCBuildingLabels::Lines(labels))
+    {
+        block += line + "\r\n";
+    }
+
+    CHECK_EQ(NamesIn(""), "");
+    CHECK_EQ(NamesIn(block + "\r\n[Campaign]\r\nl Part2 = 1\r\n"), "44680 West Pump; 5000 ; ");
+    CHECK_EQ(NamesIn(block + "FITend"), "44680 West Pump; 5000 ; ");
+    CHECK_EQ(NamesIn("[BuildingLabels]\nl Part0=7\n\n  st Label0=\"A = B\"  "), "7 A = B; ");
+    // As a match's own copy of the file would end there.
+    CHECK_EQ(NamesIn(block + "l Part2 = 9\nst Label2 = \"A [Campaign]\"\n"), "damaged: 44680 West Pump; 5000 ; ");
+
+    for (const std::string_view lines :
+         {"l Part0 = 7\nl Part1 = 8\nst Label1 = \"B\"", "l Part1 = 8\nst Label1 = \"B\"", "st Label0 = \"B\"",
+          "l Part0 = 4295011976\nst Label0 = \"B\"", "l Part0 = 7 8\nst Label0 = \"B\"", "l Part0 = 7\nst Label0 = B",
+          "l Part0 = 7\nst Label0 = \"B\"C\"", "l Part0 = 7"})
+    {
+        CHECK_EQ(NamesIn(std::format("[BuildingLabels]\n{}\n[Campaign]", lines)), "damaged: ");
+    }
+
+    CHECK_EQ(NamesIn("[BuildingLabels]\nl Part0 = 7\nst Label0 = \"A\"\nl Part1 = 7\nst Label1 = \"B\"\n"),
+             "damaged: 7 A; ");
+
+    std::vector<MCBuildingLabel> many;
+
+    for (size_t i = 0; i <= MCBuildingLabels::Most; i++)
+    {
+        many.push_back({.PartId = static_cast<int32_t>(i), .Text = "A"});
+    }
+
+    std::string text;
+
+    for (const std::string& line : MCBuildingLabels::Lines(many))
+    {
+        text += line + "\n";
+    }
+
+    const MCBuildingLabelsRead read = MCBuildingLabels::In(text);
+    CHECK_EQ(read.Labels.size(), MCBuildingLabels::Most);
+    CHECK(!read.IsWhole);
 }

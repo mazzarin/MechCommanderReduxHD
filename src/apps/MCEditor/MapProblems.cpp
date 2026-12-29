@@ -14,6 +14,9 @@
 #include "network/MCMapUnits.h"
 #include "platform/MCWindows1252.h"
 
+#include <algorithm>
+#include <array>
+
 namespace
 {
     /// <summary>A movement map tile's cell bits: two a cell from bit 14, the first whether it can be walked on.</summary>
@@ -427,6 +430,47 @@ namespace
     {
         return side == MCMapSide::Team1 ? 0 : 1;
     }
+
+    /// <summary>
+    /// The drop zones with a place for a unit, by what their mission's file gives them, that isn't on the map or that
+    /// <paramref name="movement"/> lets no unit go to; their teams are said on a match map. A unit walks out of most such
+    /// places when it's told to, so of a zone that a finished map came with, only its own place counts. The corners that
+    /// the map's edge cuts off (<see cref="isPastEdge"/>) are no such places of themselves: units of many of the game's
+    /// maps start there. On a map made in the editor <paramref name="movement"/> closes them.
+    /// </summary>
+    std::vector<MCBlockedDropZone> blockedDropZones(const EditorMap& map, const ScenarioMap& movement, bool isMatch)
+    {
+        const auto isClosed = [&](const MCScriptPlace& place)
+        {
+            int32_t col = 0;
+            int32_t row = 0;
+            map.worldToCell(place.X, place.Y, &col, &row);
+            return !map.isCellInGrid(col, row) || isCellBlocked(movement, col, row);
+        };
+
+        std::vector<MCBlockedDropZone> blocked;
+
+        for (const EditorObject* zone : map.dropZones)
+        {
+            const auto isTheZone = [zone](const MCMissionDropZone& came)
+            {
+                return came.At == MCMapCell{.Col = zone->cellCol, .Row = zone->cellRow} &&
+                       came.Formation.Square == zone->formation.Square;
+            };
+
+            const auto places = map.dropZonePlaces(*zone);
+
+            if (std::ranges::any_of(map.finishedDropZones[teamOf(zone->side)], isTheZone)
+                    ? isClosed(places.front())
+                    : std::ranges::any_of(places, isClosed))
+            {
+                const int32_t team = static_cast<int32_t>(teamOf(zone->side)) + 1;
+                blocked.push_back({.Zone = pieceOf(*zone, ""), .Team = isMatch ? team : 0});
+            }
+        }
+
+        return blocked;
+    }
 }
 
 bool isCellBlocked(const ScenarioMap& movement, int32_t col, int32_t row)
@@ -523,16 +567,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 
     facts.StuckUnits = stuckUnits(map, *movement);
     facts.BlockedPoints = blockedPoints(map, *movement);
-
-    for (const EditorObject* zone : map.dropZones)
-    {
-        if (isCellBlocked(*movement, zone->cellCol, zone->cellRow))
-        {
-            const int32_t team = static_cast<int32_t>(teamOf(zone->side)) + 1;
-            facts.BlockedDropZones.push_back({.Zone = pieceOf(*zone, ""), .Team = facts.IsMatch ? team : 0});
-        }
-    }
-
+    facts.BlockedDropZones = blockedDropZones(map, *movement, facts.IsMatch);
     return facts;
 }
 
@@ -558,11 +593,20 @@ std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
 
 std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& movement)
 {
+    // EB-211 fixed: the original says it of every unit on a closed cell. In the game one walks off it to an open cell
+    // that shares a side with its own; a corner isn't enough (played on a shore: 29 of 29 walked, and 0 of 38).
+    constexpr std::array<MCMapCell, 4> BESIDE = {{{.Col = -1}, {.Col = 1}, {.Row = -1}, {.Row = 1}}};
+    const auto isOpen = [&](int32_t col, int32_t row)
+    { return map.isCellInGrid(col, row) && !isCellBlocked(movement, col, row); };
+
     std::vector<MCMapPiece> stuck;
 
     for (const EditorObject* mover : map.movers)
     {
-        if (isCellBlocked(movement, mover->cellCol, mover->cellRow))
+        const auto isOpenAt = [&](const MCMapCell& by)
+        { return isOpen(mover->cellCol + by.Col, mover->cellRow + by.Row); };
+
+        if (isCellBlocked(movement, mover->cellCol, mover->cellRow) && std::ranges::none_of(BESIDE, isOpenAt))
         {
             stuck.push_back(pieceOf(*mover, objectLibrary->moverName(mover->id)));
         }

@@ -181,6 +181,8 @@ struct MCCoopCompany
     /// purchase refused or not saved; 0 for a company not yet numbered.
     /// </summary>
     uint32_t NextSeatNumber = 0;
+    /// <summary>Its account with ComStar (the workspace's SPEC-coop.md, "Trades and ComStar"; MCLogistics::ComStar).</summary>
+    MCComStarAccount ComStar;
 };
 
 /// <summary>

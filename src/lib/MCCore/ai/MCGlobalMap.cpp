@@ -201,6 +201,12 @@ auto MCGlobalMap::Read(MCFile& mapFile, std::shared_ptr<MCPriorityQueue> openLis
                                            map->NumDoorLinks));
     }
 
+    // (Every map's, 1998's editors' and ours: ground opened in the battle is numbered by its sector.)
+    if (map->SectorDim != DefaultSectorDim)
+    {
+        return std::unexpected(std::format("sectors of {} tiles, not {}", map->SectorDim, DefaultSectorDim));
+    }
+
     const uint64_t needed = count(map->Width) * count(map->Height) * (small ? 1 : 2) +
                             count(map->NumDoorInfos) * sizeof(MCDoorInfo) + count(map->NumAreas) * AreaRecordSize +
                             count(map->NumDoorLinks) * sizeof(MCDoorLink) + count(totalDoors) * DoorRecordSize +
@@ -1504,11 +1510,20 @@ auto MCGlobalMap::GetPathCost(int32_t startArea, int32_t goalArea) const -> int3
 auto MCGlobalMap::CloseDoor(int32_t door) -> void
 {
     Doors[static_cast<size_t>(door)].Open = 0;
+    GroundChanged();
+}
+
+auto MCGlobalMap::GroundChanged() -> void
+{
+    NoWay.reset();
+    NoWayRound.reset();
+    OpenedGroups.reset();
 }
 
 auto MCGlobalMap::CloseArea(int32_t area) -> void
 {
     Areas[static_cast<size_t>(area)].Closed = 1;
+    GroundChanged();
 
     for (const MCDoorInfo& info : AreaDoors(area))
     {

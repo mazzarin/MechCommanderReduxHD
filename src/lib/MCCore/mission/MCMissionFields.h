@@ -313,6 +313,41 @@ namespace MCMissionFields
             }
         }
 
+        /// <summary>
+        /// Things that each have a place: the place alone, or a structure with it and what <paramref name="describe"/>
+        /// says.
+        /// </summary>
+        template <typename T, typename Describer>
+        void Places(std::string_view key, std::vector<T>& values, size_t most, Describer&& describe)
+        {
+            const MCNodeRef node = ListMember(key, most, "places");
+
+            for (size_t i = 0; node.has_value() && i < node->get().Items.size(); i++)
+            {
+                const MCJsonNode& item = node->get().Items[i];
+                const std::string path = std::format("{}/{}", key, i);
+                T value;
+
+                if (item.Value.is_object())
+                {
+                    Inside(item, path, value,
+                           [&describe](auto& inside, auto& thing)
+                           {
+                               inside.Cell("at", thing.At);
+                               describe(inside, thing);
+                           });
+                }
+                else
+                {
+                    NotePlace(path, item.Start);
+                    // One that isn't a place keeps its number, and its mistake is noted.
+                    value.At = CellOf(item, key).value_or(MCMapCell{});
+                }
+
+                values.push_back(std::move(value));
+            }
+        }
+
         /// <summary>Names of other things, each once, checked once the whole text is read.</summary>
         void Names(std::string_view key, std::vector<std::string>& names, size_t most)
         {
@@ -989,6 +1024,29 @@ namespace MCMissionFields
             MCOrderedJson list = MCOrderedJson::array();
             std::ranges::transform(cells, std::back_inserter(list), Json);
             Put(key, std::move(list), !cells.empty());
+        }
+
+        template <typename T, typename Describer>
+        void Places(std::string_view key, const std::vector<T>& values, size_t, Describer&& describe)
+        {
+            MCOrderedJson list = MCOrderedJson::array();
+
+            for (const T& value : values)
+            {
+                const MCOrderedJson more = Written(value, describe);
+                MCOrderedJson thing = Json(value.At);
+
+                if (!more.empty())
+                {
+                    thing = MCOrderedJson::object();
+                    thing["at"] = Json(value.At);
+                    thing.update(more);
+                }
+
+                list.push_back(std::move(thing));
+            }
+
+            Put(key, std::move(list), !values.empty());
         }
 
         void Names(std::string_view key, const std::vector<std::string>& names, size_t)

@@ -462,11 +462,11 @@ namespace
     /// <summary>
     /// Port-only (CLASSIC): whether the app's picture <paramref name="source"/> is one 1998 had none of, made from 1998's
     /// and beside them (the room's ALL and CAMPAIGN; the results' DONE, REMATCH, RETRY SAME FORCE and CHANGE FORCE, and
-    /// their players' tabs): drawn as they are, from their pixels or HD.
+    /// their players' tabs; TRADE's lamps): drawn as they are, from their pixels or HD.
     /// </summary>
     bool IsMadeFrom1998(std::string_view source)
     {
-        constexpr std::array<std::string_view, 2> Made = {"art/room_", "art/results_"};
+        constexpr std::array<std::string_view, 3> Made = {"art/room_", "art/results_", "art/trade_"};
         return std::ranges::any_of(Made, [source](std::string_view start) { return source.starts_with(start); });
     }
 
@@ -989,6 +989,11 @@ namespace
     std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> FindPiece(const MCRmlArt::MCWide& wide,
                                                                             uint64_t pageHash)
     {
+        if (wide.TodaysHdAlone)
+        {
+            return std::nullopt;
+        }
+
         const std::shared_ptr<const MCHdArt::Frame> frame =
             MCHdArt::FindNamedPicture(MCHdArt::PieceHash(pageHash, wide.Top), wide.Width, wide.Height);
 
@@ -1028,12 +1033,12 @@ namespace
 
         if (pageHash != wide.Retail.Pixels)
         {
-            return copy.has_value() ? MCPieceSet::None : MCPieceSet::OwnPixels;
+            return copy.has_value() || wide.TodaysHdAlone ? MCPieceSet::None : MCPieceSet::OwnPixels;
         }
 
         if (!copy.has_value())
         {
-            return MCPieceSet::Pixels;
+            return wide.TodaysHdAlone ? MCPieceSet::None : MCPieceSet::Pixels;
         }
 
         if (*copy == wide.Retail.HdCopy)
@@ -1041,7 +1046,7 @@ namespace
             return MCPieceSet::Hd;
         }
 
-        return *copy == wide.Retail.EarlierHdCopy ? MCPieceSet::EarlierHd : MCPieceSet::None;
+        return *copy == wide.Retail.EarlierHdCopy && !wide.TodaysHdAlone ? MCPieceSet::EarlierHd : MCPieceSet::None;
     }
 
     /// <summary>A clear picture reported at <paramref name="wide"/>'s piece's size: what's under it shows.</summary>
@@ -1100,9 +1105,16 @@ namespace
                          static_cast<int>(BigEndian(bytes, PngWidthAt + sizeof(uint32_t)))};
     }
 
-    /// <summary>A PNG's pixels in RGBA8, premultiplied, filtered when drawn at another size if <paramref name="smooth"/>.</summary>
-    std::expected<std::shared_ptr<const MCUiTexture>, std::string> DecodePng(const std::vector<char>& bytes,
-                                                                             std::string_view path, bool smooth = true)
+    /// <summary>A picture's pixels in RGBA8, premultiplied.</summary>
+    struct MCPixels
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        std::vector<uint8_t> Rgba;
+    };
+
+    /// <summary>A PNG's pixels.</summary>
+    std::expected<MCPixels, std::string> DecodePngPixels(const std::vector<char>& bytes, std::string_view path)
     {
         // The stream is the load's to close (SDL's closeio).
         SDL_IOStream* stream = SDL_IOFromConstMem(bytes.data(), bytes.size());
@@ -1137,10 +1149,21 @@ namespace
             }
         }
 
-        const int width = rgba->w;
-        const int height = rgba->h;
-        rgba.reset();
-        return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), smooth);
+        return MCPixels{.Width = rgba->w, .Height = rgba->h, .Rgba = std::move(pixels)};
+    }
+
+    /// <summary>A PNG's picture, filtered when drawn at another size if <paramref name="smooth"/>.</summary>
+    std::expected<std::shared_ptr<const MCUiTexture>, std::string> DecodePng(const std::vector<char>& bytes,
+                                                                             std::string_view path, bool smooth = true)
+    {
+        std::expected<MCPixels, std::string> read = DecodePngPixels(bytes, path);
+
+        if (!read)
+        {
+            return std::unexpected(read.error());
+        }
+
+        return MCRmlRecorder::MakeTexture(read->Width, read->Height, std::move(read->Rgba), smooth);
     }
 
     // Port-only: the labels painted into 1998's pictures and the fan campaigns' own (MCRmlRecorder::MCLabels), made by
@@ -1375,6 +1398,24 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: an HD piece's picture of <paramref name="piece"/>, a band's (its top past 0) with its first and last rows
+    /// clear: the page under it shows there, whose own picture goes on past the band's edge and so is drawn between its two
+    /// rows at a window's pixel lying on the edge, where a piece has but its own.
+    /// </summary>
+    std::shared_ptr<const MCUiTexture> PieceTexture(MCPixels piece, const MCRmlArt::MCWide& wide)
+    {
+        const size_t row = static_cast<size_t>(piece.Width) * PixelBytes;
+
+        if (wide.Top > 0 && piece.Height > wide.Height && piece.Rgba.size() >= row * 2)
+        {
+            std::fill_n(piece.Rgba.begin(), row, uint8_t{0});
+            std::fill_n(piece.Rgba.rbegin(), row, uint8_t{0});
+        }
+
+        return MCRmlRecorder::MakeTexture(piece.Width, piece.Height, std::move(piece.Rgba), true);
+    }
+
+    /// <summary>
     /// Port-only: the app's piece <paramref name="wide"/> names, of <paramref name="set"/> (a fan campaign's own page's,
     /// its pixels hashed to <paramref name="pageHash"/>, by its name among them); clear when the app has none. Pixels are
     /// drawn at another size as 1998's pictures are. Any thread.
@@ -1415,15 +1456,19 @@ namespace
             return std::unexpected(bytes.error());
         }
 
-        std::expected<std::shared_ptr<const MCUiTexture>, std::string> texture =
-            DecodePng(*bytes, path, set == MCPieceSet::EarlierHd || set == MCPieceSet::Hd);
+        std::expected<MCPixels, std::string> piece = DecodePngPixels(*bytes, path);
 
-        if (!texture)
+        if (!piece)
         {
-            return std::unexpected(texture.error());
+            return std::unexpected(piece.error());
         }
 
-        return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = wide.Width, .Height = wide.Height};
+        const bool hd = set == MCPieceSet::EarlierHd || set == MCPieceSet::Hd;
+        return MCRmlRecorder::MCLoaded{
+            .Texture = hd ? PieceTexture(std::move(*piece), wide)
+                          : MCRmlRecorder::MakeTexture(piece->Width, piece->Height, std::move(piece->Rgba), false),
+            .Width = wide.Width,
+            .Height = wide.Height};
     }
 
     /// <summary>
@@ -1441,7 +1486,8 @@ namespace
             if (std::vector<uint8_t> rgba = DecodedColors(shape, colors); !rgba.empty())
             {
                 return MCRmlRecorder::MCLoaded{
-                    .Texture = MCRmlRecorder::MakeTexture(shape.Width, shape.Height, std::move(rgba), true),
+                    .Texture =
+                        PieceTexture({.Width = shape.Width, .Height = shape.Height, .Rgba = std::move(rgba)}, wide),
                     .Width = wide.Width,
                     .Height = wide.Height,
                 };
@@ -3440,7 +3486,8 @@ namespace
             const auto now = std::chrono::steady_clock::now();
             // Port-only (MCRmlArt::WideScheme): a wide page's piece is the pack's picture named for the page and band.
             const std::optional<MCRmlArt::MCWide> wide = MCRmlArt::WideOf(part->Source);
-            const uint64_t hash = wide.has_value() ? MCHdArt::PieceHash(part->Hash, wide->Top) : part->Hash;
+            const bool packPiece = wide.has_value() && !wide->TodaysHdAlone;
+            const uint64_t hash = packPiece ? MCHdArt::PieceHash(part->Hash, wide->Top) : part->Hash;
             // The page's own HD copy too, where the app's piece may go over it (PieceSetOf looks at it below).
             const bool pageToo = wide.has_value() && !wide->AppPiece.empty();
 
@@ -3457,7 +3504,7 @@ namespace
                 part->Asked = true;
                 part->AskedAt = now;
 
-                if (wide.has_value())
+                if (packPiece)
                 {
                     MCHdArt::ReadNamedPictureAhead(hash, wide->Width, wide->Height, MCHdArt::ReadAs::Load);
                 }
@@ -4234,10 +4281,10 @@ namespace MCRmlArt
 
     std::string WideSource(const MCWide& wide)
     {
-        return std::format("{}{}{}{}{}{}{}{:016x}{}{:016x}{}{:016x}{}{}{}{}", WideScheme, wide.Top, WideMark,
+        return std::format("{}{}{}{}{}{}{}{:016x}{}{:016x}{}{:016x}{}{:d}{}{}{}{}", WideScheme, wide.Top, WideMark,
                            wide.Width, WideMark, wide.Height, WideMark, wide.Retail.Pixels, WideMark,
-                           wide.Retail.HdCopy, WideMark, wide.Retail.EarlierHdCopy, WideMark, wide.AppPiece, WideMark,
-                           wide.Page);
+                           wide.Retail.HdCopy, WideMark, wide.Retail.EarlierHdCopy, WideMark, wide.TodaysHdAlone,
+                           WideMark, wide.AppPiece, WideMark, wide.Page);
     }
 
     std::optional<uint64_t> HdCopyHash(std::span<const uint8_t> pixels, int32_t width, int32_t height)
@@ -4269,8 +4316,9 @@ namespace MCRmlArt
             return std::nullopt;
         }
 
-        // Top, width, height, retail's hash and its HD copies', app piece; the page the rest (its own source).
-        constexpr size_t Fields = 7;
+        // Top, width, height, retail's hash and its HD copies', whether today's HD's alone, app piece; the page the rest
+        // (its own source).
+        constexpr size_t Fields = 8;
         constexpr int HexBase = 16;
         constexpr int DecimalBase = 10;
         std::array<std::string_view, Fields> fields;
@@ -4289,7 +4337,7 @@ namespace MCRmlArt
             rest.remove_prefix(mark + 1);
         }
 
-        MCWide wide{.AppPiece = std::string(fields[6]), .Page = std::string(rest)};
+        MCWide wide{.AppPiece = std::string(fields[7]), .Page = std::string(rest), .TodaysHdAlone = fields[6] == "1"};
         const auto number = [](std::string_view text, auto& value, int base)
         {
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);

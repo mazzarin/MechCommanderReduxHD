@@ -268,10 +268,14 @@ TEST_CASE("reports' backend: a crash's record cut short says nothing of the line
 // to: there the backend's reading of them is left to a real crash.
 TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user folder, which the next start reads")
 {
+    // The driver's error on the crashing thread, which the black box keeps.
+    constexpr std::string_view driverError = "vkQueueSubmit VK_ERROR_DEVICE_LOST";
+
     if (const auto crashFolder = MCTest::Option(CrashFolderOption))
     {
         // The crashing run: its backend points the crash handler at the user folder, as the game's does.
-        const auto backend = MCMakeTelemetryBackend(MCFileSystem::FromUtf8(*crashFolder), UnusedServer);
+        MCTelemetry::SetBackend(MCMakeTelemetryBackend(MCFileSystem::FromUtf8(*crashFolder), UnusedServer));
+        SDL_SetError("%s", driverError.data());
         std::abort();
     }
 
@@ -309,6 +313,11 @@ TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user fo
         std::ranges::any_of(crash->Frames, [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
     CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('\\'); }));
     CHECK(!crash->What.contains('\\'));
+
+    // It's near the box's start: this many bytes of it are enough.
+    const std::span<std::byte> box = backend->MapBlackBox(BoxBytes);
+    REQUIRE(box.size() == BoxBytes);
+    CHECK(std::string_view(reinterpret_cast<const char*>(box.data()), box.size()).contains(driverError));
 }
 #elifdef __linux__
 namespace

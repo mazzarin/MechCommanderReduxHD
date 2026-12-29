@@ -18,6 +18,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBuildingName.h"
 #include "object/MCMoverGroup.h"
 #include "ui/MCRmlDialog.h"
 
@@ -664,6 +665,20 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     copy.Block("Script", " could not find Script Block ", " could not write Script Block ");
     copy.String("ScenarioScript", 0x4f, " could not find ScenarioScript in Script Block ",
                 " could not write ScenarioScript in Script Block ");
+
+    // Port-only (Redux HD): the names the map maker gave its buildings, whose numbers are the map's and stay. A mission
+    // without any has the file it always had.
+    const std::vector<std::string> labels = MCBuildingLabels::Lines(MCBuildingLabelsOf(in));
+
+    if (!labels.empty())
+    {
+        check(out.WriteText("\r\n") > 0, " could not write the buildings' names ");
+    }
+
+    for (const std::string& line : labels)
+    {
+        check(out.WriteText(line + "\r\n") > 0, " could not write the buildings' names ");
+    }
 
     // Port-only (Redux HD): a co-op match's mission units' control: the server's, or the other games' (as a match's).
     const uint32_t coopControlType = MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0 ? 2 : 3;

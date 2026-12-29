@@ -2,6 +2,7 @@
 #include "SelectTool.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorWindow.h"
 #include "PlaceObjectTool.h"
 #include "X87Extended.h"
 
@@ -34,15 +35,6 @@ namespace
     {
         const EditorTile* tile = map.getTile(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE);
         return tile != nullptr && tile->selected;
-    }
-
-    /// <summary>
-    /// Where on the screen the pointer was at the message being handled. The view's own position also changes as a drag
-    /// near its edge scrolls it.
-    /// </summary>
-    CPoint messagePoint()
-    {
-        return CPoint(static_cast<LPARAM>(GetMessagePos()));
     }
 }
 
@@ -196,7 +188,7 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
                         // moves it at the press, so a click that only selects a building puts its middle on the cell
                         // clicked.
                         moveTool->canApply(map, x, y, keys);
-                        pressPoint = messagePoint();
+                        pressPoint = messagePointerOnScreen();
                         dragged = false;
                         pressedObject = object;
                         return true;
@@ -307,9 +299,10 @@ bool SelectTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
 bool SelectTool::isDragged()
 {
-    const CSize moved = messagePoint() - pressPoint;
-    dragged =
-        dragged || std::abs(moved.cx) > GetSystemMetrics(SM_CXDRAG) || std::abs(moved.cy) > GetSystemMetrics(SM_CYDRAG);
+    // On the screen: the view's own position also changes as a drag near its edge scrolls it.
+    const CSize moved = messagePointerOnScreen() - pressPoint;
+    const CSize least = dragDistance();
+    dragged = dragged || std::abs(moved.cx) > least.cx || std::abs(moved.cy) > least.cy;
     return dragged;
 }
 

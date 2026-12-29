@@ -130,41 +130,28 @@ target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)
 target_precompile_headers(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 target_link_libraries(MCRedux PRIVATE MCCore CURL::libcurl)
 
-# Port-only: the map editor's program beside the game's, as MCEditor.exe is on Windows: its core, and so the map command
-# (--map, apps/MCEditor/MapCommand.h), without its windows.
-add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
-                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp ${MC_SRC}/apps/MCRedux/MCAppImage.cpp
-                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp ${MC_HOME_SEARCH_SOURCES})
-target_link_libraries(MCEditor PRIVATE mc_editor MCCore)
-
-# A crash's places have their lines, as Windows' .pdb files give them, in the programs as built, which the run keeps.
-# The AppImage's are stripped of them (appimage.sh).
-foreach(program_part IN ITEMS MCCore mc_editor MCRedux MCEditor)
-  target_compile_options(${program_part} PRIVATE -g1)
-endforeach()
-
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
-# The map editor's core's tests see its headers as the library builds them. The Mac's list again (src/mac/CMakeLists.txt),
-# which the Mac editor's window is adding to on a branch of its own: once that's in, the two become one in src/cmake.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/CampaignPlayTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorEventTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
-                            SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore CURL::libcurl)
+
+# Port-only: the map editor's program beside the game's, as MCEditor.exe is on Windows: its window, and the map command
+# (--map, apps/MCEditor/MapCommand.h). The AppImage has it for the command alone, without the window's documents.
+include(${MC_SRC}/cmake/editor_window.cmake)
+add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCEditorApp.cpp
+                        ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp ${MC_SRC}/apps/MCRedux/MCRestart.cpp
+                        ${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp
+                        ${MC_HOME_SEARCH_SOURCES})
+target_link_libraries(MCEditor PRIVATE mc_editor_window mc_editor MCCore)
+add_dependencies(MCEditor mc_editor_ui)
+
+# A crash's places have their lines, as Windows' .pdb files give them, in the programs as built, which the run keeps.
+# The AppImage's are stripped of them (appimage.sh).
+foreach(program_part IN ITEMS MCCore mc_editor mc_editor_window MCRedux MCEditor)
+  target_compile_options(${program_part} PRIVATE -g1)
+endforeach()
 
 # The remade menus' files in a ui folder beside the programs, copied again whenever one changes.
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_ui.stamp

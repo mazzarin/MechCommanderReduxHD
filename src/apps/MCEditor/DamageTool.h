@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <vector>
 
 #include "BrushTool.h"
 #include "StaticObject.h"
@@ -99,7 +100,7 @@ private:
     /// <summary>Records <paramref name="object"/> and gives it the tool's look.</summary>
     void damageObject(EditorObject& object);
     /// <summary>The objects then the drop zones, the lists the tool works on.</summary>
-    static std::list<EditorObject*> placedObjects(const EditorMap& map);
+    static std::vector<EditorObject*> placedObjects(const EditorMap& map);
 
     /// <summary>The Damage tool rather than the Repair tool (+0x81c).</summary>
     bool damage;

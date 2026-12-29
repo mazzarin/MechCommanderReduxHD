@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "EditorWindow.h"
 #include "EditorMap.h"
+#include "EditorTheme.h"
 #include "PlaceObjectTool.h"
+#include "ViewTools.h"
 
 // The editor's window as the map and the tools use it (portable/PortableWindow.cpp has them without one).
 
@@ -9,6 +11,13 @@ namespace
 {
     /// <summary>The caption of the questions ("MCEditor").</summary>
     inline constexpr UINT QUESTION_CAPTION = 2;
+
+    /// <summary>The main window.</summary>
+    HWND mainWindow()
+    {
+        CWnd* window = AfxGetMainWnd();
+        return window != nullptr ? window->m_hWnd : nullptr;
+    }
 }
 
 CView* EditorMap::activeView()
@@ -48,4 +57,37 @@ void endViewDrag()
             ::SendMessage(view->m_hWnd, WM_LBUTTONUP, 0, 0);
         }
     }
+}
+
+CPoint pointerOnScreen()
+{
+    CPoint point;
+    GetCursorPos(&point);
+    return point;
+}
+
+CPoint messagePointerOnScreen()
+{
+    return CPoint(static_cast<LPARAM>(GetMessagePos()));
+}
+
+CSize dragDistance()
+{
+    return {GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)};
+}
+
+int32_t mapPixelScale()
+{
+    return EditorTheme::get().mapScale();
+}
+
+void scrollMapView(const POINT& delta)
+{
+    ::SendMessage(mainWindow(), WM_EDITOR_SCROLL_VIEW, 0, reinterpret_cast<LPARAM>(&delta));
+}
+
+void zoomMapView(bool zoomIn, const POINT& centre)
+{
+    ::SendMessage(mainWindow(), WM_COMMAND, zoomIn ? ID_ZOOM_IN : ID_ZOOM_OUT, 0);
+    ::SendMessage(mainWindow(), WM_EDITOR_SCROLL_VIEW, 1, reinterpret_cast<LPARAM>(&centre));
 }

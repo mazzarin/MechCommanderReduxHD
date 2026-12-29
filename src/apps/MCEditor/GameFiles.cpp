@@ -6,7 +6,6 @@
 #include "logistics/MCAddedMaps.h"
 
 #include <algorithm>
-#include <cstring>
 #include <fstream>
 #include <set>
 #include <span>
@@ -21,11 +20,6 @@ namespace
     /// <summary>Where a map's heights are, whose name is its ground's.</summary>
     constexpr std::string_view GROUND_FOLDER = "data\\terrain\\";
     constexpr std::string_view GROUND_EXTENSION = ".elv";
-    /// <summary>
-    /// The largest file taken from an archive, in bytes: what a damaged directory says isn't trusted. The largest of the
-    /// maps' and missions' is under a megabyte.
-    /// </summary>
-    constexpr size_t LARGEST_FILE = 64 * 1024 * 1024;
 
     std::string lower(std::string_view text)
     {
@@ -64,6 +58,39 @@ namespace
         return whole.substr(0, whole.size() - extension.size());
     }
 
+    /// <summary>The <paramref name="size"/> bytes at <paramref name="offset"/> of a file; none when they can't be read.</summary>
+    std::optional<std::vector<uint8_t>> readFrom(const fs::path& path, size_t offset, size_t size)
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::vector<uint8_t> bytes(size);
+
+        if (!file.seekg(static_cast<std::streamoff>(offset)) ||
+            !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size)))
+        {
+            return std::nullopt;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// A file of <paramref name="archive"/>, <paramref name="stored"/> bytes there and <paramref name="size"/> unpacked:
+    /// the same when it isn't packed. None when it is damaged.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> readArchived(const fs::path& archive, size_t offset, size_t stored, size_t size)
+    {
+        std::optional<std::vector<uint8_t>> packed = readFrom(archive, offset, stored);
+
+        if (!packed.has_value() || stored == size)
+        {
+            return packed;
+        }
+
+        std::vector<uint8_t> bytes(size);
+        const int32_t unpacked = LZDecomp(std::span<uint8_t>(bytes), std::span<const uint8_t>(*packed));
+        return unpacked >= 0 && static_cast<size_t>(unpacked) == size ? std::optional(std::move(bytes)) : std::nullopt;
+    }
+
     /// <summary>The names in <paramref name="folder"/> with <paramref name="extension"/> of <paramref name="files"/>, by path.</summary>
     template <typename Entries>
     std::vector<std::string> namesIn(const Entries& files, std::string_view folder, std::string_view extension)
@@ -84,6 +111,17 @@ namespace
 
         return names;
     }
+}
+
+std::optional<std::vector<uint8_t>> archivedFile(const fs::path& archive, std::string_view gamePath)
+{
+    const std::vector<FILEENTRY> directory = archiveDirectory(archive);
+    const auto entry =
+        std::ranges::find(directory, lower(gamePath), [](const FILEENTRY& record) { return lower(record.name); });
+    return entry != directory.end()
+               ? readArchived(archive, static_cast<size_t>(entry->offset), static_cast<size_t>(entry->size),
+                              static_cast<size_t>(entry->realSize))
+               : std::nullopt;
 }
 
 GameFiles::GameFiles(const CString& folder) : _folder(folder)
@@ -144,38 +182,12 @@ void GameFiles::readAddedMaps()
 
 void GameFiles::readDirectory(const fs::path& archive)
 {
-    std::ifstream file(archive, std::ios::binary);
-    std::error_code error;
-    const uintmax_t size = fs::file_size(archive, error);
-    int32_t count = 0;
-
-    if (error || !file.read(reinterpret_cast<char*>(&count), sizeof(count)) || count <= 0 ||
-        static_cast<uintmax_t>(count) > size / sizeof(FILEENTRY))
+    for (const FILEENTRY& record : archiveDirectory(archive))
     {
-        return;
-    }
-
-    std::vector<FILEENTRY> directory(static_cast<size_t>(count));
-
-    if (!file.read(reinterpret_cast<char*>(directory.data()),
-                   static_cast<std::streamsize>(directory.size() * sizeof(FILEENTRY))))
-    {
-        return;
-    }
-
-    for (const FILEENTRY& record : directory)
-    {
-        const bool inFile = record.offset >= 0 && record.size >= 0 && record.realSize >= 0 &&
-                            static_cast<uintmax_t>(record.offset) + static_cast<uintmax_t>(record.size) <= size;
-
-        if (inFile && static_cast<size_t>(record.realSize) <= LARGEST_FILE)
-        {
-            const std::string_view path(record.name, strnlen(record.name, sizeof(record.name)));
-            _entries.try_emplace(lower(path), Entry{.archive = _archives.size(),
-                                                    .offset = static_cast<size_t>(record.offset),
-                                                    .stored = static_cast<size_t>(record.size),
-                                                    .unpacked = static_cast<size_t>(record.realSize)});
-        }
+        _entries.try_emplace(lower(record.name), Entry{.archive = _archives.size(),
+                                                       .offset = static_cast<size_t>(record.offset),
+                                                       .stored = static_cast<size_t>(record.size),
+                                                       .unpacked = static_cast<size_t>(record.realSize)});
     }
 
     _archives.push_back(archive);
@@ -224,26 +236,12 @@ std::optional<size_t> GameFiles::sizeOf(std::string_view gamePath) const
 
 std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) const
 {
-    const auto readFrom = [](const fs::path& path, size_t offset, size_t size) -> std::optional<std::vector<uint8_t>>
-    {
-        std::ifstream file(path, std::ios::binary);
-        std::vector<uint8_t> bytes(size);
-
-        if (!file.seekg(static_cast<std::streamoff>(offset)) ||
-            !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size)))
-        {
-            return std::nullopt;
-        }
-
-        return bytes;
-    };
-
     if (isLoose(gamePath))
     {
         const fs::path path = filePath(loosePath(gamePath));
         std::error_code error;
         const uintmax_t size = fs::file_size(path, error);
-        return error || size > LARGEST_FILE ? std::nullopt : readFrom(path, 0, static_cast<size_t>(size));
+        return error || size > LARGEST_GAME_FILE ? std::nullopt : readFrom(path, 0, static_cast<size_t>(size));
     }
 
     const std::string path = lower(gamePath);
@@ -255,17 +253,7 @@ std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) c
     }
 
     const Entry& entry = found->second;
-    std::optional<std::vector<uint8_t>> stored = readFrom(_archives[entry.archive], entry.offset, entry.stored);
-
-    if (!stored.has_value() || entry.stored == entry.unpacked)
-    {
-        return stored;
-    }
-
-    std::vector<uint8_t> bytes(entry.unpacked);
-    const int32_t unpacked = LZDecomp(std::span<uint8_t>(bytes), std::span<const uint8_t>(*stored));
-    return unpacked >= 0 && static_cast<size_t>(unpacked) == entry.unpacked ? std::optional(std::move(bytes))
-                                                                            : std::nullopt;
+    return readArchived(_archives[entry.archive], entry.offset, entry.stored, entry.unpacked);
 }
 
 std::optional<std::vector<uint8_t>> GameFiles::readAdded(const std::string& path) const

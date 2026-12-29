@@ -9,6 +9,7 @@
 #include "UnitBrain.h"
 #include "X87Extended.h"
 #include "ai/move.h"
+#include "resource.h"
 
 #include <algorithm>
 #include <iterator>
@@ -388,7 +389,7 @@ void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorO
     }
 }
 
-void EditorMap::refillCells(int32_t col, int32_t row)
+void EditorMap::refillCells(const RECT& cells)
 {
     // Two footprints meet only this near.
     constexpr int32_t REACH = 8;
@@ -397,7 +398,8 @@ void EditorMap::refillCells(int32_t col, int32_t row)
     {
         for (EditorObject* object : *list)
         {
-            if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
+            if (object->cellCol <= cells.left - REACH || object->cellCol >= cells.right + REACH ||
+                object->cellRow <= cells.top - REACH || object->cellRow >= cells.bottom + REACH)
             {
                 continue;
             }
@@ -503,10 +505,42 @@ LostReferences EditorMap::referencesTo(const EditorObject& object)
     return found;
 }
 
-void EditorMap::loseReferences(const LostReferences& lost)
+bool EditorMap::askToChangeSide(const EditorObject& unit, const LostReferences& lost,
+                                const std::function<bool(const CString&)>& ask)
 {
-    std::ranges::for_each(lost.objectives, [this](Objective* objective) { loseObjective(*objective); });
-    std::ranges::for_each(lost.units, &MoverObject::resetBrain);
+    const CString name = objectLibrary->moverName(unit.id);
+
+    for (const Objective* objective : lost.objectives)
+    {
+        CString question;
+        question.Format(IDS_THIS_S_IS_THE, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(objective->name));
+
+        if (!ask(question))
+        {
+            return false;
+        }
+    }
+
+    for (const MoverObject* other : lost.units)
+    {
+        const CString otherName = objectLibrary->moverName(other->id);
+        CString question;
+        question.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(otherName),
+                        static_cast<LPCTSTR>(otherName));
+
+        if (!ask(question))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+std::optional<LostReferences> EditorMap::askToChangeSide(const EditorObject& unit)
+{
+    LostReferences lost = referencesTo(unit);
+    return askToChangeSide(unit, lost, &EditorMap::ask) ? std::optional(std::move(lost)) : std::nullopt;
 }
 
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
@@ -609,10 +643,10 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             for (ControlLink* link : controlLinks)
             {
-                if (link->isFor(object) || link->isLinked(object))
+                // A control's and a power station's.
+                if (link->isLinked(object))
                 {
                     link->removeLinked(object);
-                    break;
                 }
             }
         }
@@ -626,7 +660,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             objects.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -637,7 +671,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             dropZones.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -704,7 +738,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
         {
             delete *it;
             movers.erase(it);
-            refillCells(col, row);
+            refillCells({col, row, col, row});
             return true;
         }
     }
@@ -722,6 +756,44 @@ bool EditorMap::removeAnyObject(const EditorObject& object, bool checkReferences
     return removeObject(object, checkReferences);
 }
 
+void EditorMap::removeObjects(const std::vector<EditorObject*>& group)
+{
+    if (group.empty())
+    {
+        return;
+    }
+
+    RECT cells{group.front()->cellCol, group.front()->cellRow, group.front()->cellCol, group.front()->cellRow};
+
+    for (const EditorObject* object : group)
+    {
+        if (objectIdClass(object->id) == OBJECT_CLASS_TURRET)
+        {
+            turretCount--;
+        }
+
+        setFootprintCells(object->id, object->cellCol, object->cellRow, nullptr);
+        cells.left = (std::min)(cells.left, static_cast<LONG>(object->cellCol));
+        cells.top = (std::min)(cells.top, static_cast<LONG>(object->cellRow));
+        cells.right = (std::max)(cells.right, static_cast<LONG>(object->cellCol));
+        cells.bottom = (std::max)(cells.bottom, static_cast<LONG>(object->cellRow));
+    }
+
+    const std::unordered_set<const EditorObject*> going(group.begin(), group.end());
+
+    for (std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        list->remove_if([&going](const EditorObject* object) { return going.contains(object); });
+    }
+
+    for (const EditorObject* object : going)
+    {
+        delete object;
+    }
+
+    refillCells(cells);
+}
+
 ControlLink* EditorMap::controlLinkFor(const EditorObject& controller)
 {
     for (ControlLink* link : controlLinks)
@@ -733,6 +805,12 @@ ControlLink* EditorMap::controlLinkFor(const EditorObject& controller)
     }
 
     return nullptr;
+}
+
+bool EditorMap::isPlantInUse(const EditorObject& object)
+{
+    const ControlLink* const link = objectLibrary->isIdlePlant(object.id) ? controlLinkFor(object) : nullptr;
+    return link != nullptr && !link->linked.empty();
 }
 
 ControlLink* EditorMap::controlLinkWith(const EditorObject& object)
@@ -837,6 +915,13 @@ std::list<EditorObject*>& EditorMap::listOf(const EditorObject& object)
 
 EditorObject* EditorMap::findLike(const EditorObject& object)
 {
+    // The one that stands on the cell, but for one that shares it with an area's flag.
+    if (EditorObject* const there = objectAtCell(object.cellCol, object.cellRow);
+        there != nullptr && there->isLike(object))
+    {
+        return there;
+    }
+
     const std::list<EditorObject*>& list = listOf(object);
     const auto found =
         std::ranges::find_if(list, [&object](const EditorObject* other) { return other->isLike(object); });
@@ -890,7 +975,7 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     }
 
     // A control structure's links follow it; a linked structure is linked again on its new cell.
-    ControlLink* relink = nullptr;
+    std::vector<ControlLink*> relink;
     const int32_t objectClass = objectIdClass(object.id);
     // Port: not what covers its old cell, as in the original: a building's links went with a unit beside it.
     EditorObject* structure = isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE ? nullptr : &object;
@@ -914,9 +999,8 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
         {
             if (link != own && link->isLinked(*structure))
             {
-                relink = link;
+                relink.push_back(link);
                 link->removeLinked(*structure);
-                break;
             }
         }
 
@@ -931,11 +1015,11 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     setFootprintCells(object.id, col, row, &object);
     object.cellCol = col;
     object.cellRow = row;
-    refillCells(oldCol, oldRow);
+    refillCells({oldCol, oldRow, oldCol, oldRow});
 
-    if (relink != nullptr)
+    for (ControlLink* const link : relink)
     {
-        relink->addLinked(*structure);
+        link->addLinked(*structure);
     }
 
     return true;

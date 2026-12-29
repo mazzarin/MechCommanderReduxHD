@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "EditorAction.h"
+#include "ObjectSettingsAction.h"
 #include "mission/MCMissionForce.h"
 
 class MoverObject;
@@ -31,6 +32,13 @@ private:
 };
 
 /// <summary>
+/// Gives <paramref name="map"/> the starting force <paramref name="force"/> and the shop <paramref name="shop"/>: one step
+/// to undo, named <paramref name="name"/>, or none when neither is new.
+/// </summary>
+std::unique_ptr<SoloStartAction> startSolo(const std::string& name, SingleMap& map, const MCMissionForce& force,
+                                           const MCMissionShop& shop);
+
+/// <summary>
 /// The new equipment of some of a map's units: what each had, swapped in and out with the variant it was for, which may
 /// have changed with it.
 /// </summary>
@@ -44,12 +52,9 @@ public:
     bool undo() override;
 
 private:
-    /// <summary>A unit by its look and its cell: another step may have made it again.</summary>
     struct Unit
     {
-        uint32_t id = 0;
-        int32_t col = 0;
-        int32_t row = 0;
+        ObjectPlace of;
         std::optional<std::vector<MCNamedCount>> equipment;
         /// <summary>A 'Mech's variant; none for a vehicle.</summary>
         std::optional<int32_t> variant;

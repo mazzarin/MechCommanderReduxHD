@@ -80,13 +80,6 @@ namespace
         MCSetting{.Key = "HDStops", .Value = GHdStops},
         // HDSmoothMotion has walking mechs and the view glide between the original's pixels (camera/MCCamera.h).
         MCSetting{.Key = "HDSmoothMotion", .Value = GHdSmoothMotion},
-        // MechBraking (gameplay) has mechs brake to a halt through their stopping art (sprite/MCMechStops.h), never in a
-        // match. Off by default (7 Dec: it slowed captures and held up falls), for players who had it on too.
-        MCSetting{.Key = "MechBraking",
-                  .Value = GMechBraking,
-                  .Personal = 0,
-                  .Gameplay = true,
-                  .DefaultBelow = PrefsBrakingOff},
         // BetterPathfinding (gameplay) has the player's running units find their way as a group: the shortest walk, round
         // slower ones, each to a spot of its own (object/MCGroupMoves.h). A match plays its host's.
         MCSetting{.Key = "BetterPathfinding", .Value = GBetterPathfinding, .Gameplay = true},
@@ -179,16 +172,9 @@ auto MCHdSettings::Default(const MCSetting& setting) -> int32_t
 
 auto MCHdSettings::Read(MCFitIniFile& file) -> void
 {
-    // Missing: a file from before PrefsVersion (main/MCSystemConfig.h).
-    const int32_t format = file.Read<int32_t>("PrefsVersion").value_or(0);
-
     for (const MCSetting& setting : Settings)
     {
-        if (format < setting.DefaultBelow)
-        {
-            setting.Value.get() = Default(setting);
-        }
-        else if (setting.Boolean)
+        if (setting.Boolean)
         {
             int value = 0;
             const bool kept = file.ReadIdBoolean(setting.Key, value) == 0;

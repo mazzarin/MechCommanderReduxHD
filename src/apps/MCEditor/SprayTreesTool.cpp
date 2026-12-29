@@ -50,7 +50,8 @@ bool SprayTreesTool::begin(EditorMap& map)
     return result;
 }
 
-void SprayTreesTool::plantTree(EditorMap& map, uint32_t draw, int32_t col, int32_t row)
+void SprayTreesTool::plantTree(EditorMap& map, uint32_t draw, int32_t col, int32_t row,
+                               std::vector<EditorObject*>& planted)
 {
     const std::list<uint32_t>& trees = objectLibrary->sprayCanIds;
     auto tree = trees.begin();
@@ -63,13 +64,14 @@ void SprayTreesTool::plantTree(EditorMap& map, uint32_t draw, int32_t col, int32
         return;
     }
 
-    if (!map.addObject(object))
+    if (!map.takeCells(*object))
     {
         // EB-088: the selection's spray leaves a tree the map refused allocated.
         delete object;
         return;
     }
 
+    planted.push_back(object);
     action->recordObject(*object);
 }
 
@@ -83,6 +85,8 @@ bool SprayTreesTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]
         return false;
     }
 
+    std::vector<EditorObject*> planted;
+
     for (int32_t dx = -SPRAY_REACH; dx <= SPRAY_REACH; dx++)
     {
         for (int32_t dy = -SPRAY_REACH; dy <= SPRAY_REACH; dy++)
@@ -92,11 +96,12 @@ bool SprayTreesTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]
 
             if (static_cast<int32_t>(draw) % CHANCE_SCALE < chance)
             {
-                plantTree(map, draw, col + dx, row + dy);
+                plantTree(map, draw, col + dx, row + dy, planted);
             }
         }
     }
 
+    map.addToLists(planted);
     return true;
 }
 
@@ -131,6 +136,8 @@ const uint8_t* SprayTreesTool::notAllowedImage(EditorMap& map, const POINT& posi
 
 bool SprayTreesTool::spraySelection(EditorMap& map)
 {
+    std::vector<EditorObject*> planted;
+
     for (int32_t col = 0; col < map.maxRow; col++)
     {
         for (int32_t row = 0; row < map.maxCol; row++)
@@ -150,12 +157,13 @@ bool SprayTreesTool::spraySelection(EditorMap& map)
 
                     if (static_cast<int32_t>(draw) % CHANCE_SCALE < SELECTION_CHANCE)
                     {
-                        plantTree(map, draw, MAP_CELLS_PER_TILE * col + i, MAP_CELLS_PER_TILE * row + j);
+                        plantTree(map, draw, MAP_CELLS_PER_TILE * col + i, MAP_CELLS_PER_TILE * row + j, planted);
                     }
                 }
             }
         }
     }
 
+    map.addToLists(planted);
     return true;
 }

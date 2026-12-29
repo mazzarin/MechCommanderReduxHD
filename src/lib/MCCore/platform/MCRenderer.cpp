@@ -1560,12 +1560,28 @@ int32_t MCDrawnGrid::DrawnPixel(int64_t windowPixel, uint32_t window, uint32_t d
 
 double MCDrawnGrid::WindowPlace(double drawnPlace, uint32_t window, uint32_t drawn, int32_t offset)
 {
-    if (window == drawn || drawn == 0)
+    if (drawn == 0)
     {
         return drawnPlace;
     }
 
     return (drawnPlace * window - offset) / drawn;
+}
+
+float MCDrawnGrid::Moved(int32_t offset, uint32_t window, uint32_t drawn, int32_t fraction)
+{
+    if (window == 0 || drawn == 0)
+    {
+        return 0.0f;
+    }
+
+    const double past = static_cast<double>(fraction) * drawn / FractionSteps;
+    return static_cast<float>((offset + past) / window);
+}
+
+int32_t MCDrawnGrid::UnmovedOffset(uint32_t drawn, int32_t fraction)
+{
+    return static_cast<int32_t>(-(static_cast<int64_t>(fraction) * drawn) / FractionSteps);
 }
 
 std::array<int64_t, 2> MCDrawnGrid::Showing(uint32_t window, uint32_t drawn, int32_t offset)

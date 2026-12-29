@@ -5,6 +5,7 @@
 
 #include "main/MCGamePaths.h"
 
+#include <cstring>
 #include <filesystem>
 #include <system_error>
 
@@ -65,6 +66,11 @@ bool isGameMapName(const char* name)
     // those of a campaign's state, which the results of a mission called so would go over.
     return _stricmp(name, MissionStartFile.data()) == 0 || IsCampaignStateFile(CString(name).MakeLower().GetString()) ||
            std::ranges::any_of(RESERVED_NAMES, [name](const char* reserved) { return _stricmp(name, reserved) == 0; });
+}
+
+bool startsAsCampaignFile(const char* name)
+{
+    return _strnicmp(name, CAMPAIGN_FILE_START, std::strlen(CAMPAIGN_FILE_START)) == 0;
 }
 
 bool isCampaignName(const char* name)

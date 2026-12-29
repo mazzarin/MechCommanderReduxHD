@@ -722,6 +722,31 @@ TEST_CASE("intro note: a restart's note skips the intro once, within its life")
     std::filesystem::remove_all(folder);
 }
 
+/// <summary>A start that skips the intro opens on the main menu: the movie's state never comes.</summary>
+TEST_CASE_ISOLATED("intro note: a restart's start plays no movie")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t FirstFrames = 10;
+    bool hasPlayed = false;
+    MCIntroNote::SkipIntro = true;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&hasPlayed]
+        {
+            for (int32_t frame = 0; frame < FirstFrames; frame++)
+            {
+                MCTestGame::RunFrame(FrameSeconds);
+                hasPlayed = hasPlayed || Mission()->State == MCMissionState::MoviePlaying;
+            }
+        }));
+    CHECK(!hasPlayed);
+    CHECK(!MCIntroNote::SkipIntro);
+    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Main));
+}
+
 /// <summary>
 /// The intro note's skip is the first start's, a launcher's too (which plays no movies): it isn't left over for a later
 /// start in the same run.

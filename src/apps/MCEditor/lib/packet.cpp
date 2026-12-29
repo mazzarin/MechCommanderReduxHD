@@ -3,7 +3,7 @@
 #include "lib/aerror.h"
 #include "lib/ffile.h"
 #include "lib/lzcomp.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 
 namespace
 {
@@ -239,7 +239,7 @@ int32_t PacketFile::readPacketOffset(int32_t packet, int32_t* type)
     return static_cast<int32_t>(offset);
 }
 
-int32_t PacketFile::readPacket(int32_t packet, uint8_t* buffer)
+int32_t PacketFile::readPacket(int32_t packet, std::span<uint8_t> buffer)
 {
     if (packet != -1 && packet != currentPacket && seekPacket(packet) != NO_ERR)
     {
@@ -248,11 +248,19 @@ int32_t PacketFile::readPacket(int32_t packet, uint8_t* buffer)
 
     if (packetType == STORAGE_TYPE_RAW || packetType == STORAGE_TYPE_FWF)
     {
+        if (packetSize < 0 || static_cast<size_t>(packetSize) > buffer.size())
+        {
+            return 0;
+        }
+
         seek(packetBase);
-        return read(buffer, packetSize);
+        return read(buffer.data(), packetSize);
     }
 
-    if (packetType != STORAGE_TYPE_LZD)
+    // Its unpacked size comes before its data.
+    const int32_t stored = packetSize - static_cast<int32_t>(sizeof(packetUnpackedSize));
+
+    if (packetType != STORAGE_TYPE_LZD || stored <= 0)
     {
         return 0;
     }
@@ -281,8 +289,8 @@ int32_t PacketFile::readPacket(int32_t packet, uint8_t* buffer)
         }
     }
 
-    read(LZPacketBuffer, packetSize - 4);
-    const int32_t unpacked = LZDecomp(buffer, LZPacketBuffer, static_cast<uint32_t>(packetSize - 4));
+    read(LZPacketBuffer, stored);
+    const int32_t unpacked = LZDecomp(buffer, {LZPacketBuffer, static_cast<size_t>(stored)});
     return unpacked == packetUnpackedSize ? unpacked : 0;
 }
 
@@ -440,7 +448,7 @@ int32_t PacketFile::writePacket(int32_t packet, uint8_t* buffer, int32_t nbytes,
             return 0;
         }
 
-        if (LZDecomp(buffer, packed, static_cast<uint32_t>(packedSize)) != nbytes)
+        if (LZDecomp({buffer, static_cast<size_t>(nbytes)}, {packed, static_cast<size_t>(packedSize)}) != nbytes)
         {
             Fatal(-1, " Holy Dogshit, Private Pyle ");
         }
@@ -541,7 +549,7 @@ int32_t PacketFile::insertPacket(int32_t packet, uint8_t* buffer, int32_t nbytes
             scratch = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(size)));
         }
 
-        readPacket(i, scratch);
+        readPacket(i, {scratch, static_cast<size_t>((std::max)(size, INSERT_SCRATCH_SIZE))});
         temp.writePacket(i, scratch, size, static_cast<uint8_t>(type));
     }
 

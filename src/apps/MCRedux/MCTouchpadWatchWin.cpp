@@ -37,6 +37,14 @@ namespace
 
     std::atomic<bool> Started = false;
 
+    /// <summary>
+    /// User32's call for <see cref="MCLetTouchpadTapsThrough"/>, found at run time: Windows' headers and libraries don't
+    /// have it, nor does Windows 10's User32.
+    /// </summary>
+    constexpr const wchar_t* User32Library = L"user32.dll";
+    constexpr const char* MaxSensitivityFunction = "SetMaxTouchpadSensitivity";
+    using MaxSensitivityCall = BOOL(WINAPI*)(BOOL forceMaxSensitivity);
+
     /// <summary>The keys a held click passes with (the drivers let Shift, Ctrl, Alt and the Windows keys through).</summary>
     bool PassesClicks(int key)
     {
@@ -193,6 +201,30 @@ void MCStartTouchpadWatch()
     }
 
     CloseHandle(thread);
+}
+
+MCTouchpadTaps::MCAnswer MCLetTouchpadTapsThrough(bool through)
+{
+    const HMODULE user32 = GetModuleHandleW(User32Library);
+    const auto call = user32 == nullptr
+                          ? nullptr
+                          : reinterpret_cast<MaxSensitivityCall>(GetProcAddress(user32, MaxSensitivityFunction));
+
+    if (call == nullptr)
+    {
+        SDL_Log("Touchpad: this Windows has no %s; taps with a key held go by the player's setting",
+                MaxSensitivityFunction);
+        return MCTouchpadTaps::MCAnswer::NoSuchCall;
+    }
+
+    if (!call(through ? TRUE : FALSE))
+    {
+        SDL_Log("Touchpad: Windows refused %s(%d) (%lu)", MaxSensitivityFunction, through ? 1 : 0, GetLastError());
+        return MCTouchpadTaps::MCAnswer::Refused;
+    }
+
+    SDL_Log("Touchpad: taps with a key held %s", through ? "come through" : "go by the player's setting again");
+    return MCTouchpadTaps::MCAnswer::Taken;
 }
 
 #endif

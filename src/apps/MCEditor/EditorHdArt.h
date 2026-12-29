@@ -20,6 +20,10 @@ public:
 
     /// <summary>The player's Redux folder, or none when Windows can't say.</summary>
     static std::filesystem::path playerFolder();
+#ifndef _WIN32
+    /// <summary>Where that is, which the program finds as the game does.</summary>
+    static void setPlayerFolder(std::filesystem::path folder);
+#endif
 
     /// <summary>The editor's one.</summary>
     static EditorHdArt& get();

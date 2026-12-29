@@ -1,25 +1,26 @@
 // Built without the precompiled header: MCGameFolder.h's macOS and the editor's Windows stand-ins can't meet.
 #include "../MapCommand.h"
 #include "../../MCRedux/MCAppImage.h"
+#include "../../MCRedux/MCEditorApp.h"
 #include "../../MCRedux/MCGameFolder.h"
 #include "../../MCRedux/MCRestart.h"
+#include "../window/WindowProgram.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
-// Port-only (Redux HD): the Mac's and Linux's MCEditor, beside the game's program (in the app, in the AppImage): the map
-// editor without its windows, which are Windows' only. It does what Windows' MCEditor.exe does from a command line: the map
-// command (MapCommand.h).
+// Port-only (Redux HD): the Mac's map editor, in an app of its own inside the game's (../MCRedux/MCEditorApp.h), Linux's
+// beside the game's program in the AppImage, and MCEditor in a developer's build: its window (window/MainWindow.h), and
+// with --map the map command (MapCommand.h), as Windows' MCEditor.exe has both.
 
 namespace
 {
-    /// <summary>The game beside it, which plays a map for the command.</summary>
-#ifdef __APPLE__
-    constexpr std::string_view GAME_PROGRAM = "MechCommander Redux";
-#else
+#ifdef __linux__
+    /// <summary>The game beside it, which plays a map for the command and shows one for the window.</summary>
     constexpr std::string_view GAME_PROGRAM = "MCRedux";
 #endif
 
@@ -67,13 +68,51 @@ int main(int argc, char* argv[])
 #endif
     const std::vector<std::string_view> words(argv + 1, argv + argc);
     const MapCommandLine line = mapCommandLineOf(words);
-    setMapCommandFolder(gameFolder(line.folder));
-    setMapCommandGame(MCProgramPath().parent_path() / GAME_PROGRAM);
+    const std::filesystem::path folder = gameFolder(line.folder);
+    setMapCommandFolder(folder);
+    // It plays a map for the command and shows one for the window.
+#ifdef __linux__
+    const std::filesystem::path game = MCProgramPath().parent_path() / GAME_PROGRAM;
+#else
+    const std::filesystem::path game = MCEditorApp::GameFor(MCProgramPath());
+#endif
+    setMapCommandGame(game);
+    // The Campaign box has its missions built by this program again.
+    setMapCommandProgram(MCProgramPath());
 
-    if (const auto player = MCGameFolder::PlayerFolder(); player.has_value())
+    const auto player = MCGameFolder::PlayerFolder();
+
+    if (player.has_value())
     {
         setMapCommandPlayer(*player);
     }
 
-    return runMapCommand(line.arguments, std::cout);
+    if (std::ranges::contains(words, MAP_COMMAND_OPTION))
+    {
+        return runMapCommand(line.arguments, std::cout);
+    }
+
+    auto options = windowOptionsOf(line.arguments);
+
+    if (!options)
+    {
+        std::cout << options.error() << ". The map command starts with " << MAP_COMMAND_OPTION << ".\n";
+        return MAP_COMMAND_NOT_RUN;
+    }
+
+    options->isGameKnown = !line.folder.empty() || MCGameFolder::HasGameData(folder);
+    options->player = player.value_or(std::filesystem::path());
+
+    // A script leaves the map maker's settings be, and starts no game.
+    if (options->script.empty())
+    {
+        options->startGame = [&game](const std::vector<std::string>& words) { return MCStartProgram(game, words); };
+
+        if (options->settings.empty() && player.has_value())
+        {
+            options->settings = windowSettingsIn(*player);
+        }
+    }
+
+    return runEditorWindow(*options, std::cout);
 }

@@ -1,8 +1,9 @@
 #pragma once
 
-#include <algorithm>
+#include "EditorText.h"
+
 #include <cstdint>
-#include <string>
+#include <vector>
 
 // The layout of the editor's dialog boxes (Redux HD), for what the program places in them itself. Their templates follow
 // it too, which scripts/ci/dialog_layout.py checks. In dialog units, so that it grows with the font.
@@ -19,6 +20,7 @@ namespace DialogLayout
     /// <summary>The "..." button beside a field picked on the map.</summary>
     inline constexpr int PICK_BUTTON_WIDTH = 14;
 
+#ifndef MC_EDITOR_PORTABLE
     /// <summary><paramref name="units"/> across in <paramref name="dialog"/>, in pixels.</summary>
     inline int across(const CWnd& dialog, int units)
     {
@@ -35,16 +37,50 @@ namespace DialogLayout
         return rect.bottom;
     }
 
+    /// <summary>
+    /// Fills <paramref name="list"/> with <paramref name="lines"/> alone, line <paramref name="chosen"/> chosen; -1 for
+    /// none.
+    /// </summary>
+    inline void fillList(CComboBox& list, const std::vector<CString>& lines, int32_t chosen)
+    {
+        list.ResetContent();
+
+        for (const CString& line : lines)
+        {
+            list.AddString(line);
+        }
+
+        list.SetCurSel(chosen);
+    }
+
     /// <summary>The number typed in <paramref name="control"/>, <paramref name="most"/> at most; 0 for none.</summary>
     inline int32_t numberIn(const CWnd& dialog, int control, int32_t most)
     {
-        return (std::min)(static_cast<int32_t>(dialog.GetDlgItemInt(control, nullptr, FALSE)), most);
+        CString typed;
+        dialog.GetDlgItemText(control, typed);
+        return typedNumber(typed, most);
     }
 
     /// <summary>Shows <paramref name="number"/> in <paramref name="control"/>, nothing for 0.</summary>
     inline void showNumber(CWnd& dialog, int control, int32_t number)
     {
-        dialog.SetDlgItemText(control, number > 0 ? std::to_string(number).c_str() : "");
+        dialog.SetDlgItemText(control, numberFieldText(number));
+    }
+
+    /// <summary>
+    /// Marks the button Enter clicks in <paramref name="dialog"/>, which the system leaves unmarked once it was disabled.
+    /// While another button has the keys, Enter clicks that one, which has the mark.
+    /// </summary>
+    inline void markDefaultButton(const CWnd& dialog)
+    {
+        const LRESULT found = ::SendMessage(dialog.m_hWnd, DM_GETDEFID, 0, 0);
+        const HWND keys = ::GetFocus();
+        const LRESULT kind = keys != nullptr ? ::SendMessage(keys, WM_GETDLGCODE, 0, 0) : 0;
+
+        if (HIWORD(found) == DC_HASDEFID && (kind & (DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON)) == 0)
+        {
+            ::SendDlgItemMessage(dialog.m_hWnd, LOWORD(found), BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+        }
     }
 
     /// <summary>
@@ -57,9 +93,12 @@ namespace DialogLayout
 
         if (!enabled && CWnd::GetFocus() == button)
         {
-            next.SetFocus();
+            // Not by SetFocus, which leaves the mark of the button Enter clicks on this one.
+            ::SendMessage(dialog.m_hWnd, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(next.m_hWnd), TRUE);
         }
 
         button->EnableWindow(enabled ? TRUE : FALSE);
+        markDefaultButton(dialog);
     }
+#endif
 }

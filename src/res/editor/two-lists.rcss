@@ -1,0 +1,9 @@
+/* A box of two lists, side by side and level: what there is on the left, what to add on the right (the starting force and
+   its units' equipment). */
+.columns { display: flex; flex-direction: row; justify-content: space-between; }
+.columns .top { height: 18dp; margin-bottom: 14dp; }
+.columns .table { height: 264dp; }
+.columns .search { width: 100%; margin-bottom: 6dp; }
+.columns .under { display: flex; flex-direction: row; align-items: center; margin-top: 10dp; height: 28dp; }
+.columns .under input { flex: 0 0 52dp; margin: 0 4dp 0 10dp; }
+#mistake { height: 18dp; margin-top: 12dp; color: var(--stop); }

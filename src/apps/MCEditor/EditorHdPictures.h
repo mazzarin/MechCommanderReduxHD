@@ -49,6 +49,14 @@ struct PictureInputs
 std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileBytes& files, const char* objectFile);
 
 /// <summary>
+/// Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv) of <paramref name="bytes"/>, the file
+/// <paramref name="file"/>'s; what's wrong when it lists no tiles: a map drawn with none would be all plain grass.
+/// </summary>
+std::expected<MCMapPictures::MCTileTable, std::string> tileTableOf(std::span<const uint8_t> bytes, const char* file);
+/// <summary>Port-only (Redux HD): the same of the file <paramref name="file"/>, which may not be readable either.</summary>
+std::expected<MCMapPictures::MCTileTable, std::string> readTileTable(const char* file);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-editor.md, "The new-style briefing map and minimap"): draws a saved map's own
 /// Redux HD briefing map and minimap and writes them beside its 1998 pictures (<c>NAME.log.hd</c>, <c>NAME.tga.hd</c>),
 /// by the game's own code (terrain/MCMapPictures.h, MapOfFiles and DrawOwnPictures). They take an old computer 20 seconds
@@ -121,3 +129,8 @@ private:
     std::optional<Written> _written;
     std::vector<News> _news;
 };
+
+/// <summary>What the status bar says while a saved map's Redux HD pictures are drawn.</summary>
+inline constexpr char HD_PICTURES_DRAWING[] = "Drawing the Redux HD briefing map and minimap...";
+/// <summary>What a message says of a saved map's Redux HD pictures: not drawn, or without some marks.</summary>
+CString pictureNewsText(const OwnPictures::News& news);

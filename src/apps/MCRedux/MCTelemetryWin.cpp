@@ -10,6 +10,7 @@
 #include "MCWinHttp.h"
 #include "MCWinHttpRefusal.h"
 
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_log.h>
 
 #pragma comment(lib, "winhttp.lib")
@@ -304,11 +305,14 @@ namespace
 
             // A crash's stack goes to a record of module names and offsets too, which the next start sends.
             MCCrashTrace::SetRecordPath(_UserFolder / MCCrashRecord::FileName);
+            // With it, the graphics driver's last error on the thread that crashed: not proof of the cause.
+            MCCrashTrace::SetErrorKeeper([] { MCTelemetry::GameCrashed(SDL_GetError()); });
         }
 
         ~MCWindowsBackend() override
         {
             MCCrashTrace::SetRecordPath({});
+            MCCrashTrace::SetErrorKeeper(nullptr);
 
             if (_View != nullptr)
             {

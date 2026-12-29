@@ -6,11 +6,14 @@
 
 #include <cerrno>
 #include <cstring>
+#include <compare>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <system_error>
+#include <utility>
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -21,6 +24,10 @@ namespace
 {
     /// <summary>What a file is made with before the user's mask: read and write for all.</summary>
     constexpr mode_t NEW_FILE_MODE = 0666;
+    /// <summary>A FILETIME's units, and the seconds from its start, 1601, to 1970's.</summary>
+    constexpr uint64_t TIME_UNITS_A_SECOND = 10'000'000;
+    constexpr uint64_t NANOSECONDS_A_TIME_UNIT = 100;
+    constexpr int64_t SECONDS_TO_1970 = 11'644'473'600;
     /// <summary>What a view's offset is a multiple of (Windows' allocation granularity).</summary>
     constexpr uint64_t VIEW_GRANULARITY = 0x10000;
 
@@ -505,6 +512,36 @@ HANDLE FindFirstFileA(const char* path, WIN32_FIND_DATAA* found)
 BOOL FindClose(HANDLE find)
 {
     return CloseHandle(find);
+}
+
+BOOL GetFileAttributesExA(const char* path, GET_FILEEX_INFO_LEVELS, WIN32_FILE_ATTRIBUTE_DATA* data)
+{
+    struct stat status = {};
+
+    if (stat(portablePath(path).c_str(), &status) != 0)
+    {
+        setLastErrno(errno);
+        return FALSE;
+    }
+
+#ifdef __APPLE__
+    const timespec& written = status.st_mtimespec;
+#else
+    const timespec& written = status.st_mtim;
+#endif
+    const uint64_t time = static_cast<uint64_t>(written.tv_sec + SECONDS_TO_1970) * TIME_UNITS_A_SECOND +
+                          static_cast<uint64_t>(written.tv_nsec) / NANOSECONDS_A_TIME_UNIT;
+    data->dwFileAttributes = GetFileAttributesA(path);
+    data->ftLastWriteTime = {.dwLowDateTime = static_cast<DWORD>(time),
+                             .dwHighDateTime = static_cast<DWORD>(time >> std::numeric_limits<DWORD>::digits)};
+    return TRUE;
+}
+
+LONG CompareFileTime(const FILETIME* first, const FILETIME* second)
+{
+    const auto order = std::pair(first->dwHighDateTime, first->dwLowDateTime) <=>
+                       std::pair(second->dwHighDateTime, second->dwLowDateTime);
+    return order < 0 ? -1 : order > 0 ? 1 : 0;
 }
 
 #endif

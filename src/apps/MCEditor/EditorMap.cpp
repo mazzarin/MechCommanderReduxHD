@@ -3,6 +3,8 @@
 #include "DialogTheme.h"
 #include <algorithm>
 #include <climits>
+#include <cmath>
+#include <limits>
 #include <sstream>
 #include <tuple>
 #include "ControlLink.h"
@@ -45,6 +47,10 @@ namespace
     inline constexpr float VIEW_DIRECTION_Z = 0.573575974f;
     /// <summary>How far behind the view plane viewToMap starts its ray.</summary>
     inline constexpr double VIEW_RAY_START = 100.0;
+    /// <summary>How many rows either side of the pointer's in a column findNearestVertex looks at first.</summary>
+    inline constexpr double NEAR_ROWS = 4.0;
+    /// <summary>The most a vertex's view position is rounded by, and a little more.</summary>
+    inline constexpr double ROUNDED_OFF = 2.0;
     /// <summary>Added to a double to leave its value, rounded to the nearest integer, in the low word.</summary>
     inline constexpr double ROUNDING_MAGIC = 6755399441055744.0;
     /// <summary>The map sides (in tiles, less one) from which a mission counts as large, and as the largest.</summary>
@@ -88,6 +94,12 @@ namespace
     {
         return roundToInt(X87Extended(z) * X87Extended(row[2]) + X87Extended(y) * X87Extended(row[1]) +
                           X87Extended(x) * X87Extended(row[0]));
+    }
+
+    /// <summary>How far to the left of a vertex in the view the next one in its column is.</summary>
+    double rowWidth()
+    {
+        return -static_cast<double>(VIEW_MATRIX[0][1]) * tileWorldHeight;
     }
 
     /// <summary>One coordinate of viewToMap's ray start: view x and y along a column, then back from the view plane.</summary>
@@ -390,47 +402,64 @@ void EditorMap::mapToView(int32_t x, int32_t y, int32_t z, int32_t* viewX, int32
 bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row, int32_t* offsetX,
                                   int32_t* offsetY)
 {
+    // Port: the original looks at every vertex of the map, each time. A vertex's height moves it down the view alone, so
+    // one further off across the view than another is far can't be the nearest.
+    const double reach = NEAR_ROWS * rowWidth() - ROUNDED_OFF;
+    int32_t nearCol = 0;
+    int32_t nearRow = 0;
+
+    if (findNearestVertexWithin(NEAR_ROWS, viewX, viewY, &nearCol, &nearRow, offsetX, offsetY) &&
+        std::hypot(*offsetX, *offsetY) < reach)
+    {
+        *col = nearCol;
+        *row = nearRow;
+        return true;
+    }
+
+    return findNearestVertexWithin(std::numeric_limits<double>::infinity(), viewX, viewY, col, row, offsetX, offsetY);
+}
+
+bool EditorMap::findNearestVertexWithin(double rows, int32_t viewX, int32_t viewY, int32_t* col, int32_t* row,
+                                        int32_t* offsetX, int32_t* offsetY)
+{
     *offsetX = 0x7fffffff;
     *offsetY = 0x7fffffff;
     // The original keeps the best distance as a float, so the comparisons are against its rounded value.
     float best = static_cast<float>(*offsetX);
     bool found = false;
 
-    const bool cached = !vertexViews.empty();
+    // From the table only while the map stands still: between drawings it can be behind the ground, and bringing it up to
+    // date goes over the whole map.
+    const auto viewOf = [this](int32_t c, int32_t r) -> POINT
+    {
+        if (holdsVertexViews)
+        {
+            const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+            return {view.x, view.y};
+        }
+
+        int32_t x = 0;
+        int32_t y = 0;
+        int32_t z = 0;
+        getVertex(c, r, &x, &y, &z);
+        int32_t viewed[2];
+        mapToView(x, y, z, &viewed[0], &viewed[1]);
+        return {viewed[0], viewed[1]};
+    };
 
     for (int32_t c = 0; c <= maxRow; c++)
     {
-        for (int32_t r = 0; r <= maxCol; r++)
+        // The row at viewX in this column.
+        const double middle = (static_cast<double>(VIEW_MATRIX[0][0]) * tileWorldWidth * c - viewX) / rowWidth();
+        const auto first = static_cast<int32_t>(std::clamp(std::ceil(middle - rows), 0.0, maxCol + 1.0));
+        const auto last =
+            static_cast<int32_t>(std::clamp(std::floor(middle + rows), -1.0, static_cast<double>(maxCol)));
+
+        for (int32_t r = first; r <= last; r++)
         {
-            int32_t vertexX;
-            int32_t vertexY;
-
-            if (cached)
-            {
-                const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
-
-                if (!view.valid)
-                {
-                    continue;
-                }
-
-                vertexX = view.x;
-                vertexY = view.y;
-            }
-            else
-            {
-                int32_t x;
-                int32_t y;
-                int32_t z;
-
-                if (!getVertex(c, r, &x, &y, &z))
-                {
-                    continue;
-                }
-
-                mapToView(x, y, z, &vertexX, &vertexY);
-            }
-
+            const POINT vertex = viewOf(c, r);
+            const auto vertexX = static_cast<int32_t>(vertex.x);
+            const auto vertexY = static_cast<int32_t>(vertex.y);
             const int32_t distance = (vertexY - viewY) * (vertexY - viewY) + (vertexX - viewX) * (vertexX - viewX);
 
             if (static_cast<double>(distance) < best)
@@ -446,6 +475,48 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
     }
 
     return found;
+}
+
+void EditorMap::updateVertexViews()
+{
+    vertexViews.resize(static_cast<size_t>(maxRow + 1) * (maxCol + 1));
+
+    // Row by row, as the tiles lie in memory.
+    for (int32_t r = 0; r <= maxCol; r++)
+    {
+        for (int32_t c = 0; c <= maxRow; c++)
+        {
+            int32_t x = 0;
+            int32_t y = 0;
+            int32_t z = 0;
+            getVertex(c, r, &x, &y, &z);
+            VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+
+            if (view.place.x != x || view.place.y != y || view.height != z)
+            {
+                mapToView(x, y, z, &view.x, &view.y);
+                view.place = {x, y};
+                view.height = z;
+            }
+        }
+    }
+}
+
+RECT EditorMap::outlineReach(const POINT& cell, int32_t highest)
+{
+    // View x grows with the column and falls with the row; view y grows with both and falls with the height.
+    constexpr double SLACK = 2.0;
+    const double cellWidth = static_cast<double>(tileWorldWidth) / MAP_CELLS_PER_TILE;
+    const double left = cell.x * cellWidth;
+    const double top = cell.y * cellWidth;
+    const double right = left + cellWidth;
+    const double bottom = top + cellWidth;
+    const auto view = [](double x, double y, double z, const float (&row)[3])
+    { return x * row[0] + y * row[1] + z * row[2]; };
+    return {static_cast<LONG>(std::floor(view(left, bottom, 0.0, VIEW_MATRIX[0]) - SLACK)),
+            static_cast<LONG>(std::floor(view(left, top, highest, VIEW_MATRIX[1]) - SLACK)),
+            static_cast<LONG>(std::ceil(view(right, top, 0.0, VIEW_MATRIX[0]) + SLACK)),
+            static_cast<LONG>(std::ceil(view(right, bottom, 0.0, VIEW_MATRIX[1]) + SLACK))};
 }
 
 void EditorMap::viewToMap(int32_t viewX, int32_t viewY, int32_t* x, int32_t* y, int32_t* z)
@@ -609,21 +680,9 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
     int32_t firstRow = 0x7fffffff;
     int32_t lastCol = -1;
     int32_t lastRow = -1;
-    // Original behaviour: a vertex outside the map keeps the view position of the one before.
-    int32_t viewX = 0;
-    int32_t viewY = 0;
-
-    const auto projectVertex = [&](int32_t col, int32_t row)
-    {
-        int32_t x;
-        int32_t y;
-        int32_t z;
-
-        if (getVertex(col, row, &x, &y, &z))
-        {
-            mapToView(x, y, z, &viewX, &viewY);
-        }
-    };
+    updateVertexViews();
+    const auto viewOf = [this](int32_t col, int32_t row) -> const VertexView&
+    { return vertexViews[static_cast<size_t>(col) * (maxCol + 1) + row]; };
 
     const int32_t outline = gridlines ? gridLineColor : VFX_NO_OUTLINE;
     EditorTile* tile = tiles.data();
@@ -634,11 +693,11 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
 
         for (int32_t col = 0; col < maxRow; col++, tile++)
         {
-            projectVertex(col, row);
+            const VertexView& view = viewOf(col, row);
             const int32_t region = regionOf(col, row);
             const uint8_t* xlat = tile->highlighted ? brighter : (region != REGION_INSIDE ? amber : nullptr);
-            const int32_t x = viewX - origin.x;
-            const int32_t y = viewY - origin.y;
+            const int32_t x = view.x - origin.x;
+            const int32_t y = view.y - origin.y;
             const uint32_t drawn =
                 tile->drawArt(buffer, width, height, x, y, xlat, tile->selected ? selectedTileColor : outline, zoom);
 
@@ -666,7 +725,6 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
         for (int32_t col = firstCol; col < lastCol; col++)
         {
             EditorTile* selected = getTile(col, row);
-            projectVertex(col, row);
 
             if (!selected->selected)
             {
@@ -674,8 +732,9 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
             }
 
             const uint8_t* xlat = selected->highlighted ? brighter : nullptr;
-            const int32_t x = viewX - origin.x;
-            const int32_t y = viewY - origin.y;
+            const VertexView& view = viewOf(col, row);
+            const int32_t x = view.x - origin.x;
+            const int32_t y = view.y - origin.y;
             selected->drawArt(buffer, width, height, x, y, xlat, selectedTileColor, zoom);
 
             if (selected->overlay != nullptr)
@@ -891,29 +950,61 @@ void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* objec
     list.insert(std::find_if(list.begin(), list.end(), isAfter), object);
 }
 
-bool EditorMap::addMover(MoverObject* mover)
+void EditorMap::insertSorted(std::list<EditorObject*>& list, std::vector<EditorObject*> group)
 {
-    if (!canPlace(*mover))
+    const auto isBefore = [](const EditorObject* one, const EditorObject* other)
+    { return std::tie(one->cellRow, one->cellCol) < std::tie(other->cellRow, other->cellCol); };
+
+    std::ranges::stable_sort(group, isBefore);
+    auto next = group.begin();
+
+    for (auto place = list.begin(); place != list.end() && next != group.end(); ++place)
+    {
+        for (; next != group.end() && isBefore(*next, *place); ++next)
+        {
+            list.insert(place, *next);
+        }
+    }
+
+    list.insert(list.end(), next, group.end());
+}
+
+bool EditorMap::takeCells(EditorObject& object)
+{
+    if (!canPlace(object))
     {
         return false;
     }
 
-    setFootprintCells(mover->id, mover->cellCol, mover->cellRow, mover);
+    setFootprintCells(object.id, object.cellCol, object.cellRow, &object);
+
+    if (objectIdClass(object.id) == OBJECT_CLASS_TURRET)
+    {
+        turretCount++;
+    }
+
+    return true;
+}
+
+bool EditorMap::addMover(MoverObject* mover)
+{
+    if (!takeCells(*mover))
+    {
+        return false;
+    }
+
     insertSorted(movers, mover);
     return true;
 }
 
 bool EditorMap::addObject(EditorObject* object, bool reading)
 {
-    if (!canPlace(*object))
+    if (!takeCells(*object))
     {
         return false;
     }
 
-    const uint32_t id = object->id;
-    setFootprintCells(id, object->cellCol, object->cellRow, object);
-
-    if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
+    if (objectIdClass(object->id) == OBJECT_CLASS_DROPZONE)
     {
         dropZones.push_back(object);
     }
@@ -922,12 +1013,47 @@ bool EditorMap::addObject(EditorObject* object, bool reading)
         insertSorted(objects, object, reading);
     }
 
-    if (objectIdClass(id) == OBJECT_CLASS_TURRET)
-    {
-        turretCount++;
-    }
-
     return true;
+}
+
+void EditorMap::addToLists(const std::vector<EditorObject*>& group, const std::vector<size_t>& places)
+{
+    for (std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        std::vector<EditorObject*> own;
+        auto next = list->begin();
+        size_t at = 0;
+
+        for (size_t i = 0; i < group.size(); i++)
+        {
+            if (&listOf(*group[i]) != list)
+            {
+                continue;
+            }
+
+            if (i >= places.size())
+            {
+                own.push_back(group[i]);
+                continue;
+            }
+
+            for (; at < places[i] && next != list->end(); at++)
+            {
+                ++next;
+            }
+
+            next = list->insert(next, group[i]);
+        }
+
+        if (list == &dropZones)
+        {
+            list->insert(list->end(), own.begin(), own.end());
+        }
+        else
+        {
+            insertSorted(*list, std::move(own));
+        }
+    }
 }
 
 bool EditorMap::readElevations(CArchive& archive)
@@ -1072,6 +1198,13 @@ bool EditorMap::readElevations(CArchive& archive)
                         {
                             tile->overlay = new MapOverlay(kinds, overlayId, damaged);
                         }
+                        else if (tileLibrary->hasArt(overlayId))
+                        {
+                            // EB-210 fixed: the original drops one that its list of tiles has no kinds for, as where a dirt
+                            // road ends at a paved one: a saved map had a gap there. It stays, of no kind on any corner.
+                            std::ranges::fill(kinds, static_cast<int32_t>(OVERLAY_NONE));
+                            tile->overlay = new MapOverlay(kinds, overlayId, false);
+                        }
                     }
 
                     for (uint8_t& texture : tile->textures)
@@ -1121,39 +1254,23 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     tileWorldWidth = OBJECT_TILE_WIDTH;
     tileWorldHeight = OBJECT_TILE_WIDTH;
 
-    // Port: the vertices' view positions worked out once for every object's search (findNearestVertex), dropped
-    // however the reading ends.
-    struct VertexViews
+    // Port: the vertices' view positions looked through once for every object's search (findNearestVertex), however the
+    // reading ends.
+    struct HeldVertexViews
     {
         EditorMap& map;
 
-        explicit VertexViews(EditorMap& owner) : map(owner)
+        explicit HeldVertexViews(EditorMap& owner) : map(owner)
         {
-            map.vertexViews.resize(static_cast<size_t>(map.maxRow + 1) * (map.maxCol + 1));
-
-            for (int32_t c = 0; c <= map.maxRow; c++)
-            {
-                for (int32_t r = 0; r <= map.maxCol; r++)
-                {
-                    VertexView& view = map.vertexViews[static_cast<size_t>(c) * (map.maxCol + 1) + r];
-                    int32_t x;
-                    int32_t y;
-                    int32_t z;
-                    view.valid = map.getVertex(c, r, &x, &y, &z);
-
-                    if (view.valid)
-                    {
-                        map.mapToView(x, y, z, &view.x, &view.y);
-                    }
-                }
-            }
+            map.updateVertexViews();
+            map.holdsVertexViews = true;
         }
 
-        ~VertexViews() { map.vertexViews.clear(); }
+        ~HeldVertexViews() { map.holdsVertexViews = false; }
 
-        VertexViews(const VertexViews&) = delete;
-        VertexViews& operator=(const VertexViews&) = delete;
-    } const vertexViewsWhileReading(*this);
+        HeldVertexViews(const HeldVertexViews&) = delete;
+        HeldVertexViews& operator=(const HeldVertexViews&) = delete;
+    } const heldWhileReading(*this);
     const X87Extended halfCell = X87Extended(OBJECT_TILE_WIDTH) / X87Extended(MAP_CELLS_PER_TILE * 2);
     const float cellSize = (halfCell + halfCell).toFloat();
     // Original behaviour: the result is only ever set false; it stays uninitialized otherwise.
@@ -1194,14 +1311,20 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         if (!unknown && onMap)
         {
             // The original leaves an object that can't be placed allocated; the port frees it.
-            auto object = std::make_unique<StaticObject>((damage & 0xf) | id, cellCol, cellRow, 0);
+            auto object = std::make_unique<StaticObject>((damage & OBJECT_LOOK_MASK) | id, cellCol, cellRow, 0);
+            // EB-209 fixed: the original leaves this out and writes 10, none, for every building: a map of the game's own
+            // lost the aprons and tracks round its hangars.
+            object->groundTile = damage >> OBJECT_GROUND_TILE_SHIFT;
 
             if (addObject(object.get(), true))
             {
                 object.release();
+                numbersInFile.add(objectNum, block, vertex, std::pair(cellCol, cellRow));
                 continue;
             }
         }
+
+        numbersInFile.add(objectNum, block, vertex, std::nullopt);
 
         // EB-144 fixed: the original drops both kinds without a word, so a map saved again lost them (108 of the 1946
         // objects of the match map Starbase).
@@ -1551,6 +1674,18 @@ EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
     return nullptr;
 }
 
+EditorObject* EditorMap::structureInFile(int32_t partId) const
+{
+    const std::optional<FileNumbers::Cell> cell = numbersInFile.cellOf(partId);
+    return cell.has_value() ? objectStandingAt(cell->first, cell->second) : nullptr;
+}
+
+EditorObject* EditorMap::structureOfOldNumber(int32_t partId) const
+{
+    const std::optional<FileNumbers::Cell> cell = numbersInFile.cellOfOld(partId);
+    return cell.has_value() ? objectStandingAt(cell->first, cell->second) : nullptr;
+}
+
 void EditorMap::cellToWorld(int32_t col, int32_t row, int32_t* x, int32_t* y) const
 {
     using X = X87Extended;
@@ -1875,12 +2010,12 @@ bool EditorMap::loadStructureLinks(DaoDatabase& database, long missionId)
                 continue;
             }
 
-            if (ControlLink::controls(objectIdClass(structure->id), objectIdClass(target->id)))
+            if (ControlLink::controls(objectLibrary->linkClass(structure->id), objectIdClass(target->id)))
             {
                 link->addLinked(*target);
 
-                // A power station's turret controls keep their own side.
-                if (objectIdClass(target->id) != OBJECT_CLASS_TURRET_CONTROL)
+                // What a power station feeds keeps its own side.
+                if (ControlLink::givesSide(objectLibrary->linkClass(structure->id)))
                 {
                     target->side = structures.m_Alignment;
                 }
@@ -1893,7 +2028,37 @@ bool EditorMap::loadStructureLinks(DaoDatabase& database, long missionId)
         }
     } while (structures.FindNext(filter));
 
+    dropFedTwice();
     return loaded;
+}
+
+void EditorMap::dropFedTwice()
+{
+    for (ControlLink* station : controlLinks)
+    {
+        if (!station->isPower())
+        {
+            continue;
+        }
+
+        for (const ControlLink* control : controlLinks)
+        {
+            const EditorObject* const structure = objectCoveringCell(control->cellCol, control->cellRow);
+
+            if (control->isPower() || structure == nullptr || !station->isLinked(*structure))
+            {
+                continue;
+            }
+
+            for (const LinkedStructure& linked : control->linked)
+            {
+                if (const EditorObject* fed = objectCoveringCell(linked.cellCol, linked.cellRow); fed != nullptr)
+                {
+                    station->removeLinked(*fed);
+                }
+            }
+        }
+    }
 }
 
 bool EditorMap::loadDropZones(DaoDatabase& database, long missionId)
@@ -1916,6 +2081,16 @@ bool EditorMap::loadDropZones(DaoDatabase& database, long missionId)
             const uint32_t id = static_cast<uint32_t>((side != 2 ? 1 : 0) << 16) | OBJECT_CLASS_DROPZONE << 1;
             // The original's drop zones have a class of their own (0x004feb00) that adds nothing to a StaticObject.
             auto* zone = new StaticObject(id, col, row, side);
+            // "Diamond" is the start value (writeDropZones).
+            const auto square =
+                std::ranges::find(MCMissionWords::Ways, std::string_view(static_cast<LPCTSTR>(record.m_Formation)));
+
+            if (const std::optional<int32_t> facing = MCDropZone::WayOf(record.m_Rotation);
+                square != MCMissionWords::Ways.end() && facing.has_value())
+            {
+                zone->formation = {.Facing = *facing,
+                                   .Square = static_cast<int32_t>(square - MCMissionWords::Ways.begin())};
+            }
 
             // The original leaves a zone that can't be placed allocated; the port frees it.
             if (!addObject(zone))
@@ -1971,10 +2146,8 @@ bool SingleMap::loadMission(DaoDatabase& database, const CString& name)
         // The two packets are FIT text: the purchase state, then the inventory.
         const auto packetText = [&](int32_t packet)
         {
-            save.seekPacket(packet);
-            std::string text(static_cast<size_t>(save.getPacketSize()), '\0');
-            save.readPacket(packet, reinterpret_cast<uint8_t*>(text.data()));
-            return std::istringstream(text);
+            const std::vector<uint8_t> text = PacketBytes(save, packet);
+            return std::istringstream(std::string(text.begin(), text.end()));
         };
 
         std::istringstream points = packetText(0);

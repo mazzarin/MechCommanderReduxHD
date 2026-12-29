@@ -110,6 +110,15 @@ auto MCInventoryList::GetItemInfo(int32_t index) const -> std::shared_ptr<MCLogI
     return Items[static_cast<size_t>(index)];
 }
 
+std::vector<std::shared_ptr<MCLogInventoryItem>> MCInventoryList::Listed() const
+{
+    std::vector<std::shared_ptr<MCLogInventoryItem>> listed;
+    std::ranges::copy_if(Items, std::back_inserter(listed),
+                         [](const std::shared_ptr<MCLogInventoryItem>& item) { return item->ListIndex >= 0; });
+    std::ranges::stable_sort(listed, {}, &MCLogInventoryItem::ListIndex);
+    return listed;
+}
+
 auto MCInventoryList::AddCountToItem(int32_t count, int32_t masterID) -> void
 {
     for (const std::shared_ptr<MCLogInventoryItem>& item : Items)

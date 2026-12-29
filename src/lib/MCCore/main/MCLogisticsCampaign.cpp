@@ -4,6 +4,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
 #include "mission/MCCoopIds.h"
@@ -899,6 +900,7 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
     }
 
     NextSeatNumber = std::max(seatNext, savedNext);
+    ComStar = reading.Kind == MCCampaignLoad::CoopSeat && result == 0 ? MCComStar::Read(file) : MCComStarAccount{};
 
     if (!reading.Match())
     {

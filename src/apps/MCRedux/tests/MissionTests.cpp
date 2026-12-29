@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "BusyBattle.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
@@ -1614,21 +1615,26 @@ TEST_CASE_ISOLATED("game: without RepairWalkOut a repaired mech stays in its bay
 }
 
 /// <summary>
-/// OB-288 (fixed): a pilot hit dead in the cockpit whose roll lets them out (EscapesThruEjection) ejects alive, with one
-/// wound to spare; one whose roll doesn't dies, and an ordered ejection costs its one wound as it did. Red before: the
-/// ejection's own wound killed every pilot the roll had let out.
+/// OB-288 (the original's, kept): a hit that kills a pilot kills them whatever their roll (EscapesThruEjection): one it
+/// lets out ejects, and the ejection's own wound is their last. So is one ordered on their last wound; with more left, it
+/// costs one. Red before: a pilot whose roll let them out lived.
 /// </summary>
-TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejects alive (OB-288)")
+TEST_CASE_ISOLATED("game: a killing hit kills a pilot whose roll lets them out, as an ejection on the last wound does")
 {
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    REQUIRE(MCTestGame::StartMission(1));
+    // (Mission 1 has three units; four pilots are needed.)
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
     constexpr float Killing = 6.0f;
     constexpr int32_t Ejected = 3;
     constexpr int32_t Dead = 4;
+    constexpr int32_t LetOut = MCBusyBattle::PlayerPart;
+    constexpr int32_t OrderedOut = LetOut + 1;
+    constexpr int32_t OnLastWound = LetOut + 2;
+    constexpr int32_t NotLetOut = LetOut + 3;
     const auto pilotOf = [](int32_t part)
     {
         const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
@@ -1639,22 +1645,29 @@ TEST_CASE_ISOLATED("game: a pilot whose roll lets them out of a killing hit ejec
         return pilot;
     };
 
-    const std::shared_ptr<MCMechWarrior> out = pilotOf(512);
+    const std::shared_ptr<MCMechWarrior> out = pilotOf(LetOut);
     out->EscapesThruEjection = 1;
     out->Injure(Killing, 1);
-    CHECK_EQ(out->Status, Ejected);
-    CHECK_EQ(out->Wounds, Killing - 1.0f);
+    CHECK_EQ(out->Status, Dead);
+    CHECK_EQ(out->Wounds, Killing);
+    CHECK(GetMoverFromPartId(LetOut)->EjectOrderGiven != 0);
 
-    const std::shared_ptr<MCMechWarrior> ordered = pilotOf(513);
-    ordered->Wounds = 2.0f;
-    GetMoverFromPartId(513)->HandleEjection();
+    const std::shared_ptr<MCMechWarrior> ordered = pilotOf(OrderedOut);
+    ordered->Wounds = Killing - 2.0f;
+    GetMoverFromPartId(OrderedOut)->HandleEjection();
     CHECK_EQ(ordered->Status, Ejected);
-    CHECK_EQ(ordered->Wounds, 3.0f);
+    CHECK_EQ(ordered->Wounds, Killing - 1.0f);
 
-    const std::shared_ptr<MCMechWarrior> lost = pilotOf(514);
+    const std::shared_ptr<MCMechWarrior> last = pilotOf(OnLastWound);
+    last->Wounds = Killing - 1.0f;
+    GetMoverFromPartId(OnLastWound)->HandleEjection();
+    CHECK_EQ(last->Status, Dead);
+
+    const std::shared_ptr<MCMechWarrior> lost = pilotOf(NotLetOut);
     lost->EscapesThruEjection = 0;
     lost->Injure(Killing, 1);
     CHECK_EQ(lost->Status, Dead);
+    CHECK_EQ(GetMoverFromPartId(NotLetOut)->EjectOrderGiven, 0);
 }
 
 /// <summary>

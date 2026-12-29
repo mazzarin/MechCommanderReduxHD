@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
+#include "MCMissionModules.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -2747,11 +2748,11 @@ namespace
     }
 
     /// <summary>
-    /// Campaign mission <paramref name="mission"/> started with the first of READY AREA's units that fit its drop, up to
-    /// <paramref name="units"/>, the store's vehicles among them; lost, then RETRY pressed: in the mission again with no
-    /// briefing on the way, the same units in the same slots, the battle's the same.
+    /// Campaign mission <paramref name="mission"/> (<paramref name="file"/>, "mis0103") started with the first of READY
+    /// AREA's units that fit its drop, up to <paramref name="units"/>, the store's vehicles among them; lost, then RETRY
+    /// pressed: in the mission again with no briefing on the way, the same units in the same slots, the battle's the same.
     /// </summary>
-    void CheckRetryOf(int32_t mission, size_t units, std::string_view save)
+    void CheckRetryOf(int32_t mission, std::string_view file, size_t units, std::string_view save)
     {
         NewCampaign();
         RunWhileChanging();
@@ -2801,6 +2802,7 @@ namespace
         REQUIRE(screen.CanBegin());
         ClickOn(ElementOf(screen, "begin"));
         untilPlaying([] {});
+        MCCheckLoadedAsListed(file, MCMissionStart::Mission);
         const std::vector<std::string> battle = BattleUnitsNow();
 
         CHECK(LoseToResults().RetryShown());
@@ -2843,7 +2845,7 @@ TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that h
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
-    CheckRetryOf(2, 2, "n12dretry13");
+    CheckRetryOf(2, "mis0103", 2, "n12dretry13");
 }
 
 TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that has a 'Mech and a vehicle of its own")
@@ -2856,7 +2858,7 @@ TEST_CASE_ISOLATED("game: RETRY drops the same force again into a mission that h
     std::optional<MCTestGame::PinnedSaves> pinned;
     REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
     RunWhileChanging();
-    CheckRetryOf(18, 1, "n12dretry41");
+    CheckRetryOf(18, "mis0401", 1, "n12dretry41");
 }
 
 /// <summary>
@@ -3027,6 +3029,8 @@ namespace
     constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The port of a launcher's match whose start names a player already gone.</summary>
     constexpr std::string_view LaunchersGonePort = "28141";
+    /// <summary>The port of a launcher's match on a map whose scripts have a mistake.</summary>
+    constexpr std::string_view LaunchersMistakePort = "28145";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3332,7 +3336,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     int width = 0;
     int height = 0;
     REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
-    DrawnEach(*display, clock, "briefing_mp", {0xa33fa829, 0x56852582, 0xfd397457});
+    DrawnEach(*display, clock, "briefing_mp", {0x3a4263e1, 0x56852582, 0x54e26b67});
     CheckLaidOut(menus, "briefing mp");
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     menus.SetWindow(width, height);
@@ -3367,7 +3371,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     // LESS: the chat two lines small under the orders (round 15's brief-12-3mp-chatB-min); MORE opens it again.
     ClickOn(ElementOf(screen, "chat-less-brief"));
     MCTestGame::RunFrame(FlowFrame);
-    DrawnEach(*display, clock, "briefing_mp_min", {0xe5832534, 0x2563004e, 0xafd821af});
+    DrawnEach(*display, clock, "briefing_mp_min", {0x2c7ab44c, 0x2563004e, 0xbaba1c1f});
     CheckLaidOut(menus, "briefing mp min");
     ClickOn(ElementOf(screen, "chat-more-brief"));
     MCTestGame::RunFrame(FlowFrame);
@@ -3623,6 +3627,48 @@ TEST_CASE_ISOLATED("game: a launcher's match isn't started without a player who 
     CHECK(!MCCampaignMenu::Shown());
     CHECK(MCMenuScreens::Top() == MCMenuScreens::Room());
     CHECK(MCTestGuest::RoomShows(bob.Id()));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's match on a map whose script has a mistake isn't started, and the room is left to its
+/// host, whose map line says why once it's chosen. Red before: every player's game ended as the match loaded.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match isn't started on a map whose script has a mistake")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = HostLaunchersMatch(LaunchersMistakePort);
+    // The players' units' own, which every match loads.
+    MCFileSystem::PutImage(GamePath(WarriorPath, "pbrain", ".abl"),
+                           []
+                           {
+                               constexpr std::string_view Text = "module Wrong : integer;\r\ncode\r\nendmodle.\r\n";
+                               return std::optional(std::vector<uint8_t>(Text.begin(), Text.end()));
+                           });
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(ann), std::ref(bob)})
+    {
+        REQUIRE(guest.Join(*manager.DirectPlay, address));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+    }
+
+    MCTestGuest::Settle();
+    RunWhileChanging();
+    CHECK(!MPConfiguredMatchWaiting());
+    CHECK(!MCCampaignMenu::Shown());
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+    room.LoadMission(MatchMission);
+    CHECK(room.MapHeldLine().starts_with("This map's script pbrain.abl has a mistake on line "));
+    MCFileSystem::ClearPutImages();
+    room.LoadMission(MatchMission);
+    CHECK_EQ(room.MapHeldLine(), "");
 }
 
 namespace
@@ -5682,7 +5728,7 @@ TEST_CASE_ISOLATED("game: a match's loading screen lights each game as it's in, 
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
     REQUIRE(display->RendererKind() == MCRendererKind::Software);
-    DrawnEach(*display, clock, "loading_mp", {0x9dbd15ea, 0xd0882bed, 0xdfc01dc7});
+    DrawnEach(*display, clock, "loading_mp", {0x5b0a11ac, 0xd0882bed, 0xc0cf04a7});
     CheckLaidOut(menus, "loading mp");
     CHECK(MCLoadingMenu::Shown());
     CHECK(!MultiPlayer()->InMission);
@@ -7979,7 +8025,9 @@ TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the ME
     const std::shared_ptr<MCLogPart> mech = MCDeploy::ReadyUnits()[0];
     const size_t slot = DeployByRightButton(screen, mech);
     Rml::Element& tabRow = ElementOf(screen, "tabs");
-    REQUIRE_EQ(tabRow.GetNumChildren(), 3);
+    // (Co-op's TRADE keeps its place, never shown in a match.)
+    REQUIRE_EQ(tabRow.GetNumChildren(), 4);
+    CHECK(!tabRow.GetChild(static_cast<int>(MCTab::Trade))->IsVisible(true));
     CHECK(!tabRow.GetChild(static_cast<int>(MCTab::MechBay))->IsClassSet("off"));
     REQUIRE(MCDeploy::CanBegin());
     screen.PressBegin();
@@ -9625,7 +9673,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's planning pages draw the same on every machin
     constexpr std::pair<int32_t, int32_t> Ready = {40, 385};
     constexpr std::pair<int32_t, int32_t> Slot = {245, 60};
     StageClick(MissionTab.first, MissionTab.second);
-    drawn("classic_briefing", {0xe3cd9bb1, 0x1bc0e5e4, 0xdad6d244});
+    drawn("classic_briefing", {0xe3cd9bb1, 0xf70ae64c, 0xdad6d244});
     const auto carry = [](const std::pair<int32_t, int32_t>& from, const std::pair<int32_t, int32_t>& over)
     {
         return [from, over](bool down)
@@ -9641,26 +9689,26 @@ TEST_CASE_ISOLATED("game: CLASSIC's planning pages draw the same on every machin
         };
     };
 
-    drawn("classic_briefing_carry", {0xa9e0066d, 0xdd370408, 0x7fc188d4}, carry(Ready, Slot));
+    drawn("classic_briefing_carry", {0xa9e0066d, 0x50081f44, 0x7fc188d4}, carry(Ready, Slot));
     StageDrag(Ready.first, Ready.second, Slot.first, Slot.second);
-    drawn("classic_briefing_drop", {0x52932ba5, 0xb59d8950, 0xdfc906e4});
+    drawn("classic_briefing_drop", {0x52932ba5, 0x3518b0b4, 0xdfc906e4});
 
     // PURCHASING; a buy asked.
     constexpr std::pair<int32_t, int32_t> StoreRow = {300, 80};
     constexpr std::pair<int32_t, int32_t> Inventory = {100, 200};
     show(MCTab::Purchasing);
-    drawn("classic_purchase", {0x4177cca3, 0x5470bac2, 0x6daa3b29});
+    drawn("classic_purchase", {0x4177cca3, 0x009c0997, 0x6daa3b29});
     StageDrag(StoreRow.first, StoreRow.second, Inventory.first, Inventory.second);
-    drawn("classic_purchase_buy", {0xaac5885f, 0xd9a0c7c2, 0xca223519});
+    drawn("classic_purchase_buy", {0xaac5885f, 0x1b2751bb, 0xca223519});
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
 
     // The 'MECH BAY, its first 'Mech arrived damaged; the whole 'Mech carried.
     ArriveDamaged(*GlobalLog()->ForceMechList->Mechs.front());
     show(MCTab::MechBay);
-    drawn("classic_mechbay", {0x65245ac0, 0x2ced5960, 0x72b5773f});
+    drawn("classic_mechbay", {0x65245ac0, 0x3395239a, 0x72b5773f});
     constexpr int32_t MechX = 150;
     constexpr int32_t MechY = 50;
-    drawn("classic_mechbay_carry", {0xb2d9a048, 0x08845794, 0xe39ed17f}, carry(OnFirstRow(MechX, MechY), Inventory));
+    drawn("classic_mechbay_carry", {0xb2d9a048, 0xe06a638e, 0xe39ed17f}, carry(OnFirstRow(MechX, MechY), Inventory));
 }
 
 /// <summary>

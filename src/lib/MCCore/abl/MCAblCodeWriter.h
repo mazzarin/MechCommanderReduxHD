@@ -3,6 +3,15 @@
 #include "abl/MCAblSymbol.h"
 #include "abl/MCAblToken.h"
 
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
 /// <summary>
 /// Where an address marker's operand is in the code being written (a byte offset), or <see cref="NoCodeMark"/>.
 /// </summary>

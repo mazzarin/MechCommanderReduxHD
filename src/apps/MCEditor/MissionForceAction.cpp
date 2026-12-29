@@ -36,15 +36,27 @@ bool SoloStartAction::undo()
     return redo();
 }
 
+std::unique_ptr<SoloStartAction> startSolo(const std::string& name, SingleMap& map, const MCMissionForce& force,
+                                           const MCMissionShop& shop)
+{
+    if (force == map.force && shop == map.shop)
+    {
+        return nullptr;
+    }
+
+    auto action = std::make_unique<SoloStartAction>(name, map);
+    map.force = force;
+    map.shop = shop;
+    return action;
+}
+
 EquipmentAction::EquipmentAction(const std::string& name, EditorMap& map, const std::vector<MoverObject*>& units)
     : EditorAction(name), _map(map)
 {
     for (MoverObject* unit : units)
     {
         const MCOptionalRef<int32_t> variant = variantOf(*unit);
-        _units.push_back({.id = unit->id,
-                          .col = unit->cellCol,
-                          .row = unit->cellRow,
+        _units.push_back({.of = ObjectPlace(*unit),
                           .equipment = unit->equipment,
                           .variant = variant.has_value() ? std::optional(variant->get()) : std::nullopt});
     }
@@ -54,15 +66,11 @@ bool EquipmentAction::redo()
 {
     for (Unit& kept : _units)
     {
-        const auto unit = std::ranges::find_if(
-            _map.movers, [&kept](const EditorObject* other)
-            { return other->id == kept.id && other->cellCol == kept.col && other->cellRow == kept.row; });
-
-        if (unit != _map.movers.end())
+        if (const MCOptionalRef<EditorObject> unit = kept.of.findOn(_map); unit.has_value())
         {
-            std::swap(static_cast<MoverObject&>(**unit).equipment, kept.equipment);
+            std::swap(static_cast<MoverObject&>(unit->get()).equipment, kept.equipment);
 
-            if (const MCOptionalRef<int32_t> variant = variantOf(**unit);
+            if (const MCOptionalRef<int32_t> variant = variantOf(unit->get());
                 variant.has_value() && kept.variant.has_value())
             {
                 std::swap(variant->get(), *kept.variant);

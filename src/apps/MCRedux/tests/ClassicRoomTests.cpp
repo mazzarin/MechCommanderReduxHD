@@ -98,6 +98,7 @@ namespace
     constexpr std::string_view UnnumberedAddress = "127.0.0.1:29525";
     constexpr std::string_view PlainSpeechAddress = "127.0.0.1:29527";
     constexpr std::string_view RoomAgainPort = "29531";
+    constexpr std::string_view CarriedAddress = "127.0.0.1:29560";
     constexpr int32_t Players = 6;
     constexpr int32_t CampaignPlayers = 3;
     constexpr float Frame = 1.0f / 15.0f;
@@ -1939,6 +1940,140 @@ TEST_CASE_ISOLATED("game: CLASSIC's room keeps the longest names whole and clear
 
     MCMcoSeats::SetWaitingForTests({});
     Settle();
+}
+
+/// <summary>
+/// Port-only (the user's, 28 Dec: "when i pick and drag a name in the classic session lobby, the player name is smaller"):
+/// a name dragged off CLASSIC's PLAYER LIST and off a team is as large as where it was picked, and as far from the
+/// pointer, at every window: its letters' pixels are found again the drag's length away. RmlUi's copy hangs from the
+/// pointer, outside the stage, and was drawn in the stage's own pixels.
+/// </summary>
+TEST_CASE_ISOLATED("game: a name dragged in CLASSIC's room keeps its size under the pointer")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // A letter's pixels, over the bar's and the well's; found again within half of one of 1998's: off the stage they
+    // aren't laid whole on the window's.
+    constexpr int Bright = 170;
+    constexpr double MostLost = 0.05;
+    constexpr double MostUneven = 0.2;
+    constexpr int32_t EmptyRow = 3;
+    const MCTestGame::KeepPrefs kept;
+    HostRoom(CarriedAddress, true);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+
+    const auto lit = [](const MCDisplay::MCShownScreen& shown, int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= shown.Width || y >= shown.Height)
+        {
+            return false;
+        }
+
+        const SDL_Color pixel =
+            shown.Pixels[static_cast<size_t>(y) * static_cast<size_t>(shown.Width) + static_cast<size_t>(x)];
+        return std::min({pixel.r, pixel.g, pixel.b}) >= Bright;
+    };
+
+    // Picked at one spot, carried to an empty row of the PLAYER LIST, its words looked for, and put back.
+    const auto carry = [&](std::string_view list, MCSpot name, int32_t textLeft, int32_t textTop)
+    {
+        MCDisplay& display = *MCInput::Display();
+        const std::pair from = At(name.X, name.Y, name.Right);
+        const MCSpot empty = PoolName(EmptyRow);
+        const std::pair over = At(empty.X, empty.Y, empty.Right);
+        // Whole pixels along, so the letters fall on the window's pixels alike.
+        const std::pair to{from.first + std::round(over.first - from.first),
+                           from.second + std::round(over.second - from.second)};
+        MCScreenInput::PixelMove(from.first, from.second, Frame);
+        Settle();
+        const auto before = display.ReadWindow();
+        REQUIRE(before.has_value());
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, from.first, from.second, Frame);
+        // RmlUi hangs the copy from where the first move ends: a hand's is a pixel.
+        const float picked = from.first + 1.0f;
+        MCScreenInput::PixelMove(picked, from.second, Frame);
+
+        for (int32_t step = 1; step <= DragFrames; ++step)
+        {
+            const float share = static_cast<float>(step) / DragFrames;
+            MCScreenInput::PixelMove(std::lerp(picked, to.first, share), std::lerp(from.second, to.second, share),
+                                     Frame);
+        }
+
+        const auto during = display.ReadWindow();
+        REQUIRE(during.has_value());
+        const auto [left, top] = At(textLeft, textTop, name.Right);
+        const auto [right, bottom] = At(textLeft + Places::PlayerNameWidth - Places::PlayerTextLeft,
+                                        textTop + Places::PlayerNameHeight - Places::PlayerTextTop, name.Right);
+        const auto alongX = static_cast<int>(to.first - picked);
+        const auto alongY = static_cast<int>(to.second - from.second);
+        const int reach = std::max(static_cast<int>(std::lround(StepDown(name, 1) / 2.0f)), 1);
+        int letters = 0;
+        int carried = 0;
+        int lost = 0;
+
+        for (int y = static_cast<int>(top); y < static_cast<int>(bottom); ++y)
+        {
+            for (int x = static_cast<int>(left); x < static_cast<int>(right); ++x)
+            {
+                carried += lit(*during, x + alongX, y + alongY) ? 1 : 0;
+
+                if (!lit(*before, x, y))
+                {
+                    continue;
+                }
+
+                ++letters;
+                bool found = false;
+
+                for (int nearY = -reach; nearY <= reach && !found; ++nearY)
+                {
+                    for (int nearX = -reach; nearX <= reach && !found; ++nearX)
+                    {
+                        found = lit(*during, x + alongX + nearX, y + alongY + nearY);
+                    }
+                }
+
+                lost += found ? 0 : 1;
+            }
+        }
+
+        const MCTest::Scope found(std::format("{} letter pixels, {} carried, {} lost", letters, carried, lost));
+        CHECK(letters > 0);
+        CHECK(lost <= letters * MostLost);
+        CHECK(std::abs(carried - letters) <= letters * MostUneven);
+
+        if (const std::optional<std::filesystem::path> shot =
+                MCMenusPictures::ShotPath(std::format("carried off {} {}x{}", list, during->Width, during->Height));
+            shot.has_value())
+        {
+            CHECK(MCTestGame::SaveWholeWindow(*shot));
+        }
+
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, to.first, to.second, Frame);
+        Settle();
+    };
+
+    constexpr std::pair TallMac{3600, 2260};
+
+    for (const auto& [width, height] : {Windows[0], Windows[1], Windows[2], Windows[3], Windows[4], TallMac})
+    {
+        const MCTest::Scope window(std::format("{}x{}", width, height));
+        SetWindow(width, height);
+        carry("the list", PoolName(0), Places::PoolNameLeft + Places::PlayerTextLeft,
+              Places::PoolNameTop + Places::PlayerTextTop);
+        Screen().Drop(host, MCRoomModel::Team1, 0);
+        Settle();
+        // From a team back onto the list, which takes them off it.
+        const MCSpot place = TeamPlace(0, 0);
+        carry("a team", place, Places::TeamPlaceLeft[0] + Places::TeamNameInset + Places::PlayerTextLeft,
+              Places::TeamPlaceTop + Places::TeamNameInset + Places::PlayerTextTop);
+        Screen().Drop(host, MCRoomModel::NoTeam, 0);
+        Settle();
+    }
 }
 
 /// <summary>

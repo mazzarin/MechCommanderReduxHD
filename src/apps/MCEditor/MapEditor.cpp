@@ -101,11 +101,11 @@ namespace
 
         for (size_t team = 0; team < before.DropZones.size(); team++)
         {
-            for (const MCMapCell& zone : before.DropZones[team])
+            for (const MCMissionDropZone& zone : before.DropZones[team])
             {
                 if (!std::ranges::contains(after.DropZones[team], zone))
                 {
-                    return std::format("the mission's drop zone {}", cellText(zone.Col, zone.Row));
+                    return std::format("the mission's drop zone {}", cellText(zone.At.Col, zone.At.Row));
                 }
             }
         }

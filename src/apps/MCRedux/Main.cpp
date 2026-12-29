@@ -8,6 +8,7 @@
 #include "MCContentAtStart.h"
 #include "MCCrashTrace.h"
 #include "MCDisplayDriver.h"
+#include "MCEditorApp.h"
 #include "MCGameFolder.h"
 #include "MCHttpGet.h"
 #include "MCIceTrial.h"
@@ -24,6 +25,7 @@
 #include "abl/MCAblRuntime.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
+#include "iface/MCTouchpadTaps.h"
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCDriverNotice.h"
@@ -505,20 +507,19 @@ namespace
         return MCGameFound{.Folder = std::move(chosen)};
     }
 
-    /// <summary>The map editor's program, beside the game's.</summary>
-#ifdef _WIN32
-    constexpr std::string_view EditorProgram = MCProgramSwap::EditorName;
-#else
-    constexpr std::string_view EditorProgram = "MCEditor";
-#endif
-
     /// <summary>
-    /// Port-only (Redux HD): runs the map command by the map editor beside the game, whose code it is, with this command
-    /// line's words after the program and this program's input and output.
+    /// Port-only (Redux HD): runs the map command by the map editor beside the game (on a Mac, in its app), whose code it
+    /// is, with this command line's words after the program and this program's input and output.
     /// </summary>
     int RunMapCommand()
     {
-        const std::filesystem::path editor = MCProgramPath().parent_path() / EditorProgram;
+#if defined(__APPLE__)
+        const std::filesystem::path editor = MCEditorApp::EditorFor(MCProgramPath());
+#elif defined(_WIN32)
+        const std::filesystem::path editor = MCProgramPath().parent_path() / MCProgramSwap::EditorName;
+#else
+        const std::filesystem::path editor = MCProgramPath().parent_path() / "MCEditor";
+#endif
         const std::expected<int, uint32_t> ended = MCConsole::RunInPlace(editor);
 
         if (!ended.has_value())
@@ -1260,6 +1261,21 @@ int main(int argc, char** argv)
     SDL_Log("Game data: %s", MCFileSystem::ToUtf8(options->DataFolder).c_str());
     SDL_Log("User data: %s", MCFileSystem::ToUtf8(options->UserFolder).c_str());
 
+#if defined(__APPLE__)
+    // Port-only (Redux HD): the map editor, which comes in the game's app, to open beside it.
+    if (const std::filesystem::path app = MCGameFolder::AppBundle(); !app.empty())
+    {
+        if (const auto linked = MCEditorApp::LinkBeside(app, options->UserFolder); !linked)
+        {
+            SDL_Log("Map editor: no link to it beside the game: %s", linked.error().c_str());
+        }
+        else if (*linked)
+        {
+            SDL_Log("Map editor: linked beside the game");
+        }
+    }
+#endif
+
     if (!played.Launcher.empty())
     {
         SDL_Log("Maps and mods: the launcher's too, in %s", MCFileSystem::ToUtf8(played.Launcher).c_str());
@@ -1431,6 +1447,8 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     // Port-only (Redux HD): a touchpad's dropped clicks watched for, said once in a battle (iface/MCTouchpadNotice.h).
     MCStartTouchpadWatch();
+    // Port-only (Redux HD): Windows 11 asked not to drop them on the battlefield (iface/MCTouchpadTaps.h).
+    MCTouchpadTaps::SetSystem(MCLetTouchpadTapsThrough);
     // Port-only (Redux HD): no driver for the graphics card, said once in the menus (logistics/MCDriverNotice.h).
     MCDriverNotice::SetProbe(MCDisplayDriverMissing);
 #endif

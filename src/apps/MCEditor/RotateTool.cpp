@@ -121,7 +121,9 @@ bool RotateTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t step)
     {
         for (EditorObject* object : *list)
         {
-            if (object->selected)
+            // EB-216 fixed: the original puts each selected object anew, one that can't turn too: a drop zone then comes
+            // last in its team's order, and Undo doesn't put it back.
+            if (object->selected && object->hasOtherFrame())
             {
                 objectsAction->recordObject(*object);
             }

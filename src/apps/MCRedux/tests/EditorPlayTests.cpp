@@ -6,19 +6,27 @@
 #include "EditorPlayedMap.h"
 #include "MCTestGuest.h"
 
+#include "../../MCEditor/BuildingLooks.h"
+#include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/UnitBrain.h"
 
 #include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
+#include "main/MCGameStrings.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWorldStateChunk.h"
+#include "object/MCGate.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCTreeBuilding.h"
+#include "object/MCTurret.h"
+#include "sprite/MCVfxAppearance.h"
 
 #include <array>
 #include <bit>
@@ -388,6 +396,614 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     }
 }
 
+/// <summary>
+/// A plant that stands still turns off what is linked to it once it is destroyed, a control with what that has, and nothing
+/// else: not the control of a turret that is linked to it by itself, nor that control's other turrets.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's power plant turns off what is linked to it and no more")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Plant = R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Plant",
+  "description": "What a plant feeds.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "plant": {
+      "type": "Auxiliary Power (Off)", "at": [200, 120], "side": "third side",
+      "controls": ["gun one", "lone gun", "mast", "sensors"]
+    },
+    "guns": { "type": "Turret Control", "at": [140, 150], "side": "third side", "controls": ["gun one", "gun two"] },
+    "sensors": { "type": "Sensor Control", "at": [200, 150], "side": "third side", "controls": ["far mast"] },
+    "gun one": { "type": "Missile Turret", "at": [150, 160] },
+    "gun two": { "type": "Missile Turret", "at": [156, 160] },
+    "far mast": { "type": "Sensor Tower", "at": [220, 160] },
+    "lone gun": { "type": "Missile Turret", "at": [210, 130], "side": "third side" },
+    "mast": { "type": "Sensor Tower", "at": [220, 130] },
+    "other mast": { "type": "Sensor Tower", "at": [240, 130] }
+  },
+  "events": { "it falls": { "when": { "time": "0:04" }, "do": [{ "destroy": "plant" }] } },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP";
+    const PlayedMission played = GiveMap(Plant);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    const auto working = [&played]
+    {
+        std::string names;
+
+        for (const std::string_view name :
+             {"guns", "gun one", "gun two", "sensors", "far mast", "lone gun", "mast", "other mast"})
+        {
+            if (played.Building(name)->GetAwake() != 0)
+            {
+                names += std::format("{}{}", names.empty() ? "" : ", ", name);
+            }
+        }
+
+        return names;
+    };
+
+    Play(2);
+    CHECK_EQ(working(), "guns, gun one, gun two, sensors, far mast, lone gun, mast, other mast");
+    Play(6);
+    CHECK_EQ(working(), "guns, gun two, other mast");
+}
+
+namespace
+{
+    /// <summary>A type of building with animations, and how many the editor says it has.</summary>
+    struct AnimatedType
+    {
+        std::string Name;
+        int32_t Animations = 0;
+    };
+
+    std::vector<AnimatedType> AnimatedTypes()
+    {
+        const MCEditorTestGame game("editor-animated");
+        MapDocument document;
+        MakeMap(document, MCMissionSource{});
+        std::vector<AnimatedType> types;
+
+        for (const PieceKind& kind : kindsOf(PiecePage::Buildings))
+        {
+            for (const Piece& piece : piecesOf(PiecePage::Buildings, kind.value))
+            {
+                const AnimatedType type{.Name = objectTypeName(piece.art.id),
+                                        .Animations = objectLibrary->animationsOf(piece.art.id)};
+
+                if (type.Animations > 0 && !std::ranges::contains(types, type.Name, &AnimatedType::Name))
+                {
+                    types.push_back(type);
+                }
+            }
+        }
+
+        return types;
+    }
+}
+
+/// <summary>
+/// Every type of building with animations has as many in the game's sprites as the editor lets a map maker choose, and plays
+/// the one it is given. A building has the name its map maker gave it: one of the game's own texts or not, a gate too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's buildings have their names and play their animations")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::vector<AnimatedType> types = AnimatedTypes();
+    CHECK(types.size() > 5);
+    std::string buildings;
+
+    for (size_t i = 0; i < types.size(); i++)
+    {
+        constexpr size_t Across = 5;
+        constexpr size_t Apart = 30;
+        buildings +=
+            std::format(R"MAP(    "b{0}": {{ "type": "{1}", "at": [{2}, {3}], "label": "{4}", "animation": {5} }},)MAP"
+                        "\n",
+                        i, types[i].Name, 120 + i % Across * Apart, 90 + i / Across * Apart,
+                        i % 2 == 0 ? std::format("Number {}", i) : std::string("Sensor power"), types[i].Animations);
+    }
+
+    const std::string text = MCEditorPlay::With(R"MAP({
+  "format": 1,
+  "kind": "match",
+  "title": "Names",
+  "description": "What a building shows.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    BUILDINGS
+    "gate": { "type": "Gate", "at": [150, 240], "label": "Sensor Power" },
+    "gun": { "type": "Missile Turret", "at": [180, 240], "label": "The Gun" },
+    "plain": { "type": "Main Power (Off)", "at": [210, 240] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)MAP",
+                                                "    BUILDINGS\n", buildings);
+    const PlayedMission played = GiveMap(text);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+
+    for (size_t i = 0; i < types.size(); i++)
+    {
+        const std::shared_ptr<MCGameObject> object = played.Building(std::format("b{}", i));
+        REQUIRE(object->ObjectClass == MCObjectClass::TreeBuilding);
+        const auto& building = static_cast<const MCTreeBuilding&>(*object);
+        CHECK_EQ(building.Name, i % 2 == 0 ? std::format("Number {}", i) : std::string("Sensor Power"));
+        CHECK_EQ(building.Appearance->AppearType->SubStates.size(), static_cast<size_t>(types[i].Animations));
+        CHECK_EQ(building.Appearance->CurrentSubState, static_cast<uint8_t>(types[i].Animations - 1));
+    }
+
+    CHECK_EQ(static_cast<const MCGate&>(*played.Building("gate")).Name, "Sensor Power");
+    CHECK_EQ(static_cast<const MCTurret&>(*played.Building("gun")).Name, "The Gun");
+    const auto& plain = static_cast<const MCTreeBuilding&>(*played.Building("plain"));
+    CHECK(plain.Name != "Sensor Power");
+    CHECK(plain.Appearance->CurrentSubState == NoSubState);
+    // Every name of the game's that the editor knows is that text, by its number.
+    constexpr int32_t LastText = 1000;
+    int32_t known = 0;
+
+    for (int32_t number = 0; number < LastText; number++)
+    {
+        if (const std::optional<std::string> label = buildingLabelOf(std::to_string(number)); label.has_value())
+        {
+            CHECK_EQ(LoadGameString(static_cast<uint32_t>(number), 0xfe), *label);
+            CHECK_EQ(gameTextOf(*label).value_or(0), number);
+            known++;
+        }
+    }
+
+    CHECK_EQ(known, 19);
+}
+
+namespace
+{
+    /// <summary>
+    /// A guard on an enemy, until another comes in that two units of its side are sent after: nearer, but not so much that
+    /// the guard would leave the first for it by itself. One more away from them has an enemy of its own.
+    /// </summary>
+    constexpr std::string_view Guards = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Guards",
+  "description": "Units that focus their fire.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "first": { "type": "Mad Cat W", "at": [92, 102], "side": "team 1", "orders": { "do": "none" } },
+    "late": { "type": "Mad Cat W", "at": [104, 106], "side": "team 1", "comes in at": "0:03", "orders": { "do": "none" } },
+    "far off": { "type": "Mad Cat W", "at": [250, 200], "side": "team 1", "orders": { "do": "none" } },
+    "guard": { "type": "Mad Cat W", "at": [100, 110], "side": "team 2", "focus fire": true, "orders": { "do": "sentry" } },
+    "outpost": { "type": "Mad Cat W", "at": [250, 210], "side": "team 2", "focus fire": true, "orders": { "do": "sentry" } },
+    "hunter 1": {
+      "type": "Mad Cat W", "at": [114, 104], "side": "team 2", "focus fire": true,
+      "orders": [{ "do": "none", "until": { "seconds": 4 } }, { "do": "destroy unit", "target": "late" }]
+    },
+    "hunter 2": {
+      "type": "Mad Cat W", "at": [114, 110], "side": "team 2", "focus fire": true,
+      "orders": [{ "do": "none", "until": { "seconds": 4 } }, { "do": "destroy unit", "target": "late" }]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>Whether <paramref name="name"/> has fired at <paramref name="enemy"/> last.</summary>
+    bool FiresAt(const PlayedMission& played, std::string_view name, std::string_view enemy)
+    {
+        return played.Unit(name)->GetPilot()->PeekLastTarget() == played.Unit(enemy);
+    }
+
+    /// <summary>Starts the map of <paramref name="text"/>, long enough for the late enemy to be fired at.</summary>
+    PlayedMission PlayGuards(std::string_view text)
+    {
+        constexpr int32_t ToCome = 11;
+        PlayedMission played = GiveMap(text);
+        REQUIRE(MCTestGame::StartPreview(PlayedMap));
+        GamePaused = false;
+        Play(ToCome);
+        return played;
+    }
+}
+
+/// <summary>
+/// The guard leaves its enemy for the one that most of them fire at, here the hunters'. One away from them stays at its own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire come to the same enemy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = PlayGuards(Guards);
+    CHECK(FiresAt(played, "guard", "late"));
+    CHECK(FiresAt(played, "hunter 1", "late"));
+    CHECK(FiresAt(played, "outpost", "far off"));
+    CHECK(played.IsAt("outpost", 250.0f, 210.0f));
+}
+
+namespace
+{
+    /// <summary>
+    /// Three units, each sent after the farther of two enemies in its reach: until it is destroyed, for some seconds, and
+    /// until an event gives it other orders.
+    /// </summary>
+    constexpr std::string_view Hunters = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Hunters",
+  "description": "Units sent after another.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "near one": { "type": "Mad Cat W", "at": [100, 104], "side": "team 1", "orders": { "do": "none" } },
+    "far one": { "type": "Harasser", "at": [110, 104], "side": "team 1", "orders": { "do": "none" } },
+    "near two": { "type": "Mad Cat W", "at": [250, 204], "side": "team 1", "orders": { "do": "none" } },
+    "far two": { "type": "Mad Cat W", "at": [260, 204], "side": "team 1", "orders": { "do": "none" } },
+    "near three": { "type": "Mad Cat W", "at": [40, 204], "side": "team 1", "orders": { "do": "none" } },
+    "far three": { "type": "Mad Cat W", "at": [50, 204], "side": "team 1", "orders": { "do": "none" } },
+    "to the end": {
+      "type": "Mad Cat W", "at": [102, 112], "side": "team 2",
+      "orders": [{ "do": "destroy unit", "target": "far one" }, { "do": "sentry" }]
+    },
+    "for a while": {
+      "type": "Mad Cat W", "at": [252, 212], "side": "team 2",
+      "orders": [{ "do": "destroy unit", "target": "far two", "until": { "seconds": 10 } }, { "do": "sentry" }]
+    },
+    "called off": {
+      "type": "Mad Cat W", "at": [42, 212], "side": "team 2", "orders": { "do": "destroy unit", "target": "far three" }
+    }
+  },
+  "events": {
+    "call it off": { "when": { "time": "0:10" }, "do": [{ "orders": { "do": "sentry" }, "for": ["called off"] }] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>How many enemies the unit rates above its other targets: the library's I_TARGETS_TO_REMEMBER.</summary>
+    int32_t RatedBy(const PlayedMission& played, std::string_view name)
+    {
+        constexpr int32_t TargetsToRemember = 19;
+        return played.Unit(name)->GetPilot()->MemoryCell(TargetsToRemember)->get().Integer;
+    }
+}
+
+/// <summary>
+/// A unit sent after another fires at that one with another enemy nearer; once the order is over, whatever ends it, it
+/// chooses for itself.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units sent after an enemy fire at it before a nearer one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Hunters);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+
+    for (const auto& [hunter, sought] : {std::pair("to the end", "far one"), std::pair("for a while", "far two"),
+                                         std::pair("called off", "far three")})
+    {
+        CHECK(FiresAt(played, hunter, sought));
+        CHECK_EQ(RatedBy(played, hunter), 1);
+    }
+
+    Play(13);
+    CHECK(played.Unit("far one")->IsDisabled() != 0);
+    CHECK(FiresAt(played, "to the end", "near one"));
+
+    for (const std::string_view hunter : {"to the end", "for a while", "called off"})
+    {
+        CHECK_EQ(RatedBy(played, hunter), 0);
+    }
+}
+
+/// <summary>One whose only order that is goes after it too, as one with an order after it does.</summary>
+TEST_CASE_ISOLATED("game: a map maker's unit whose only order is to destroy another fires at that one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played =
+        GiveMap(With(Hunters, R"("orders": [{ "do": "destroy unit", "target": "far one" }, { "do": "sentry" }])",
+                     R"("orders": { "do": "destroy unit", "target": "far one" })"));
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(1);
+    CHECK(FiresAt(played, "to the end", "far one"));
+}
+
+namespace
+{
+    /// <summary>One unit sent after an enemy and one that focuses its fire, by it, with a bay to be mended at.</summary>
+    constexpr std::string_view Mended = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Mended",
+  "description": "Units that go to be mended in a fight.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 2" } },
+  "units": {
+    "mark": { "type": "Mad Cat W", "at": [120, 125], "side": "team 1", "orders": { "do": "none" } },
+    "sent": {
+      "type": "Mad Cat W", "at": [116, 135], "side": "team 2", "repairs at": 90,
+      "orders": { "do": "destroy unit", "target": "mark" }
+    },
+    "guard": {
+      "type": "Mad Cat W", "at": [124, 135], "side": "team 2", "repairs at": 90, "focus fire": true,
+      "orders": { "do": "sentry" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>A unit that leaves its order to be mended takes nothing of it along: it fires back at whoever it would.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units on their way to be mended prefer no enemy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 2> Both = {"sent", "guard"};
+    const PlayedMission played = GiveMap(Mended);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(3);
+
+    for (const std::string_view name : Both)
+    {
+        CHECK_EQ(RatedBy(played, name), 1);
+        Hurt(*played.Unit(name));
+    }
+
+    Play(5);
+
+    for (const std::string_view name : Both)
+    {
+        CHECK(!IsWhole(*played.Unit(name)));
+        CHECK_EQ(RatedBy(played, name), 0);
+    }
+
+    CHECK(!played.IsAt("sent", 116.0f, 135.0f));
+}
+
+/// <summary>
+/// The enemies that a unit's side fires at out of its reach, here sixteen of them, don't keep it from counting those within.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire do so however many fights their side is in")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Fights = 16;
+    constexpr int32_t AcrossMost = 4;
+    constexpr int32_t Apart = 10;
+    std::string others;
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        const int32_t col = 196 + i % AcrossMost * Apart;
+        const int32_t row = 62 + i / AcrossMost * Apart;
+        others += std::format("    \"apart {0}\": {{ \"type\": \"Sedan\", \"at\": [{1}, {2}], \"side\": \"team 2\", "
+                              "\"orders\": {{ \"do\": \"none\" }} }},\n"
+                              "    \"other {0}\": {{ \"type\": \"Sedan\", \"at\": [{3}, {2}], \"side\": \"team 1\", "
+                              "\"orders\": {{ \"do\": \"none\" }} }},\n",
+                              i, col, row, col + Apart / 2);
+    }
+
+    constexpr int32_t ToCome = 11;
+    const PlayedMission played = GiveMap(With(Guards, "  \"units\": {\n", "  \"units\": {\n" + others));
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        // They are counted first, by their numbers.
+        const std::shared_ptr<MCMover> unit = played.Unit(std::format("apart {}", i));
+        CHECK(unit->PartId < played.Unit("guard")->PartId);
+        unit->GetPilot()->SetLastTarget(played.Unit(std::format("other {}", i)));
+    }
+
+    GamePaused = false;
+    Play(ToCome);
+
+    for (int32_t i = 0; i < Fights; i++)
+    {
+        CHECK(FiresAt(played, std::format("apart {}", i), std::format("other {}", i)));
+    }
+
+    CHECK(FiresAt(played, "guard", "late"));
+}
+
+/// <summary>Without the setting the guard stays on the enemy it is firing at.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units that don't focus their fire choose for themselves")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::string text(Guards);
+
+    for (constexpr std::string_view Setting = "\"focus fire\": true, "; text.contains(Setting);)
+    {
+        text.erase(text.find(Setting), Setting.size());
+    }
+
+    text = With(text, "\"focus fire\": true,\n", "\n");
+    const PlayedMission played = PlayGuards(text);
+    CHECK(FiresAt(played, "guard", "first"));
+    CHECK(FiresAt(played, "hunter 1", "late"));
+}
+
+namespace
+{
+    /// <summary>
+    /// Two guards by an enemy of little worth, the first to take on only one of more, and one by a 'Mech that it is to take
+    /// on, being worth it. An event has the first take any.
+    /// </summary>
+    constexpr std::string_view Choosers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Choosers",
+  "description": "Units that choose their enemies.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "small one": { "type": "Harasser", "at": [100, 104], "side": "team 1", "orders": { "do": "none" } },
+    "small two": { "type": "Harasser", "at": [250, 104], "side": "team 1", "orders": { "do": "none" } },
+    "big one": { "type": "Mad Cat W", "at": [40, 204], "side": "team 1", "orders": { "do": "none" } },
+    "chooses": {
+      "type": "Mad Cat W", "at": [100, 112], "side": "team 2",
+      "orders": { "do": "sentry", "least value": 200 }
+    },
+    "takes any": { "type": "Mad Cat W", "at": [250, 112], "side": "team 2", "orders": { "do": "sentry" } },
+    "chooses too": {
+      "type": "Mad Cat W", "at": [40, 212], "side": "team 2",
+      "orders": { "do": "sentry", "least value": 200, "chase": 700 }
+    }
+  },
+  "events": {
+    "take any": { "when": { "time": "0:10" }, "do": [{ "orders": { "do": "sentry" }, "for": ["chooses"] }] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The number the unit's script has in <paramref name="cell"/> of its memory.</summary>
+    float RealOf(const PlayedMission& played, std::string_view name, int32_t cell)
+    {
+        return played.Unit(name)->GetPilot()->MemoryCell(cell)->get().Real;
+    }
+}
+
+/// <summary>
+/// A unit with a least value leaves a small vehicle alone and takes on a 'Mech, until other orders have it take any.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units leave an enemy that is worth little to them alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The library's R_MIN_ACTION and R_DISENGAGE_RADIUS.
+    constexpr int32_t LeastCell = 1;
+    constexpr int32_t ChaseCell = 3;
+    const PlayedMission played = GiveMap(Choosers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(8);
+    CHECK(played.Unit("chooses")->GetPilot()->PeekLastTarget() == nullptr);
+    CHECK(played.Unit("small one")->IsDisabled() == 0);
+    CHECK(played.Unit("small two")->IsDisabled() != 0);
+    CHECK(FiresAt(played, "chooses too", "big one"));
+    CHECK_EQ(RealOf(played, "chooses", LeastCell), 200.0f);
+    CHECK_EQ(RealOf(played, "chooses", ChaseCell), 650.0f);
+    CHECK_EQ(RealOf(played, "takes any", LeastCell), 1.0f);
+    CHECK_EQ(RealOf(played, "chooses too", ChaseCell), 700.0f);
+
+    // Told to do what it does, it goes on with it, in the new way.
+    Play(10);
+    CHECK_EQ(RealOf(played, "chooses", LeastCell), 1.0f);
+    CHECK(played.Unit("small one")->IsDisabled() != 0);
+}
+
+namespace
+{
+    /// <summary>
+    /// Two guards that go to an enemy 320 m from their places, which another unit sees, and are then told to go for none
+    /// past 150 m; the first also to follow none past 300 m.
+    /// </summary>
+    constexpr std::string_view Chasers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Chasers",
+  "description": "Units that follow their enemies.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "enemy one": { "type": "Atlas A", "at": [98, 228], "side": "team 1", "orders": { "do": "none" } },
+    "enemy two": { "type": "Atlas A", "at": [288, 228], "side": "team 1", "orders": { "do": "none" } },
+    "sees one": { "type": "Mad Cat W", "at": [98, 222], "side": "team 2", "orders": { "do": "none" } },
+    "sees two": { "type": "Mad Cat W", "at": [288, 222], "side": "team 2", "orders": { "do": "none" } },
+    "lets go": { "type": "Harasser", "at": [60, 228], "side": "team 2", "orders": { "do": "sentry", "engage": 400 } },
+    "holds on": { "type": "Harasser", "at": [250, 228], "side": "team 2", "orders": { "do": "sentry", "engage": 400 } }
+  },
+  "events": {
+    "stay near": { "when": { "time": "0:20" }, "do": [
+      { "orders": { "do": "sentry", "engage": "short", "chase": 300 }, "for": ["lets go"] },
+      { "orders": { "do": "sentry", "engage": "short" }, "for": ["holds on"] }
+    ] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>A unit with a chase range lets go of its enemy past it and goes back to its place; one without stays on it.</summary>
+TEST_CASE_ISOLATED("game: a map maker's units let go of an enemy that is past their chase range")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Chasers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    Play(18);
+    CHECK(FiresAt(played, "lets go", "enemy one"));
+    CHECK(FiresAt(played, "holds on", "enemy two"));
+    const float lastX = played.Unit("holds on")->GetPosition().X;
+    CHECK(!played.IsAt("lets go", 60.0f, 228.0f));
+    Play(42);
+    CHECK(played.IsAt("lets go", 60.0f, 228.0f));
+    CHECK_EQ(played.Unit("holds on")->GetPosition().X, lastX);
+    CHECK(played.Unit("enemy two")->IsDisabled() == 0);
+}
+
 /// <summary>One that stands at the bay's way in already is mended as one that comes there is.</summary>
 TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair bay's way in is mended")
 {
@@ -627,6 +1243,90 @@ namespace
         }
 
         return is();
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// A guard by the way out that units of both sides leave the battle by, with two of its own side that stay; another
+    /// enemy in its reach is farther.
+    /// </summary>
+    constexpr std::string_view Leavers = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Leavers",
+  "description": "Units that leave a fight.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "first": { "type": "Mad Cat W", "at": [66, 165], "side": "team 1", "orders": { "do": "none" } },
+    "other": { "type": "Mad Cat W", "at": [66, 180], "side": "team 1", "orders": { "do": "none" } },
+    "gone": { "type": "Sedan", "at": [60, 160], "side": "team 1", "orders": { "do": "withdraw" } },
+    "left 1": { "type": "Sedan", "at": [60, 190], "side": "team 2", "orders": { "do": "withdraw" } },
+    "left 2": { "type": "Sedan", "at": [60, 194], "side": "team 2", "orders": { "do": "withdraw" } },
+    "here 1": { "type": "Sedan", "at": [100, 220], "side": "team 2", "orders": { "do": "none" } },
+    "here 2": { "type": "Sedan", "at": [104, 220], "side": "team 2", "orders": { "do": "none" } },
+    "guard": {
+      "type": "Mad Cat W", "at": [64, 170], "side": "team 2", "focus fire": true, "comes in at": "1:00",
+      "orders": { "do": "sentry" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The enemy the unit rates above its other targets: the library's FIRST_TARGET_CELL.</summary>
+    int32_t FirstRatedBy(const PlayedMission& played, std::string_view name)
+    {
+        constexpr int32_t FirstTarget = 40;
+        return played.Unit(name)->GetPilot()->MemoryCell(FirstTarget)->get().Integer;
+    }
+}
+
+/// <summary>
+/// A unit that has withdrawn keeps the target it had, and is one's still; it neither counts nor is counted as if it fought.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's units that focus their fire leave those that have withdrawn out of it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Leavers);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    REQUIRE(PlayUntil(55,
+                      [&]
+                      {
+                          return std::ranges::all_of(std::array{"gone", "left 1", "left 2"}, [&](std::string_view name)
+                                                     { return played.Unit(name)->HasWithdrawn(); });
+                      }));
+
+    REQUIRE(PlayUntil(70, [&] { return RatedBy(played, "guard") > 0; }));
+    const bool isAtFirst = FiresAt(played, "guard", "first");
+    const auto own = played.Unit(isAtFirst ? "first" : "other")->PartId;
+    const std::shared_ptr<MCMover> other = played.Unit(isAtFirst ? "other" : "first");
+    // Two of its script's turns and more.
+    constexpr int32_t Frames = 5 * FramesPerSecond;
+
+    for (int32_t frame = 0; frame < Frames; frame++)
+    {
+        for (const std::string_view name : {"left 1", "left 2"})
+        {
+            played.Unit(name)->GetPilot()->SetLastTarget(other);
+        }
+
+        for (const std::string_view name : {"here 1", "here 2"})
+        {
+            played.Unit(name)->GetPilot()->SetLastTarget(played.Unit("gone"));
+        }
+
+        MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+        CHECK(FirstRatedBy(played, "guard") == own);
     }
 }
 

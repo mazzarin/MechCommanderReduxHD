@@ -838,3 +838,44 @@
     #lg .urow .u-well { flex-basis: 70dp; padding-left: var(--s-2); padding-right: var(--s-2); }
     #lg .urow .u-repairs { flex-basis: 104dp; }
 }
+
+/* ---- A co-op campaign's TRADE (Redux HD) ---- */
+
+/* The INVENTORY, the table and what the other has: the last two share what the INVENTORY leaves. The table's two sides
+   share its height, their things a card a row as the INVENTORY's; ComStar's account is as tall as its lines. */
+#lg-trade { margin-right: var(--gutter); }
+#lg-trade > .kinds, #lg-theirs > .kinds { height: 16dp; }
+#lg-theirs .heading { flex: 0 1 auto; min-width: 0dp; overflow: hidden; text-overflow: ellipsis; }
+#lg .tr-has { gap: var(--s-8); }
+#lg .tr-has > .tr-label { line-height: var(--leading-text); }
+/* The names share their borders, inside the switch: the last one (the list's own row stands hidden after it). */
+#lg #trade-with > div:nth-last-child(2) { margin-right: 0dp; }
+#lg .tr-side { display: flex; flex-direction: column; flex: 1 1 0; margin-bottom: var(--gap); padding: var(--s-8); background-color: var(--c-deep); border: var(--line) var(--c-rule-row); }
+#lg .tr-side.short { flex: 0 0 auto; }
+#lg .tr-side > * { flex: 0 0 auto; }
+#lg .tr-side > .listbox { flex: 1 1 0; }
+#lg .tr-name { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-white); margin-bottom: var(--s-4); }
+#lg .tr-none { font-size: var(--font-text); line-height: var(--leading-text); color: var(--c-grey); }
+#lg .tr-row { display: flex; flex-direction: row; align-items: center; height: 24dp; }
+#lg .tr-row > * { flex: 0 0 auto; }
+#lg .tr-row > .grow { flex: 1 1 0; }
+#lg .tr-label { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
+#lg .tr-value, #lg .tr-row .step-value { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); color: var(--c-cream); white-space: nowrap; }
+#lg .tr-row .step-value { width: 60dp; }
+#lg .tr-foot { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); }
+#lg .tr-foot > * { flex: 0 0 auto; }
+#lg .tr-foot > .grow { flex: 1 1 0; }
+#lg .tr-foot > .tr-wait { flex: 0 1 auto; min-width: 0dp; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-text); line-height: var(--leading-text); color: var(--c-grey); white-space: nowrap; }
+#lg-theirs > .listbox.short { flex: 0 0 60dp; }
+/* Wider than 16:9: the INVENTORY a little wider than the other two, each list's things two a row. */
+@media (min-aspect-ratio: 2/1) {
+    #lg > #lg-trade, #lg > #lg-theirs { flex: 2 1 0; }
+}
+/* 4:3 and 5:4: the names two a row as the INVENTORY's kinds, whose height the three columns share, so their lists begin
+   level; the table wider than the other's list, its foot's buttons closer. */
+@media (max-aspect-ratio: 3/2) {
+    #lg-trade > .kinds, #lg-theirs > .kinds { height: 31dp; align-items: flex-start; }
+    #lg > #lg-trade { flex: 1.2 1 0; }
+    #lg .tr-foot { gap: var(--s-4); }
+    #lg .tr-foot > .button { padding: 0dp var(--s-8); }
+}

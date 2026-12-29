@@ -1,5 +1,6 @@
 #include "mission/MCMissionSource.h"
 
+#include "mission/MCBuildingLabels.h"
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionFields.h"
 #include "mission/MCMissionOrderFields.h"
@@ -29,6 +30,7 @@ namespace
     constexpr std::string_view WithPrimariesKey = "lost once primaries are won";
     constexpr std::string_view ForceKey = "force";
     constexpr std::string_view SalvageKey = "salvage";
+    constexpr std::string_view LabelKey = "label";
     constexpr std::string_view TimeLimitKey = "time limit";
     constexpr std::string_view RewardKey = "reward";
 
@@ -54,8 +56,8 @@ namespace
         const bool solo = kind == MCMissionKind::Solo;
         const MCMissionTeam start;
         io.Number("resource points", team.ResourcePoints, 0, MCMissionLimit::ResourcePoints, start.ResourcePoints);
-        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast,
-                  solo ? MCMissionLimit::DropWeightSolo : MCMissionLimit::DropWeightMatch, start.DropWeight);
+        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight,
+                  start.DropWeight);
         io.Number("small artillery", team.SmallArtillery, 0, MCMissionLimit::Strikes);
         io.Number("large artillery", team.LargeArtillery, 0, MCMissionLimit::Strikes);
         io.Number("sensor probes", team.SensorProbes, 0, MCMissionLimit::Strikes);
@@ -81,6 +83,8 @@ namespace
         io.Word("side", building.Side, SidesOf(kind));
         // As many as there are buildings: only the map says which it can.
         io.Names(ControlsKey, building.Controls, SIZE_MAX);
+        io.Text(LabelKey, building.Label, MCNeed::May, MCMissionLimit::Name);
+        io.Number("animation", building.Animation, 0, MCMissionLimit::Animations);
 
         // A match gives nothing for one, and shows none.
         if (kind == MCMissionKind::Solo)
@@ -138,6 +142,7 @@ namespace
         io.Counts(EquipmentKey, unit.Equipment, EquipmentRange);
         io.Entry("comes in at", unit.Entry);
         io.Number("repairs at", unit.RepairsAt, 1, MCMissionLimit::Percent);
+        io.Flag("focus fire", unit.FocusFire);
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
         // Attack from where it stands is what a unit without orders does, and what a new one has.
         const bool isAlone = unit.Then.empty();
@@ -220,6 +225,13 @@ namespace
         io.Flag("complete previous", objective.AfterPrevious);
     };
 
+    /// <summary>The ways of a drop zone, which is its place alone without either.</summary>
+    constexpr auto DescribeFormation = [](auto& io, auto& zone)
+    {
+        io.Word("facing", zone.Formation.Facing, MCMissionWords::Ways, MCNeed::May);
+        io.Word("square", zone.Formation.Square, MCMissionWords::Ways, MCNeed::May);
+    };
+
     constexpr auto DescribeMission = [](auto& io, auto& mission)
     {
         const MCMissionKind kind = mission.Kind;
@@ -267,7 +279,7 @@ namespace
                      });
             io.Options("match options", mission.MatchOptions);
             teams("drop zones", mission.DropZones, [](auto& inside, std::string_view key, auto& value)
-                  { inside.Cells(key, value, MCMissionLimit::DropZones); });
+                  { inside.Places(key, value, MCMissionLimit::DropZones, DescribeFormation); });
         }
         else
         {
@@ -275,7 +287,7 @@ namespace
             io.Thing("settings", mission.Teams[0], team);
             io.Thing(ForceKey, mission.Force, DescribeForce);
             io.Thing("shop", mission.Shop, DescribeShop);
-            io.Cells("drop zones", mission.DropZones[0], MCMissionLimit::DropZones);
+            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeFormation);
         }
 
         io.Named(BuildingsKey, mission.Buildings,
@@ -314,6 +326,15 @@ namespace
                 if (_mission.FindUnit(building.Name).has_value())
                 {
                     Note(path, std::format("a building and a unit are both named {}", Quoted(building.Name)));
+                }
+
+                // The mission's file keeps it on a line, between quotation marks.
+                if (!MCBuildingLabels::CanBe(building.Label))
+                {
+                    Note(std::format("{}/{}", path, LabelKey),
+                         std::format(
+                             "the label of {} can't have a \" or a line break, or the words [Campaign] or FITend",
+                             Quoted(building.Name)));
                 }
 
                 for (size_t i = 0; i < building.Controls.size(); i++)

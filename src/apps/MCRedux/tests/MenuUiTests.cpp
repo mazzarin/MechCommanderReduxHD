@@ -35,6 +35,8 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/MeshUtilities.h>
+#include <RmlUi/Core/RenderBox.h>
 
 #include <random>
 #include <regex>
@@ -486,8 +488,16 @@ namespace
                         SDL_SetTextureColorMod(texture, Full, Full, Full);
                         SDL_SetTextureAlphaMod(texture, Full);
                         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-                        SDL_RenderGeometry(renderer, texture, _Vertices.data(), static_cast<int>(_Vertices.size()),
-                                           nullptr, 0);
+                        // One at a time where they have no picture: SDL takes some pairs as a rectangle they aren't.
+                        constexpr size_t Corners = 3;
+                        const size_t each = draw.Texture == nullptr ? Corners : _Vertices.size();
+
+                        for (size_t first = 0; first < _Vertices.size(); first += each)
+                        {
+                            SDL_RenderGeometry(renderer, texture, &_Vertices[first], static_cast<int>(each), nullptr,
+                                               0);
+                        }
+
                         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
                         continue;
                     }
@@ -773,6 +783,64 @@ TEST_CASE_ISOLATED("menus: the software path's draws come out as SDL's renderer 
         CHECK(software.Changed().size() > 0);
         CHECK_EQ(std::format("change {}: {}", change, PictureDifference(*software.Picture(), plain.Draw(draws))),
                  std::format("change {}: ", change));
+    }
+}
+
+/// <summary>
+/// A rounded box as RmlUi makes it, of long thin triangles from its corners' curves, has no gap: SDL takes two of them as a
+/// rectangle they aren't.
+/// </summary>
+TEST_CASE("menus: a rounded box on the software path has no gap in it")
+{
+    constexpr int Width = 600;
+    constexpr int Height = 80;
+    constexpr std::array<uint8_t, PixelBytes> Blue = {76, 180, 255, 255};
+
+    for (const float radius : {4.0f, 8.0f, 12.0f})
+    {
+        for (const float size : {23.0f, 48.0f, 61.0f})
+        {
+            Rml::Mesh mesh;
+            const Rml::RenderBox box({540.0f, size}, {10.0f, 10.0f}, Rml::EdgeSizes{},
+                                     Rml::CornerSizes{radius, radius, radius, radius});
+            Rml::MeshUtilities::GenerateBackground(mesh, box, {Blue[0], Blue[1], Blue[2], Blue[3]});
+            auto geometry = std::make_shared<MCUiGeometry>();
+
+            for (const Rml::Vertex& vertex : mesh.vertices)
+            {
+                geometry->Vertices.push_back({.X = vertex.position.x, .Y = vertex.position.y, .Color = Blue});
+            }
+
+            geometry->Indices.assign(mesh.indices.begin(), mesh.indices.end());
+            MCUiSoftware software;
+            REQUIRE(
+                software.Draw(MCUiDraws{.Width = Width, .Height = Height, .Draws = {MCUiDraw{.Geometry = geometry}}})
+                    .has_value());
+            const SDL_Surface& picture = *software.Picture();
+            int gaps = 0;
+
+            // Every column's pixels are one run.
+            for (int x = 0; x < Width; ++x)
+            {
+                int runs = 0;
+                bool isIn = false;
+
+                for (int y = 0; y < Height; ++y)
+                {
+                    const uint8_t* pixel = static_cast<const uint8_t*>(picture.pixels) +
+                                           static_cast<ptrdiff_t>(y) * picture.pitch +
+                                           static_cast<ptrdiff_t>(x) * static_cast<ptrdiff_t>(PixelBytes);
+                    const bool isFull = pixel[PixelBytes - 1] != 0;
+                    runs += isFull && !isIn ? 1 : 0;
+                    isIn = isFull;
+                }
+
+                gaps += runs > 1 ? 1 : 0;
+            }
+
+            CHECK_EQ(std::format("radius {}, height {}: {} columns with a gap", radius, size, gaps),
+                     std::format("radius {}, height {}: 0 columns with a gap", radius, size));
+        }
     }
 }
 
@@ -1086,6 +1154,22 @@ div { display: block; }
 <div class="at clip" id="past" style="left: 10px; top: 470px; width: 20px; height: 30px; background-color: #123456;"></div>
 <div class="at clip" style="left: 10px; top: 100px; width: 300px; height: 16px;"><div class="text" style="left: 0px; top: 0px;">whole and clear</div></div>
 </classic-stage></body></rml>)";
+
+    /// <summary>A CLASSIC screen with nothing on its stage, as wide as <see cref="StageWidthMark"/> is made.</summary>
+    constexpr std::string_view EmptyStagePage = R"(<rml><head><style>
+body { display: block; width: 640px; height: 480px; margin: 0; }
+classic-stage { display: block; position: absolute; left: 0px; top: 0px; width: 640px; height: 480px;
+    transform-origin: 0px 0px; }
+</style></head><body><classic-stage id="stage" stage-width="WIDTH"></classic-stage></body></rml>)";
+    constexpr std::string_view StageWidthMark = "WIDTH";
+
+    /// <summary>EmptyStagePage in <paramref name="probe"/>, its stage <paramref name="stageWidth"/> wide.</summary>
+    Rml::ElementDocument* LoadEmptyStage(MCHeadlessProbe& probe, int stageWidth)
+    {
+        std::string page(EmptyStagePage);
+        page.replace(page.find(StageWidthMark), StageWidthMark.size(), std::to_string(stageWidth));
+        return probe.Context().LoadDocumentFromMemory(page);
+    }
 }
 
 /// <summary>
@@ -1116,24 +1200,12 @@ TEST_CASE_ISOLATED("menus: the CLASSIC check finds words cut by their box, a fil
 /// </summary>
 TEST_CASE_ISOLATED("menus: a hidden CLASSIC screen's old width leaves the words of the one shown as they are")
 {
-    constexpr std::string_view Page = R"(<rml><head><style>
-body { display: block; width: 640px; height: 480px; margin: 0; }
-classic-stage { display: block; position: absolute; left: 0px; top: 0px; width: 640px; height: 480px; }
-</style></head><body><classic-stage stage-width="WIDTH"></classic-stage></body></rml>)";
-    constexpr std::string_view WidthMark = "WIDTH";
     constexpr int WideStage = 1146;
     MCHeadlessProbe probe(1920, 1080);
     REQUIRE_EQ(probe.Error, "");
     probe.Menus->SetHd({true, true});
-    const auto load = [&](int stageWidth)
-    {
-        std::string page(Page);
-        page.replace(page.find(WidthMark), WidthMark.size(), std::to_string(stageWidth));
-        return probe.Context().LoadDocumentFromMemory(page);
-    };
-
-    Rml::ElementDocument* shown = load(MCRmlClassic::FillingWidth(1920, 1080));
-    Rml::ElementDocument* hidden = load(WideStage);
+    Rml::ElementDocument* shown = LoadEmptyStage(probe, MCRmlClassic::FillingWidth(1920, 1080));
+    Rml::ElementDocument* hidden = LoadEmptyStage(probe, WideStage);
     REQUIRE(shown != nullptr && hidden != nullptr);
     // The hidden one after it in the context: the last to be updated each frame.
     shown->Show();
@@ -1148,6 +1220,54 @@ classic-stage { display: block; position: absolute; left: 0px; top: 0px; width: 
     CHECK(expected.Way == MCRmlGameFonts::MCLettering::MCWay::Whole);
     shown->Close();
     hidden->Close();
+}
+
+/// <summary>
+/// The mouse on a stage row's or column's first pixel in the window is on that row or column, at every scale: the hair the
+/// stage is drawn on by (MCRmlClassic::DrawnOn) gave a list row's first pixel to the row above when the stage itself was
+/// moved by it (a review, 28 Dec).
+/// </summary>
+TEST_CASE_ISOLATED("menus: the mouse on the first pixel of a row of CLASSIC's stage is on that row")
+{
+    constexpr std::array<MCWindowSize, 6> Windows = {
+        {{640, 480}, {1280, 720}, {1366, 768}, {1920, 1080}, {1920, 1200}, {3600, 2260}}};
+    // What the place's own arithmetic may be short by, in stage pixels: under a third of the hair at the largest scale.
+    constexpr float Rounding = 0.001f;
+
+    for (const MCWindowSize& window : Windows)
+    {
+        const MCTest::Scope scope{std::format("{}x{}", window.Width, window.Height)};
+        MCHeadlessProbe probe(window.Width, window.Height);
+        REQUIRE_EQ(probe.Error, "");
+        const int stageWidth = MCRmlClassic::FillingWidth(window.Width, window.Height);
+        Rml::ElementDocument* page = LoadEmptyStage(probe, stageWidth);
+        REQUIRE(page != nullptr);
+        page->Show();
+        probe.Frames();
+        const Rml::Element* stage = page->GetElementById("stage");
+        REQUIRE(stage != nullptr);
+        const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(window.Width, window.Height, stageWidth);
+        // The first pixel at or past where a row (or column) starts, of `shown` pixels for `of` rows.
+        const auto firstPixel = [](int row, int shown, int of) { return (row * shown + of - 1) / of; };
+
+        for (int row = 0; row < MCRmlClassic::ScreenHeight; ++row)
+        {
+            Rml::Vector2f at(static_cast<float>(view.X),
+                             static_cast<float>(view.Y + firstPixel(row, view.Height, MCRmlClassic::ScreenHeight)));
+            REQUIRE(stage->Project(at));
+            CHECK_EQ(static_cast<int>(at.y + Rounding), row);
+        }
+
+        for (int column = 0; column < stageWidth; ++column)
+        {
+            Rml::Vector2f at(static_cast<float>(view.X + firstPixel(column, view.Width, stageWidth)),
+                             static_cast<float>(view.Y));
+            REQUIRE(stage->Project(at));
+            CHECK_EQ(static_cast<int>(at.x + Rounding), column);
+        }
+
+        page->Close();
+    }
 }
 
 /// <summary>A probe resized while shown draws as one shown fresh at the new size: 1280x720 to 1920x1080, and 640x480 to 3440x1440.</summary>

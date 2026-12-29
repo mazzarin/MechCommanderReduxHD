@@ -36,7 +36,8 @@ bool DamageAction::redo()
         {
             for (StaticObject& record : objects)
             {
-                if (object->cellCol == record.cellCol && object->cellRow == record.cellRow)
+                // By its type too: an area's flag shares its cell with what stands there, and the original turns both.
+                if (object->isLike(record))
                 {
                     const bool destroyed = isDestroyed(record);
                     object->setDestroyed(destroyed);
@@ -77,9 +78,11 @@ DamageAction* DamageTool::damageAction() const
     return static_cast<DamageAction*>(action);
 }
 
-std::list<EditorObject*> DamageTool::placedObjects(const EditorMap& map)
+std::vector<EditorObject*> DamageTool::placedObjects(const EditorMap& map)
 {
-    std::list<EditorObject*> placed = map.objects;
+    std::vector<EditorObject*> placed;
+    placed.reserve(map.objects.size() + map.dropZones.size());
+    placed.insert(placed.end(), map.objects.begin(), map.objects.end());
     placed.insert(placed.end(), map.dropZones.begin(), map.dropZones.end());
     return placed;
 }
@@ -114,6 +117,12 @@ EditorAction* DamageTool::end()
 
 void DamageTool::damageObject(EditorObject& object)
 {
+    // EB-215 fixed: the original records one that is so already, and Redo then turns it into its other look.
+    if (isDestroyed(object) == damage)
+    {
+        return;
+    }
+
     damageAction()->recordObject(object);
     object.setDestroyed(damage);
 }

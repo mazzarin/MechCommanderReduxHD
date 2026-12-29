@@ -11,6 +11,7 @@
 #include "logistics/MCLogPort.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomModel.h"
+#include "logistics/MCComStarAccount.h"
 #include "main/MCDropSlot.h"
 #include "main/MCInventoryList.h"
 #include "main/MCLogMechList.h"
@@ -612,6 +613,12 @@ public:
     /// next, none given twice; 0 outside a co-op campaign, where nothing is numbered.
     /// </summary>
     uint32_t NextSeatNumber = 0;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): what the co-op seat held here owes ComStar
+    /// and leases from it; none outside a co-op campaign.
+    /// </summary>
+    MCComStarAccount ComStar;
     /// <summary>The entry a save keeps each of them in (a thing's profile's [General], its campaign file's).</summary>
     static constexpr std::string_view SeatNumberEntry = "SeatNumber";
     static constexpr std::string_view NextSeatNumberEntry = "NextSeatNumber";

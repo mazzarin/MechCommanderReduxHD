@@ -15,3 +15,7 @@
 /* Port-only: the right part of a page (from 1998's (210, 14) to its right and bottom), its lists in 1998's places; its
    transform moves it right on a wide stage and draws it larger past 16:9, from its top left. */
 .pane { left: var(--k-pane-left)px; top: var(--k-pane-top)px; width: var(--k-pane-width)px; transform-origin: 0 0; }
+
+/* Port-only: words in place of those 1998 drew into its pictures, in the menus' face at the window's own size, scaled into
+   the stage (logistics/MCClassicLetters). */
+.lettered { position: absolute; display: block; white-space: nowrap; transform-origin: 0 0; font-family: Saira; pointer-events: none; }

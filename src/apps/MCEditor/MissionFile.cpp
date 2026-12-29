@@ -103,7 +103,8 @@ namespace
         {
             EditorObject* object = buildingOn(map, {.Col = linked.cellCol, .Row = linked.cellRow});
 
-            if (object != nullptr && ControlLink::controls(objectIdClass(control.id), objectIdClass(object->id)) &&
+            if (object != nullptr &&
+                ControlLink::controls(objectLibrary->linkClass(control.id), objectIdClass(object->id)) &&
                 !std::ranges::contains(controlled, object))
             {
                 controlled.push_back(object);
@@ -114,11 +115,11 @@ namespace
     }
 
     /// <summary>
-    /// Whether what <paramref name="control"/> controls takes its side: a power station's turret controls keep theirs.
+    /// Whether what <paramref name="control"/> controls takes its side: what a power station feeds keeps its own.
     /// </summary>
     bool givesItsSide(const EditorObject& control)
     {
-        return ControlLink::givesSide(objectIdClass(control.id));
+        return ControlLink::givesSide(objectLibrary->linkClass(control.id));
     }
 
     bool isMech(const EditorObject& unit)
@@ -349,7 +350,7 @@ namespace
             };
 
             return isMissionStructure(objectIdClass(building.id)) || objectLibrary->isVehicleBay(building.id) ||
-                   std::ranges::any_of(_map.objectives, captures) ||
+                   _map.isPlantInUse(building) || std::ranges::any_of(_map.objectives, captures) ||
                    (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
                    std::ranges::any_of(_map.movers, waitsFor);
         }
@@ -372,7 +373,7 @@ namespace
             {
                 EditorObject* control = buildingOn(_map, {.Col = link->cellCol, .Row = link->cellRow});
 
-                if (control == nullptr || !ControlLink::isControllerClass(objectIdClass(control->id)))
+                if (control == nullptr || !ControlLink::isControllerClass(objectLibrary->linkClass(control->id)))
                 {
                     continue;
                 }
@@ -394,7 +395,7 @@ namespace
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
                      (!object->name.empty() && (object->isNamedByAuthor || !isMadeName(*object))) ||
-                     !object->salvage.empty()))
+                     !object->salvage.empty() || !object->label.empty() || object->animation != 0))
                 {
                     addBuilding(object);
                 }
@@ -520,8 +521,8 @@ namespace
             const bool match = _mission.Kind == MCMissionKind::Match;
             MCMissionTeam team;
             team.ResourcePoints = within(settings.resourcePoints, 0, MCMissionLimit::ResourcePoints);
-            team.DropWeight = within(settings.playerForceLimit, MCMissionLimit::DropWeightLeast,
-                                     match ? MCMissionLimit::DropWeightMatch : MCMissionLimit::DropWeightSolo);
+            team.DropWeight =
+                within(settings.playerForceLimit, MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight);
             team.SmallArtillery = within(settings.artillerySmall, 0, MCMissionLimit::Strikes);
             team.LargeArtillery = within(settings.artilleryLarge, 0, MCMissionLimit::Strikes);
             team.SensorProbes = within(settings.artillerySensor, 0, MCMissionLimit::Strikes);
@@ -606,16 +607,21 @@ namespace
             {
                 const size_t team = zone->side == TEAM_1_SIDE || _mission.Kind == MCMissionKind::Solo ? 0 : 1;
 
-                if (std::vector<MCMapCell>& zones = _mission.DropZones[team]; zones.size() < MCMissionLimit::DropZones)
+                if (std::vector<MCMissionDropZone>& zones = _mission.DropZones[team];
+                    zones.size() < MCMissionLimit::DropZones)
                 {
-                    zones.push_back(cellOf(*zone));
+                    zones.push_back({.At = cellOf(*zone), .Formation = zone->formation});
                 }
             }
         }
 
         MCMissionBuilding buildingSource(EditorObject& building)
         {
-            MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
+            MCMissionBuilding source{.Name = building.name,
+                                     .Type = typeNameOf(building),
+                                     .At = cellOf(building),
+                                     .Label = building.label,
+                                     .Animation = building.animation};
 
             if (_mission.Kind == MCMissionKind::Solo)
             {
@@ -671,6 +677,7 @@ namespace
 
             source.Equipment = unit.equipment;
             source.RepairsAt = unit.repairsAt;
+            source.FocusFire = unit.focusFire;
             source.Script = MCWindows1252::Utf8Of(unit.script);
 
             return source;
@@ -695,6 +702,8 @@ namespace
 
             orders.Engage = within(brain.engageRadius.value, 0, MCMissionLimit::EngageMost);
             orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
+            orders.Chase = brain.chase;
+            orders.LeastValue = brain.leastValue;
             orders.Run = brain.run.value;
 
             if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
@@ -1049,6 +1058,7 @@ namespace
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
                      !isMissionStructure(objectIdClass(object->id)) && !objectLibrary->isVehicleBay(object->id) &&
+                     !(objectLibrary->isIdlePlant(object->id) && !building.Controls.empty()) &&
                      !_mission.IsToCapture(building.Name) && !_mission.IsTaken(building.Name))
             {
                 note(path + "/side",
@@ -1059,6 +1069,30 @@ namespace
             {
                 note(path + "/salvage",
                      std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
+            }
+            else
+            {
+                checkLooks(path, building, *object);
+            }
+        }
+
+        void checkLooks(const std::string& path, const MCMissionBuilding& building, const EditorObject& object)
+        {
+            const int32_t animations = objectLibrary->animationsOf(object.id);
+
+            if (building.Animation > animations)
+            {
+                note(path + "/animation",
+                     animations == 0
+                         ? std::format("{}: a \"{}\" has no animations", building.Name, building.Type)
+                         : std::format("{}: a \"{}\" has {} animation{}, not {}", building.Name, building.Type,
+                                       animations, animations == 1 ? "" : "s", building.Animation));
+            }
+
+            if (!building.Label.empty() && !objectLibrary->hasLabel(object.id))
+            {
+                note(path + "/label",
+                     std::format("{}: the game shows no name for a \"{}\"", building.Name, building.Type));
             }
         }
 
@@ -1071,14 +1105,34 @@ namespace
                 const MCOptionalRef<const MCMissionBuilding> target = _mission.FindBuilding(building.Controls[i]);
                 const EditorObject* controlled = target.has_value() ? _names.findBuilding(target->get()) : nullptr;
 
-                if (controlled != nullptr &&
-                    !ControlLink::controls(objectIdClass(control->id), objectIdClass(controlled->id)))
+                if (controlled == nullptr)
                 {
-                    note(std::format("buildings/{}/controls/{}", building.Name, i),
+                    continue;
+                }
+
+                const std::string path = std::format("buildings/{}/controls/{}", building.Name, i);
+
+                if (!ControlLink::controls(objectLibrary->linkClass(control->id), objectIdClass(controlled->id)))
+                {
+                    note(path,
                          std::format("{}: a \"{}\" can't control a \"{}\" ({})", building.Name,
                                      objectTypeName(control->id), objectTypeName(controlled->id), target->get().Name));
+                    continue;
                 }
-                else if (controlled != nullptr && givesItsSide(*control) && target->get().Side.has_value() &&
+
+                // Of power stations it may have more: some of 1998's maps stop a control when either of two is lost.
+                if (!givesItsSide(*control))
+                {
+                    continue;
+                }
+
+                if (const auto [first, isNew] = _controlOf.try_emplace(controlled, building.Name);
+                    !isNew && first->second != building.Name)
+                {
+                    note(path, std::format("{}: {} controls it already, and a building can have only one control",
+                                           target->get().Name, first->second));
+                }
+                else if (target->get().Side.has_value() &&
                          target->get().Side != building.Side.value_or(MCMapSide::Neutral))
                 {
                     note(std::format("buildings/{}/side", target->get().Name),
@@ -1100,7 +1154,7 @@ namespace
 
                 for (size_t i = 0; i < _mission.DropZones[team].size(); i++)
                 {
-                    takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i]);
+                    takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i].At);
                 }
             }
         }
@@ -1282,6 +1336,8 @@ namespace
         std::vector<MCTextMistake> _mistakes;
         std::map<std::pair<int32_t, int32_t>, std::string> _taken;
         std::map<const EditorObject*, std::string> _found;
+        /// <summary>The name of the control each building has.</summary>
+        std::map<const EditorObject*, std::string> _controlOf;
     };
 
     /// <summary>Makes the orders of units of a map from a text's, which name what they are about.</summary>
@@ -1325,6 +1381,8 @@ namespace
 
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
+            brain->chase = orders.Chase;
+            brain->leastValue = orders.LeastValue;
             brain->run.value = orders.Run;
 
             if (BoolParameter* moveAndFire = brain->moveAndFireValue(); moveAndFire != nullptr)
@@ -1538,6 +1596,8 @@ namespace
                     object->name = building.Name;
                     object->side = building.Side.value_or(MCMapSide::Neutral);
                     object->salvage = building.Salvage;
+                    object->label = building.Label;
+                    object->animation = building.Animation;
                     _named[building.Name] = object;
                 }
             }
@@ -1571,10 +1631,11 @@ namespace
             {
                 const uint32_t shape = team == 0 ? 0 : 1;
 
-                for (const MCMapCell& at : _mission.DropZones[team])
+                for (const auto& [at, formation] : _mission.DropZones[team])
                 {
                     auto zone = std::make_unique<StaticObject>(shape << 16 | OBJECT_CLASS_DROPZONE << 1, at.Col, at.Row,
                                                                sideOfTeam(team));
+                    zone->formation = formation;
 
                     if (_map.addObject(zone.get()))
                     {
@@ -1603,6 +1664,7 @@ namespace
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
                 unit->repairsAt = source.RepairsAt;
+                unit->focusFire = source.FocusFire;
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
 
                 if (_map.addMover(unit.get()))

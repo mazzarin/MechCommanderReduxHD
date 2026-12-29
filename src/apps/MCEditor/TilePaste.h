@@ -52,7 +52,8 @@ public:
     /// Draws the tiles where they would go, through <paramref name="fits"/>, or <paramref name="doesNotFit"/> for each that
     /// is <paramref name="refused"/>.
     /// </summary>
-    void draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
+    /// <returns>Whether any of it shows.</returns>
+    bool draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
               const uint8_t* fits, const uint8_t* doesNotFit);
 
 private:

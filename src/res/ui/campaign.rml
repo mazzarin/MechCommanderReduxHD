@@ -20,7 +20,7 @@
             <div class="content">
                 <div class="row gap4 tabs-row">
                     <div class="button small" id="mainmenu" data-hint="Main menu">Main menu</div>
-                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab" data-class-off="locked">Purchasing</div><div class="tab" data-class-off="locked">Mech bay</div></div>
+                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab" data-class-off="locked">Purchasing</div><div class="tab" data-class-off="locked">Mech bay</div><div class="tab" data-if="trades" data-class-off="locked || !trades">Trade</div></div>
                     <div class="grow"></div>
                     <div class="button small" id="style-button" data-hint="Classic look">Classic</div>
                     <div class="status"><div class="eyebrow" data-if="rp != ''">RP</div><div class="money points figures" data-if="rp != ''"><span data-for="g : rpFigures" data-class-digit="g.digit">{{g.text}}</span></div><div class="vrule" data-if="rp != ''"></div><div class="money figures"><span data-for="g : clockFigures" data-class-digit="g.digit">{{g.text}}</span></div></div>
@@ -173,18 +173,18 @@
                 </div>
             </div>
 
-            <!-- PURCHASING and the MECH BAY -->
-            <div id="lg" data-if="tab == 1 || tab == 2" data-first-lines="">
+            <!-- PURCHASING, the MECH BAY and a co-op campaign's TRADE -->
+            <div id="lg" data-if="tab != 0" data-first-lines="">
                 <div id="lg-left">
                     <div class="colhead" data-label=""><div class="heading caps">Inventory</div><div class="grow"></div><div class="data grey caps nowrap">{{stockCount}}</div></div>
                     <div class="kinds" data-if="tab == 1"><div class="switch small subtabs many" id="kinds" data-hint="What both lists show"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
-                    <div class="kinds" data-if="tab == 2"><div class="switch small subtabs many" id="stock-kinds" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
+                    <div class="kinds" data-if="tab &gt;= 2"><div class="switch small subtabs many" id="stock-kinds" data-attr-data-hint="tab == 2 ? 'What the inventory shows' : 'What both lists show'"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
                     <div class="listbox" id="inventory">
                         <div class="scroll-box">
                             <div class="scroller">
                                 <div class="stack" data-if="stockKind == 0 || stockKind == 3">
                                     <div class="card-cell" data-for="c, i : stored"><div class="card unit" data-attr-id="'stored' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle"
-                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : 'Drag onto the force'" data-attr-data-hint-right="tab == 1 ? 'Sell' : 'Into the force'">
+                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (tab == 2 ? 'Drag onto the force' : 'Drag onto the table')" data-attr-data-hint-right="tab == 1 ? 'Sell' : (tab == 2 ? 'Into the force' : 'Onto the table')">
                                         <div class="pics">
                                             <div class="gauges" data-visible="c.piloted || c.unpiloted">
                                                 <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
@@ -198,7 +198,7 @@
                                 <div class="stack" data-if="stockKind == 1 || stockKind == 2">
                                     <div class="card-cell" data-for="g, i : stock"><div class="card good" data-attr-id="'stock' + i" data-class-picked="g.picked" data-class-off="g.off" data-class-warrior="g.warrior" data-class-part="g.part"
                                          data-class-r-short="g.range == 'r-short'" data-class-r-medium="g.range == 'r-medium'" data-class-r-long="g.range == 'r-long'" data-class-r-equipment="g.range == 'r-equipment'"
-                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (g.warrior ? 'Drag to board' : 'Drag into the payload')" data-attr-data-hint-right="tab == 1 ? 'Sell' : (g.warrior ? 'Board' : 'Fit')">
+                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (tab == 3 ? 'Drag onto the table' : (g.warrior ? 'Drag to board' : 'Drag into the payload'))" data-attr-data-hint-right="tab == 1 ? 'Sell' : (tab == 3 ? 'Onto the table' : (g.warrior ? 'Board' : 'Fit'))">
                                         <div class="pics" data-if="g.warrior">
                                             <div class="gauges"><div class="health" data-style-gap="bigPipGap"><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 1"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 2"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 3"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 4"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 5"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="g.health &lt; 6"></div></div></div>
                                             <div class="pic picture" data-style-decorator="g.picture"></div>
@@ -275,6 +275,78 @@
                             <div class="fade"></div>
                         </div>
                     </div>
+                </div>
+
+                <!-- Port-only (Redux HD): a co-op campaign's TRADE (logistics/MCTradeTab): who to trade with over the table (what the
+                     player gives and gets), and what the other has; or ComStar's account and the 'Mech it leases. -->
+                <div class="lg-right" id="lg-trade" data-if="tab == 3">
+                    <div class="colhead" data-label=""><div class="heading caps">Trade</div></div>
+                    <div class="kinds"><div class="switch small" id="trade-with" data-hint="Who to trade with"><div data-for="n : tr_names">{{n.name}}</div></div></div>
+                    <div class="tr-side" data-for="s : tr_sides" data-if="tr_stage != 3"><div class="tr-name">{{s.title}}</div>
+                        <div class="listbox"><div class="scroll-box"><div class="scroller"><div class="stack">
+                            <div class="card-cell" data-for="r, i : s.things">
+                                <div class="card unit" data-if="r.unit" data-attr-id="s.id + i" data-class-picked="r.c.picked" data-class-pilotless="r.c.unpiloted" data-class-vehicle="r.c.vehicle" data-hint="Drag off the table" data-hint-right="Off the table">
+                                    <div class="pics">
+                                        <div class="gauges" data-visible="r.c.piloted || r.c.unpiloted">
+                                            <div class="condition"><div data-attr-class="r.c.shade" data-style-width="r.c.condition + '%'"></div></div>
+                                            <div class="health" data-visible="r.c.piloted" data-style-gap="bigPipGap"><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 1"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 2"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 3"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 4"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 5"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 6"></div></div>
+                                        </div>
+                                        <div class="imgs"><div class="pic" data-style-decorator="r.c.outline"></div><div class="pic" data-if="r.c.piloted" data-style-decorator="r.c.pilot"></div><div class="pic seat" data-if="r.c.unpiloted"></div></div>
+                                    </div>
+                                    <div class="facts"><div class="who" data-class-long="r.c.long" data-class-longer="r.c.longer">{{r.c.who}}<span class="vchip" data-if="r.c.unpiloted &amp;&amp; r.c.letter != ''">{{r.c.letter}}</span></div><div class="what" data-class-long="r.c.piloted &amp;&amp; r.c.long">{{r.c.what}}<span class="vchip" data-if="r.c.piloted &amp;&amp; r.c.letter != ''">{{r.c.letter}}</span></div><div class="t" data-if="r.c.why == ''">{{r.c.tons}}</div><div class="t why-line" data-if="r.c.why != ''">{{r.c.why}}</div></div>
+                                </div>
+                                <div class="card good" data-if="!r.unit" data-attr-id="s.id + i" data-class-picked="r.g.picked" data-class-off="r.g.off" data-class-warrior="r.g.warrior" data-class-part="r.g.part"
+                                     data-class-r-short="r.g.range == 'r-short'" data-class-r-medium="r.g.range == 'r-medium'" data-class-r-long="r.g.range == 'r-long'" data-class-r-equipment="r.g.range == 'r-equipment'" data-hint="Drag off the table" data-hint-right="Off the table">
+                                    <div class="pics" data-if="r.g.warrior">
+                                        <div class="gauges"><div class="health" data-style-gap="bigPipGap"><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 1"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 2"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 3"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 4"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 5"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 6"></div></div></div>
+                                        <div class="pic picture" data-style-decorator="r.g.picture"></div>
+                                    </div>
+                                    <div class="pic picture" data-if="!r.g.warrior" data-class-part="r.g.part" data-style-decorator="r.g.picture"></div>
+                                    <div class="facts"><div class="who" data-class-long="r.g.long">{{r.g.who}}</div><div class="what">{{r.g.what}}</div><div class="row-t" data-if="r.g.price != ''"><div class="cream">{{r.g.price}}</div><div class="grey note">{{r.g.note}}</div><div class="note why-note" data-if="r.g.why != ''">· {{r.g.why}}</div></div><div class="row-t" data-if="r.g.why != '' &amp;&amp; r.g.price == ''"><div>{{r.g.why}}</div></div></div>
+                                </div>
+                            </div>
+                            <div class="tr-none" data-if="s.things.size == 0">Nothing</div>
+                        </div></div><div class="fade"></div></div></div>
+                        <div class="tr-row"><div class="tr-label grow">RP</div><div class="stepper wide" data-if="tr_stage == 0" data-attr-id="s.id + 'points'" data-attr-data-hint="s.title"><div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div></div><div class="tr-value" data-if="tr_stage != 0">{{s.points}}</div></div>
+                    </div>
+                    <div class="tr-foot" data-if="tr_stage != 3"><div class="tr-label" data-if="tr_stage != 1">RP left</div><div class="tr-value" data-if="tr_stage != 1">{{tr_left}}</div><div class="tr-wait" data-if="tr_stage == 1">{{tr_waiting}}</div><div class="grow"></div>
+                        <div class="button" id="tr-cancel" data-if="tr_stage == 1" data-class-dark="tr_unanswered" data-hint="Cancel">Cancel</div>
+                        <div class="button" id="tr-clear" data-if="tr_stage == 0" data-class-dark="!tr_can_clear" data-hint="Clear the table">Clear</div>
+                        <div class="button main" id="tr-trade" data-if="tr_stage == 0" data-class-dark="!tr_can_trade || tr_unanswered" data-hint="Trade">Trade</div>
+                        <div class="button" id="tr-decline" data-if="tr_stage == 2" data-class-dark="tr_unanswered" data-hint="Decline">Decline</div>
+                        <div class="button main" id="tr-accept" data-if="tr_stage == 2" data-class-dark="!tr_can_trade || tr_unanswered" data-hint="Accept">Accept</div></div>
+                    <div class="tr-side short" data-if="tr_stage == 3"><div class="tr-row"><div class="tr-label grow">You owe</div><div class="tr-value">{{tr_owed}}</div></div>
+                        <div class="tr-row"><div class="tr-label grow">Interest</div><div class="tr-value">{{tr_interest}}</div></div>
+                        <div class="tr-row"><div class="tr-label grow">Amount</div><div class="stepper wide" id="tr-amount" data-hint="Amount"><div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div></div></div></div>
+                    <div class="tr-foot" data-if="tr_stage == 3"><div class="grow"></div><div class="button" id="tr-payback" data-class-dark="!tr_can_payback" data-hint="Pay back">Pay back</div><div class="button main" id="tr-borrow" data-class-dark="!tr_can_borrow" data-hint="Borrow">Borrow</div></div>
+                </div>
+                <div class="lg-right" id="lg-theirs" data-if="tab == 3">
+                    <div class="colhead" data-label=""><div class="heading caps nowrap">{{tr_name}}</div><div class="grow"></div><div class="data grey caps nowrap">{{tr_count}}</div></div>
+                    <div class="kinds tr-has"><div class="tr-label" data-if="tr_stage != 3">RP</div><div class="tr-value" data-if="tr_stage != 3">{{tr_points}}</div></div>
+                    <div class="listbox" data-class-short="tr_stage == 3"><div class="scroll-box"><div class="scroller"><div class="stack">
+                        <div class="card-cell" data-for="r, i : tr_theirs">
+                            <div class="card unit" data-if="r.unit" data-attr-id="'theirs' + i" data-class-picked="r.c.picked" data-class-pilotless="r.c.unpiloted" data-class-vehicle="r.c.vehicle" data-attr-data-hint="tr_stage == 3 ? '' : 'Drag onto the table'" data-attr-data-hint-right="tr_stage == 3 ? (tr_leases ? 'Lease' : '') : 'Onto the table'">
+                                <div class="pics">
+                                    <div class="gauges" data-visible="r.c.piloted || r.c.unpiloted">
+                                        <div class="condition"><div data-attr-class="r.c.shade" data-style-width="r.c.condition + '%'"></div></div>
+                                        <div class="health" data-visible="r.c.piloted" data-style-gap="bigPipGap"><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 1"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 2"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 3"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 4"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 5"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.c.health &lt; 6"></div></div>
+                                    </div>
+                                    <div class="imgs"><div class="pic" data-style-decorator="r.c.outline"></div><div class="pic" data-if="r.c.piloted" data-style-decorator="r.c.pilot"></div><div class="pic seat" data-if="r.c.unpiloted"></div></div>
+                                </div>
+                                <div class="facts"><div class="who" data-class-long="r.c.long" data-class-longer="r.c.longer">{{r.c.who}}<span class="vchip" data-if="r.c.unpiloted &amp;&amp; r.c.letter != ''">{{r.c.letter}}</span></div><div class="what" data-class-long="r.c.piloted &amp;&amp; r.c.long">{{r.c.what}}<span class="vchip" data-if="r.c.piloted &amp;&amp; r.c.letter != ''">{{r.c.letter}}</span></div><div class="t" data-if="r.c.why == ''">{{r.c.tons}}</div><div class="t why-line" data-if="r.c.why != ''">{{r.c.why}}</div></div>
+                            </div>
+                            <div class="card good" data-if="!r.unit" data-attr-id="'theirs' + i" data-class-picked="r.g.picked" data-class-off="r.g.off" data-class-warrior="r.g.warrior" data-class-part="r.g.part"
+                                 data-class-r-short="r.g.range == 'r-short'" data-class-r-medium="r.g.range == 'r-medium'" data-class-r-long="r.g.range == 'r-long'" data-class-r-equipment="r.g.range == 'r-equipment'" data-attr-data-hint="tr_stage == 3 ? '' : 'Drag onto the table'" data-attr-data-hint-right="tr_stage == 3 ? (tr_leases ? 'Lease' : '') : 'Onto the table'">
+                                <div class="pics" data-if="r.g.warrior">
+                                    <div class="gauges"><div class="health" data-style-gap="bigPipGap"><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 1"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 2"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 3"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 4"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 5"></div><div class="pip" data-style-width="bigPipSide" data-style-height="bigPipSide" data-class-lost="r.g.health &lt; 6"></div></div></div>
+                                    <div class="pic picture" data-style-decorator="r.g.picture"></div>
+                                </div>
+                                <div class="pic picture" data-if="!r.g.warrior" data-class-part="r.g.part" data-style-decorator="r.g.picture"></div>
+                                <div class="facts"><div class="who" data-class-long="r.g.long">{{r.g.who}}</div><div class="what">{{r.g.what}}</div><div class="row-t" data-if="r.g.price != ''"><div class="cream">{{r.g.price}}</div><div class="grey note">{{r.g.note}}</div><div class="note why-note" data-if="r.g.why != ''">· {{r.g.why}}</div></div><div class="row-t" data-if="r.g.why != '' &amp;&amp; r.g.price == ''"><div>{{r.g.why}}</div></div></div>
+                            </div>
+                        </div>
+                    </div></div><div class="fade"></div></div></div>
+                    <div class="tr-foot" data-if="tr_stage == 3"><div class="tr-label nowrap" id="tr-lease-cost">{{tr_lease_cost}}</div><div class="grow"></div><div class="button" id="tr-lease" data-class-main="tr_leases" data-class-dark="!tr_can_lease" data-attr-data-hint="tr_lease">{{tr_lease}}</div></div>
                 </div>
 
                 <!-- The MECH BAY: the force, a row each (1998's repair block); the picked row the one worked on. -->

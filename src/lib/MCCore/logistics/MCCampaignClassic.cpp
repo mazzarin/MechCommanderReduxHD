@@ -14,6 +14,7 @@
 #include "logistics/MCRemovable.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCStore.h"
+#include "logistics/MCTradeTable.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogMech.h"
@@ -70,6 +71,11 @@ namespace
     /// </summary>
     std::string BarFace(int button, int which)
     {
+        if (button == TradeButton)
+        {
+            return BarFace(TradeFace, which);
+        }
+
         const std::string_view letter = FaceLetters[static_cast<size_t>(which)];
         return button == 0 && MultiPlayer() != nullptr ? std::format("art:b{}_exit", letter)
                                                        : std::format("art:logart/lscb{}{:02}", letter, button);
@@ -77,6 +83,26 @@ namespace
 
     constexpr uint32_t TickerHelp = 0x1d;
     constexpr std::array<uint32_t, Buttons> ButtonHelp = {0x286, 0x1e, 0x41, 0x42};
+    /// <summary>
+    /// Port-only: TRADE's button: the 'MECH BAY's, its word covered; its lamp's colour of its own as each of 1998's has
+    /// (tools/upscale/trade_lamp.py), lit under the mouse and on its page; its word lettered as the HD pack's copies of
+    /// 1998's four are (tools/upscale/trade_word.py).
+    /// </summary>
+    constexpr MCClassicParts::MCPlate TradePlate{.Width = ButtonWidth,
+                                                 .Height = ButtonHeight,
+                                                 .LeftEnd = 22,
+                                                 .RightEnd = 7,
+                                                 .SliceLeft = ButtonSliceLeft,
+                                                 .SliceWidth = ButtonSliceWidth};
+    constexpr std::array<std::string_view, 3> TradeLampArt = {"", "art/trade_lamp_lit.png", "art/trade_lamp.png"};
+    /// <summary>What a picture of the app's is named by from the page's document's folder.</summary>
+    constexpr std::string_view FromDocument = "../";
+    constexpr int TradeLampSize = 18;
+    constexpr std::string_view TradeWordArt = "art/trade_word.png";
+    constexpr int TradeWordWidth = 72;
+    /// <summary>The red line's words for an offer: its maker's name, or without it where there's no room.</summary>
+    constexpr std::string_view OfferLine = "{} offers you a trade.";
+    constexpr std::string_view OfferWord = "A trade is offered.";
     constexpr uint32_t PointsHelp = 0x1f;
     constexpr int StringBuffer = 0xfe;
     using MCMenuSounds::BeginRefusedBetty;
@@ -163,12 +189,15 @@ namespace
         return zone;
     }
 
-    /// <summary>A match's chat history pane on the stage (its column included), on a stage <paramref name="extra"/> wider.</summary>
-    MCZone ChatPaneZone(int extra)
+    /// <summary>
+    /// A match's chat history pane on the stage (its column included), on a stage <paramref name="extra"/> wider, its top
+    /// <paramref name="down"/> rows lower.
+    /// </summary>
+    MCZone ChatPaneZone(int extra, int down)
     {
         constexpr int left = ChatLeft + ChatInset;
         constexpr int top = ChatTop + ChatInset;
-        return MCZone{left, top, left + ChatPaneWidth + extra - 1, top + ChatPaneHeight - 1};
+        return MCZone{left, top + down, left + ChatPaneWidth + extra - 1, top + ChatPaneHeight - 1};
     }
 
     /// <summary>The chat box's TEAM button on the stage.</summary>
@@ -289,12 +318,14 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     MCPainter::Bind(model, "c_ready", _ReadyDrawn);
     MCPainter::Bind(model, "c_inventory", _InventoryDrawn);
     MCPainter::Bind(model, "c_store", _StoreDrawn);
+    MCClassicLetters::Bind(model, "c_pane_words", _PaneWords);
     model.Value("c_movie_shown", _MovieShown);
     model.Value("c_movie_height", _MovieHeight);
     MCPainter::Bind(model, "c_icon", _Icon);
     MCPainter::Bind(model, "c_slide_stage", _SlideStageDrawn);
     MCPainter::Bind(model, "c_slide", _SlideDrawn);
     MCPainter::Bind(model, "c_slide_over", _SlideOverDrawn);
+    MCClassicLetters::Bind(model, "c_slide_words", _SlideWords);
     model.Value("c_slide_box", _SlideBox);
     model.Value("c_slide_shift", _SlideShift);
     MCPainter::Bind(model, "c_dialog", _DialogDrawn);
@@ -351,6 +382,8 @@ void MCCampaignClassic::SetUp(MCTab tab)
     // Set up afresh (release 12's SetUp*Screen(false)): shown at once.
     _Slide.reset();
     _SlideFrom.reset();
+    _Trades = MCTradeTable::Here();
+    FollowTrades();
     ShowPage(tab);
     GrowLists();
     _IsSetUp = true;
@@ -393,6 +426,10 @@ void MCCampaignClassic::ShowPage(MCTab tab)
     {
         _MechBay.OnHide();
     }
+    else if (_Page == MCTab::Trade)
+    {
+        _TradePage.OnHide();
+    }
 
     _Page = tab;
     _Lit.reset();
@@ -405,6 +442,10 @@ void MCCampaignClassic::ShowPage(MCTab tab)
     else if (tab == MCTab::Purchasing)
     {
         _Purchase.SetUp();
+    }
+    else if (tab == MCTab::Trade)
+    {
+        _TradePage.SetUp();
     }
     else
     {
@@ -427,6 +468,7 @@ void MCCampaignClassic::OnHide()
     _Slide.reset();
     _Purchase.OnHide();
     _MechBay.OnHide();
+    _TradePage.OnHide();
     _Message.reset();
     PutCarryBack();
     LetGoColumns();
@@ -439,7 +481,8 @@ bool MCCampaignClassic::SetUpOnce() const
 
 bool MCCampaignClassic::Holds() const
 {
-    return _Carry.has_value() || _Message.has_value() || _Slide.has_value() || _Purchase.Holds() || _MechBay.Holds();
+    return _Carry.has_value() || _Message.has_value() || _Slide.has_value() || _Purchase.Holds() || _MechBay.Holds() ||
+           _TradePage.Holds();
 }
 
 void MCCampaignClassic::Leave()
@@ -452,7 +495,9 @@ void MCCampaignClassic::Leave()
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
 {
-    return _Page == MCTab::MechBay ? _MechBay.ShownTab() : _Purchase.StoreTab();
+    return _Page == MCTab::MechBay ? _MechBay.ShownTab()
+           : _Page == MCTab::Trade ? _TradePage.ShownTab()
+                                   : _Purchase.StoreTab();
 }
 
 void MCCampaignClassic::Resume(MCTab tab)
@@ -479,6 +524,10 @@ void MCCampaignClassic::Resume(MCTab tab)
     else if (tab == MCTab::MechBay)
     {
         _MechBay.Resume(turned);
+    }
+    else if (tab == MCTab::Trade)
+    {
+        _TradePage.Resume(turned);
     }
     else
     {
@@ -525,7 +574,8 @@ bool MCCampaignClassic::Back()
     }
 
     // (What's in hand is put back where it was picked up, as on the remade pages: it left the campaign with it.)
-    if ((_Page == MCTab::Purchasing && _Purchase.Back()) || (_Page == MCTab::MechBay && _MechBay.Back()))
+    if ((_Page == MCTab::Purchasing && _Purchase.Back()) || (_Page == MCTab::MechBay && _MechBay.Back()) ||
+        (_Page == MCTab::Trade && _TradePage.Back()))
     {
         return true;
     }
@@ -595,11 +645,19 @@ void MCCampaignClassic::ShowInventory(MCClassicInventory::MCTab tab)
         return;
     }
 
+    if (_Page == MCTab::Trade)
+    {
+        _TradePage.ShowInventory(tab);
+        return;
+    }
+
     _Purchase.ShowInventory(tab);
 }
 
 void MCCampaignClassic::ShowMessage(std::string text)
 {
+    // (Its OK takes the mouse's release.)
+    _TradePage.LetGoArrow();
     text = text.substr(0, text.find('\0'));
     MCMessage message;
     int lines = 0;
@@ -751,6 +809,12 @@ void MCCampaignClassic::ShowHelp(std::optional<uint32_t> id)
     _TickerPlayer = 0;
 }
 
+void MCCampaignClassic::ShowHelpLine(std::string_view words)
+{
+    _Ticker = words;
+    _TickerPlayer = 0;
+}
+
 std::string MCCampaignClassic::TickerLine() const
 {
     const auto fits = [width = TickerWidth + LeftExtra()](const std::string& line)
@@ -762,6 +826,19 @@ std::string MCCampaignClassic::TickerLine() const
         if (std::string line = MCFontGlyphs::TextOf(MCRoomEnd::ReconnectingLine(named)); !line.empty() && fits(line))
         {
             return line;
+        }
+    }
+
+    // Port-only (Redux HD): co-op's trades: an offer to this player, till it's the one TRADE has open.
+    if (const std::optional<std::string> maker = MCTradeTable::OfferedBy();
+        maker.has_value() && !(_Page == MCTab::Trade && Open().Trade.Stage() == MCTradeTable::MCStage::Offered))
+    {
+        for (const std::string& line : {std::format(OfferLine, MCFontGlyphs::TextOf(*maker)), std::string(OfferWord)})
+        {
+            if (fits(line))
+            {
+                return line;
+            }
         }
     }
 
@@ -813,14 +890,21 @@ bool MCCampaignClassic::BarHover(int x, int y)
 
     const int own = static_cast<int>(_Page) + 1;
 
-    for (int button = 0; button < Buttons; ++button)
+    for (int button = 0; button < BarButtons(); ++button)
     {
         if (!Widened(ButtonHover[static_cast<size_t>(button)], leftExtra).Holds(x, y))
         {
             continue;
         }
 
-        ShowHelp(ButtonHelp[static_cast<size_t>(button)]);
+        if (button == TradeButton)
+        {
+            _Ticker = TradeHelp;
+        }
+        else
+        {
+            ShowHelp(ButtonHelp[static_cast<size_t>(button)]);
+        }
 
         if (button != own && (button == 0 || !_Locked))
         {
@@ -849,7 +933,7 @@ bool MCCampaignClassic::BarClick(int x, int y)
 {
     const int own = static_cast<int>(_Page) + 1;
 
-    for (int button = 0; button < Buttons; ++button)
+    for (int button = 0; button < BarButtons(); ++button)
     {
         if (button == own || !Widened(ButtonClick[static_cast<size_t>(button)], LeftExtra()).Holds(x, y))
         {
@@ -921,6 +1005,13 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
         return;
     }
 
+    if (_Page == MCTab::Trade)
+    {
+        const auto [x, y] = PagePoint(stageX, stageY, _TradePage.HoldsPane());
+        _TradePage.Mouse(kind, x, y, button);
+        return;
+    }
+
     if (_Page == MCTab::Briefing)
     {
         BriefingMouse(kind, stageX, stageY, button);
@@ -968,6 +1059,10 @@ std::optional<MCRmlScreen::MCDrawnList> MCCampaignClassic::ListAt(Rml::Vector2i 
     {
         list = _Purchase.ListAt(x, y);
     }
+    else if (_Page == MCTab::Trade)
+    {
+        list = _TradePage.ListAt(x, y);
+    }
     else if (const MCPane pane = PaneAt(stageX, stageY);
              _Page == MCTab::Briefing && pane != MCPane::None && ScrollOf(pane).Scrolls())
     {
@@ -995,6 +1090,7 @@ MCClassicParts::MCScroll& MCCampaignClassic::ListScroll(int which)
     const int list = which % ListsAPage;
     return _Page == MCTab::MechBay      ? _MechBay.ScrollOf(list)
            : _Page == MCTab::Purchasing ? _Purchase.ScrollOf(list)
+           : _Page == MCTab::Trade      ? _TradePage.ScrollOf(list)
                                         : ScrollOf(static_cast<MCPane>(list));
 }
 
@@ -1014,7 +1110,7 @@ bool MCCampaignClassic::ScrollList(int which, float pixels)
     const int list = which % ListsAPage;
     const float rows =
         pixels / MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), ScreenWidth + _Extra);
-    // PURCHASING's and the 'MECH BAY's right part is drawn larger than the stage past 16:9.
+    // PURCHASING's, the 'MECH BAY's and TRADE's right part is drawn larger than the stage past 16:9.
     const float paneRows = rows / static_cast<float>(PaneScale());
 
     if (_Page == MCTab::MechBay)
@@ -1027,8 +1123,32 @@ bool MCCampaignClassic::ScrollList(int which, float pixels)
         return _Purchase.ScrollOf(list).Move(MCPurchaseClassic::OnTheRight(list) ? paneRows : rows);
     }
 
+    if (_Page == MCTab::Trade)
+    {
+        return _TradePage.ScrollOf(list).Move(MCTradeClassic::OnTheRight(list) ? paneRows : rows);
+    }
+
     const auto pane = static_cast<MCPane>(list);
     return Shows(pane) && ScrollOf(pane).Move(rows);
+}
+
+void MCCampaignClassic::FollowTrades()
+{
+    const bool traded = std::exchange(_Trades, MCTradeTable::OnScreen(_Trades));
+
+    // (The chat's newest lines stay in sight as its pane grows shorter.)
+    if (traded != _Trades)
+    {
+        _ChatFrom.reset();
+    }
+
+    _MissionScroll.SetPaneHeight(MissionHeight - RowsDown());
+    _ChatScroll.SetPaneHeight(ChatPaneHeight - RowsDown());
+}
+
+int MCCampaignClassic::TabRow(int y) const
+{
+    return TabTop + MCClassicParts::UnfoldedRow(y - TabTop - RowsDown(), Folded(TabFolds));
 }
 
 int MCCampaignClassic::LeftExtra() const
@@ -1065,9 +1185,17 @@ std::pair<int, int> MCCampaignClassic::PagePoint(int x, int y, bool held) const
                 static_cast<int>(std::floor((y - MCClassicTokens::Screen::PaneTop) / _PaneScale))};
 }
 
+MCRmlClassic::MCPanePlace MCCampaignClassic::PaneFor(MCTab page) const
+{
+    return page == MCTab::Trade ? MCRmlClassic::PaneOf(ScreenWidth + _Extra, MCClassicTokens::Trade::MostPaneScale)
+                                : MCRmlClassic::PaneOf(ScreenWidth + _Extra);
+}
+
 void MCCampaignClassic::PlacePane()
 {
-    const MCRmlClassic::MCPanePlace pane = MCRmlClassic::PaneOf(ScreenWidth + _Extra);
+    // (Going to BRIEFING, the right part is the page's that slides off.)
+    const MCTab page = _Page == MCTab::Briefing && _Slide.has_value() ? _Slide->From.Page : _Page;
+    const MCRmlClassic::MCPanePlace pane = PaneFor(page);
     _PaneLeft = pane.Left;
     _PaneScale = pane.Scale;
     _PaneCut = PaneHeight - static_cast<int>(std::floor(PaneHeight / _PaneScale));
@@ -1375,11 +1503,11 @@ void MCCampaignClassic::BriefingHover(int x, int y)
     {
         ShowHelp(ReadyHelp);
     }
-    else if (UpperTabHover.Holds(x, y))
+    else if (UpperTabHover.Holds(x, TabRow(y)))
     {
         ShowHelp(_OperationTab ? ReplayHelp : OperationHelp);
     }
-    else if (LowerTabHover.Holds(x, y))
+    else if (LowerTabHover.Holds(x, TabRow(y)))
     {
         if (_OperationTab)
         {
@@ -1414,7 +1542,7 @@ void MCCampaignClassic::BriefingClick(int x, int y)
 
     x -= _Extra;
 
-    if (UpperTabClick.Holds(x, y))
+    if (UpperTabClick.Holds(x, TabRow(y)))
     {
         // OB-191 (fixed in release 12): the tab restarts the video.
         PlayLogSound(TabSound);
@@ -1422,7 +1550,7 @@ void MCCampaignClassic::BriefingClick(int x, int y)
         _PlayMovie = false;
         SetUpOperation();
     }
-    else if (LowerTabClick.Holds(x, y))
+    else if (LowerTabClick.Holds(x, TabRow(y)))
     {
         PlayLogSound(TabSound);
         SetUpMission();
@@ -1471,11 +1599,12 @@ MCZone MCCampaignClassic::ZoneOf(MCPane pane) const
     switch (pane)
     {
         case MCPane::Mission:
-            return {MissionLeft, MissionTop, MissionLeft + MissionWidth + _Extra - 1, MissionTop + MissionHeight - 1};
+            return {MissionLeft, MissionTop + RowsDown(), MissionLeft + MissionWidth + _Extra - 1,
+                    MissionTop + MissionHeight - 1};
         case MCPane::Ready:
             return {ReadyLeft, ReadyTop, ReadyLeft + ReadyWidth + _Extra - 1, ReadyTop + ReadyHeight - 1};
         case MCPane::Chat:
-            return ChatPaneZone(_Extra);
+            return ChatPaneZone(_Extra, RowsDown());
         case MCPane::Box:
         case MCPane::None:
             break;
@@ -1740,13 +1869,16 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
                   _LaunchPressed || MCDeploy::Locked() ? LaunchPressedArt
                   : MCDeploy::CanBegin()               ? LaunchReadyArt
                                                        : LaunchOffArt);
-    right.Picture(TabLeft, TabTop, TabWidth, TabHeight,
-                  _OperationTab ? (multiplayer ? ChatTabArt : OperationTabArt)
-                                : (multiplayer ? ChatMissionTabArt : MissionTabArt));
+    const int tabTop = TabTop + RowsDown();
+    MCClassicParts::PaintFolded(right, TabLeft, tabTop, TabWidth, TabHeight,
+                                _OperationTab ? (multiplayer ? ChatTabArt : OperationTabArt)
+                                              : (multiplayer ? ChatMissionTabArt : MissionTabArt),
+                                Folded(TabFolds));
 
     if (multiplayer && ChatBlinkLit())
     {
-        right.Picture(ChatBlinkLeft, TabTop, ChatBlinkWidth, ChatBlinkHeight, ChatBlinkArt);
+        MCClassicParts::PaintFolded(right, ChatBlinkLeft, tabTop, ChatBlinkWidth, ChatBlinkHeight, ChatBlinkArt,
+                                    Folded(TabFolds));
     }
 
     // The operation area: its art, the operation picture over it before the video, the closing art after it.
@@ -1833,7 +1965,20 @@ void MCCampaignClassic::PaintBriefingLook(MCPainter& painter)
 
 void MCCampaignClassic::PaintBackground(MCPainter& painter) const
 {
-    painter.PictureInBands(ScreenWidth, ScreenHeight, Background, _Extra, Bands, RetailPicture);
+    const auto paint = [this](MCPainter& part)
+    { part.PictureInBands(ScreenWidth, ScreenHeight, Background, _Extra, Bands, RetailPicture); };
+
+    if (!_Trades)
+    {
+        paint(painter);
+        return;
+    }
+
+    // Its left column with TRADE's button, the rest as it is.
+    const int left = MCClassicTokens::Screen::PaneLeft + _Extra;
+    MCClassicParts::PaintLowered(painter, left, RowsDown(), paint);
+    MCPainter right = painter.Clipped(left, 0, ScreenWidth - MCClassicTokens::Screen::PaneLeft, ScreenHeight);
+    paint(right);
 }
 
 MCRmlClassic::MCView MCCampaignClassic::OperationView() const
@@ -1873,10 +2018,11 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
         return;
     }
 
-    MCPainter scrolled = painter
-                             .Clipped(MissionLeft, MissionTop,
-                                      MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth, MissionHeight)
-                             .At(MissionLeft, MissionTop - _MissionScroll.Offset());
+    const int top = MissionTop + RowsDown();
+    const int height = MissionHeight - RowsDown();
+    MCPainter scrolled =
+        painter.Clipped(MissionLeft, top, MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth, height)
+            .At(MissionLeft, top - _MissionScroll.Offset());
     scrolled.Fill(0, 0, MissionPortWidth + _Extra, _MissionHeight + MissionBottom, Black);
 
     MCClassicParts::MCRunPlaces places;
@@ -1890,7 +2036,7 @@ void MCCampaignClassic::PaintMission(MCPainter& painter) const
     }
 
     MCClassicParts::PaintColumn(painter, MissionLeft + MissionWidth + _Extra - MCClassicTokens::Scroll::SliderWidth,
-                                MissionTop, MissionHeight, _MissionScroll);
+                                top, height, _MissionScroll);
 }
 
 bool MCCampaignClassic::ChatOpen() const
@@ -1975,8 +2121,8 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
     constexpr size_t Lit = 1;
     constexpr size_t Pressed = 2;
     MCClassicMatch::PaintChatWindow(painter, {.Left = ChatLeft,
-                                              .Top = ChatTop,
-                                              .Height = ChatHeight,
+                                              .Top = ChatTop + RowsDown(),
+                                              .Height = ChatHeight - RowsDown(),
                                               .Extra = _Extra,
                                               .Runs = _ChatRuns,
                                               .Scroll = _ChatScroll,
@@ -2173,8 +2319,17 @@ void MCCampaignClassic::StartSlide(MCTab from)
     const auto pane = [](MCTab page, int shift) { return MCSlidePicture{.Page = page, .EmblemShift = shift}; };
     const MCSlidePicture briefing{};
     MCSlide slide{.StartMs = NowMs()};
+    const auto rests = [&pane, &briefing](MCTab page)
+    { return page == MCTab::Briefing ? briefing : pane(page, EmblemInPlace); };
 
-    if (_Page == MCTab::Purchasing)
+    if (_Page == MCTab::Trade || from == MCTab::Trade)
+    {
+        // Port-only: the bar's last page comes in over any other, and goes off it.
+        slide.From = rests(from);
+        slide.To = rests(_Page);
+        slide.In = _Page == MCTab::Trade;
+    }
+    else if (_Page == MCTab::Purchasing)
     {
         const bool fromBay = from == MCTab::MechBay;
         slide.From = fromBay ? pane(MCTab::MechBay, EmblemInPlace) : briefing;
@@ -2193,7 +2348,12 @@ void MCCampaignClassic::StartSlide(MCTab from)
         slide.In = false;
     }
 
-    _Slide = slide;
+    // (Past 21:9 TRADE's right part is another size than PURCHASING's and the 'MECH BAY's: no slide, or one of the two jumped.)
+    if (from == MCTab::Briefing || _Page == MCTab::Briefing || PaneFor(from).Scale == PaneFor(_Page).Scale)
+    {
+        _Slide = slide;
+    }
+
     PlayLogSound(TabSound);
 }
 
@@ -2208,6 +2368,7 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
     std::vector<MCDrawn> stageDrawn;
     std::vector<MCDrawn> underDrawn;
     std::vector<MCDrawn> overDrawn;
+    std::vector<MCClassicLetters::MCWords> overWords;
     // Release 12's loop: each frame at the slide's offset as the time stood before it, the slide gone at its end.
     const uint64_t elapsed = _Slide.has_value() ? NowMs() - _Slide->StartMs : SlideMs;
 
@@ -2254,6 +2415,10 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
             {
                 MCPurchaseClassic::PaintPaneLook(part);
             }
+            else if (over.Page == MCTab::Trade)
+            {
+                MCTradeClassic::PaintPaneLook(part);
+            }
             else
             {
                 MCMechBayClassic::PaintPaneLook(part);
@@ -2261,6 +2426,12 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
         }
 
         PaintSlidePicture(part, over);
+
+        // (TRADE's is always the one over.)
+        if (over.Page == MCTab::Trade)
+        {
+            overWords = _TradePage.Words(PanePixels(), box.x, box.y);
+        }
 
         // Port-only: both pictures are drawn once and the one over is only moved (release 12 moved two finished
         // pictures), by the window's whole pixels, so each of its pieces keeps its size. Painted again at each offset,
@@ -2277,6 +2448,7 @@ void MCCampaignClassic::PaintSlide(MCRmlModel& model)
     Keep(model, "c_slide_stage", _SlideStageDrawn, std::move(stageDrawn));
     Keep(model, "c_slide", _SlideDrawn, std::move(underDrawn));
     Keep(model, "c_slide_over", _SlideOverDrawn, std::move(overDrawn));
+    Keep(model, "c_slide_words", _SlideWords, std::move(overWords));
 }
 
 void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePicture& picture)
@@ -2295,6 +2467,10 @@ void MCCampaignClassic::PaintSlidePicture(MCPainter& painter, const MCSlidePictu
     if (picture.Page == MCTab::Purchasing)
     {
         _Purchase.PaintPane(painter, picture.EmblemShift);
+    }
+    else if (picture.Page == MCTab::Trade)
+    {
+        _TradePage.PaintPane(painter);
     }
     else
     {
@@ -2319,8 +2495,14 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     // Button 0 is the main menu (exit in a match); the page's own button is pressed in, the one under the mouse lit.
     const int own = static_cast<int>(_Page) + 1;
 
-    for (int button = 0; button < Buttons; ++button)
+    for (int button = 0; button < BarButtons(); ++button)
     {
+        if (button == TradeButton)
+        {
+            PaintTradeButton(painter, button == own ? OwnFace : _Lit == button ? LitFace : PlainFace);
+            continue;
+        }
+
         const int top = ButtonTop + button * ButtonStep;
         const auto face = [button](int which) { return BarFace(button, which); };
 
@@ -2385,6 +2567,26 @@ void MCCampaignClassic::PaintBar(MCPainter& painter) const
     }
 }
 
+void MCCampaignClassic::PaintTradeButton(MCPainter& painter, int face) const
+{
+    constexpr int top = ButtonTop + TradeButton * ButtonStep;
+    MCClassicParts::PaintPlate(painter, ButtonLeft, top, ButtonWidth + LeftExtra(), BarFace(TradeButton, face),
+                               TradePlate);
+
+    if (const std::string_view lamp = TradeLampArt[static_cast<size_t>(face)]; !lamp.empty())
+    {
+        painter.Picture(ButtonLeft, top, TradeLampSize, TradeLampSize, std::format("{}{}", FromDocument, lamp));
+    }
+
+    painter.Picture(ButtonLeft, top, TradeWordWidth, ButtonHeight, std::format("{}{}", FromDocument, TradeWordArt));
+}
+
+double MCCampaignClassic::PanePixels() const
+{
+    return MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), ScreenWidth + _Extra) *
+           _PaneScale;
+}
+
 void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
 {
     using namespace MCClassicTokens::BarStrip;
@@ -2424,12 +2626,9 @@ std::string MCCampaignClassic::SwitchInk()
         return known->second;
     }
 
-    const std::optional<SDL_Color> lettering = MCRmlArt::LetteringColour(
-        page,
-        MCRmlArt::MCZone{.Left = BarStrip::RpLeft, .Top = 0, .Width = BarStrip::RpWidth, .Height = BarStrip::Rows});
-    std::string ink = lettering.has_value()
-                          ? std::format("#{:02x}{:02x}{:02x}", lettering->r, lettering->g, lettering->b)
-                          : std::string(StyleSwitch::RetailInk);
+    std::string ink = MCPainter::LetteringInk(
+        page, {.Left = BarStrip::RpLeft, .Top = 0, .Width = BarStrip::RpWidth, .Height = BarStrip::Rows},
+        StyleSwitch::RetailInk);
     return _SwitchInks.emplace(page, std::move(ink)).first->second;
 }
 
@@ -2437,7 +2636,9 @@ std::pair<std::string_view, MCRmlArt::MCRetailPage> MCCampaignClassic::PagePictu
 {
     switch (_Page)
     {
+        // TRADE's black is PURCHASING's.
         case MCTab::Purchasing:
+        case MCTab::Trade:
             return {MCClassicTokens::InventoryList::PurchasePicture,
                     MCClassicTokens::InventoryList::PurchaseRetailPicture};
         case MCTab::MechBay:
@@ -2494,6 +2695,11 @@ void MCCampaignClassic::ListPagesPictures()
     _Purchase.PaintAll(painter);
     _MechBay.PaintAll(painter);
 
+    if (_Trades)
+    {
+        _TradePage.PaintAll(painter);
+    }
+
     for (const bool twoButton : {false, true})
     {
         PaintMessage(painter, MCMessage{.Pieces = 1, .TwoButton = twoButton});
@@ -2508,6 +2714,12 @@ void MCCampaignClassic::ListPagesPictures()
         {
             pictures.push_back(BarFace(button, static_cast<int>(face)));
         }
+    }
+
+    if (_Trades)
+    {
+        pictures.insert(pictures.end(), {std::string(TradeLampArt[LitFace]), std::string(TradeLampArt[OwnFace]),
+                                         std::string(TradeWordArt)});
     }
 
     for (MCDrawn& thing : drawn)
@@ -2558,6 +2770,12 @@ void MCCampaignClassic::GrowLists()
 
     measure(_Purchase);
     measure(_MechBay);
+
+    if (_Trades)
+    {
+        measure(_TradePage);
+    }
+
     std::vector<MCDrawn> briefing;
     MCPainter briefingPainter = PanePainter(briefing);
     PaintSlidePicture(briefingPainter, MCSlidePicture{});
@@ -2620,6 +2838,15 @@ void MCCampaignClassic::Show(MCRmlModel& model)
 {
     _Locked = MCDeploy::Locked();
 
+    // TRADE come to the bar, or gone from it: its pictures read ahead with the others'.
+    const bool traded = _Trades;
+    FollowTrades();
+
+    if (traded != _Trades)
+    {
+        ListPagesPictures();
+    }
+
     // Port-only: every page fills a window wider than 4:3, its left column as much wider, the rest moved right.
     const Rml::Vector2i window = _Screen.Layer().Context().GetDimensions();
     _Extra = MCRmlClassic::FillingWidth(window.x, window.y) - ScreenWidth;
@@ -2663,6 +2890,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     {
         PaintInventoryPage(model, _MechBay);
     }
+    else if (_Page == MCTab::Trade)
+    {
+        PaintInventoryPage(model, _TradePage);
+    }
     else
     {
         Keep(model, "c_inventory", _InventoryDrawn, {});
@@ -2676,6 +2907,10 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     MCPainter painter(bar);
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
+    Keep(model, "c_pane_words", _PaneWords,
+         _Page == MCTab::Trade
+             ? _TradePage.Words(PanePixels(), MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop)
+             : std::vector<MCClassicLetters::MCWords>());
     Keep(model, "c_switch_ink", _SwitchInk, SwitchInk());
     PaintSlide(model);
 

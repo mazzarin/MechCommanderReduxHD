@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -34,6 +35,29 @@ namespace MCClassicTokens
         /// <summary>Port-only: the zone <paramref name="by"/> wider to the right (the left column on a wide stage).</summary>
         constexpr MCZone Widened(int by) const { return {Left, Top, Right + by, Bottom}; }
     };
+
+    /// <summary>
+    /// Port-only (co-op's TRADE): rows a picture is drawn without, alike with those round them (a tab strip's between its
+    /// words), so it's as much shorter: <see cref="From"/> from the picture's top.
+    /// </summary>
+    struct MCFold
+    {
+        int From = 0;
+        int Rows = 0;
+    };
+
+    /// <summary>The rows <paramref name="folds"/> leave out.</summary>
+    constexpr int RowsOf(std::span<const MCFold> folds)
+    {
+        int rows = 0;
+
+        for (const MCFold& fold : folds)
+        {
+            rows += fold.Rows;
+        }
+
+        return rows;
+    }
 
     // ---- Job groups ----
 
@@ -73,6 +97,8 @@ namespace MCClassicTokens
         /// <summary>The right part's size: the screen's, less the left column and the bar's row.</summary>
         inline constexpr int PaneWidth = ScreenWidth - PaneLeft;
         inline constexpr int PaneHeight = ScreenHeight - PaneTop;
+        /// <summary>Port-only: where the left column's headers' metal meets the frame (MCPainter::MCBand::Frame).</summary>
+        inline constexpr int HeaderFrame = 209;
     }
 
     /// <summary>Release 12's MCScrollPane: its arrows' height, its slider's column's width, a held arrow's repeat.</summary>
@@ -164,9 +190,9 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
             {{14, 88, 150, 40, "art/wide_lspbk00_14.png", 209},
-             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2},
+             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2, {}, Screen::HeaderFrame},
              {102, 381, 100, 60, "art/wide_lspbk00_102.png", 193},
-             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2},
+             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2, {}, Screen::HeaderFrame},
              {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
         /// <summary>
         /// Port-only: retail's PURCHASING and 'MECH BAY pictures (lspbk00, lsrbk00), which <see cref="PageBands"/>' pieces
@@ -285,6 +311,20 @@ namespace MCClassicTokens
         inline constexpr int ButtonStep = 0x12;
         inline constexpr int ButtonWidth = 207;
         inline constexpr int ButtonHeight = 18;
+        /// <summary>
+        /// Port-only: TRADE's button, a fifth under 1998's four in a co-op campaign whose games all trade: the left
+        /// column's list below gives up its row (MCClassicHost::RowsDown). It's the 'MECH BAY's, that one's word covered.
+        /// </summary>
+        inline constexpr int TradeButton = Buttons;
+        inline constexpr int MostButtons = Buttons + 1;
+        inline constexpr int TradeFace = Buttons - 1;
+        inline constexpr std::string_view TradeHelp = "Trade with the other players";
+        /// <summary>
+        /// The left column's picture with TRADE's button: its rows from under 1998's buttons on moved down by a button, to
+        /// a row in the list's black, which it's shorter by.
+        /// </summary>
+        inline constexpr int LoweredFrom = ButtonTop + Buttons * ButtonStep;
+        inline constexpr int LoweredTo = 200;
         inline constexpr int TickerLeft = 3;
         inline constexpr int TickerTop = 3;
         inline constexpr int TickerWidth = 0xcd;
@@ -311,10 +351,10 @@ namespace MCClassicTokens
         };
 
         inline constexpr MCZone TickerZone{2, 2, 207, 12};
-        inline constexpr std::array<MCZone, Buttons> ButtonHover = {
-            {{2, 16, 207, 32}, {2, 34, 207, 50}, {2, 52, 207, 68}, {2, 70, 207, 86}}};
-        inline constexpr std::array<MCZone, Buttons> ButtonClick = {
-            {{2, 16, 208, 32}, {2, 34, 208, 51}, {2, 52, 208, 68}, {2, 70, 208, 86}}};
+        inline constexpr std::array<MCZone, MostButtons> ButtonHover = {
+            {{2, 16, 207, 32}, {2, 34, 207, 50}, {2, 52, 207, 68}, {2, 70, 207, 86}, {2, 88, 207, 104}}};
+        inline constexpr std::array<MCZone, MostButtons> ButtonClick = {
+            {{2, 16, 208, 32}, {2, 34, 208, 51}, {2, 52, 208, 68}, {2, 70, 208, 86}, {2, 88, 208, 104}}};
         inline constexpr MCZone PointsZone{524, 2, 588, 12};
 
         /// <summary>
@@ -344,9 +384,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 14, 100, 40, "art/wide_lsbbk00_0.png", 209},
              {14, 88, 150, 40, "art/wide_lsbbk00_14.png", 209},
-             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2},
+             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2, {}, Screen::HeaderFrame},
              {102, 330, 100, 60, "art/wide_lsbbk00_102.png", 193},
-             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2},
+             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2, {}, Screen::HeaderFrame},
              {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
         /// <summary>
         /// Port-only: retail BRIEFING's picture (lsbbk00), which <see cref="Bands"/>' pieces are cut from: another page (a
@@ -392,6 +432,9 @@ namespace MCClassicTokens
         inline constexpr int TabTop = 0x65;
         inline constexpr int TabWidth = 13;
         inline constexpr int TabHeight = 231;
+        /// <summary>Port-only: the tabs' rows between their words left out over TRADE's button's.</summary>
+        inline constexpr std::array<MCFold, 4> TabFolds = {{{4, 4}, {109, 5}, {125, 5}, {220, 4}}};
+        static_assert(RowsOf(TabFolds) == ButtonStep);
         inline constexpr int OperationLeft = 0xc;
         inline constexpr int OperationTop = 0x6f;
         inline constexpr int OperationWidth = 176;
@@ -418,7 +461,14 @@ namespace MCClassicTokens
         inline constexpr std::string_view ChatFrameArt = "art:logart/lsbdw04";
         inline constexpr int ChatFrameWidth = 194;
         inline constexpr int ChatFrameHeight = 37;
-        inline constexpr MCPainter::MCBand ChatFrameBand{.Bottom = ChatFrameHeight, .SliceLeft = 100, .SliceWidth = 40};
+        /// <summary>
+        /// Port-only (the user's, 29 Dec: "the excessive repeat when we stretch a texture for ultrawide"): the frame's band
+        /// for a wide stage: 1998's room page has the same frame at its rows 295 to 332, so its pieces are that page's
+        /// there (tools/upscale/chat_frame_pieces.py), and retail's frame they're cut for.
+        /// </summary>
+        inline constexpr MCPainter::MCBand ChatFrameBand{0, ChatFrameHeight, 98, 40, "art/wide_lsbdw04_0.png", 177};
+        inline constexpr MCRmlArt::MCRetailPage ChatFrameRetailPicture{.Pixels = 0xc2e4f504da846d16,
+                                                                       .HdCopy = 0x39152abfb6e1c1f1};
         inline constexpr int ChatInset = 6;
         inline constexpr int ChatPaneWidth = 0xb8;
         inline constexpr int ChatPaneHeight = ChatHeight - ChatFrameHeight - 7;
@@ -1027,11 +1077,17 @@ namespace MCClassicTokens
     /// <summary>The inventory's rows and INVENTORY INFORMATION (MCClassicInventory).</summary>
     namespace Inventory
     {
+        /// <summary>The tabs' help (release 12's strings).</summary>
+        inline constexpr std::array<uint32_t, 4> TabHelp = {0x29, 0x2a, 0x2b, 0x2c};
         /// <summary>The tab's header's place and size.</summary>
         inline constexpr int HeaderLeft = 0xc4;
         inline constexpr int HeaderTop = 0x65;
         inline constexpr int HeaderWidth = 13;
         inline constexpr int HeaderHeight = 281;
+        /// <summary>Port-only: the header's rows between its tabs' words left out over TRADE's button's.</summary>
+        inline constexpr std::array<MCFold, 6> HeaderFolds = {
+            {{42, 3}, {50, 3}, {133, 3}, {143, 3}, {213, 3}, {273, 3}}};
+        static_assert(RowsOf(HeaderFolds) == Campaign::ButtonStep);
         /// <summary>INVENTORY INFORMATION's box's place and size.</summary>
         inline constexpr int InfoLeft = 2;
         inline constexpr int InfoTop = 0x18a;
@@ -1146,6 +1202,134 @@ namespace MCClassicTokens
         inline constexpr int IconFromRowY = 1;
     }
 
+    /// <summary>
+    /// Port-only (co-op's TRADE in CLASSIC, logistics/MCTradeClassic; the workspace's SPEC-coop.md): one table on the black
+    /// of PURCHASING's picture's right part, in 1998's places there (x 210 to 640), and under it the other's list in
+    /// BRIEFING's READY AREA's well, as wide as the right part.
+    /// </summary>
+    namespace Trade
+    {
+        /// <summary>
+        /// The right part drawn no larger than this (21:9's), wider windows' too: the other's list, under the table, keeps two
+        /// rows (PURCHASING's and the 'MECH BAY's right parts are lists from their tops, and may lose more).
+        /// </summary>
+        inline constexpr double MostPaneScale = 1.35;
+
+        /// <summary>The palette's entries round a slot (a row's square's teal) and round a number.</summary>
+        inline constexpr uint8_t SlotEdge = 0xe7;
+        inline constexpr uint8_t NumberEdge = 0x36;
+
+        /// <summary>The labels' left, TRADE WITH's row and its names' buttons, ComStar's last at the right.</summary>
+        inline constexpr int LabelLeft = 222;
+        inline constexpr int WithTop = 29;
+        inline constexpr int NamesLeft = 276;
+        inline constexpr int NamesTop = 24;
+        inline constexpr int NamesStep = 68;
+        inline constexpr int NameWidth = 67;
+        inline constexpr int NameHeight = 18;
+        inline constexpr int ComStarLeft = 560;
+
+        /// <summary>YOU GIVE and YOU GET: their strips, their slots under them (more than three scroll), their RP.</summary>
+        inline constexpr std::array<int, 2> SideLefts = {219, 426};
+        inline constexpr int SideWidth = 201;
+        inline constexpr int StripTop = 47;
+        inline constexpr int StripHeight = 14;
+        inline constexpr int SlotsTop = 64;
+        inline constexpr int SlotStep = 36;
+        inline constexpr int SlotHeight = 35;
+        inline constexpr int SlotsShown = 3;
+        inline constexpr int SlotsHeight = SlotsShown * SlotStep;
+        /// <summary>A slot's width with its side's column shown, and the row in a slot: 1998's, its square on the slot's edge.</summary>
+        inline constexpr int NarrowSlotWidth = SideWidth - Scroll::SliderWidth - 1;
+        inline constexpr int RowInSlot = -1;
+
+        /// <summary>A number's box, its figures' right and top in it, and its arrows right of it (the purchase window's).</summary>
+        inline constexpr int NumberWidth = 50;
+        inline constexpr int NumberHeight = 17;
+        inline constexpr int FiguresRight = NumberWidth - 4;
+        inline constexpr int FiguresTop = 5;
+        inline constexpr int ArrowsLeft = NumberWidth + 2;
+        inline constexpr int UpTop = 1;
+        inline constexpr int DownTop = 9;
+        inline constexpr int PointsTop = 178;
+        inline constexpr int PointsLabel = 3;
+        inline constexpr int PointsBox = 20;
+
+        /// <summary>RP REMAINING and the other's RP (or WAITING FOR), their figures' right.</summary>
+        inline constexpr int RemainingTop = 217;
+        inline constexpr int TheirPointsTop = 228;
+        inline constexpr int WaitingTop = 223;
+        inline constexpr int RemainingRight = 334;
+
+        /// <summary>The metal buttons (BEGIN MISSION's height), their row on the table and on ComStar's counter.</summary>
+        inline constexpr int ButtonHeight = 19;
+        inline constexpr int ButtonsTop = 219;
+        inline constexpr int ComStarButtonsTop = 95;
+        /// <summary>Their lefts and widths: the main one's, the one's beside it, CLEAR's and LEASE's narrower.</summary>
+        inline constexpr int MainLeft = 540;
+        inline constexpr int MainWidth = 87;
+        inline constexpr int OtherLeft = 454;
+        inline constexpr int OtherWidth = 80;
+        inline constexpr int ClearLeft = 467;
+        inline constexpr int LeaseLeft = 542;
+        inline constexpr int ShortWidth = 67;
+
+        /// <summary>ComStar's counter: its rows, their figures' left.</summary>
+        inline constexpr int OwedTop = 57;
+        inline constexpr int InterestTop = 70;
+        inline constexpr int AmountTop = 84;
+        inline constexpr int CounterLeft = 298;
+
+        /// <summary>
+        /// The other's list's well: its top under the table and under ComStar's counter, its header's words' place and its
+        /// list's top from it, the list's bottom from the page's.
+        /// </summary>
+        inline constexpr int WellTop = 252;
+        inline constexpr int ComStarWellTop = 125;
+        inline constexpr int HeaderLeft = 220;
+        inline constexpr int HeaderDown = 3;
+        inline constexpr int HeaderWidth = 400;
+        inline constexpr int ListLeft = 217;
+        inline constexpr int ListDown = 19;
+        inline constexpr int ListUp = 8;
+        inline constexpr int ListWidth = 415;
+        inline constexpr int ListContentWidth = ListWidth - Scroll::SliderWidth;
+        /// <summary>The well's black round the list: over it, under it and at its right.</summary>
+        inline constexpr int ListEdge = 1;
+        /// <summary>Its rows, two across: 1998's as much wider, their steps, their rows' height (less the art's black).</summary>
+        inline constexpr int Columns = 2;
+        inline constexpr int ColumnStep = 198;
+        inline constexpr int RowStep = 39;
+        inline constexpr int RowHeight = 34;
+        inline constexpr int RowWidth = 196;
+        /// <summary>ComStar's one row, across the list: its price's right and top, its button.</summary>
+        inline constexpr int LeaseRowWidth = 398;
+        inline constexpr int LeaseCostRight = 527;
+        inline constexpr int LeaseCostTop = 158;
+        inline constexpr int LeaseTop = 151;
+
+        /// <summary>
+        /// The well is READY AREA's, BRIEFING's picture's (<see cref="Campaign::Bands"/>' last two), made as wide as the right
+        /// part: its header's rows, the rows of its list's repeated for its height, its foot's.
+        /// </summary>
+        inline constexpr std::array<MCPainter::MCBand, 2> WellBands = {Campaign::Bands[4], Campaign::Bands[5]};
+        inline constexpr int WellPictureWidth = 211;
+        inline constexpr int WellHeaderRow = 331;
+        inline constexpr int WellListRow = 345;
+        inline constexpr int WellRepeatRow = 350;
+        inline constexpr int WellFootRow = 470;
+        /// <summary>
+        /// Its own words in its header, READY AREA (without the strip's black edges): the colour the campaign letters them
+        /// in is the header's.
+        /// </summary>
+        inline constexpr MCRmlArt::MCZone WellWords{.Left = 10, .Top = WellHeaderRow + 1, .Width = 60, .Height = 12};
+        /// <summary>
+        /// The header's metal is drawn this much further left, past its left edge's line: its READY AREA's words cut away.
+        /// </summary>
+        inline constexpr int WellWordsWidth = 72;
+        inline constexpr int WellEdgeWidth = 2;
+    }
+
     /// <summary>The room (MCRoomClassic).</summary>
     namespace Room
     {
@@ -1223,9 +1407,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 15, 100, 40, "art/wide_ses_bk00_0.png", 202},
              {15, 53, 100, 40},
-             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2},
+             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2, {}, Screen::HeaderFrame},
              {64, 332, 100, 60, "art/wide_ses_bk00_64.png", 179},
-             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2},
+             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2, {}, Screen::HeaderFrame},
              {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
         /// <summary>
         /// Port-only: retail's room picture (ses_bk00), which <see cref="Bands"/>' pieces are cut from: another (a fan
@@ -1648,10 +1832,9 @@ namespace MCClassicTokens
         inline constexpr int TabLitLine = TabsHeight + 1;
         inline constexpr uint8_t TabInk = 0xe8;
 
-        /// <summary>Port-only: under the panel: the others' choices, and the switch to MODERN at its right end.</summary>
+        /// <summary>Port-only: under the panel: the others' choices.</summary>
         inline constexpr int FootTop = PanelTop + PanelHeight + 3;
-        inline constexpr int SwitchRight = Screen::ScreenWidth - PanelLeft - PanelWidth;
-        inline constexpr int ChoicesWidth = PanelWidth - StyleSwitch::Width - ButtonGap;
+        inline constexpr int ChoicesWidth = PanelWidth;
         inline constexpr int ChoicesHeight = StyleSwitch::Height;
         inline constexpr int ChoicesInset = 6;
         inline constexpr int ChoicesTextTop = (ChoicesHeight - Letters::LettersHeight8) / 2;
@@ -1966,8 +2149,6 @@ namespace MCClassicTokens
         MCCssToken{"--k-results-salvage-height", Results::SalvageHeight},
         MCCssToken{"--k-results-column-left", Results::PanelLeft + Results::ColumnLeft},
         MCCssToken{"--k-results-column-width", Results::ColumnWidth},
-        MCCssToken{"--k-results-switch-right", Results::SwitchRight},
-        MCCssToken{"--k-results-foot-top", Results::FootTop},
         MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
         MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.

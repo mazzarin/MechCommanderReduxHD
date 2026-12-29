@@ -6,6 +6,7 @@
 #include "EditorMap.h"
 #include "EditorTheme.h"
 #include "EditorVisualManager.h"
+#include "MissionRecovery.h"
 #include "ViewTools.h"
 #include "resource.h"
 
@@ -65,18 +66,15 @@ namespace
     /// <summary>The Mission menu's position in the menu bar.</summary>
     constexpr UINT MISSION_MENU_POSITION = 3;
 
-    /// <summary>
-    /// Port-only (Redux HD): the timer that keeps a recovery copy, how often one is kept while the mission changes, and
-    /// how soon it's tried again when the map maker is in the middle of something, in milliseconds.
-    /// </summary>
+    /// <summary>Port-only (Redux HD): the timer that keeps a recovery copy.</summary>
     constexpr UINT_PTR RECOVERY_TIMER = 1;
-    constexpr UINT RECOVERY_INTERVAL = 2 * 60 * 1000;
-    constexpr UINT RECOVERY_RETRY = 5 * 1000;
     /// <summary>
     /// Port-only (Redux HD): the timer that lists the map's problems once it has stopped changing, in milliseconds.
     /// </summary>
     constexpr UINT_PTR PROBLEMS_TIMER = 2;
     constexpr UINT PROBLEMS_INTERVAL = 600;
+    /// <summary>Port-only (Redux HD): what the Problems pane says without a map: nothing.</summary>
+    constexpr UINT NO_TEXT = 0;
     /// <summary>Port-only (Redux HD): the setting that the Problems pane has been in the layout, 1 once it has.</summary>
     constexpr char LAYOUT_SECTION[] = "Panes";
     constexpr char PROBLEMS_ENTRY[] = "Problems";
@@ -367,9 +365,23 @@ void MainFrame::checkProblems()
     }
 
     auto* document = static_cast<DreditorDoc*>(view->GetDocument());
+
+    // One that couldn't be opened has taken the place of the map before (DreditorView::OnCmdMsg), whose problems go too.
+    if (document->map == nullptr)
+    {
+        if (_problemsState.has_value())
+        {
+            _problemsState.reset();
+            _statusBar.setProblemCount("");
+            _problems.setProblems({}, NO_TEXT);
+        }
+
+        return;
+    }
+
     const ProblemsState state = document->problemsState();
 
-    if (_problemsState == state || document->map == nullptr)
+    if (_problemsState == state)
     {
         return;
     }
@@ -512,6 +524,8 @@ void MainFrame::attachView(DreditorView* view, bool multiplayer)
     _findBar.close();
     view->findBar = &_findBar;
     _multiplayer = multiplayer;
+    // applyTheme reaches the shown view alone.
+    EditorTheme::get().themeScrollBars(view->m_hWnd);
 }
 
 bool MainFrame::setMissionMenu(HMENU mission)

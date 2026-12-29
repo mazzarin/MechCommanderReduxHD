@@ -3,6 +3,9 @@
 #include "EditorObject.h"
 #include "ObjectLibrary.h"
 
+#include <algorithm>
+#include <array>
+
 ControlLink::ControlLink(const EditorObject& controller)
     : id(controller.id), cellCol(controller.cellCol), cellRow(controller.cellRow)
 {
@@ -126,9 +129,22 @@ bool ControlLink::isControllerClass(int32_t objectClass)
     return objectClass > OBJECT_CLASS_DROPZONE && objectClass < OBJECT_CLASS_PERIMETER_ALARM;
 }
 
+bool ControlLink::canBeControlled(int32_t targetClass)
+{
+    constexpr std::array<int32_t, 4> CONTROLLERS = {OBJECT_CLASS_TURRET_CONTROL, OBJECT_CLASS_GATE_CONTROL,
+                                                    OBJECT_CLASS_POWER_STATION, OBJECT_CLASS_SENSOR_CONTROL};
+    return std::ranges::any_of(CONTROLLERS,
+                               [targetClass](int32_t controller) { return controls(controller, targetClass); });
+}
+
 bool ControlLink::givesSide(int32_t controllerClass)
 {
     return isControllerClass(controllerClass) && controllerClass != OBJECT_CLASS_POWER_STATION;
+}
+
+bool ControlLink::isPower() const
+{
+    return objectLibrary->linkClass(id) == OBJECT_CLASS_POWER_STATION;
 }
 
 bool ControlLink::controls(int32_t controllerClass, int32_t targetClass)
@@ -145,7 +161,8 @@ bool ControlLink::controls(int32_t controllerClass, int32_t targetClass)
         }
         case OBJECT_CLASS_POWER_STATION:
         {
-            return targetClass == OBJECT_CLASS_TURRET_CONTROL;
+            return targetClass == OBJECT_CLASS_TURRET_CONTROL || targetClass == OBJECT_CLASS_SENSOR_CONTROL ||
+                   targetClass == OBJECT_CLASS_TURRET || targetClass == OBJECT_CLASS_SENSOR_TOWER;
         }
         case OBJECT_CLASS_SENSOR_CONTROL:
         {

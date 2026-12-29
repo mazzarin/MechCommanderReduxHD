@@ -50,6 +50,7 @@ public:
     /// 0x004691b0. Port: throws, naming it, on a file it can't write; the original stopped without a word or went on.
     /// </remarks>
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
+    bool saveRows(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>The orders, then both teams' dispatches and the save.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>

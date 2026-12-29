@@ -312,6 +312,8 @@ auto MCMenuScreens::ShownName() -> std::string_view
                 return "purchasing";
             case MCCampaignScreen::MCTab::MechBay:
                 return "mech bay";
+            case MCCampaignScreen::MCTab::Trade:
+                return "trade";
         }
     }
 

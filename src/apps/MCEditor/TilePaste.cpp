@@ -6,6 +6,7 @@
 #include "vfx/vfxtile.h"
 
 #include <ranges>
+#include <span>
 
 namespace
 {
@@ -63,12 +64,6 @@ namespace
                                   [up](int32_t from, int32_t to) { return to - from == up; });
     }
 
-    /// <summary>Whether <paramref name="kind"/> goes over water.</summary>
-    bool crossesWater(int32_t kind)
-    {
-        return kind == OVERLAY_NONE || kind == OVERLAY_BRIDGE || kind == OVERLAY_RAIL_BRIDGE || kind == OVERLAY_DOCK;
-    }
-
     /// <summary>Gives <paramref name="tile"/> of the map the ground <paramref name="ground"/>.</summary>
     /// <remarks>It keeps its look, and what is on it, as far as they still fit.</remarks>
     void changeGround(EditorTile& tile, const MCGroundTile& ground)
@@ -86,8 +81,7 @@ namespace
         const bool gainsWater =
             !std::ranges::contains(before.Textures, TEXTURE_WATER) && tile.hasTexture(TEXTURE_WATER);
 
-        if (!sameShape ||
-            (gainsWater && tile.overlay != nullptr && !std::ranges::all_of(tile.overlay->kinds, crossesWater)))
+        if (!sameShape || (gainsWater && tile.overlay != nullptr && !overlayCrossesWater(tile.overlay->kinds)))
         {
             tile.refitOverlay();
         }
@@ -173,9 +167,17 @@ bool TilePaste::fitsGround(EditorMap& map, const CopiedTile& tile, const POINT& 
     }
 
     const EditorTile* there = map.getTile(tile.at.x + offset.x, tile.at.y + offset.y);
-    return there != nullptr && !there->hasTexture(TEXTURE_CLIFF) &&
-           (!there->hasTexture(TEXTURE_WATER) || std::ranges::all_of(tile.overlayKinds, crossesWater)) &&
-           there->hasOverlayFor(tile.overlayKinds.data(), tile.overlayDamaged);
+
+    if (there == nullptr || there->hasTexture(TEXTURE_CLIFF) ||
+        (there->hasTexture(TEXTURE_WATER) && !overlayCrossesWater(tile.overlayKinds)))
+    {
+        return false;
+    }
+
+    // One of no kind has its own look alone, for the slope it was on (changesAt).
+    return hasOverlayKind(tile.overlayKinds)
+               ? there->hasOverlayFor(tile.overlayKinds.data(), tile.overlayDamaged)
+               : isSameShape(groundOf(*there), tile.ground) && tileLibrary->hasArt(tile.overlayTileId);
 }
 
 int32_t TilePaste::liftAt(EditorMap& map, const POINT& offset) const
@@ -247,7 +249,7 @@ std::vector<TileAction::TileRecord> TilePaste::changesAt(EditorMap& map, const P
     return changes;
 }
 
-void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
+bool TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canvas, const std::vector<bool>& refused,
                      const uint8_t* fits, const uint8_t* doesNotFit)
 {
     const std::vector<CopiedTile>& tiles = _copy->tiles();
@@ -268,6 +270,7 @@ void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canv
     }
 
     const int32_t lift = liftAt(map, offset);
+    bool isShown = false;
 
     for (size_t i = 0; i < tiles.size(); i++)
     {
@@ -290,13 +293,17 @@ void TilePaste::draw(EditorMap& map, const POINT& offset, const ToolCanvas& canv
 
         if (_withGround)
         {
-            tile.drawArt(canvas.bits, canvas.width, canvas.height, viewX, viewY, tint, VFX_NO_OUTLINE, canvas.zoom);
+            isShown |= tile.drawArt(canvas.bits, canvas.width, canvas.height, viewX, viewY, tint, VFX_NO_OUTLINE,
+                                    canvas.zoom) != VFX_TILE_OUTSIDE;
         }
 
         if (tile.overlay != nullptr)
         {
             tile.overlay->draw(canvas.bits, canvas.width, canvas.height, viewX + OVERLAY_SHIFT, viewY - OVERLAY_SHIFT,
                                tint, canvas.zoom);
+            isShown |= viewX > 0 && viewX < canvas.width && viewY > 0 && viewY < canvas.height;
         }
     }
+
+    return isShown;
 }

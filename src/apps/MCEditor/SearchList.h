@@ -31,6 +31,8 @@ public:
         /// <summary>What finds it besides its name.</summary>
         CString kind;
         int icon = I_IMAGENONE;
+        /// <summary>How far in it stands, in icons: a line under a heading is one in.</summary>
+        int indent = 0;
     };
 
     /// <summary>Makes its columns; <paramref name="search"/> is the field that searches it.</summary>
@@ -79,6 +81,8 @@ private:
     bool isSearching() const;
     /// <summary>Whether it has no lines, and says so.</summary>
     bool showsEmptyText() const;
+    /// <summary>Whether its columns have titles over them.</summary>
+    bool hasTitles() const;
     /// <summary>Whether it has more lines than it shows at once.</summary>
     bool needsScrollBar() const;
     /// <summary>

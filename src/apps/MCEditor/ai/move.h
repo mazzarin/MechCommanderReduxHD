@@ -2,7 +2,9 @@
 
 #include "lib/cvmath.h"
 
-class PriorityQueue;
+#include <memory>
+
+class MCPriorityQueue;
 class EditorMap;
 
 // Map geometry. A terrain tile ("map tile") is split into MAPCELL_DIM x MAPCELL_DIM movement cells.
@@ -502,9 +504,6 @@ extern char mineLayout[4][9];
 extern int32_t MaxHPrime;
 /// <summary>Cell costs per move level and overlay. GlobalMap::calcLinkCost resets part of it.</summary>
 extern std::array<int32_t, NUM_MOVE_LEVELS * OVERLAY_WEIGHT_LEVEL_SIZE> OverlayWeightTable;
-/// <summary>Start of each overlay type's 3x3 block in a level of <see cref="OverlayWeightTable"/>.</summary>
-/// <remarks>Never filled in the editor: every overlay reads overlay 0's block, which is all zeros.</remarks>
-extern int32_t OverlayWeightIndex[NUM_OVERLAY_TYPES];
 extern float cellToWorldCoord[MAPCELL_DIM];
 /// <summary>tile * MAPCELL_DIM.</summary>
 extern int32_t tileMulMAPCELL_DIM[MAX_MAP_TILE_WIDTH];
@@ -516,7 +515,7 @@ extern float worldUnitsMapSide;
 /// <summary>When set, the bridges' middle cells are made cheap for the search (GlobalMap::calcLinkCost).</summary>
 extern int ClearBridgeTiles;
 /// <summary>The A* open list both path finders share.</summary>
-extern PriorityQueue* openList;
+extern std::unique_ptr<MCPriorityQueue> openList;
 /// <summary>Never set in the editor.</summary>
 extern int JumpOnBlocked;
 /// <summary>Never set in the editor.</summary>

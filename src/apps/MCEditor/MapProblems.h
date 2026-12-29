@@ -29,8 +29,8 @@ bool isCellBlocked(const ScenarioMap& movement, int32_t col, int32_t row);
 std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map);
 
 /// <summary>
-/// The units on cells <paramref name="movement"/> blocks, which the save says can't move (1998's own check, part of
-/// 0x0044b560).
+/// The units that can't move from where they start (1998's own check, part of 0x0044b560): on a cell
+/// <paramref name="movement"/> blocks, with none open beside it.
 /// </summary>
 std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& movement);
 

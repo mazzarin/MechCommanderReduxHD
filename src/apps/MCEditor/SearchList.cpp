@@ -53,6 +53,12 @@ void SearchList::search()
     // What was typed finds a line to take with Enter.
     list(shown,
          isSearching() && !shown.empty() ? std::vector<size_t>{_lines[shown.front()].key} : std::vector<size_t>());
+
+    // Also where the lines are those of before: Enter takes only a line that's seen.
+    if (const int item = GetNextItem(-1, LVNI_SELECTED); item >= 0)
+    {
+        EnsureVisible(item, FALSE);
+    }
 }
 
 bool SearchList::isSearching() const
@@ -105,15 +111,13 @@ void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t
     {
         const Line& line = _lines[shown[static_cast<size_t>(item)]];
 
-        if (areSame)
+        if (!areSame)
         {
-            SetItem(item, 0, LVIF_TEXT | LVIF_IMAGE, line.texts.front(), line.icon, 0, 0, 0);
-        }
-        else
-        {
-            InsertItem(item, line.texts.front(), line.icon);
+            InsertItem(item, CString());
             SetItemData(item, line.key);
         }
+
+        SetItem(item, 0, LVIF_TEXT | LVIF_IMAGE | LVIF_INDENT, line.texts.front(), line.icon, 0, 0, 0, line.indent);
 
         for (size_t column = 1; column < line.texts.size(); column++)
         {
@@ -251,6 +255,14 @@ void SearchList::OnPaint()
     GetClientRect(&line);
     line.DeflateRect(TEXT_LEFT, TEXT_TOP);
 
+    // Under the columns' titles, where the first line is.
+    if (hasTitles())
+    {
+        CRect titles;
+        GetHeaderCtrl()->GetWindowRect(&titles);
+        line.top += titles.Height();
+    }
+
     // As far in as the lines' own text, which leaves room for a picture.
     if (const CImageList* const pictures = GetImageList(LVSIL_SMALL); pictures != nullptr)
     {
@@ -261,7 +273,9 @@ void SearchList::OnPaint()
     }
 
     CFont* before = dc.SelectObject(GetFont());
-    dc.SetBkMode(TRANSPARENT);
+    // On its own ground, over the lines between the columns.
+    dc.SetBkMode(OPAQUE);
+    dc.SetBkColor(EditorTheme::get().colors().field);
     dc.SetTextColor(EditorTheme::get().colors().dimText);
     dc.DrawText(_emptyText, line, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     dc.SelectObject(before);
@@ -270,6 +284,11 @@ void SearchList::OnPaint()
 bool SearchList::showsEmptyText() const
 {
     return !_emptyText.IsEmpty() && GetItemCount() == 0;
+}
+
+bool SearchList::hasTitles() const
+{
+    return (GetStyle() & LVS_NOCOLUMNHEADER) == 0;
 }
 
 bool SearchList::needsScrollBar() const
@@ -294,8 +313,8 @@ void SearchList::sizeColumns(bool besideScrollBar)
 
     for (size_t column = 0; column < _shares.size(); column++)
     {
-        // The text of an empty list has the whole width: the lines between the columns would go through it.
-        const bool isLast = column + 1 == _shares.size() || showsEmptyText();
+        // The text of an empty list has the whole width, unless the columns have titles to show.
+        const bool isLast = column + 1 == _shares.size() || (showsEmptyText() && !hasTitles());
         const int share = isLast ? rest : (width - bar) * _shares[column] / shares;
         SetColumnWidth(static_cast<int>(column), share);
         rest -= share;

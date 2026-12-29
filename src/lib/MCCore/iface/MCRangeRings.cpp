@@ -257,10 +257,15 @@ namespace
         /// <summary>Its width in the picture's pixels.</summary>
         float Width = 1.0f;
         /// <summary>
-        /// Whether the picture is shown larger than it is: a line of any width is then drawn smooth with HD art. At its own
+        /// Whether the picture is drawn larger than it is: a line of any width is then drawn smooth with HD art. At its own
         /// size or smaller, the GPU's lines are one of its pixels wide, however wide they're asked to be.
         /// </summary>
         bool Enlarged = false;
+        /// <summary>
+        /// How many of the picture's pixels a line takes to show all along it: more than one where the picture is drawn
+        /// smaller than it is (PREFS "BattleResolution"), some of its rows and columns then left out.
+        /// </summary>
+        int32_t Least = 1;
     };
 
     /// <summary>A wide ring on the picture shown at <paramref name="scale"/> of the screen's pixels to one of its own.</summary>
@@ -273,7 +278,10 @@ namespace
         const float shown = display != nullptr ? display->ScreenScale() : 1.0f;
         const float lines = display != nullptr ? static_cast<float>(display->Height()) * shown : WideRingLines;
         const float width = WideRingWidth * std::max(lines / WideRingLines, 1.0f);
-        return {.Width = width / (scale * shown), .Enlarged = scale * shown > LeastEnlarged};
+        const float drawn = scale * shown * (display != nullptr ? display->WorldScale() : 1.0f);
+        return {.Width = width / (scale * shown),
+                .Enlarged = drawn > LeastEnlarged,
+                .Least = drawn * LeastEnlarged < 1.0f ? static_cast<int32_t>(std::ceil(1.0f / drawn)) : 1};
     }
 
     /// <summary>Rings' lines on the world's picture, each ring in its colour.</summary>
@@ -296,9 +304,11 @@ namespace
         {
             const MCWideRing wide = WideRing(_Scale);
             const bool jump = _Kind == MCRingKind::Jump;
-            const bool smooth = RingsSmooth() && (!jump || wide.Enlarged);
+            const bool smooth = RingsSmooth() && (jump ? wide.Enlarged : wide.Least == 1);
             const float width = jump ? wide.Width : RingScreenWidth / _Scale;
-            const auto thickness = std::max(static_cast<int32_t>(std::lround(wide.Width)), 1);
+            // With HD art a weapon's ring stays as thin as it can.
+            const bool isThin = RingsSmooth() && !jump;
+            const auto thickness = std::max(isThin ? 1 : static_cast<int32_t>(std::lround(wide.Width)), wide.Least);
 
             for (const MCRingPath& path : *_Paths)
             {

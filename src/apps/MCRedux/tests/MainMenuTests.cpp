@@ -604,6 +604,25 @@ namespace
         PutText(MissionFile("noname.txt", ""), std::string(UnheadedText));
     }
 
+    /// <summary>
+    /// A copy of the shipped single mission with a script of its own, which has a mistake: its row and page look as any
+    /// other's until PLAY, whose look at the scripts finds it.
+    /// </summary>
+    constexpr std::string_view MistakenSolo = "MISTAKEN";
+    constexpr std::string_view MistakenScript = "module Mistaken : integer;\r\ncode\r\n    Fleg1 = TRUE;\r\n"
+                                                "    return(0);\r\nendmodule.\r\n";
+    constexpr std::string_view MistakenSays = "Its script mistaken.abl has a mistake on line 3: undefined identifier.";
+
+    void AddMistakenSolo()
+    {
+        CopySolo(MistakenSolo);
+        PutText(SoloCampaignFile(MistakenSolo), CampaignOf("mistaken"));
+        PutText(MissionFile("mistaken"), "FITini\n[Campaign]\nst BriefingFile = \"mistaken.txt\"\nl MaxTonnage = 245\n"
+                                         "[Script]\nst ScenarioScript = \"mistaken\"\nFITend\n");
+        PutText(MissionFile("mistaken.txt", ""), std::string(UnheadedText));
+        PutText(MissionFile("mistaken", ".abl"), std::string(MistakenScript));
+    }
+
     /// <summary>Whether <paramref name="row"/> shows whole in its list's room (the list scrolled to it).</summary>
     bool InView(Rml::Element& row)
     {
@@ -1470,6 +1489,48 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says one whose script is missing or unna
         CHECK_EQ(GlobalLog()->CurrentMission, -1);
         CHECK(MCTestGuest::OnSolo());
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): PLAY on a single mission whose script has a mistake says which on its page, and stays on SOLO
+/// MISSIONS. Red before: the game ended on it as the mission loaded.
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS says the mistake in a mission's script, where PLAY ended the game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const PutFiles put;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            AddMistakenSolo();
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& solo = MCTestGuest::SoloScreen();
+    MCTestGuest::ChooseSolo(MCSoloMenu::YoursName);
+    const int row = SoloRowOf(MistakenSolo);
+    solo.Pick(row);
+    SettleWindow();
+    CHECK(!solo.MainOff());
+    CHECK_EQ(solo.PageSay(), "");
+
+    MCTestGuest::ClickSolo("main");
+    RunWhileChanging();
+    CHECK(MCTestGuest::OnSolo());
+    CHECK_EQ(GlobalLog()->CurrentMission, -1);
+    CHECK_EQ(solo.Picked(), row);
+    CHECK_EQ(solo.PageSay(), std::string(MistakenSays));
+    CHECK(solo.MainOff());
+    CHECK(solo.Rows()[static_cast<size_t>(row)].Off);
 }
 
 /// <summary>

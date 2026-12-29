@@ -68,6 +68,8 @@ struct OrderEnd
 
     /// <summary>Whether anything ends it.</summary>
     bool isSet() const;
+    /// <summary>Whether the same ends <paramref name="other"/>.</summary>
+    bool equals(const OrderEnd& other) const;
 };
 
 class UnitBrain;
@@ -129,6 +131,11 @@ public:
 
     // Port-only (Redux HD):
 
+    /// <summary>
+    /// Whether <paramref name="other"/>'s orders are the same: of one kind with one set of values and one end each, whatever
+    /// the mission's files make of them.
+    /// </summary>
+    bool equals(const UnitBrain& other) const;
     /// <summary>What this order is about, a structure or a unit; null for an order about neither.</summary>
     TargetParameter* target();
     /// <summary>This order's path, whether the unit fires as it moves, and its delay; null for an order without.</summary>
@@ -190,6 +197,9 @@ public:
     OrderEnd until;
     /// <summary>Port-only (Redux HD): the times a patrol goes round, or there and back; 0 for without end.</summary>
     int32_t rounds = 0;
+    /// <summary>Port-only (Redux HD): how it chooses and follows its enemies (MCMissionOrders), 0 for as without.</summary>
+    int32_t chase = 0;
+    int32_t leastValue = 0;
     /// <summary>Port-only (Redux HD): the first order's: those the unit has after it, which have none themselves.</summary>
     std::vector<std::unique_ptr<UnitBrain>> then;
 

@@ -1231,6 +1231,7 @@ void MCCoopCompany::SwapWith(MCLogistics& logistics)
     std::swap(DeploySlots, logistics.DeploySlots);
     std::swap(ResourcePoints, ::ResourcePoints);
     std::swap(NextSeatNumber, logistics.NextSeatNumber);
+    std::swap(ComStar, logistics.ComStar);
 }
 
 std::optional<MCCoopCompany> MCCoopCompany::ReadStart(std::string_view startFile)

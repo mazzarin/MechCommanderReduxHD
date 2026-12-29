@@ -20,14 +20,15 @@
 class MCSpriteTree;
 
 /// <summary>
-/// Port-only: PREFS "MechBraking" (gameplay): 1 has a mech whose move ends brake to a halt through its stopping art,
+/// Port-only: 1 has a mech whose move ends brake to a halt through its stopping art,
 /// its last strides fitted (<see cref="MCPlanStride"/>) to end the stop where the original stops it; 0 as the original,
-/// which stops it dead. Off by default, and never in a match (<see cref="MCMechBrakingInForce"/>).
+/// which stops it dead. No setting turns it on since 26 Dec (Preferences' BRAKING, PREFS "MechBraking", are gone; the
+/// tests alone do), and never in a match (<see cref="MCMechBrakingInForce"/>).
 /// </summary>
 extern int GMechBraking;
 
 /// <summary>
-/// Port-only: whether mechs brake in this mission (BRAKING): the player's MechBraking outside a match; never in one
+/// Port-only: whether mechs brake in this mission: <see cref="GMechBraking"/> outside a match; never in one
 /// (7 Dec: MATCH OPTIONS has no BRAKING, and this build's game brakes nothing in a match, as server or guest). Braking
 /// keeps a group move's mechs to where the original halts them: a stop fitted to where crash avoidance ends the move
 /// short of a unit on its end, the cell a mech will come to rest in claimed so that a mech headed there too ends short

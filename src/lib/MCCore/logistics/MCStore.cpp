@@ -76,35 +76,20 @@ namespace
     /// <summary>The undamaged weapons and equipment of <paramref name="mech"/>, sold, put among the spare parts.</summary>
     void StripToSpares(const MCLogMech& mech)
     {
-        MCInventoryList& spares = *GlobalLog()->ComponentInventory;
-
         for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
         {
-            const uint8_t masterID = item->MasterID;
-            const MCComponentForm form = MasterComponentList[masterID].Form;
-
-            if (!IsWeapon(form) && !IsEquipment(form) && form != MCComponentForm::Jammer)
+            if (!MCMechBay::IsPart(item->MasterID))
             {
                 continue;
             }
 
             // Every undamaged copy goes back to the spare components.
-            for (const std::shared_ptr<MCLogInventoryStat>& stat : item->Stats)
+            const auto undamaged = static_cast<int32_t>(std::ranges::count_if(
+                item->Stats, [](const std::shared_ptr<MCLogInventoryStat>& stat) { return stat->Hits == 0; }));
+
+            if (undamaged > 0)
             {
-                if (stat->Hits != 0)
-                {
-                    continue;
-                }
-
-                std::shared_ptr<MCLogInventoryItem> stockItem =
-                    spares.GetItemInfo(spares.GetIndexFromMasterID(masterID));
-
-                if (stockItem == nullptr)
-                {
-                    stockItem = MCMechBay::AddSpare(masterID);
-                }
-
-                ++stockItem->Count;
+                MCMechBay::AddSpares(item->MasterID, undamaged);
             }
         }
     }

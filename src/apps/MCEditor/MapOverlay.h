@@ -3,6 +3,8 @@
 // The overlay on a map tile (0x0046e050-0x0046e1b0): a road, wall, forest or the like, as overlay kinds on the tile's
 // corners and the overlay tile that shows them. Its source file name wasn't kept; the names are the port's.
 
+#include <span>
+
 /// <summary>The overlay of a <see cref="EditorTile"/>.</summary>
 /// <remarks>0x28 bytes, no virtual table.</remarks>
 struct MapOverlay
@@ -50,3 +52,12 @@ struct MapOverlay
     /// <summary>The damaged look.</summary>
     bool damaged = false;
 };
+
+/// <summary>
+/// Port-only: whether an overlay with <paramref name="kinds"/> on its corners has a kind on one: one that the game's list of
+/// tiles has none for (EB-210) hasn't.
+/// </summary>
+bool hasOverlayKind(std::span<const int32_t, 4> kinds);
+
+/// <summary>Port-only: whether an overlay with <paramref name="kinds"/> on its corners goes over water.</summary>
+bool overlayCrossesWater(std::span<const int32_t, 4> kinds);

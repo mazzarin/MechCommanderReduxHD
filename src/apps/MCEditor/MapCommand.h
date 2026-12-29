@@ -38,6 +38,12 @@ void setMapCommandFolder(const std::filesystem::path& folder);
 /// <summary>Has play start the game by <paramref name="program"/>, which takes MCTrialAsked's words.</summary>
 void setMapCommandGame(const std::filesystem::path& program);
 
+/// <summary>
+/// Has the editor's window run the command by <paramref name="program"/>, the editor's own, where it needs a program of its
+/// own for it (CampaignWrite.h).
+/// </summary>
+void setMapCommandProgram(const std::filesystem::path& program);
+
 /// <summary>Has list tell of the added maps as the game does that keeps the player's files in <paramref name="folder"/>.</summary>
 void setMapCommandPlayer(const std::filesystem::path& folder);
 

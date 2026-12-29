@@ -172,6 +172,13 @@ public:
         std::optional<int> PieceLeft{};
         /// <summary>Its key among the page's wide pieces (MCRmlArt::MCWide::Top) when it isn't its top row.</summary>
         std::optional<int> Key{};
+        /// <summary>
+        /// Port-only (the user's, 29 Dec: "that mismatched texture on the right"): where a header's metal meets the page's
+        /// frame, past <see cref="Through"/>. Today's HD page's piece goes on to it over the page's own last metal: another
+        /// brushed metal, a seam down the bar, and under it a grey smear HD art made of the tab's hole in 1998's picture.
+        /// The other pages' end pieces are cut from the page's own metal. None: the piece ends at Through.
+        /// </summary>
+        int Frame = 0;
     };
 
     /// <summary>A band's piece's width past its <see cref="MCBand::Through"/> (past the widest stage's extra width; past
@@ -182,7 +189,8 @@ public:
     /// Port-only (the user's, 13 Dec): a band's end piece, the page's own last <see cref="EndFeather"/> columns before
     /// its Through fading in over the piece where the page goes on (a fan campaign's own, by the key
     /// <see cref="EndKey"/> of its band's; the app's of 1998's pixels and an earlier pack's, <see cref="EndPiece"/>;
-    /// today's pack's need none): a seam showed where a header's piece met the page's own end of it.
+    /// today's pack's piece goes on to <see cref="MCBand::Frame"/> instead): a seam showed where a header's piece met the
+    /// page's own end of it.
     /// </summary>
     static constexpr int EndFeather = 8;
     static constexpr int EndKeyBase = -1000;
@@ -253,6 +261,11 @@ public:
 
     /// <summary>The logistics palette's (lsrupm05) entry <paramref name="index"/> as "#rrggbb" (a reserved one black).</summary>
     static std::string ColourOf(uint8_t index);
+    /// <summary>
+    /// The colour of the lettering in <paramref name="zone"/> of 1998 picture <paramref name="picture"/>, as the campaign
+    /// has it (MCRmlArt::LetteringColour), as "#rrggbb"; retail's grey, <paramref name="retail"/>, for grey lettering.
+    /// </summary>
+    static std::string LetteringInk(std::string_view picture, MCRmlArt::MCZone zone, std::string_view retail);
     /// <summary>
     /// Release 12's darkening of its unit box (MCRmlArt::LogisticsFade), as its GPU drew it at every size: one
     /// translucent colour over the box, the table's fit over the palette (FitColorTable's): "#rrggbbaa".

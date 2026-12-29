@@ -124,9 +124,16 @@ namespace MCJsonText
     /// <paramref name="text"/> changed to say <paramref name="after"/> where it said <paramref name="before"/>: a value
     /// that is the same in both keeps its bytes, and so does a member that is in neither (one the text spells out though
     /// it needn't). A member taken away goes with the comments above it and on its line; a new one follows the member
-    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Members stay in the text's order. Without
-    /// a text that reads, or one of another kind of value, <see cref="Written"/>.
+    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Members stay in the text's order, and a value
+    /// that moved in its list takes its comments along. Without a text that reads, or one of another kind of value,
+    /// <see cref="Written"/>.
     /// </summary>
     std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after,
                         const MCChange& how = {});
+
+    /// <summary>The comments of <paramref name="text"/> in their order, none in one that doesn't read.</summary>
+    std::vector<std::string> Comments(std::string_view text);
+
+    /// <summary>The comments of <paramref name="before"/> that <paramref name="after"/> hasn't.</summary>
+    std::vector<std::string> LostComments(std::string_view before, std::string_view after);
 }

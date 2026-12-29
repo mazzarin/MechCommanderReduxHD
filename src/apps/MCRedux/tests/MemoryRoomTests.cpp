@@ -373,6 +373,8 @@ TEST_CASE(
     holds(Held - 4 * static_cast<int64_t>(Step));
     system->Stands = Standing::Plenty;
     CHECK_EQ(room().Bytes, art - 2 * Step);
+    // The room is still the small one, so what is kept in it is shared out as while memory was low.
+    CHECK(MCMemoryRoom::ArtRoom().Scarce);
     system->Stands = Standing::Between;
     CHECK_EQ(room().Bytes, art - 2 * Step);
     holds(Held);

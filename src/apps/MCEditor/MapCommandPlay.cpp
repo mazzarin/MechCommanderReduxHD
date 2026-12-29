@@ -22,6 +22,7 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <ranges>
 #include <set>
 #include <thread>
 
@@ -241,9 +242,13 @@ namespace
                 _pieces[_map.unitPartId(mover, mover.side)] = &mover;
             }
 
-            for (const EditorObject* object : _map.objects)
+            // As the game that plays the map's files numbers them.
+            for (const int32_t number : _map.numbersInFile.inPlay() | std::views::keys)
             {
-                _pieces[_map.objectPartId(*object)] = object;
+                if (const EditorObject* const object = _map.structureInFile(number); object != nullptr)
+                {
+                    _pieces[number] = object;
+                }
             }
         }
 

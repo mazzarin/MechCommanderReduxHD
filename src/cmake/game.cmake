@@ -4,6 +4,7 @@
 # The files Visual Studio builds without the precompiled header, because Windows.h (or a Mac's CoreGraphics) and MCCore's
 # Win32 stand-ins can't meet.
 set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MCCrashTrace.cpp
+                  ${MC_SRC}/apps/MCRedux/MCEditorApp.cpp
                   ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryWin.cpp
                   ${MC_SRC}/apps/MCRedux/MCHttpGetWin.cpp ${MC_SRC}/apps/MCRedux/MCRestart.cpp
                   ${MC_SRC}/apps/MCRedux/MCSetupRunWin.cpp ${MC_SRC}/apps/MCRedux/MCWebSocketWin.cpp

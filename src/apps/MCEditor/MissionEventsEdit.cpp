@@ -201,10 +201,14 @@ std::vector<std::string> EventsEdit::sentences(size_t event, EventList list) con
     return said;
 }
 
+size_t EventsEdit::lineCount(size_t event, EventList list) const
+{
+    return withList(events()[event], list, [](const auto& lines) { return lines.size(); });
+}
+
 bool EventsEdit::canAddLine(size_t event, EventList list) const
 {
-    return withList(events()[event], list, [](const auto& lines) { return lines.size(); }) <
-           (list == EventList::Do ? MCEventLimit::Actions : MCEventLimit::Conditions);
+    return lineCount(event, list) < (list == EventList::Do ? MCEventLimit::Actions : MCEventLimit::Conditions);
 }
 
 bool EventsEdit::canEditLine(size_t event, const EventLine& at) const

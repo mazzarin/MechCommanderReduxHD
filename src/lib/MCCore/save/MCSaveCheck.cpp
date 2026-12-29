@@ -2,6 +2,7 @@
 #include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMovePath.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "engine/MCCraterManager.h"
 #include "main/MCGameContext.h"
@@ -55,22 +56,22 @@ namespace
     void CheckPilot(MCSaveArchive& a, const MCMechWarrior& pilot)
     {
         const MCMoveOrders& orders = pilot.MoveOrders;
-        const auto areas = std::ssize(GlobalMoveMap().Areas);
+        const MCGlobalMap& areas = GlobalMoveMap();
 
         for (int32_t step = 0; step < orders.NumGlobalSteps; step++)
         {
             const MCGlobalPathStep& leg = orders.GlobalPath[static_cast<size_t>(step)];
             const bool last = step == orders.NumGlobalSteps - 1;
-            const bool known = leg.ThruArea >= 0 && leg.ThruArea < areas && leg.GoalDoor >= 0 &&
-                               leg.GoalDoor < std::ssize(GlobalMoveMap().Doors);
+            const bool known = MCOpenedGround::Known(areas, leg);
             a.Expect("GlobalPath", known);
 
             // Each but the last ends at a door between its area and the next one's.
             if (known && !last)
             {
-                const std::array<int16_t, 2>& joins = GlobalMoveMap().Doors[static_cast<size_t>(leg.GoalDoor)].Area;
+                const std::array<int16_t, 2> joins = MCOpenedGround::LegDoor(areas, GameMap(), leg.GoalDoor).Area;
+                const bool searchsOwn = leg.GoalDoor >= areas.NumDoors && leg.GoalDoor < std::ssize(areas.Doors);
                 a.Expect("GoalDoor",
-                         leg.GoalDoor < GlobalMoveMap().NumDoors && std::ranges::contains(joins, leg.ThruArea) &&
+                         !searchsOwn && std::ranges::contains(joins, leg.ThruArea) &&
                              std::ranges::contains(joins, orders.GlobalPath[static_cast<size_t>(step) + 1].ThruArea));
             }
 

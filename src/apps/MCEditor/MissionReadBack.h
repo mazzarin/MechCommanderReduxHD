@@ -34,6 +34,8 @@ struct FinishedMap
     std::string Terrain;
     /// <summary>What it calls itself in a room, "Many Bases"; empty for one that doesn't.</summary>
     std::string Title;
+    /// <summary>Its script's name, which may be another too: "data\missions\NAME.abl".</summary>
+    std::string Script;
 };
 
 /// <summary>
@@ -52,6 +54,11 @@ struct MissionReadBack
     /// writes the same mission.
     /// </summary>
     std::vector<std::string> Notes;
+    /// <summary>
+    /// Whether a save's script may do something else than the map's, or that can't be told, and it isn't only where a unit
+    /// stands or how a briefing is laid out.
+    /// </summary>
+    bool IsScriptLost = false;
 };
 
 /// <summary>

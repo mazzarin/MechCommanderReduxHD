@@ -7,6 +7,7 @@
 // and its room packet's starting values for MATCH OPTIONS (network/MCMapPacket.h's [MatchOptions]), which the host's
 // options take when it picks the map.
 
+#include "mission/MCMissionScripts.h"
 #include "network/MCMPGameConfiguration.h"
 
 #include <cstdint>
@@ -61,7 +62,18 @@ struct MCRoomMap
     std::optional<MCMissionSettings> Own;
     /// <summary>Its starting values for MATCH OPTIONS.</summary>
     MCMapOptions Options;
+    /// <summary>What of its scripts would end every game as the match loads; none when they let it start.</summary>
+    std::optional<MCScriptFault> Fault;
 };
+
+/// <summary>
+/// <see cref="MCRoomMap::Fault"/> of the map whose mission is <paramref name="mission"/> and which needs
+/// <paramref name="needs"/> of every game (MCMatchFeature): its units' scripts count where the match has its units.
+/// </summary>
+std::optional<MCScriptFault> MCMapScriptFault(std::string_view mission, uint32_t needs);
+
+/// <summary><paramref name="fault"/> as a room and the log say it: "This map's script ...".</summary>
+std::string MCMapScriptFaultText(const MCScriptFault& fault);
 
 /// <summary>
 /// The starting values of room packet <paramref name="facts"/>' [MatchOptions] (network/MCMapPacket.h's keys, each read

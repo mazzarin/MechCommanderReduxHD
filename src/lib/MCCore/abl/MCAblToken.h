@@ -1,5 +1,10 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
 // The tokens of ABL, FASA's Pascal-like scripting language for unit brains, mission scripts and libraries.
 
 /// <summary>

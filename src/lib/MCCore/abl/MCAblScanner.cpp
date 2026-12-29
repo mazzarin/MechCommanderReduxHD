@@ -1,6 +1,11 @@
-#include "stdafx.h"
 #include "abl/MCAblScanner.h"
-#include "lib/MCFile.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <string_view>
+#include <utility>
 
 namespace
 {
@@ -298,7 +303,8 @@ auto MCAblTokenText(MCAblToken token) -> std::string_view
     return TokenTexts[static_cast<size_t>(token)];
 }
 
-MCAblScanner::MCAblScanner(MCAblDirectives& directives, bool inLibrary) : _Directives(directives), _InLibrary(inLibrary)
+MCAblScanner::MCAblScanner(MCAblDirectives& directives, bool inLibrary, const MCAblSourceReader& read)
+    : _Directives(directives), _InLibrary(inLibrary), _Read(read)
 {
 }
 
@@ -321,22 +327,14 @@ auto MCAblScanner::OpenFile(std::string_view fileName) -> bool
         return false;
     }
 
-    MCFile file;
+    std::optional<std::string> source = _Read(fileName);
 
-    if (file.Open(fileName) != 0)
+    if (!source.has_value())
     {
         return false;
     }
 
-    std::string text(file.FileSize(), '\0');
-
-    if (!text.empty())
-    {
-        file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size()));
-    }
-
-    file.Close();
-    text = WithoutSlips(fileName, std::move(text));
+    std::string text = WithoutSlips(fileName, std::move(*source));
 
     _FileNumber = static_cast<int32_t>(_SourceFiles.size());
     _SourceFiles.emplace_back(fileName);

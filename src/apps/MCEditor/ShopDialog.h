@@ -50,15 +50,11 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>A line's columns: its name, kind, how many are for sale, and what the shop starts with when that's another.</summary>
-    std::vector<CString> textsOf(size_t line) const;
     void showThings();
     /// <summary>Shows how many of the lines picked are for sale; no choice when they differ.</summary>
     void showPicked();
     /// <summary>Sells <paramref name="count"/> of each line picked.</summary>
     void sellPicked(int32_t count);
-    /// <summary>What the lines picked have for sale; none when they differ, or none is picked.</summary>
-    std::optional<int32_t> forSaleOfPicked() const;
 
     MissionStock _stock;
     ShopEdit _edit;

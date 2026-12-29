@@ -340,7 +340,8 @@ void MCClassicMatch::PaintChatWindow(MCPainter& painter, const MCChatWindow& cha
 
     if (chat.Extra > 0)
     {
-        frame.PictureWidened(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt, chat.Extra, ChatFrameBand);
+        frame.PictureWidened(0, frameTop, ChatFrameWidth, ChatFrameHeight, ChatFrameArt, chat.Extra, ChatFrameBand,
+                             ChatFrameRetailPicture);
     }
     else
     {

@@ -40,9 +40,9 @@ namespace MCTestGuest
         return MCScreenInput::ScreenHash();
     }
 
-    bool SettleUntil(const std::function<bool()>& done)
+    bool SettleUntil(const std::function<bool()>& done, std::chrono::seconds longest)
     {
-        const auto deadline = std::chrono::steady_clock::now() + AnswerWait;
+        const auto deadline = std::chrono::steady_clock::now() + longest;
 
         while (!done())
         {

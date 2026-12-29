@@ -156,6 +156,7 @@ MoverObject::MoverObject(const MoverObject& other) : EditorObject(other)
     entryTime = other.entryTime;
     equipment = other.equipment;
     repairsAt = other.repairsAt;
+    focusFire = other.focusFire;
     script = other.script;
     // Original behaviour (EB-066): the copy's force group and role aren't set (the heap's garbage in the original); the
     // port's are 0.

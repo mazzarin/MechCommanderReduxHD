@@ -56,6 +56,10 @@ enum class MCShader : uint8_t
     DrawTreesStands,
     /// <summary>Port-only (HDSway): the forest's crowns' pass alone (shaders/composite_crowns.pshader).</summary>
     CompositeCrowns,
+    /// <summary>
+    /// Port-only (PREFS "BattleResolution"): the screen over a world drawn smaller alone (shaders/composite_over.pshader).
+    /// </summary>
+    CompositeOver,
     /// <summary>Port-only (SPEC-menus.md): the remade menus' draws over the window (shaders/ui*.vshader/pshader).</summary>
     Ui,
     UiPicture
@@ -126,6 +130,7 @@ namespace MCVulkanShaders
     extern const MCShaderInfo DrawTreesFragment;
     extern const MCShaderInfo DrawTreesStandsFragment;
     extern const MCShaderInfo CompositeCrowns;
+    extern const MCShaderInfo CompositeOver;
     extern const MCShaderInfo GroundStandsFragment;
     extern const MCShaderInfo MovieFragment;
     extern const MCShaderInfo UiMovieFragment;

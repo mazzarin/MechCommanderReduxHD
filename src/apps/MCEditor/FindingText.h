@@ -1,22 +1,15 @@
 #pragma once
 
+#include "FindingTone.h"
+
 /// <summary>
 /// Port-only (Redux HD): a line of text of a dialog box that says what is wrong, after its sign, or tells what is so.
 /// </summary>
 class FindingText : public CStatic
 {
 public:
-    enum class Tone
-    {
-        /// <summary>Nothing is wrong: the text alone.</summary>
-        Plain,
-        Mistake,
-        /// <summary>It stops nothing: the text is quieter.</summary>
-        Warning,
-    };
-
     /// <summary>Shows <paramref name="text"/>, on as many lines as there is room for.</summary>
-    void show(const CString& text, Tone tone);
+    void show(const CString& text, FindingTone tone);
 
 protected:
     afx_msg void OnPaint();
@@ -27,5 +20,5 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    Tone _tone = Tone::Plain;
+    FindingTone _tone = FindingTone::Plain;
 };

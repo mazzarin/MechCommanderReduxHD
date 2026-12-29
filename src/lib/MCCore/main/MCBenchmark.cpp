@@ -993,9 +993,8 @@ namespace MCBenchmark
             }
         }
 
-        // The looks: HD's defaults or the original's, BRAKING at its default in both (it changes play), then the
+        // The looks: HD's defaults or the original's, then the
         // variant's weather and time of day, as HD OPTIONS' WEATHER and HD LIGHTING show every mission.
-        const MCHdSettings::MCSetting& braking = MCHdSettings::Find("MechBraking");
 
         if (variant->Hd)
         {
@@ -1007,7 +1006,6 @@ namespace MCBenchmark
             MCHdSettings::UseOriginal();
         }
 
-        braking.Value.get() = MCHdSettings::Default(braking);
         GHdWeather = MCWeather::SettingOf(*MCWeather::Named(variant->Weather));
 
         if (variant->Interface.has_value())

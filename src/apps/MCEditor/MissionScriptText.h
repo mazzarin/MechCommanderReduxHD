@@ -41,6 +41,21 @@ bool isFileName(std::string_view name);
 std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_view folder, std::string_view name,
                                       std::string_view extension);
 
+/// <summary>The file of the map maker's own part (OwnScript.h) of a mission's script.</summary>
+struct OwnPart
+{
+    /// <summary>Its name in the missions' folder; for one the script takes from elsewhere, its path there.</summary>
+    std::string file;
+    /// <summary>Whether the script includes it by that name: else it is only what a save would call it.</summary>
+    bool isNamed = false;
+};
+
+/// <summary>
+/// The own part of the script <paramref name="name"/>, as that includes it: a script renamed by hand may still include the
+/// part by its old name.
+/// </summary>
+OwnPart ownPartOf(const GameFileReader& read, const std::string& name);
+
 /// <summary>A .fit's blocks and their values, up to its FITend.</summary>
 class FitText
 {
@@ -101,7 +116,10 @@ struct ScriptCheck
 class MissionScript
 {
 public:
-    /// <summary>The script <paramref name="name"/> ("data\missions\NAME.abl").</summary>
+    /// <summary>
+    /// The script <paramref name="name"/> ("data\missions\NAME.abl"), without the map maker's own part of it
+    /// (OwnScript.h), which every copy keeps as it is.
+    /// </summary>
     MissionScript(const GameFileReader& read, const std::string& name);
 
     /// <summary>Its lines as checks, one in another.</summary>
@@ -126,6 +144,8 @@ private:
     std::vector<ScriptCheck> checksFrom(size_t& at, int32_t depth) const;
 
     const GameFileReader& _read;
+    /// <summary>The map maker's own part's file.</summary>
+    std::string _ownPart;
 };
 
 /// <summary>

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "GameFiles.h"
+#include "MapState.h"
 
 #include <cstdint>
 #include <expected>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,10 +75,15 @@ private:
 };
 
 /// <summary>
-/// The scripts of <paramref name="map"/>'s units that are loose in the game's folder, by their paths in it: another list
-/// once one is added, taken away or named.
+/// The map maker's own scripts of mission <paramref name="name"/>, <paramref name="map"/>'s, that are loose in the game's
+/// folder, its part of the mission's script and its units', and those of <paramref name="others"/>, by their paths there in
+/// small letters: another list once one is added, taken away, named or written.
 /// </summary>
-std::vector<std::string> looseUnitScripts(const EditorMap& map);
+std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& name,
+                                          const std::set<std::string>& others);
+
+/// <summary>Whether mission <paramref name="name"/>, <paramref name="map"/>'s, runs a script of the map maker's own.</summary>
+bool hasOwnScripts(const EditorMap& map, const CString& name);
 
 /// <summary>
 /// The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's, and

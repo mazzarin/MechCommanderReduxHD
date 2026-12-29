@@ -1,4 +1,3 @@
-#include "stdafx.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblTokenLists.h"
 
@@ -175,6 +174,8 @@ auto MCAblCompiler::ArraySubscriptList(MCAblTypeId type) -> MCAblTypeId
 
 auto MCAblCompiler::Factor() -> MCAblTypeId
 {
+    const MCNested nested(*this);
+
     switch (Token())
     {
         case MCAblToken::Identifier:

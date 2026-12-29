@@ -3,6 +3,7 @@
 // Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorPlayedMap.h"
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
@@ -481,7 +482,7 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
         CHECK_EQ(document.map->movers.size(), reading.Mission.Units.size() - 1);
         static_cast<void>(MCEditorTestGame::Said());
         document.tellOfHiddenObjects();
-        CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
+        CHECK(MCEditorTestGame::Said().contains("does not know 1 of this mission's units"));
     }
 }
 
@@ -562,7 +563,8 @@ TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a los
     std::filesystem::remove(game.TextPath(YardMap));
     MapDocument document;
     open(document);
-    CHECK(MCEditorTestGame::Said().starts_with("1 of this mission's units have orders that only its text file has"));
+    CHECK(
+        MCEditorTestGame::Said().starts_with("Units whose orders the editor cannot find: 1. Their orders are only in"));
 }
 
 namespace
@@ -1723,11 +1725,11 @@ TEST_CASE("Mission file: a map's delete leaves a script written by hand, whateve
     OpenYard(document, game);
     putMission(*document.map, MCReadMission(Yard).Mission);
     static_cast<MoverObject*>(document.map->movers.front())->script = ordersScriptOf("mine");
-    constexpr std::string_view Own = "module Lookout : integer;\n";
-    WriteBytes(script, Own);
+    const std::string own = UnitScript();
+    WriteBytes(script, own);
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
     CHECK(deleteMap(document.database, "mine"));
-    CHECK_EQ(Bytes(script), Own);
+    CHECK_EQ(Bytes(script), own);
 
     // One that a save wrote goes with it.
     static_cast<MoverObject*>(document.map->movers.front())->script.clear();
@@ -1737,6 +1739,75 @@ TEST_CASE("Mission file: a map's delete leaves a script written by hand, whateve
     REQUIRE(std::filesystem::exists(script));
     CHECK(deleteMap(document.database, "mine"));
     CHECK(!std::filesystem::exists(script));
+}
+
+/// <summary>
+/// A script of the map maker's own is read as the game reads it: a mistake in it, or in a file it includes, is a problem of
+/// the map until it's mended there, and stops a save of the mission, whose files stay the last save's. The map saves.
+/// </summary>
+TEST_CASE(
+    "Mission file: a mistake in a unit's own script is a problem until it's mended, and only the map saves with it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("script-mistake");
+    // The game's own scripts: without its libraries the editor can't tell how any runs.
+    game.TakeUnitArchive();
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    const std::filesystem::path missions = game.DataFolder() / "Missions";
+    const std::string mission = Bytes(missions / "mine.fit");
+    REQUIRE(!mission.empty());
+
+    const auto problem = [&document]
+    {
+        std::string lines;
+
+        for (const MCMapProblem& found : document.findProblems().list)
+        {
+            lines += found.Kind == MCMapProblemKind::ScriptMistake ? found.Sentence : "";
+        }
+
+        return lines;
+    };
+
+    CHECK_EQ(problem(), "");
+
+    // Each as another program writes it: the map is as it was.
+    const std::filesystem::path script = missions / "Warriors" / "lookout.abl";
+    const std::filesystem::path rules = missions / "Warriors" / "Rules.abi";
+    WriteBytes(script, UnitScript("#include_ \"Rules.abi\"\n"));
+    static_cast<MoverObject*>(document.map->movers.front())->script = "lookout";
+    constexpr std::string_view Missing =
+        "The script lookout.abl has a mistake on line 2: the file it includes is missing.";
+    CHECK_EQ(problem(), Missing);
+    const ProblemsState missing = document.problemsState();
+    WriteBytes(rules, "const\n    LAST = 5\n");
+    CHECK(document.problemsState() != missing);
+    const std::string wrong = problem();
+    CHECK(wrong.starts_with("The script "));
+    CHECK(wrong != Missing);
+
+    CHECK_EQ(SavedAndSaid(document, path),
+             std::format("not saved\n{}\nCorrect the script, then save again. Save Map Only "
+                         "saves the map without it.\n",
+                         wrong));
+    CHECK_EQ(Bytes(missions / "mine.fit"), mission);
+    CHECK(document.saveAll(path, false));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    WriteBytes(rules, "const\n    LAST = 5;\n");
+    CHECK_EQ(problem(), "");
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+    CHECK(Bytes(missions / "mine.fit") != mission);
 }
 
 /// <summary>
@@ -1834,6 +1905,41 @@ TEST_CASE("Mission file: a map whose terrain set couldn't be loaded isn't opened
     // The one before opens in its own again.
     CHECK(document.openMap(game.MapPath(YardMap), true));
     CHECK(objectLibrary->gTiles);
+}
+
+/// <summary>
+/// A building obeys one control: with two, the last to be read had it. It may stop with either of two power stations, as on
+/// some of 1998's own maps.
+/// </summary>
+TEST_CASE("Mission file: a building has one control at the most, and may have two power stations")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Links",
+  "description": "What a turret has.",
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "one": { "type": "Turret Control", "at": [200, 120], "side": "team 1", "controls": ["gun"] },
+    "two": { "type": "Main Power", "at": [220, 120], "controls": ["one"] },
+    "three": { "type": "Main Power", "at": [240, 120], "controls": ["one", "gun"] },
+    "four": { "type": "Turret Control", "at": [260, 120], "side": "team 2", "controls": [] },
+    "gun": { "type": "Missile Turret", "at": [280, 120] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    CHECK_EQ(MCEditorPlay::MistakesOf(Text), "");
+    CHECK_EQ(MCEditorPlay::MistakesOf(MCEditorPlay::With(Text, "[] }", "[\"gun\"] }")),
+             "11: gun: one controls it already, and a building can have only one control\n");
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")

@@ -16,6 +16,7 @@
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPlanningActions.h"
+#include "network/MCCoopSeatMessages.h"
 
 #include <RmlUi/Core/Input.h>
 
@@ -25,13 +26,16 @@ namespace Rml
     class Event;
 }
 
+class MCInventoryList;
 class MCLogPart;
 class MCLogVehicle;
 class MCLogWarrior;
+class MCLogWarriorList;
 class MCPurMech;
 class MCPurPilotData;
 class MCPurVehicle;
 class MCRmlModel;
+class MCTradeTab;
 struct MCLogInventoryItem;
 
 class MCLogisticsTabs
@@ -65,7 +69,8 @@ public:
     /// <summary>
     /// Where a card is: the force, the INVENTORY's MECHS or VEHICLES (a unit stored outside the force), the store, the
     /// INVENTORY's MECHWARRIORS or COMPONENTS (its goods), the picked row's fitted parts; a FORCE card's MechWarrior,
-    /// by their photo (its index the card's: the user's, 26 Nov, "pick the pilot out of the mech").
+    /// by their photo (its index the card's: the user's, 26 Nov, "pick the pilot out of the mech"). Port-only (Redux HD;
+    /// the workspace's SPEC-coop.md, "Trades and ComStar"): on TRADE, the table's two sides and the other's list.
     /// </summary>
     enum class MCPlace : uint8_t
     {
@@ -75,7 +80,17 @@ public:
         Stock,
         Fitted,
         Aboard,
+        Give,
+        Get,
+        Theirs,
     };
+
+    /// <summary>TRADE's rows' ids: their place's prefix and their index, as the other lists' cards' (MCLogisticsTabs.cpp).</summary>
+    static constexpr std::string_view GivePrefix = "give";
+    static constexpr std::string_view GetPrefix = "get";
+    static constexpr std::string_view TheirsPrefix = "theirs";
+    /// <summary>The word after a part's count while some of it are on TRADE's table ("2 left").</summary>
+    static constexpr std::string_view LeftWord = "left";
 
     /// <summary>A line of the details' stats, a MechWarrior's skill (its bar's length the value, of 100).</summary>
     struct MCStat
@@ -238,6 +253,14 @@ public:
     /// 'Mechs' height lines too).
     /// </summary>
     static std::vector<std::string> PicturesOf(MCKind kind);
+    /// <summary>The portraits of <paramref name="warriors"/>, and the icons of the parts <paramref name="parts"/> lists.</summary>
+    static std::vector<std::string> PicturesOf(const MCLogWarriorList& warriors);
+    static std::vector<std::string> PicturesOf(const MCInventoryList& parts);
+    /// <summary>An INVENTORY's MechWarrior as a card, and <paramref name="count"/> of a spare part.</summary>
+    static MCGood GoodOf(const MCLogWarrior& warrior);
+    static MCGood GoodOf(const MCLogInventoryItem& part, int32_t count);
+    /// <summary>A list's count with its kind's word: "3 mechs", "1 MechWarrior".</summary>
+    static std::string CountOf(MCStock kind, size_t count);
     /// <summary>The store's kind the INVENTORY's switch at <paramref name="stock"/> chooses (one choice on both).</summary>
     static MCKind KindOf(MCStock stock);
     /// <summary>The tab left (or the screen hidden): a deal or a drag dropped, nothing kept.</summary>
@@ -257,6 +280,12 @@ public:
     bool Back();
     /// <summary>The hint line's keys as the tab stands.</summary>
     std::vector<MCRmlKeyHint> Keys() const;
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): TRADE's own part of its tab: who to
+    /// trade with, the table and the other's list.
+    /// </summary>
+    MCTradeTab& Trade() const { return *_Trade; }
 
     /// <summary>A mission's briefing shown afresh: the switch at MECHS, nothing picked (the user's, 27 Nov).</summary>
     void StartAtMechs();
@@ -358,7 +387,7 @@ public:
     bool Repairs() const { return _Repairs; }
     /// <summary>
     /// Port-only (the Astra review of 0.9.2's menus): whether the keys' focus is in a FORCE or store row (or a control
-    /// of one, a repair slider), which BRIEFING hides.
+    /// of one, a repair slider), or on TRADE's own lists or controls, which BRIEFING hides.
     /// </summary>
     bool FocusInRows() const;
     /// <summary>Whether the mouse holds one of the 'MECH BAY's sliders pressed (Port-only, co-op).</summary>
@@ -386,6 +415,8 @@ private:
         /// </summary>
         std::weak_ptr<MCLogInventoryStat> Copy;
         std::weak_ptr<MCLogWarrior> Warrior;
+        /// <summary>A thing in one of TRADE's lists: named as its seat numbers it (MCTradeTab finds it there).</summary>
+        std::optional<MCCoopTraded> Traded;
         MCPlace Place = MCPlace::Force;
 
         bool Same(const MCThing& other) const;
@@ -424,6 +455,8 @@ private:
         uint32_t Number = 0;
         uint8_t MasterID = 0;
         uint8_t ItemNum = 0;
+        /// <summary>One of TRADE's lists' things: its own key.</summary>
+        std::optional<MCCoopTraded> Traded;
     };
 
     /// <summary>The deal window's: what, its price each (positive), how many at most, and 1998's dialog type.</summary>
@@ -456,6 +489,9 @@ private:
     };
 
     bool Purchasing() const { return _Screen.Tab() == MCCampaignScreen::MCTab::Purchasing; }
+    bool Trading() const { return _Screen.Tab() == MCCampaignScreen::MCTab::Trade; }
+    /// <summary>Whether what's moved goes in and out of the force and its 'Mechs: on the 'MECH BAY, and BRIEFING's foot row.</summary>
+    bool AtBay() const { return !Purchasing() && !Trading(); }
     /// <summary>What the INVENTORY shows: the kind chosen, on either tab.</summary>
     MCStock Shelf() const;
     /// <summary>Whether the INVENTORY shows units (its MECHS or VEHICLES), not goods.</summary>
@@ -560,6 +596,22 @@ private:
     /// else a sale.
     /// </summary>
     void OfferDeal(const MCThing& offered);
+    /// <summary>One the mission needs, refused a sale or a trade: its card says why for a moment.</summary>
+    void SayRequired(const MCThing& thing);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): the player's own thing as a trade names
+    /// it (or one of TRADE's lists', named already); none of a store's good or a fitted part.
+    /// </summary>
+    static std::optional<MCCoopTraded> TradedOf(const MCThing& thing);
+    /// <summary>What <paramref name="side"/> has of TRADE's <paramref name="thing"/>, as an INVENTORY's (none once gone).</summary>
+    MCThing Holding(MCTradeTable::MCSide side, const MCCoopTraded& thing) const;
+    /// <summary>How many of the player's <paramref name="thing"/> are on TRADE's table while it shows (its list hasn't them).</summary>
+    int32_t OnTable(const MCThing& thing) const;
+    /// <summary>A card's one move on TRADE: onto the table or off it, or ComStar's 'Mech leased.</summary>
+    void SendTraded(MCPlace place, size_t index, const MCThing& thing);
+    /// <summary>What a drag of row <paramref name="index"/> of <paramref name="place"/> lifts: its picture and its first lines.</summary>
+    MCGood LiftedFrom(MCPlace place, size_t index) const;
+    static MCGood LiftedCard(const MCCampaignScreen::MCCard& card);
     /// <summary>
     /// A force card's unit out of the force to the INVENTORY, a stored one into it (and picked): the 'MECH BAY's right
     /// button and drags.
@@ -617,6 +669,7 @@ private:
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
+    const std::unique_ptr<MCTradeTab> _Trade;
     /// <summary>What the lists were filled from last (none: not yet), and whether they're due again (a note's end).</summary>
     std::optional<MCSeen> _Seen;
     bool _Due = false;

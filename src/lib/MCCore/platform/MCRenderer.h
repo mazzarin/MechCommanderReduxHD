@@ -650,6 +650,14 @@ struct MCDrawnGrid
     /// </summary>
     static double WindowPlace(double drawnPlace, uint32_t window, uint32_t drawn, int32_t offset);
     /// <summary>
+    /// How far past the camera's own place <see cref="Offset"/> put the picture, in drawn pixels: (r + f D) / W, at most
+    /// half of one (the whole fraction where W is D, whose offset leaves it out). A world enlarged after it's drawn
+    /// (PREFS "BattleResolution") is put back by it.
+    /// </summary>
+    static float Moved(int32_t offset, uint32_t window, uint32_t drawn, int32_t fraction);
+    /// <summary>The offset of a picture shown at the camera's own place (<see cref="Moved"/> undone): -f D.</summary>
+    static int32_t UnmovedOffset(uint32_t drawn, int32_t fraction);
+    /// <summary>
     /// The first and last drawn pixels that show a window pixel (one in [0, W)), within [0, D): every drawn pixel but
     /// for a camera's fraction (<see cref="Offset"/>), which moves the picture off the window's edge, leaving a strip
     /// past it that shows none. The world is shown there as its edge (shaders/composite.pshader's worldShowing).

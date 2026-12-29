@@ -740,6 +740,25 @@ void MCMultiPlayer::SendCoopOrder(const MCCoopOrder& order)
     SendEachToServer(*this, {MCCoopOrderMessage(order)});
 }
 
+void MCMultiPlayer::SendCoopTrade(MCCoopTradeAct act, const MCCoopTrade& trade, std::optional<uint32_t> to)
+{
+    const std::vector<uint8_t> message = MCCoopTradeMessage(act, trade);
+
+    if (MCCoopTradeAsked(act))
+    {
+        SendEachToServer(*this, {message});
+    }
+    else if (to.has_value())
+    {
+        std::ranges::copy(message, MsgBuffer.begin());
+        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(message.size()), true);
+    }
+    else
+    {
+        SendEach(*this, {message}, true);
+    }
+}
+
 void MCMultiPlayer::SendCoopDigest()
 {
     SendEach(*this, MCCoopDigestMessages(CoopObjectivesDigest(), CoopUnitDigests()), false);

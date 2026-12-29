@@ -74,6 +74,40 @@ namespace
                 order.Unit};
     }
 
+    /// <summary>One for all of <paramref name="zones"/>, of which there is one at least, about the first.</summary>
+    MCMapProblem ProblemOfZones(const std::vector<MCBlockedDropZone>& zones)
+    {
+        const auto teamOf = [](const MCBlockedDropZone& zone)
+        { return zone.Team == 0 ? std::string() : std::format("Team {} ", zone.Team); };
+        const auto placeOf = [](const MCBlockedDropZone& zone)
+        { return std::format("[{}, {}]", zone.Zone.Col, zone.Zone.Row); };
+
+        const MCBlockedDropZone& first = zones.front();
+
+        if (zones.size() == 1)
+        {
+            return {MCMapProblemKind::BlockedDropZone,
+                    std::format("Move the {}drop zone at {}, or change the direction of its square. Some of its units "
+                                "start where units cannot go.",
+                                teamOf(first), placeOf(first)),
+                    first.Zone};
+        }
+
+        std::string all;
+
+        for (size_t i = 0; i < zones.size(); i++)
+        {
+            all += i == 0 ? "" : i + 1 == zones.size() ? " and " : ", ";
+            all += teamOf(zones[i]) + placeOf(zones[i]);
+        }
+
+        return {MCMapProblemKind::BlockedDropZone,
+                std::format("Move these drop zones, or change the direction of their squares: {}. Some of their units "
+                            "start where units cannot go.",
+                            all),
+                first.Zone};
+    }
+
     /// <summary>What a match map's teams and the match's limits find.</summary>
     void AddMatchProblems(std::vector<MCMapProblem>& problems, const MCMapFacts& map)
     {
@@ -177,6 +211,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::TooManyPlayObjects:
         case MCMapProblemKind::EventMistake:
         case MCMapProblemKind::UnscriptedUnit:
+        case MCMapProblemKind::ScriptMistake:
             return true;
         default:
             return false;
@@ -303,23 +338,19 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
              unit.Unit});
     }
 
-    for (const MCBlockedDropZone& zone : map.BlockedDropZones)
+    if (!map.BlockedDropZones.empty())
     {
-        problems.push_back({MCMapProblemKind::BlockedDropZone,
-                            zone.Team == 0
-                                ? std::string("A drop zone is where its units can't move.")
-                                : std::format("A Team {} drop zone is where its units can't move.", zone.Team),
-                            zone.Zone});
+        problems.push_back(ProblemOfZones(map.BlockedDropZones));
     }
 
     for (const MCBlockedPoint& point : map.BlockedPoints)
     {
-        const std::string path =
-            point.Event.empty() ? std::format("The path of {}", InSentence(point.Unit.Name))
-                                : std::format("The path \"{}\" gives {}", point.Event, InSentence(point.Unit.Name));
-        problems.push_back(
-            {MCMapProblemKind::BlockedPoint,
-             std::format("{} has a point at [{}, {}], where units can't go.", path, point.Col, point.Row), point.Unit});
+        const std::string where =
+            point.Event.empty() ? std::string("The") : std::format("In the event \"{}\", the", point.Event);
+        problems.push_back({MCMapProblemKind::BlockedPoint,
+                            std::format("{} path of {} has a point at [{}, {}], where units can't go.", where,
+                                        InSentence(point.Unit.Name), point.Col, point.Row),
+                            point.Unit});
     }
 
     if (map.MovementMissing)

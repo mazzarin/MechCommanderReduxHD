@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <list>
+#include <unordered_map>
 
 #include "BrushTool.h"
 #include "PlaceObjectTool.h"
@@ -119,7 +121,8 @@ public:
 
     /// <summary>
     /// Removes the objects, drop zones and mechs and vehicles left on water (unless their type allows it) or cliff,
-    /// and the objects and drop zones on tiles steeper than their type's slope, recording them in the height action.
+    /// and the objects and drop zones on tiles steeper than their type's slope, recording them in the height action. Port:
+    /// one that stood so as the use began, on ground the use hasn't changed, stays.
     /// </summary>
     /// <returns>How many were removed; -1, and none was, after a No to losing what refers to one.</returns>
     /// <remarks>0x00416020.</remarks>
@@ -236,4 +239,16 @@ protected:
     int32_t step;
     /// <summary>The height action of the use (+0x830).</summary>
     HeightAction* heightAction = nullptr;
+
+    /// <summary>Port-only (Redux HD): the ground under an object: its tile's corners.</summary>
+    struct Ground
+    {
+        std::array<int32_t, 4> elevations{};
+        std::array<uint8_t, 4> textures{};
+        bool operator==(const Ground&) const = default;
+    };
+
+    static Ground groundOf(const EditorTile& tile);
+    /// <summary>Port-only (Redux HD): what couldn't stay where it stood as the use began, and the ground there.</summary>
+    std::unordered_map<const EditorObject*, Ground> strandedBefore;
 };

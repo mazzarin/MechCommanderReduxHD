@@ -22,10 +22,10 @@ namespace
     /// <summary>The side a remade set's structures take when its control structure is gone.</summary>
     inline constexpr int32_t DEFAULT_SIDE = 1;
 
-    /// <summary>The object id's class.</summary>
+    /// <summary>The object's class where links are made (<see cref="ObjectLibrary::linkClass"/>).</summary>
     int32_t classOf(const EditorObject& object)
     {
-        return objectIdClass(object.id);
+        return objectLibrary->linkClass(object.id);
     }
 }
 
@@ -131,9 +131,9 @@ bool LinkAction::undo()
 
                 for (const POINT& linked : cells)
                 {
-                    // EB-160 (fixed): a power station's turret controls keep their own side, as linking leaves them.
+                    // EB-160 (fixed): what a power station feeds keeps its own side, as linking leaves it.
                     if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y);
-                        structure != nullptr && classOf(*structure) != OBJECT_CLASS_TURRET_CONTROL)
+                        structure != nullptr && controller != nullptr && ControlLink::givesSide(classOf(*controller)))
                     {
                         structure->side = side;
                     }
@@ -195,9 +195,33 @@ POINT LinkTool::cellView(EditorMap& map, int32_t col, int32_t row)
     return {viewX, viewY};
 }
 
+EditorObject* LinkTool::structureAt(EditorMap& map, int32_t x, int32_t y)
+{
+    int32_t col = 0;
+    int32_t row = 0;
+    EditorObject* const structure = map.viewToCell(x, y, &col, &row) ? map.objectCoveringCell(col, row) : nullptr;
+    const POINT cell = structure != nullptr ? POINT{structure->cellCol, structure->cellRow} : POINT{-1, -1};
+
+    if (cell.x != pointedCell.x || cell.y != pointedCell.y)
+    {
+        pointedCell = cell;
+        isWorkedOn = false;
+    }
+
+    return structure;
+}
+
+EditorObject* LinkTool::taken(EditorMap& map) const
+{
+    EditorObject* const structure =
+        controllerClass != -1 ? map.objectCoveringCell(controllerCol, controllerRow) : nullptr;
+    return structure != nullptr && isSameObjectType(structure->id, controllerId) ? structure : nullptr;
+}
+
 void LinkTool::release(EditorMap& map)
 {
     controllerClass = -1;
+    isControlAwaited = false;
 
     if (marker != nullptr)
     {
@@ -219,6 +243,7 @@ bool LinkTool::begin(EditorMap& map)
     }
 
     linkAction = new LinkAction(name, &map);
+    isWorkedOn = false;
     return true;
 }
 
@@ -246,15 +271,7 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return applyAgain(map, x, y, keys);
     }
 
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    EditorObject* target = map.objectCoveringCell(col, row);
+    EditorObject* target = structureAt(map, x, y);
 
     // The original reads the object without testing for one; canApply refuses an empty cell first.
     if (target == nullptr)
@@ -262,18 +279,39 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return false;
     }
 
+    if (isWorkedOn)
+    {
+        return true;
+    }
+
+    isWorkedOn = true;
+
+    if (taken(map) == nullptr)
+    {
+        release(map);
+    }
+
+    if (isControlAwaited)
+    {
+        return applyToControl(map, *target);
+    }
+
+    if (controllerClass == -1 && !ControlLink::isControllerClass(classOf(*target)))
+    {
+        take(map, *target, false);
+        return true;
+    }
+
     if (ControlLink::isControllerClass(classOf(*target)))
     {
-        const EditorObject* taken = map.objectCoveringCell(controllerCol, controllerRow);
-
-        if (taken == target)
+        if (taken(map) == target)
         {
             release(map);
             return true;
         }
 
-        // A power station goes on taking turret controls; any other control structure is taken instead.
-        if (controllerClass != OBJECT_CLASS_POWER_STATION || classOf(*target) != OBJECT_CLASS_TURRET_CONTROL)
+        // A power station goes on taking the controls it feeds; any other control structure is taken instead.
+        if (!ControlLink::controls(controllerClass, classOf(*target)))
         {
             release(map);
         }
@@ -281,43 +319,72 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     if (controllerClass == -1)
     {
-        controllerClass = classOf(*target);
-        ControlLink* links = map.controlLinkFor(*target);
-        const POINT view = cellView(map, target->cellCol, target->cellRow);
-        markX = view.x;
-        markY = view.y;
-
-        if (marker == nullptr)
-        {
-            marker = new LinkMarker();
-        }
-
-        marker->color = 0;
-        map.addMark(marker, markX, markY);
-        controllerCol = target->cellCol;
-        controllerRow = target->cellRow;
-
-        if (links == nullptr)
-        {
-            links = new ControlLink(*target);
-            const bool added = map.addControlLink(links);
-            linkAction->record(*links, LinkAction::Change::Created);
-
-            // EB-087: the original keeps a set it couldn't add allocated.
-            if (!added)
-            {
-                delete links;
-            }
-        }
-        else
-        {
-            linkAction->record(*links, LinkAction::Change::Changed);
-        }
-
+        takeControl(map, *target);
         return true;
     }
 
-    const EditorObject* controller = map.objectCoveringCell(controllerCol, controllerRow);
+    return linkToTaken(map, *target);
+}
+
+void LinkTool::take(EditorMap& map, const EditorObject& structure, bool asControl)
+{
+    release(map);
+    controllerClass = classOf(structure);
+    controllerId = structure.id;
+    isControlAwaited = !asControl;
+    const POINT view = cellView(map, structure.cellCol, structure.cellRow);
+    markX = view.x;
+    markY = view.y;
+    marker = new LinkMarker();
+    map.addMark(marker, markX, markY);
+    controllerCol = structure.cellCol;
+    controllerRow = structure.cellRow;
+}
+
+bool LinkTool::applyToControl(EditorMap& map, EditorObject& target)
+{
+    EditorObject* const structure = taken(map);
+
+    if (structure == &target)
+    {
+        release(map);
+        return true;
+    }
+
+    if (structure == nullptr || !ControlLink::controls(classOf(target), controllerClass))
+    {
+        return false;
+    }
+
+    // Not takeControl: a set that it would make is a step to undo, and linkToTaken makes one.
+    take(map, target, true);
+    return linkToTaken(map, *structure);
+}
+
+void LinkTool::takeControl(EditorMap& map, const EditorObject& target)
+{
+    take(map, target, true);
+
+    // Port: the original records the set it has, unchanged: a step to undo that does nothing, and the end of Redo.
+    if (map.controlLinkFor(target) != nullptr)
+    {
+        return;
+    }
+
+    auto* const links = new ControlLink(target);
+    const bool added = map.addControlLink(links);
+    linkAction->record(*links, LinkAction::Change::Created);
+
+    // EB-087: the original keeps a set it couldn't add allocated.
+    if (!added)
+    {
+        delete links;
+    }
+}
+
+bool LinkTool::linkToTaken(EditorMap& map, EditorObject& target)
+{
+    const EditorObject* controller = taken(map);
 
     if (controller == nullptr)
     {
@@ -342,50 +409,67 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    // Port: the control structure that has it. The original takes the first set that names it, which for a turret control may
-    // be its own, so two power stations had it.
-    const auto owner = std::ranges::find_if(map.controlLinks, [links, target](const ControlLink* other)
-                                            { return other != links && other->isLinked(*target); });
-
-    if (owner != map.controlLinks.end())
+    // Port: the control structure that has it, or the power station for one. The original takes the first set that names it,
+    // which for a turret control may be its own, so two power stations had it. A finished map can have it in more.
+    for (ControlLink* const other : map.controlLinks)
     {
-        linkAction->record(**owner, LinkAction::Change::Changed);
-        (*owner)->removeLinked(*target);
+        if (other != links && other->isPower() == links->isPower() && other->isLinked(target))
+        {
+            linkAction->record(*other, LinkAction::Change::Changed);
+            other->removeLinked(target);
+        }
     }
 
     // EB-086 (fixed): the original recorded this only for a structure another control had, so linking any other one
     // couldn't be undone, and nothing knew that the map had changed.
-    if (!links->isLinked(*target))
+    if (!links->isLinked(target))
     {
         linkAction->record(*links, LinkAction::Change::Changed);
-        links->addLinked(*target);
+        links->addLinked(target);
     }
 
-    if (ControlLink::givesSide(controllerClass) && target->side != controller->side)
+    if (ControlLink::givesSide(controllerClass) && target.side != controller->side)
     {
-        linkAction->recordSide(*target);
-        target->side = controller->side;
+        linkAction->recordSide(target);
+        target.side = controller->side;
     }
 
     return true;
 }
 
-bool LinkTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
+void LinkTool::removeLinks(EditorMap& map, const EditorObject& structure)
 {
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
+    if (ControlLink* const links = map.controlLinkFor(structure); links != nullptr)
     {
-        return false;
+        linkAction->record(*links, LinkAction::Change::Removed);
+        map.removeControlLink(*links);
     }
 
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    for (ControlLink* const owner : map.controlLinks)
+    {
+        if (owner->isLinked(structure))
+        {
+            linkAction->record(*owner, LinkAction::Change::Changed);
+            owner->removeLinked(structure);
+        }
+    }
+}
+
+bool LinkTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
+{
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
         return false;
     }
+
+    if (isWorkedOn)
+    {
+        return true;
+    }
+
+    isWorkedOn = true;
 
     if (ControlLink* links = map.controlLinkFor(*target); links != nullptr)
     {
@@ -420,19 +504,16 @@ bool LinkTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return canApplyAgain(map, x, y, keys);
     }
 
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
         return false;
+    }
+
+    if (isControlAwaited)
+    {
+        return ControlLink::controls(classOf(*target), controllerClass) || taken(map) == target;
     }
 
     if (ControlLink::isControllerClass(classOf(*target)))
@@ -440,20 +521,13 @@ bool LinkTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return true;
     }
 
-    return controllerClass != -1 && ControlLink::controls(controllerClass, classOf(*target));
+    return controllerClass != -1 ? ControlLink::controls(controllerClass, classOf(*target))
+                                 : ControlLink::canBeControlled(classOf(*target));
 }
 
 bool LinkTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
 {
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!map.viewToCell(x, y, &col, &row))
-    {
-        return false;
-    }
-
-    const EditorObject* target = map.objectCoveringCell(col, row);
+    const EditorObject* target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
@@ -470,20 +544,26 @@ bool LinkTool::hasTarget([[maybe_unused]] EditorMap& map)
 
 void LinkTool::track(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
 {
-    if (map.objectCoveringCell(controllerCol, controllerRow) == nullptr)
+    if (marker == nullptr)
     {
-        controllerClass = -1;
-        controllerCol = -1;
-        controllerRow = -1;
-        map.removeMark(marker, markX, markY);
-        delete marker;
-        marker = nullptr;
         return;
     }
 
-    if (marker != nullptr)
+    if (taken(map) == nullptr)
     {
-        marker->dx = x - markX;
-        marker->dy = y - markY;
+        release(map);
+        return;
     }
+
+    // Port: the line starts at the structure after a zoom too. The original leaves it where it was in the view.
+    if (const POINT view = cellView(map, controllerCol, controllerRow); view.x != markX || view.y != markY)
+    {
+        map.removeMark(marker, markX, markY);
+        markX = view.x;
+        markY = view.y;
+        map.addMark(marker, markX, markY);
+    }
+
+    marker->dx = x - markX;
+    marker->dy = y - markY;
 }

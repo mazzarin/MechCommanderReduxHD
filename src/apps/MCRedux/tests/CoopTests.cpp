@@ -46,11 +46,13 @@
 #include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCClassicTokens.h"
+#include "logistics/MCComStar.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopPackages.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCCoopTrade.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCLogisticsTabs.h"
@@ -1837,10 +1839,71 @@ namespace
     }
 
     /// <summary>
+    /// Gives <paramref name="order"/> to each of <paramref name="commander"/>'s units still up, as a player's click does:
+    /// straight to the unit on the game that runs them (single player's, the co-op host's), through the host on a guest's.
+    /// </summary>
+    void OrderUnits(int32_t commander, const MCTacticalOrder& order)
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+            if (mover == nullptr || mover->GetCommanderId() != commander || mover->IsDisabled() != 0)
+            {
+                continue;
+            }
+
+            MCTacticalOrder own = order;
+
+            if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+            {
+                const std::array<int32_t, 1> parts{partId};
+                MultiPlayer()->SendPlayerOrder(own, false, parts, {}, false);
+            }
+            else
+            {
+                mover->HandleTacticalOrder(own, 1, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether 1-1 can't be won any more: one of its objectives' buildings stands, and none of the players' units still up
+    /// has a working weapon (shot off, or out of missiles). Its script ends it only won or with the players' force gone,
+    /// so it then waits for the player to eject or abort.
+    /// </summary>
+    bool PlayersUnarmed()
+    {
+        if (PlayersLead() == nullptr || NextObjectiveBuilding() == nullptr)
+        {
+            return false;
+        }
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && IsPlayersCommander(mover->GetCommanderId()) && mover->IsDisabled() == 0 &&
+                mover->GetExists() != 0 && mover->NumWorkingWeapons() > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Each of <paramref name="commander"/>'s pilots still up ejects.</summary>
+    void OrderEject(int32_t commander)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Eject, 0);
+        OrderUnits(commander, order);
+    }
+
+    /// <summary>
     /// The scripted orders: each of <paramref name="commander"/>'s units still up attacks the enemy unit nearest the
     /// players' lead (all of them firing at one, on every game), then once none is left the next of 1-1's objectives'
-    /// buildings, and pursues it, as a player's click orders it: straight to the unit on the game that runs them
-    /// (single player's, the co-op host's), through the host on a guest's.
+    /// buildings, and pursues it.
     /// </summary>
     void OrderAttackNearest(int32_t commander)
     {
@@ -1863,33 +1926,14 @@ namespace
             return;
         }
 
-        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
-        {
-            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
-
-            if (mover == nullptr || mover->GetCommanderId() != commander || mover->IsDisabled() != 0)
-            {
-                continue;
-            }
-
-            MCTacticalOrder order;
-            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-            order.Target = target;
-            order.AttackParams.Type = 1;
-            order.AttackParams.Method = 0;
-            order.AttackParams.Range = -1;
-            order.AttackParams.Pursue = -1;
-
-            if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
-            {
-                std::array<int32_t, 1> parts{partId};
-                MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
-            }
-            else
-            {
-                mover->HandleTacticalOrder(order, 1, 0);
-            }
-        }
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+        order.Target = target;
+        order.AttackParams.Type = 1;
+        order.AttackParams.Method = 0;
+        order.AttackParams.Range = -1;
+        order.AttackParams.Pursue = -1;
+        OrderUnits(commander, order);
     }
 
     /// <summary>Notes each objective whose status changed since <paramref name="last"/> in <paramref name="steps"/>.</summary>
@@ -2031,7 +2075,9 @@ namespace
 
     /// <summary>
     /// Plays this game's part of 1-1 on the scripted orders, its frames by <paramref name="frame"/>, until the mission
-    /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>.
+    /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>. Once the players can't win it any more
+    /// (PlayersUnarmed) this player's pilots eject, which loses it: attacking on, it ran to the cap (27 Dec: about 1 play
+    /// in 100).
     /// </summary>
     MCScriptedRun PlayScripted(
         const std::function<void()>& frame, const std::function<bool()>& stop = [] { return false; })
@@ -2067,7 +2113,17 @@ namespace
         {
             if (ScenarioTime >= nextOrders)
             {
-                OrderAttackNearest(commander);
+                if (PlayersUnarmed())
+                {
+                    std::cout << std::format("  {:.0f} s: no player's unit has a working weapon; this player's eject\n",
+                                             ScenarioTime);
+                    OrderEject(commander);
+                }
+                else
+                {
+                    OrderAttackNearest(commander);
+                }
+
                 nextOrders = ScenarioTime + OrdersSeconds;
             }
 
@@ -3365,22 +3421,27 @@ namespace
     }
 
     /// <summary>
-    /// A co-op operation (<paramref name="give"/>, MCCoopOrders') given and done: the host's here, a guest's once the
-    /// host has answered it.
+    /// The answer to a co-op operation (<paramref name="give"/>, MCCoopOrders'): the host's here, a guest's once the host
+    /// has answered it.
     /// </summary>
-    void GiveDone(const std::function<std::optional<MCCoopAnswer>()>& give)
+    MCCoopAnswer Give(const std::function<std::optional<MCCoopAnswer>()>& give)
     {
         MCCoopSession& session = CoopSessionHeld();
         const uint16_t answered = session.OrdersAnswered;
 
         if (const std::optional<MCCoopAnswer> answer = give(); answer.has_value())
         {
-            REQUIRE_EQ(*answer, MCCoopAnswer::Done);
-            return;
+            return *answer;
         }
 
         MCTwoGames::PlayTo("the host's answer", [&session, answered] { return session.OrdersAnswered != answered; });
-        REQUIRE_EQ(session.LastAnswer, MCCoopAnswer::Done);
+        return session.LastAnswer;
+    }
+
+    /// <summary>A co-op operation (<paramref name="give"/>) given and done.</summary>
+    void GiveDone(const std::function<std::optional<MCCoopAnswer>()>& give)
+    {
+        REQUIRE_EQ(Give(give), MCCoopAnswer::Done);
     }
 
     /// <summary>Whether single player won't drop <paramref name="mech"/> for its damage (its engine, a location destroyed).</summary>
@@ -3482,6 +3543,45 @@ namespace
     }
 
     /// <summary>
+    /// The store's cheapest of <paramref name="goods"/> had by <paramref name="order"/>; false when there's none. The two
+    /// players buy from one store at the same moment: one the other got first is refused, as it is for players, and the
+    /// next cheapest is ordered once the store is told without it. The goods are asked for anew each time, as the store's
+    /// lists are made again with what the host tells.
+    /// </summary>
+    template <class TGoods, class TCanHave, class TPrice, class TOrder>
+    bool OrderCheapest(const TGoods& goods, const TCanHave& canHave, const TPrice& price, const TOrder& order)
+    {
+        // The host tells what it bought itself at most every quarter of a second.
+        constexpr std::chrono::milliseconds StoreTold{500};
+        constexpr int32_t MostTries = 4;
+
+        for (int32_t tried = 0; tried < MostTries; tried++)
+        {
+            const std::optional<int16_t> cheapest = CheapestInStore(goods(), canHave, price);
+
+            if (!cheapest.has_value())
+            {
+                return false;
+            }
+
+            const MCCoopAnswer answer = Give([&] { return order(*cheapest); });
+
+            if (answer == MCCoopAnswer::Done)
+            {
+                return true;
+            }
+
+            std::cout << std::format("  an order refused ({}): the other player may have had it first\n",
+                                     static_cast<int32_t>(answer));
+            const auto told = std::chrono::steady_clock::now() + StoreTold;
+            MCTwoGames::PlayTo("the store as it is now", [told] { return std::chrono::steady_clock::now() >= told; });
+        }
+
+        REQUIRE(false);
+        return false;
+    }
+
+    /// <summary>
     /// The store's cheapest 'Mech the points pay for bought, put in the force and boarded by the healthiest spare
     /// MechWarrior, one hired first when none is spare; the store's cheapest vehicle where there's no such 'Mech or
     /// MechWarrior; each through its order.
@@ -3493,30 +3593,24 @@ namespace
 
         if (logistics.WarriorList->Warriors.empty())
         {
-            if (const std::optional<int16_t> pilot = CheapestInStore(
-                    logistics.PurPilotList->Pilots,
-                    [](const MCPurPilotData& hire) { return MCStore::WhyNotHire(hire) == MCStore::MCRefusal::None; },
-                    [](const MCPurPilotData& hire) { return hire.Cost; });
-                pilot.has_value())
-            {
-                GiveDone([pilot] { return MCCoopOrders::HirePilot(*pilot); });
-            }
+            OrderCheapest(
+                [&logistics]() -> const auto& { return logistics.PurPilotList->Pilots; }, [](const MCPurPilotData& hire)
+                { return MCStore::WhyNotHire(hire) == MCStore::MCRefusal::None; }, [](const MCPurPilotData& hire)
+                { return hire.Cost; }, [](int16_t pilot) { return MCCoopOrders::HirePilot(pilot); });
         }
 
-        const std::optional<int16_t> mech =
-            logistics.WarriorList->Warriors.empty()
-                ? std::nullopt
-                : CheapestInStore(logistics.PurMechList->Mechs, CanBuy,
-                                  [](const MCPurMech& goods) { return goods.Variants[goods.CurVariant]->Cost; });
+        const bool hasMech =
+            !logistics.WarriorList->Warriors.empty() &&
+            OrderCheapest([&logistics]() -> const auto& { return logistics.PurMechList->Mechs; }, CanBuy,
+                          [](const MCPurMech& goods) { return goods.Variants[goods.CurVariant]->Cost; },
+                          [&logistics](int16_t mech)
+                          {
+                              return MCCoopOrders::BuyMechs(
+                                  mech, logistics.PurMechList->Mechs[static_cast<size_t>(mech)]->CurVariant, 1);
+                          });
 
-        if (mech.has_value())
+        if (hasMech)
         {
-            GiveDone(
-                [&]
-                {
-                    return MCCoopOrders::BuyMechs(
-                        *mech, logistics.PurMechList->Mechs[static_cast<size_t>(*mech)]->CurVariant, 1);
-                });
             const std::vector<std::shared_ptr<MCLogMech>>& spares = logistics.MechList->Mechs;
             const auto spare = std::ranges::find_if(spares, [](const std::shared_ptr<MCLogMech>& bought)
                                                     { return !DamagedOutOfDrop(*bought); });
@@ -3527,16 +3621,17 @@ namespace
         }
         else
         {
-            const std::optional<int16_t> vehicle = CheapestInStore(
-                logistics.PurVehicleList->Vehicles, CanBuy, [](const MCPurVehicle& goods) { return goods.Data->Cost; });
+            const bool hasVehicle =
+                OrderCheapest([&logistics]() -> const auto& { return logistics.PurVehicleList->Vehicles; }, CanBuy,
+                              [](const MCPurVehicle& goods) { return goods.Data->Cost; },
+                              [](int16_t vehicle) { return MCCoopOrders::BuyVehicles(vehicle, 1); });
 
-            if (!vehicle.has_value())
+            if (!hasVehicle)
             {
                 std::cout << std::format("  nothing to buy: {}; points {}\n", CoopSeatDetail(), ResourcePoints);
             }
 
-            REQUIRE(vehicle.has_value());
-            GiveDone([vehicle] { return MCCoopOrders::BuyVehicles(*vehicle, 1); });
+            REQUIRE(hasVehicle);
             REQUIRE(!logistics.VehicleList->Vehicles.empty());
             GiveDone([] { return MCCoopOrders::JoinForce(MCCoopUnitKind::Vehicle, 0); });
         }
@@ -8377,6 +8472,240 @@ namespace
         }
     }
 
+    /// <summary>The trades' tests of three games: their ports, and their words, a guest's with its name after.</summary>
+    constexpr std::string_view ThreeTradesPort = "29546";
+    constexpr std::string_view ThreeTradesLossyPort = "29548";
+    constexpr std::string_view ThreeTradedFile = "three-traded-";
+    constexpr std::string_view ThreeTradesSaveFile = "three-trades-save";
+    constexpr std::string_view ThreeTradesHeldFile = "three-trades-held-";
+    /// <summary>ANN's loan, its gift to CAT, and what it asks CAT for the Mad Cat, in RP.</summary>
+    constexpr int32_t TradesLoan = 10'000;
+    constexpr int32_t TradesGift = 1'000;
+    constexpr int32_t TradesPrice = 500;
+    constexpr size_t AnnsSeat = 1;
+    constexpr size_t CatsSeat = 2;
+
+    /// <summary>This game's trade <paramref name="trade"/> sent, the last word of its own answered first; its number.</summary>
+    uint32_t SendTrade(const MCCoopTrade& trade)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        std::optional<uint32_t> number;
+        MCTwoGames::PlayTo("a trade sent",
+                           [&]
+                           {
+                               number = session.SayOfTrade(MCCoopTradeAct::Make, trade);
+                               return number.has_value();
+                           });
+        return *number;
+    }
+
+    /// <summary>Plays until the host's last word on this game's trade <paramref name="number"/> is <paramref name="word"/>.</summary>
+    void PlayToWord(uint32_t number, MCCoopTradeAct word)
+    {
+        MCTwoGames::PlayTo(std::format("word {} on trade {}", static_cast<int>(word), number),
+                           [&] { return CoopSessionHeld().WordOnOwnTrade(number) == std::optional(word); });
+    }
+
+    /// <summary>Plays until seat <paramref name="from"/>'s offer to this game is out, and says <paramref name="act"/> of it.</summary>
+    void AnswerOfferOf(size_t from, MCCoopTradeAct act)
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        MCTwoGames::PlayTo("an offer to answer", [&] { return session.Offers().contains(from); });
+        const MCCoopTrade offered = session.Offers().at(from).Trade;
+        CHECK_EQ(static_cast<size_t>(offered.To), *session.OwnSeatIn);
+        REQUIRE_EQ(session.SayOfTrade(act, offered), std::optional(offered.Number));
+        MCTwoGames::PlayTo("the offer gone", [&] { return !session.Offers().contains(from); });
+    }
+
+    /// <summary>
+    /// ANN's part of the trades: RP borrowed and a Mad Cat leased; RP given to CAT; the Mad Cat offered to CAT for RP, and
+    /// gone once it's accepted, the lease still ANN's; CAT's offer declined.
+    /// </summary>
+    void TradeAsAnn()
+    {
+        MCCoopSession& session = CoopSessionHeld();
+        const int32_t points = ResourcePoints;
+        REQUIRE(MCPlanningActions::Borrow(TradesLoan).has_value());
+        REQUIRE(MCPlanningActions::Lease().has_value());
+        MCTwoGames::PlayTo("ComStar's word", [] { return !MCPlanningActions::AheadOfHost(); });
+        CHECK_EQ(ResourcePoints, points + TradesLoan);
+        CHECK_EQ(MCComStar::Owed(), TradesLoan);
+
+        const auto to = static_cast<uint8_t>(CatsSeat);
+        PlayToWord(SendTrade({.To = to, .Gives = {.Points = TradesGift}}), MCCoopTradeAct::Done);
+        CHECK_EQ(ResourcePoints, points + TradesLoan - TradesGift);
+
+        const std::shared_ptr<MCLogMech> leased = MCComStar::LeasedMech();
+        REQUIRE(leased != nullptr);
+        const MCOptionalRef<const MCCoopCompany> before = session.SeatToShow(CatsSeat);
+        REQUIRE(before.has_value());
+        const int32_t units = MCCoopHoldings(*before).Units();
+        const uint32_t offer =
+            SendTrade({.To = to,
+                       .Gives = {.Things = {{.Kind = MCCoopThing::Mech, .Thing = leased->SeatNumber}}},
+                       .Asks = {.Points = TradesPrice}});
+        PlayToWord(offer, MCCoopTradeAct::Done);
+        CHECK_EQ(ResourcePoints, points + TradesLoan - TradesGift + TradesPrice);
+        CHECK(MCComStar::LeasedMech() == nullptr);
+        CHECK(MCComStar::Leasing());
+
+        // CAT's seat as TRADE shows it here, read again from the state the host sent.
+        const MCOptionalRef<const MCCoopCompany> after = session.SeatToShow(CatsSeat);
+        REQUIRE(after.has_value());
+        CHECK_EQ(MCCoopHoldings(*after).Units(), units + 1);
+
+        AnswerOfferOf(CatsSeat, MCCoopTradeAct::Decline);
+    }
+
+    /// <summary>
+    /// CAT's part of the trades: ANN's gift come; its offer accepted, the Mad Cat here; an offer of its own declined; the
+    /// Mad Cat offered back, then sold: the offer off.
+    /// </summary>
+    void TradeAsCat()
+    {
+        const int32_t points = ResourcePoints;
+        const size_t spares = GlobalLog()->MechList->Mechs.size();
+        MCTwoGames::PlayTo("ANN's gift", [points] { return ResourcePoints == points + TradesGift; });
+        AnswerOfferOf(AnnsSeat, MCCoopTradeAct::Accept);
+        CHECK_EQ(ResourcePoints, points + TradesGift - TradesPrice);
+        REQUIRE_EQ(GlobalLog()->MechList->Mechs.size(), spares + 1);
+        const auto madCat = [] { return GlobalLog()->MechList->Mechs.back(); };
+        // Not CAT's lease: a 'Mech of its own.
+        CHECK(!MCComStar::Leasing());
+
+        const auto to = static_cast<uint8_t>(AnnsSeat);
+        PlayToWord(SendTrade({.To = to, .Gives = {.Points = 1}, .Asks = {.Points = 2}}), MCCoopTradeAct::Declined);
+        const uint32_t offer =
+            SendTrade({.To = to,
+                       .Gives = {.Things = {{.Kind = MCCoopThing::Mech, .Thing = madCat()->SeatNumber}}},
+                       .Asks = {.Points = 1}});
+        PlayToWord(offer, MCCoopTradeAct::Out);
+        REQUIRE(MCPlanningActions::SellUnit(*madCat()).has_value());
+        PlayToWord(offer, MCCoopTradeAct::Off);
+        CHECK_EQ(GlobalLog()->MechList->Mechs.size(), spares);
+    }
+
+    /// <summary>
+    /// A guest's part of the trades' tests of three games: seated, its trades made (<see cref="TradeAsAnn"/>,
+    /// <see cref="TradeAsCat"/>), then the host's save held byte for byte.
+    /// </summary>
+    void TradeThreeAsGuest(const std::filesystem::path& folder, std::string_view name, std::string_view port,
+                           bool lossy)
+    {
+        SitInThreeRoom(folder, name, port);
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        REQUIRE(CoopSessionHeld().TradesHere());
+        const bool third = name == CoopThirdName;
+
+        if (lossy)
+        {
+            MakeLossy(GuestSeed + (third ? 1 : 0));
+        }
+
+        if (third)
+        {
+            TradeAsCat();
+        }
+        else
+        {
+            TradeAsAnn();
+        }
+
+        MCTwoGames::Say(ThreeWord(folder, ThreeTradedFile, name), "1");
+        const std::filesystem::path hosts = folder / ThreeTradesSaveFile;
+        MCTwoGames::PlayTo("the host's save", [&hosts] { return std::filesystem::exists(hosts); });
+        const std::vector<uint8_t> save = BytesSaid(hosts);
+        MCTwoGames::PlayTo("the same save here", [&save] { return CoopSaveMade() == save; });
+        MCTwoGames::Say(ThreeWord(folder, ThreeTradesHeldFile, name), "1");
+        MCTwoGames::PlayTo("the host's checks", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+    }
+
+    /// <summary>
+    /// The host's part of the trades' tests of three games: every guest's word done by its game, its own seat as it was;
+    /// ANN owes its loan and has its lease, CAT neither; no offer left; its save the guests' too.
+    /// </summary>
+    void TradeThreeAsHost(std::string_view port, bool lossy)
+    {
+        MCScratchFolder folder("mc_tests_coop_three_trades", port);
+        const std::vector<std::unique_ptr<MCTestGuest::PeerProcess>> guests = ThreeGuests(folder.Path());
+
+        // Says this test is over however it ends, so the guests don't wait for it.
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            void Say() const { std::ofstream(Signal).put('1'); }
+            ~MCHostEnd() { Say(); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+
+        const auto guestEnded = [&guests]
+        { return std::ranges::any_of(guests, [](const auto& guest) { return guest->Ended(); }); };
+        const auto bothSaid = [&](std::string_view file)
+        {
+            for (const std::string_view name : {CoopGuestName, CoopThirdName})
+            {
+                const std::filesystem::path word = ThreeWord(folder.Path(), file, name);
+                MCTwoGames::PlayTo(std::format("{}{}", file, name),
+                                   [&] { return std::filesystem::exists(word) || guestEnded(); });
+                REQUIRE(std::filesystem::exists(word));
+            }
+        };
+
+        OpenThreeRoom(folder.Path(), port, guestEnded);
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const MCCoopSession& session = CoopSessionHeld();
+        const std::string own = CoopSeatText();
+        const auto pointsOf = [&session](size_t seat) { return session.Campaign.Seats[seat].Company.ResourcePoints; };
+        const int32_t between = pointsOf(AnnsSeat) + pointsOf(CatsSeat);
+
+        if (lossy)
+        {
+            MakeLossy(HostSeed);
+        }
+
+        bothSaid(ThreeTradedFile);
+        CHECK(session.Offers().empty());
+        CHECK_EQ(CoopSeatText(), own);
+        const MCCoopCompany& ann = session.Campaign.Seats[AnnsSeat].Company;
+        const MCCoopCompany& cat = session.Campaign.Seats[CatsSeat].Company;
+        CHECK_EQ(ann.ComStar.Owed, TradesLoan);
+        CHECK(ann.ComStar.Leased != 0);
+        CHECK((cat.ComStar == MCComStarAccount{}));
+        // The loan and the Mad Cat's sale are all the two have more between them.
+        CHECK(pointsOf(AnnsSeat) + pointsOf(CatsSeat) > between + TradesLoan);
+        SayBytes(folder.Path() / ThreeTradesSaveFile, CoopSaveMade());
+        bothSaid(ThreeTradesHeldFile);
+        ended.Say();
+
+        for (const std::unique_ptr<MCTestGuest::PeerProcess>& guest : guests)
+        {
+            CHECK(guest->Passed());
+        }
+    }
+
+    /// <summary>A trades' test of three games: a guest's part when its options say so, else the host's.</summary>
+    void TradeThree(std::string_view port, bool lossy)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        if (const auto name = MCTest::Option(CoopThreeNameOption); name.has_value())
+        {
+            const auto folder = MCTest::Option(CoopGuestFolderOption);
+            REQUIRE(folder.has_value());
+            REQUIRE((*name == CoopGuestName || *name == CoopThirdName));
+            TradeThreeAsGuest(MCFileSystem::FromUtf8(*folder), *name, port, lossy);
+            return;
+        }
+
+        TradeThreeAsHost(port, lossy);
+    }
+
     /// <summary>
     /// The test of three games whose room's host leaves it: its port; ANN's word that the room goes on under its game;
     /// CAT's order answered there; the save of ANN's planning after it.
@@ -8864,6 +9193,7 @@ namespace
 
         if (play == MCCoopPlay::Load || play == MCCoopPlay::ClassicLoad || play == MCCoopPlay::Twins)
         {
+            MCCheckLoadedAsListed(CoopMission, MCMissionStart::Mission);
             return;
         }
 
@@ -9783,6 +10113,22 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves ends on both guests
     }
 
     PlanThreeAsHost();
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Trades and ComStar"): three games planning a co-op mission, two
+/// guests trading through the host: ANN borrows and leases, gives CAT RP and sells it the leased Mad Cat; CAT's offer is
+/// declined, and its next is off once it sells what it offered. Every game ends with the host's save, byte for byte.
+/// </summary>
+TEST_CASE_ISOLATED("game: two guests of three games trade in a co-op planning, every game the same after")
+{
+    TradeThree(ThreeTradesPort, false);
+}
+
+/// <summary>Port-only (Redux HD): the same trades with some of each game's messages lost and some late (MakeLossy).</summary>
+TEST_CASE_ISOLATED("game: two guests of three games trade in a co-op planning with lost and late messages")
+{
+    TradeThree(ThreeTradesLossyPort, true);
 }
 
 /// <summary>

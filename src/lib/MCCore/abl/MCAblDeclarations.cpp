@@ -1,8 +1,6 @@
-#include "stdafx.h"
 #include "abl/MCAblCompiler.h"
+#include "abl/MCAblCode.h"
 #include "abl/MCAblTokenLists.h"
-#include "abl/MCAblRuntime.h"
-#include "lib/MCFatal.h"
 
 // The declarations: const, type and var blocks (with static and eternal variables), and the types they build
 // (enumerations, arrays, strings as char arrays). The original's abldecl.cpp.
@@ -130,6 +128,12 @@ auto MCAblCompiler::DoConst(MCAblSymbol& constant) -> void
             const MCAblValue& otherValue = other.Defn.Info.Constant.Value;
             const MCAblTypeId type = other.Type;
 
+            // Port-only (Redux HD): nor is a constant named in its own definition one yet.
+            if (type == MCAblTypeId::None)
+            {
+                SyntaxError(MCAblSyntaxError::UndefinedIdentifier);
+            }
+
             if (type == MCAblTypeId::Integer)
             {
                 value.Integer = negative ? -otherValue.Integer : otherValue.Integer;
@@ -255,8 +259,15 @@ auto MCAblCompiler::DoType() -> MCAblTypeId
         SyntaxError(MCAblSyntaxError::NotATypeIdentifier);
     }
 
-    NextToken();
     const MCAblTypeId elementType = Symbol(typeSymbol).Type;
+
+    // Port-only (Redux HD): a type named in its own definition isn't one yet: reading what it is crashed the game.
+    if (elementType == MCAblTypeId::None)
+    {
+        SyntaxError(MCAblSyntaxError::UndefinedIdentifier);
+    }
+
+    NextToken();
 
     if (Token() != MCAblToken::LBracket)
     {
@@ -352,6 +363,8 @@ auto MCAblCompiler::EnumerationType() -> MCAblTypeId
 
 auto MCAblCompiler::ArraySize(MCAblType& type) -> int32_t
 {
+    // An array's further dimensions, and each type of no size it's built on, are worked out in turn.
+    const MCNested nested(*this);
     MCAblType& elementType = _Symbols.Type(type.Array.ElementType);
 
     if (elementType.Size == 0)
@@ -453,7 +466,13 @@ auto MCAblCompiler::VarDeclarations(MCAblSymbol& routine) -> void
                 case MCAblStorage::Static:
                 {
                     // The original's limit (the scenario's AblMaxStaticVariables) is gone. Arrays record their
-                    // byte size (MCAblModule allocates them); scalars 0.
+                    // byte size (MCAblModule allocates them); scalars 0. One past the script heap was fatal as the
+                    // module started, its line unsaid.
+                    if (typeInfo.Form == MCAblTypeForm::Array && size > MCAblLimit::BlockBytes)
+                    {
+                        SyntaxError(MCAblSyntaxError::ValueOutOfRange);
+                    }
+
                     data.Offset = static_cast<int32_t>(_StaticSizes.size());
                     _StaticSizes.push_back(typeInfo.Form == MCAblTypeForm::Array ? size : 0);
                     break;
@@ -461,7 +480,14 @@ auto MCAblCompiler::VarDeclarations(MCAblSymbol& routine) -> void
                 case MCAblStorage::Eternal:
                 {
                     // An item at the bottom of the runtime stack (an array's item holds its block's address).
-                    data.Offset = AblRuntime()->DeclareEternal(typeInfo);
+                    const std::expected<int32_t, MCAblSyntaxError> item = _Options.DeclareEternal(typeInfo);
+
+                    if (!item.has_value())
+                    {
+                        SyntaxError(item.error());
+                    }
+
+                    data.Offset = *item;
                     break;
                 }
             }

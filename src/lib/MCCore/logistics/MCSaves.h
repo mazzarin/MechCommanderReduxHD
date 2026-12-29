@@ -18,6 +18,7 @@ namespace MCMissionLogisticsBridge
 
 #include "lib/MCOptionalRef.h"
 #include "main/MCFanCampaign.h"
+#include "mission/MCMissionScripts.h"
 #include "terrain/MCTacticalMapLayout.h"
 
 #include <SDL3/SDL_time.h>
@@ -255,6 +256,11 @@ public:
         /// <summary>Port-only (the Astra review's a4-3): its script is missing or can't be read.</summary>
         NoScript,
         /// <summary>
+        /// Port-only (Redux HD): one of its scripts would end the game as it loads (<see cref="ScriptsStop"/>), which
+        /// PLAY looks for, not the list's read.
+        /// </summary>
+        BadScript,
+        /// <summary>
         /// Its briefing has no title in 1998's layout (starred lines under the dispatch's head) and ui/missions.json
         /// doesn't name it: it plays, named by the briefing's first heading, else by its file's name.
         /// </summary>
@@ -269,6 +275,8 @@ public:
         std::string File;
         /// <summary>Whether that file wasn't found (else it was, but couldn't be read or lacked what was looked for).</summary>
         bool Missing = false;
+        /// <summary>Port-only (Redux HD): what's wrong with its scripts (BadScript's); none for another step.</summary>
+        std::optional<MCScriptFault> Script;
     };
 
     /// <summary>
@@ -362,6 +370,12 @@ public:
     /// SOLO MISSIONS lists every package's, logistics/MCSoloMissions), through <paramref name="reader"/>: any thread's then.
     /// </summary>
     static MCSolo ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> reader = std::nullopt);
+    /// <summary>
+    /// Port-only (Redux HD): what of the scripts of <paramref name="solo"/>, one that <see cref="MCSolo::Plays"/>, would
+    /// end the game as it loads (mission/MCScriptCheck.h), read from <paramref name="package"/>'s data (none: the
+    /// release's own); none when they let it start.
+    /// </summary>
+    static std::optional<MCSoloStop> ScriptsStop(const MCSolo& solo, std::optional<std::string> package);
 
     /// <summary>
     /// Port-only (the WIP 15 review): the single mission whose campaign file is <paramref name="master"/> (MCLogistics'

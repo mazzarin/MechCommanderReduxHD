@@ -7,6 +7,7 @@
 #include "shaders/composite_crowns.msl.h"
 #include "shaders/composite_dry.msl.h"
 #include "shaders/composite_field.msl.h"
+#include "shaders/composite_over.msl.h"
 #include "shaders/composite_puddle.msl.h"
 #include "shaders/composite_unspecked.msl.h"
 #include "shaders/draw.msl.h"
@@ -37,6 +38,7 @@
 #include "shaders/composite_crowns.spv.h"
 #include "shaders/composite_dry.spv.h"
 #include "shaders/composite_field.spv.h"
+#include "shaders/composite_over.spv.h"
 #include "shaders/composite_puddle.spv.h"
 #include "shaders/composite_unspecked.spv.h"
 #include "shaders/draw.spv.h"
@@ -70,6 +72,7 @@ namespace MCVulkanShaders
     const MCShaderInfo CompositeBright{MCShader::CompositeBright, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
     const MCShaderInfo CompositeField{MCShader::CompositeField, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
     const MCShaderInfo CompositeCrowns{MCShader::CompositeCrowns, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
+    const MCShaderInfo CompositeOver{MCShader::CompositeOver, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
     const MCShaderInfo CompositeDry{MCShader::CompositeDry, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
     const MCShaderInfo CompositePuddle{MCShader::CompositePuddle, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers, 1};
     const MCShaderInfo CompositeUnspecked{MCShader::CompositeUnspecked, SDL_GPU_SHADERSTAGE_FRAGMENT, CompositeSamplers,
@@ -148,6 +151,8 @@ namespace MCVulkanShaders
                 return "draw_trees_stands";
             case MCShader::CompositeCrowns:
                 return "composite_crowns";
+            case MCShader::CompositeOver:
+                return "composite_over";
             case MCShader::Ui:
                 return "ui";
             case MCShader::UiPicture:
@@ -211,6 +216,8 @@ namespace MCVulkanShaders
                 return MC_BUILT_IN_SHADER(draw_trees_stands);
             case MCShader::CompositeCrowns:
                 return MC_BUILT_IN_SHADER(composite_crowns);
+            case MCShader::CompositeOver:
+                return MC_BUILT_IN_SHADER(composite_over);
             case MCShader::Ui:
                 return MC_BUILT_IN_SHADER(ui);
             case MCShader::UiPicture:

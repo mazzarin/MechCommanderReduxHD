@@ -4,6 +4,7 @@
 #include "ai/MCMoveGeometry.h"
 #include "ai/MCMoveMap.h"
 #include "ai/MCMovePath.h"
+#include "ai/MCOpenedGround.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCWalkRoute.h"
 #include "lib/MCSameMaths.h"
@@ -265,7 +266,7 @@ namespace
         const MCCell end = spot.value_or(CellOf(last));
         // In the area the leg goes through, the way is to any cell of its door; else to the step the leg ends at.
         const bool toDoor =
-            GoesOnPast(orders, path) && GlobalMoveMap().CalcArea(at.TileR, at.TileC) ==
+            GoesOnPast(orders, path) && MCOpenedGround::AreaOf(GlobalMoveMap(), GameMap(), at.TileR, at.TileC) ==
                                             orders.GlobalPath[static_cast<size_t>(path.GlobalStep)].ThruArea;
         MCPathSearch search;
         search.MovingObject = mover.SharedAs<MCGameObject>();
@@ -294,7 +295,7 @@ namespace
             const MCGlobalPathStep& leg = orders.GlobalPath[static_cast<size_t>(path.GlobalStep)];
 
             // A door shut since the route was planned: the route is the original's to plan again.
-            if (GlobalMoveMap().Doors[static_cast<size_t>(leg.GoalDoor)].Open == 0)
+            if (MCOpenedGround::LegDoor(GlobalMoveMap(), GameMap(), leg.GoalDoor).Open == 0)
             {
                 return std::nullopt;
             }

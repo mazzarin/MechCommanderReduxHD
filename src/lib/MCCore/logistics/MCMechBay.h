@@ -134,6 +134,9 @@ namespace MCMechBay
     /// <returns>Whether the points ran short (REPAIR ALL's message, said once).</returns>
     bool RepairEach(const std::vector<std::shared_ptr<MCLogMech>>& mechs);
 
+    /// <summary>Whether component <paramref name="masterID"/> is a part the player owns by itself: a weapon, equipment or a jammer.</summary>
+    bool IsPart(uint8_t masterID);
+
     /// <summary>
     /// Whether any of <paramref name="mech"/>'s weapons, equipment or jammers is damaged: REFIT ALL works only then
     /// (1998's MCMechRepairBlock::ItemsDamaged, its button's CanRepairItems).
@@ -299,6 +302,12 @@ namespace MCMechBay
     /// </summary>
     /// <returns>The new item.</returns>
     std::shared_ptr<MCLogInventoryItem> AddSpare(uint8_t masterID);
+
+    /// <summary>
+    /// <paramref name="copies"/> more of component <paramref name="masterID"/> among the spares, its item made when there is
+    /// none (<see cref="AddSpare"/>). Its row is the caller's (MCLogistics::ReIndexInventory), once all are in.
+    /// </summary>
+    void AddSpares(uint8_t masterID, int32_t copies);
 
     /// <summary>
     /// Fits a new copy of the part <paramref name="masterID"/> (with a weapon's ammunition) into <paramref name="mech"/>,

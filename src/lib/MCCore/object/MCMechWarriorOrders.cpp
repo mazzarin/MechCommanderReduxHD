@@ -432,7 +432,7 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
         // Port-only (Redux HD): a group's unit may walk its way to the end before its new route is planned
         // (MCMovePathManager::NoteWholeMapSearch): not on by the old order's next leg.
         if (const auto mover = std::static_pointer_cast<MCMover>(GetVehicle());
-            mover != nullptr && MCGroupMoves::Plans(*mover))
+            mover != nullptr && MCGroupMoves::Searches(*mover))
         {
             MoveOrders.Path[1]->Clear();
         }

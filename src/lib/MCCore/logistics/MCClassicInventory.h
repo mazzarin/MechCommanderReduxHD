@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -89,6 +90,11 @@ public:
     void ShowRepairItem(const std::shared_ptr<MCLogInventoryItem>& part);
     /// <summary>Which rows are greyed out (release 12's 'MECH BAY's: a part that can't go in, a MechWarrior with no seat).</summary>
     void SetGreyed(std::function<bool(const MCRow&)> greyed) { _Greyed = std::move(greyed); }
+    /// <summary>
+    /// Port-only (co-op's TRADE): how many of a row's thing are out of the list (on the table): the row counts as many
+    /// fewer, and with none left it's gone.
+    /// </summary>
+    void SetOut(std::function<int32_t(const MCRow&)> out) { _Out = std::move(out); }
     /// <summary>A row taken out of the list while it's dragged (release 12's assigned 'Mech), and put back.</summary>
     void Lift(const MCRow& row);
     void Unlift();
@@ -114,6 +120,16 @@ public:
     /// <summary>The list's view's width, left of its column.</summary>
     int ViewWidth() const { return MCClassicTokens::InventoryList::ContentWidth + _Host.LeftExtra(); }
     MCClassicParts::MCScroll& Scroll() { return _Scroll; }
+    /// <summary>The list's top row and its rows: 1998's, or lower and as much shorter under TRADE's button.</summary>
+    int Top() const { return MCClassicTokens::InventoryList::Top + _Host.RowsDown(); }
+    int Height() const { return MCClassicTokens::InventoryList::Height - _Host.RowsDown(); }
+    /// <summary>Whether a point is where release 12 showed the list's help.</summary>
+    bool OverHover(int x, int y) const;
+    /// <summary>
+    /// The tab a point is on: its number in <paramref name="zones"/>, a page's (1998's places: the point is moved to
+    /// where 1998 had it on a wide stage, and under TRADE's button).
+    /// </summary>
+    std::optional<size_t> TabAt(std::span<const MCClassicTokens::MCZone, Tabs> zones, int x, int y) const;
 
     /// <summary>
     /// The page's picture <paramref name="picture"/> (lspbk00, lsrbk00) on the stage: as it is, or on a wide stage its
@@ -131,8 +147,15 @@ public:
     void PaintInfo(MCPainter& painter) const;
     /// <summary>The list: its rows on the pane's black, cut to its view, and its column.</summary>
     void PaintList(MCPainter& painter);
+    /// <summary>
+    /// A row as 1998 drew it, at the painter's (0, 0): its art <paramref name="extra"/> pixels wider (its slice repeated),
+    /// a component's count <paramref name="count"/>.
+    /// </summary>
+    static void PaintRow(MCPainter& painter, const MCRow& row, int extra, int32_t count);
+    /// <summary>How many a row stands for: a component's copies, else one.</summary>
+    static int32_t CountOf(const MCRow& row);
     /// <summary>The icon of <paramref name="row"/> carried (release 12's OnBeginDrag): its square, at the painter's (0, 0).</summary>
-    void PaintIcon(MCPainter& painter, const MCRow& row);
+    static void PaintIcon(MCPainter& painter, const MCRow& row);
     /// <summary>
     /// Port-only (SPEC-menus.md: no late read): what the inventory can draw on each of its tabs: its header,
     /// INVENTORY INFORMATION's box blank and showing each row, every row of its list (none cut by the view), painted
@@ -161,11 +184,10 @@ private:
     /// <summary>Release 12's list refreshed: the content's height, from the top with <paramref name="resetScroll"/>.</summary>
     void Refresh(bool resetScroll);
     /// <summary>The content's height for <paramref name="rows"/> rows: theirs, at least the pane's.</summary>
-    static int ContentHeightOf(size_t rows);
+    int ContentHeightOf(size_t rows) const;
     static MCVehicleLook LookNow(const MCLogVehicle& vehicle);
-    void PaintRow(MCPainter& painter, const MCRow& row);
-    /// <summary>A row's art <paramref name="art"/> at the painter's (0, 0), as wide as the list makes it.</summary>
-    void PaintRowArt(MCPainter& painter, std::string_view art) const;
+    /// <summary>How many of a row's thing the list has left (<see cref="SetOut"/>).</summary>
+    int32_t LeftOf(const MCRow& row) const { return CountOf(row) - (_Out ? _Out(row) : 0); }
 
     const MCClassicHost& _Host;
     MCTab _Tab = MCTab::Mechs;
@@ -173,5 +195,6 @@ private:
     std::optional<MCDetails> _Details;
     std::optional<MCRow> _Lifted;
     std::function<bool(const MCRow&)> _Greyed;
+    std::function<int32_t(const MCRow&)> _Out;
     MCClassicParts::MCScroll _Scroll;
 };

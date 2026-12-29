@@ -87,6 +87,11 @@ public:
     static int Choice(Rml::Element& control);
     /// <summary>Sets <paramref name="control"/>'s choice, as the player would, without its sound.</summary>
     static void SetChoice(Rml::Element& control, int choice);
+    /// <summary>
+    /// Port-only (Redux HD): stepper <paramref name="stepper"/>'s choices (its data-choices, "|" between them) at
+    /// <paramref name="choice"/>, set only as they differ from what it has.
+    /// </summary>
+    static void SetChoices(Rml::Element& stepper, const std::string& choices, int choice);
 
     /// <summary>Port-only, for the tests: from now on the sounds played are kept (<see cref="Played"/>); off, none.</summary>
     void KeepPlayed(bool keep) { _KeepPlayed = keep; }

@@ -2,13 +2,9 @@
 #include "Thumbnail.h"
 #include "sprite/MCHdPicture.h"
 
-#include <gdiplus.h>
-
 namespace
 {
     constexpr uint32_t OPAQUE_ALPHA = 0xff000000;
-    /// <summary>How much of a picture that can't be used shows.</summary>
-    constexpr float FAINT = 0.35f;
     /// <summary>The largest side kept of an HD picture: enough for the sharpest screens' lists.</summary>
     constexpr int LARGEST_SIDE = 320;
     /// <summary>How much larger an HD picture is shown than the 1998 art, which blurs when enlarged.</summary>
@@ -96,36 +92,6 @@ Thumbnail::Thumbnail(HBITMAP bitmap, int32_t background)
     DeleteObject(bitmap);
 }
 
-Thumbnail Thumbnail::fromResource(UINT resource)
-{
-    Thumbnail picture;
-    const auto bitmap =
-        static_cast<HBITMAP>(LoadImageA(AfxFindResourceHandle(MAKEINTRESOURCE(resource), RT_BITMAP),
-                                        MAKEINTRESOURCE(resource), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION));
-    DIBSECTION section = {};
-
-    if (bitmap != nullptr && GetObject(bitmap, sizeof(section), &section) == sizeof(section) &&
-        section.dsBm.bmBitsPixel == CHANNELS * CHANNEL_BITS)
-    {
-        picture._width = section.dsBm.bmWidth;
-        picture._height = section.dsBm.bmHeight;
-        const auto width = static_cast<size_t>(picture._width);
-        const auto* bits = static_cast<const uint32_t*>(section.dsBm.bmBits);
-
-        for (size_t row = static_cast<size_t>(picture._height); row-- > 0;)
-        {
-            picture._pixels.insert(picture._pixels.end(), bits + row * width, bits + (row + 1) * width);
-        }
-    }
-    else
-    {
-        TRACE("Bitmap %u isn't a 32-bit one\n", resource);
-    }
-
-    DeleteObject(bitmap);
-    return picture;
-}
-
 Thumbnail::Thumbnail(const MCHdPicture& picture)
     : _pixels(static_cast<size_t>(picture.Width) * static_cast<size_t>(picture.Height))
     , _width(picture.Width)
@@ -170,37 +136,8 @@ void Thumbnail::shareScale(const std::vector<Thumbnail*>& pictures)
     }
 }
 
-void Thumbnail::draw(HDC dc, const RECT& box, float largest, bool enabled) const
+float Thumbnail::scaleIn(float boxWidth, float boxHeight, float largest) const
 {
-    if (isEmpty())
-    {
-        return;
-    }
-
-    const auto boxWidth = static_cast<float>(box.right - box.left);
-    const auto boxHeight = static_cast<float>(box.bottom - box.top);
-    const float scale =
-        (std::min)({boxWidth / (std::max)(_fitWidth, static_cast<float>(_width)),
-                    boxHeight / (std::max)(_fitHeight, static_cast<float>(_height)), largest * _largest});
-    const float width = static_cast<float>(_width) * scale;
-    const float height = static_cast<float>(_height) * scale;
-    // GDI+ only reads the pixels, though it takes them as writable.
-    Gdiplus::Bitmap picture(_width, _height, _width * static_cast<INT>(sizeof(uint32_t)), PixelFormat32bppPARGB,
-                            const_cast<BYTE*>(reinterpret_cast<const BYTE*>(_pixels.data())));
-    const Gdiplus::ColorMatrix faint = {
-        {{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, FAINT, 0}, {0, 0, 0, 0, 1}}};
-    Gdiplus::ImageAttributes attributes;
-
-    if (!enabled)
-    {
-        attributes.SetColorMatrix(&faint);
-    }
-
-    Gdiplus::Graphics graphics(dc);
-    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
-    const Gdiplus::RectF place(std::floor(static_cast<float>(box.left) + (boxWidth - width) / 2.0f),
-                               std::floor(static_cast<float>(box.top) + (boxHeight - height) / 2.0f), width, height);
-    graphics.DrawImage(&picture, place, 0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height),
-                       Gdiplus::UnitPixel, &attributes);
+    return (std::min)({boxWidth / (std::max)(_fitWidth, static_cast<float>(_width)),
+                       boxHeight / (std::max)(_fitHeight, static_cast<float>(_height)), largest * _largest});
 }
