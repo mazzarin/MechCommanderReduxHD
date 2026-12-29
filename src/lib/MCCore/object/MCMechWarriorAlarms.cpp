@@ -227,6 +227,9 @@ auto MCMechWarrior::HandleOwnVehicleIncapacitation(uint32_t cause) -> int32_t
 {
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
     Assert(mover != nullptr, 0, " pilot has no vehicle ");
+    // OB-324 (fixed): shot down, it isn't on its way out any more. The original took one destroyed while it withdrew for
+    // one that had got away: it vanished where it stood, with no explosion or wreck, and no one's kill.
+    mover->Withdrawing = false;
 
     if (cause < 2 || cause == 0x42)
     {

@@ -694,7 +694,8 @@ auto MCBattleMech::HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayC
         return 0;
     }
 
-    if (IsDestroyed() != 0)
+    // OB-323 (fixed): a shot still in the air does nothing to one that has withdrawn.
+    if (IsDestroyed() != 0 || HasWithdrawn())
     {
         return 0;
     }

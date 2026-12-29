@@ -58,4 +58,10 @@ public:
     /// <see cref="MCRenderer::StandingTreeScope"/> and drawn in one.
     /// </summary>
     bool StandingTree = false;
+
+    /// <summary>
+    /// Port-only (Redux HD): how much of it has faded, of 255: a unit's that is leaving, made in a
+    /// <see cref="MCRenderer::FadingScope"/> and drawn in one.
+    /// </summary>
+    uint8_t Faded = 0;
 };

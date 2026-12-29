@@ -2309,6 +2309,9 @@ bool MCVulkanRenderer::Add(uint16_t surfaceIndex, SourceKind source, uint32_t so
         draw[PlaceFlagsField] |= static_cast<int32_t>(LaidOnGround);
     }
 
+    // Port-only (Redux HD): a unit's that is leaving, so much of it gone.
+    draw[PlaceFlagsField] |= static_cast<int32_t>(uint32_t{MCRenderer::DrawingFaded()} << FadedShift);
+
     const bool indexOnly = (op & IndexOnly) != 0;
     const bool shadow = (op & KindMask) == KindShadow;
     // A forest's HD frame marks its sway; an HD frame's index-only draw is its mark pass (HdMarks::Standing).

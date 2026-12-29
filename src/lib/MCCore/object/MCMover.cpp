@@ -217,7 +217,7 @@ auto MCMover::SetPosition(MCVector3D& newPosition) -> void
         {
             const double limit = static_cast<double>(MCTerrain::VerticesBlockSide) * MCTerrain::BlocksMapSide *
                                      MCTerrain::MetersPerVertex * 0.5f -
-                                 1300.0;
+                                 EdgeUnits;
             const double diff = static_cast<double>(newPosition.Y) - newPosition.X;
             const float sum = newPosition.X + newPosition.Y;
             const float negLimit = static_cast<float>(-limit);
@@ -1781,6 +1781,47 @@ auto MCMover::HasWithdrawn() const -> bool
 {
     const std::shared_ptr<MCMechWarrior> pilot = Pilot.lock();
     return Withdrawing && pilot != nullptr && pilot->Status == MCMechWarrior::WithdrawnStatus;
+}
+
+auto MCMover::FadedLeaving() const -> std::optional<float>
+{
+    return HasWithdrawn() && DrawnLast && LeavingTime < LeavingSeconds ? std::optional(LeavingTime / LeavingSeconds)
+                                                                       : std::nullopt;
+}
+
+auto MCMover::UpdateLeaving() -> void
+{
+    CollisionsOn = 0;
+    // Nothing the mouse finds.
+    Appearance->Visible = false;
+
+    if (!DrawnLast)
+    {
+        return;
+    }
+
+    LeavingTime += FrameLength;
+
+    if (FadedLeaving().has_value())
+    {
+        const MCLeavingPlace place(*this);
+        OnScreen();
+        Appearance->Update();
+        CarrySmoke();
+    }
+}
+
+MCMover::MCLeavingPlace::MCLeavingPlace(MCMover& unit) : _Unit(unit), _Left(unit.Position)
+{
+    const float gone = unit.LeavingTime * WorldUnitsPerMeter;
+    unit.Position.X += unit.Velocity.X * gone;
+    unit.Position.Y += unit.Velocity.Y * gone;
+    unit.Position.Z = MCTerrain::GetTerrainElevation(unit.Position);
+}
+
+MCMover::MCLeavingPlace::~MCLeavingPlace()
+{
+    _Unit.Position = _Left;
 }
 
 auto MCMover::WithdrawalEnds(int visibleNow) -> bool

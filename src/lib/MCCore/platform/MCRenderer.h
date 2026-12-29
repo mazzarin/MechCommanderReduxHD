@@ -174,6 +174,8 @@ struct MCShapeCommand
     /// aren't stepped over one by one; none where that isn't known. The software renderer's alone.
     /// </summary>
     std::span<const uint32_t> RowStarts;
+    /// <summary>Port-only (Redux HD): how much of it has faded (<see cref="MCRenderer::DrawingFaded"/>).</summary>
+    uint8_t Faded = 0;
 };
 
 /// <summary>
@@ -583,6 +585,8 @@ struct MCShapeBlitCommand
     int32_t Width;
     int32_t Height;
     MCAlphaBlitCommand Blit;
+    /// <summary>Port-only (Redux HD): how much of it has faded (<see cref="MCRenderer::DrawingFaded"/>).</summary>
+    uint8_t Faded = 0;
 };
 
 /// <summary>
@@ -1089,6 +1093,36 @@ public:
 
     /// <summary>How far past their whole window pixels the draws now are placed (<see cref="SubPixelScope"/>).</summary>
     static std::optional<std::array<float, 2>> DrawingSubPixel();
+
+    /// <summary>
+    /// Port-only (Redux HD): while one made with a share lives, the elements made and the shape draws are a fading unit's
+    /// (MCMover::FadedLeaving), that share of it gone: so many of their pixels, spread evenly (MCGpuDraws::FadeThreshold),
+    /// aren't drawn, and what lies under them shows. Its parts lie over each other, so each drawn see-through would show
+    /// the ones behind it. One made with 0 changes nothing.
+    /// </summary>
+    class FadingScope
+    {
+    public:
+        /// <summary>Starts drawing <paramref name="faded"/> gone (0 to 1; 0: as before).</summary>
+        explicit FadingScope(float faded);
+
+        /// <summary>The same by a level already made (<see cref="DrawingFaded"/>).</summary>
+        explicit FadingScope(uint8_t level);
+
+        /// <summary>Draws as before the scope.</summary>
+        ~FadingScope();
+
+        FadingScope(const FadingScope&) = delete;
+        FadingScope& operator=(const FadingScope&) = delete;
+
+    private:
+        uint8_t _Was = 0;
+    };
+
+    /// <summary>
+    /// How much of what's drawn now has faded (<see cref="FadingScope"/>), of 255 (all of it); 0 outside one.
+    /// </summary>
+    static uint8_t DrawingFaded();
 
     /// <summary>
     /// Port-only: while one lives, a frame is drawn as a rehearsal: the hardware renderer does everything a draw needs

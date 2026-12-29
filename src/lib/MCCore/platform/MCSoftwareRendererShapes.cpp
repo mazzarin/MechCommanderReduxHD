@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCSoftwareRenderer.h"
+#include "platform/MCDrawReach.h"
+#include "shaders/draws.hlsli"
 #include "vfx/MCVfxClip.h"
 
 // The software renderer's run-length shapes (the row loops of vfxa.asm's shape routines and the game's
@@ -579,11 +581,61 @@ auto MCTileReach(const MCTileCommand& command) -> MCRect
                                       command.Top + command.EndRow - command.FirstRow - 1};
 }
 
+void MCSoftwareRenderer::DrawFaded(MCWindow& target, const MCRect& box, uint8_t faded,
+                                   const std::function<void()>& draw)
+{
+    const MCRect within = MCCommonBox(MCWidened(box), MCRect{0, 0, target.XMax, target.YMax});
+
+    if (MCIsEmpty(within))
+    {
+        return;
+    }
+
+    // What lies under it, given back where it has faded.
+    const auto stride = static_cast<size_t>(target.XMax) + 1;
+    const auto width = static_cast<size_t>(within.X1 - within.X0) + 1;
+    const auto rowAt = [&](int32_t y)
+    { return target.Bytes().subspan(static_cast<size_t>(y) * stride + static_cast<size_t>(within.X0), width); };
+
+    std::vector<uint8_t> under;
+    under.reserve(width * (static_cast<size_t>(within.Y1 - within.Y0) + 1));
+
+    for (int32_t y = within.Y0; y <= within.Y1; ++y)
+    {
+        under.append_range(rowAt(y));
+    }
+
+    draw();
+    size_t saved = 0;
+
+    for (int32_t y = within.Y0; y <= within.Y1; ++y)
+    {
+        const std::span<uint8_t> row = rowAt(y);
+
+        for (size_t x = 0; x < width; ++x, ++saved)
+        {
+            if (MCGpuDraws::FadeThreshold(static_cast<uint32_t>(within.X0) + static_cast<uint32_t>(x),
+                                          static_cast<uint32_t>(y)) < faded)
+            {
+                row[x] = under[saved];
+            }
+        }
+    }
+}
+
 void MCSoftwareRenderer::Shape(MCWindow& target, const MCShapeCommand& command)
 {
     // Port-only: sun shadows are drawn by the hardware renderer alone.
     if (DrawingSunShadow())
     {
+        return;
+    }
+
+    if (command.Faded != 0)
+    {
+        MCShapeCommand whole = command;
+        whole.Faded = 0;
+        DrawFaded(target, MCReachOf(command), command.Faded, [&] { Shape(target, whole); });
         return;
     }
 

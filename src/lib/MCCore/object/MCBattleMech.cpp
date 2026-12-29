@@ -68,6 +68,7 @@
 #include "object/MCMoverGameSystem.h"
 #include "sound/MCRadio.h"
 #include "sound/MCSoundSystem.h"
+#include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
@@ -1291,9 +1292,9 @@ auto MCBattleMech::Update() -> int32_t
         CollisionsOn = 0;
     }
 
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
+    if (HasWithdrawn())
     {
-        CollisionsOn = 0;
+        UpdateLeaving();
         return 1;
     }
 
@@ -1674,6 +1675,13 @@ auto MCBattleMech::Update() -> int32_t
         }
     }
 
+    CarrySmoke();
+
+    return 1;
+}
+
+auto MCBattleMech::CarrySmoke() -> void
+{
     for (int32_t i = 0; i < MaxSmokes; i++)
     {
         if (Smoke[i] == nullptr)
@@ -1697,13 +1705,11 @@ auto MCBattleMech::Update() -> int32_t
             Smoke[i].reset();
         }
     }
-
-    return 1;
 }
 
 auto MCBattleMech::EndTurn() -> bool
 {
-    if (Withdrawing == 0 || Pilot.lock()->Status != 2)
+    if (!HasWithdrawn() || FadedLeaving().has_value())
     {
         static_cast<MCMechActor&>(*Appearance).EndTurn();
     }
@@ -1713,21 +1719,33 @@ auto MCBattleMech::EndTurn() -> bool
 
 auto MCBattleMech::Render() -> void
 {
+    // Port-only (Redux HD): one that withdrew in the player's sight fades out, going on as it was.
+    const std::optional<float> faded = FadedLeaving();
+    std::optional<MCLeavingPlace> leaving;
+
+    if (HasWithdrawn())
+    {
+        if (!faded.has_value())
+        {
+            DrawnLast = false;
+            return;
+        }
+
+        leaving.emplace(*this);
+    }
+
+    const MCRenderer::FadingScope fading(faded.value_or(0.0f));
+
     if (GamePaused != 0)
     {
         OnScreen();
-    }
-
-    if (Withdrawing != 0 && Pilot.lock()->Status == 2)
-    {
-        return;
     }
 
     auto& actor = static_cast<MCMechActor&>(*Appearance);
     int tagged = 0;
     int drawMech = 0;
 
-    if (Alignment == HomeTeam()->Alignment)
+    if (leaving.has_value() || Alignment == HomeTeam()->Alignment)
     {
         if (WindowsVisible == Turn)
         {
@@ -1782,6 +1800,13 @@ auto MCBattleMech::Render() -> void
                 jet->Render();
             }
         }
+    }
+
+    DrawnLast = drawMech != 0;
+
+    if (leaving.has_value())
+    {
+        return;
     }
 
     if (DrawTerrainGrid != 0)

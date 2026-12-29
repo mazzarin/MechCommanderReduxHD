@@ -1156,7 +1156,8 @@ auto MCTacticalOrder::Status(MCMechWarrior& pilot) -> bool
                 Target = attackTarget;
             }
 
-            if (attackTarget->IsDestroyed() != 0)
+            // OB-323 (fixed): one that has withdrawn is attacked no more.
+            if (attackTarget->IsDestroyed() != 0 || attackTarget->HasWithdrawn())
             {
                 return true;
             }

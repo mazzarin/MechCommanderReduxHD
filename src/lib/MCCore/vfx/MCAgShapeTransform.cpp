@@ -171,6 +171,7 @@ namespace
         command.Table = table;
         command.Width = width;
         command.Height = height;
+        command.Faded = MCRenderer::DrawingFaded();
         MCRenderer::For(*window).ShapeBlit(*window, command);
     }
 }

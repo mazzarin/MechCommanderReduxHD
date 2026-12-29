@@ -343,6 +343,12 @@ auto MCGVAppearance::Render(int32_t depthFixup) -> int32_t
         MCWeather::AddUnit(sunShadow, obj->Position, ScreenPos.X, ScreenPos.Y, depth);
     }
 
+    // Port-only (Redux HD): fading out, withdrawn (MCMover::FadedLeaving), it has no marks and shines no light.
+    if (obj->HasWithdrawn())
+    {
+        return 0;
+    }
+
     const int32_t selected = obj->Selected;
 
     if (selected == -1 || selected == 1)

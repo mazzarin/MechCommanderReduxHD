@@ -42,8 +42,15 @@ auto MCPotentialContact::UpdateStatus(MCTeam& team) -> void
     const int32_t teamId = team.Id;
     const MCContactStatus oldStatus = ContactStatus[teamId];
     MCContactStatus newStatus = MCContactStatus::None;
+    const std::shared_ptr<MCBigGameObject> object = LockObject(Object);
 
-    if (team.LineOfSight(LockObject(Object)->GetPosition()) == 0)
+    // OB-323 (fixed): a unit that has withdrawn is no one's contact. The original's stayed one while its last place was in
+    // sight: a script's order picked it out, and the mouse found it.
+    if (object->HasWithdrawn())
+    {
+        newStatus = MCContactStatus::None;
+    }
+    else if (team.LineOfSight(object->GetPosition()) == 0)
     {
         if (NumSensors[teamId] != 0)
         {

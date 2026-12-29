@@ -422,6 +422,18 @@ private:
 
     /// <summary>A place in the window from the point the cells move with, for a draw's hash.</summary>
     int32_t PlacedX(int32_t x) const { return x - _Grid.OriginX; }
+
+    /// <summary>
+    /// Port-only (Redux HD): what a draw faded by <paramref name="level"/> adds to its key: the pixels gone go by the
+    /// window's, so where the cells' origin lies counts too. 0 for one that hasn't faded.
+    /// </summary>
+    uint64_t FadedKey(uint8_t level) const
+    {
+        return level == 0 ? 0
+                          : uint64_t{level} << 48 | uint64_t{static_cast<uint16_t>(_Grid.OriginX)} << 16 |
+                                static_cast<uint16_t>(_Grid.OriginY);
+    }
+
     int32_t PlacedY(int32_t y) const { return y - _Grid.OriginY; }
 
     MCRect Placed(const MCRect& box) const

@@ -100,8 +100,42 @@ public:
     /// decides, and leaves with the host's (<see cref="WithdrawAsHost"/>).
     /// </summary>
     bool WithdrawalEnds(int visibleNow);
+    /// <summary>
+    /// How far inside a side of the map, in world units, the ground a unit may stand on ends: past it, a withdrawing one
+    /// has left (<see cref="SetPosition"/>).
+    /// </summary>
+    static constexpr float EdgeUnits = 1300.0f;
     /// <summary>Port-only (Redux HD): whether the unit has withdrawn: it is gone from the mission, and not lost.</summary>
-    virtual bool HasWithdrawn() const;
+    bool HasWithdrawn() const override;
+    /// <summary>Port-only (Redux HD): how long a unit that withdrew in the player's sight takes to fade out, in seconds.</summary>
+    static constexpr float LeavingSeconds = 1.0f;
+    /// <summary>
+    /// Port-only (Redux HD): how far a unit that has withdrawn has faded out, from 0 as it goes to 1; none once it has, or
+    /// where the player didn't see it go. The picture alone: the unit is out of the mission from the moment it withdraws
+    /// (the original's was off the screen then too, between one frame and the next).
+    /// </summary>
+    std::optional<float> FadedLeaving() const;
+    /// <summary>
+    /// Port-only (Redux HD): while one lives, a unit that has withdrawn stands where it would be by now had it gone on as
+    /// it left, for its picture (<see cref="FadedLeaving"/>); then where it left again.
+    /// </summary>
+    class MCLeavingPlace
+    {
+    public:
+        explicit MCLeavingPlace(MCMover& unit);
+        ~MCLeavingPlace();
+        MCLeavingPlace(const MCLeavingPlace&) = delete;
+        MCLeavingPlace& operator=(const MCLeavingPlace&) = delete;
+
+    private:
+        MCMover& _Unit;
+        MCVector3D _Left;
+    };
+
+    /// <summary>A turn of a unit that has withdrawn: nothing but its picture's (<see cref="FadedLeaving"/>).</summary>
+    void UpdateLeaving();
+    /// <summary>Moves the smoke on the unit along with it and runs it (a 'Mech's; nothing for the rest).</summary>
+    virtual void CarrySmoke() {}
     /// <summary>
     /// Port-only (Redux HD): whether this is one of a match map's computer units, which its host runs (not a co-op
     /// mission's).
@@ -661,6 +695,12 @@ public:
     /// (<see cref="WithdrawalEnds"/>).
     /// </summary>
     bool Withdrawing = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether the last frame drew the unit, and for how long it has faded since it withdrew
+    /// (<see cref="FadedLeaving"/>), in seconds. Not saved: a save's unit that withdrew is gone.
+    /// </summary>
+    bool DrawnLast = false;
+    float LeavingTime = 0.0f;
     /// <summary>The last position the mover could stand on.</summary>
     MCVector3D LastValidPosition;
     /// <summary>The way a mech pivots toward a target: 0 or 1, 0xff to choose again (BattleMech::pivotTo).</summary>

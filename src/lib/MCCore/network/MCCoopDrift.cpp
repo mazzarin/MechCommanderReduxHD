@@ -141,11 +141,12 @@ namespace
 
     /// <summary>
     /// Blows <paramref name="mover"/> apart as the host's game did, by its type's own (its wreck, explosion and crater, its
-    /// pilot told): a guest's game leaves that to the host's (MCMover::FollowsHost). Set bare where the type doesn't (a
-    /// withdrawing unit's withdraws it).
+    /// pilot told): a guest's game leaves that to the host's (MCMover::FollowsHost). One on its way out isn't any more
+    /// (OB-324). Set bare where the type doesn't.
     /// </summary>
     void Destroy(MCMover& mover)
     {
+        mover.Withdrawing = false;
         mover.ObjType->HandleDestruction(mover, ResentCause);
 
         if (mover.IsDestroyed() == 0)
