@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCShowProbe.h"
 
 namespace
 {
@@ -183,6 +184,11 @@ double MCScreenPacing::HoldLeftMs(double spentMs, uint64_t nowNs) const
     if (holdMs <= 0.0 || !_Limited || !_Reached)
     {
         return holdMs > 0.0 ? holdMs - spentMs : 0.0;
+    }
+
+    if (MCShowProbe::Asked().OldHold)
+    {
+        return holdMs * UnheldShare - spentMs;
     }
 
     const int64_t startedNs = static_cast<int64_t>(nowNs) - std::llround(spentMs * NsPerMs);

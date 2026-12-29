@@ -49,6 +49,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     presenter->_Presentation = presentation;
     // Port-only: on Direct3D 11, three buffers and a frame latency waitable (MCSdlDirect3D).
     SDL_SetHint(MCSdlDirect3D::WaitableHint, "1");
+    MCShowProbe::BeforeRenderer();
     presenter->_Renderer.reset(SDL_CreateRenderer(presenter->_Window.get(), nullptr));
     // Only this renderer's: no other is waited for (a renderer SDL makes for itself, or this one's device remade).
     SDL_ResetHint(MCSdlDirect3D::WaitableHint);
@@ -64,6 +65,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     presenter->_IsDirect3D9 = renderer == Direct3D9Renderer;
     // Redux HD: both hand Windows a copy of the frame, which its compositor shows; Direct3D 11's frames can go past it.
     presenter->_Pacing.Composed((presenter->_IsDirect3D9 || renderer == ProcessorRenderer) && WindowsComposes());
+    presenter->_Probe = std::make_unique<MCShowProbe>(*presenter->_Renderer);
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);
@@ -160,8 +162,61 @@ void MCSdlPresenter::SetPresentation(const MCPresentation& presentation)
     }
 }
 
+void MCSdlPresenter::NoteShow(MCShowProbe::MCShown shown)
+{
+    if (!MCFrameLog::Enabled())
+    {
+        _ProbeNoted = false;
+        return;
+    }
+
+    if (!std::exchange(_ProbeNoted, true))
+    {
+        MCFrameLog::Note(_Probe->Taken());
+    }
+
+    if (shown == MCShowProbe::MCShown::Refused)
+    {
+        MCFrameLog::Count("shows refused");
+    }
+
+    constexpr double LongMs = 5.0;
+
+    if (const MCShowProbe::MCTook& took = _Probe->Took(); took.LevelMs + took.SceneMs + took.PresentMs > LongMs)
+    {
+        MCFrameLog::Note(
+            std::format("probe: the show's device check {:.2f}, scene {:.2f}, present {:.2f} ms, {} earlier "
+                        "frames on the chip",
+                        took.LevelMs, took.SceneMs, took.PresentMs, took.Behind));
+    }
+}
+
+std::vector<SDL_Rect> MCSdlPresenter::TakeTurn(std::span<const SDL_Rect> changed)
+{
+    constexpr size_t MostStale = 64;
+
+    for (MCSpare& spare : _Spares)
+    {
+        spare.Stale.insert(spare.Stale.end(), changed.begin(), changed.end());
+        spare.Whole = spare.Whole || spare.Stale.size() > MostStale;
+    }
+
+    // The one waiting longest, its place taken by the picture shown last.
+    MCSpare next = std::move(_Spares.front());
+    _Spares.erase(_Spares.begin());
+    std::swap(_Texture, next.Texture);
+    std::vector<SDL_Rect> boxes =
+        next.Whole ? std::vector<SDL_Rect>{SDL_Rect{0, 0, _Width, _Height}} : std::move(next.Stale);
+    next.Stale.assign(changed.begin(), changed.end());
+    next.Whole = false;
+    _Spares.push_back(std::move(next));
+    return boxes;
+}
+
 void MCSdlPresenter::SetVSync(bool on)
 {
+    _Probe->LetGo();
+
     if (!SDL_SetRenderVSync(_Renderer.get(), on ? 1 : 0))
     {
         SDL_Log("MCSdlPresenter: %s wouldn't turn vsync %s: %s", Name().c_str(), on ? "on" : "off", SDL_GetError());
@@ -208,6 +263,7 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
 
     _Target.reset();
     _Texture.reset();
+    _Spares.clear();
     _Composer.Forget();
 
     _Width = 0;
@@ -227,6 +283,21 @@ std::expected<void, std::string> MCSdlPresenter::EnsureTextures(int width, int h
 
     SDL_SetTextureBlendMode(_Texture.get(), SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(_Texture.get(), SDL_SCALEMODE_NEAREST);
+
+    for (int i = 1; i < MCShowProbe::Asked().Textures; ++i)
+    {
+        MCSpare& spare = _Spares.emplace_back();
+        spare.Texture.reset(
+            SDL_CreateTexture(_Renderer.get(), SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STREAMING, width, height));
+
+        if (spare.Texture == nullptr || !SDL_SetTexturePalette(spare.Texture.get(), _Palette.get()))
+        {
+            return std::unexpected(SdlError("SDL_CreateTexture(a spare)"));
+        }
+
+        SDL_SetTextureBlendMode(spare.Texture.get(), SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(spare.Texture.get(), SDL_SCALEMODE_NEAREST);
+    }
 
     if (_Presentation.Linear)
     {
@@ -314,7 +385,11 @@ std::expected<void, std::string> MCSdlPresenter::Upload(const MCFrame& frame)
     // where SDL converts the texture: it refuses nothing there, and converts all of it again.
     static constexpr std::array<SDL_Rect, 1> OnePixel = {SDL_Rect{0, 0, 1, 1}};
     const bool asks = picture.Changed.empty() && !picture.Pixels.empty() && _TakesIndexed;
-    const std::span<const SDL_Rect> boxes = asks ? std::span<const SDL_Rect>(OnePixel) : picture.Changed;
+    const bool turns = !_Spares.empty() && !picture.Changed.empty();
+    const std::vector<SDL_Rect> turned = turns ? TakeTurn(picture.Changed) : std::vector<SDL_Rect>();
+    const std::span<const SDL_Rect> boxes = turns  ? std::span<const SDL_Rect>(turned)
+                                            : asks ? std::span<const SDL_Rect>(OnePixel)
+                                                   : picture.Changed;
 
     for (const SDL_Rect& box : boxes)
     {
@@ -428,10 +503,14 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         WaitForScreen();
     }
 
-    if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
+    MCShowProbe::MCShown probed = MCShowProbe::MCShown::Failed;
+
+    if (MCFrameLog::ShowScope show("present.show"); (probed = _Probe->Show()) == MCShowProbe::MCShown::Failed)
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
+
+    NoteShow(probed);
 
     _ShownEndNs = SDL_GetTicksNS();
     _Direct3D->Presented();
@@ -450,7 +529,10 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     _ScreenWaitMs = 0.0;
 
     // The frame handed to the screen: the frame log's time between these is the screen's (a benchmark's hitches).
-    MCFrameLog::Presented();
+    if (probed == MCShowProbe::MCShown::Shown)
+    {
+        MCFrameLog::Presented();
+    }
 
     if (menusFailed.has_value())
     {

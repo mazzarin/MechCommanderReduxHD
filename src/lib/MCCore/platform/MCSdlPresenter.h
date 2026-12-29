@@ -5,6 +5,7 @@
 #include "platform/MCPresenter.h"
 #include "platform/MCSdlDirect3D.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCShowProbe.h"
 #include "platform/MCUiSdl.h"
 #include "platform/MCUiSoftware.h"
 
@@ -103,10 +104,17 @@ private:
     void WaitForScreen();
     /// <summary>Port-only: a wait for the screen ended, the screen having taken a frame (<paramref name="took"/>) or not.</summary>
     void NoteTaken(bool took);
+    /// <summary>A probe's, never merged: the show as the frame log has it.</summary>
+    void NoteShow(MCShowProbe::MCShown shown);
+    /// <summary>A probe's, never merged: another picture taken for this upload, and what of it to upload.</summary>
+    std::vector<SDL_Rect> TakeTurn(std::span<const SDL_Rect> changed);
 
     /// <summary>The window shown in (the display's); destroyed after the renderer.</summary>
     std::shared_ptr<SDL_Window> _Window;
     MCSdlHandle<SDL_Renderer> _Renderer;
+    /// <summary>A probe's, never merged; destroyed before the renderer.</summary>
+    std::unique_ptr<MCShowProbe> _Probe;
+    bool _ProbeNoted = false;
     /// <summary>Port-only: what's asked of SDL's Direct3D 11 renderer (Windows); destroyed before the renderer.</summary>
     std::unique_ptr<MCSdlDirect3D> _Direct3D;
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
@@ -141,6 +149,15 @@ private:
     MCSdlHandle<SDL_Palette> _Palette;
     /// <summary>The screen, INDEX8.</summary>
     MCSdlHandle<SDL_Texture> _Texture;
+    /// <summary>A probe's, never merged: a picture whose turn is to come, and what changed since its last (all of it: whole).</summary>
+    struct MCSpare
+    {
+        MCSdlHandle<SDL_Texture> Texture;
+        std::vector<SDL_Rect> Stale;
+        bool Whole = true;
+    };
+
+    std::vector<MCSpare> _Spares;
     /// <summary>Port-only: whether the renderer takes INDEX8 itself (else SDL converts the texture).</summary>
     bool _TakesIndexed = false;
     /// <summary>With linear filtering: the screen converted to RGBA at its size, which is then scaled.</summary>

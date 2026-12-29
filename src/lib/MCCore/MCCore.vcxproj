@@ -694,6 +694,10 @@
     <ClCompile Include="platform\MCSharpLines.cpp" />
     <ClCompile Include="platform\MCSharpPictures.cpp" />
     <ClCompile Include="platform\MCSharpText.cpp" />
+    <ClCompile Include="platform\MCShowProbe.cpp">
+      <!-- windows.h must not meet the game's Win32 stand-ins in the precompiled header. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCSlidingPixels.cpp" />
     <ClCompile Include="platform\MCSmacker.cpp" />
     <ClCompile Include="platform\MCSocket.cpp">
@@ -1419,6 +1423,7 @@
     <ClInclude Include="platform\MCSharpLines.h" />
     <ClInclude Include="platform\MCSharpPictures.h" />
     <ClInclude Include="platform\MCSharpText.h" />
+    <ClInclude Include="platform\MCShowProbe.h" />
     <ClInclude Include="platform\MCSlidingPixels.h" />
     <ClInclude Include="platform\MCSmacker.h" />
     <ClInclude Include="platform\MCSocket.h" />
