@@ -134,12 +134,11 @@ namespace
                     KeepReached();
                 }
 
-                (_KeptOff ? _Areas.NoWayRound : _Areas.NoWay) =
-                    MCGlobalMap::MCNoWay{.Goal = _Goal,
-                                         .Alignment = _Ask.Alignment,
-                                         .OverlayLevel = _Ask.OverlayLevel,
-                                         .At = *_Ask.Now,
-                                         .Search = _Memory.Search};
+                (_KeptOff ? _Areas.NoWayRound : _Areas.NoWay) = MCGlobalMap::MCNoWay{.Goal = _Goal,
+                                                                                     .Alignment = _Ask.Alignment,
+                                                                                     .OverlayLevel = _Ask.OverlayLevel,
+                                                                                     .At = *_Ask.Now,
+                                                                                     .Search = _Memory.Search};
             }
 
             return std::nullopt;
