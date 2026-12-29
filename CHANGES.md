@@ -68,9 +68,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
   whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
-- **Redux HD.** VSync is off to begin with on a PC that shows the game through Direct3D 9, where a frame that just missed
-  the screen's refresh could wait for the whole of the next, battle after battle (37 frames a second at 75 Hz). The game
-  turns it off once; turned on again in Preferences, it stays on.
+- **Redux HD.** VSync is on to begin with on a PC that shows the game through Direct3D 9 too. 0.9.6 turned it off there
+  once, and the view jumped as it panned; it goes on again by itself, and turned off in Preferences it stays off.
 - **Redux HD.** Battle resolution, in Preferences, draws the battlefield at fewer pixels on a slow graphics card, for
   more frames a second and a softer picture. It offers sizes of your screen's own shape, 1440 lines to 720; the same
   part of the map shows, and the interface, its text and the menus stay as sharp as ever. Native is the default.
