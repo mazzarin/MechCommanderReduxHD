@@ -598,8 +598,7 @@ TEST_CASE("Campaign box: a mission that only a room file has is opened by it")
     game.TakeRoomFiles();
     // A second room on the ground of the first.
     const std::filesystem::path rooms = game.SavesFolder();
-    const std::filesystem::path first = std::filesystem::directory_iterator(rooms)->path();
-    std::filesystem::copy_file(first, rooms / "harbor.mpk");
+    std::filesystem::copy_file(MCEditorTestGame::Found(rooms / "arena.mpk"), rooms / "harbor.mpk");
     MapDocument maps;
     REQUIRE(maps.openMissions() != nullptr);
     CampaignDocument campaign(maps);
