@@ -10003,6 +10003,57 @@ TEST_CASE_ISOLATED("game: with HDTurns a mech is drawn turning eased, catching u
 }
 
 /// <summary>
+/// With HDTurns a mech knocked down forward as it walks, then told to get up, is turned half round for its art at once as
+/// drawn too, not swung round where it lies: from then until it is up, drawn at its own facing.
+/// </summary>
+TEST_CASE_ISOLATED("game: with HDTurns a mech getting up is drawn turned round for its art at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const PlayerMech player = OwnPlayerMech();
+    constexpr int32_t WalkGoal = 3;
+    constexpr int32_t FallForwardGoal = 8;
+    constexpr int32_t StandGoal = 1;
+    constexpr int32_t FirstDown = 14;
+    constexpr int32_t GoalFrames = 180;
+    constexpr float HalfRound = 170.0f;
+    constexpr float Slack = 0.01f;
+    GHdTurns = 1;
+    int32_t flips = 0;
+    auto before = static_cast<float>(MCActorFacing(*player.Mech));
+
+    for (const int32_t goal : {WalkGoal, FallForwardGoal, StandGoal})
+    {
+        player.Actor->SetGestureGoal(goal);
+
+        for (int32_t frame = 0; frame < GoalFrames; ++frame)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+            const auto own = static_cast<float>(MCActorFacing(*player.Mech));
+            REQUIRE(player.Actor->TurnedFacing.has_value());
+            const float drawn = *player.Actor->TurnedFacing;
+            flips += std::fabs(std::remainder(own - before, 360.0f)) > HalfRound ? 1 : 0;
+
+            if (flips > 0 && player.Actor->CurrentGesture >= FirstDown)
+            {
+                MCTest::Scope scope(
+                    std::format("goal {} frame {}: facing {:.1f}, drawn {:.1f}", goal, frame, own, drawn));
+                CHECK(std::fabs(std::remainder(own - drawn, 360.0f)) < Slack);
+            }
+
+            before = own;
+        }
+    }
+
+    CHECK_EQ(flips, 1);
+    GHdTurns = 0;
+}
+
+/// <summary>
 /// Tool: <c>--hd-pack-objects &lt;folder&gt; --shots &lt;folder&gt;</c> pictures a pack's vehicles, buildings and trees:
 /// in mission 1 (or <c>--mission</c>'s; the map revealed), the camera on the vehicle, the building, the object with
 /// translucent frames and the tree nearest the player's mech in turn, each at the usual zoom and zoomed in, shown with HD art

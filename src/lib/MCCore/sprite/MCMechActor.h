@@ -662,6 +662,11 @@ public:
     /// </summary>
     std::optional<float> TurnedFacing;
     /// <summary>
+    /// Turns <paramref name="mech"/> half round at once for a gesture whose art is drawn the other way round (getting up
+    /// off its front). Port-only (HDTurns): as drawn too, not eased, or it would swing round where it lies.
+    /// </summary>
+    auto TurnArtAround(MCBattleMech& mech) -> void;
+    /// <summary>
     /// Port-only (HDTurns): the facing the legs are drawn at, showing their drawing nearest <see cref="TurnedFacing"/>,
     /// held until it is <see cref="TurnHoldPast"/> past halfway to the next (MCSpriteTree::ShownRotation). Set by each
     /// update; none while HDTurns is off.

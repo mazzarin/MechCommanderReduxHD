@@ -3214,6 +3214,14 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     return 0;
 }
 
+auto MCMechActor::TurnArtAround(MCBattleMech& mech) -> void
+{
+    TurnAround(mech);
+    TurnedFacing = static_cast<float>(MCActorFacing(mech));
+    LegsRotation.reset();
+    UpperRotation.reset();
+}
+
 auto MCMechActor::Update() -> int32_t
 {
     const auto mech = std::static_pointer_cast<MCBattleMech>(Owner.lock());
@@ -3377,7 +3385,7 @@ auto MCMechActor::Update() -> int32_t
 
                 if (StandTurnPending)
                 {
-                    TurnAround(*mech);
+                    TurnArtAround(*mech);
                     StandTurnPending = false;
                     ClearRotations(*mech);
                 }
@@ -3530,7 +3538,7 @@ auto MCMechActor::Update() -> int32_t
 
                 if (FallTurnPending && info.StupidJamieReverseFlag != 0)
                 {
-                    TurnAround(*mech);
+                    TurnArtAround(*mech);
                     FallTurnPending = false;
                     ClearRotations(*mech);
                 }
@@ -3543,7 +3551,7 @@ auto MCMechActor::Update() -> int32_t
             {
                 if (FallTurnPending && info.StupidJamieReverseFlag == 0)
                 {
-                    TurnAround(*mech);
+                    TurnArtAround(*mech);
                     FallTurnPending = false;
                     ClearRotations(*mech);
                 }
