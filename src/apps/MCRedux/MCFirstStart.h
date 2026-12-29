@@ -24,7 +24,8 @@
 /// stops the download, and the next start carries on where it stopped. A download that fails says in the same window
 /// what's wrong, in plain words, over TRY AGAIN and QUIT (<see cref="RunAsking"/>). The recovery screen, for an update
 /// that stopped partway, is such a window too (<see cref="Ask"/>). In any of them, A, B, C typed in a row copy the start's
-/// log for the player to send us (<see cref="MCStartLog"/>).
+/// log for the player to send us (<see cref="MCStartLog"/>). On Linux, which has no installer, the window wears the shared
+/// installer's look instead (<see cref="MCWindowOptions::Painted"/>, MCFirstStartPainting.h).
 /// </summary>
 namespace MCFirstStart
 {
@@ -91,6 +92,29 @@ namespace MCFirstStart
         size_t _InRow = 0;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): the one window several questions and a download show in, one after another
+    /// (<see cref="MCWindowOptions::Kept"/>): opened by the first of them, and left open until this goes or
+    /// <see cref="Close"/>, which comes before the game's own window and SDL_Quit.
+    /// </summary>
+    class MCKeptWindow
+    {
+    public:
+        MCKeptWindow();
+        ~MCKeptWindow();
+        MCKeptWindow(const MCKeptWindow&) = delete;
+        MCKeptWindow& operator=(const MCKeptWindow&) = delete;
+
+        void Close();
+
+        /// <summary>The window, behind SDL's types (MCFirstStart.cpp).</summary>
+        struct MCHeld;
+        MCHeld& Held() const { return *_Held; }
+
+    private:
+        std::unique_ptr<MCHeld> _Held;
+    };
+
     /// <summary>How the window is made (the tests': hidden, its last frame saved).</summary>
     struct MCWindowOptions
     {
@@ -103,20 +127,39 @@ namespace MCFirstStart
         MCOptionalRef<const MCStartLog> Log;
         /// <summary>The most lines <see cref="Ask"/>'s text shows (<see cref="Wrapped"/>).</summary>
         size_t MostLines = MCFirstStart::MostLines;
+        /// <summary>
+        /// Port-only (Redux HD): the shared installer's look (MCFirstStartPainting.h), Linux's; else, or where it can't be
+        /// made (logged), the plain one.
+        /// </summary>
+        bool Painted = false;
+        /// <summary>The painted look's pixels a unit (the tests'; none: the screen's scale).</summary>
+        std::optional<float> Scale;
+        /// <summary>The window to show in, kept open for the next (none: a window of its own, closed after).</summary>
+        MCOptionalRef<MCKeptWindow> Kept;
     };
 
     /// <summary>
     /// The line under the heading: what's going on before the bytes are known, or while the files already here are
     /// looked at ("LOOKING AT WHAT'S NEEDED."), while what an earlier start left is checked ("CHECKING WHAT'S ALREADY
-    /// DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); "STOPPING." once the window is closed.
+    /// DOWNLOADED."), or how much is in ("1.2 GB OF 6.5 GB"); "STOPPING." once the window is closed. In capitals, as the
+    /// plain look letters its words; the sentences themselves are <see cref="AmountSentence"/>'s.
     /// </summary>
     std::string AmountLine(const MCUpdateWork::MCProgressReport& report, bool stopping);
+    std::string AmountSentence(const MCUpdateWork::MCProgressReport& report, bool stopping);
 
     /// <summary>
     /// What the window says when the work failed (<see cref="RunAsking"/>): what's wrong, in plain words, by its kind
-    /// (the detail goes to the log), and the step to take.
+    /// (the detail goes to the log), and the step to take. In capitals, as the plain look letters its words; the
+    /// sentences themselves are <see cref="ProblemSentence"/>'s.
     /// </summary>
     std::string ProblemText(const MCFailure& failure);
+    std::string ProblemSentence(const MCFailure& failure);
+
+    /// <summary>
+    /// <paramref name="sentence"/> as the window <paramref name="options"/> make says it: in capitals (its ASCII letters),
+    /// or in the painted look as written, its first letter a capital and each sentence on a line of its own.
+    /// </summary>
+    std::string Said(std::string sentence, const MCWindowOptions& options);
 
     /// <summary>
     /// Runs <paramref name="work"/> on a thread of its own while a window shows <paramref name="heading"/> and its

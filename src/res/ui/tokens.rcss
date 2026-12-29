@@ -120,6 +120,13 @@ body {
     --track-04: 0.04em;             /* capitals */
     --track-06: 0.06em;             /* small capitals: labels */
     --track-16: 0.16em;             /* a spaced mark */
+    /* The first start's window (first_start.rcss), a unit a 640th of its width: the shared installer's sizes, as its
+       own drawing has them (MCInstallerWindow.cpp). */
+    --font-setup-heading: 17dp;
+    --font-setup-text: 16dp;        /* its sentences */
+    --font-setup-label: 15dp;       /* a button's word, the amount */
+    --font-setup-small: 14dp;       /* the speed and the time left */
+    --track-setup: 1dp;             /* its capitals: a whole pixel, as RmlUi spaces letters by */
 
     /* ---- Space: steps of 4, with 1 and 2 for hairlines and the tightest controls ---- */
     --s-1: 1dp;

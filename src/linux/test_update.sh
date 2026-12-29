@@ -7,8 +7,9 @@
 # The older version is the same AppImage with the tests' program in the game's place, as the game doesn't get to its
 # menus without its files (mc_tests' tool "--update-to", tests/AppImageTests.cpp: the game's updater, a release hosted
 # on this machine and signed with a test's keys). The newer is the AppImage as given: tried, put in place and started,
-# where it finds two copies beside its file, which only look like the game's, and asks which to play. A stand-in for
-# zenity, which shows the question, notes what it was asked and given, and answers Quit.
+# where it finds two copies beside its file, which only look like the game's, and asks which to play. It asks in its own
+# window, which nothing here could read, so it's kept from opening one, and a stand-in for zenity, which shows the
+# question then, notes what it was asked and given, and answers Quit.
 #
 # As Steam starts it, too: from a process that waits for it, with an overlay and older libraries for the game alone; and
 # with no FUSE, as in Steam's container, where a player starts it with --appimage-extract-and-run.
@@ -47,6 +48,8 @@ held_moment=1000
 held_long=6000
 # How long a version that never answers is waited for, in milliseconds.
 hung_answer=4000
+# A name none of SDL's renderers has, so the game's own window for the question can't open (MCFirstStart.h).
+no_renderer=none
 # How a starter that can't start its program ends, and the map command when it isn't told what to do (MapCommand.h).
 not_started=127
 map_not_told=2
@@ -193,7 +196,7 @@ begin() {
   [ -z "$steam" ] || set -- "$work/steam/reaper" "$folder/session" "$@"
   set -- env HOME="$folder/home" XDG_DATA_HOME="$folder/home/.local/share" XDG_CONFIG_HOME="$folder/home/.config" \
     TMPDIR="$folder/tmp" PATH="$work/bin:$PATH" DISPLAY="$DISPLAY" XAUTHORITY="${XAUTHORITY-}" \
-    SDL_AUDIO_DRIVER=dummy MC_TEST_HUNG="$folder/hung" MC_TEST_BOX="$folder/box" \
+    SDL_AUDIO_DRIVER=dummy SDL_RENDER_DRIVER="$no_renderer" MC_TEST_HUNG="$folder/hung" MC_TEST_BOX="$folder/box" \
     ${target:+"TARGET_APPIMAGE=$app"} ${unpack:+APPIMAGE_EXTRACT_AND_RUN=1} \
     ${steam:+"STEAM_RUNTIME=$runtime" "LD_LIBRARY_PATH=$libraries" "LD_PRELOAD=$overlay"} "$@"
 

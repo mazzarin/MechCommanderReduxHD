@@ -9,6 +9,7 @@
     <ClCompile Include="MCDisplayDriverWin.cpp" />
     <ClCompile Include="MCEditorApp.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
+    <ClCompile Include="MCFirstStartPainting.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
     <ClCompile Include="MCIceTrial.cpp" />
@@ -32,6 +33,8 @@
     <ClInclude Include="MCDisplayDriver.h" />
     <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
+    <ClInclude Include="MCFirstStartLook.h" />
+    <ClInclude Include="MCFirstStartPainting.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCIceTrial.h" />

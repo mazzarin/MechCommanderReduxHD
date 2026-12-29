@@ -1,0 +1,51 @@
+/* Port-only (Redux HD): the first start's window on Linux, which has no installer: the shared installer's look and its
+   sizes (apps/MCInstaller/MCInstallerWindow.cpp). A unit here is a 640th of the window's width. */
+
+body { display: flex; flex-direction: column; background-color: var(--c-well); }
+
+/* The painting, its top always whole: a taller foot covers its bottom. */
+#painting { flex: 1 1 0; min-height: 0; overflow: hidden; background-color: var(--c-night); }
+#picture { width: 100%; height: 296dp; }
+
+#foot { flex: 0 0 auto; border-top: var(--line) var(--c-rule); padding: 15dp var(--s-24) 16dp var(--s-24) /* place */; }
+
+#heading, #amount { height: 28dp; line-height: 28dp /* place */; font-weight: var(--weight-caps); white-space: nowrap; }
+#heading { font-size: var(--font-setup-heading); letter-spacing: var(--track-setup); }
+#amount { font-size: var(--font-setup-label); color: var(--c-cream); }
+
+#say {
+    font-size: var(--font-setup-text);
+    line-height: 22dp /* place */;
+    color: var(--c-frame);
+}
+/* A piece of a folder's path, whole on a line where it fits one, the space after it kept. */
+#say span { display: inline-block; max-width: 592dp; white-space: pre-wrap; word-break: break-word; }
+#say .gap { height: 11dp; }
+
+#answers { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s-12); margin-top: var(--s-12); }
+/* The word's last letter has its space after it: a unit less at the right keeps it in the middle. */
+.answer {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    max-width: 592dp;
+    min-height: 34dp;
+    padding: 0 17dp 0 18dp /* place */;
+    border: var(--line) var(--c-frame);
+    font-size: var(--font-setup-label);
+    line-height: 32dp /* place */;
+    font-weight: var(--weight-caps);
+    letter-spacing: var(--track-setup);
+    word-break: break-word;
+}
+/* What Enter presses: the arrows' and the mouse's. */
+.answer.lit { background-color: var(--c-command); border-color: var(--c-command); }
+
+#bar { position: relative; height: 6dp; margin-top: var(--s-8); background-color: var(--c-edge); }
+#done { position: absolute; top: 0; height: 100%; background-color: var(--c-cyan); }
+/* Its line stands while it has no words, so the window's foot keeps its height. */
+#under { margin-top: var(--s-8); height: 22dp; font-size: var(--font-setup-small); line-height: 22dp /* place */; color: var(--c-grey); }
+
+.asks #bar, .asks #under { display: none; }
+#say, #answers { display: none; }
+.asks #say { display: block; }
+.asks #answers { display: flex; }

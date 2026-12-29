@@ -18,14 +18,14 @@ namespace
 
     /// <summary>The recovery screen, for an update that stopped partway (<see cref="Recover"/>), and REPAIR's window.</summary>
     constexpr std::string_view RecoveryHeading = "THE UPDATE STOPPED PARTWAY.";
-    constexpr std::string_view RecoveryStep = "CLOSE ANY PROGRAM USING THE GAME'S FOLDER, THEN TRY AGAIN.";
-    constexpr std::string_view RepairStep = "REPAIR DOWNLOADS ANY FILE THAT'S WRONG OR MISSING.";
+    constexpr std::string_view RecoveryStep = "Close any program using the game's folder, then try again.";
+    constexpr std::string_view RepairStep = "Repair downloads any file that's wrong or missing.";
     constexpr std::string_view RepairButton = "REPAIR";
     constexpr std::string_view RepairHeading = "REPAIRING THE GAME";
 
     /// <summary>The content downloaded, but another copy of the game holds the folder, so it can't go in yet.</summary>
     constexpr std::string_view HeldHeading = "THE GAME'S FILES ARE DOWNLOADED.";
-    constexpr std::string_view HeldText = "ANOTHER COPY OF THE GAME IS RUNNING. CLOSE IT, THEN TRY AGAIN.";
+    constexpr std::string_view HeldText = "Another copy of the game is running. Close it, then try again.";
 
     /// <summary>The starts a swap must fail, for the same or another file in its way, before the player is told.</summary>
     constexpr uint64_t ToldFailedStarts = 3;
@@ -60,20 +60,6 @@ namespace
 
             return step(setup, *MakeDisk(), transfer->get(), MCUpdateWork::Reporter(progress, stop));
         };
-    }
-
-    /// <summary><paramref name="text"/>'s ASCII letters upper-cased, as the game's menus letter their words.</summary>
-    std::string Lettered(std::string text)
-    {
-        for (char& letter : text)
-        {
-            if (letter >= 'a' && letter <= 'z')
-            {
-                letter = static_cast<char>(letter - 'a' + 'A');
-            }
-        }
-
-        return text;
     }
 
     /// <summary>
@@ -118,8 +104,9 @@ namespace
             }
 
             SDL_Log("Updates: the game's files can't be played (%s): the recovery screen asks", problem.c_str());
-            const std::string text = repairs ? std::format("{}.\n\n{} {}", Lettered(problem), RecoveryStep, RepairStep)
-                                             : std::format("{}.\n\n{}", Lettered(problem), RecoveryStep);
+            const std::string text = MCFirstStart::Said(
+                std::format("{}.\n\n{}{}", problem, RecoveryStep, repairs ? std::format(" {}", RepairStep) : ""),
+                start.Window);
             const std::optional<size_t> answer = MCFirstStart::Ask(RecoveryHeading, text, buttons, start.Window);
 
             if (!answer || buttons[*answer] == MCFirstStart::QuitButton)
@@ -372,9 +359,10 @@ namespace
                     held ? "another copy of the game holds the folder" : "it couldn't go in place");
             constexpr std::array<std::string_view, 2> Buttons = {MCFirstStart::TryAgainButton,
                                                                  MCFirstStart::QuitButton};
-            const auto asked = MCFirstStart::TryAsk(held ? HeldHeading : MCFirstStart::ProblemHeading,
-                                                    held ? std::string(HeldText) : MCFirstStart::ProblemText({}),
-                                                    Buttons, start.Window);
+            const auto asked = MCFirstStart::TryAsk(
+                held ? HeldHeading : MCFirstStart::ProblemHeading,
+                MCFirstStart::Said(held ? std::string(HeldText) : MCFirstStart::ProblemSentence({}), start.Window),
+                Buttons, start.Window);
 
             // (Elsewhere a question that can't be shown ends the start as QUIT does.)
             if (!asked && start.NoSetup)

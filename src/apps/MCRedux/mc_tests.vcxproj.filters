@@ -27,6 +27,7 @@
     <ClCompile Include="MCCrashTrace.cpp" />
     <ClCompile Include="MCEditorApp.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
+    <ClCompile Include="MCFirstStartPainting.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
     <ClCompile Include="MCMemorySystemWin.cpp" />
@@ -670,6 +671,8 @@
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
+    <ClInclude Include="MCFirstStartLook.h" />
+    <ClInclude Include="MCFirstStartPainting.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
