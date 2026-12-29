@@ -16,8 +16,9 @@ FETCH_SECONDS=1800
 PLAY_SECONDS=600
 # What a battle's test takes at most, about: more of them at once than the memory holds stop the machine.
 TEST_MEGABYTES=2500
-# Mesa's Vulkan that draws on the processor: the only one of a computer without a graphics card.
-SOFTWARE_DRIVER=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+# Mesa's Vulkan that draws on the processor: the only one of a computer without a graphics card. Older Mesa has the
+# processor's name in the file's.
+SOFTWARE_DRIVERS=(/usr/share/vulkan/icd.d/lvp_icd.json /usr/share/vulkan/icd.d/lvp_icd.x86_64.json)
 
 # The tests whose results were recorded on the Mac and hold on Windows, and a match: a battle that ends otherwise here
 # breaks matches between the systems.
@@ -126,12 +127,13 @@ suite() {
 # graphics card: Mesa's Vulkan is turned down, and the game's own renderer draws. With no network, so that nothing here
 # reaches the game's services.
 play() {
-  local said=$out/play code=0
+  local said=$out/play code=0 driver='' file
   mkdir -p "$said" "$scratch/player"
-  [ -f "$SOFTWARE_DRIVER" ] || { echo "no $SOFTWARE_DRIVER (the package mesa-vulkan-drivers)"; return 1; }
+  for file in "${SOFTWARE_DRIVERS[@]}"; do [ ! -f "$file" ] || driver=$file; done
+  [ -n "$driver" ] || { echo "none of ${SOFTWARE_DRIVERS[*]} (the package mesa-vulkan-drivers)"; return 1; }
   # shellcheck disable=SC2024 # What it says is this user's to write.
   sudo unshare --net -- sudo -u "$(id -un)" env SDL_AUDIO_DRIVER=dummy TMPDIR="$scratch" \
-    VK_DRIVER_FILES="$SOFTWARE_DRIVER" xvfb-run -a -s "$SCREEN" timeout "$PLAY_SECONDS" "$build/MCRedux" \
+    VK_DRIVER_FILES="$driver" xvfb-run -a -s "$SCREEN" timeout "$PLAY_SECONDS" "$build/MCRedux" \
     --data "$game" --user "$scratch/player" -benchmark clear,day,hd > "$said/said.txt" 2>&1 || code=$?
   # The user folder's own logs, beside what the program said.
   find "$scratch/player" -name '*.txt' -exec cp {} "$said/" \; || return 1
