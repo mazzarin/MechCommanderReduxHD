@@ -85,7 +85,8 @@ namespace
     constexpr std::array<uint32_t, Buttons> ButtonHelp = {0x286, 0x1e, 0x41, 0x42};
     /// <summary>
     /// Port-only: TRADE's button: the 'MECH BAY's, its word covered; its lamp's colour of its own as each of 1998's has
-    /// (tools/upscale/trade_lamp.py), lit under the mouse and on its page; its word, 1998's white over black.
+    /// (tools/upscale/trade_lamp.py), lit under the mouse and on its page; its word lettered as the HD pack's copies of
+    /// 1998's four are (tools/upscale/trade_word.py).
     /// </summary>
     constexpr MCClassicParts::MCPlate TradePlate{.Width = ButtonWidth,
                                                  .Height = ButtonHeight,
@@ -97,13 +98,8 @@ namespace
     /// <summary>What a picture of the app's is named by from the page's document's folder.</summary>
     constexpr std::string_view FromDocument = "../";
     constexpr int TradeLampSize = 18;
-    constexpr MCClassicLetters::MCFace TradeWordFace{.Weight = 700, .Capitals = 11.1, .Width = 0.88, .Lean = 0.19};
-    constexpr std::string_view TradeWord = "TRADE";
-    constexpr double TradeWordLeft = 24.2;
-    constexpr double TradeWordTop = 4.2;
-    constexpr std::string_view TradeWordInk = "#eeeeee";
-    constexpr std::string_view TradeWordShade = "#000000";
-    constexpr double TradeWordShadeBy = 0.9;
+    constexpr std::string_view TradeWordArt = "art/trade_word.png";
+    constexpr int TradeWordWidth = 72;
     /// <summary>The red line's words for an offer: its maker's name, or without it where there's no room.</summary>
     constexpr std::string_view OfferLine = "{} offers you a trade.";
     constexpr std::string_view OfferWord = "A trade is offered.";
@@ -318,7 +314,6 @@ void MCCampaignClassic::Bind(MCRmlModel& model)
     model.Value("c_pane_height", _PaneHeightShown);
     MCPainter::Bind(model, "c_pane", _PaneDrawn);
     MCPainter::Bind(model, "c_bar", _Bar);
-    MCClassicLetters::Bind(model, "c_bar_words", _BarWords);
     MCPainter::Bind(model, "c_mission", _MissionDrawn);
     MCPainter::Bind(model, "c_ready", _ReadyDrawn);
     MCPainter::Bind(model, "c_inventory", _InventoryDrawn);
@@ -2582,33 +2577,14 @@ void MCCampaignClassic::PaintTradeButton(MCPainter& painter, int face) const
     {
         painter.Picture(ButtonLeft, top, TradeLampSize, TradeLampSize, std::format("{}{}", FromDocument, lamp));
     }
+
+    painter.Picture(ButtonLeft, top, TradeWordWidth, ButtonHeight, std::format("{}{}", FromDocument, TradeWordArt));
 }
 
 double MCCampaignClassic::PanePixels() const
 {
     return MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), ScreenWidth + _Extra) *
            _PaneScale;
-}
-
-std::vector<MCClassicLetters::MCWords> MCCampaignClassic::BarWords() const
-{
-    if (!_Trades)
-    {
-        return {};
-    }
-
-    const double pixels =
-        MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), ScreenWidth + _Extra);
-    const auto word = [pixels](std::string_view ink, double by)
-    {
-        return MCClassicLetters::Letter(TradeWord, TradeWordFace,
-                                        {.Left = ButtonLeft + TradeWordLeft + by,
-                                         .Top = ButtonTop + TradeButton * ButtonStep + TradeWordTop + by,
-                                         .Width = ButtonWidth - TradeWordLeft},
-                                        ink, pixels);
-    };
-
-    return {word(TradeWordShade, TradeWordShadeBy), word(TradeWordInk, 0.0)};
 }
 
 void MCCampaignClassic::PaintBarStrip(MCPainter& painter) const
@@ -2742,7 +2718,8 @@ void MCCampaignClassic::ListPagesPictures()
 
     if (_Trades)
     {
-        pictures.insert(pictures.end(), {std::string(TradeLampArt[LitFace]), std::string(TradeLampArt[OwnFace])});
+        pictures.insert(pictures.end(), {std::string(TradeLampArt[LitFace]), std::string(TradeLampArt[OwnFace]),
+                                         std::string(TradeWordArt)});
     }
 
     for (MCDrawn& thing : drawn)
@@ -2930,7 +2907,6 @@ void MCCampaignClassic::Show(MCRmlModel& model)
     MCPainter painter(bar);
     PaintBar(painter);
     Keep(model, "c_bar", _Bar, std::move(bar));
-    Keep(model, "c_bar_words", _BarWords, BarWords());
     Keep(model, "c_pane_words", _PaneWords,
          _Page == MCTab::Trade
              ? _TradePage.Words(PanePixels(), MCClassicTokens::Screen::PaneLeft, MCClassicTokens::Screen::PaneTop)

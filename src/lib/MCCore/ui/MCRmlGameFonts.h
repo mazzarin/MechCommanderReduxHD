@@ -16,7 +16,7 @@ namespace Rml
 /// 1998 screens' letters) as RmlUi font families, drawn as release 12 (0.7.3) drew them: each glyph its font's pixels,
 /// or, on a view shown larger with HD art on (<see cref="Refresh"/>), its sharp redraw (platform/MCSharpText, the
 /// strokes through its pixels' centres) at the view's scale. RmlUi's own font engine serves every other family (the
-/// remade menus' Saira).
+/// remade menus' Saira), and makes the letters of those named for the stage (<see cref="StageSuffix"/>).
 /// </summary>
 /// <remarks>
 /// <para>A family is <c>mc-</c> and a font file's name without <c>.fnt</c> (<c>mc-white10</c>): its glyphs in their own
@@ -35,6 +35,12 @@ namespace MCRmlGameFonts
     inline constexpr std::string_view InkSuffix = "-ink";
     /// <summary>The end of a family drawn by the lettering of <see cref="MCPart::Pane"/>.</summary>
     inline constexpr std::string_view PaneSuffix = "-pane";
+    /// <summary>
+    /// Port-only: the end of a family of the menus' own on CLASSIC's stage (<c>Saira-stage</c>): laid out in the stage's
+    /// pixels, its letters made at the size the window shows them (<see cref="SetStageScale"/>). Without it the stage's
+    /// scale enlarged small letters (the user's, 29 Dec: SEAT 1's "pretty low res").
+    /// </summary>
+    inline constexpr std::string_view StageSuffix = "-stage";
     /// <summary>The scheme of a font's glyph picture, which the engine names and <see cref="Load"/> makes.</summary>
     inline constexpr std::string_view Scheme = "mc-font:";
 
@@ -60,6 +66,11 @@ namespace MCRmlGameFonts
     void Refresh(const MCLettering& stage, const MCLettering& pane);
     /// <summary>The same with nothing enlarged.</summary>
     void Refresh(const MCLettering& lettering);
+    /// <summary>
+    /// Once a frame from CLASSIC's stage: the window's pixels a stage's pixel is shown over, for the families ending in
+    /// <see cref="StageSuffix"/>; their words are made again when it changed.
+    /// </summary>
+    void SetStageScale(float scale);
 
     /// <summary>
     /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the

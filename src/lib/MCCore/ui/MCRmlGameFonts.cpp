@@ -5,6 +5,7 @@
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
+#include "lib/MCOptionalRef.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCSharpPictures.h"
 #include "platform/MCSharpText.h"
@@ -75,6 +76,8 @@ namespace
         /// <summary>By MCPart.</summary>
         std::array<MCLettering, 2> Letterings;
         uint64_t Palette = 0;
+        /// <summary>The window's pixels a stage's pixel is shown over (SetStageScale).</summary>
+        float StageScale = 1.0f;
         /// <summary>One more whenever the words are to be made again (RmlUi's GetVersion).</summary>
         int Version = 1;
 
@@ -466,6 +469,22 @@ namespace
         Rml::FontMetrics Metrics{};
     };
 
+    /// <summary>
+    /// A family of the menus' own on the stage (StageSuffix): laid out by its metrics at the size asked for, drawn by the
+    /// same family's letters at that size as the window shows it.
+    /// </summary>
+    struct MCStageFace
+    {
+        Rml::String Family;
+        Rml::Style::FontStyle Style = Rml::Style::FontStyle::Normal;
+        Rml::Style::FontWeight Weight = Rml::Style::FontWeight::Normal;
+        int Size = 0;
+        /// <summary>The letters its words were last made of and their version; one more whenever either is another.</summary>
+        Rml::FontFaceHandle Letters = 0;
+        int LettersVersion = 0;
+        int Version = 1;
+    };
+
     class MCEngine final : public Rml::FontEngineInterfaceDefault
     {
     public:
@@ -474,7 +493,10 @@ namespace
         {
             if (!family.starts_with(MCRmlGameFonts::FamilyPrefix))
             {
-                return FontEngineInterfaceDefault::GetFontFaceHandle(family, style, weight, size);
+                return family.ends_with(MCRmlGameFonts::StageSuffix)
+                           ? OnStage(family.substr(0, family.size() - MCRmlGameFonts::StageSuffix.size()), style,
+                                     weight, size)
+                           : FontEngineInterfaceDefault::GetFontFaceHandle(family, style, weight, size);
             }
 
             if (const auto found = _ByFamily.find(family); found != _ByFamily.end())
@@ -519,18 +541,33 @@ namespace
         Rml::FontEffectsHandle PrepareFontEffects(Rml::FontFaceHandle handle,
                                                   const Rml::FontEffectList& effects) override
         {
-            return Ours(handle) != nullptr ? 0 : FontEngineInterfaceDefault::PrepareFontEffects(handle, effects);
+            // None on the stage: an effect is made for one size of a family's letters.
+            return Ours(handle) != nullptr || Stage(handle).has_value()
+                       ? 0
+                       : FontEngineInterfaceDefault::PrepareFontEffects(handle, effects);
         }
 
         const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override
         {
-            const MCFace* face = Ours(handle);
-            return face != nullptr ? face->Metrics : FontEngineInterfaceDefault::GetFontMetrics(handle);
+            if (const MCFace* face = Ours(handle); face != nullptr)
+            {
+                return face->Metrics;
+            }
+
+            const MCOptionalRef<MCStageFace> stage = Stage(handle);
+            return FontEngineInterfaceDefault::GetFontMetrics(
+                stage.has_value() ? LettersOf(stage->get(), stage->get().Size) : handle);
         }
 
         int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext& shaping,
                            Rml::Character prior) override
         {
+            if (const MCOptionalRef<MCStageFace> stage = Stage(handle); stage.has_value())
+            {
+                return OnStagePixels(
+                    FontEngineInterfaceDefault::GetStringWidth(ShownLetters(stage->get()), string, shaping, prior));
+            }
+
             const MCFace* face = Ours(handle);
 
             if (face == nullptr)
@@ -554,6 +591,23 @@ namespace
                            float opacity, const Rml::TextShapingContext& shaping,
                            Rml::TexturedMeshList& meshes) override
         {
+            if (const MCOptionalRef<MCStageFace> stage = Stage(handle); stage.has_value())
+            {
+                // Made at the window's size from the line's start, each of its pixels then one of the window's.
+                const int width = FontEngineInterfaceDefault::GenerateString(
+                    render, ShownLetters(stage->get()), 0, string, {}, colour, opacity, shaping, meshes);
+
+                for (Rml::TexturedMesh& textured : meshes)
+                {
+                    for (Rml::Vertex& vertex : textured.mesh.vertices)
+                    {
+                        vertex.position = position + vertex.position / State().StageScale;
+                    }
+                }
+
+                return OnStagePixels(width);
+            }
+
             const MCFace* face = Ours(handle);
 
             if (face == nullptr)
@@ -637,10 +691,71 @@ namespace
 
         int GetVersion(Rml::FontFaceHandle handle) override
         {
+            if (const MCOptionalRef<MCStageFace> found = Stage(handle); found.has_value())
+            {
+                MCStageFace& stage = found->get();
+                const Rml::FontFaceHandle letters = ShownLetters(stage);
+                const int version = FontEngineInterfaceDefault::GetVersion(letters);
+
+                if (letters != stage.Letters || version != stage.LettersVersion)
+                {
+                    stage.Letters = letters;
+                    stage.LettersVersion = version;
+                    ++stage.Version;
+                }
+
+                return stage.Version;
+            }
+
             return Ours(handle) != nullptr ? State().Version : FontEngineInterfaceDefault::GetVersion(handle);
         }
 
     private:
+        /// <summary>The stage's own handle for <paramref name="family"/>; 0 where the family isn't loaded.</summary>
+        Rml::FontFaceHandle OnStage(Rml::String family, Rml::Style::FontStyle style, Rml::Style::FontWeight weight,
+                                    int size)
+        {
+            if (FontEngineInterfaceDefault::GetFontFaceHandle(family, style, weight, size) == 0)
+            {
+                return 0;
+            }
+
+            std::unique_ptr<MCStageFace>& face = _OnStage[{family, style, weight, size}];
+
+            if (face == nullptr)
+            {
+                face = std::make_unique<MCStageFace>(
+                    MCStageFace{.Family = std::move(family), .Style = style, .Weight = weight, .Size = size});
+                _StageFaces.emplace(reinterpret_cast<Rml::FontFaceHandle>(face.get()), *face);
+            }
+
+            return reinterpret_cast<Rml::FontFaceHandle>(face.get());
+        }
+
+        MCOptionalRef<MCStageFace> Stage(Rml::FontFaceHandle handle) const
+        {
+            const auto found = _StageFaces.find(handle);
+            return found != _StageFaces.end() ? MCOptionalRef<MCStageFace>(found->second) : std::nullopt;
+        }
+
+        Rml::FontFaceHandle LettersOf(const MCStageFace& face, int size)
+        {
+            return FontEngineInterfaceDefault::GetFontFaceHandle(face.Family, face.Style, face.Weight, size);
+        }
+
+        /// <summary>The letters <paramref name="face"/> is drawn by: its size as the window shows it.</summary>
+        Rml::FontFaceHandle ShownLetters(const MCStageFace& face)
+        {
+            return LettersOf(
+                face, std::max(static_cast<int>(std::lround(static_cast<float>(face.Size) * State().StageScale)), 1));
+        }
+
+        /// <summary>The window's pixels <paramref name="width"/> in the stage's.</summary>
+        static int OnStagePixels(int width)
+        {
+            return static_cast<int>(std::lround(static_cast<float>(width) / State().StageScale));
+        }
+
         static Rml::FontFaceHandle Handle(const MCFace& face) { return reinterpret_cast<Rml::FontFaceHandle>(&face); }
 
         const MCFace* Ours(Rml::FontFaceHandle handle) const
@@ -651,6 +766,10 @@ namespace
 
         std::map<Rml::String, std::unique_ptr<MCFace>, std::less<>> _ByFamily;
         std::unordered_map<Rml::FontFaceHandle, const MCFace*> _Faces;
+        std::map<std::tuple<Rml::String, Rml::Style::FontStyle, Rml::Style::FontWeight, int>,
+                 std::unique_ptr<MCStageFace>>
+            _OnStage;
+        std::unordered_map<Rml::FontFaceHandle, std::reference_wrapper<MCStageFace>> _StageFaces;
     };
 }
 
@@ -704,6 +823,12 @@ void MCRmlGameFonts::Refresh(const MCLettering& stage, const MCLettering& pane)
 void MCRmlGameFonts::Refresh(const MCLettering& lettering)
 {
     Refresh(lettering, lettering);
+}
+
+void MCRmlGameFonts::SetStageScale(float scale)
+{
+    // (The words are made again by their letters' own version: MCEngine::GetVersion.)
+    State().StageScale = scale > 0.0f ? scale : 1.0f;
 }
 
 const MCRmlGameFonts::MCLettering& MCRmlGameFonts::Lettering(MCPart part)

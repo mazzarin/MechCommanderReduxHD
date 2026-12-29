@@ -1038,6 +1038,66 @@ TEST_CASE_ISOLATED("menus: a line of two colours stays together, and a centred o
 }
 
 /// <summary>
+/// Port-only (the user's, 29 Dec: SEAT 1's "pretty low res"): the menus' own face on CLASSIC's stage takes as much room as
+/// at its size there, and its letters are made at the size the window shows them: as many of their picture's pixels to a
+/// stage's as the window has. A window of another size makes the words again.
+/// </summary>
+TEST_CASE_ISOLATED("menus: Saira on CLASSIC's stage is laid out in the stage's pixels and drawn in the window's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr std::array Scales = {1.0f, 2.25f, 4.708f};
+    constexpr int Size = 14;
+    constexpr float Rounding = 0.05f;
+    const Rml::String word = "SEAT 1";
+    Rml::RenderManager& render = MCRmlFlow::Menus().Menus().Context().GetRenderManager();
+    Rml::FontEngineInterface& engine = *Rml::GetFontEngineInterface();
+    const auto faceOf = [&engine](const Rml::String& family)
+    { return engine.GetFontFaceHandle(family, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Bold, Size); };
+    // (As RmlUi names a family from a style sheet: in small letters.)
+    const Rml::FontFaceHandle plain = faceOf("saira");
+    const Rml::FontFaceHandle staged = faceOf(std::format("saira{}", MCRmlGameFonts::StageSuffix));
+    REQUIRE(plain != 0 && staged != 0 && staged != plain);
+    CHECK_EQ(faceOf(std::format("saira{}", MCRmlGameFonts::StageSuffix)), staged);
+    CHECK_EQ(faceOf(std::format("no such face{}", MCRmlGameFonts::StageSuffix)), Rml::FontFaceHandle{0});
+    CHECK_EQ(engine.GetFontMetrics(staged).ascent, engine.GetFontMetrics(plain).ascent);
+    const Rml::String language;
+    const Rml::TextShapingContext shaping{language};
+    const int width = engine.GetStringWidth(plain, word, shaping);
+    int version = 0;
+
+    for (const float scale : Scales)
+    {
+        const MCTest::Scope scope(std::format("{} of the window's pixels to a stage's", scale));
+        MCRmlGameFonts::SetStageScale(scale);
+        const int made = engine.GetVersion(staged);
+        CHECK(made != version);
+        CHECK_EQ(engine.GetVersion(staged), made);
+        version = made;
+        CHECK(std::abs(engine.GetStringWidth(staged, word, shaping) - width) <= 1);
+
+        Rml::TexturedMeshList meshes;
+        CHECK(std::abs(engine.GenerateString(render, staged, 0, word, {10.0f, 20.0f}, {}, 1.0f, shaping, meshes) -
+                       width) <= 1);
+        REQUIRE(!meshes.empty() && meshes.front().mesh.vertices.size() >= 4);
+        const Rml::Vertex& first = meshes.front().mesh.vertices[0];
+        const Rml::Vertex& across = meshes.front().mesh.vertices[2];
+        const Rml::Vector2f shown = across.position - first.position;
+        const Rml::Vector2f read = across.tex_coord - first.tex_coord;
+        const Rml::Vector2f picture(meshes.front().texture.GetDimensions());
+        CHECK(first.position.x >= 9.0f && first.position.x < 13.0f);
+        CHECK(std::abs(read.x * picture.x / shown.x / scale - 1.0f) <= Rounding);
+        CHECK(std::abs(read.y * picture.y / shown.y / scale - 1.0f) <= Rounding);
+    }
+
+    MCRmlGameFonts::SetStageScale(1.0f);
+}
+
+/// <summary>
 /// The labels painted into a picture (MCRmlRecorder::MCLabels) are written over it as CLASSIC writes its words: what's
 /// under one laid where the picture has it, its letters whole on the window's pixels, by its right end where its value
 /// follows; only on the stage, in lettering of its own. An enlarged picture's are as large as its own pixels.

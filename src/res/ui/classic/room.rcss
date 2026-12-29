@@ -24,7 +24,7 @@
 
 /* Port-only: a button 0.7.3 had no picture of, as its own were painted: raised grey metal in a black edge, its word
    black; pressed in dark, its word white; off, its word grey. */
-.plate { border: var(--k-add-line)px var(--k-black); border-radius: var(--k-add-gap)px; decorator: vertical-gradient(var(--k-add-plate-light) var(--k-opt-thumb)); color: var(--k-black); text-align: center; font-family: Saira; font-weight: 700; font-size: var(--k-add-plate-size)px; line-height: var(--k-add-plate-height)px; white-space: nowrap; }
+.plate { border: var(--k-add-line)px var(--k-black); border-radius: var(--k-add-gap)px; decorator: vertical-gradient(var(--k-add-plate-light) var(--k-opt-thumb)); color: var(--k-black); text-align: center; font-family: Saira-stage; font-weight: 700; font-size: var(--k-add-plate-size)px; line-height: var(--k-add-plate-height)px; white-space: nowrap; }
 .plate:active { decorator: vertical-gradient(var(--k-opt-track) var(--k-add-plate-held)); color: var(--k-room-caret); }
 .plate.off { color: var(--k-opt-dim); }
 .plate.off:active { decorator: vertical-gradient(var(--k-add-plate-light) var(--k-opt-thumb)); color: var(--k-opt-dim); }
@@ -113,9 +113,9 @@
 #seats { left: var(--k-seats-left)px; top: var(--k-seats-top)px; width: var(--k-seats-width)px; height: var(--k-seats-height)px; background-color: var(--k-seats-stone); border: var(--k-add-line)px var(--k-black); box-sizing: border-box; }
 /* Slanted as the art's TEAM 1 is: the face has no italic. */
 .seats-title .slant { display: inline-block; transform: skewX(-12deg); }
-.seats-title { position: absolute; left: 0px; top: 0px; right: 0px; height: var(--k-add-title-height)px; padding-left: var(--k-add-pad)px; background-color: var(--k-seats-blue); border-bottom: var(--k-add-line)px var(--k-black); color: var(--k-room-caret); font-family: Saira; font-weight: 700; font-size: var(--k-add-title-size)px; line-height: var(--k-add-title-height)px; }
+.seats-title { position: absolute; left: 0px; top: 0px; right: 0px; height: var(--k-add-title-height)px; padding-left: var(--k-add-pad)px; background-color: var(--k-seats-blue); border-bottom: var(--k-add-line)px var(--k-black); color: var(--k-room-caret); font-family: Saira-stage; font-weight: 700; font-size: var(--k-add-title-size)px; line-height: var(--k-add-title-height)px; }
 .seat { position: absolute; left: var(--k-add-pad)px; right: var(--k-add-pad)px; height: var(--k-add-seat-height)px; }
-.seat-number { position: absolute; left: 0px; top: var(--k-add-gap)px; width: var(--k-add-number-width)px; height: var(--k-add-seat-inside)px; background-color: var(--k-black); color: var(--k-opt-name); font-family: Saira; font-weight: 700; font-size: var(--k-add-number-size)px; line-height: var(--k-add-seat-inside)px; text-align: center; }
+.seat-number { position: absolute; left: 0px; top: var(--k-add-gap)px; width: var(--k-add-number-width)px; height: var(--k-add-seat-inside)px; background-color: var(--k-black); color: var(--k-opt-name); font-family: Saira-stage; font-weight: 700; font-size: var(--k-add-number-size)px; line-height: var(--k-add-seat-inside)px; text-align: center; }
 .seat-card { position: absolute; left: var(--k-add-card-left)px; right: 0px; top: var(--k-add-gap)px; height: var(--k-add-seat-inside)px; background-color: var(--k-black); overflow: hidden; clip: always; }
 .seat-card .text { left: var(--k-add-pad-wide)px; top: var(--k-add-pad)px; }
 .seat-card .facts { top: var(--k-add-facts-top)px; font-family: mc-white-ink; color: var(--k-opt-title); }

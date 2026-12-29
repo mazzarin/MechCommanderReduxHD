@@ -989,6 +989,11 @@ namespace
     std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> FindPiece(const MCRmlArt::MCWide& wide,
                                                                             uint64_t pageHash)
     {
+        if (wide.TodaysHdAlone)
+        {
+            return std::nullopt;
+        }
+
         const std::shared_ptr<const MCHdArt::Frame> frame =
             MCHdArt::FindNamedPicture(MCHdArt::PieceHash(pageHash, wide.Top), wide.Width, wide.Height);
 
@@ -1028,12 +1033,12 @@ namespace
 
         if (pageHash != wide.Retail.Pixels)
         {
-            return copy.has_value() ? MCPieceSet::None : MCPieceSet::OwnPixels;
+            return copy.has_value() || wide.TodaysHdAlone ? MCPieceSet::None : MCPieceSet::OwnPixels;
         }
 
         if (!copy.has_value())
         {
-            return MCPieceSet::Pixels;
+            return wide.TodaysHdAlone ? MCPieceSet::None : MCPieceSet::Pixels;
         }
 
         if (*copy == wide.Retail.HdCopy)
@@ -1041,7 +1046,7 @@ namespace
             return MCPieceSet::Hd;
         }
 
-        return *copy == wide.Retail.EarlierHdCopy ? MCPieceSet::EarlierHd : MCPieceSet::None;
+        return *copy == wide.Retail.EarlierHdCopy && !wide.TodaysHdAlone ? MCPieceSet::EarlierHd : MCPieceSet::None;
     }
 
     /// <summary>A clear picture reported at <paramref name="wide"/>'s piece's size: what's under it shows.</summary>
@@ -3440,7 +3445,8 @@ namespace
             const auto now = std::chrono::steady_clock::now();
             // Port-only (MCRmlArt::WideScheme): a wide page's piece is the pack's picture named for the page and band.
             const std::optional<MCRmlArt::MCWide> wide = MCRmlArt::WideOf(part->Source);
-            const uint64_t hash = wide.has_value() ? MCHdArt::PieceHash(part->Hash, wide->Top) : part->Hash;
+            const bool packPiece = wide.has_value() && !wide->TodaysHdAlone;
+            const uint64_t hash = packPiece ? MCHdArt::PieceHash(part->Hash, wide->Top) : part->Hash;
             // The page's own HD copy too, where the app's piece may go over it (PieceSetOf looks at it below).
             const bool pageToo = wide.has_value() && !wide->AppPiece.empty();
 
@@ -3457,7 +3463,7 @@ namespace
                 part->Asked = true;
                 part->AskedAt = now;
 
-                if (wide.has_value())
+                if (packPiece)
                 {
                     MCHdArt::ReadNamedPictureAhead(hash, wide->Width, wide->Height, MCHdArt::ReadAs::Load);
                 }
@@ -4234,10 +4240,10 @@ namespace MCRmlArt
 
     std::string WideSource(const MCWide& wide)
     {
-        return std::format("{}{}{}{}{}{}{}{:016x}{}{:016x}{}{:016x}{}{}{}{}", WideScheme, wide.Top, WideMark,
+        return std::format("{}{}{}{}{}{}{}{:016x}{}{:016x}{}{:016x}{}{:d}{}{}{}{}", WideScheme, wide.Top, WideMark,
                            wide.Width, WideMark, wide.Height, WideMark, wide.Retail.Pixels, WideMark,
-                           wide.Retail.HdCopy, WideMark, wide.Retail.EarlierHdCopy, WideMark, wide.AppPiece, WideMark,
-                           wide.Page);
+                           wide.Retail.HdCopy, WideMark, wide.Retail.EarlierHdCopy, WideMark, wide.TodaysHdAlone,
+                           WideMark, wide.AppPiece, WideMark, wide.Page);
     }
 
     std::optional<uint64_t> HdCopyHash(std::span<const uint8_t> pixels, int32_t width, int32_t height)
@@ -4269,8 +4275,9 @@ namespace MCRmlArt
             return std::nullopt;
         }
 
-        // Top, width, height, retail's hash and its HD copies', app piece; the page the rest (its own source).
-        constexpr size_t Fields = 7;
+        // Top, width, height, retail's hash and its HD copies', whether today's HD's alone, app piece; the page the rest
+        // (its own source).
+        constexpr size_t Fields = 8;
         constexpr int HexBase = 16;
         constexpr int DecimalBase = 10;
         std::array<std::string_view, Fields> fields;
@@ -4289,7 +4296,7 @@ namespace MCRmlArt
             rest.remove_prefix(mark + 1);
         }
 
-        MCWide wide{.AppPiece = std::string(fields[6]), .Page = std::string(rest)};
+        MCWide wide{.AppPiece = std::string(fields[7]), .Page = std::string(rest), .TodaysHdAlone = fields[6] == "1"};
         const auto number = [](std::string_view text, auto& value, int base)
         {
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);

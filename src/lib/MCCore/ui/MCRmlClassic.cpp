@@ -13,6 +13,8 @@ namespace
 {
     /// <summary>The tag of CLASSIC's stage.</summary>
     constexpr const char* StageTag = "classic-stage";
+    /// <summary>The tag of what a drag carries off it.</summary>
+    constexpr const char* CarriedTag = "classic-carried";
     /// <summary>The stage's width in its own pixels, where it isn't 640 (a page filling a wide window).</summary>
     constexpr const char* StageWidthAttribute = "stage-width";
 
@@ -78,10 +80,56 @@ namespace
         int _FittedWidth = 0;
     };
 
-    /// <summary>The stage's instancer, alive while RmlUi is (its Factory keeps a pointer to it).</summary>
-    Rml::ElementInstancerGeneric<MCClassicStage>& StageInstancer()
+    /// <summary>
+    /// What a drag carries off CLASSIC's stage (<c>drag: clone</c>): RmlUi's copy hangs from the pointer, outside the
+    /// stage, so it was drawn in the stage's own pixels, a fifth of its size at 2260 lines (the user's, 28 Dec: "the player
+    /// name is smaller"). The copy takes the stage's scale about the pointer, so it lies over the row it was picked from.
+    /// </summary>
+    class MCClassicCarried final : public Rml::Element
     {
-        static Rml::ElementInstancerGeneric<MCClassicStage> instancer;
+    public:
+        explicit MCClassicCarried(const Rml::String& tag) : Rml::Element(tag) {}
+
+    protected:
+        void OnUpdate() override
+        {
+            // Only the copy is dragged by its style (Context::CreateDragClone).
+            const Rml::Context* context = GetContext();
+
+            if (context == nullptr || !IsPseudoClassSet("drag"))
+            {
+                return;
+            }
+
+            const Rml::Vector2i window = context->GetDimensions();
+
+            if (window == _Fitted)
+            {
+                return;
+            }
+
+            _Fitted = window;
+            const float scale = MCRmlClassic::PixelsAStagePixel(window, MCRmlClassic::FillingWidth(window.x, window.y));
+            // RmlUi puts the copy where it was from the pointer, which is at its parent's corner.
+            SetProperty("transform-origin",
+                        std::format("{}px {}px", -PixelsOf(Rml::PropertyId::Left), -PixelsOf(Rml::PropertyId::Top)));
+            SetProperty("transform", std::format("scale({})", scale));
+        }
+
+    private:
+        float PixelsOf(Rml::PropertyId id)
+        {
+            const Rml::Property* property = GetProperty(id);
+            return property != nullptr && property->unit == Rml::Unit::PX ? property->Get<float>() : 0.0f;
+        }
+
+        Rml::Vector2i _Fitted{-1, -1};
+    };
+
+    /// <summary>The elements' instancers, alive while RmlUi is (its Factory keeps a pointer to each).</summary>
+    template <typename Element> Rml::ElementInstancerGeneric<Element>& InstancerOf()
+    {
+        static Rml::ElementInstancerGeneric<Element> instancer;
         return instancer;
     }
 }
@@ -195,12 +243,14 @@ void MCRmlClassic::FollowLettering(Rml::Vector2i window, bool hd)
     MCRmlGameFonts::Refresh(stage, pane > 1.0 && DrawnSharp(view, hd)
                                        ? LetteringAt(PixelsAStagePixel(window, ScreenWidth) * static_cast<float>(pane))
                                        : stage);
+    MCRmlGameFonts::SetStageScale(PixelsAStagePixel(window, FillingWidth(window.x, window.y)));
 }
 
 void MCRmlClassic::Register(std::function<bool()> hd)
 {
     HdOn() = std::move(hd);
-    Rml::Factory::RegisterElementInstancer(StageTag, &StageInstancer());
+    Rml::Factory::RegisterElementInstancer(StageTag, &InstancerOf<MCClassicStage>());
+    Rml::Factory::RegisterElementInstancer(CarriedTag, &InstancerOf<MCClassicCarried>());
 }
 
 void MCRmlClassic::AddTokens(std::unordered_map<std::string, std::string>& tokens)

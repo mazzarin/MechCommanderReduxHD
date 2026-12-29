@@ -97,6 +97,8 @@ namespace MCClassicTokens
         /// <summary>The right part's size: the screen's, less the left column and the bar's row.</summary>
         inline constexpr int PaneWidth = ScreenWidth - PaneLeft;
         inline constexpr int PaneHeight = ScreenHeight - PaneTop;
+        /// <summary>Port-only: where the left column's headers' metal meets the frame (MCPainter::MCBand::Frame).</summary>
+        inline constexpr int HeaderFrame = 209;
     }
 
     /// <summary>Release 12's MCScrollPane: its arrows' height, its slider's column's width, a held arrow's repeat.</summary>
@@ -188,9 +190,9 @@ namespace MCClassicTokens
         /// </summary>
         inline constexpr std::array<MCPainter::MCBand, 5> PageBands = {
             {{14, 88, 150, 40, "art/wide_lspbk00_14.png", 209},
-             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2},
+             {88, 102, 150, 40, "art/wide_lspbk00_88.png", 190, 2, {}, Screen::HeaderFrame},
              {102, 381, 100, 60, "art/wide_lspbk00_102.png", 193},
-             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2},
+             {381, 394, 150, 40, "art/wide_lspbk00_381.png", 190, 2, {}, Screen::HeaderFrame},
              {394, 480, 182, 20, "art/wide_lspbk00_394.png", 209}}};
         /// <summary>
         /// Port-only: retail's PURCHASING and 'MECH BAY pictures (lspbk00, lsrbk00), which <see cref="PageBands"/>' pieces
@@ -382,9 +384,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 14, 100, 40, "art/wide_lsbbk00_0.png", 209},
              {14, 88, 150, 40, "art/wide_lsbbk00_14.png", 209},
-             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2},
+             {88, 102, 150, 40, "art/wide_lsbbk00_88.png", 190, 2, {}, Screen::HeaderFrame},
              {102, 330, 100, 60, "art/wide_lsbbk00_102.png", 193},
-             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2},
+             {330, 345, 150, 40, "art/wide_lsbbk00_330.png", 190, 2, {}, Screen::HeaderFrame},
              {345, 480, 100, 60, "art/wide_lsbbk00_345.png", 204}}};
         /// <summary>
         /// Port-only: retail BRIEFING's picture (lsbbk00), which <see cref="Bands"/>' pieces are cut from: another page (a
@@ -459,7 +461,14 @@ namespace MCClassicTokens
         inline constexpr std::string_view ChatFrameArt = "art:logart/lsbdw04";
         inline constexpr int ChatFrameWidth = 194;
         inline constexpr int ChatFrameHeight = 37;
-        inline constexpr MCPainter::MCBand ChatFrameBand{.Bottom = ChatFrameHeight, .SliceLeft = 100, .SliceWidth = 40};
+        /// <summary>
+        /// Port-only (the user's, 29 Dec: "the excessive repeat when we stretch a texture for ultrawide"): the frame's band
+        /// for a wide stage: 1998's room page has the same frame at its rows 295 to 332, so its pieces are that page's
+        /// there (tools/upscale/chat_frame_pieces.py), and retail's frame they're cut for.
+        /// </summary>
+        inline constexpr MCPainter::MCBand ChatFrameBand{0, ChatFrameHeight, 98, 40, "art/wide_lsbdw04_0.png", 177};
+        inline constexpr MCRmlArt::MCRetailPage ChatFrameRetailPicture{.Pixels = 0xc2e4f504da846d16,
+                                                                       .HdCopy = 0x39152abfb6e1c1f1};
         inline constexpr int ChatInset = 6;
         inline constexpr int ChatPaneWidth = 0xb8;
         inline constexpr int ChatPaneHeight = ChatHeight - ChatFrameHeight - 7;
@@ -1398,9 +1407,9 @@ namespace MCClassicTokens
         inline constexpr std::array<MCPainter::MCBand, 6> Bands = {
             {{0, 15, 100, 40, "art/wide_ses_bk00_0.png", 202},
              {15, 53, 100, 40},
-             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2},
+             {53, 64, 160, 40, "art/wide_ses_bk00_53.png", 202, 2, {}, Screen::HeaderFrame},
              {64, 332, 100, 60, "art/wide_ses_bk00_64.png", 179},
-             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2},
+             {332, 344, 160, 40, "art/wide_ses_bk00_332.png", 200, 2, {}, Screen::HeaderFrame},
              {344, 480, 100, 60, "art/wide_ses_bk00_344.png", 199}}};
         /// <summary>
         /// Port-only: retail's room picture (ses_bk00), which <see cref="Bands"/>' pieces are cut from: another (a fan

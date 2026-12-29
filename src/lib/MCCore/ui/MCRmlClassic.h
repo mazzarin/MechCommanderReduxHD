@@ -101,7 +101,8 @@ namespace MCRmlClassic
     /// and words land at 0.7.3's places, between the window's pixels where its scale isn't whole. A stage wider than 640
     /// (its <c>stage-width</c> attribute; a campaign page in a wide window) is shown the same way, the window's whole height. Each frame it tells
     /// the game's fonts (ui/MCRmlGameFonts) whether its words are sharp, <paramref name="hd"/> saying whether HD art is
-    /// on.
+    /// on. <c>&lt;classic-carried&gt;</c> is a box on it that a drag carries (<c>drag: clone</c>): the copy under the
+    /// pointer is drawn at the stage's scale.
     /// </summary>
     void Register(std::function<bool()> hd);
 
