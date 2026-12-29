@@ -224,7 +224,7 @@ namespace MCTestDraws
     /// <summary>One of the game's kinds of draw, anywhere on the window, on a pane of its own or all of it.</summary>
     inline MCDraw SomeDraw(const MCStock& stock, std::mt19937& dice)
     {
-        constexpr int32_t Kinds = 20;
+        constexpr int32_t Kinds = 22;
         // (A copy that leaves out colour 0x1f; without the high bit it fills with it.)
         constexpr int32_t KeyedCopy = 0x11f;
         const MCRect box = SomeBox(dice, 90, 70);
@@ -335,6 +335,30 @@ namespace MCTestDraws
             {
                 return [=, &stock](const auto& w)
                 { AGShapeTransform(pane(w), stock.Shape.Bytes, 0, box.X0, box.Y0, one, other); };
+            }
+            case 19:
+            case 20:
+            {
+                // A unit's that is leaving (MCRenderer::FadingScope), each way a shape is drawn.
+                const auto faded = static_cast<uint8_t>(UpTo(dice, 254) + 1);
+                const int32_t way = UpTo(dice, 2);
+                return [=, &stock](const auto& w)
+                {
+                    const MCRenderer::FadingScope fading(faded);
+
+                    if (way == 0)
+                    {
+                        VfxShapeDraw(pane(w), stock.Shape.Bytes, 0, box.X0, box.Y0);
+                    }
+                    else if (way == 1)
+                    {
+                        AGShapeTranslateDraw(pane(w), stock.Blended.Bytes, 0, box.X0, box.Y0, table);
+                    }
+                    else
+                    {
+                        AGShapeTransform(pane(w), stock.Shape.Bytes, 0, box.X0, box.Y0, one, other);
+                    }
+                };
             }
             default:
             {

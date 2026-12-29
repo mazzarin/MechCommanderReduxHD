@@ -327,7 +327,7 @@ void MCSoftwareRenderer::ShapeBlit(MCWindow& target, const MCShapeBlitCommand& c
     {
         MCShapeBlitCommand whole = command;
         whole.Faded = 0;
-        DrawFaded(target, MCReachOf(command), command.Faded, [&] { ShapeBlit(target, whole); });
+        DrawFaded(target, MCWidened(MCReachOf(command)), command.Faded, [&] { ShapeBlit(target, whole); });
         return;
     }
 

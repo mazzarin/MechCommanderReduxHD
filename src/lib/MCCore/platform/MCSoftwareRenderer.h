@@ -238,7 +238,7 @@ protected:
 private:
     /// <summary>
     /// Port-only (Redux HD): makes <paramref name="draw"/>, which writes within <paramref name="box"/> of
-    /// <paramref name="target"/>, and gives back what lay under the pixels gone from a unit that has faded
+    /// <paramref name="target"/> (and no one else does meanwhile), and gives back what lay under the pixels gone from a unit that has faded
     /// <paramref name="faded"/> of 255 (MCGpuDraws::FadeThreshold).
     /// </summary>
     static void DrawFaded(MCWindow& target, const MCRect& box, uint8_t faded, const std::function<void()>& draw);

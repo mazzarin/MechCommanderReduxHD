@@ -584,7 +584,7 @@ auto MCTileReach(const MCTileCommand& command) -> MCRect
 void MCSoftwareRenderer::DrawFaded(MCWindow& target, const MCRect& box, uint8_t faded,
                                    const std::function<void()>& draw)
 {
-    const MCRect within = MCCommonBox(MCWidened(box), MCRect{0, 0, target.XMax, target.YMax});
+    const MCRect within = MCCommonBox(box, MCRect{0, 0, target.XMax, target.YMax});
 
     if (MCIsEmpty(within))
     {
@@ -635,7 +635,9 @@ void MCSoftwareRenderer::Shape(MCWindow& target, const MCShapeCommand& command)
     {
         MCShapeCommand whole = command;
         whole.Faded = 0;
-        DrawFaded(target, MCReachOf(command), command.Faded, [&] { Shape(target, whole); });
+        // Its clip alone, of the shape and the band it's cut to: the rows beside may be another thread's (MCDrawRecorder).
+        const MCRect box{command.Lo, command.Top, command.Hi, command.Top + command.Rows - 1};
+        DrawFaded(target, box, command.Faded, [&] { Shape(target, whole); });
         return;
     }
 
