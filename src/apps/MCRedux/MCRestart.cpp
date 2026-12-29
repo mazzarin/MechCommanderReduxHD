@@ -12,10 +12,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elifdef __APPLE__
+#else
 #include <cstring>
-#include <mach-o/dyld.h>
 #include <expected>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 #include <sys/wait.h>
 
@@ -27,7 +29,8 @@ namespace
 #ifdef _WIN32
     /// <summary>The first try at the program's path, doubled until it fits.</summary>
     constexpr DWORD FirstPathLength = MAX_PATH;
-#elifdef __APPLE__
+#else
+#ifdef __APPLE__
     /// <summary>
     /// LaunchServices' tool, which starts an app as the Finder does, focused; its switches for a new copy even while
     /// one runs, and for the words passed on to the app.
@@ -35,13 +38,15 @@ namespace
     constexpr std::string_view OpenTool = "/usr/bin/open";
     constexpr std::string_view NewCopySwitch = "-n";
     constexpr std::string_view ArgumentsSwitch = "--args";
+#endif
 
     /// <summary>
-    /// What starts <paramref name="program"/>, before the words for it. In an app, LaunchServices starts the new copy (-n:
-    /// even while another one is still closing); a bare build runs itself.
+    /// What starts <paramref name="program"/>, before the words for it. In a Mac's app, LaunchServices starts the new copy
+    /// (-n: even while another one is still closing); a bare build, and Linux's program, runs itself.
     /// </summary>
     std::vector<std::string> StartOf(const std::filesystem::path& program)
     {
+#ifdef __APPLE__
         const std::filesystem::path macOS = program.parent_path();
         const std::filesystem::path app = macOS.parent_path().parent_path();
 
@@ -49,6 +54,7 @@ namespace
         {
             return {std::string(OpenTool), std::string(NewCopySwitch), app.string(), std::string(ArgumentsSwitch)};
         }
+#endif
 
         return {program.string()};
     }
@@ -172,6 +178,7 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::
     return true;
 #endif
 }
+#endif
 
 #ifndef _WIN32
 bool MCStartProgram(const std::filesystem::path& program, std::span<const std::string> words)
@@ -185,7 +192,8 @@ bool MCStartProgram(const std::filesystem::path& program, std::span<const std::s
     }
 
     std::vector<std::string> all = StartOf(program);
-    const bool isApp = all.front() == OpenTool;
+    // LaunchServices' tool, with what it's told.
+    const bool isApp = all.size() > 1;
     all.insert(all.end(), words.begin(), words.end());
     const auto started = Spawn(std::move(all));
 
