@@ -1764,7 +1764,8 @@ TEST_CASE(
     const CString path = game.MapPath("mine");
     REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
     const std::filesystem::path missions = game.DataFolder() / "Missions";
-    const std::string mission = Bytes(missions / "mine.fit");
+    const std::filesystem::path saved = MCEditorTestGame::Found(missions / "mine.fit");
+    const std::string mission = Bytes(saved);
     REQUIRE(!mission.empty());
 
     const auto problem = [&document]
@@ -1800,14 +1801,14 @@ TEST_CASE(
              std::format("not saved\n{}\nCorrect the script, then save again. Save Map Only "
                          "saves the map without it.\n",
                          wrong));
-    CHECK_EQ(Bytes(missions / "mine.fit"), mission);
+    CHECK_EQ(Bytes(saved), mission);
     CHECK(document.saveAll(path, false));
     CHECK_EQ(MCEditorTestGame::Said(), "");
 
     WriteBytes(rules, "const\n    LAST = 5;\n");
     CHECK_EQ(problem(), "");
     CHECK_EQ(SavedAndSaid(document, path), "saved\n");
-    CHECK(Bytes(missions / "mine.fit") != mission);
+    CHECK(Bytes(saved) != mission);
 }
 
 /// <summary>

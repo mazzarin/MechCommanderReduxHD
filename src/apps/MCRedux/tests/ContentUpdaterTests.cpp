@@ -4981,15 +4981,21 @@ TEST_CASE("first start: a failed download is told by its kind, in plain words, i
              std::format("NOT ENOUGH DISK SPACE: THE DOWNLOAD NEEDS {} MORE. FREE SOME UP, THEN TRY AGAIN.",
                          MCUpdateWork::SizeText(noRoom.BytesShort)));
 
-    // Content that needs a newer program: the newest installer brings one.
+    // Content that needs a newer program: the newest installer brings one (Linux has none: its newest version).
+#ifdef __linux__
+    constexpr std::string_view Newest = "VERSION";
+#else
+    constexpr std::string_view Newest = "INSTALLER";
+#endif
     release.List.LowestProgram = NewerBuild;
     release.ListText = MCContentList::Write(release.List);
     Write(release.Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(release.ListText)) + ".json"), release.ListText);
     release.Publish(2, 2, NewerBuild);
     const MCFailure newer = failure(*disk, source);
     CHECK(newer.Kind == MCFailureKind::NewerProgram);
-    CHECK_EQ(MCFirstStart::ProblemText(newer), std::string("THIS VERSION OF MECHCOMMANDER REDUX HD IS TOO OLD FOR THE "
-                                                           "GAME'S FILES. DOWNLOAD THE NEWEST INSTALLER."));
+    CHECK_EQ(MCFirstStart::ProblemText(newer), std::format("THIS VERSION OF MECHCOMMANDER REDUX HD IS TOO OLD FOR THE "
+                                                           "GAME'S FILES. DOWNLOAD THE NEWEST {}.",
+                                                           Newest));
 
     // The detail is the log's alone.
     for (const MCFailure& failed : {unreachable, other, noRoom, newer})

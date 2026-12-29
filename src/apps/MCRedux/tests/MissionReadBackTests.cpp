@@ -447,7 +447,8 @@ TEST_CASE("Mission read back: a building's name that the copy can't have is said
     MapDocument document;
     SaveOnYard(game, document,
                MCEditorPlay::With(Yard, "\"at\": [145, 103]", "\"at\": [145, 103], \"label\": \"West Pump\""));
-    const std::filesystem::path file = game.DataFolder() / "Missions" / std::format("{}.fit", YardMap);
+    const std::filesystem::path file =
+        MCEditorTestGame::Found(game.DataFolder() / "Missions" / std::format("{}.fit", YardMap));
     const std::string fit = TextOf(LooseBytes(file).value_or(std::vector<uint8_t>()));
     const auto plant = std::ranges::find(document.map->objects, "plant", &EditorObject::name);
     REQUIRE(plant != document.map->objects.end());
@@ -565,7 +566,7 @@ TEST_CASE("Mission read back: a drop zone's facing and square are written, opene
     CHECK(missionOf(*document.map).DropZones == reading.Mission.DropZones);
     REQUIRE(document.saveAll(game.MapPath(Name), true));
     REQUIRE_EQ(MCEditorTestGame::Said(), "");
-    const std::filesystem::path file = game.DataFolder() / "Missions" / "zones.fit";
+    const std::filesystem::path file = MCEditorTestGame::Found(game.DataFolder() / "Missions" / "zones.fit");
     const auto written = [&file]
     {
         const std::optional<std::vector<uint8_t>> bytes = LooseBytes(file);
