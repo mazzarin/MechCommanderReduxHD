@@ -229,9 +229,9 @@ namespace
     constexpr MCTestGame::MCPartHashes RecordedBattle{0x9a9392fe, 0x5c5d7121, 0xecdb6994, 0x3bcae056, 0xe74deb46,
                                                       0xf4788038, 0x2a103630, 0xdb172080, 0xc6c4fc52, 0x13e8cfcf};
 
-    /// <summary>The long fight's recorded run, part by part.</summary>
-    constexpr MCTestGame::MCPartHashes RecordedLongFight{0x83e0e251, 0xfe6356e3, 0x39af8b07, 0xc6963867, 0xd1afe0ec,
-                                                         0xa7b3b2d3, 0x5f195273, 0x8df64e7a, 0x904d6ee8, 0x7732a3d0};
+    /// <summary>The long fight's recorded run, part by part (again since OB-323: units withdraw in it too).</summary>
+    constexpr MCTestGame::MCPartHashes RecordedLongFight{0x7071d753, 0x7b064d36, 0x520e3397, 0xfac6b3fa, 0x176ab521,
+                                                         0xe49e9d85, 0x5f195273, 0x56d1da05, 0xe0d03782, 0x81759ee0};
 
     /// <summary>A battle's run is the recorded one, part by part.</summary>
     void CheckRecorded(const MCTestGame::MCPartHashes& played, const MCTestGame::MCPartHashes& recorded)
