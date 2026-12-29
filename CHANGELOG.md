@@ -10,6 +10,21 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.7
+
+- Co-op: A TRADE screen. Give or trade 'Mechs, vehicles, MechWarriors, parts and RP
+- Co-op: Borrow RP or lease a Mad Cat from ComStar, for a price
+- Gameplay: Your units walk and run through forest that has burned down and walls that have been knocked down
+- Gameplay: A killing hit always kills the pilot again. The last health bar is a last stand
+- Gameplay: On Windows 11 laptops, hold SPACE and tap the touchpad to make a unit run
+- Darkest Hours: The venerable Monkeydude104, scholar of crates and liberator of salvage, has mended the first mission. Crate Group West can at last be captured
+- Prometheus: Two crates that couldn't be captured now can be (Clan missions 19 and 22)
+- Interface: A MechWarrior's rank no longer covers a long callsign
+- Performance: Shorter freezes on PCs without Vulkan
+- Map editor: Build a campaign in its own window, with no text files
+- Map editor: A mistake in a mission's script is explained, and no longer closes the game
+- Numerous other bugfixes
+
 ## 0.9.6
 
 - Interface: The original mission results screen is back in Classic
