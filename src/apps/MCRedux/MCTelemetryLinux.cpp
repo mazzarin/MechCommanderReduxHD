@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <set>
 #include <stop_token>
@@ -195,6 +196,16 @@ namespace
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The computer's power now. Its firmware answers, which takes some laptops many milliseconds: never asked on the
+    /// game's thread.
+    /// </summary>
+    MCTelemetry::MCPower ReadPower()
+    {
+        // Linux says no thermal state of the whole computer: nominal.
+        return {.Battery = OnBattery(), .LowPower = FirstLine("/sys/firmware/acpi/platform_profile") == "low-power"};
     }
 
     /// <summary>The country of the system's region ("pl_PL.UTF-8": PL), as its programs are told it.</summary>
@@ -378,11 +389,20 @@ namespace
             return machine;
         }
 
+        /// <summary>The last reading's (none of it until the first is in), and another begun for the next call.</summary>
         MCTelemetry::MCPower Power() override
         {
-            // Linux says no thermal state of the whole computer: nominal.
-            return {.Battery = OnBattery(),
-                    .LowPower = FirstLine("/sys/firmware/acpi/platform_profile") == "low-power"};
+            if (_Reading.valid() && _Reading.wait_for(std::chrono::seconds::zero()) == std::future_status::ready)
+            {
+                _Power = _Reading.get();
+            }
+
+            if (!_Reading.valid())
+            {
+                _Reading = std::async(std::launch::async, ReadPower);
+            }
+
+            return _Power;
         }
 
         std::vector<std::string> LocalCountries() override
@@ -536,6 +556,8 @@ namespace
         int _File = -1;
         void* _Map = MAP_FAILED;
         size_t _MapSize = 0;
+        MCTelemetry::MCPower _Power;
+        std::future<MCTelemetry::MCPower> _Reading;
         std::mutex _Lock;
         std::condition_variable_any _Asked;
         std::deque<MCRequest> _Requests;
