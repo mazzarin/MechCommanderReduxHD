@@ -19,7 +19,7 @@ struct MCDisplayOptions
     int WindowScale = 0;
     /// <summary>Wait for the display's refresh in <see cref="MCDisplay::Present"/>.</summary>
     bool VSync = true;
-    /// <summary>Port-only (Redux HD): without <see cref="VSync"/>, hold the frames to a few more than the screen shows.</summary>
+    /// <summary>Port-only (Redux HD): without <see cref="VSync"/>, start the frames one a refresh.</summary>
     bool LimitFrames = false;
     /// <summary>Scale only by whole multiples (sharper, with wider borders).</summary>
     bool IntegerScale = false;
@@ -403,6 +403,12 @@ public:
     void ShowPresented();
 
     /// <summary>
+    /// Port-only (Redux HD): the frame was done and shown <paramref name="spentMs"/> after its start
+    /// (<see cref="MCPresenter::FrameTook"/>).
+    /// </summary>
+    void FrameTook(double spentMs);
+
+    /// <summary>
     /// Port-only: shows a frame presented ahead, then waits until the GPU has done all it was given
     /// (<see cref="MCPresenter::WaitForGpu"/>).
     /// </summary>
@@ -430,8 +436,8 @@ public:
     bool IsMaximized() const;
 
     /// <summary>
-    /// Turns waiting for the display's refresh on or off; port-only (Redux HD): off, the frames held to a few more than
-    /// the screen shows when <paramref name="limited"/> (MCScreenPacing::Limit), else shown as fast as they're drawn.
+    /// Turns waiting for the display's refresh on or off; port-only (Redux HD): off, the frames started one a refresh when
+    /// <paramref name="limited"/> (MCScreenPacing::Limit), else shown as fast as they're drawn.
     /// </summary>
     void SetVSync(bool on, bool limited = false);
 

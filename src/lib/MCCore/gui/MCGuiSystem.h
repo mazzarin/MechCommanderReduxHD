@@ -67,7 +67,7 @@ public:
     void CloseDisplay();
     /// <summary>
     /// Port-only (Redux HD): the player's VSYNC: whether frames wait for the screen's refresh from now on; off, they are
-    /// held to a few more than it shows (MCScreenPacing::Limit). Nothing for a run the command line's <c>-novsync</c>
+    /// started one a refresh by the game (MCScreenPacing::Limit). Nothing for a run the command line's <c>-novsync</c>
     /// started, but the choice is kept.
     /// </summary>
     void SetVSync(bool on);

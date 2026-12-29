@@ -668,6 +668,10 @@
     <ClCompile Include="platform\MCMemoryRoom.cpp" />
     <ClCompile Include="platform\MCNetSwitch.cpp" />
     <ClCompile Include="platform\MCPresenter.cpp" />
+    <ClCompile Include="platform\MCRefreshSteps.cpp">
+      <!-- windows.h must not meet the game's Win32 stand-ins in the precompiled header. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCRegisteredBlock.cpp" />
     <ClCompile Include="platform\MCRegistry.cpp" />
     <ClCompile Include="platform\MCRenderer.cpp" />
@@ -1398,6 +1402,7 @@
     <ClInclude Include="platform\MCNetSwitch.h" />
     <ClInclude Include="platform\MCNeverDestroyed.h" />
     <ClInclude Include="platform\MCPresenter.h" />
+    <ClInclude Include="platform\MCRefreshSteps.h" />
     <ClInclude Include="platform\MCRegisteredBlock.h" />
     <ClInclude Include="platform\MCRegistry.h" />
     <ClInclude Include="platform\MCRenderer.h" />

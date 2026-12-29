@@ -3226,6 +3226,51 @@ TEST_CASE_ISOLATED("game: a minimised window's frames are each held to a refresh
     CHECK_EQ(display->Presenter().HoldFrameMs(), 0.0);
 }
 
+/// <summary>
+/// Port-only: the game's own loop holds each frame the screen can't show (a minimised window's) to a refresh from its
+/// start, where it ran them as fast as it could.
+/// </summary>
+TEST_CASE_ISOLATED("game: the loop runs a minimised window's frames no faster than a refresh each")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    // The holds are real time's, not the tests' clock's.
+    MCGameContext::Current().SetClock(std::make_unique<MCSystemClock>());
+    CountsPerSecond = MCPort::PerformanceFrequency();
+    display->SetVSync(false);
+    display->TakenAsMinimised = true;
+    constexpr std::chrono::seconds Run{1};
+    int frames = 0;
+    const auto until = std::chrono::steady_clock::now() + Run;
+    const auto counter = std::make_shared<MCGuiCallback>();
+    counter->SetExec(
+        [&frames, until]
+        {
+            ++frames;
+
+            if (std::chrono::steady_clock::now() >= until)
+            {
+                MCInput::PostQuitMessage(0);
+            }
+        });
+    GuiSystem().AddCallback(counter);
+    GuiSystem().Run();
+    GuiSystem().RemoveCallback(*counter);
+
+    // A loaded machine's frames come late, never early.
+    const double hz = 1000.0 / display->Presenter().HoldFrameMs();
+    constexpr double Most = 1.05;
+    CHECK(frames > 1);
+    CHECK(frames <= hz * Most + 2.0);
+}
+
 namespace
 {
     /// <summary>A nanosecond clock reading, for MCScreenPacing's tests.</summary>
@@ -3356,12 +3401,17 @@ TEST_CASE("presenter: frames shown at once with vsync on are held to most of a r
 
     CHECK_EQ(pacing.HoldMs(), 0.0);
 
-    // By the player's choice of no vsync, not a benchmark's, they're limited to a few more than the screen shows.
+    // By the player's choice of no vsync, not a benchmark's, they're limited to one a refresh: each held for what's left
+    // of it, and not at all once late.
     constexpr bool Limited = true;
+    constexpr double SpentMs = 3.0;
     pacing.Limit(Limited);
-    CHECK(NearMs(pacing.HoldMs(), 1000.0 / RefreshHz * MCScreenPacing::UnheldShare));
+    CHECK(NearMs(pacing.HoldMs(), 1000.0 / RefreshHz));
+    CHECK(NearMs(pacing.HoldLeftMs(SpentMs, MsToNs(atMs)), 1000.0 / RefreshHz - SpentMs));
+    CHECK(pacing.HoldLeftMs(1000.0 / RefreshHz + SpentMs, MsToNs(atMs)) < 0.0);
     pacing.Limit(!Limited);
     CHECK_EQ(pacing.HoldMs(), 0.0);
+    CHECK_EQ(pacing.HoldLeftMs(SpentMs, MsToNs(atMs)), 0.0);
 }
 
 /// <summary>

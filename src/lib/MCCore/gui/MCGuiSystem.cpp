@@ -85,9 +85,10 @@ namespace
                          : std::string();
         return std::format("{}x{} pixels at {:.2f} Hz{}, {}, vsync {}, {}", width, height, RefreshOf(display), battles,
                            fullScreen ? "full screen" : "in a window",
-                           GVSync             ? "on"
-                           : GUnlimitedFrames ? "off"
-                                              : "off, limited",
+                           GVSync                               ? "on"
+                           : GUnlimitedFrames                   ? "off"
+                           : display.Presenter().FramesInStep() ? "off, in step with the screen"
+                                                                : "off, limited",
                            display.RendererName());
     }
 
@@ -147,20 +148,25 @@ namespace
 
     /// <summary>
     /// Port-only: while the screen isn't holding the frames (MCScreenPacing), holds the frame started at PerfStartTime
-    /// to the share of a refresh <paramref name="display"/>'s presenter asks, showing the frame presented ahead first;
-    /// nothing while it is, or once the frame has taken that long.
+    /// as long as <paramref name="display"/>'s presenter asks, showing the frame presented ahead first; nothing while it
+    /// is, or once the frame has taken that long.
     /// </summary>
     void HoldUnheldFrame(MCDisplay& display)
     {
-        const double holdMs = display.Presenter().HoldFrameMs();
+        if (CountsPerSecond <= 0)
+        {
+            return;
+        }
+
         const auto spentMs = []
         {
             return static_cast<double>(MCPort::PerformanceCounter() - PerfStartTime) * 1000.0 /
                    static_cast<double>(CountsPerSecond);
         };
 
-        if (holdMs <= 0.0 || CountsPerSecond <= 0 || spentMs() >= holdMs)
+        if (const double tookMs = spentMs(); display.Presenter().HoldFrameLeftMs(tookMs) <= 0.0)
         {
+            display.FrameTook(tookMs);
             return;
         }
 
@@ -168,10 +174,13 @@ namespace
         display.ShowPresented();
 
         // Read again: the frame shown may have reached the screen again (a window restored), which holds it no more.
-        if (const double leftMs = display.Presenter().HoldFrameMs() - spentMs(); leftMs > 0.0)
+        const double tookMs = spentMs();
+        display.FrameTook(tookMs);
+
+        if (const double heldMs = display.Presenter().HoldFrameLeftMs(tookMs); heldMs > 0.0)
         {
             const MCFrameLog::HoldScope held;
-            SDL_DelayPrecise(static_cast<uint64_t>(leftMs * 1e6));
+            SDL_DelayPrecise(static_cast<uint64_t>(heldMs * 1e6));
         }
     }
 }
@@ -816,7 +825,8 @@ auto MCGuiSystem::Run() -> void
         // Port-only: a frame the screen isn't holding (MCScreenPacing: the window covered or its Space sliding away
         // behind a game that keeps running, a screen that stopped taking the frames shown) is held here, to its share
         // of a refresh from the frame's start, so the game neither spins nor waits on the screen; the frame presented
-        // ahead is shown first, as before the 15 fps lock's sleep.
+        // ahead is shown first, as before the 15 fps lock's sleep. Redux HD: without vsync, until the next may start, one
+        // a refresh.
         // A map's trial (main/MCMapTrial.h) has no screen to share: it's never held.
         if (ApplicationActive && !quit && _Display != nullptr && !MCMapTrial::Running())
         {

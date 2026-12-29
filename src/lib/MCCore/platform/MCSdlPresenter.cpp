@@ -4,8 +4,9 @@
 
 namespace
 {
-    /// <summary>SDL's name for its Direct3D 9 renderer.</summary>
+    /// <summary>SDL's names for its Direct3D 9 renderer and the one the processor draws.</summary>
     constexpr const char* Direct3D9Renderer = "direct3d";
+    constexpr const char* ProcessorRenderer = SDL_SOFTWARE_RENDERER;
 
     std::string SdlError(std::string_view what)
     {
@@ -59,7 +60,10 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     SDL_SetRenderVSync(presenter->_Renderer.get(), vsync ? 1 : 0);
     presenter->_VSync = vsync;
-    presenter->_IsDirect3D9 = SDL_strcmp(SDL_GetRendererName(presenter->_Renderer.get()), Direct3D9Renderer) == 0;
+    const std::string_view renderer = SDL_GetRendererName(presenter->_Renderer.get());
+    presenter->_IsDirect3D9 = renderer == Direct3D9Renderer;
+    // Redux HD: both hand Windows a copy of the frame, which its compositor shows; Direct3D 11's frames can go past it.
+    presenter->_Pacing.Composed((presenter->_IsDirect3D9 || renderer == ProcessorRenderer) && WindowsComposes());
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);

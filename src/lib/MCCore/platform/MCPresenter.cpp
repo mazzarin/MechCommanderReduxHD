@@ -2,6 +2,11 @@
 #include "platform/MCPresenter.h"
 #include "platform/MCFrameLog.h"
 
+namespace
+{
+    constexpr double NsPerMs = 1e6;
+}
+
 std::optional<MCRendererKind> MCRendererKindFromName(std::string_view name)
 {
     auto equals = [name](std::string_view other)
@@ -88,14 +93,37 @@ bool MCScreenPacing::Reaches(SDL_WindowFlags flags, uint64_t nowNs)
 
 void MCScreenPacing::Shown(SDL_Window& window, double imageWaitMs, bool vsync)
 {
-    Shown(imageWaitMs, vsync, RefreshOf(window), SDL_GetTicksNS());
+    const uint64_t nowNs = SDL_GetTicksNS();
+    Shown(imageWaitMs, vsync, RefreshOf(window), nowNs);
+
+    if (_Limited && _Composed && _Steps.ReadDue(static_cast<int64_t>(nowNs)))
+    {
+        const MCFrameLog::Scope read("screen.clock");
+        // The clock is the main screen's.
+        const bool onMain = SDL_GetDisplayForWindow(&window) == SDL_GetPrimaryDisplay();
+        Timed(onMain ? WindowsRefreshTimes() : std::nullopt, nowNs);
+    }
+}
+
+void MCScreenPacing::Limit(bool limited)
+{
+    if (limited != std::exchange(_Limited, limited))
+    {
+        _Steps = {};
+    }
+}
+
+void MCScreenPacing::Timed(const std::optional<MCRefreshTimes>& times, uint64_t nowNs)
+{
+    // The frame log's note of the display says a change ("in step with the screen", DisplayDescription).
+    _Steps.Read(times, _RefreshHz, static_cast<int64_t>(nowNs));
 }
 
 void MCScreenPacing::Shown(double imageWaitMs, bool vsync, double refreshHz, uint64_t nowNs)
 {
     _RefreshHz = refreshHz;
     const double refreshMs = 1000.0 / (refreshHz > 0.0 ? refreshHz : FallbackHz);
-    const bool soon = _LastShownNs != 0 && static_cast<double>(nowNs - _LastShownNs) / 1e6 < refreshMs / 2.0;
+    const bool soon = _LastShownNs != 0 && static_cast<double>(nowNs - _LastShownNs) / NsPerMs < refreshMs / 2.0;
     _LastShownNs = nowNs;
     const bool wasUnheld = _Unheld;
 
@@ -136,7 +164,30 @@ double MCScreenPacing::HoldMs() const
         return refreshMs;
     }
 
-    return _Unheld || _Limited ? refreshMs * UnheldShare : 0.0;
+    // Not both: the screen's hold is looked for with vsync on, the limit is for vsync off.
+    return _Limited ? refreshMs : _Unheld ? refreshMs * UnheldShare : 0.0;
+}
+
+void MCScreenPacing::Took(double spentMs)
+{
+    if (_Limited)
+    {
+        _Steps.Took(std::llround(spentMs * NsPerMs));
+    }
+}
+
+double MCScreenPacing::HoldLeftMs(double spentMs, uint64_t nowNs) const
+{
+    const double holdMs = HoldMs();
+
+    if (holdMs <= 0.0 || !_Limited || !_Reached)
+    {
+        return holdMs > 0.0 ? holdMs - spentMs : 0.0;
+    }
+
+    const int64_t startedNs = static_cast<int64_t>(nowNs) - std::llround(spentMs * NsPerMs);
+    const int64_t nextNs = _Steps.NextStartNs(startedNs, std::llround(holdMs * NsPerMs));
+    return static_cast<double>(nextNs - static_cast<int64_t>(nowNs)) / NsPerMs;
 }
 
 uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double takenGapMs)

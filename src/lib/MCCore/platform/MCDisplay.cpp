@@ -845,6 +845,11 @@ void MCDisplay::ShowPresented()
     _Presenter->ShowPresented();
 }
 
+void MCDisplay::FrameTook(double spentMs)
+{
+    _Presenter->FrameTook(spentMs);
+}
+
 void MCDisplay::WaitForGpu()
 {
     _Presenter->WaitForGpu();

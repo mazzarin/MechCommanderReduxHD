@@ -5,6 +5,7 @@
 // presenter. MCVulkanPresenter composites and scales on the GPU (SDL GPU, Vulkan, HLSL shaders); MCSdlPresenter, the
 // software renderer's, composites on the CPU and shows the result with SDL's 2D renderer.
 
+#include "platform/MCRefreshSteps.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCUiDraws.h"
 
@@ -208,7 +209,7 @@ struct MCWindowFrame
 /// held to a refresh of the screen, so the game neither waits nor spins. With vsync on, a screen that stops taking the
 /// frames shown also stops holding them (a compositor that has stopped: the 27 Nov hang's last 48 s ran at 2,180 frames
 /// a second); each is then held to <see cref="UnheldShare"/> of a refresh, so a screen that holds them again shows by
-/// a wait for an image.
+/// a wait for an image. Redux HD: without vsync by the player's choice, the frames start one a refresh (MCRefreshSteps).
 /// </summary>
 class MCScreenPacing
 {
@@ -226,14 +227,42 @@ public:
     void Shown(double imageWaitMs, bool vsync, double refreshHz, uint64_t nowNs);
 
     /// <summary>
-    /// Port-only (Redux HD): frames shown without vsync by the player's choice (<paramref name="limited"/>) are each held to
-    /// <see cref="UnheldShare"/> of a refresh, a few more than the screen shows, so a light screen (the menus) doesn't
-    /// take the whole processor.
+    /// Port-only (Redux HD): frames shown without vsync by the player's choice (<paramref name="limited"/>) start one a
+    /// refresh (<see cref="HoldLeftMs"/>), so the view moves evenly and a light screen (the menus) doesn't take the whole
+    /// processor.
     /// </summary>
-    void Limit(bool limited) { _Limited = limited; }
+    void Limit(bool limited);
 
-    /// <summary>How long (ms) the game's loop holds each frame now: 0 while the screen holds them, or nothing does.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): whether Windows' compositor puts every frame shown on the screen (<paramref name="composed"/>):
+    /// limited frames then start by its clock. Others, a full-screen window's that go past it, start a refresh apart: in
+    /// step, a tear would stand at one height of the screen.
+    /// </summary>
+    void Composed(bool composed) { _Composed = composed; }
+
+    /// <summary>
+    /// Port-only (Redux HD): the compositor's clock as read at <paramref name="nowNs"/> (<see cref="WindowsRefreshTimes"/>;
+    /// none: no reading), for <see cref="HoldLeftMs"/>.
+    /// </summary>
+    void Timed(const std::optional<MCRefreshTimes>& times, uint64_t nowNs);
+
+    /// <summary>Port-only (Redux HD): whether limited frames start by the compositor's clock now.</summary>
+    bool InStep() const { return _Limited && _Steps.InStep(); }
+
+    /// <summary>
+    /// How long (ms) the game's loop holds each frame now: 0 while the screen holds them, or nothing does. Limited frames
+    /// (<see cref="Limit"/>) about this long, a refresh: exactly, <see cref="HoldLeftMs"/>.
+    /// </summary>
     double HoldMs() const;
+
+    /// <summary>
+    /// How much longer (ms) the game's loop holds the frame that has taken <paramref name="spentMs"/> at
+    /// <paramref name="nowNs"/>: 0 or less, no longer. Redux HD: a limited one until the next may start (MCRefreshSteps).
+    /// </summary>
+    double HoldLeftMs(double spentMs, uint64_t nowNs) const;
+
+    /// <summary>Port-only (Redux HD): a frame was done and shown <paramref name="spentMs"/> after its start.</summary>
+    void Took(double spentMs);
 
     /// <summary>The screen's refresh as last seen (Hz; 0 when not known).</summary>
     double RefreshHz() const { return _RefreshHz; }
@@ -259,6 +288,8 @@ private:
     bool _Reached = true;
     bool _Unheld = false;
     bool _Limited = false;
+    bool _Composed = false;
+    MCRefreshSteps _Steps;
     int _SoonShown = 0;
     uint64_t _LastShownNs = 0;
     double _RefreshHz = 0.0;
@@ -403,6 +434,18 @@ public:
     /// while it does.
     /// </summary>
     double HoldFrameMs() const { return _Pacing.HoldMs(); }
+
+    /// <summary>
+    /// Port-only: how much longer (ms) the loop holds the frame that has taken <paramref name="spentMs"/> so far; 0 or
+    /// less: no longer (MCScreenPacing::HoldLeftMs).
+    /// </summary>
+    double HoldFrameLeftMs(double spentMs) const { return _Pacing.HoldLeftMs(spentMs, SDL_GetTicksNS()); }
+
+    /// <summary>Port-only (Redux HD): a frame was done and shown <paramref name="spentMs"/> after its start.</summary>
+    void FrameTook(double spentMs) { _Pacing.Took(spentMs); }
+
+    /// <summary>Port-only (Redux HD): whether the frames, shown without vsync, start by Windows' compositor's clock.</summary>
+    bool FramesInStep() const { return _Pacing.InStep(); }
 
     /// <summary>
     /// Port-only: the frame being drawn as the display will show it (its view, output size and sharp screen; set by

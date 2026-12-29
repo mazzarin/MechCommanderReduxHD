@@ -523,6 +523,9 @@
     <ClCompile Include="tests\RangeRingsTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\RefreshStepsTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\ReleaseCopyTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
