@@ -5,6 +5,7 @@
 #include "MCVersion.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSdlHandle.h"
+#include "platform/MCWindowIcon.h"
 
 #include <array>
 #include <cctype>
@@ -100,11 +101,6 @@ namespace
     /// past this it just waits for it (the next start resumes the download).
     /// </summary>
     constexpr std::chrono::seconds StopWait{1};
-
-#ifdef __linux__
-    /// <summary>The AppImage's icon, from the programs' folder.</summary>
-    constexpr std::string_view IconFile = "../share/icons/hicolor/256x256/apps/MCRedux.png";
-#endif
 
     struct MCColor
     {
@@ -408,24 +404,6 @@ namespace
         MCQuestion _Question;
     };
 
-    /// <summary>
-    /// Linux: the game's icon on <paramref name="window"/>, from the AppImage's own folders (src/linux/appimage.sh): no
-    /// desktop knows it there. A build's folder has none.
-    /// </summary>
-    void SetIcon([[maybe_unused]] SDL_Window& window)
-    {
-#ifdef __linux__
-        const char* const programs = SDL_GetBasePath();
-        const std::string file = std::format("{}{}", programs != nullptr ? programs : "", IconFile);
-        const MCSdlHandle<SDL_Surface> icon(SDL_LoadPNG(file.c_str()));
-
-        if (icon == nullptr || !SDL_SetWindowIcon(&window, icon.get()))
-        {
-            SDL_Log("First start: the window has no icon of the game's: %s", SDL_GetError());
-        }
-#endif
-    }
-
     /// <summary>The window and its renderer, closed as it goes.</summary>
     class MCOpenWindow
     {
@@ -461,7 +439,7 @@ namespace
 
             if (options.Painted)
             {
-                SetIcon(*window);
+                MCTakeWindowIcon(*window);
 
                 if (auto painting = MCFirstStartPainting::Make(*window, *renderer, hidden, options.Scale))
                 {

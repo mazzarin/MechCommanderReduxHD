@@ -8,6 +8,7 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCSdlPresenter.h"
 #include "platform/MCVulkanPresenter.h"
+#include "platform/MCWindowIcon.h"
 #include "sprite/MCHdArt.h"
 
 namespace
@@ -143,6 +144,7 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
     }
 
     display->_Window = std::shared_ptr<SDL_Window>(window, &SDL_DestroyWindow);
+    MCTakeWindowIcon(*window);
 
     MCPresentation presentation;
     presentation.IntegerScale = options.IntegerScale;
