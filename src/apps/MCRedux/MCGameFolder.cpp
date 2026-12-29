@@ -77,6 +77,11 @@ namespace
     constexpr std::array<std::string_view, 2> UpdaterFolders = {MCContentList::UpdateFolder,
                                                                 MCContentList::BackupFolder};
     constexpr const char* DialogTitle = "MechCommander Redux";
+    /// <summary>The game's name in its painted window (MCAskOptions::Painted).</summary>
+    constexpr std::string_view PaintedProduct = "MechCommander Redux HD";
+    /// <summary>That window's headings: with no copy found, and with several.</summary>
+    constexpr std::string_view NoneFoundHeading = "THE GAME'S FILES ARE NEEDED";
+    constexpr std::string_view WhichCopyHeading = "WHICH COPY OF MECHCOMMANDER GOLD?";
     constexpr const char* QuitText = "Quit";
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
     constexpr const char* ChooseFolderText = "Choose Folder\xE2\x80\xA6";
@@ -91,7 +96,7 @@ namespace
     /// <summary>What the question says once the folder dialog it needs can't be shown (MCAskOptions::OwnWindow).</summary>
     constexpr std::string_view NoFolderDialogText =
         "This desktop can't show a folder dialog. Put the game's folder in the Games folder of your home folder, or "
-        "start MechCommander Redux from a terminal with --data and the folder.";
+        "start MechCommander Redux HD from a terminal with --data and the folder.";
 #if defined(_WIN32)
     /// <summary>
     /// Where the original's installer (32-bit, so in the registry's 32-bit view) recorded the game folder: its own
@@ -348,6 +353,31 @@ namespace
     }
 #endif
 
+    /// <summary>The copies the question lists, numbered, each on a line of its own.</summary>
+    std::string Numbered(std::span<const std::filesystem::path> listed)
+    {
+        std::string text;
+
+        for (size_t i = 0; i < listed.size(); i++)
+        {
+            text += std::format("\n{}. {}", i + 1, ToUtf8(listed[i]));
+        }
+
+        return text;
+    }
+
+    /// <summary>How to choose again another time, in a paragraph of its own (Windows: nothing).</summary>
+    std::string ChooseAgain([[maybe_unused]] std::string_view product)
+    {
+#if defined(__APPLE__)
+        return std::format("\n\nTo choose again later, hold Option (\xE2\x8C\xA5) while {} opens.", product);
+#elif defined(__linux__)
+        return std::format("\n\nTo choose again later, start {} with {}=1 set.", product, ChooseVariable);
+#else
+        return {};
+#endif
+    }
+
     /// <summary>
     /// What the question says, naming the <paramref name="listed"/> copies, and the download when it's offered
     /// (<paramref name="offersDownload"/>) with none.
@@ -368,19 +398,26 @@ namespace
                    "that holds it.";
         }
 
-        std::string text = "Which copy of MechCommander Gold should MechCommander Redux play?\n";
+        return std::format("Which copy of MechCommander Gold should MechCommander Redux play?\n{}{}", Numbered(listed),
+                           ChooseAgain(DialogTitle));
+    }
 
-        for (size_t i = 0; i < listed.size(); i++)
+    /// <summary>What the painted window says under its heading, as <see cref="QuestionText"/>.</summary>
+    std::string PaintedText(std::span<const std::filesystem::path> listed, bool offersDownload)
+    {
+        if (listed.empty())
         {
-            text += std::format("\n{}. {}", i + 1, ToUtf8(listed[i]));
+            return offersDownload ? "Download them, or choose the folder MechCommander Gold is in."
+                                  : "Choose the folder MechCommander Gold is in.";
         }
 
-#if defined(__APPLE__)
-        text += "\n\nTo choose again later, hold Option (\xE2\x8C\xA5) while MechCommander Redux opens.";
-#elif defined(__linux__)
-        text += std::format("\n\nTo choose again later, start MechCommander Redux with {}=1 set.", ChooseVariable);
-#endif
-        return text;
+        return Numbered(listed).substr(1) + ChooseAgain(PaintedProduct);
+    }
+
+    /// <summary><paramref name="question"/>, after <paramref name="notice"/> when there's one.</summary>
+    std::string WithNotice(std::string_view notice, std::string question)
+    {
+        return notice.empty() ? question : std::format("{}\n\n{}", notice, question);
     }
 
     /// <summary>A button's word as the game's own window letters it: upper case, and nothing its letters lack.</summary>
@@ -433,8 +470,34 @@ namespace
                            OtherFolderButton, listed.empty() ? ChooseFolderText : OtherFolderText});
         buttons.push_back({SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, QuitButton, QuitText});
 
-        const std::string question = QuestionText(listed, offersDownload);
-        const std::string text = notice.empty() ? question : std::format("{}\n\n{}", notice, question);
+        // The game's own windows' words for the buttons, and the button an answer of theirs is.
+        std::vector<std::string> words;
+
+        for (const SDL_MessageBoxButtonData& button : buttons)
+        {
+            // (A copy's name stays as its folder's.)
+            words.push_back(button.buttonID >= 0 ? button.text : OwnWindowLabel(button.text));
+        }
+
+        const std::vector<std::string_view> shown(words.begin(), words.end());
+        const auto pressedBy = [&buttons](std::optional<size_t> answer)
+        { return answer && *answer < buttons.size() ? buttons[*answer].buttonID : QuitButton; };
+
+        if (options.Painted)
+        {
+            const auto answer = options.Painted(listed.empty() ? NoneFoundHeading : WhichCopyHeading,
+                                                WithNotice(notice, PaintedText(listed, offersDownload)), shown);
+
+            if (answer)
+            {
+                return pressedBy(*answer);
+            }
+
+            SDL_Log("The game's own window can't ask where MechCommander Gold is (%s): a message box does",
+                    answer.error().c_str());
+        }
+
+        const std::string text = WithNotice(notice, QuestionText(listed, offersDownload));
         SDL_MessageBoxData box{};
         box.flags = SDL_MESSAGEBOX_INFORMATION;
         box.title = DialogTitle;
@@ -454,15 +517,6 @@ namespace
         }
 
         SDL_Log("No message box can ask where MechCommander Gold is (%s): the game's own window does", SDL_GetError());
-        std::vector<std::string> words;
-
-        for (const SDL_MessageBoxButtonData& button : buttons)
-        {
-            // (A copy's name stays as its folder's.)
-            words.push_back(button.buttonID >= 0 ? button.text : OwnWindowLabel(button.text));
-        }
-
-        const std::vector<std::string_view> shown(words.begin(), words.end());
         const auto answer = options.OwnWindow(text, shown);
 
         if (!answer)
@@ -470,7 +524,7 @@ namespace
             return std::unexpected(std::format("Couldn't ask where MechCommander Gold is: {}", answer.error()));
         }
 
-        return *answer && **answer < buttons.size() ? buttons[**answer].buttonID : QuitButton;
+        return pressedBy(*answer);
     }
 
     /// <summary>The folder dialog's answer, set by its callback (on Windows, from another thread).</summary>
@@ -541,7 +595,7 @@ namespace
 
     /// <summary>
     /// Says that <paramref name="folder"/> holds no copy of the game, in a message box unless there are none (<paramref
-    /// name="noBoxes"/>, the tests').
+    /// name="noBoxes"/>: the painted window's question says it, and the tests').
     /// </summary>
     /// <returns>Empty once said, or what the question says as it's asked again where no message box can be shown.</returns>
     std::string ReportNoneIn(const std::filesystem::path& folder, bool noBoxes)
@@ -550,7 +604,13 @@ namespace
         const std::string text =
             std::format("{}\n\nChoose the folder it's installed in: the one with SYSTEM.CFG and MCX.EXE.", none);
 
-        if (!noBoxes && SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
+        if (noBoxes)
+        {
+            SDL_Log("%s", none.c_str());
+            return none;
+        }
+
+        if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
         {
             return {};
         }
@@ -1121,7 +1181,8 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
     listed.resize(std::min(listed.size(), MaxListed));
     std::string notice = options.Notice;
     // Linux's question looks closer at what's picked (MCAskOptions); the Mac's and Windows' answers stay as they were.
-    const bool looksCloser = static_cast<bool>(options.OwnWindow);
+    const bool looksCloser = options.OwnWindow || options.Painted;
+    const bool noBoxes = options.NoSystemWindows || options.Painted;
 
     for (;;)
     {
@@ -1157,7 +1218,7 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
             // The question may have stood for long: a copy gone since is none to start, nor a place for a download.
             if (looksCloser && !HasGameData(copy))
             {
-                notice = ReportNoneIn(copy, options.NoSystemWindows);
+                notice = ReportNoneIn(copy, noBoxes);
                 continue;
             }
 
@@ -1177,7 +1238,7 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
 
         if (!picked)
         {
-            if (!options.OwnWindow)
+            if (!looksCloser)
             {
                 return std::unexpected(picked.error());
             }
@@ -1209,7 +1270,7 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
 
         if (inside.empty())
         {
-            notice = ReportNoneIn(*picked, options.NoSystemWindows);
+            notice = ReportNoneIn(*picked, noBoxes);
             continue;
         }
 

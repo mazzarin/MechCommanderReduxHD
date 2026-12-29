@@ -215,6 +215,17 @@ namespace
                                  std::string(MessageTitle).c_str(), text.c_str(), nullptr);
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): whether the start's windows wear the shared installer's look, one window from the question to
+    /// the download's end (MCFirstStartPainting.h): Linux's, which has no installer.
+    /// </summary>
+    constexpr bool PaintsStart =
+#ifdef __linux__
+        true;
+#else
+        false;
+#endif
+
 #ifdef __linux__
     /// <summary>
     /// The start's messages and its question in the game's own window (MCFirstStart::Ask), where the desktop shows no
@@ -302,16 +313,22 @@ namespace
 #ifdef __linux__
     /// <summary>
     /// Linux's question of which copy to play (MCGameFolder::Ask), with the game's download offered into <paramref
-    /// name="install"/>, where <paramref name="offersDownload"/>: in the game's own window where the desktop shows no
-    /// message box. An install there that has lost its game is told of: there's no setup to run again, and the download
-    /// gets what's missing. A folder picked where a download isn't finished goes on with it, in a build that updates its
-    /// content (<paramref name="contentUpdates"/>).
+    /// name="install"/>, where <paramref name="offersDownload"/>: in the start's painted <paramref name="window"/>; else
+    /// in a message box, or in a plain window where the desktop shows none. An install there that has lost its game is
+    /// told of: there's no setup to run again, and the download gets what's missing. A folder picked where a download
+    /// isn't finished goes on with it, in a build that updates its content (<paramref name="contentUpdates"/>).
     /// </summary>
     MCGameFolder::MCAskOptions LinuxQuestion(const std::filesystem::path& install, bool offersDownload,
-                                             bool contentUpdates)
+                                             bool contentUpdates, MCFirstStart::MCKeptWindow& window)
     {
         using MCContentUpdater::MCSetupInstall;
         MCGameFolder::MCAskOptions options{
+            .Painted =
+                [&window](std::string_view heading, std::string_view text, std::span<const std::string_view> buttons)
+            {
+                return MCFirstStart::TryAsk(heading, text, buttons,
+                                            {.MostLines = MostQuestionLines, .Painted = PaintsStart, .Kept = window});
+            },
             .OwnWindow = [](std::string_view text, std::span<const std::string_view> buttons)
             { return MCFirstStart::TryAsk(WhichGameHeading, text, buttons, {.MostLines = MostQuestionLines}); },
             .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
@@ -350,10 +367,12 @@ namespace
     /// for next time. On Linux, where the question chose the download, the folder chosen last time comes before one a
     /// download waits in, the current and the program's folder too, and MCREDUX_CHOOSE_FOLDER before both. The folder is
     /// empty when the player quits; an error naming every folder tried when --data names no game (a script gets no
-    /// questions), or why the question can't be asked.
+    /// questions), or why the question can't be asked. Linux's question opens <paramref name="window"/>, and leaves it
+    /// open.
     /// </summary>
     std::expected<MCGameFound, std::string> FindGameData(const std::filesystem::path& dataArgument,
-                                                         const std::filesystem::path& userFolder, bool contentUpdates)
+                                                         const std::filesystem::path& userFolder, bool contentUpdates,
+                                                         [[maybe_unused]] MCFirstStart::MCKeptWindow& window)
     {
         std::vector<std::filesystem::path> candidates;
 
@@ -456,7 +475,7 @@ namespace
             // on where one stopped and gets what an install there has lost.
             const bool offersDownload = contentUpdates && !install.empty() &&
                                         (!MCGameFolder::HasGameData(install) || AwaitsInstall(install, contentUpdates));
-            question = LinuxQuestion(install, offersDownload, contentUpdates);
+            question = LinuxQuestion(install, offersDownload, contentUpdates, window);
 #else
             const bool offersDownload = false;
 #endif
@@ -796,11 +815,12 @@ namespace
 
     /// <summary>
     /// The start's content step (MCContentAtStart.h) for the copy in <paramref name="options"/>, its windows copying
-    /// <paramref name="log"/> for the player who asks (MCFirstStart::MCCopyKeys).
+    /// <paramref name="log"/> for the player who asks (MCFirstStart::MCCopyKeys); where they're painted
+    /// (<see cref="PaintsStart"/>), all in <paramref name="window"/>.
     /// </summary>
     MCContentAtStart::MCStart StartFor(const MCLaunchOptions& options,
                                        const std::vector<MCSignedFile::MCPublicKey>& rootKeys,
-                                       const MCFirstStart::MCStartLog& log)
+                                       const MCFirstStart::MCStartLog& log, MCFirstStart::MCKeptWindow& window)
     {
         return {.GameFolder = options.DataFolder,
                 .RunningBuild = MC_VERSION_BUILD,
@@ -811,7 +831,9 @@ namespace
                 // Linux's question offers it: there's no setup to run again.
                 .NoSetup = true,
 #endif
-                .Window = {.Log = log}};
+                .Window = {.Log = log,
+                           .Painted = PaintsStart,
+                           .Kept = PaintsStart ? MCOptionalRef<MCFirstStart::MCKeptWindow>(window) : std::nullopt}};
     }
 
     /// <summary>
@@ -834,6 +856,7 @@ namespace
         }
 
         const MCFirstStart::MCStartLog log;
+        MCFirstStart::MCKeptWindow window;
         const std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
 
 #ifdef __linux__
@@ -861,7 +884,7 @@ namespace
         const std::unique_ptr<MCUpdateLock> gameLock =
             rootKeys.empty() ? nullptr : MCUpdateLock::Open(options.DataFolder, MCUpdateLock::GameLock);
         SDL_Log("Getting the content for %s", MCFileSystem::ToUtf8(options.DataFolder).c_str());
-        return MCContentAtStart::GetContentOnly(StartFor(options, rootKeys, log),
+        return MCContentAtStart::GetContentOnly(StartFor(options, rootKeys, log, window),
                                                 gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock)
                                                                     : std::nullopt);
     }
@@ -1132,10 +1155,14 @@ int main(int argc, char** argv)
     // A build that updates its content carries the root keys.
     std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
     const bool contentUpdates = !rootKeys.empty();
-    const auto gameFound = FindGameData(options->DataFolder, options->UserFolder, contentUpdates);
+    // The start's painted window, closed before the game's own opens, before what a message box says, and before SDL ends.
+    MCFirstStart::MCKeptWindow startWindow;
+    const auto gameFound = FindGameData(options->DataFolder, options->UserFolder, contentUpdates, startWindow);
 
     if (!gameFound || gameFound->Folder.empty())
     {
+        startWindow.Close();
+
         if (!gameFound)
         {
             ReportEarlyStop(gameFound.error(), UsageText);
@@ -1202,10 +1229,11 @@ int main(int argc, char** argv)
         gameLock != nullptr ? MCOptionalRef<MCUpdateLock>(*gameLock) : std::nullopt;
     // The start's log, kept until the game opens, for its windows to copy (the game keeps none on Windows).
     MCFirstStart::MCStartLog startLog;
-    const MCContentAtStart::MCStart start = StartFor(*options, rootKeys, startLog);
+    const MCContentAtStart::MCStart start = StartFor(*options, rootKeys, startLog, startWindow);
 
     if (played.Updates && !MCContentAtStart::SwapStaged(start, options->GameCommandLine, heldLock))
     {
+        startWindow.Close();
         SDL_Quit();
         return 1;
     }
@@ -1223,9 +1251,11 @@ int main(int argc, char** argv)
     {
         // The content the game can't play without comes first (the art a program installed alone came for doesn't: the
         // updater downloads it once the game is open). The player who quit leaves cleanly; the next start carries on.
-        if (const MCContentAtStart::MCOutcome got =
-                MCContentAtStart::BeforeOpening(start, options->GameCommandLine, heldLock, *installed);
-            got != MCContentAtStart::MCOutcome::Play)
+        const MCContentAtStart::MCOutcome got =
+            MCContentAtStart::BeforeOpening(start, options->GameCommandLine, heldLock, *installed);
+        startWindow.Close();
+
+        if (got != MCContentAtStart::MCOutcome::Play)
         {
             SDL_Quit();
             return got == MCContentAtStart::MCOutcome::Quit ? 0 : 1;
@@ -1254,6 +1284,7 @@ int main(int argc, char** argv)
         }
     }
 
+    startWindow.Close();
     startLog.Stop();
     MCFileSystem::SetGameRoot(options->DataFolder);
     MCFileSystem::SetUserRoot(options->UserFolder);

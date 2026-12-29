@@ -958,6 +958,12 @@
     <CopyFileToFolders Include="..\..\res\ui\art\wide_lsbdw04_0.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\first_start.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\first_start.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="MCRedux.rc" />
@@ -979,6 +985,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCFirstStart.cpp" />
+    <ClCompile Include="MCFirstStartPainting.cpp" />
     <ClCompile Include="MCGameFolder.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1020,6 +1027,8 @@
     <ClInclude Include="MCDisplayDriver.h" />
     <ClInclude Include="MCEditorApp.h" />
     <ClInclude Include="MCFirstStart.h" />
+    <ClInclude Include="MCFirstStartLook.h" />
+    <ClInclude Include="MCFirstStartPainting.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCIceTrial.h" />

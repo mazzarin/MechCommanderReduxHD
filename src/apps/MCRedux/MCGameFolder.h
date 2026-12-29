@@ -290,7 +290,7 @@ namespace MCGameFolder
 
     /// <summary>
     /// How the question is asked on a system that may have no message box or folder dialog for it (Linux: some desktops
-    /// show neither without another package), and what it says besides. With <see cref="OwnWindow"/> it also looks closer
+    /// show neither without another package), and what it says besides. In a window of the game's own it also looks closer
     /// at what's picked: a listed copy must still be there, a search cut short takes no copy for the only one, and what's
     /// in the updater's own folders is no copy.
     /// </summary>
@@ -298,6 +298,14 @@ namespace MCGameFolder
     {
         /// <summary>Said above the question the first time it's asked.</summary>
         std::string Notice;
+        /// <summary>
+        /// Port-only (Redux HD): asks in the game's own painted window (MCFirstStartPainting.h) before any message box:
+        /// the heading, the text and the buttons, giving the one pressed, none when it's closed, or why it can't be shown.
+        /// Then the message box asks, and says nothing before that.
+        /// </summary>
+        std::function<std::expected<std::optional<size_t>, std::string>(std::string_view heading, std::string_view text,
+                                                                        std::span<const std::string_view> buttons)>
+            Painted;
         /// <summary>
         /// Asks in a window of the game's own when no message box can be shown: the text and the buttons, giving the one
         /// pressed, none when it's closed, or why it can't be shown either. Without it that ends the question, as a

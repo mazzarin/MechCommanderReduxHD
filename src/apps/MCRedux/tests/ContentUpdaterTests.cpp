@@ -4,6 +4,7 @@
 #include "MCMenusPictures.h"
 #include "../MCContentAtStart.h"
 #include "../MCFirstStart.h"
+#include "../MCFirstStartPainting.h"
 #include "../MCGameFolder.h"
 #include "../MCHttpGet.h"
 #include "MCTest.h"
@@ -4707,6 +4708,31 @@ namespace
 
         return true;
     }
+
+    /// <summary>Presses <paramref name="key"/> for the next window to find.</summary>
+    void PushKey(SDL_Keycode key)
+    {
+        SDL_Event event{};
+        event.type = SDL_EVENT_KEY_DOWN;
+        event.key.key = key;
+        event.key.down = true;
+        REQUIRE(SDL_PushEvent(&event));
+    }
+
+    /// <summary>Clicks at (<paramref name="x"/>, <paramref name="y"/>), in the window's points, for the next window.</summary>
+    void PushClick(float x, float y)
+    {
+        for (const SDL_EventType type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
+        {
+            SDL_Event event{};
+            event.type = type;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            event.button.x = x;
+            event.button.y = y;
+            REQUIRE(SDL_PushEvent(&event));
+        }
+    }
 }
 
 TEST_CASE(
@@ -5861,16 +5887,7 @@ TEST_CASE_ISOLATED(
     constexpr float SecondRow = 168;
     const auto clicked = [&](float across)
     {
-        for (const SDL_EventType type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
-        {
-            SDL_Event event{};
-            event.type = type;
-            event.button.button = SDL_BUTTON_LEFT;
-            event.button.x = across;
-            event.button.y = SecondRow;
-            REQUIRE(SDL_PushEvent(&event));
-        }
-
+        PushClick(across, SecondRow);
         return MCFirstStart::Ask("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true});
     };
 
@@ -5941,6 +5958,437 @@ TEST_CASE_ISOLATED("first start: a question whose window can't open is an error,
     SDL_Quit();
 }
 
+namespace
+{
+    /// <summary>
+    /// Linux's painted question as MCGameFolder::Ask puts it, of <paramref name="copies"/> copies deep in Bottles' folders
+    /// (none: the game's files are needed), its line about choosing again Linux's on any system.
+    /// </summary>
+    struct MCPaintedQuestion
+    {
+        std::string Heading;
+        std::string Text;
+        std::vector<std::string> Words;
+
+        explicit MCPaintedQuestion(size_t copies)
+        {
+            constexpr std::array<std::string_view, 4> Bottles = {"MCG", "Expansion with every fan campaign", "Mods",
+                                                                 "Old"};
+            const std::filesystem::path bottles = "/home/player/.var/app/com.usebottles.bottles/data/bottles/bottles";
+            std::vector<std::filesystem::path> found;
+
+            for (const std::string_view bottle : Bottles | std::views::take(copies))
+            {
+                found.push_back(bottles / bottle / "drive_c/Program Files/MicroProse/MechCommander Gold");
+            }
+
+            const auto keep = [this](std::string_view heading, std::string_view text,
+                                     std::span<const std::string_view> buttons) -> std::optional<size_t>
+            {
+                Heading = heading;
+                Text = text;
+                Words.assign(buttons.begin(), buttons.end());
+                return std::nullopt;
+            };
+
+            const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+            REQUIRE(MCGameFolder::Ask(found, install, {.Painted = keep, .NoSystemWindows = true}).has_value());
+
+            if (!found.empty())
+            {
+                Text = std::format("{}\n\nTo choose again later, start MechCommander Redux HD with "
+                                   "MCREDUX_CHOOSE_FOLDER=1 set.",
+                                   std::string_view(Text).substr(0, Text.find("\n\n")));
+            }
+        }
+
+        std::vector<std::string_view> Buttons() const { return {Words.begin(), Words.end()}; }
+    };
+
+    /// <summary>The scales a desktop may draw at: pixels a unit of the painted window.</summary>
+    constexpr std::array<float, 4> PaintedScales = {1.0f, 1.25f, 1.5f, 2.0f};
+
+    /// <summary>The painted look's windows for the tests, at <paramref name="scale"/> pixels a unit.</summary>
+    MCFirstStart::MCWindowOptions PaintedWindow(std::optional<size_t> answer, float scale, std::string_view shot = {})
+    {
+        MCFirstStart::MCWindowOptions options =
+            TestWindow(answer, shot.empty() ? std::string() : std::format("painted {} at {}", shot, scale));
+        options.Painted = true;
+        options.Scale = scale;
+        return options;
+    }
+
+    /// <summary>A hidden window with the painted look on it, or none, the test skipped, where it can't open.</summary>
+    struct MCPaintedLook
+    {
+        MCSdlHandle<SDL_Window> Window;
+        MCSdlHandle<SDL_Renderer> Renderer;
+        std::unique_ptr<MCFirstStartPainting> Look;
+
+        explicit MCPaintedLook(float scale)
+        {
+            SDL_Window* window = nullptr;
+            SDL_Renderer* renderer = nullptr;
+
+            if (!SDL_CreateWindowAndRenderer("", MCFirstStartPainting::Width, MCFirstStartPainting::Height,
+                                             SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
+            {
+                MCTest::ReportSkip(std::format("the window can't open: {}", SDL_GetError()));
+                return;
+            }
+
+            Window.reset(window);
+            Renderer.reset(renderer);
+            auto made = MCFirstStartPainting::Make(*window, *renderer, true, scale);
+            REQUIRE(made.has_value());
+            Look = std::move(*made);
+        }
+
+        /// <summary>The window, in its points.</summary>
+        SDL_FRect Whole() const
+        {
+            int width = 0;
+            int height = 0;
+            REQUIRE(SDL_GetWindowSize(Window.get(), &width, &height));
+            return {0, 0, static_cast<float>(width), static_cast<float>(height)};
+        }
+    };
+
+    /// <summary>Whether <paramref name="inner"/> is inside <paramref name="outer"/>, to a pixel's rounding.</summary>
+    bool Inside(const SDL_FRect& inner, const SDL_FRect& outer)
+    {
+        constexpr float Rounding = 1.0f;
+        return inner.x >= outer.x - Rounding && inner.y >= outer.y - Rounding &&
+               inner.x + inner.w <= outer.x + outer.w + Rounding && inner.y + inner.h <= outer.y + outer.h + Rounding;
+    }
+
+    /// <summary>The colours a frame with the painting has at the least.</summary>
+    constexpr size_t PaintedColours = 500;
+
+    /// <summary>
+    /// The colours <paramref name="shot"/> has, counted up to a few hundred: a blank window has one or two, the painting
+    /// thousands.
+    /// </summary>
+    size_t ColoursIn(const std::filesystem::path& shot)
+    {
+        const MCSdlHandle<SDL_Surface> frame(SDL_LoadBMP(MCFileSystem::ToUtf8(shot).c_str()));
+        REQUIRE(frame != nullptr);
+        std::set<std::array<Uint8, 3>> colours;
+
+        for (int y = 0; y < frame->h && colours.size() < PaintedColours; ++y)
+        {
+            for (int x = 0; x < frame->w; ++x)
+            {
+                std::array<Uint8, 3> colour{};
+                SDL_ReadSurfacePixel(frame.get(), x, y, &colour[0], &colour[1], &colour[2], nullptr);
+                colours.insert(colour);
+            }
+        }
+
+        return colours.size();
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted question keeps its words and buttons inside the window, none over another, "
+    "with no copy found, one, two and the most, at any scale")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    for (const float scale : PaintedScales)
+    {
+        for (const size_t copies : {0, 1, 2, 4})
+        {
+            const MCPaintedLook painted(scale);
+
+            if (painted.Look == nullptr)
+            {
+                SDL_Quit();
+                return;
+            }
+
+            const MCPaintedQuestion question(copies);
+            const std::vector<std::string_view> words = question.Buttons();
+            REQUIRE_EQ(words.size(), copies + 3);
+            painted.Look->Ask(question.Text, words, MCFirstStart::MostLines);
+            painted.Look->DrawQuestion(question.Heading, 0);
+
+            const SDL_FRect whole = painted.Whole();
+            const SDL_FRect heading = painted.Look->PlaceOf("heading");
+            const SDL_FRect say = painted.Look->PlaceOf("say");
+            const std::vector<SDL_FRect> buttons = painted.Look->Buttons();
+            REQUIRE_EQ(buttons.size(), words.size());
+            CHECK(Inside(heading, whole));
+            CHECK(Inside(say, whole));
+            CHECK(say.h > 0);
+            CHECK(heading.y + heading.h <= say.y + 1);
+            // The painting has its least height, in the window's points, to a pixel's rounding.
+            CHECK(painted.Look->PlaceOf("foot").y + 1 >=
+                  MCFirstStartPainting::LeastPainting * whole.w / MCFirstStartPainting::Width);
+
+            for (size_t i = 0; i < buttons.size(); ++i)
+            {
+                CHECK(Inside(buttons[i], whole));
+                CHECK(buttons[i].y >= say.y + say.h);
+                CHECK(buttons[i].w > buttons[i].h);
+
+                for (size_t j = 0; j < i; ++j)
+                {
+                    CHECK(!SDL_HasRectIntersectionFloat(&buttons[i], &buttons[j]));
+                }
+            }
+        }
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted progress keeps its lines inside the window, one under another, at any scale")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    for (const float scale : PaintedScales)
+    {
+        const MCPaintedLook painted(scale);
+
+        if (painted.Look == nullptr)
+        {
+            SDL_Quit();
+            return;
+        }
+
+        painted.Look->ShowProgress();
+
+        // The longest line the amount's place has, then a download half way.
+        for (const std::string amount : {"Checking what's already downloaded.", "3.2 GB of 6.5 GB"})
+        {
+            painted.Look->DrawProgress({.Heading = "GETTING THE GAME READY",
+                                        .Amount = amount,
+                                        .Under = "12.3 MB/S \xC2\xB7 ABOUT 8 MIN LEFT",
+                                        .Share = 0.5f});
+            const SDL_FRect whole = painted.Whole();
+            const SDL_FRect heading = painted.Look->PlaceOf("heading");
+            const SDL_FRect right = painted.Look->PlaceOf("amount");
+            const SDL_FRect bar = painted.Look->PlaceOf("bar");
+            const SDL_FRect done = painted.Look->PlaceOf("done");
+            const SDL_FRect under = painted.Look->PlaceOf("under");
+
+            for (const SDL_FRect& part : {heading, right, bar, under})
+            {
+                CHECK(Inside(part, whole));
+            }
+
+            CHECK(heading.x + heading.w <= right.x);
+            CHECK(heading.y + heading.h <= bar.y);
+            CHECK(bar.y + bar.h <= under.y);
+            CHECK(Inside(done, bar));
+            CHECK(std::abs(done.w - bar.w / 2) <= 1);
+        }
+
+        if (const std::filesystem::path shot = PaintedWindow(std::nullopt, scale, "progress with its speed").Shot;
+            !shot.empty())
+        {
+            const MCSdlHandle<SDL_Surface> frame(SDL_RenderReadPixels(painted.Renderer.get(), nullptr));
+            REQUIRE(frame != nullptr);
+            CHECK(SDL_SaveBMP(frame.get(), MCFileSystem::ToUtf8(shot).c_str()));
+        }
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted question is answered by the keys and by a click, and closing it is no answer")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    constexpr float Scale = 1.0f;
+    const MCPaintedQuestion question(2);
+    const std::vector<std::string_view> words = question.Buttons();
+    std::vector<SDL_FRect> places;
+
+    {
+        const MCPaintedLook painted(Scale);
+
+        if (painted.Look == nullptr)
+        {
+            SDL_Quit();
+            return;
+        }
+
+        painted.Look->Ask(question.Text, words, MCFirstStart::MostLines);
+        places = painted.Look->Buttons();
+
+        // The menus' RmlUi is one per program, and held here: the question is asked in the plain look.
+        CHECK(MCFirstStart::TryAsk(question.Heading, question.Text, words, PaintedWindow(1, Scale)).value() ==
+              std::optional<size_t>(1));
+    }
+
+    const auto asked = [&]
+    { return MCFirstStart::TryAsk(question.Heading, question.Text, words, PaintedWindow(std::nullopt, Scale)); };
+    const auto pressed = [&](std::initializer_list<SDL_Keycode> keys)
+    {
+        std::ranges::for_each(keys, PushKey);
+        return asked();
+    };
+
+    using MCAnswer = std::expected<std::optional<size_t>, std::string>;
+
+    // At the screen's own scale, whatever it is.
+    MCFirstStart::MCWindowOptions onScreen = PaintedWindow(0, Scale);
+    onScreen.Scale.reset();
+    CHECK(MCFirstStart::TryAsk(question.Heading, question.Text, words, onScreen) == MCAnswer(0));
+
+    CHECK(pressed({SDLK_RETURN}) == MCAnswer(0));
+    CHECK(pressed({SDLK_RIGHT, SDLK_RETURN}) == MCAnswer(1));
+    CHECK(pressed({SDLK_LEFT, SDLK_RETURN}) == MCAnswer(words.size() - 1));
+    CHECK(pressed({SDLK_ESCAPE}) == MCAnswer(words.size() - 1));
+
+    for (size_t i = 0; i < places.size(); ++i)
+    {
+        PushClick(places[i].x + places[i].w / 2, places[i].y + places[i].h / 2);
+        CHECK(asked() == MCAnswer(i));
+    }
+
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    REQUIRE(SDL_PushEvent(&quit));
+    CHECK(asked() == MCAnswer(std::nullopt));
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: the painted window shows the question, the download and its failure one after another, "
+    "the painting over each")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    const MCScratchFolder scratch(Group, "painted window");
+
+    for (const float scale : PaintedScales)
+    {
+        MCFirstStart::MCKeptWindow kept;
+        // Each frame saved, for --shots where it's given.
+        const auto window = [&](std::optional<size_t> answer, std::string_view shot)
+        {
+            MCFirstStart::MCWindowOptions options = PaintedWindow(answer, scale, shot);
+            options.Kept = kept;
+
+            if (options.Shot.empty())
+            {
+                options.Shot = scratch.Path() / std::format("{} at {}.bmp", shot, scale);
+            }
+
+            return options;
+        };
+
+        for (const size_t copies : {0, 2, 4})
+        {
+            const MCPaintedQuestion question(copies);
+            const auto options = window(0, std::format("question of {}", copies));
+            const auto asked = MCFirstStart::TryAsk(question.Heading, question.Text, question.Buttons(), options);
+
+            if (!asked)
+            {
+                MCTest::ReportSkip(asked.error());
+                SDL_Quit();
+                return;
+            }
+
+            CHECK(*asked == std::optional<size_t>(0));
+            CHECK(ColoursIn(options.Shot) >= PaintedColours);
+        }
+
+        constexpr std::string_view Heading = "GETTING THE GAME READY";
+        constexpr uint64_t Whole = 6'500'000'000;
+
+        for (const auto& [name, received, expected] :
+             {std::tuple{"progress at the start", uint64_t{0}, uint64_t{0}}, {"progress half way", Whole / 2, Whole}})
+        {
+            const auto options = window(std::nullopt, name);
+            const auto done = MCFirstStart::Run(
+                Heading,
+                [&](MCFirstStart::MCProgress& progress, std::stop_token) -> std::expected<void, MCFailure>
+                {
+                    progress.Set(received, expected);
+                    return {};
+                },
+                options);
+            REQUIRE(done.has_value());
+            CHECK(*done);
+            CHECK(ColoursIn(options.Shot) >= PaintedColours);
+        }
+
+        const MCFailure failure{.Kind = MCFailureKind::Unreachable, .Reason = "no connection"};
+        const auto quitting = window(1, "failure, quit");
+        const auto quit = MCFirstStart::RunAsking(
+            Heading, [&](MCFirstStart::MCProgress&, std::stop_token) -> std::expected<void, MCFailure>
+            { return std::unexpected(failure); }, quitting);
+        REQUIRE(quit.has_value());
+        CHECK(!*quit);
+        CHECK(ColoursIn(quitting.Shot) >= PaintedColours);
+
+        // As it first shows, TRY AGAIN lit.
+        constexpr std::array<std::string_view, 2> Buttons = {MCFirstStart::TryAgainButton, MCFirstStart::QuitButton};
+        const auto options = window(0, "failure");
+        const std::string text = MCFirstStart::Said(MCFirstStart::ProblemSentence(failure), options);
+        CHECK(MCFirstStart::TryAsk(MCFirstStart::ProblemHeading, text, Buttons, options).value() ==
+              std::optional<size_t>(0));
+        CHECK(ColoursIn(options.Shot) >= PaintedColours);
+    }
+
+    SDL_Quit();
+}
+
+TEST_CASE(
+    "first start: the painted window asks first, in its own words; one that can't open leaves the question to the "
+    "next")
+{
+    CHECK_EQ(MCFirstStart::Said("one thing. Another.", {}), std::string("ONE THING. ANOTHER."));
+    CHECK_EQ(MCFirstStart::Said("one thing. Another.", {.Painted = true}), std::string("One thing.\nAnother."));
+
+    const MCPaintedQuestion none(0);
+    CHECK_EQ(none.Heading, std::string("THE GAME'S FILES ARE NEEDED"));
+    CHECK_EQ(none.Text, std::string("Download them, or choose the folder MechCommander Gold is in."));
+    CHECK((none.Words == std::vector<std::string>{"DOWNLOAD", "CHOOSE FOLDER...", "QUIT"}));
+
+    const MCPaintedQuestion two(2);
+    CHECK_EQ(two.Heading, std::string("WHICH COPY OF MECHCOMMANDER GOLD?"));
+    CHECK(two.Text.starts_with("1. /home/player/"));
+    CHECK_EQ(two.Words.size(), size_t{5});
+
+    // Its window can't open, nor a message box: the plain window asks, in the message box's words.
+    std::string plain;
+    const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+    const auto asked =
+        MCGameFolder::Ask({}, install,
+                          {.Painted = [](std::string_view, std::string_view, std::span<const std::string_view>)
+                           { return std::expected<std::optional<size_t>, std::string>(std::unexpect, "no window"); },
+                           .OwnWindow =
+                               [&](std::string_view text, std::span<const std::string_view>)
+                           {
+                               plain = text;
+                               return std::optional<size_t>(0);
+                           },
+                           .NoSystemWindows = true});
+    REQUIRE(asked.has_value());
+    CHECK(*asked == install);
+    CHECK(plain.starts_with("MechCommander Redux plays your copy of MechCommander Gold"));
+}
+
 TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its buttons; Enter, the arrows, Escape and the "
                    "mouse press them")
 {
@@ -5977,15 +6425,7 @@ TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its button
 
     const auto pressed = [&](std::initializer_list<SDL_Keycode> keys)
     {
-        for (const SDL_Keycode key : keys)
-        {
-            SDL_Event event{};
-            event.type = SDL_EVENT_KEY_DOWN;
-            event.key.key = key;
-            event.key.down = true;
-            REQUIRE(SDL_PushEvent(&event));
-        }
-
+        std::ranges::for_each(keys, PushKey);
         return MCFirstStart::Ask(Heading, Text, Buttons, {.Hidden = true});
     };
 
