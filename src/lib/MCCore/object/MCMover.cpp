@@ -1795,24 +1795,31 @@ auto MCMover::UpdateLeaving() -> void
     // Nothing the mouse finds.
     Appearance->Visible = false;
 
-    if (!DrawnLast)
+    if (DrawnLast)
     {
+        LeavingTime += FrameLength;
+    }
+
+    if (!FadedLeaving().has_value())
+    {
+        LeavingPicture.reset();
         return;
     }
 
-    LeavingTime += FrameLength;
-
-    if (FadedLeaving().has_value())
-    {
-        const MCLeavingPlace place(*this);
-        OnScreen();
-        Appearance->Update();
-        CarrySmoke();
-    }
+    const MCLeavingPlace place(*this);
+    OnScreen();
+    Appearance->Update();
 }
 
-MCMover::MCLeavingPlace::MCLeavingPlace(MCMover& unit) : _Unit(unit), _Left(unit.Position)
+MCMover::MCLeavingPlace::MCLeavingPlace(MCMover& unit)
+    : _Unit(unit), _Left(unit.Position), _Status(unit.Status), _OrderStage(unit.GetPilot()->CurTacOrder.Stage)
 {
+    if (unit.LeavingPicture == nullptr)
+    {
+        unit.LeavingPicture = unit.Appearance->Copy();
+    }
+
+    std::swap(unit.Appearance, unit.LeavingPicture);
     const float gone = unit.LeavingTime * WorldUnitsPerMeter;
     unit.Position.X += unit.Velocity.X * gone;
     unit.Position.Y += unit.Velocity.Y * gone;
@@ -1821,7 +1828,12 @@ MCMover::MCLeavingPlace::MCLeavingPlace(MCMover& unit) : _Unit(unit), _Left(unit
 
 MCMover::MCLeavingPlace::~MCLeavingPlace()
 {
+    std::swap(_Unit.Appearance, _Unit.LeavingPicture);
     _Unit.Position = _Left;
+    _Unit.Status = _Status;
+    _Unit.GetPilot()->CurTacOrder.Stage = _OrderStage;
+    // Not one of those in view (Select Visible Mechs').
+    _Unit.WindowsVisible = 0;
 }
 
 auto MCMover::WithdrawalEnds(int visibleNow) -> bool

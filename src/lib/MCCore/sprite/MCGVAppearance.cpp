@@ -38,6 +38,22 @@ namespace
     constexpr int32_t FullTurn = 360;
 }
 
+auto MCGVAppearance::Copy() const -> std::shared_ptr<MCAppearance>
+{
+    /// <summary>What std::make_shared may make of the copy, whose constructor is for copies alone.</summary>
+    struct MCCopied : MCGVAppearance
+    {
+        explicit MCCopied(const MCGVAppearance& of) : MCGVAppearance(of) {}
+    };
+
+    if (AppearType != nullptr)
+    {
+        ++AppearType->NumUsers;
+    }
+
+    return std::make_shared<MCCopied>(*this);
+}
+
 MCGVAppearance::~MCGVAppearance()
 {
     if (AppearType != nullptr)

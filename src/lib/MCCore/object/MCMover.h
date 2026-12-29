@@ -116,8 +116,9 @@ public:
     /// </summary>
     std::optional<float> FadedLeaving() const;
     /// <summary>
-    /// Port-only (Redux HD): while one lives, a unit that has withdrawn stands where it would be by now had it gone on as
-    /// it left, for its picture (<see cref="FadedLeaving"/>); then where it left again.
+    /// Port-only (Redux HD): while one lives, a unit that has withdrawn is its picture (<see cref="FadedLeaving"/>): a
+    /// copy of its appearance, standing where the unit would be by now had it gone on as it left. Then it's as it was,
+    /// whatever its picture made of it: what only a player who sees it leave has must not change the battle.
     /// </summary>
     class MCLeavingPlace
     {
@@ -130,12 +131,12 @@ public:
     private:
         MCMover& _Unit;
         MCVector3D _Left;
+        int32_t _Status = 0;
+        uint8_t _OrderStage = 0;
     };
 
     /// <summary>A turn of a unit that has withdrawn: nothing but its picture's (<see cref="FadedLeaving"/>).</summary>
     void UpdateLeaving();
-    /// <summary>Moves the smoke on the unit along with it and runs it (a 'Mech's; nothing for the rest).</summary>
-    virtual void CarrySmoke() {}
     /// <summary>
     /// Port-only (Redux HD): whether this is one of a match map's computer units, which its host runs (not a co-op
     /// mission's).
@@ -696,11 +697,13 @@ public:
     /// </summary>
     bool Withdrawing = false;
     /// <summary>
-    /// Port-only (Redux HD): whether the last frame drew the unit, and for how long it has faded since it withdrew
-    /// (<see cref="FadedLeaving"/>), in seconds. Not saved: a save's unit that withdrew is gone.
+    /// Port-only (Redux HD): whether the last frame drew the unit, for how long it has faded since it withdrew
+    /// (<see cref="FadedLeaving"/>), in seconds, and its picture as it fades. Not saved: a save's unit that withdrew is
+    /// gone.
     /// </summary>
     bool DrawnLast = false;
     float LeavingTime = 0.0f;
+    std::shared_ptr<MCAppearance> LeavingPicture;
     /// <summary>The last position the mover could stand on.</summary>
     MCVector3D LastValidPosition;
     /// <summary>The way a mech pivots toward a target: 0 or 1, 0xff to choose again (BattleMech::pivotTo).</summary>

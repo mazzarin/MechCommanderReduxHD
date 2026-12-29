@@ -1675,13 +1675,6 @@ auto MCBattleMech::Update() -> int32_t
         }
     }
 
-    CarrySmoke();
-
-    return 1;
-}
-
-auto MCBattleMech::CarrySmoke() -> void
-{
     for (int32_t i = 0; i < MaxSmokes; i++)
     {
         if (Smoke[i] == nullptr)
@@ -1705,11 +1698,21 @@ auto MCBattleMech::CarrySmoke() -> void
             Smoke[i].reset();
         }
     }
+
+    return 1;
 }
 
 auto MCBattleMech::EndTurn() -> bool
 {
-    if (!HasWithdrawn() || FadedLeaving().has_value())
+    // Port-only (Redux HD): one fading out ends its picture's.
+    std::optional<MCLeavingPlace> leaving;
+
+    if (FadedLeaving().has_value())
+    {
+        leaving.emplace(*this);
+    }
+
+    if (!HasWithdrawn() || leaving.has_value())
     {
         static_cast<MCMechActor&>(*Appearance).EndTurn();
     }
@@ -1736,7 +1739,7 @@ auto MCBattleMech::Render() -> void
 
     const MCRenderer::FadingScope fading(faded.value_or(0.0f));
 
-    if (GamePaused != 0)
+    if (GamePaused != 0 || leaving.has_value())
     {
         OnScreen();
     }

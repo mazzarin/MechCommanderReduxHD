@@ -527,8 +527,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A withdrawing unit leaves once none of its enemies is near, or once it's cornered and out of your units' sight, and a
   bailed-out vehicle crew is gone once none of your units is near enough to see it (OB-294). In the original both left
   the moment they were off your screen. A match keeps the original's rule for both.
-- Units stop shooting at a 'Mech or vehicle once it has left the map, and an order to attack it is over (OB-323). In the
-  original they fired on at the empty ground where it left, wasting ammo and holding their order.
+- Units stop shooting at a 'Mech or vehicle once it has left the map, and an order to attack it is over (OB-323). Nor
+  does it still show on sensors, guard a building from capture or keep its ground blocked. In the original they fired on
+  at the empty ground where it left, wasting ammo and holding their order.
 - A 'Mech or vehicle shot down on its way out blows up and leaves its wreck, and counts as a kill (OB-324). In the
   original it could vanish where it stood, as if it had got away.
 - **Redux HD.** A 'Mech or vehicle that leaves the map while you're looking at it fades out over a second, walking or

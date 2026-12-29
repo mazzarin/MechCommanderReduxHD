@@ -847,6 +847,12 @@ auto MCGroundVehicle::Update() -> int32_t
 {
     if (HasWithdrawn())
     {
+        // OB-323 (fixed): the ground it stood on and its way ahead are free from its first turn gone, as a 'Mech's are.
+        if (CollisionsOn != 0)
+        {
+            UpdatePathLock(0);
+        }
+
         UpdateLeaving();
         return 1;
     }
@@ -1187,7 +1193,7 @@ auto MCGroundVehicle::Render() -> void
 
     const MCRenderer::FadingScope fading(faded.value_or(0.0f));
 
-    if (GamePaused != 0)
+    if (GamePaused != 0 || leaving.has_value())
     {
         OnScreen();
     }

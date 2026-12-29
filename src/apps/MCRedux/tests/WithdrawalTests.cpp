@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "BattleState.h"
 #include "MCTest.h"
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
@@ -11,6 +12,7 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCPotentialContact.h"
+#include "object/MCSensorSystem.h"
 #include "object/MCTeam.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCDisplay.h"
@@ -78,17 +80,50 @@ namespace
         return order;
     }
 
-    /// <summary>How many of <paramref name="units"/> have <paramref name="target"/> as their target.</summary>
+    /// <summary>
+    /// How many of <paramref name="units"/> have <paramref name="target"/> as their target (as it's kept: GetLastTarget
+    /// drops one it no longer holds).
+    /// </summary>
     ptrdiff_t AimedAt(std::span<const std::shared_ptr<MCMover>> units, const std::shared_ptr<MCMover>& target)
     {
         return std::ranges::count_if(units, [&target](const std::shared_ptr<MCMover>& unit)
-                                     { return unit->GetPilot()->GetLastTarget() == target; });
+                                     { return unit->GetPilot()->LastTarget.lock() == target; });
+    }
+
+    /// <summary>How many of <paramref name="units"/> have <paramref name="target"/> on their sensors.</summary>
+    ptrdiff_t Sensing(std::span<const std::shared_ptr<MCMover>> units, MCMover& target)
+    {
+        return std::ranges::count_if(units,
+                                     [&target](const std::shared_ptr<MCMover>& unit)
+                                     {
+                                         const std::shared_ptr<MCSensorSystem> sensors = unit->SensorSystem.lock();
+                                         return sensors != nullptr && sensors->OnSensors(target) != 0;
+                                     });
+    }
+
+    /// <summary>What the battle's state holds of <paramref name="unit"/> (MCTestGame::PartListing's lines of it).</summary>
+    std::string StateOf(const MCMover& unit)
+    {
+        const std::string listing = MCTestGame::PartListing(MCTestGame::MCStatePart::Units);
+        const std::string named = std::format("unit {}.", static_cast<int32_t>(unit.PartId));
+        std::string lines;
+
+        for (const auto line : std::views::split(listing, '\n'))
+        {
+            if (const std::string_view text(line); text.starts_with(named))
+            {
+                lines += std::format("{}\n", text);
+            }
+        }
+
+        return lines;
     }
 }
 
 /// <summary>
 /// OB-323: a Clan unit leaves over the map's edge under fire. The players' units stop shooting at it at once and their
-/// order to is over, no side has it in contact any more, and it takes no more damage. (1998's fired on at the spot, and
+/// order to is over, no side has it in contact any more nor on its sensors, it takes no more damage, and it keeps no one
+/// from capturing what stands there. (1998's fired on at the spot, and
 /// the unit nobody saw took their hits, until it broke down.)
 /// </summary>
 TEST_CASE_ISOLATED("game: units stop shooting at a unit once it has withdrawn")
@@ -128,15 +163,19 @@ TEST_CASE_ISOLATED("game: units stop shooting at a unit once it has withdrawn")
     const auto contact = [&unit] { return static_cast<MCContactStatus>(InnerSphereTeam()->GetContactType(*unit)); };
     REQUIRE(AimedAt(players, unit) > 0);
     REQUIRE(contact() == MCContactStatus::Visual);
+    REQUIRE(Sensing(players, *unit) > 0);
+    const int32_t side = players.front()->GetAlignment();
+    REQUIRE(unit->GetCaptureBlocker(side) == unit);
 
     unit->Withdrawing = true;
     MCVector3D past = PastEdge(from, BesideEdge);
     unit->SetPosition(past);
     REQUIRE(unit->HasWithdrawn());
-    CHECK_EQ(AimedAt(players, unit), 0);
     const float left = Left(*unit);
     MCTestGame::RunFrame(Frame);
     CHECK(contact() == MCContactStatus::None);
+    CHECK_EQ(Sensing(players, *unit), 0);
+    CHECK(unit->GetCaptureBlocker(side) != unit);
 
     // Ordered at it again (a click that came as it left), they have nothing to do.
     for (const std::shared_ptr<MCMover>& player : players)
@@ -144,6 +183,8 @@ TEST_CASE_ISOLATED("game: units stop shooting at a unit once it has withdrawn")
         MCTacticalOrder order = AttackOrder(unit);
         player->GetPilot()->SetPlayerTacOrder(order, 0);
     }
+
+    MCTestGame::RunFrame(Frame);
 
     for (int frame = 0; frame < AfterFrames; ++frame)
     {
@@ -240,8 +281,8 @@ TEST_CASE_ISOLATED("game: a 'Mech that breaks down on its way out stays where it
 
 /// <summary>
 /// Port-only (Redux HD): a unit that withdraws while the player sees it fades out over MCMover::LeavingSeconds, going on
-/// as it was, by its picture alone: it's out of the mission at once, and stands where it left. One the player didn't see
-/// is gone at once.
+/// as it was, by its picture alone: it's out of the mission at once, stands where it left, and what the battle's state
+/// holds of it changes no more, nor is it among the units in view. One the player didn't see is gone at once.
 /// </summary>
 TEST_CASE_ISOLATED("game: a unit that withdraws in sight fades out")
 {
@@ -268,8 +309,13 @@ TEST_CASE_ISOLATED("game: a unit that withdraws in sight fades out")
     CHECK_EQ(seen->FadedLeaving().value_or(-1.0f), 0.0f);
     CHECK(!unseen->FadedLeaving().has_value());
     seen->Velocity = MCVector3D(10.0f, 0.0f, 0.0f);
+    // (Its pilot hears that it withdrew a turn later.)
+    MCTestGame::RunFrame(Frame);
+    REQUIRE(seen->FadedLeaving().has_value());
     const MCVector3D left = seen->GetPosition();
-    float faded = 0.0f;
+    const std::string state = StateOf(*seen);
+    REQUIRE(!state.empty());
+    float faded = seen->FadedLeaving().value_or(1.0f);
     int frames = 0;
 
     while (seen->FadedLeaving().has_value() && frames < 60)
@@ -281,11 +327,16 @@ TEST_CASE_ISOLATED("game: a unit that withdraws in sight fades out")
         faded = now;
         CHECK_EQ(seen->GetPosition().X, left.X);
         CHECK_EQ(seen->GetPosition().Y, left.Y);
+        CHECK_EQ(seen->GetPosition().Z, left.Z);
+        CHECK_EQ(StateOf(*seen), state);
+        CHECK(seen->GetWindowsVisible() != Turn);
         CHECK(!seen->GetAppearance()->Visible);
         CHECK(!unseen->FadedLeaving().has_value());
     }
 
-    CHECK_EQ(frames, static_cast<int>(std::ceil(MCMover::LeavingSeconds / Frame)));
+    // (One of them before the loop.)
+    CHECK_EQ(frames + 1, static_cast<int>(std::ceil(MCMover::LeavingSeconds / Frame)));
+    CHECK(seen->LeavingPicture == nullptr);
     MCTestGame::RunFrame(Frame);
     CHECK(!seen->DrawnLast);
 }

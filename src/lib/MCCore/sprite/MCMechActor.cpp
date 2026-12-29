@@ -3920,6 +3920,22 @@ auto MCMechActor::Update() -> int32_t
     return 1;
 }
 
+auto MCMechActor::Copy() const -> std::shared_ptr<MCAppearance>
+{
+    /// <summary>What std::make_shared may make of the copy, whose constructor is for copies alone.</summary>
+    struct MCCopied : MCMechActor
+    {
+        explicit MCCopied(const MCMechActor& of) : MCMechActor(of) {}
+    };
+
+    if (MechTree != nullptr)
+    {
+        ++MechTree->NumUsers;
+    }
+
+    return std::make_shared<MCCopied>(*this);
+}
+
 MCMechActor::~MCMechActor()
 {
     if (MechTree != nullptr)
