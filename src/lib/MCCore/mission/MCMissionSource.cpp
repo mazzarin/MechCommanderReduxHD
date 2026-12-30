@@ -151,6 +151,7 @@ namespace
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
         io.Text(UnitFileKey, unit.UnitFile, MCNeed::May, MCMissionLimit::UnitFile);
         io.Text(PilotFileKey, unit.PilotFile, MCNeed::May, MCMissionLimit::Name);
+        io.Number("body", unit.Body, 1, MCMissionLimit::GameType);
 
         // A match numbers its units without gaps, and has no player who gets some.
         if (kind == MCMissionKind::Solo)
@@ -256,6 +257,15 @@ namespace
         io.Word("square", zone.Formation.Square, MCMissionWords::Ways, MCNeed::May);
     };
 
+    constexpr auto DescribeSoloZone = [](auto& io, auto& zone)
+    {
+        DescribeFormation(io, zone);
+        io.Number("units", zone.Formation.Units, 1, MCDropZone::Units, MCDropZone::Units);
+        io.Number("shift x", zone.Formation.First.X, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+        io.Number("shift y", zone.Formation.First.Y, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+        io.Offsets("others", zone.Formation.Rest, MCMissionLimit::FromFirst);
+    };
+
     constexpr auto DescribeTrainCar = [](auto& io, auto& car)
     {
         io.Text("file", car.File, MCNeed::Must, MCMissionLimit::Name);
@@ -321,7 +331,7 @@ namespace
             io.Thing("settings", mission.Teams[0], team);
             io.Thing(ForceKey, mission.Force, DescribeForce);
             io.Thing("shop", mission.Shop, DescribeShop);
-            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeFormation);
+            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeSoloZone);
         }
 
         io.Named(BuildingsKey, mission.Buildings,

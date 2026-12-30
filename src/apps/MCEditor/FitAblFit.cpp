@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "DropZoneRecord.h"
 #include "EditorThirdSide.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
@@ -855,6 +856,14 @@ bool FitAbl::writeFitFile(short missionId)
                 }
             }
 
+            // The trains' cars, which come before the units, have no pilots; the units' are in the units' order.
+            const int pilot = Vb::CInt(counter) - trainCount;
+
+            if (pilot > 0)
+            {
+                line.Format("%d", bodyOf(static_cast<size_t>(pilot) - 1, atoi(line)));
+            }
+
             fit.Line("ul ObjectNumber         = " + line);
             fit.Line("ul ControlType          = 2                 // player = 1, ai = 2, net = 3");
             fit.Text("b PlayerPart            = ").Value(Vb::Boolean(isPlayers(assignments["Alignment"]))).EndLine();
@@ -904,9 +913,6 @@ bool FitAbl::writeFitFile(short missionId)
             {
                 line = Vb::CStr(unit["FITFileName"]);
             }
-
-            // The trains' cars, which come before the units, have no pilots; the units' are in the units' order.
-            const int pilot = Vb::CInt(counter) - trainCount;
 
             if (pilot > 0)
             {
@@ -1181,7 +1187,10 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
         square = entry->way;
     }
 
-    if (square < MCDropZone::Squares.size())
+    const std::optional<MCDropZone::Square> places =
+        DropZoneRecord::placesOf(static_cast<LPCTSTR>(Vb::CStr(formation)));
+
+    if (places.has_value() || square < MCDropZone::Squares.size())
     {
         fit.Line("f OffsetX0 = 0");
         fit.Line("f OffsetY0 = 0");
@@ -1190,7 +1199,8 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
 
         for (int slot = 1; slot <= 3; ++slot)
         {
-            const MCDropZone::Offset& offset = MCDropZone::Squares[square][static_cast<size_t>(slot) - 1];
+            const MCDropZone::Offset& offset =
+                (places.has_value() ? *places : MCDropZone::Squares[square])[static_cast<size_t>(slot) - 1];
 
             for (int axis = 0; axis < 2; ++axis)
             {

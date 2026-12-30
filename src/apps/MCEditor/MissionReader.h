@@ -241,6 +241,12 @@ protected:
     int32_t squareIn(const std::string& block, bool& isExact);
 
     /// <summary>
+    /// How the units of a solo mission's drop zone <paramref name="block"/>, on <paramref name="cell"/>, stand and how many
+    /// it takes, as they are; notes in <paramref name="hasDirections"/> ways the editor has none for.
+    /// </summary>
+    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections);
+
+    /// <summary>
     /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face
     /// another, or between two.
     /// </summary>

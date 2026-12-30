@@ -102,8 +102,10 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
             continue;
         }
 
-        const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
-                                            .Square = squareIn(block, hasPlaces)};
+        const MCDropZoneFormation formation =
+            _map.isMatchMap()
+                ? MCDropZoneFormation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, hasPlaces)}
+                : soloZoneIn(block, *cell, hasDirections);
         mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
             {.At = *cell, .Formation = formation});
     }
@@ -302,6 +304,38 @@ int32_t MissionReader::squareIn(const std::string& block, bool& isExact)
 
     isExact = false;
     return 0;
+}
+
+MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections)
+{
+    bool isSquare = true;
+    MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, isSquare)};
+    formation.Units = limited(_fit.whole(block, "NumSlots", MCDropZone::Units), 1, MCDropZone::Units,
+                              "The number of units at a drop zone");
+    MCScriptPlace middle;
+    _map.cellToWorld(cell.Col, cell.Row, &middle.X, &middle.Y);
+    const auto whole = [](double place) { return static_cast<int32_t>(std::lround(place)); };
+    const double firstX = numberIn(block, "OffsetX", 0, 0.0);
+    const double firstY = numberIn(block, "OffsetY", 0, 0.0);
+    formation.First = {.X = whole(_fit.number(block, "PositionX").value_or(middle.X) + firstX) - middle.X,
+                       .Y = whole(_fit.number(block, "PositionY").value_or(middle.Y) + firstY) - middle.Y};
+    // The file has no places for the units that the zone doesn't take.
+    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(formation.Square)];
+    MCDropZone::Square places = square;
+
+    for (size_t i = 0; i < places.size(); i++)
+    {
+        const std::optional<double> x = _fit.number(block, std::format("OffsetX{}", i + 1));
+        const std::optional<double> y = _fit.number(block, std::format("OffsetY{}", i + 1));
+
+        if (x.has_value() && y.has_value())
+        {
+            places[i] = {.X = whole(*x - firstX), .Y = whole(*y - firstY)};
+        }
+    }
+
+    formation.Rest = places == square ? std::nullopt : std::optional(places);
+    return formation;
 }
 
 int32_t MissionReader::facingIn(const std::string& block, bool& isExact)
@@ -776,6 +810,15 @@ MoverObject* MissionReader::readUnit(int32_t part)
     {
         note("Unit {} has a type that the editor does not have, {}.", part, inQuotes(profile));
         return nullptr;
+    }
+
+    const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(unit->id)].types[objectIdType(unit->id)];
+
+    // Of one kind's body and another's file: 1998's editor had such.
+    if (const int32_t body = _fit.whole(ownBlock, "ObjectNumber");
+        body > 0 && body <= MCMissionLimit::GameType && body != gameTypeNumber(_database, type))
+    {
+        unit->body = body;
     }
 
     // Another's escort knows it by them.

@@ -4,8 +4,10 @@
 #include "EditorFiles.h"
 #include "MissionScriptText.h"
 #include "lib/MCFitText.h"
+#include "lib/packet.h"
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
+#include "object/MCBaseObject.h"
 
 #include <format>
 
@@ -15,6 +17,8 @@ namespace
     constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles";
     constexpr std::string_view PILOTS_FOLDER = "data\\missions\\warriors";
     constexpr std::string_view PROFILE_EXTENSION = ".fit";
+    /// <summary>The game's types, by their numbers.</summary>
+    constexpr const char* BODIES = "data\\objects\\object2.pak";
     /// <summary>1998's two shops, under Teditor, by <see cref="MCShopStart"/>.</summary>
     constexpr std::string_view SHOP_FILES[] = {"teditor\\issolo.pur", "teditor\\clansolo.pur"};
 
@@ -68,6 +72,22 @@ std::optional<std::string> MissionStock::profile(std::string_view name) const
 bool MissionStock::hasProfile(std::string_view name) const
 {
     return has(profilePathOf(name));
+}
+
+std::optional<bool> MissionStock::isMechBody(int32_t number) const
+{
+    PacketFile types;
+
+    if (types.open(_files.folder() + BODIES) != NO_ERR || number < 0 || number >= types.getNumPackets())
+    {
+        return std::nullopt;
+    }
+
+    const std::vector<uint8_t> type = PacketBytes(types, number);
+    const int32_t kind =
+        FitText({reinterpret_cast<const char*>(type.data()), type.size()}).whole("ObjectClass", "ObjectTypeNum");
+    const bool isMech = kind == static_cast<int32_t>(MCObjectClass::BattleMech);
+    return isMech || kind == static_cast<int32_t>(MCObjectClass::GroundVehicle) ? std::optional(isMech) : std::nullopt;
 }
 
 bool MissionStock::hasPilot(std::string_view name) const

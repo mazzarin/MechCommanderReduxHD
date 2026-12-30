@@ -37,6 +37,8 @@ public:
     /// <summary>The text of the unit's file <paramref name="name"/> ("PM207100"); none when there isn't one.</summary>
     std::optional<std::string> profile(std::string_view name) const;
     bool hasProfile(std::string_view name) const;
+    /// <summary>Whether the game's type <paramref name="number"/> is a 'Mech, or a vehicle; none for anything else.</summary>
+    std::optional<bool> isMechBody(int32_t number) const;
     /// <summary>Whether the game has the pilot's file <paramref name="name"/> ("PMW00057").</summary>
     bool hasPilot(std::string_view name) const;
     /// <summary>

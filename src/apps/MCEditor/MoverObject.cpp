@@ -161,6 +161,7 @@ MoverObject::MoverObject(const MoverObject& other) : EditorObject(other)
     script = other.script;
     unitFile = other.unitFile;
     pilotFile = other.pilotFile;
+    body = other.body;
     keptPlace = other.keptPlace;
     _shift = other._shift;
     _shiftedAt = other._shiftedAt;

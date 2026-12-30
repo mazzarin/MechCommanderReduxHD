@@ -58,6 +58,7 @@ private:
         std::optional<std::vector<MCNamedCount>> equipment;
         /// <summary>MoverObject::unitFile, which goes with a change: it has weapons of its own.</summary>
         std::string unitFile;
+        int32_t body = 0;
         /// <summary>A 'Mech's variant; none for a vehicle.</summary>
         std::optional<int32_t> variant;
     };

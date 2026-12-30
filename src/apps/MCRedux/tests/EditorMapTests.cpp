@@ -1458,6 +1458,25 @@ TEST_CASE("Editor tools: how a drop zone's units stand is changed, undone and pa
     CHECK(pasted->undo());
     CHECK(pasted->redo());
     CHECK((formations() == std::vector{West, West, West}));
+
+    // One of a finished mission's, between two cells and with its units in a line: a new square is in place of the line, and
+    // one that is moved starts in the middle of its cell.
+    const MCDropZoneFormation line{
+        .Units = 2, .First = {.X = 17, .Y = -3}, .Rest = MCDropZone::Square{{{0, -200}, {0, -400}, {0, -600}}}};
+    EditorObject& zone = *zones.front();
+    zone.form(line);
+    REQUIRE(formDropZones("Zones", map, {&zone}, {.facing = West.Facing, .square = line.Square}) != nullptr);
+    CHECK((zone.standing() ==
+           MCDropZoneFormation{.Facing = West.Facing, .Units = 2, .First = line.First, .Rest = line.Rest}));
+    CHECK_EQ(map.dropZonePlaces(zone).size(), size_t{2});
+    CHECK_EQ(map.dropZonePlaces(zone)[1].Y - map.dropZonePlaces(zone)[0].Y, -200);
+    REQUIRE(formDropZones("Zones", map, {&zone}, {.square = West.Square}) != nullptr);
+    CHECK((zone.standing() ==
+           MCDropZoneFormation{.Facing = West.Facing, .Square = West.Square, .Units = 2, .First = line.First}));
+    zone.cellCol++;
+    CHECK(zone.standing().First == MCDropZone::Offset{});
+    zone.cellCol--;
+    CHECK(zone.standing().First == line.First);
 }
 
 /// <summary>A turret and then its control unlinked in one stroke are linked again by one undo.</summary>
@@ -2363,7 +2382,9 @@ TEST_CASE("Editor core: a unit the database names wrongly leaves the others as t
         CHECK_EQ(MCEditorTestGame::Said(), "");
     }
 
+    // From its rows: with neither its text nor the files the game plays.
     std::filesystem::remove(game.TextPath(CopyName));
+    REQUIRE(std::filesystem::remove(game.DataFolder() / "Missions" / std::format("{}.fit", CopyName)));
     const auto opened = [&game](MapDocument& document)
     {
         REQUIRE(document.openMissions() != nullptr);

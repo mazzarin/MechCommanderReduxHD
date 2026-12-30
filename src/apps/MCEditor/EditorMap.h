@@ -383,7 +383,7 @@ public:
     /// Port-only (Redux HD): where the four units of <paramref name="zone"/> start, the first at the zone's place, as its
     /// mission's file gives them (<see cref="writeDropZones"/>, FitAbl::writeDropZoneOffsets).
     /// </summary>
-    std::array<MCScriptPlace, 1 + MCDropZone::Others> dropZonePlaces(const EditorObject& zone) const;
+    std::vector<MCScriptPlace> dropZonePlaces(const EditorObject& zone) const;
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>

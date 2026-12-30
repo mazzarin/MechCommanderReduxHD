@@ -84,6 +84,8 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
 /// of its pilot's skill that neither the player's force nor another of those has.
 /// </summary>
 std::vector<std::string> pilotFilesOf(const EditorMap& map);
+/// <summary>The same of the numbers of the game's types whose bodies they have; 0 for their own types'.</summary>
+std::vector<int32_t> bodiesOf(const EditorMap& map);
 
 /// <summary>
 /// The units' and pilots' files that <paramref name="map"/> names and only an added map has, which a copy of its mission's

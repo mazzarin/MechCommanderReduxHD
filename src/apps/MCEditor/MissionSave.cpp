@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -68,10 +69,9 @@ namespace
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
     inline constexpr int32_t FRAME_DEGREES = 90;
     inline constexpr int32_t FIRST_FRAME_DEGREES = 45;
-    /// <summary>A new drop zone's formation, spacing and number of slots.</summary>
+    /// <summary>A new drop zone's formation and spacing.</summary>
     const char* const DROP_ZONE_FORMATION = "Diamond";
     inline constexpr long DROP_ZONE_SPACING = 1;
-    inline constexpr long DROP_ZONE_SLOTS = 4;
     /// <summary>An objective's TimeLeft when it has no time limit of its own.</summary>
     inline constexpr float NO_TIME_LIMIT = -1.0f;
     /// <summary>The name a structure whose class has none is identified by.</summary>
@@ -884,16 +884,19 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
     return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
-std::array<MCScriptPlace, 1 + MCDropZone::Others> EditorMap::dropZonePlaces(const EditorObject& zone) const
+std::vector<MCScriptPlace> EditorMap::dropZonePlaces(const EditorObject& zone) const
 {
-    std::array<MCScriptPlace, 1 + MCDropZone::Others> places;
-    cellToWorld(zone.cellCol, zone.cellRow, &places[0].X, &places[0].Y);
-    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)];
+    const MCDropZoneFormation formation = zone.standing();
+    MCScriptPlace first;
+    cellToWorld(zone.cellCol, zone.cellRow, &first.X, &first.Y);
+    first.X += formation.First.X;
+    first.Y += formation.First.Y;
+    std::vector<MCScriptPlace> places = {first};
 
-    for (size_t i = 0; i < square.size(); i++)
+    for (const MCDropZone::Offset& offset : formation.Places() | std::views::take(formation.Units - 1))
     {
-        places[i + 1] = {.X = places[0].X + square[i].X * static_cast<int32_t>(DROP_ZONE_SPACING),
-                         .Y = places[0].Y + square[i].Y * static_cast<int32_t>(DROP_ZONE_SPACING)};
+        places.push_back({.X = first.X + offset.X * static_cast<int32_t>(DROP_ZONE_SPACING),
+                          .Y = first.Y + offset.Y * static_cast<int32_t>(DROP_ZONE_SPACING)});
     }
 
     return places;
@@ -917,20 +920,21 @@ bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
             }
 
             zones.AddNew();
-            int32_t x = 0;
-            int32_t y = 0;
-            cellToWorld(zone->cellCol, zone->cellRow, &x, &y);
-            zones.m_PlayerEntryPointX = x;
-            zones.m_PlayerEntryPointY = y;
+            const MCDropZoneFormation formation = zone->standing();
+            const MCScriptPlace first = dropZonePlaces(*zone).front();
+            zones.m_PlayerEntryPointX = first.X;
+            zones.m_PlayerEntryPointY = first.Y;
             // Redux HD: 1998's "Diamond" at 0 degrees is the square that goes south; one that goes another way, or whose
-            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets).
-            const auto& [facing, square] = zone->formation;
-            zones.m_Formation = zone->formation == MCDropZoneFormation{}
-                                    ? CString(DROP_ZONE_FORMATION)
-                                    : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(square)]).c_str());
-            zones.m_Slots = DROP_ZONE_SLOTS;
+            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets), and places
+            // that are no square by themselves.
+            const bool isDiamond = formation.Facing == 0 && formation.Square == 0;
+            zones.m_Formation =
+                formation.Rest.has_value() ? DropZoneRecord::formationOf(*formation.Rest)
+                : isDiamond ? CString(DROP_ZONE_FORMATION)
+                            : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(formation.Square)]).c_str());
+            zones.m_Slots = formation.Units;
             zones.m_MissionID = missionId;
-            zones.m_Rotation = MCDropZone::DegreesOf(facing);
+            zones.m_Rotation = MCDropZone::DegreesOf(formation.Facing);
             zones.m_Spacing = DROP_ZONE_SPACING;
             zones.Update();
         }

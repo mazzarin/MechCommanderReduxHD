@@ -69,6 +69,11 @@ CString FitAbl::profileOf(const std::vector<std::string>& own, size_t unit, cons
     return unit < own.size() && !own[unit].empty() ? CString(own[unit].c_str()) : stock;
 }
 
+int32_t FitAbl::bodyOf(size_t unit, int32_t stock) const
+{
+    return unit < ownBodies.size() && ownBodies[unit] != 0 ? ownBodies[unit] : stock;
+}
+
 bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units)
 {
     const CString missionText = Vb::CStr(missionId);
@@ -138,7 +143,8 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
                 return false;
             }
 
-            unit.ObjectNumber = static_cast<uint32_t>(Vb::CLng(mechTable["ObjectNumber"]));
+            unit.ObjectNumber =
+                static_cast<uint32_t>(bodyOf(units.size(), static_cast<int32_t>(Vb::CLng(mechTable["ObjectNumber"]))));
             unit.ControlDataType = MECH_CONTROL_DATA;
             const COleVariant file = mechTable["FITFileName"];
             unit.ObjectProfile = isBlank(file) ? "PM" + textOf(mechTable["ID"]) : textOf(file);

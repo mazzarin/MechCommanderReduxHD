@@ -160,6 +160,30 @@ namespace
         return units;
     }
 
+    /// <summary>Where the player's units start in the mission <paramref name="fit"/>, as many as each drop zone takes.</summary>
+    std::multiset<std::string> ZonesOf(const std::string& fit)
+    {
+        const FitText mission(fit);
+        std::multiset<std::string> places;
+
+        for (int32_t zone = 0; zone < mission.whole("Campaign", "NumDropZones"); zone++)
+        {
+            const std::string block = std::format("DropZone{}", zone);
+            const auto numberOf = [&mission, &block](std::string_view key, int32_t unit)
+            { return mission.number(block, std::format("{}{}", key, unit)).value_or(0.0); };
+
+            for (int32_t unit = 0; unit < mission.whole(block, "NumSlots"); unit++)
+            {
+                places.insert(std::format("{}, {}: {}, {}, turned {}", zone, unit,
+                                          mission.number(block, "PositionX").value_or(0.0) + numberOf("OffsetX", unit),
+                                          mission.number(block, "PositionY").value_or(0.0) + numberOf("OffsetY", unit),
+                                          numberOf("Rotation", unit)));
+            }
+        }
+
+        return places;
+    }
+
     std::string LinesOf(const std::multiset<std::string>& parts)
     {
         std::string lines;
@@ -512,6 +536,8 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
         CHECK_EQ(LinesOf(PartsOf(copy)), LinesOf(PartsOf(original)));
         CHECK_EQ(LinesOf(NumberedOf(copy)), LinesOf(NumberedOf(original)));
+        CHECK(!ZonesOf(original).empty());
+        CHECK_EQ(LinesOf(ZonesOf(copy)), LinesOf(ZonesOf(original)));
 
         // Its ground is the same, and so are the ways that its units go over it.
         const auto routesOf = [&files](std::string_view ground)
@@ -1013,9 +1039,20 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     const MCEditorTestGame game("solo-numbered");
     game.TakeMapArchive();
     game.TakeUnitArchive();
+    // One unit has another type's body.
+    constexpr std::string_view Turkina = "878";
+    constexpr std::string_view Profile = "PM207360";
+    const auto bodyAt = [&Profile](const std::string& mission)
+    {
+        const size_t key = mission.rfind("ObjectNumber", mission.find(Profile));
+        return mission.find_first_of("0123456789", key);
+    };
+
     PutSolo(game, Room, AceHunt, AceHuntScript,
-            [&](std::string&, std::string& script)
+            [&](std::string& mission, std::string& script)
             {
+                const size_t body = bodyAt(mission);
+                mission.replace(body, mission.find_first_not_of("0123456789", body) - body, Turkina);
                 Put(script, "static integer      ScenarioResult;", "static integer Shouts;\r\n            ");
                 Put(script, "function init", Function);
                 Put(script, Returning, Call);
@@ -1046,6 +1083,8 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK(declared < own.find("function OwnPass;"));
     CHECK_EQ(own.find("integer Shouts;", declared + sizeof("eternal integer Shouts;")), std::string::npos);
     CHECK_EQ(scriptMistakeOf(CopyName, false, readerOf(files)).mistake.value_or("none"), "none");
+    const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
+    CHECK_EQ(copy.substr(bodyAt(copy), Turkina.size()), Turkina);
 
     OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);

@@ -427,6 +427,12 @@ namespace
                     }
                 }
 
+                if (unit.Body != 0)
+                {
+                    json["body"] = unit.Body;
+                    lines += std::format(", body {}", unit.Body);
+                }
+
                 if (const auto* const mover = static_cast<const MoverObject*>(_map.moverAt(unit.At.Col, unit.At.Row));
                     mover != nullptr)
                 {
@@ -488,13 +494,22 @@ namespace
                     {
                         const std::string_view facing = MCMissionWords::Ways[static_cast<size_t>(formation.Facing)];
                         const std::string_view square = MCMissionWords::Ways[static_cast<size_t>(formation.Square)];
-                        const bool isStart = formation == MCDropZoneFormation{};
+                        const bool isStart =
+                            formation.Facing == 0 && formation.Square == 0 && formation.Units == MCDropZone::Units;
                         const MCOrderedJson place = cellJson(at.Col, at.Row);
                         _report.json["drop zones"][teamName(_map, team)].push_back(
                             isStart ? place
                                     : MCOrderedJson::object({{"at", place}, {"facing", facing}, {"square", square}}));
                         cells += " " + cellText(at.Col, at.Row);
                         cells += isStart ? "" : std::format(" (faces {}, square {})", facing, square);
+
+                        if (formation.Units < MCDropZone::Units)
+                        {
+                            _report.json["drop zones"][teamName(_map, team)].back()["units"] = formation.Units;
+                            cells +=
+                                std::format(" (up to {} {})", formation.Units, formation.Units == 1 ? "unit" : "units");
+                        }
+
                         count++;
                     }
                 }

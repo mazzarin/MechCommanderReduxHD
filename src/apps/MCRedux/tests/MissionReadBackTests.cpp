@@ -790,10 +790,12 @@ TEST_CASE("Mission read back: a building is known by its place in the map's file
         readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
                         Renumbered(SavedReader(game), numbers.Building, numbers.Other));
     REQUIRE(back.has_value());
-    CHECK_EQ(LinesOf(back->Notes),
-             std::format("The script uses building number {}, which the game does not have. The editor reads it as the "
-                         "Missile Turret at [238, 112].\n",
-                         numbers.Other));
+    CHECK_EQ(
+        LinesOf(back->Notes),
+        std::format("The script uses building number {}, which the game does not have, thus nothing occurs. The "
+                    "editor reads it as the Missile Turret at [238, 112]. In your copy, the script has its effect on "
+                    "that building.\n",
+                    numbers.Other));
 }
 
 /// <summary>

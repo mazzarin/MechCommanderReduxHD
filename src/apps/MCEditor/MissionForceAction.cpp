@@ -59,6 +59,7 @@ EquipmentAction::EquipmentAction(const std::string& name, EditorMap& map, const 
         _units.push_back({.of = ObjectPlace(*unit),
                           .equipment = unit->equipment,
                           .unitFile = unit->unitFile,
+                          .body = unit->body,
                           .variant = variant.has_value() ? std::optional(variant->get()) : std::nullopt});
     }
 }
@@ -72,6 +73,7 @@ bool EquipmentAction::redo()
             auto& mover = static_cast<MoverObject&>(unit->get());
             std::swap(mover.equipment, kept.equipment);
             std::swap(mover.unitFile, kept.unitFile);
+            std::swap(mover.body, kept.body);
 
             if (const MCOptionalRef<int32_t> variant = variantOf(unit->get());
                 variant.has_value() && kept.variant.has_value())
@@ -114,7 +116,12 @@ std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& 
     std::ranges::for_each(units,
                           [&equipment](MoverObject* one)
                           {
-                              one->unitFile = one->equipment == equipment ? one->unitFile : std::string();
+                              if (one->equipment != equipment)
+                              {
+                                  one->unitFile.clear();
+                                  one->body = 0;
+                              }
+
                               one->equipment = equipment;
                           });
 
@@ -122,6 +129,7 @@ std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& 
     {
         before->get() = *variant;
         unit.unitFile.clear();
+        unit.body = 0;
     }
 
     return action;

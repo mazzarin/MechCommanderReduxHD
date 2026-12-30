@@ -190,6 +190,8 @@ namespace MCMissionLimit
     inline constexpr size_t Name = 40;
     /// <summary>A unit's file's name: the most the game reads of one (MCLogisticsScenario's ObjectProfile).</summary>
     inline constexpr size_t UnitFile = 8;
+    /// <summary>The most of a number of a type of the game's (object2.pak).</summary>
+    inline constexpr int32_t GameType = 9999;
     inline constexpr size_t Title = 128;
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
@@ -216,6 +218,8 @@ namespace MCMissionLimit
     inline constexpr int32_t FromMiddle = 15360;
     /// <summary>How far from the middle of its cell a unit's MCUnitShift can have it: the map editor shows it at most 8 cells away.</summary>
     inline constexpr int32_t Shift = 400;
+    /// <summary>How far from a drop zone's first unit another can be.</summary>
+    inline constexpr int32_t FromFirst = 5000;
     inline constexpr int32_t Rotation = 360;
     inline constexpr size_t Path = 16;
     /// <summary>A unit's orders, one after the other.</summary>
@@ -344,6 +348,8 @@ struct MCMissionUnitSource
     /// </summary>
     std::string UnitFile;
     std::string PilotFile;
+    /// <summary>The number of the game's type whose body it has, where that isn't its type's; 0 for its type's.</summary>
+    int32_t Body = 0;
     /// <summary>
     /// A solo mission's: the group of its side it is in and its place there, both from 1, by which the map maker's own
     /// scripts know it; 0 for the map editor's choice.

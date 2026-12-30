@@ -485,6 +485,21 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
     CHECK(withPilot("Commando A", "PMW00114", true)
               .starts_with("units/first/pilot file: first: \"PMW00114\" is a pilot of the computer's"));
 
+    // Another type's body: the game stops at a number of nothing, or of a building.
+    const auto withBody = [&mistakesOf](const char* type, int32_t body)
+    {
+        MCMissionSource mission;
+        mission.Units.push_back({.Name = "first", .Type = type, .Body = body});
+        return mistakesOf(mission);
+    };
+
+    constexpr int32_t Turkina = 878;
+    constexpr int32_t TowedTurret = 417;
+    CHECK_EQ(withBody("Commando A", Turkina), "");
+    CHECK_EQ(withBody("Harasser", TowedTurret), "");
+    CHECK_EQ(withBody("Commando A", TowedTurret), "units/first/body: first: the game has no 'Mech number 417\n");
+    CHECK_EQ(withBody("Harasser", 9999), "units/first/body: first: the game has no vehicle number 9999\n");
+
     MCMissionSource train;
     train.TrainCars.push_back({.File = "..\\engine"});
     CHECK_EQ(mistakesOf(train), "train cars/1/file: a train car: the game has no file ..\\engine.fit\n");

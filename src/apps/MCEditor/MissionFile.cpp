@@ -613,7 +613,7 @@ namespace
                 if (std::vector<MCMissionDropZone>& zones = _mission.DropZones[team];
                     zones.size() < MCMissionLimit::DropZones)
                 {
-                    zones.push_back({.At = cellOf(*zone), .Formation = zone->formation});
+                    zones.push_back({.At = cellOf(*zone), .Formation = zone->standing()});
                 }
             }
         }
@@ -686,6 +686,7 @@ namespace
             source.Script = MCWindows1252::Utf8Of(unit.script);
             source.UnitFile = MCWindows1252::Utf8Of(unit.unitFile);
             source.PilotFile = MCWindows1252::Utf8Of(unit.pilotFile);
+            source.Body = unit.body;
 
             if (unit.keptPlace.has_value())
             {
@@ -1663,7 +1664,7 @@ namespace
                 {
                     auto zone = std::make_unique<StaticObject>(shape << 16 | OBJECT_CLASS_DROPZONE << 1, at.Col, at.Row,
                                                                sideOfTeam(team));
-                    zone->formation = formation;
+                    zone->form(formation);
 
                     if (_map.addObject(zone.get()))
                     {
@@ -1697,6 +1698,7 @@ namespace
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
                 unit->unitFile = MCWindows1252::BytesOf(source.UnitFile).value_or(source.UnitFile);
                 unit->pilotFile = MCWindows1252::BytesOf(source.PilotFile).value_or(source.PilotFile);
+                unit->body = source.Body;
 
                 if (source.Group > 0 && source.PlaceInGroup > 0)
                 {

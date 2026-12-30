@@ -455,7 +455,7 @@ namespace
             const auto isTheZone = [zone](const MCMissionDropZone& came)
             {
                 return came.At == MCMapCell{.Col = zone->cellCol, .Row = zone->cellRow} &&
-                       came.Formation.Square == zone->formation.Square;
+                       came.Formation.Places() == zone->formation.Places();
             };
 
             const auto places = map.dropZonePlaces(*zone);

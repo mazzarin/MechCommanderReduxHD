@@ -295,6 +295,15 @@ namespace
                 }
 
                 checkSaves(unitFile, unit.Name, unit.UnitFile);
+
+                // The game stops as it starts a mission with another.
+                if (const bool isMech = type.has_value() && type->own.starts_with(MechFile);
+                    type.has_value() && unit.Body != 0 && _stock.isMechBody(unit.Body) != isMech)
+                {
+                    note(std::format("units/{}/body", unit.Name), unit.Name,
+                         std::format("the game has no {} number {}", isMech ? "'Mech" : "vehicle", unit.Body));
+                }
+
                 checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
                           &MissionStock::hasPilot);
 
@@ -904,7 +913,7 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
 {
     const bool hasEquipment = std::ranges::any_of(
         mission.Units, [](const MCMissionUnitSource& unit)
-        { return unit.Equipment.has_value() || !unit.UnitFile.empty() || !unit.PilotFile.empty(); });
+        { return unit.Equipment.has_value() || !unit.UnitFile.empty() || !unit.PilotFile.empty() || unit.Body != 0; });
     const bool hasSalvage = std::ranges::any_of(mission.Buildings, [](const MCMissionBuilding& building)
                                                 { return !building.Salvage.empty(); });
     // The game's files are only read for a mission that has any.
@@ -977,13 +986,13 @@ CString forceRefusal(EditorMap& map)
                "script.";
     }
 
-    const bool hasEquipment =
-        std::ranges::any_of(map.movers,
-                            [](const EditorObject* object)
-                            {
-                                const auto& unit = static_cast<const MoverObject&>(*object);
-                                return unit.equipment.has_value() || !unit.unitFile.empty() || !unit.pilotFile.empty();
-                            });
+    const bool hasEquipment = std::ranges::any_of(map.movers,
+                                                  [](const EditorObject* object)
+                                                  {
+                                                      const auto& unit = static_cast<const MoverObject&>(*object);
+                                                      return unit.equipment.has_value() || !unit.unitFile.empty() ||
+                                                             !unit.pilotFile.empty() || unit.body != 0;
+                                                  });
     const bool hasStart = !map.isMatchMap() && (static_cast<SingleMap&>(map).force != MCMissionForce{} ||
                                                 static_cast<SingleMap&>(map).shop != MCMissionShop{} ||
                                                 !static_cast<SingleMap&>(map).trainCars.empty());
@@ -1069,6 +1078,13 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
     }
 
     return own;
+}
+
+std::vector<int32_t> bodiesOf(const EditorMap& map)
+{
+    std::vector<int32_t> bodies;
+    std::ranges::transform(map.unitsAsWritten, std::back_inserter(bodies), &MoverObject::body);
+    return bodies;
 }
 
 std::vector<std::string> pilotFilesOf(const EditorMap& map)

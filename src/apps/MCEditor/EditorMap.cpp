@@ -2274,12 +2274,27 @@ bool EditorMap::loadDropZones(DaoDatabase& database, long missionId)
             const auto square =
                 std::ranges::find(MCMissionWords::Ways, std::string_view(static_cast<LPCTSTR>(record.m_Formation)));
 
-            if (const std::optional<int32_t> facing = MCDropZone::WayOf(record.m_Rotation);
-                square != MCMissionWords::Ways.end() && facing.has_value())
+            const bool isNamed = square != MCMissionWords::Ways.end();
+            MCDropZoneFormation formation;
+
+            if (!isMatchMap())
             {
-                zone->formation = {.Facing = *facing,
-                                   .Square = static_cast<int32_t>(square - MCMissionWords::Ways.begin())};
+                formation.Rest = DropZoneRecord::placesOf(static_cast<LPCTSTR>(record.m_Formation));
+                MCScriptPlace middle;
+                cellToWorld(col, row, &middle.X, &middle.Y);
+                formation.First = {.X = static_cast<int32_t>(record.m_PlayerEntryPointX) - middle.X,
+                                   .Y = static_cast<int32_t>(record.m_PlayerEntryPointY) - middle.Y};
+                formation.Units = std::clamp(static_cast<int32_t>(record.m_Slots), 1, MCDropZone::Units);
             }
+
+            if (const std::optional<int32_t> facing = MCDropZone::WayOf(record.m_Rotation);
+                (isNamed || formation.Rest.has_value()) && facing.has_value())
+            {
+                formation.Facing = *facing;
+                formation.Square = isNamed ? static_cast<int32_t>(square - MCMissionWords::Ways.begin()) : 0;
+            }
+
+            zone->form(formation);
 
             // The original leaves a zone that can't be placed allocated; the port frees it.
             if (!addObject(zone))

@@ -862,8 +862,8 @@ mission must have 1 drop zone, and it can have 3.
 
 If a team has 3 drop zones, its command is gray.
 
-Four units start at a drop zone: one at the position itself, and three that make a square with it. The map shows an arrow
-for each of them. The arrow points in the direction that the unit faces.
+Four units can start at a drop zone: one at the position itself, and three that make a square with it. The map shows an
+arrow for each of them. The arrow points in the direction that the unit faces.
 
 If one of the four starts where units cannot go, the [Problems pane](#the-problems-pane) shows a warning. In a map of the
 game, it shows this only for the drop zones that you change.
@@ -1662,6 +1662,8 @@ map](#play-without-a-player).
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
+- In some missions, a drop zone takes less than four units, or its units do not make a square. In your copy, they are the
+  same. To change them, refer to [Drop Zones in the File](#drop-zones-in-the-file).
 - The map shows each building and each tree in the middle of a cell. In your copy, it stays at its initial position until
   you move it or change the height of the ground below it.
 - A unit with the order **Destroy Unit** goes to its target, but attacks each enemy that it meets. To make it prefer its
@@ -1859,6 +1861,9 @@ A drop zone can be only a position, such as `[45, 180]`. To give its units a dif
 | `"at"` | The position of the first unit | You must write it. |
 | `"facing"` | The direction that the four units face | `"south"` |
 | `"square"` | The direction from the first unit to the three other units | `"south"` |
+| `"units"` | For a solo mission, the number of units that the player can bring to this drop zone, 1 to 4 | `4` |
+| `"shift x"`, `"shift y"` | For a solo mission, the distance of the first unit from the center of its cell, -400 to 400. A cell is approximately 43 wide. If you move the drop zone in the editor, they become 0. | `0` |
+| `"others"` | For a solo mission, the positions of the three other units from the first one, such as `[[0, -200], [0, -400], [0, -600]]`. The first number goes to the right along the columns, the second goes against the rows. If you change the **Direction of the Square** in the editor, this part goes away. | The square |
 
 A direction is `"south"`, `"southeast"`, `"east"`, `"northeast"`, `"north"`, `"northwest"`, `"west"` or `"southwest"`. North
 is the top of the screen.
@@ -1926,6 +1931,7 @@ name of the type.
 | `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
 | `"shift x"`, `"shift y"`, `"shift rotation"` | The distance of the unit from the center of its cell, and its turn from `"facing"` in degrees. A cell is approximately 43 of these units. X increases to the east and Y to the north, to a maximum of 400. The units of a solo mission that you copy can have these. | 0 |
 | `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
+| `"body"` | The number of a type of the game, 1 to 9999. The unit then looks and moves as that type. It must be a 'Mech for a 'Mech, and a vehicle for a vehicle. Some units of the missions that you copy have it. | The body of its type |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
