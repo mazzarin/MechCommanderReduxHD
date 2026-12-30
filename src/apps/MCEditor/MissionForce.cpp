@@ -10,6 +10,7 @@
 #include "MissionStock.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "lib/MCFnvHash.h"
 #include "platform/MCWindows1252.h"
 
@@ -1213,6 +1214,7 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
         }
     }
 
+    std::ranges::move(addedScriptsOf(map), std::back_inserter(own.files));
     return own;
 }
 
@@ -1263,7 +1265,9 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
 std::vector<OwnFile> addedFilesOf(const EditorMap& map)
 {
     const std::vector<NamedFile> named = filesNamedOn(map);
-    return named.empty() ? std::vector<OwnFile>() : addedAmong(named, MissionStock());
+    std::vector<OwnFile> files = named.empty() ? std::vector<OwnFile>() : addedAmong(named, MissionStock());
+    std::ranges::move(addedScriptsOf(map), std::back_inserter(files));
+    return files;
 }
 
 std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile)

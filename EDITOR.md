@@ -1635,8 +1635,10 @@ A person wrote lines in the script of some maps:
 - In a solo mission or a mission of a campaign, your copy keeps the lines that it can. Refer to [the next
   part](#a-solo-mission-or-a-mission-of-a-campaign).
 
-An added map can have a unit or a pilot with a file that only its package contains. A save puts a copy of this file in the
-game folder. Your copy of the map then operates without the package. The file stays when you delete your map. If a new
+An added map can have a unit, a pilot or a script of a unit with a file that only its package contains. A save puts a copy
+of this file in the game folder, with the files that the script includes. Your copy of the map then operates without the
+package. If [your part of the script](#your-part-of-the-script-of-a-mission) includes such a file, you must put it in the
+folder. The file stays when you delete your map. If a new
 version of the added map has a different file with the same name, the game does not use the new version. The command
 `--map list` then shows the name of the file. Delete this file from the game folder.
 
@@ -2729,8 +2731,9 @@ endif;
 5. Save the map.
 
 If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package or the `.dpk`
-file then contains them. If the script came with a map from a different person, also put a copy of it in that folder. If you
-do not, the editor cannot write the package.
+file then contains them. If the script came with an added map from a different person, use a copy of that map: the copy puts
+the script in that folder. As an alternative, put it there yourself. If the script is not there, the editor cannot write the
+package.
 
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.
