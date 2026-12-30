@@ -254,6 +254,30 @@ TEST_CASE("terrain: off the map the elevation is 0")
     CHECK(TerrainElevationAt(TinyTerrain::At(6.5f, 3.0f)) > 0.0f);
 }
 
+/// <summary>
+/// OB-325: a vehicle on a co-op guest, walking on while the host's game is silent, stops at the map's edge and asks for
+/// the slope there every frame. No tile outside the map is read (which asserts, failing this test).
+/// </summary>
+TEST_CASE("terrain: off the map and in its last row and column the ground is level")
+{
+    TinyTerrain terrain(8);
+    GameMap().BaseElevation = 4;
+
+    for (const auto& [col, row] : {std::pair{-0.5f, 3.0f}, std::pair{3.0f, -0.5f}, std::pair{8.0f, 3.0f},
+                                   std::pair{3.0f, 8.0f}, std::pair{7.5f, 3.0f}, std::pair{3.0f, 7.5f}})
+    {
+        MCTest::Scope scope(std::format("column {}, row {}", col, row));
+        const MCVector3D normal = TerrainNormalAt(TinyTerrain::At(col, row));
+        CHECK_EQ(normal.X, 0.0f);
+        CHECK_EQ(normal.Y, 0.0f);
+        CHECK_EQ(normal.Z, 1.0f);
+    }
+
+    // The last faces on the map still slope: up to the next column, the ground leans back from it.
+    terrain.SetLevel(3, 7, 6);
+    CHECK(TerrainNormalAt(TinyTerrain::At(6.75f, 3.25f)).X < 0.0f);
+}
+
 TEST_CASE("terrain: a looker marks the vertices around it as seen by its own side")
 {
     TinyTerrain terrain(16);
