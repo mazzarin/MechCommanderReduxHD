@@ -1804,6 +1804,78 @@ MCModRead MCModChanges::Read(MCMod mod, const MCModBase& base)
     return MCComparing(std::move(mod), base).Done();
 }
 
+bool MCModChanges::IsWhole(const MCModChange& change)
+{
+    // Past any list of the game's: the parts are 255 at most.
+    constexpr double MostLines = 4096;
+    constexpr std::string_view LineEnds = "\r\n";
+    const MCForm form = FormOf(change.Path);
+    const bool isStart = form == MCForm::Start;
+    const bool isFit = isStart || form == MCForm::Entries || form == MCForm::Shop || form == MCForm::Stock;
+    const auto isLine = [LineEnds](std::string_view text)
+    { return text.find_first_of(LineEnds) == std::string_view::npos && !text.contains('\0'); };
+    const auto isPlace = [&isLine](const std::string& text)
+    {
+        const std::optional<double> number = isLine(text) ? NumberOf(text) : std::nullopt;
+        return number.has_value() && *number >= 0 && *number < MostLines && *number == std::floor(*number);
+    };
+
+    if (!isLine(change.Item) || !isLine(change.Name) || !isLine(change.Type))
+    {
+        return false;
+    }
+
+    // Something of a list may be taken out of it; nothing else has nothing for its new value.
+    if (!change.Now.has_value())
+    {
+        return (change.Kind == MCModKind::Sold && (isStart || form == MCForm::Shop)) ||
+               (change.Kind == MCModKind::Stock && (isStart || form == MCForm::Stock));
+    }
+
+    switch (change.Kind)
+    {
+        case MCModKind::PartValue:
+            return form == MCForm::Parts && isPlace(change.Item) && isLine(*change.Now) && !change.Now->empty() &&
+                   !change.Now->contains(',');
+        case MCModKind::Part:
+        {
+            const std::vector<std::string> fields = MCModParts::FieldsOf(*change.Now);
+            const size_t columns = fields.size() > FormField ? MCModParts::ColumnsOf(fields[FormField]).size() : 0;
+            return form == MCForm::Parts && isPlace(change.Item) && isLine(*change.Now) && columns > 0 &&
+                   fields.size() >= columns && change.Now->size() <= LongestRow;
+        }
+        case MCModKind::Order:
+        case MCModKind::Picture:
+            return form == (change.Kind == MCModKind::Order ? MCForm::Order : MCForm::Pictures) &&
+                   isPlace(change.Item) && isPlace(*change.Now);
+        case MCModKind::Entry:
+            return isFit && isLine(*change.Now);
+        case MCModKind::Equipment:
+            return isFit && !isStart;
+        case MCModKind::Sold:
+            return isStart || form == MCForm::Shop;
+        case MCModKind::Stock:
+            return isStart || form == MCForm::Stock;
+        case MCModKind::Points:
+            return isStart && isLine(*change.Now);
+        case MCModKind::Company:
+            return isStart;
+        case MCModKind::File:
+            return true;
+    }
+
+    return false;
+}
+
+MCModJoined MCModChanges::JoinChecked(std::span<const MCModRead> mods, const MCModBase& base)
+{
+    const MCModRead made = Read({.Files = Join(mods, base).Files}, base);
+
+    MCModJoined joined = Join(std::span(&made, 1), base);
+    joined.LeftOut = made.LeftOut;
+    return joined;
+}
+
 MCModJoined MCModChanges::Join(std::span<const MCModRead> mods, const MCModBase& base)
 {
     MCJoining joining;

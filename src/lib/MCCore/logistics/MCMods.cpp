@@ -836,7 +836,13 @@ void MCModsOpening::Start()
 
             const std::vector<std::string> missing = MCModsSave::Complete(*own, there);
             const bool lacks = changes() != before;
-            const MCModJoined ownJoined = MCModChanges::Join(*own, *base);
+            const MCModJoined ownJoined = MCModChanges::JoinChecked(*own, *base);
+
+            for (const MCModPackage::MCLeftOut& left : ownJoined.LeftOut)
+            {
+                SDL_Log("Mods: of a save's, %s is left out: %s", MCPackedFiles::Shown(left.File).c_str(),
+                        left.Why.c_str());
+            }
 
             if (!_Listed)
             {

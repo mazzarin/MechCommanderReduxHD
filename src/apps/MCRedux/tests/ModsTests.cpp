@@ -91,6 +91,27 @@ namespace
         return packets;
     }
 
+    /// <summary>The first part of the game's that shoots.</summary>
+    size_t FirstWeapon()
+    {
+        const MCModParts parts(GameText(MCModParts::Path));
+
+        for (size_t part = 0; part < parts.Count(); part++)
+        {
+            const std::vector<std::string> fields = parts.Fields(part);
+            constexpr size_t Form = 3;
+
+            if (parts.IsUsed(part) && fields.size() > Form &&
+                std::ranges::contains(MCModParts::ColumnsOf(fields[Form]), std::string_view("effect"),
+                                      &MCModParts::MCColumn::Name))
+            {
+                return part;
+            }
+        }
+
+        return 0;
+    }
+
     void WriteFile(const std::filesystem::path& path, std::string_view text)
     {
         std::filesystem::create_directories(path.parent_path());
@@ -134,6 +155,43 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
     {
         CHECK(!MCModsSave::Unpacked(std::span(packed).first(size)).has_value());
     }
+
+    // Read back through a mod's own checks, a save's mods make the files they made.
+    CHECK(MCModChanges::JoinChecked(std::span(&mod, 1), Game()).Files ==
+          MCModChanges::Join(std::span(&mod, 1), Game()).Files);
+
+    // Changes no mod's reading makes: each would read or write outside the game's lists as they're joined.
+    const std::string parts(MCModParts::Path);
+    const std::array<MCModChange, 9> hostile = {{
+        {.Kind = MCModKind::Part, .Path = parts, .Item = "162", .Now = "162,Gun"},
+        {.Kind = MCModKind::Part, .Path = parts, .Item = "-1", .Now = MCModParts(GameText(parts)).Row(1)},
+        {.Kind = MCModKind::PartValue, .Path = parts, .Item = "1", .Name = "price", .Now = "5,6"},
+        {.Kind = MCModKind::Entry, .Path = std::string(Carrier), .Item = "General", .Name = "Name", .Type = "st"},
+        {.Kind = MCModKind::Sold, .Path = parts, .Item = "Mech:x"},
+        {.Kind = MCModKind::Order, .Path = "data/objects/objsort.rsp", .Item = "2000000000", .Now = "1"},
+        {.Kind = MCModKind::Order, .Path = "data/objects/objsort.rsp", .Item = "-5", .Now = "1"},
+        {.Kind = MCModKind::Points, .Path = std::string(Carrier), .Now = "1"},
+        {.Kind = MCModKind::File, .Path = "data/art/con.tga", .Now = "00"},
+    }};
+
+    for (const MCModChange& change : hostile)
+    {
+        MCModRead bad = mod;
+        bad.Changes.push_back(change);
+        CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&bad, 1))).has_value());
+    }
+
+    // A value past what the game takes, in a shape it could have: the game's own is used.
+    MCModRead wild = mod;
+    const std::vector<std::string> laser = MCModParts(GameText(parts)).Fields(FirstWeapon());
+    wild.Changes.push_back({.Kind = MCModKind::PartValue,
+                            .Path = parts,
+                            .Item = laser.front(),
+                            .Name = "effect",
+                            .Was = "1",
+                            .Now = "9999"});
+    REQUIRE(MCModsSave::Unpacked(MCModsSave::Packed(std::span(&wild, 1))).has_value());
+    CHECK(!MCModChanges::JoinChecked(std::span(&wild, 1), Game()).Files.contains(parts));
 
     mod.Changes.front().Path = "data/../../elsewhere.fit";
     CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&mod, 1))).has_value());
@@ -383,5 +441,33 @@ TEST_CASE("tool: --mods-pages prints the page of each mod in the folder it names
                             ? row.Text.c_str()
                             : std::format("  {:22}{:16}{:>16}{:>16}", row.Item, row.What, row.Was, row.Now).c_str());
         }
+    }
+}
+
+TEST_CASE("tool: --mod-in-save says whether a mod's changes come back from a save as they went in")
+{
+    const std::optional<std::string_view> path = MCTest::Option("mod-in-save");
+
+    if (!path.has_value())
+    {
+        return;
+    }
+
+    std::expected<MCModPackage::MCMod, std::string> mod = MCModPackage::Read(MCFileSystem::FromUtf8(*path), Game());
+    REQUIRE(mod.has_value());
+    const MCModRead read = MCModChanges::Read(std::move(*mod), Game());
+    std::expected<std::vector<MCModRead>, std::string> back =
+        MCModsSave::Unpacked(MCModsSave::Packed(std::span(&read, 1)));
+    REQUIRE(back.has_value());
+    CHECK(back->front().Changes == read.Changes);
+    CHECK(MCModsSave::Complete(*back, std::span(&read, 1)).empty());
+    const MCModJoined joined = MCModChanges::Join(*back, Game());
+    const MCModJoined checked = MCModChanges::JoinChecked(*back, Game());
+    CHECK_EQ(checked.Files.size(), joined.Files.size());
+
+    for (const auto& [file, bytes] : joined.Files)
+    {
+        const auto same = checked.Files.find(file);
+        CHECK_EQ(file + (same != checked.Files.end() && same->second == bytes ? "" : " differs"), file);
     }
 }

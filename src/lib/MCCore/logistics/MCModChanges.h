@@ -91,6 +91,8 @@ struct MCModJoined
     /// <summary>Each file that differs from the game's own, whole, by its path.</summary>
     std::map<std::string, std::vector<uint8_t>, std::less<>> Files;
     std::vector<MCModClash> Clashes;
+    /// <summary>What wasn't taken of mods from outside (<see cref="MCModChanges::JoinChecked"/>).</summary>
+    std::vector<MCModPackage::MCLeftOut> LeftOut;
 };
 
 namespace MCModChanges
@@ -100,6 +102,18 @@ namespace MCModChanges
 
     /// <summary>The changes of <paramref name="mods"/> made together, where two differ the one's higher in the list.</summary>
     MCModJoined Join(std::span<const MCModRead> mods, const MCModBase& base);
+
+    /// <summary>
+    /// The same for mods from outside, as in a save someone sent: what they make is read again as a mod's own files are, and
+    /// what the game can't take of it is left out.
+    /// </summary>
+    MCModJoined JoinChecked(std::span<const MCModRead> mods, const MCModBase& base);
+
+    /// <summary>
+    /// Whether <paramref name="change"/> is one <see cref="Read"/> could have made: of its file's form, its thing's number
+    /// and its lines as that form has them. What its values may be is <see cref="JoinChecked"/>'s to look at.
+    /// </summary>
+    bool IsWhole(const MCModChange& change);
 
     /// <summary>
     /// Whether two values say the same: "15" and "15.0", "T" and "true", whatever blanks they're written with.

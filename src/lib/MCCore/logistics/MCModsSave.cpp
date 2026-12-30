@@ -6,6 +6,7 @@
 #include "lib/MCFitText.h"
 #include "lib/MCSha256.h"
 #include "logistics/MCPackedFiles.h"
+#include "platform/MCSafePath.h"
 
 #include <algorithm>
 #include <array>
@@ -165,23 +166,13 @@ namespace
     /// <summary>Whether <paramref name="path"/> is of the game's data as a mod's reading writes one.</summary>
     bool IsDataPath(std::string_view path)
     {
-        const auto isFolderUp = [](auto part)
-        { return std::string_view(part) == ".." || std::string_view(part) == "."; };
-        return path.starts_with(DataFolder) && std::ranges::none_of(path | std::views::split('/'), isFolderUp) &&
-               !path.contains("//") && !path.ends_with('/') &&
+        return path.starts_with(DataFolder) && MCSafePath::Problem(path).empty() &&
                std::ranges::none_of(path,
                                     [](char c)
                                     {
                                         return static_cast<uint8_t>(c) < 0x20 || (c >= 'A' && c <= 'Z') ||
                                                std::string_view("\\:*?\"<>|").contains(c);
                                     });
-    }
-
-    /// <summary>Whether a change of <paramref name="kind"/> may be to nothing: something of a list or a block gone.</summary>
-    bool CanTakeAway(MCModKind kind)
-    {
-        return kind == MCModKind::Entry || kind == MCModKind::Equipment || kind == MCModKind::Sold ||
-               kind == MCModKind::Stock;
     }
 
     /// <summary>Whether a file only shows or sounds: the game plays the same without it.</summary>
@@ -917,7 +908,7 @@ std::expected<std::vector<MCModRead>, std::string> MCModsSave::Unpacked(std::spa
                 return std::unexpected(std::string(OutsideWhy));
             }
 
-            if (!change.Now.has_value() && !CanTakeAway(change.Kind))
+            if (!unpacking.Broken() && !MCModChanges::IsWhole(change))
             {
                 unpacking.Break();
             }
