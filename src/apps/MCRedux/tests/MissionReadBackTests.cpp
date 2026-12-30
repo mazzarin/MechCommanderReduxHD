@@ -1027,7 +1027,8 @@ TEST_CASE("Mission read back: a script of units' orders is noted as the save's o
         "The orders of 1 unit are in a hand-written script, \"LookoutOrders\". The editor cannot read it, so they have "
         "no orders here.\n"
         "The orders of 1 unit are in a script that the editor made, \"achillesOrders\". The editor cannot "
-        "read it back, so they have no orders here.\n");
+        "read it back, so they have no orders here. If you save the mission by the same name, the script stays as "
+        "achillesOrders.abl.bak.\n");
 }
 
 /// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>

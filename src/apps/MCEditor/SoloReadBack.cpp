@@ -759,6 +759,8 @@ namespace
             leaveReturns(outline, carry.lines);
             putInOrder(own, saved, outline, carry);
 
+            carry.units.insert_range(_unitsWords);
+
             for (const std::string& word : _unitsWords)
             {
                 if (const MCOptionalRef<const ScriptName> name = outline.nameOf(word); name.has_value())

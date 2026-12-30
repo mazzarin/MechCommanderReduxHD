@@ -302,7 +302,7 @@ namespace
             const auto isTaken = [&](const std::string& name)
             {
                 const std::string now = lowerOf(before + name);
-                return _carry.taken.contains(now) || lowerOf(text).contains(now);
+                return _carry.units.contains(now) || lowerOf(text).contains(now);
             };
 
             for (int32_t more = 2; std::ranges::any_of(renamed, isTaken); more++)
