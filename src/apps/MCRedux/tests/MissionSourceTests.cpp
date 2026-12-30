@@ -1542,6 +1542,10 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
     CHECK(mistakesWith("\"side\": \"allied\"", "\"side\": \"enemy\"").contains("joins the player"));
     CHECK(mistakesWith("\"asleep\"", "\"1:00\"").contains("joins the player"));
     CHECK(mistakesWith("\"group\": 12,", "\"group\": 12, \"equipment\": { \"C ER PPC\": 1 },").contains("unit file"));
+    // The game reads eight letters of a unit's file, and more of a pilot's.
+    CHECK_EQ(mistakesWith("PM207350", "customta"), "");
+    CHECK(mistakesWith("PM207350", "customtank").contains("\"unit file\""));
+    CHECK_EQ(mistakesWith("PMW00339", "customtank"), "");
     CHECK(!mistakesWith("\"music track\": 5", "\"music track\": 6").empty());
     CHECK(!mistakesWith("\"place in group\": 5", "\"place in group\": 13").empty());
     CHECK(!mistakesWith("\"x\": -640", "\"x\": -640000").empty());

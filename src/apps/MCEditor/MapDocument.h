@@ -73,6 +73,12 @@ struct MapListing
     /// <summary>Whether its mission is on the ground of another map, whose files the ground's are.</summary>
     bool isOnAnothers() const { return !room.empty() && name.CompareNoCase(room.c_str()) != 0; }
 
+    /// <summary>
+    /// Whether to open its mission as a match's: its own kind, as a match map and a solo mission may have one name. A map
+    /// maker's own says it in its text, and else opens as <paramref name="isAsked"/>.
+    /// </summary>
+    bool opensAsMatch(bool isAsked) const { return own && room.empty() ? isAsked : match.value_or(isAsked); }
+
     /// <summary>The game's own stay, those added to it, and a ground that has another mission.</summary>
     bool mayBeDeleted() const { return own && !isOnAnothers(); }
 };

@@ -23,6 +23,7 @@
 namespace
 {
     const char* const PROFILES_FOLDER = "\\Data\\Missions\\Profiles\\";
+    const char* const PILOTS_FOLDER = "\\Data\\Missions\\Warriors\\";
     const char* const MISSIONS_FOLDER = "\\Data\\Missions\\";
     constexpr std::string_view PROFILE_EXTENSION = ".fit";
     const char* const SHOP_EXTENSION = ".pur";
@@ -89,6 +90,11 @@ namespace
         return EditorDataPath() + PROFILES_FOLDER + profile.c_str() + PROFILE_EXTENSION.data();
     }
 
+    CString pilotPathOf(const std::string& pilot)
+    {
+        return EditorDataPath() + PILOTS_FOLDER + pilot.c_str() + PROFILE_EXTENSION.data();
+    }
+
     CString shopPathOf(const CString& name)
     {
         return EditorDataPath() + MISSIONS_FOLDER + name + SHOP_EXTENSION;
@@ -144,6 +150,90 @@ namespace
         std::vector<OwnFile> _files;
     };
 
+    /// <summary>A file's name in a mission's text, in the letters the game's files have.</summary>
+    std::string gamesLetters(const std::string& name)
+    {
+        return MCWindows1252::BytesOf(name).value_or(name);
+    }
+
+    /// <summary>A unit's file that a map names, or a pilot's.</summary>
+    struct NamedFile
+    {
+        std::string name;
+        bool isPilot = false;
+
+        bool operator==(const NamedFile&) const = default;
+
+        CString path() const { return isPilot ? pilotPathOf(name) : profilePathOf(name); }
+    };
+
+    /// <summary>The files that the units and the train cars of <paramref name="map"/> name, each once.</summary>
+    std::vector<NamedFile> filesNamedOn(const EditorMap& map)
+    {
+        std::vector<NamedFile> files;
+        const auto add = [&files](NamedFile file)
+        {
+            if (isFileName(file.name) && !std::ranges::contains(files, file))
+            {
+                files.push_back(std::move(file));
+            }
+        };
+
+        for (const EditorObject* object : map.movers)
+        {
+            const auto& unit = static_cast<const MoverObject&>(*object);
+            add({.name = unit.unitFile});
+            add({.name = unit.pilotFile, .isPilot = true});
+        }
+
+        if (!map.isMatchMap())
+        {
+            for (const MCMissionTrainCar& car : static_cast<const SingleMap&>(map).trainCars)
+            {
+                add({.name = car.File});
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>Those of <paramref name="named"/> that only an added map has.</summary>
+    std::vector<OwnFile> addedAmong(const std::vector<NamedFile>& named, const MissionStock& stock)
+    {
+        std::vector<OwnFile> files;
+
+        for (const NamedFile& file : named)
+        {
+            if (std::optional<std::string> text =
+                    file.isPilot ? stock.addedPilot(file.name) : stock.addedProfile(file.name);
+                text.has_value())
+            {
+                files.push_back({.path = file.path(), .text = *std::move(text)});
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>Those of <paramref name="named"/> that a save made, for equipment: the next would take them away.</summary>
+    std::vector<OwnFile> savesAmong(const std::vector<NamedFile>& named, const MissionStock& stock)
+    {
+        std::vector<OwnFile> files;
+
+        for (const NamedFile& file : named)
+        {
+            std::optional<std::string> text =
+                !file.isPilot && stock.isLooseProfile(file.name) ? stock.profile(file.name) : std::nullopt;
+
+            if (text.has_value() && text->contains(OWN_MARK))
+            {
+                files.push_back({.path = file.path(), .text = *std::move(text)});
+            }
+        }
+
+        return files;
+    }
+
     /// <summary>The checks of <see cref="mistakesInForces"/>.</summary>
     class ForceChecks
     {
@@ -163,8 +253,9 @@ namespace
                     checkEquipment(std::format("units/{}", unit.Name), unit.Name, type->own, *unit.Equipment);
                 }
 
-                checkFile(std::format("units/{}/unit file", unit.Name), unit.Name, unit.UnitFile,
-                          &MissionStock::hasProfile);
+                const std::string unitFile = std::format("units/{}/unit file", unit.Name);
+                checkFile(unitFile, unit.Name, unit.UnitFile, &MissionStock::hasProfile);
+                checkSaves(unitFile, unit.Name, unit.UnitFile);
                 checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
                           &MissionStock::hasPilot);
 
@@ -208,9 +299,29 @@ namespace
         void checkFile(std::string path, std::string_view who, const std::string& file,
                        bool (MissionStock::*isThere)(std::string_view) const)
         {
-            if (!file.empty() && !(isFileName(file) && (_stock.*isThere)(file)))
+            const std::string named = gamesLetters(file);
+
+            if (!file.empty() && !(isFileName(named) && (_stock.*isThere)(named)))
             {
                 note(std::move(path), who, std::format("the game has no file {}{}", file, PROFILE_EXTENSION));
+            }
+        }
+
+        /// <summary>
+        /// Notes a unit's <paramref name="file"/> that a save made for a unit's equipment: the next save of its mission
+        /// takes it away. One that isn't equipment's any more can only be named.
+        /// </summary>
+        void checkSaves(std::string path, std::string_view who, const std::string& file)
+        {
+            const std::optional<std::string> text = isOwnName(lower(file)) ? _stock.profile(file) : std::nullopt;
+
+            if (text.has_value() && unitOfProfile(_stock, *text).has_value())
+            {
+                note(
+                    std::move(path), who,
+                    std::format("{}{} is a file that a save makes and removes. Give the unit \"equipment\" in place of "
+                                "its \"unit file\"",
+                                file, PROFILE_EXTENSION));
             }
         }
 
@@ -446,6 +557,308 @@ namespace
 
         return sold;
     }
+
+    // The other way, from the game's files.
+
+    /// <summary>A shop's count of a pilot who is for sale.</summary>
+    constexpr int32_t PILOT_FOR_SALE = 1;
+
+    /// <summary>What a note calls a part of the game's that has no name in a mission's text.</summary>
+    std::string partFileOf(uint8_t id)
+    {
+        return std::format("part {}", id);
+    }
+
+    /// <summary>The names a mission's text has for what the game's files have.</summary>
+    class StockNames
+    {
+    public:
+        explicit StockNames(MissionStock& stock) : _stock(stock)
+        {
+            for (const NamedUnitType& type : namedUnitTypes())
+            {
+                _types.try_emplace(lower(type.profiles.own), type.name);
+            }
+
+            for (const MissionStock::Pilot& pilot : stock.pilots())
+            {
+                _pilots.try_emplace(lower(pilot.profile), pilot.callsign);
+            }
+        }
+
+        std::optional<std::string> typeOf(std::string_view profile) const { return in(_types, profile); }
+        std::optional<std::string> pilotOf(std::string_view profile) const { return in(_pilots, profile); }
+
+        std::optional<std::string> partOf(uint8_t id) const
+        {
+            const MCRefitRules::MCComponents parts = _stock.parts();
+            const auto part = std::ranges::find(parts, static_cast<int32_t>(id), &MCMasterComponent::MasterID);
+            std::optional<std::string> name = part != parts.end() ? std::optional(MCPartName(*part)) : std::nullopt;
+            return name.has_value() && MCPartNamed(parts, *name) == id ? std::move(name) : std::nullopt;
+        }
+
+        /// <summary>The unit of a starting force that has <paramref name="profile"/>: its type's, or its equipment's own.</summary>
+        std::optional<MCStartingUnit> unitOf(const std::string& profile) const
+        {
+            if (std::optional<std::string> type = typeOf(profile); type.has_value())
+            {
+                return MCStartingUnit{.Type = *std::move(type)};
+            }
+
+            const std::optional<std::string> text = isFileName(profile) ? _stock.profile(profile) : std::nullopt;
+            std::optional<UnitOfProfile> own = text.has_value() ? unitOfProfile(_stock, *text) : std::nullopt;
+            const std::optional<std::string> type = own.has_value() ? typeOf(own->stock) : std::nullopt;
+            return type.has_value()
+                       ? std::optional(MCStartingUnit{.Type = *type, .Equipment = std::move(own->equipment)})
+                       : std::nullopt;
+        }
+
+    private:
+        static std::optional<std::string> in(const std::map<std::string, std::string>& names, std::string_view file)
+        {
+            const auto found = names.find(lower(file));
+            return found != names.end() ? std::optional(found->second) : std::nullopt;
+        }
+
+        MissionStock& _stock;
+        std::map<std::string, std::string> _types;
+        std::map<std::string, std::string> _pilots;
+    };
+
+    /// <summary>
+    /// The force of <paramref name="file"/> by its names; the rest, and what is more than a player may have, goes to
+    /// <paramref name="unnamed"/>.
+    /// </summary>
+    MCMissionForce forceOf(const MCForceFile& file, const StockNames& names, UnnamedThings& unnamed)
+    {
+        MCMissionForce force;
+
+        for (const std::string& profile : file.Pilots)
+        {
+            if (std::optional<std::string> pilot = names.pilotOf(profile);
+                pilot.has_value() && !std::ranges::contains(force.Pilots, *pilot))
+            {
+                force.Pilots.push_back(*std::move(pilot));
+            }
+            else
+            {
+                unnamed.add(profile);
+            }
+        }
+
+        int32_t owned = 0;
+
+        for (const std::vector<MCProfileCount>& entries : {file.Mechs, file.Vehicles})
+        {
+            for (const MCProfileCount& entry : entries)
+            {
+                const int32_t copies = std::clamp(entry.Count, 0, MCForceLimit::Copies);
+                std::optional<MCStartingUnit> unit = copies > 0 ? names.unitOf(entry.Profile) : std::nullopt;
+                const int32_t kept = unit.has_value() ? (std::min)(copies, MCForceLimit::Owned - owned) : 0;
+
+                if (kept < copies)
+                {
+                    unnamed.add(entry.Profile, copies - kept);
+                }
+
+                if (kept > 0)
+                {
+                    unit->Number = kept;
+                    owned += kept;
+                    force.Units.push_back(*std::move(unit));
+                }
+            }
+        }
+
+        for (const MCPartCount& entry : file.Parts)
+        {
+            const int32_t copies = std::clamp(entry.Count, 0, MCForceLimit::Copies);
+            const std::optional<std::string> name = names.partOf(entry.MasterID);
+
+            if (copies == 0)
+            {
+                continue;
+            }
+
+            if (!name.has_value())
+            {
+                unnamed.add(partFileOf(entry.MasterID), copies);
+                continue;
+            }
+
+            const auto line = std::ranges::find(force.Parts, *name, &MCNamedCount::Name);
+            int32_t& count =
+                (line != force.Parts.end() ? *line : force.Parts.emplace_back(MCNamedCount{.Name = *name, .Count = 0}))
+                    .Count;
+            count = (std::min)(count + copies, MCForceLimit::Copies);
+        }
+
+        return force;
+    }
+
+    /// <summary>A thing in a shop.</summary>
+    struct ShopThing
+    {
+        enum class Kind : uint8_t
+        {
+            Unit,
+            Part,
+            Pilot
+        };
+
+        Kind kind = Kind::Unit;
+        /// <summary>Its file as the shop has it, and in lower case; a part's number.</summary>
+        std::string file;
+        std::string key;
+        /// <summary>Its name in a mission's text; none for one that has none.</summary>
+        std::optional<std::string> name;
+        int32_t count = MCShopCount::None;
+    };
+
+    /// <summary>What <paramref name="shop"/> has for sale, each thing once.</summary>
+    std::vector<ShopThing> thingsIn(const MCShopFile& shop, const StockNames& names)
+    {
+        std::vector<ShopThing> things;
+        std::map<std::pair<ShopThing::Kind, std::string>, size_t> places;
+        const auto add = [&things, &places](ShopThing thing)
+        {
+            // More than a campaign could buy is no limit, as any negative number is.
+            const bool hasLimit = thing.count >= 0 && thing.count <= MCForceLimit::Copies;
+            thing.count = hasLimit ? thing.count : MCShopCount::NoLimit;
+            thing.key = lower(thing.file);
+
+            if (thing.count == MCShopCount::None)
+            {
+                return;
+            }
+
+            const auto [place, isNew] = places.try_emplace(std::pair(thing.kind, thing.key), things.size());
+
+            if (isNew)
+            {
+                things.push_back(std::move(thing));
+            }
+
+            // Two lines of one thing sell what both have.
+            else if (int32_t& count = things[place->second].count; thing.kind != ShopThing::Kind::Pilot)
+            {
+                const bool isLimited = count != MCShopCount::NoLimit && thing.count != MCShopCount::NoLimit;
+                count = isLimited ? (std::min)(count + thing.count, MCForceLimit::Copies) : MCShopCount::NoLimit;
+            }
+        };
+
+        const auto addUnit = [&add, &names](const MCProfileCount& unit)
+        {
+            add({.kind = ShopThing::Kind::Unit,
+                 .file = unit.Profile,
+                 .key = {},
+                 .name = names.typeOf(unit.Profile),
+                 .count = unit.Count});
+        };
+
+        for (const MCShopFile::MCMech& mech : shop.Mechs)
+        {
+            std::ranges::for_each(mech, addUnit);
+        }
+
+        std::ranges::for_each(shop.Vehicles, addUnit);
+
+        for (const MCPartCount& part : shop.Parts)
+        {
+            add({.kind = ShopThing::Kind::Part,
+                 .file = partFileOf(part.MasterID),
+                 .key = {},
+                 .name = names.partOf(part.MasterID),
+                 .count = part.Count});
+        }
+
+        for (const std::string& pilot : shop.Pilots)
+        {
+            add({.kind = ShopThing::Kind::Pilot,
+                 .file = pilot,
+                 .key = {},
+                 .name = names.pilotOf(pilot),
+                 .count = PILOT_FOR_SALE});
+        }
+
+        return things;
+    }
+
+    /// <summary>A shop as one of the starts' with changes, and what of it they can't say.</summary>
+    struct ShopChanges
+    {
+        MCMissionShop shop;
+        UnnamedThings unnamed;
+
+        /// <summary>How far it is from the start's.</summary>
+        std::pair<int32_t, size_t> distance() const
+        {
+            return {unnamed.count, shop.Units.size() + shop.Parts.size() + shop.Pilots.size()};
+        }
+    };
+
+    /// <summary>
+    /// What makes <paramref name="sold"/> of <paramref name="start"/>; none when something would have to go that a text has
+    /// no name for.
+    /// </summary>
+    std::optional<ShopChanges> changesFrom(const std::vector<ShopThing>& start, const std::vector<ShopThing>& sold)
+    {
+        ShopChanges changes;
+        const auto put = [&changes](const ShopThing& thing, int32_t count)
+        {
+            std::vector<MCNamedCount>& lines = thing.kind == ShopThing::Kind::Unit   ? changes.shop.Units
+                                               : thing.kind == ShopThing::Kind::Part ? changes.shop.Parts
+                                                                                     : changes.shop.Pilots;
+            lines.push_back({.Name = *thing.name, .Count = count});
+        };
+
+        std::map<std::pair<ShopThing::Kind, std::string>, const ShopThing*> before;
+
+        for (const ShopThing& thing : start)
+        {
+            before.emplace(std::pair(thing.kind, thing.key), &thing);
+        }
+
+        for (const ShopThing& thing : sold)
+        {
+            const auto found = before.find(std::pair(thing.kind, thing.key));
+            const bool isThere = found != before.end();
+            const bool isSame = isThere && found->second->count == thing.count;
+
+            if (!isSame && thing.name.has_value())
+            {
+                put(thing, thing.count);
+            }
+            else if (!isSame)
+            {
+                changes.unnamed.add(thing.file);
+            }
+
+            // One without a name whose number differs would have to go.
+            if (isThere && (isSame || thing.name.has_value()))
+            {
+                before.erase(found);
+            }
+        }
+
+        // In the start's order.
+        for (const ShopThing& thing : start)
+        {
+            if (!before.contains(std::pair(thing.kind, thing.key)))
+            {
+                continue;
+            }
+
+            if (!thing.name.has_value())
+            {
+                return std::nullopt;
+            }
+
+            put(thing, MCShopCount::None);
+        }
+
+        return changes;
+    }
 }
 
 std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
@@ -542,6 +955,7 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
 {
     OwnProfiles own;
     std::optional<ProfileMaker> maker;
+    const auto making = [&maker, &name]() -> ProfileMaker& { return maker.has_value() ? *maker : maker.emplace(name); };
 
     for (const EditorObject* object : map.movers)
     {
@@ -558,20 +972,30 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
             continue;
         }
 
-        if (!maker.has_value())
-        {
-            maker.emplace(name);
-        }
-
         const std::string stock = unitProfileOf(unit);
 
-        if (std::string profile = maker->make(stock, *unit.equipment); profile != stock)
+        if (std::string profile = making().make(stock, *unit.equipment); profile != stock)
         {
             own.ofUnits[&unit] = std::move(profile);
         }
     }
 
     own.files = maker.has_value() ? maker->takeFiles() : std::vector<OwnFile>();
+
+    if (const std::vector<NamedFile> named = filesNamedOn(map); !named.empty())
+    {
+        const MissionStock& stock = making().stock();
+        std::ranges::move(addedAmong(named, stock), std::back_inserter(own.files));
+
+        for (OwnFile& file : savesAmong(named, stock))
+        {
+            if (!std::ranges::contains(own.files, file.path, &OwnFile::path))
+            {
+                own.files.push_back(std::move(file));
+            }
+        }
+    }
+
     return own;
 }
 
@@ -590,12 +1014,12 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
 
     for (const std::string& callsign : static_cast<const SingleMap&>(map).force.Pilots)
     {
-        taken.insert(lowerOf(stock.pilotNamed(callsign).value_or(std::string())));
+        taken.insert(lower(stock.pilotNamed(callsign).value_or(std::string())));
     }
 
     for (const std::string& file : files)
     {
-        taken.insert(lowerOf(file));
+        taken.insert(lower(file));
     }
 
     for (size_t i = 0; i < files.size(); i++)
@@ -613,7 +1037,7 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
 
         for (const MissionStock::Pilot& pilot : stock.pilots())
         {
-            if (!taken.contains(lowerOf(pilot.profile)) && (chosen == nullptr || distance(pilot) < distance(*chosen)))
+            if (!taken.contains(lower(pilot.profile)) && (chosen == nullptr || distance(pilot) < distance(*chosen)))
             {
                 chosen = &pilot;
             }
@@ -622,11 +1046,17 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
         if (chosen != nullptr)
         {
             files[i] = chosen->profile;
-            taken.insert(lowerOf(chosen->profile));
+            taken.insert(lower(chosen->profile));
         }
     }
 
     return files;
+}
+
+std::vector<OwnFile> addedFilesOf(const EditorMap& map)
+{
+    const std::vector<NamedFile> named = filesNamedOn(map);
+    return named.empty() ? std::vector<OwnFile>() : addedAmong(named, MissionStock());
 }
 
 std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile)
@@ -691,17 +1121,72 @@ SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop
     return files;
 }
 
+SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base)
+{
+    const StockNames names(stock);
+    SoloStart read{.base = base};
+    read.force = forceOf(MCForceOf(start), names, read.notInForce);
+    const std::vector<ShopThing> sold = thingsIn(MCShopOf(purchases), names);
+    std::optional<ShopChanges> nearest;
+
+    for (const MCShopStart from :
+         {base, base == MCShopStart::Clan ? MCShopStart::InnerSphere : MCShopStart::Clan, MCShopStart::Nothing})
+    {
+        std::optional<ShopChanges> changes = changesFrom(thingsIn(stock.shop(from), names), sold);
+
+        if (changes.has_value() && (!nearest.has_value() || changes->distance() < nearest->distance()))
+        {
+            // Of the technology bases' it's the base that says which.
+            const bool isNothing = from == MCShopStart::Nothing;
+            changes->shop.Start = isNothing ? std::optional(static_cast<int32_t>(from)) : std::nullopt;
+            read.base = isNothing ? base : from;
+            nearest = std::move(changes);
+        }
+    }
+
+    // One is always there: nothing has to go from an empty shop.
+    if (nearest.has_value())
+    {
+        read.shop = std::move(nearest->shop);
+        read.notInShop = std::move(nearest->unnamed);
+    }
+
+    return read;
+}
+
 CString ownProfilesToPack(const EditorMap& map, const CString& name)
 {
-    CString lines;
+    std::vector<CString> paths;
 
     for (const OwnFile& file : map.ownFiles(name))
     {
         // The shop is in the save game.
         if (file.path.Right(static_cast<int>(PROFILE_EXTENSION.size())) == PROFILE_EXTENSION.data())
         {
-            lines += file.path.Mid(EditorDataPath().GetLength() + 1) + "\n";
+            paths.push_back(file.path);
         }
+    }
+
+    if (const std::vector<NamedFile> named = filesNamedOn(map); !named.empty())
+    {
+        const MissionStock stock;
+
+        for (const NamedFile& file : named)
+        {
+            const bool isLoose = file.isPilot ? stock.isLoosePilot(file.name) : stock.isLooseProfile(file.name);
+
+            if (isLoose && !std::ranges::contains(paths, file.path()))
+            {
+                paths.push_back(file.path());
+            }
+        }
+    }
+
+    CString lines;
+
+    for (const CString& path : paths)
+    {
+        lines += path.Mid(EditorDataPath().GetLength() + 1) + "\n";
     }
 
     return lines;

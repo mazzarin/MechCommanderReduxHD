@@ -72,7 +72,10 @@ struct OwnProfiles
     }
 };
 
-/// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>
+/// <summary>
+/// The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s, and the units' and pilots'
+/// files they name that only an added map has: a copy of that map needs them where the map isn't.
+/// </summary>
 OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
 
 /// <summary>
@@ -81,6 +84,12 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
 /// of its pilot's skill that neither the player's force nor another of those has.
 /// </summary>
 std::vector<std::string> pilotFilesOf(const EditorMap& map);
+
+/// <summary>
+/// The units' and pilots' files that <paramref name="map"/> names and only an added map has, which a copy of its mission's
+/// text needs.
+/// </summary>
+std::vector<OwnFile> addedFilesOf(const EditorMap& map);
 
 /// <summary>A unit as a profile of a mission's own says it.</summary>
 struct UnitOfProfile
@@ -114,9 +123,41 @@ struct SoloStartFiles
 SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop& shop, const CString& name,
                                 std::string_view start, MCShopStart base);
 
+/// <summary>What of a saved game a mission's text has no names for: how many things, and the first's file.</summary>
+struct UnnamedThings
+{
+    int32_t count = 0;
+    std::string first;
+
+    void add(std::string_view file, int32_t copies = 1)
+    {
+        first = count == 0 ? std::string(file) : first;
+        count += copies;
+    }
+};
+
+/// <summary>A solo mission's force and shop by the names its text has.</summary>
+struct SoloStart
+{
+    MCMissionForce force;
+    MCMissionShop shop;
+    /// <summary>The technology base, whose shop the mission's is the nearest to.</summary>
+    MCShopStart base = MCShopStart::InnerSphere;
+    UnnamedThings notInForce;
+    UnnamedThings notInShop;
+};
+
 /// <summary>
-/// The profiles of the mission <paramref name="name"/>'s own, a line each as a FastFile's list names them: a player it's
-/// shared with needs them, and a match compares them.
+/// What a solo mission's saved game starts its player with, <paramref name="start"/>, and what it sells,
+/// <paramref name="purchases"/>: the other way of <see cref="soloStartFilesOf"/>. <paramref name="base"/> is the shop to
+/// start from where another is no nearer.
+/// </summary>
+SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base);
+
+/// <summary>
+/// The profiles of the mission <paramref name="name"/>'s own, and the units' and pilots' files its units name that the
+/// game's archives haven't, a line each as a FastFile's list names them: a player it's shared with needs them, and a match
+/// compares them.
 /// </summary>
 CString ownProfilesToPack(const EditorMap& map, const CString& name);
 

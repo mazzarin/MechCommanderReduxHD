@@ -147,12 +147,21 @@ namespace
         const auto roomOf = [](const MapListing& map) { return std::string_view(map.room); };
         // The game's names are the editor's text, and a command line is UTF-8.
         const auto titleOf = [](const MapListing& map) { return utf8(map.title.c_str()); };
+        // "river.mpk" or "river.sol": a match map and a solo mission can both be called river.
+        const auto savedAs = [](const MapListing& map)
+        {
+            const std::string name = map.room.empty() ? std::string(map.name.GetString()) : map.room;
+            const std::string path = map.match.value_or(true) ? roomFileOf(name) : saveFileOf(name);
+            return path.substr(path.find_last_of('\\') + 1);
+        };
+
         std::vector<MapListing> found = named(fileOf);
 
         if (found.size() != 1 || !found.front().own)
         {
             std::vector<MapListing> rooms = named(roomOf);
             found = !rooms.empty() ? std::move(rooms) : !found.empty() ? std::move(found) : named(titleOf);
+            found = found.empty() ? named(savedAs) : std::move(found);
         }
 
         if (found.size() > 1)
@@ -161,7 +170,9 @@ namespace
 
             for (const MapListing& map : found)
             {
-                rooms += std::format("{}{} ({})", rooms.empty() ? "" : ", ", map.room, utf8(map.title.c_str()));
+                const bool isShared = std::ranges::count(found, map.room, &MapListing::room) > 1;
+                rooms += std::format("{}{}{}", rooms.empty() ? "" : ", ", isShared ? savedAs(map) : map.room,
+                                     map.title.empty() ? std::string() : std::format(" ({})", titleOf(map)));
             }
 
             return std::unexpected(std::format("{} has {} missions: {}. Name one of them.", name, found.size(), rooms));
@@ -478,6 +489,9 @@ std::vector<EditorSaveFile> CommandDocument::filesOfSave(const CString& path, bo
             files.push_back({file + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
             files.push_back({file, EditorFileWrite::Replaced});
         }
+
+        std::ranges::transform(newMission->files, std::back_inserter(files), [](const OwnFile& file)
+                               { return EditorSaveFile{.path = file.path, .how = EditorFileWrite::Shared}; });
     }
 
     return files;
@@ -508,6 +522,7 @@ bool CommandDocument::writeSave(const CString& path, bool withMission, MissionSa
         return false;
     }
 
+    writeOwnFiles(newMission->files);
     return true;
 }
 
@@ -921,7 +936,7 @@ CommandReport newCommand(const CommandOptions& options)
     const std::string text = open.document.writtenText();
     open.name = options.name;
     // All of it or nothing: a map left without its mission would keep the next try from the name.
-    open.document.newMission = {.text = text, .script = *ownScript};
+    open.document.newMission = {.text = text, .script = *ownScript, .files = addedFilesOf(open.map())};
     // What the copy hasn't of the map it's made from, which a save forgets.
     std::vector<std::string> notes;
     std::ranges::transform(open.document.readBackNotes.value_or(std::vector<std::string>()), std::back_inserter(notes),

@@ -9,6 +9,8 @@
 #include "ControlLink.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
+#include "MissionStock.h"
 #include "MissionReader.h"
 #include "MissionWriteBack.h"
 #include "MoverObject.h"
@@ -33,6 +35,8 @@ namespace
     /// <summary>A saved game's packets: what the player starts with, then what the shop sells.</summary>
     constexpr size_t PLAYER_PACKET = 0;
     constexpr size_t SHOP_PACKET = 1;
+    /// <summary>The most a force or a shop has, for a file from anywhere: the longest known has 14 KB.</summary>
+    constexpr size_t MOST_OF_SAVE = 128 * 1024;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
     constexpr std::string_view CLAN_SHOP_SIGN = "Uller";
 
@@ -195,11 +199,31 @@ namespace
             mission.Teams[0].ResourcePoints =
                 limited(player.whole(POINTS_BLOCK, "numPoints", mission.Teams[0].ResourcePoints), 0,
                         MCMissionLimit::ResourcePoints, "The number of resource points");
-            mission.TechnologyBase = packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? 1 : 0;
 
-            if (player.whole("Mechs", "NumMechs") + player.whole("Vehicles", "NumVehicles") > 0)
+            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || packets[SHOP_PACKET].size() > MOST_OF_SAVE)
             {
-                note("The mission gives the player 'Mechs or vehicles to start with. Your copy will not have them.");
+                note("The mission's saved game is too large to read. Your copy has the editor's standard force and "
+                     "shop. You can set them with Mission > Starting Force and Mission > Shop.");
+                return;
+            }
+
+            SoloStart start = soloStartOf(
+                _stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], packets[SHOP_PACKET],
+                packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
+            mission.TechnologyBase = static_cast<int32_t>(start.base);
+            mission.Force = std::move(start.force);
+            mission.Shop = std::move(start.shop);
+            noteUnnamed("The player starts with", start.notInForce);
+            noteUnnamed("The shop sells", start.notInShop);
+        }
+
+        /// <summary>Tells of what <paramref name="has"/> that a copy won't, as the editor has no name for it.</summary>
+        void noteUnnamed(std::string_view has, const UnnamedThings& things)
+        {
+            if (things.count > 0)
+            {
+                note("{} {} that your copy cannot have. The first is {}.", has,
+                     counted(static_cast<size_t>(things.count), "thing", "things"), inQuotes(things.first));
             }
         }
 

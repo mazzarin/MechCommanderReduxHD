@@ -13,6 +13,7 @@
 #include "EditorHdPictures.h"
 #include "MapCommand.h"
 #include "MapDocument.h"
+#include "MissionForce.h"
 #include "TileLibrary.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
@@ -115,12 +116,17 @@ void addSaid(CommandReport& report, const std::vector<SaidMessage>& said);
 class CommandDocument : public MapDocument
 {
 public:
-    /// <summary>The mission a new map gets, which isn't built yet: its text, and its own script, a copy of another's.</summary>
+    /// <summary>
+    /// The mission a new map gets, which isn't built yet: its text, and its own script and its units' files, copies of
+    /// another's.
+    /// </summary>
     struct NewMission
     {
         std::string text;
         /// <summary>The script that comes with a copy; none for a map without one.</summary>
         std::optional<std::vector<uint8_t>> script;
+        /// <summary>Those of its units and pilots that only the map it's made from has, an added one.</summary>
+        std::vector<OwnFile> files;
     };
 
     std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save) override;

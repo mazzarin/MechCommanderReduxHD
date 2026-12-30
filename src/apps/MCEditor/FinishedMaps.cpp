@@ -15,6 +15,7 @@
 #include "EditorFiles.h"
 #include "GameFiles.h"
 #include "MapName.h"
+#include "MissionReader.h"
 #include "MissionScriptText.h"
 #include "platform/MCWindows1252.h"
 
@@ -37,6 +38,7 @@ namespace
     /// <summary>The files that list the missions of the game's campaigns: 1998's, and its expansion's.</summary>
     constexpr std::string_view CAMPAIGN_FILES[] = {"mechcmdr1", "xmechcmdr1"};
     constexpr const char* SCENARIOS_BLOCK = "Scenarios";
+    constexpr const char* LAST_SCENARIO = "LastScenario";
 
     /// <summary>What a campaign mission's number is after, by how its briefing's file begins; the longest first.</summary>
     struct Campaign
@@ -154,7 +156,7 @@ namespace
             }
 
             const FitText campaign(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
-            const int32_t last = (std::min)(campaign.whole(SCENARIOS_BLOCK, "LastScenario", -1), Most);
+            const int32_t last = (std::min)(campaign.whole(SCENARIOS_BLOCK, LAST_SCENARIO, -1), Most);
 
             for (int32_t at = 0; at <= last; at++)
             {
@@ -170,8 +172,9 @@ namespace
     }
 
     /// <summary>
-    /// The mission the solo mission's save <paramref name="name"/> starts: the first of its campaign of one, as the game
-    /// has it. 1998's editor gave a mission's files a number for a name ("f19c80e0_7b42_...").
+    /// The mission the solo mission's save <paramref name="name"/> starts: that of its campaign whose number the save has,
+    /// as the game has it. The campaign is of one mission, but for one a person wrote. 1998's editor gave a mission's files
+    /// a number for a name ("f19c80e0_7b42_...").
     /// </summary>
     std::string missionOfSave(const GameFiles& files, const std::string& name)
     {
@@ -184,7 +187,18 @@ namespace
         }
 
         const FitText campaign(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
-        return campaign.find(SCENARIOS_BLOCK, "Scenario0").value_or(name);
+        const auto numbered = [&campaign](int32_t number)
+        { return campaign.find(SCENARIOS_BLOCK, std::format("Scenario{}", number)); };
+        int32_t number = 0;
+
+        // The save is only read for one of several.
+        if (campaign.whole(SCENARIOS_BLOCK, LAST_SCENARIO) > 0)
+        {
+            const std::vector<std::string> packets = savePacketsOf(readerOf(files), saveFileOf(name));
+            number = packets.empty() ? 0 : FitText(packets.front()).whole("General", "MissionNumber");
+        }
+
+        return numbered(number).or_else([&numbered] { return numbered(0); }).value_or(name);
     }
 
     std::optional<FinishedMap> finishedSoloCalled(const GameFiles& files, const std::string& name)
@@ -272,7 +286,12 @@ std::vector<FinishedListing> finishedSoloMissions(const GameFiles& files)
 
 std::optional<FinishedMap> finishedMapCalled(const GameFiles& files, const std::string& name)
 {
-    return finishedMapOf(roomFileOf(name), readerOf(files)).or_else([&] { return finishedSoloCalled(files, name); });
+    return finishedMapOfKind(files, name, true).or_else([&] { return finishedMapOfKind(files, name, false); });
+}
+
+std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::string& name, bool isMatch)
+{
+    return isMatch ? finishedMapOf(roomFileOf(name), readerOf(files)) : finishedSoloCalled(files, name);
 }
 
 bool isGamesMap(const GameFiles& files, const std::string& name)

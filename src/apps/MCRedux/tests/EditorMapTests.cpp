@@ -906,6 +906,46 @@ TEST_CASE("Editor tools: a unit at the water's edge stays when the ground change
     std::ranges::fill(grounds, TileLibrary::getDefaultTexture());
     CHECK_EQ(tileLibrary->pickTile(grounds, TooSteep, -1), NO_TILE);
     CHECK(!tileLibrary->hasTile(grounds, TooSteep));
+
+    // Nor is one taken for another slope, which has the same number: a corner 3 up beside another, 0 0 0 3 and 0 0 1 0.
+    constexpr uint8_t Slope[4] = {0, 0, 1, 0};
+    CHECK(tileLibrary->hasTile(grounds, Slope));
+
+    for (size_t corner = 0; corner < std::size(Slope); corner++)
+    {
+        uint8_t steep[4] = {0, 0, 0, 0};
+        steep[corner] = 3;
+        CHECK_EQ(tileLibrary->pickTile(grounds, steep, -1), NO_TILE);
+        CHECK(!tileLibrary->hasTile(grounds, steep));
+    }
+
+    // So it is with what is on the ground, which has corners one step up at most: 0 0 0 3 is not 0 0 1 1.
+    const auto overlaysOn = [](const uint8_t (&slope)[4])
+    {
+        constexpr uint32_t Layouts = 1u << std::size(slope);
+        int32_t found = 0;
+
+        for (int32_t kind = OVERLAY_WALL; kind < OVERLAY_KINDS; kind++)
+        {
+            for (uint32_t layout = 1; kind != OVERLAY_ROUGH && layout < Layouts; layout++)
+            {
+                int32_t kinds[std::size(slope)];
+
+                for (size_t corner = 0; corner < std::size(slope); corner++)
+                {
+                    kinds[corner] = (layout & 1u << corner) != 0 ? kind : OVERLAY_NONE;
+                }
+
+                found += tileLibrary->findOverlayTile(kinds, slope, false) != nullptr;
+            }
+        }
+
+        return found;
+    };
+
+    CHECK(overlaysOn({0, 0, 1, 1}) > 0);
+    CHECK_EQ(overlaysOn({0, 0, 0, 3}), 0);
+
     VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
 
     for (const bool isHilly : {true, false})
