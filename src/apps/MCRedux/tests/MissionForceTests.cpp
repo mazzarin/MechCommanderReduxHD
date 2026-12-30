@@ -500,8 +500,8 @@ TEST_CASE("Mission force: a 'Mech that joins the player has one of the player's 
     constexpr const char* Name = "helpers";
     MCTestGame::OpenFastFiles();
     const MCEditorTestGame game("force-joining");
+    game.TakeStockMap(RaidMap);
     game.TakeUnitArchive();
-    game.TakeMapArchive();
     MapDocument document;
     constexpr std::string_view Zones = "[[100, 100], [103, 100], [106, 100]]";
     constexpr std::string_view First = R"("first": {)";

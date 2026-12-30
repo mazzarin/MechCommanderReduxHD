@@ -1411,7 +1411,7 @@ TEST_CASE("Map command: units join a single-player mission's player, and the ene
     "walker": { "type": "Bulldog", "at": [250, 200], "side": "enemy",
                 "orders": { "do": "go to", "path": [[250, 212]] } },
     "keeper": { "type": "Bulldog", "at": [280, 200], "side": "enemy", "orders": { "do": "none" } },
-    "hunter": { "type": "Bulldog", "at": [212, 60], "side": "enemy",
+    "hunter": { "type": "Mad Cat A", "at": [212, 60], "side": "enemy",
                 "orders": { "do": "destroy unit", "target": "van" } }
   },
   "events": {
