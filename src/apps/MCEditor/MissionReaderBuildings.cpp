@@ -19,9 +19,13 @@ namespace
         int32_t side;
     };
 
-    constexpr std::array<SideWord, 5> SIDE_WORDS = {{{"neutral", MCMapSide::Neutral},
+    // The numbers are a save's, for a building that has no row of its own (sidesOfTaken).
+    constexpr std::array<SideWord, 8> SIDE_WORDS = {{{"neutral", MCMapSide::Neutral},
+                                                     {"0", MCMapSide::Neutral},
                                                      {"clan", MCMapSide::Team2},
+                                                     {"-1", MCMapSide::Team2},
                                                      {"inner_sphere", MCMapSide::Team1},
+                                                     {"1", MCMapSide::Team1},
                                                      {"renegades", MCMapSide::Third},
                                                      {"3", MCMapSide::Third}}};
 
@@ -640,7 +644,7 @@ void MissionReader::noteUnnamed()
 
     if (!unnamed.empty())
     {
-        note("The script does not use {} on the map, the first a {} at {}. Your copy adds each to the script.",
+        note("The script does not use {} on the map. The first is the {} at {}. Your copy adds each to the script.",
              counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
              placeName(*unnamed.front()));
     }

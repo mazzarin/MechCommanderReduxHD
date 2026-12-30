@@ -188,11 +188,14 @@ namespace MCMissionLimit
     inline constexpr int32_t ChaseLeast = 275;
     inline constexpr int32_t TargetValue = 10000;
     inline constexpr size_t Name = 40;
+    /// <summary>A unit's file's name: the most the game reads of one (MCLogisticsScenario's ObjectProfile).</summary>
+    inline constexpr size_t UnitFile = 8;
     inline constexpr size_t Title = 128;
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
-    inline constexpr size_t Objective = 40;
+    /// <summary>An objective's text: the longest of the campaigns' own (1998's editor took 40 letters).</summary>
+    inline constexpr size_t Objective = 44;
     /// <summary>The animations of the type that has the most, the HPG.</summary>
     inline constexpr int32_t Animations = 8;
     /// <summary>The most of a part a building's salvage gives: what the game's count holds.</summary>
@@ -211,6 +214,8 @@ namespace MCMissionLimit
     inline constexpr size_t TrainCars = 64;
     /// <summary>The furthest from the middle a map goes, in the game's own units (240 tiles of 128).</summary>
     inline constexpr int32_t FromMiddle = 15360;
+    /// <summary>How far from the middle of its cell a unit's MCUnitShift can have it: the map editor shows it at most 8 cells away.</summary>
+    inline constexpr int32_t Shift = 400;
     inline constexpr int32_t Rotation = 360;
     inline constexpr size_t Path = 16;
     /// <summary>A unit's orders, one after the other.</summary>
@@ -287,6 +292,19 @@ struct MCMissionBuilding
     bool operator==(const MCMissionBuilding&) const = default;
 };
 
+/// <summary>
+/// How far a unit is from the middle of its cell (x to the east, y to the north, in the game's units: a cell is 128/3), and
+/// how many degrees it's turned from the way it faces. 1998's campaigns have units between cells, and several at one place.
+/// </summary>
+struct MCUnitShift
+{
+    int32_t X = 0;
+    int32_t Y = 0;
+    int32_t Rotation = 0;
+
+    bool operator==(const MCUnitShift&) const = default;
+};
+
 /// <summary>A unit the computer controls.</summary>
 struct MCMissionUnitSource
 {
@@ -332,12 +350,29 @@ struct MCMissionUnitSource
     /// </summary>
     int32_t Group = 0;
     int32_t PlaceInGroup = 0;
+    /// <summary>A solo mission's: where it is from the middle of its cell.</summary>
+    MCUnitShift Shift;
     MCMissionOrders Orders;
     /// <summary>What it does next, one after the other; after the last it attacks from where it stands.</summary>
     std::vector<MCMissionOrders> Then;
 
     bool operator==(const MCMissionUnitSource&) const = default;
 };
+
+/// <summary>The files of the game's train cars. As a mission starts, the game stops at a car of any other.</summary>
+inline constexpr std::array<std::string_view, 7> MCTrainCarFiles = {"engine",   "trainone", "traintwo", "trainthr",
+                                                                    "trainfor", "trainfiv", "trainsix"};
+/// <summary>The ways of a train's first car, along its track. The game stops at any other.</summary>
+inline constexpr std::array<int32_t, 4> MCTrainWays = {45, -45, 135, -135};
+
+/// <summary>Whether <paramref name="file"/> is one of the game's train cars', in any case.</summary>
+bool MCIsTrainCarFile(std::string_view file);
+
+/// <summary>
+/// What is wrong with <paramref name="joining"/> units that join a player who has <paramref name="dropZones"/> drop zones;
+/// none when the game takes them all.
+/// </summary>
+std::optional<std::string> MCJoiningMistake(int64_t joining, size_t dropZones);
 
 /// <summary>
 /// A car of a train of 1998's campaigns, where the map's track is, in the game's own units. The game drives a train by the
@@ -379,7 +414,10 @@ struct MCMissionObjective
     int32_t Force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool WithdrawnCount = false;
-    /// <summary>Whether the map's own script decides one that events decide, so none of them has to.</summary>
+    /// <summary>
+    /// Whether the map's own script decides one that events decide, so none of them has to. A solo mission's then does all
+    /// of it, also its failure when the time ends, and the mission's end when it fails.
+    /// </summary>
     bool IsByScript = false;
     /// <summary>The area to move to, its radius in metres, and who must be in it (MCMissionWords::Movers).</summary>
     std::optional<MCMapCell> At;

@@ -162,6 +162,8 @@ MoverObject::MoverObject(const MoverObject& other) : EditorObject(other)
     unitFile = other.unitFile;
     pilotFile = other.pilotFile;
     keptPlace = other.keptPlace;
+    _shift = other._shift;
+    _shiftedAt = other._shiftedAt;
     // Original behaviour (EB-066): the copy's force group and role aren't set (the heap's garbage in the original); the
     // port's are 0.
     forceGroup = 0;

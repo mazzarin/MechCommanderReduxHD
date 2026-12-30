@@ -62,12 +62,19 @@ std::string_view MCUnitAlignmentOf(int32_t side);
 int32_t MCUnitSideOf(std::string_view alignment);
 
 /// <summary>
-/// The sides in the order their units are written: their Alignment words' descending order (the third side's, the
-/// player's, Team 1's, Team 2's), which is how the editor and the mission's writer read the rows back (ORDER BY Alignment
-/// DESC), so the warriors' orders keep their numbers.
+/// The sides in the order their units are written: their Alignment words' descending order (the third side's, Team 1's,
+/// Team 2's), which is how the editor and the mission's writer read the rows back (<see cref="MCUnitRowsOrder"/>), so the
+/// warriors' orders keep their numbers. The units that join the player come last: as a mission starts, the game takes them
+/// out of its warriors and numbers those after them again, but not their orders (MCLogistics::WriteStartFile).
 /// </summary>
-inline constexpr std::array<int32_t, 4> MCUnitSidePasses = {MCMapSide::Third, MCMapSide::Player, MCMapSide::Team1,
-                                                            MCMapSide::Team2};
+inline constexpr std::array<int32_t, 4> MCUnitSidePasses = {MCMapSide::Third, MCMapSide::Team1, MCMapSide::Team2,
+                                                            MCMapSide::Player};
+/// <summary>
+/// The same as the order of a mission's MissionAssignments rows, each side's by force group and role; before them all the
+/// cars of the trains, whose lists the game leaves as they were too.
+/// </summary>
+inline constexpr std::string_view MCUnitRowsOrder =
+    " ORDER BY [Alignment] = 'aTrain' DESC, [Alignment] = 'Player' ASC, [Alignment] DESC, [ForceGroup] ASC, [Role] ASC";
 
 /// <summary>The most units a force group holds (MCMoverGroup::MaxMovers).</summary>
 inline constexpr int32_t MCUnitGroupSize = 12;
@@ -77,11 +84,14 @@ inline constexpr int32_t MCUnitGroupSize = 12;
 /// </summary>
 inline constexpr int32_t MCUnitGroups = 32;
 /// <summary>
-/// The units of a mission that may join the player, and the lance the game puts them in as it starts, the player's third
-/// (MCLogistics::WriteStartFile's Raven system).
+/// The units of a mission that may join the player, and the group they are in: the game puts them in the player's third
+/// lance, after those that the player brings (MCLogistics::WriteStartFile's Raven system). It numbers the lances in use
+/// alone, so in play the group is an earlier one with fewer lances: a script goes by <see cref="MCJoiningUnitsName"/>.
 /// </summary>
 inline constexpr int32_t MCUnitsForPlayer = 4;
 inline constexpr int32_t MCPlayersUnitGroup = 2;
+/// <summary>The variable that a mission's script has the first of those units' part id in; the others' follow it.</summary>
+inline constexpr std::string_view MCJoiningUnitsName = "JoiningUnits";
 
 /// <summary>A unit's force group (MissionAssignments' ForceGroup less one) and its role in it.</summary>
 struct MCUnitPlace
@@ -104,6 +114,8 @@ struct MCUnitToGroup
     /// choice.
     /// </summary>
     std::optional<MCUnitPlace> Kept;
+    /// <summary>Of a unit that joins the player: a vehicle's place is after the 'Mechs', whose pilots the game finds by it.</summary>
+    bool IsVehicle = false;
 };
 
 /// <summary>
@@ -113,7 +125,8 @@ struct MCUnitToGroup
 /// in each one's group, the last one winning, and counts in every group (so a group may be left with no unit in it or
 /// with gaps in its roles); objectives' groups have no size limit (the mission's writer refuses one past 12).
 /// Port-only (Redux HD): a unit that keeps its place has that, the first of two that keep the same, and the others go in
-/// groups that have none of those.
+/// groups that have none of those. Those that join the player are all in <see cref="MCPlayersUnitGroup"/>, first the ones
+/// that keep a place there.
 /// </summary>
 std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, int32_t groups);
 
@@ -156,7 +169,9 @@ struct MCUnitSlot
 /// its slot its rank in its force group (by role, then as listed). On a match map
 /// (<paramref name="match"/>) under its side's computer commander, its group its force group's rank among its side's
 /// (the mission's groups numbered on from 0, as <see cref="MCMatchUnitsText"/> writes them); on a single-player map
-/// under the mission's commander, its group its force group (as 1998's writer wrote them). -1 for a unit in no group.
+/// under the mission's commander, its group its force group (as 1998's writer wrote them) and its slot its role, as the
+/// group's list has a unit that keeps its place after one that is gone. Those that join the player are packed together, as
+/// the game packs them. -1 for a unit in no group.
 /// </summary>
 std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool match);
 
@@ -203,7 +218,35 @@ constexpr bool MCIsPassedOverOnMap(int32_t type)
     }
 }
 
-/// <summary>What the editor shows of part id <paramref name="partId"/>: "Unit 0x2a4"; "Unit -" for none.</summary>
+/// <summary>
+/// Of the units that join the player, in the mission's order (<paramref name="areVehicles"/>: whether each is a vehicle),
+/// the one whose place each stands in: the game lists each kind's last first, but gives them their places first to last
+/// (MCLogistics::WriteStartFile), so the first and the last of a kind trade places.
+/// </summary>
+std::vector<size_t> MCJoiningPlaces(const std::vector<bool>& areVehicles);
+
+/// <summary>Whether <paramref name="partId"/> is of a unit that joins the player (<see cref="MCPlayersUnitGroup"/>).</summary>
+constexpr bool MCIsJoiningUnit(int32_t partId)
+{
+    const int32_t first = MCUnitPartId(0, MCPlayersUnitGroup, 0);
+    return partId >= first && partId < first + MCUnitsForPlayer;
+}
+
+/// <summary>
+/// How a script names the part <paramref name="partId"/>: its number, "1284"; for a unit that joins the player, whose number
+/// depends on the lances that the player brings, "JoiningUnits" or "(JoiningUnits + 1)".
+/// </summary>
+std::string MCPartInScript(int32_t partId);
+
+/// <summary>
+/// What a script sets <see cref="MCJoiningUnitsName"/> with as it starts, a line each: the player's last lance has them.
+/// </summary>
+std::vector<std::string> MCFindJoiningUnits();
+
+/// <summary>
+/// What the editor shows of part id <paramref name="partId"/>: "Unit 0x2a4"; "Unit JoiningUnits + 1" for one that joins the
+/// player; "Unit -" for none.
+/// </summary>
 std::string MCUnitNumberText(int32_t partId);
 
 /// <summary>

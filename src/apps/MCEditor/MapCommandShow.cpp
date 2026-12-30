@@ -250,8 +250,19 @@ namespace
         /// <summary>The number that the game's scripts call something by.</summary>
         static void addNumber(MCOrderedJson& json, std::string& lines, int32_t part)
         {
-            json["number"] = part;
-            lines += std::format(", number {}", part);
+            // Of a unit that joins the player, what the mission's script has it by.
+            const std::string number = MCPartInScript(part);
+
+            if (MCIsJoiningUnit(part))
+            {
+                json["number"] = number;
+            }
+            else
+            {
+                json["number"] = part;
+            }
+
+            lines += std::format(", number {}", number);
         }
 
         /// <summary>

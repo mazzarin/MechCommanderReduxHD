@@ -11,6 +11,7 @@
 #include "network/MCScriptEvents.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -114,6 +115,11 @@ public:
     /// </summary>
     std::optional<MCOrdersTold> ordersTold;
     /// <summary>
+    /// Port-only (Redux HD): whether units join the player, whose numbers the script finds as it starts
+    /// (<see cref="MCJoiningUnitsName"/>).
+    /// </summary>
+    bool hasJoiningUnits = false;
+    /// <summary>
     /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
     /// unit's orders that wait for it (partsToCapture).
     /// </summary>
@@ -138,21 +144,13 @@ public:
     /// mission; empty for one whose rows say what it is about. The database has no room for them.
     /// </summary>
     std::vector<std::vector<int32_t>> objectiveTargets;
+    /// <summary>
+    /// Port-only (Redux HD): the objectives of a single-player mission that the map maker's own part of the script decides,
+    /// by their numbers in it (Objective::isByScript): that has the whole check of each, and what a failed one does.
+    /// </summary>
+    std::set<int32_t> scriptedObjectives;
 
 private:
-    /// <summary>The order of the units' pilots, by which their orders are numbered (MCUnitSidePasses).</summary>
-    static constexpr const char* PILOT_ORDER = " ORDER BY [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC";
-    /// <summary>
-    /// Port-only (Redux HD): the order of a single-player mission's parts, as 1998's missions have them: the trains' cars
-    /// first, and the units that join the player last (its editor had the parts in the pilots' order, and the cars last). As
-    /// the mission starts, the game takes the player's out of its parts, which numbers those after them again. But in the
-    /// trains' lists of their cars, in the elementals' of their carriers and past the fifth unit of a group, it leaves the
-    /// numbers as they were (MCLogistics::WriteStartFile).
-    /// </summary>
-    static constexpr const char* PART_ORDER =
-        " ORDER BY [ALIGNMENT] = 'aTrain' DESC, [ALIGNMENT] IN ('Player', 'Inner Sphere') ASC, [ALIGNMENT] DESC, "
-        "[FORCEGROUP] ASC, [Role] ASC";
-
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
     static CString profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock);
     /// <summary>

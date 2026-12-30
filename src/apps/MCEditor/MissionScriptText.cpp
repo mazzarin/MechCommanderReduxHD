@@ -12,6 +12,7 @@
 #include "OwnScript.h"
 #include "abl/MCAblIncludes.h"
 #include "network/MCMapPacket.h"
+#include "network/MCMapUnits.h"
 
 namespace
 {
@@ -31,8 +32,8 @@ namespace
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
     /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
-    constexpr std::array<std::string_view, 4> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
-                                                                "ownpass"};
+    constexpr std::array<std::string_view, 5> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
+                                                                "ownpass", "ownlast"};
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -131,6 +132,48 @@ namespace
         return isNamed
                    ? std::format("setobjectivestatus({},{})", parts->front(), Outcomes[static_cast<size_t>(outcome)])
                    : text;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with the number of each unit that joins the player in place of what a save's script has it by
+    /// (MCPartInScript): "isdead((joiningunits+1))" is "isdead(537)". Not where the script sets that.
+    /// </summary>
+    std::string withJoiningNumbered(std::string text)
+    {
+        const std::string name = lowerOf(MCJoiningUnitsName);
+        constexpr int32_t First = MCUnitPartId(0, MCPlayersUnitGroup, 0);
+        const auto isOfName = [](char letter)
+        { return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_'; };
+
+        for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1))
+        {
+            const size_t after = at + name.size();
+            const bool isWhole =
+                (at == 0 || !isOfName(text[at - 1])) && (after == text.size() || !isOfName(text[after]));
+            const bool isSet = text.compare(after, 1, "=") == 0 && text.compare(after, 2, "==") != 0;
+
+            if (!isWhole || isSet)
+            {
+                continue;
+            }
+
+            const size_t close = text.find(')', after);
+            const std::optional<int32_t> place =
+                at > 0 && text[at - 1] == '(' && text.compare(after, 1, "+") == 0 && close != std::string::npos
+                    ? wholeNumberOf(std::string_view(text).substr(after + 1, close - after - 1))
+                    : std::nullopt;
+
+            if (place.has_value())
+            {
+                text.replace(at - 1, close + 2 - at, std::to_string(First + *place));
+            }
+            else
+            {
+                text.replace(at, name.size(), std::to_string(First));
+            }
+        }
+
+        return text;
     }
 }
 
@@ -282,6 +325,12 @@ int32_t FitText::whole(std::string_view block, std::string_view key, int32_t oth
     return fits ? static_cast<int32_t>(value) : otherwise;
 }
 
+bool FitText::isTrue(std::string_view block, std::string_view key) const
+{
+    const std::string value = find(block, key).value_or(std::string());
+    return value.starts_with('T') || value.starts_with('t') || whole(block, key) != 0;
+}
+
 std::optional<int32_t> wholeNumberOf(std::string_view text)
 {
     // "-5056.0" is whole too.
@@ -345,7 +394,7 @@ void MissionScript::addText(const std::string& text, size_t file)
     {
         if (!current.text.empty())
         {
-            current.text = withOutcomeNamed(std::move(current.text));
+            current.text = withJoiningNumbered(withOutcomeNamed(std::move(current.text)));
             addLine(std::move(current));
         }
 
@@ -419,7 +468,11 @@ void MissionScript::addLine(ScriptLine line)
     {
         const std::string name = inMissionsFolder(included.front());
 
-        if (name != GAME_NAMES && (name != _ownPart || !gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value()))
+        if (name == _ownPart && gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value())
+        {
+            ownPart = name;
+        }
+        else if (name != GAME_NAMES)
         {
             addFile(name, {});
         }

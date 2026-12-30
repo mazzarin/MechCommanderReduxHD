@@ -7,12 +7,15 @@
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/FinishedMaps.h"
+#include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForce.h"
 #include "../../MCEditor/MissionForceAction.h"
 #include "../../MCEditor/MissionForceEdit.h"
+#include "../../MCEditor/MissionReader.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MissionStock.h"
 #include "../../MCEditor/MoverObject.h"
@@ -467,9 +470,519 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
              "units/first/unit file: first: the game has no file ..\\warriors\\PM207100.fit\n");
     CHECK_EQ(withUnit("", "../PMW00114"), "units/first/pilot file: first: the game has no file ../PMW00114.fit\n");
 
+    // A computer's pilot has no callsign, and the game stops as a mission starts with one in a 'Mech the player gets.
+    const auto withPilot = [&mistakesOf](const char* type, std::string pilotFile, bool joins)
+    {
+        MCMissionSource mission;
+        mission.Units.push_back(
+            {.Name = "first", .Type = type, .JoinsPlayer = joins, .PilotFile = std::move(pilotFile)});
+        return mistakesOf(mission);
+    };
+
+    CHECK_EQ(withPilot("Commando A", "PMW00114", false), "");
+    CHECK_EQ(withPilot("Commando A", "PMW00057", true), "");
+    CHECK_EQ(withPilot("Harasser", "PMW00114", true), "");
+    CHECK(withPilot("Commando A", "PMW00114", true)
+              .starts_with("units/first/pilot file: first: \"PMW00114\" is a pilot of the computer's"));
+
     MCMissionSource train;
     train.TrainCars.push_back({.File = "..\\engine"});
     CHECK_EQ(mistakesOf(train), "train cars/1/file: a train car: the game has no file ..\\engine.fit\n");
+}
+
+TEST_CASE("Mission force: a 'Mech that joins the player has one of the player's pilots, and nobody has the same one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    constexpr std::string_view Zones = "[[100, 100], [103, 100], [106, 100]]";
+    constexpr std::string_view First = R"("first": {)";
+    Put(document, game, RaidMap,
+        Replaced(
+            Replaced(Raid, Zones, "[[100, 100], [103, 100]]"), First,
+            R"("friend": { "type": "Commando A", "at": [110, 124], "side": "allied", "comes in at": "asleep", "joins the player": true },
+    "other friend": { "type": "Commando A", "at": [114, 124], "side": "allied", "comes in at": "asleep", "joins the player": true },
+    "first": {)"));
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+
+    const MissionStock stock;
+    const MCFitText fit(MissionFiles(game).at(std::format("{}.fit", Name)));
+    std::vector<std::string> pilots;
+
+    for (int32_t warrior = 1; fit.HasBlock(std::format("Warrior{}", warrior)); warrior++)
+    {
+        if (const std::string pilot = fit.Value(std::format("Warrior{}", warrior), "Profile").value_or("");
+            stock.isPlayersPilot(pilot))
+        {
+            pilots.push_back(Lower(pilot));
+        }
+    }
+
+    REQUIRE_EQ(pilots.size(), 2);
+    CHECK(pilots.front() != pilots.back());
+
+    for (const char* const callsign : {"Hawk", "Siren"})
+    {
+        CHECK(!std::ranges::contains(pilots, Lower(MissionStock().pilotNamed(callsign).value_or(""))));
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// <see cref="Raid"/> with <paramref name="units"/> too, and the two drop zones that leave a lance for those that join.
+    /// </summary>
+    std::string RaidWithJoining(std::string_view units)
+    {
+        return Replaced(Replaced(Raid, "[[100, 100], [103, 100], [106, 100]]", "[[100, 100], [103, 100]]"),
+                        R"("first": {)", std::format("{}\n    \"first\": {{", units));
+    }
+
+    /// <summary>A line of a mission's units: one of <paramref name="type"/> that joins the player.</summary>
+    std::string JoiningUnit(std::string_view name, std::string_view type, int32_t col, std::string_view more = "")
+    {
+        return std::format(R"("{}": {{ "type": "{}", "at": [{}, 124], "side": "allied", "comes in at": "asleep", )"
+                           R"("joins the player": true{} }},)",
+                           name, type, col, more);
+    }
+}
+
+/// <summary>
+/// The game knows a vehicle that joins the player from a 'Mech by the V in the name of its file
+/// (MCLogistics::WriteStartFile), the name of one a save makes too.
+/// </summary>
+TEST_CASE("Mission force: the file made for a unit that joins the player says which it is, a 'Mech or a vehicle")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    // A name with no V by chance is one in five for a vehicle's, and one with a V is one in five for a 'Mech's.
+    constexpr int32_t Tries = 10;
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-files");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    std::set<std::string> made;
+
+    for (int32_t number = 1; number <= Tries; number++)
+    {
+        // The parts a unit starts with are in its file, so each number of them makes another.
+        const std::string units =
+            JoiningUnit("friend", "Commando A", 110, std::format(R"(, "equipment": {{ "Machine Gun": {} }})", number)) +
+            JoiningUnit("van", "Harasser", 114, std::format(R"(, "equipment": {{ "Machine Gun": {} }})", number));
+        const MCMissionReading reading = MCReadMission(RaidWithJoining(units));
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        putMission(*document.map, reading.Mission);
+        REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+        const MCFitText fit(MissionFiles(game).at(std::format("{}.fit", Name)));
+
+        for (int32_t part = 1; fit.HasBlock(std::format("Part{}", part)); part++)
+        {
+            const std::string block = std::format("Part{}", part);
+            const std::string profile = Lower(fit.Value(block, "ObjectProfile").value_or(""));
+
+            if (Lower(fit.Value(block, "PlayerPart").value_or("")) != "true" || !profile.starts_with(OwnLetter))
+            {
+                continue;
+            }
+
+            made.insert(profile);
+            const bool isVehicle =
+                !MCFitText(MissionFiles(game).at(std::format("profiles/{}.fit", profile))).HasBlock("Head");
+            CHECK_EQ(std::format("{}: {}", profile, profile.contains('v')), std::format("{}: {}", profile, isVehicle));
+        }
+    }
+
+    CHECK(made.size() >= Tries);
+
+    // One the text names is to be as the game takes it.
+    const auto withFile = [](std::string_view type, std::string_view file)
+    {
+        MCMissionSource mission = MCReadMission(RaidWithJoining(JoiningUnit("friend", type, 110))).Mission;
+        UnitNamed(mission, "friend").UnitFile = file;
+        const std::vector<ForceMistake> mistakes = mistakesInForces(mission);
+        return mistakes.empty() ? std::string() : mistakes.front().what;
+    };
+
+    CHECK(withFile("Harasser", "PM101100").contains("is the wrong kind"));
+    CHECK(!withFile("Commando A", "PM101100").contains("is the wrong kind"));
+}
+
+/// <summary>
+/// The game finds a joining 'Mech's pilot by its place among all that join, so none may be after a vehicle. Those that keep
+/// their places, as a copy's with a script of its own do, may leave no room before them.
+/// </summary>
+TEST_CASE("Mission force: a save says so if a 'Mech would join the player after a vehicle that keeps its place")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-order");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    const std::string kept = JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 1)");
+    const std::string mech = JoiningUnit("friend", "Commando A", 114);
+    Put(document, game, RaidMap, RaidWithJoining(kept + mech));
+    CHECK(Saved(document, game, Name).starts_with("not saved\nA 'Mech cannot join the player after a vehicle."));
+
+    const auto savedWith = [&](const std::string& units)
+    {
+        putMission(*document.map, MCReadMission(RaidWithJoining(units)).Mission);
+        return Saved(document, game, Name);
+    };
+
+    CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110) + mech), "saved\n");
+    CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 2)") +
+                       JoiningUnit("friend", "Commando A", 114, R"(, "group": 1, "place in group": 1)")),
+             "saved\n");
+}
+
+/// <summary>
+/// The first and the last of a kind that join trade places as the game starts, so a save writes each in the other's row. A
+/// mission whose text can't be read opens from the rows, with each where it was.
+/// </summary>
+TEST_CASE("Mission force: units are where they were when a mission opens without its text, or from its rows alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-rows");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap,
+        RaidWithJoining(
+            JoiningUnit("van", "Harasser", 110, R"(, "shift x": 9, "shift y": -60, "shift rotation": -45)") +
+            JoiningUnit("tank", "Bulldog", 114) + JoiningUnit("friend", "Commando A", 118) +
+            JoiningUnit("other", "Commando W", 122)));
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+
+    const auto joining = [&document]
+    {
+        std::map<int32_t, std::string> units;
+
+        for (const MCMissionUnitSource& unit : missionOf(*document.map).Units)
+        {
+            if (unit.JoinsPlayer)
+            {
+                int32_t x = 0;
+                int32_t y = 0;
+                document.map->cellToWorld(unit.At.Col, unit.At.Row, &x, &y);
+                units[x + unit.Shift.X] =
+                    std::format("{} at {}, turned {}", unit.Type, y + unit.Shift.Y, unit.Shift.Rotation);
+            }
+        }
+
+        return units;
+    };
+
+    const std::map<int32_t, std::string> before = joining();
+    REQUIRE_EQ(before.size(), 4);
+
+    // One that is moved is in the middle of its new cell, and one that is put back is where it was.
+    const auto shifted = std::ranges::find_if(document.map->movers, [](const EditorObject* object)
+                                              { return static_cast<const MoverObject*>(object)->shift().X == 9; });
+    REQUIRE(shifted != document.map->movers.end());
+    auto& van = static_cast<MoverObject&>(**shifted);
+    van.cellCol++;
+    CHECK((van.shift() == MCUnitShift{}));
+    van.cellCol--;
+    CHECK((van.shift() == MCUnitShift{.X = 9, .Y = -60, .Rotation = -45}));
+    REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+    REQUIRE(document.openMission(Name, false));
+    CHECK(joining() == before);
+
+    // The files the game plays gone too, it has its rows.
+    REQUIRE(std::filesystem::remove(game.DataFolder() / "Missions" / std::format("{}.fit", Name)));
+    REQUIRE(document.openMission(Name, false));
+    CHECK(joining() == before);
+}
+
+/// <summary>
+/// Several units can be at one place, each shown on a cell of its own: what names one still names it when the mission opens
+/// without its text, whichever of them the map then shows there. The orders that a save wrote as a script stay a script,
+/// which the next save leaves as it is. A place off the map is refused.
+/// </summary>
+TEST_CASE("Mission force: orders keep the one they name of several units at one place, without the text too")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "stacked";
+    constexpr const char* Script = "warriors/stackedorders.abl";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-stacked");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    // Three allied units, all at [112, 124]: a cell is 128 / 3 units.
+    const std::string text =
+        Replaced(Raid, R"("first": {)", R"("near": { "type": "Bulldog", "at": [112, 124], "side": "allied" },
+    "middle": { "type": "Harasser", "at": [113, 124], "side": "allied", "shift x": -43 },
+    "far": { "type": "Commando A", "at": [114, 124], "side": "allied", "shift x": -85,
+      "orders": { "do": "escort", "target": "middle" } },
+    "hunter": { "type": "Mad Cat J", "at": [120, 124], "side": "enemy",
+      "orders": { "do": "destroy unit", "target": "far" } },
+    "first": {)");
+    Put(document, game, RaidMap, text);
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+    const std::string orders = MissionFiles(game).at(Script);
+
+    for (int32_t save = 0; save < 2; save++)
+    {
+        REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+        REQUIRE(document.openMission(Name, false));
+        const MCMissionSource mission = missionOf(*document.map);
+        std::string said;
+
+        for (const MCMissionUnitSource& unit : mission.Units)
+        {
+            const auto target = std::ranges::find(mission.Units, unit.Orders.Target, &MCMissionUnitSource::Name);
+
+            if (target != mission.Units.end() || !unit.Script.empty())
+            {
+                said += std::format("{}: {}\n", unit.Type, target != mission.Units.end() ? target->Type : unit.Script);
+            }
+        }
+
+        CHECK_EQ(said, "Commando A: Harasser\nMad Cat J: stackedOrders\n");
+        CHECK(Saved(document, game, Name).starts_with("saved\n"));
+        CHECK(MissionFiles(game)[Script] == orders);
+    }
+
+    // Orders of the editor's own would go over it.
+    MCMissionSource more = missionOf(*document.map);
+    const auto enemy = std::ranges::find(more.Units, "Mad Cat A", &MCMissionUnitSource::Type);
+    const auto prey = std::ranges::find(more.Units, "Commando A", &MCMissionUnitSource::Type);
+    REQUIRE(enemy != more.Units.end());
+    REQUIRE(prey != more.Units.end());
+    enemy->Orders = {.Do = MCUnitOrder::DestroyUnit, .Target = prey->Name};
+    putMission(*document.map, more);
+    const std::string refused = Saved(document, game, Name);
+    CHECK(refused.starts_with("not saved\n"));
+    CHECK(refused.contains("stackedOrders.abl is the script of a unit"));
+    CHECK(MissionFiles(game)[Script] == orders);
+
+    MCMissionReading off = MCReadMission(text);
+    UnitNamed(off.Mission, "near").Shift.X = -MCMissionLimit::Shift;
+    CHECK_EQ(LinesOf(mistakesOnMap(*document.map, off)), "");
+    UnitNamed(off.Mission, "near").At = {.Col = 2, .Row = 120};
+    CHECK(LinesOf(mistakesOnMap(*document.map, off)).contains("near: \"shift x\" and \"shift y\" put it off the map"));
+}
+
+/// <summary>
+/// A unit's file may be one that a save made for a unit's equipment, and which the next save of its mission takes away. The
+/// text is to have the equipment instead; one that isn't equipment's stays as long as a unit names it.
+/// </summary>
+TEST_CASE("Mission force: a save never takes away a profile that a unit of the mission names")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-named");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    const std::vector<std::string> own = ProfilesIn(MissionFiles(game));
+    REQUIRE(!own.empty());
+    const std::filesystem::path profiles = game.DataFolder() / "Missions" / "Profiles";
+    const std::filesystem::path itsOwn = profiles / std::format("{}.fit", own.front());
+    const std::string profile = Bytes(itsOwn);
+
+    MCMissionSource mission = missionOf(*document.map);
+    UnitNamed(mission, "first").UnitFile = own.front();
+    putMission(*document.map, mission);
+    CHECK_EQ(
+        Saved(document, game, RaidMap),
+        std::format("not saved\nfirst: {}.fit is a file that a save makes and removes. Give the unit \"equipment\" in "
+                    "place of its \"unit file\"\n",
+                    own.front()));
+    CHECK_EQ(Bytes(itsOwn), profile);
+
+    // As one of a table of parts that has changed since.
+    const std::string changed = std::format("{}abcdefg", OwnLetter);
+    const std::filesystem::path another = profiles / std::format("{}.fit", changed);
+    std::ofstream(another, std::ios::binary) << profile << "\r\n[Changed]\r\nl Since = 1\r\n\r\n";
+    UnitNamed(mission, "first").UnitFile = changed;
+    putMission(*document.map, mission);
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    CHECK(std::filesystem::exists(another));
+    CHECK(std::ranges::contains(ProfilesOfParts(MissionFiles(game)[std::format("{}.fit", RaidMap)]), changed));
+}
+
+/// <summary>
+/// A file's name has the game's letters on the map, as its mission's files do, and the text's where the text has it: one
+/// read from the files with an accent makes a text that reads.
+/// </summary>
+TEST_CASE("Mission force: a unit's file with an accent in its name has the text's letters in the text")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-accent");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    MCMissionSource mission = missionOf(*document.map);
+    UnitNamed(mission, "first").UnitFile = "Ren\u00e9";
+    UnitNamed(mission, "first").PilotFile = "Jos\u00e9";
+    putMission(*document.map, mission);
+    CHECK_EQ(std::ranges::count_if(document.map->movers,
+                                   [](const EditorObject* object)
+                                   {
+                                       const auto& unit = static_cast<const MoverObject&>(*object);
+                                       return unit.unitFile == "Ren\xe9" && unit.pilotFile == "Jos\xe9";
+                                   }),
+             1);
+    CHECK(missionOf(*document.map) == mission);
+}
+
+/// <summary>
+/// A solo mission without its text has what the player starts with, and what is for sale, in its save. It opens with them,
+/// and a copy's save has the same.
+/// </summary>
+TEST_CASE("Mission force: a solo mission read back from its files has its force and its shop")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    std::map<std::string, std::string> files;
+
+    {
+        const MCEditorTestGame game("force-made");
+        game.TakeStockMap(RaidMap);
+        game.TakeUnitArchive();
+        MapDocument document;
+        Put(document, game, RaidMap, Raid);
+        CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+        files = MCEditorTestFiles::FilesIn(game.DataFolder());
+        std::erase_if(files, [](const auto& file) { return file.first.ends_with(".mission.json"); });
+    }
+
+    const MCEditorTestGame game("force-read");
+    game.TakeUnitArchive();
+
+    for (const auto& [file, bytes] : files)
+    {
+        MCEditorTestFiles::WriteBytes(game.DataFolder() / file, bytes);
+    }
+
+    const auto packetsOf = [](std::string_view save)
+    {
+        const GameFiles there(EditorDataPath() + "\\");
+        return savePacketsOf(readerOf(there), std::format("data\\savegame\\{}.sol", save));
+    };
+
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(RaidMap, false, RaidMap));
+    REQUIRE(document.readBackNotes.has_value());
+    const MCMissionSource read = missionOf(*document.map);
+    CHECK_EQ(read.TechnologyBase, 1);
+    REQUIRE_EQ(read.Force.Units.size(), 3);
+    CHECK((read.Force.Units[0] == MCStartingUnit{.Type = "Mad Cat W", .Number = 2}));
+    CHECK_EQ(read.Force.Units[1].Type, "Commando A");
+    CHECK(read.Force.Units[1].Equipment.has_value());
+    CHECK((read.Force.Units[2] == MCStartingUnit{.Type = "Harasser", .Number = 3}));
+    CHECK((read.Force.Pilots == std::vector<std::string>{"HAWK", "SIREN"}));
+    CHECK_EQ(read.Force.Parts.size(), 2);
+    CHECK(!read.Shop.Start.has_value());
+    // The Clans' shop has as many Harassers.
+    CHECK((read.Shop.Units == std::vector<MCNamedCount>{{"Mad Cat A", 2}, {"Mad Cat W", MCShopCount::None}}));
+    CHECK((read.Shop.Parts == std::vector<MCNamedCount>{{"Laser", 10}}));
+    CHECK((read.Shop.Pilots == std::vector<MCNamedCount>{{"HAWK", MCShopCount::None}}));
+    const auto told = [&document](std::string_view start)
+    {
+        return std::ranges::count_if(*document.readBackNotes,
+                                     [start](const std::string& note) { return note.starts_with(start); });
+    };
+
+    CHECK_EQ(told("The player starts with"), 0);
+    CHECK_EQ(told("The shop sells"), 0);
+    REQUIRE(document.saveAll(game.MapPath("mycopy"), true));
+    const std::vector<std::string> before = packetsOf(RaidMap);
+    const std::vector<std::string> after = packetsOf("mycopy");
+    REQUIRE_EQ(before.size(), 2);
+    REQUIRE_EQ(after.size(), 2);
+    // Its own profile, the Commando's, has another name in the copy.
+    const MCFitText was(before[0]);
+    const MCFitText is(after[0]);
+
+    for (const auto& [block, entry] : std::vector<std::pair<std::string, std::string>>{{"Mech0", "Profile"},
+                                                                                       {"Mech0", "NumAvailable"},
+                                                                                       {"Mech1", "NumAvailable"},
+                                                                                       {"Vehicle0", "Profile"},
+                                                                                       {"Vehicle0", "NumAvailable"},
+                                                                                       {"Warrior0", "Profile"},
+                                                                                       {"Warrior1", "Profile"},
+                                                                                       {"Componant0", "ComponantID"},
+                                                                                       {"Componant0", "NumAvailable"},
+                                                                                       {"Componant1", "ComponantID"},
+                                                                                       {"Componant1", "NumAvailable"}})
+    {
+        CHECK_EQ(is.Value(block, entry).value_or("none"), was.Value(block, entry).value_or(""));
+    }
+
+    CHECK(is.Value("Mech1", "Profile").value_or("").starts_with(OwnLetter));
+    CHECK_EQ(after[1], before[1]);
+
+    // What the editor has no name for is told of in one note each: a stranger's pilots, and a unit of an older save.
+    const std::string start = "FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n\r\n[Mechs]\r\nul NumMechs = 1\r\n\r\n"
+                              "[AssMechs]\r\nul NumAssMechs = 1\r\n\r\n[Warrior0]\r\nst Profile = \"Ghost\"\r\n\r\n"
+                              "[Warrior1]\r\nst Profile = \"PMW00074\"\r\n\r\n[Mech0]\r\nul PacketNum = 3\r\n\r\n"
+                              "[Mech1]\r\nst Profile = \"PM207100\"\r\n\r\nFITend\r\n";
+    const std::string shop =
+        "FITini\r\n[Header]\r\nl NumMechs = 0\r\nl NumVehicles = 1\r\nl NumComponants = 0\r\n"
+        "l NumWarriors = 2\r\n\r\n[Vehicle0]\r\nl NumAvailable = 4\r\nst Filename = \"PV20600\"\r\n\r\n"
+        "[Warrior0]\r\nst Profile = \"PMW02000\"\r\n\r\n[Warrior1]\r\nst Profile = \"PMW02001\"\r\n\r\n"
+        "FITend\r\n";
+    MCEditorTestFiles::WriteBytes(MCEditorTestGame::Found(game.SavesFolder() / std::format("{}.sol", RaidMap)),
+                                  MCEditorTestFiles::SaveOf({start, shop}));
+    REQUIRE(document.openMission(RaidMap, false, RaidMap));
+    const MCMissionSource strangers = missionOf(*document.map);
+    CHECK((strangers.Force.Units == std::vector<MCStartingUnit>{{.Type = "Mad Cat A", .Number = 1}}));
+    CHECK((strangers.Force.Pilots == std::vector<std::string>{"MANTIS"}));
+    CHECK_EQ(strangers.Shop.Start.value_or(-1), static_cast<int32_t>(MCShopStart::Nothing));
+    CHECK_EQ(strangers.Shop.Units.size(), 1);
+    CHECK_EQ(told("The player starts with 2 things that your copy cannot have. The first is \"Ghost\"."), 1);
+    CHECK_EQ(told("The shop sells 2 things that your copy cannot have. The first is \"PMW02000\"."), 1);
 }
 
 TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and says what's too heavy")

@@ -68,6 +68,8 @@ public:
     std::optional<double> number(std::string_view block, std::string_view key) const;
     /// <summary>The same in full; <paramref name="otherwise"/> when it isn't a number an int32_t holds.</summary>
     int32_t whole(std::string_view block, std::string_view key, int32_t otherwise = 0) const;
+    /// <summary>Whether it is yes, as the game reads one: "True", "T" or a number past 0.</summary>
+    bool isTrue(std::string_view block, std::string_view key) const;
 
 private:
     struct Value
@@ -138,6 +140,8 @@ public:
     std::vector<ScriptLine> lines;
     /// <summary>The files it names that aren't there.</summary>
     std::vector<std::string> missing;
+    /// <summary>The map maker's own part's file, which it includes and this leaves out; empty without one.</summary>
+    std::string ownPart;
     /// <summary>Whether it names more files, or has more lines, than are read.</summary>
     bool hasMoreFiles = false;
     bool hasMoreLines = false;
@@ -153,7 +157,7 @@ private:
     const GameFileReader& _read;
     /// <summary>The lines of each of <see cref="files"/>.</summary>
     std::vector<std::vector<std::string>> _texts;
-    /// <summary>The map maker's own part's file.</summary>
+    /// <summary>What the file of a map maker's own part would be called.</summary>
     std::string _ownPart;
 };
 

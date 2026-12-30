@@ -684,14 +684,16 @@ namespace
             source.RepairsAt = unit.repairsAt;
             source.FocusFire = unit.focusFire;
             source.Script = MCWindows1252::Utf8Of(unit.script);
-            source.UnitFile = unit.unitFile;
-            source.PilotFile = unit.pilotFile;
+            source.UnitFile = MCWindows1252::Utf8Of(unit.unitFile);
+            source.PilotFile = MCWindows1252::Utf8Of(unit.pilotFile);
 
             if (unit.keptPlace.has_value())
             {
                 source.Group = unit.keptPlace->Group + 1;
                 source.PlaceInGroup = unit.keptPlace->Role + 1;
             }
+
+            source.Shift = unit.shift();
 
             return source;
         }
@@ -1197,6 +1199,13 @@ namespace
 
             takeCell(path + "/at", unit.Name, unit.At);
 
+            if (const MCMapCell from = _map.cellFrom(unit.At, unit.Shift);
+                _map.isCellInGrid(unit.At.Col, unit.At.Row) && !_map.isCellInGrid(from.Col, from.Row))
+            {
+                note(path + (unit.Shift.X != 0 ? "/shift x" : "/shift y"),
+                     std::format("{}: \"shift x\" and \"shift y\" put it off the map", unit.Name));
+            }
+
             checkOrders(unit.Name, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
 
             for (size_t i = 0; i < unit.Then.size(); i++)
@@ -1684,13 +1693,15 @@ namespace
                 unit->repairsAt = source.RepairsAt;
                 unit->focusFire = source.FocusFire;
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
-                unit->unitFile = source.UnitFile;
-                unit->pilotFile = source.PilotFile;
+                unit->unitFile = MCWindows1252::BytesOf(source.UnitFile).value_or(source.UnitFile);
+                unit->pilotFile = MCWindows1252::BytesOf(source.PilotFile).value_or(source.PilotFile);
 
                 if (source.Group > 0 && source.PlaceInGroup > 0)
                 {
                     unit->keptPlace = {.Group = source.Group - 1, .Role = source.PlaceInGroup - 1};
                 }
+
+                unit->setShift(source.Shift);
 
                 if (_map.addMover(unit.get()))
                 {

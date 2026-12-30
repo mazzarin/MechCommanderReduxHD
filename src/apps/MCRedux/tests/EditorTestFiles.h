@@ -6,7 +6,10 @@
 
 #include <sys/resource.h>
 
+#include <array>
+#include <bit>
 #include <csignal>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -15,6 +18,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace MCEditorTestFiles
 {
@@ -32,6 +36,32 @@ namespace MCEditorTestFiles
         std::ofstream file(path, std::ios::binary);
         file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         REQUIRE(file.good());
+    }
+
+    /// <summary>A saved game, or a room file, of <paramref name="packets"/>, each stored as it is.</summary>
+    inline std::string SaveOf(const std::vector<std::string>& packets)
+    {
+        // A number that stands for its checksum, and the first packet's place, then each packet's.
+        constexpr uint32_t Unchecked = 0xfeedface;
+        std::string save;
+        std::string data;
+        const auto put = [&save](uint32_t number)
+        {
+            const auto bytes = std::bit_cast<std::array<char, sizeof(uint32_t)>>(number);
+            save.append(bytes.data(), bytes.size());
+        };
+
+        const size_t start = (2 + packets.size()) * sizeof(uint32_t);
+        put(Unchecked);
+        put(static_cast<uint32_t>(start));
+
+        for (const std::string& packet : packets)
+        {
+            put(static_cast<uint32_t>(start + data.size()));
+            data += packet;
+        }
+
+        return save + data;
     }
 
     /// <summary>

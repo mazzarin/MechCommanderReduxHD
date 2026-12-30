@@ -2,6 +2,7 @@
 #include "mission/MCOrdersScript.h"
 
 #include "mission/MCMissionSource.h"
+#include "network/MCMapUnits.h"
 #include "network/MCScriptEvents.h"
 
 #include <algorithm>
@@ -1065,17 +1066,17 @@ code
                     Destroy(order, level);
                     break;
                 case MCUnitOrder::DestroyUnit:
-                    _text.Line(level, std::format("GoAfter({});", order.Target));
+                    _text.Line(level, std::format("GoAfter({});", MCPartInScript(order.Target)));
                     break;
                 case MCUnitOrder::Ambush:
                     Ambush(level);
                     break;
                 case MCUnitOrder::Escort:
                 {
-                    _text.Line(level, std::format("if (HasLeft({})) then", order.Target));
+                    _text.Line(level, std::format("if (HasLeft({})) then", MCPartInScript(order.Target)));
                     _text.Line(level + 1, "Over = TRUE;");
                     _text.Line(level, "else");
-                    OverAfter(level + 1, std::format("Escort({}, {}.0)", order.Target,
+                    OverAfter(level + 1, std::format("Escort({}, {}.0)", MCPartInScript(order.Target),
                                                      MCEscortDirection::Degrees(order.Direction)));
                     _text.Line(level, "endif;");
                     break;
@@ -1394,6 +1395,13 @@ code
         }
     }
 
+    /// <summary>Whether an order of <paramref name="unit"/>'s is about a unit that joins the player.</summary>
+    bool NamesJoiningUnit(const MCScriptUnitOrders& unit)
+    {
+        return std::ranges::any_of(ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
+                                   { return std::ranges::any_of(*list, MCIsJoiningUnit, &MCScriptOrder::Target); });
+    }
+
     /// <summary>The part before the units' own functions.</summary>
     std::string HeadOf(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut,
                        const std::optional<MCOrdersTold>& told)
@@ -1601,6 +1609,21 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
     }
 
     text.Line(0, Body);
+
+    if (std::ranges::any_of(units, NamesJoiningUnit))
+    {
+        // The units have their turn before the mission's script has its first.
+        text.Line(1, std::format("if ({} == 0) then", MCJoiningUnitsName));
+
+        for (const std::string& line : MCFindJoiningUnits())
+        {
+            text.Line(2, line);
+        }
+
+        text.Line(1, "endif;");
+        text.Line(0, "");
+    }
+
     text.Line(1, "switch (UnitNumber)");
 
     for (const MCScriptUnitOrders& unit : units)

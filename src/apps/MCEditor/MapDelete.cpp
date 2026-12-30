@@ -76,7 +76,7 @@ namespace
                 std::ranges::move(ownBriefingsOf(database, name, isMatch), std::back_inserter(files));
             }
 
-            std::ranges::move(launchFilesOf(name, isMatch), std::back_inserter(files));
+            std::ranges::move(ownLaunchFilesOf(name, isMatch), std::back_inserter(files));
         }
 
         files.push_back(missionTextPath(name));

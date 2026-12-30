@@ -38,6 +38,18 @@
 
 namespace
 {
+    /// <summary>Where a unit of the mission's rows stands, and its place in its group.</summary>
+    struct RowPlace
+    {
+        int32_t col = 0;
+        int32_t row = 0;
+        int32_t x = 0;
+        int32_t y = 0;
+        int32_t rotation = 0;
+        int32_t forceGroup = 0;
+        int32_t role = 0;
+    };
+
     /// <summary>The view projection (0x005287f4): the rows give view x, view y and depth.</summary>
     inline constexpr float VIEW_MATRIX[3][3] = {{0.707107008f, -0.707107008f, 0.0f},
                                                 {0.405580014f, 0.405580014f, -0.819151998f},
@@ -997,6 +1009,61 @@ bool EditorMap::addMover(MoverObject* mover)
     return true;
 }
 
+bool EditorMap::addMoverNear(MoverObject& mover)
+{
+    constexpr int32_t Furthest = 8;
+    const MCMapCell at{.Col = mover.cellCol, .Row = mover.cellRow};
+    std::vector<MCMapCell> cells;
+
+    for (int32_t col = -Furthest; col <= Furthest; col++)
+    {
+        for (int32_t row = -Furthest; row <= Furthest; row++)
+        {
+            cells.push_back({.Col = col, .Row = row});
+        }
+    }
+
+    std::ranges::stable_sort(cells, {},
+                             [](const MCMapCell& cell) { return cell.Col * cell.Col + cell.Row * cell.Row; });
+    return std::ranges::any_of(cells,
+                               [&](const MCMapCell& cell)
+                               {
+                                   mover.cellCol = at.Col + cell.Col;
+                                   mover.cellRow = at.Row + cell.Row;
+                                   return isCellInGrid(mover.cellCol, mover.cellRow) && addMover(&mover);
+                               });
+}
+
+MCUnitShift EditorMap::shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const
+{
+    int32_t col = 0;
+    int32_t row = 0;
+    worldToCell(x, y, &col, &row);
+
+    if (!isCellInGrid(col, row))
+    {
+        return {};
+    }
+
+    int32_t middleX = 0;
+    int32_t middleY = 0;
+    cellToWorld(mover.cellCol, mover.cellRow, &middleX, &middleY);
+    // From a stranger's file: any numbers.
+    const int64_t shiftX = static_cast<int64_t>(x) - middleX;
+    const int64_t shiftY = static_cast<int64_t>(y) - middleY;
+
+    if (std::abs(shiftX) > MCMissionLimit::Shift || std::abs(shiftY) > MCMissionLimit::Shift)
+    {
+        return {};
+    }
+
+    constexpr int32_t WholeTurn = MoverObject::WHOLE_TURN;
+    const int32_t turned = (rotation % WholeTurn + WholeTurn) % WholeTurn;
+    return {.X = static_cast<int32_t>(shiftX),
+            .Y = static_cast<int32_t>(shiftY),
+            .Rotation = turned - MoverObject::facingOf(rotation)};
+}
+
 bool EditorMap::addObject(EditorObject* object, bool reading)
 {
     if (!takeCells(*object))
@@ -1524,6 +1591,36 @@ EditorObject* EditorMap::moverAt(int32_t col, int32_t row)
     return object != nullptr && isMoverClass(objectIdClass(object->id)) ? object : nullptr;
 }
 
+MCMapCell EditorMap::cellFrom(const MCMapCell& at, const MCUnitShift& shift) const
+{
+    if (shift == MCUnitShift{})
+    {
+        return at;
+    }
+
+    int32_t x = 0;
+    int32_t y = 0;
+    MCMapCell cell;
+    cellToWorld(at.Col, at.Row, &x, &y);
+    worldToCell(x + shift.X, y + shift.Y, &cell.Col, &cell.Row);
+    return cell;
+}
+
+const MoverObject* EditorMap::moverNumbered(int32_t side, int32_t forceGroup, int32_t role) const
+{
+    for (const EditorObject* const object : movers)
+    {
+        const auto& mover = static_cast<const MoverObject&>(*object);
+
+        if (mover.side == side && mover.forceGroup == forceGroup && mover.role == role)
+        {
+            return &mover;
+        }
+    }
+
+    return nullptr;
+}
+
 void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const
 {
     tileBlockVertex(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE, block, vertex);
@@ -1791,9 +1888,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
     UnitRecord unit(&database);
     CString sql;
-    sql.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld ORDER BY [Alignment] DESC, "
-               "[ForceGroup] ASC, [Role] ASC",
-               missionId);
+    sql.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld%s", missionId, MCUnitRowsOrder.data());
 
     // The record's position in cells: the coordinates are map units with the map's centre as origin, y up.
     const auto unitCell = [&](int32_t* col, int32_t* row)
@@ -1810,6 +1905,40 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
     {
         unit.Open(dbOpenDynaset, sql, 0);
         unit.MoveFirst();
+        // Port-only (Redux HD): where each row's unit stands. One that joins the player is in the row of the place that the
+        // game puts it in (writeUnits), and stands in the one that has its own.
+        std::vector<RowPlace> standing;
+        std::vector<size_t> joining;
+        std::vector<bool> areVehicles;
+
+        while (!unit.IsEOF())
+        {
+            RowPlace& place = standing.emplace_back();
+            unitCell(&place.col, &place.row);
+            place.x = static_cast<int32_t>(unit.m_XCoordinate);
+            place.y = static_cast<int32_t>(unit.m_YCoordinate);
+            place.rotation = static_cast<int32_t>(unit.m_Rotation);
+            place.forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
+            place.role = static_cast<int32_t>(unit.m_Role);
+
+            if (MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment)) == MCMapSide::Player)
+            {
+                joining.push_back(standing.size() - 1);
+                areVehicles.push_back(unit.IsFieldNull(&unit.m_MechID) != FALSE);
+            }
+
+            unit.MoveNext();
+        }
+
+        const std::vector<RowPlace> written = standing;
+        const std::vector<size_t> places = MCJoiningPlaces(areVehicles);
+
+        for (size_t i = 0; i < joining.size(); i++)
+        {
+            standing[joining[i]] = written[joining[places[i]]];
+        }
+
+        unit.MoveFirst();
         // The variant of the last mech read, for a mech whose id doesn't give one.
         int32_t variant = 1;
         // Port: the unit each row made, null for none, as the orders are read in a second pass. The original looks for it on
@@ -1818,15 +1947,16 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
         while (!unit.IsEOF())
         {
-            int32_t col;
-            int32_t row;
-            unitCell(&col, &row);
+            const RowPlace& place = standing[made.size()];
             // Port-only (Redux HD): "Third" is a match map's third side.
             const int32_t listed = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
             const int32_t side = listed == MCMapSide::Player ? MCMapSide::Team1 : listed;
             const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
             const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
-            const uint32_t frame = objectLibrary->findMoverFrame(type, static_cast<int32_t>(unit.m_Rotation));
+            // Port-only (Redux HD): a solo mission's can be between two cells or ways (MCUnitShift), and several at one place.
+            const bool isSolo = !isMatchMap();
+            const uint32_t frame =
+                objectLibrary->findMoverFrame(type, isSolo ? MoverObject::facingOf(place.rotation) : place.rotation);
 
             // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
             // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
@@ -1860,15 +1990,15 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
                     variant = 1;
                 }
 
-                mover = new MechObject(frame, col, row, side, variant);
+                mover = new MechObject(frame, place.col, place.row, side, variant);
             }
             else
             {
-                mover = new VehicleObject(frame, col, row, side);
+                mover = new VehicleObject(frame, place.col, place.row, side);
             }
 
-            mover->forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
-            mover->role = static_cast<int32_t>(unit.m_Role);
+            mover->forceGroup = place.forceGroup;
+            mover->role = place.role;
             // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
             // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
             // the time it comes in at, if the editor's script brings it in.
@@ -1877,10 +2007,14 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.
-            if (!addMover(mover))
+            if (!(isSolo ? addMoverNear(*mover) : addMover(mover)))
             {
                 delete mover;
                 mover = nullptr;
+            }
+            else if (isSolo)
+            {
+                mover->setShift(shiftOf(*mover, place.x, place.y, place.rotation));
             }
 
             made.push_back(mover);

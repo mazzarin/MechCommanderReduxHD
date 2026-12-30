@@ -603,10 +603,13 @@ std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& move
 
     for (const EditorObject* mover : map.movers)
     {
-        const auto isOpenAt = [&](const MCMapCell& by)
-        { return isOpen(mover->cellCol + by.Col, mover->cellRow + by.Row); };
+        const auto& unit = static_cast<const MoverObject&>(*mover);
+        const MCMapCell shown{.Col = unit.cellCol, .Row = unit.cellRow};
+        // Where it starts, which may be beside the cell that shows it (MCUnitShift).
+        const MCMapCell at = map.isMatchMap() ? shown : map.cellFrom(shown, unit.shift());
+        const auto isOpenAt = [&](const MCMapCell& by) { return isOpen(at.Col + by.Col, at.Row + by.Row); };
 
-        if (isCellBlocked(movement, mover->cellCol, mover->cellRow) && std::ranges::none_of(BESIDE, isOpenAt))
+        if (!isOpen(at.Col, at.Row) && std::ranges::none_of(BESIDE, isOpenAt))
         {
             stuck.push_back(pieceOf(*mover, objectLibrary->moverName(mover->id)));
         }

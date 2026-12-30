@@ -291,6 +291,11 @@ protected:
 
     /// <summary>What a mission of this kind says of unit <paramref name="part"/> besides, onto <paramref name="unit"/>.</summary>
     virtual void readMore(MoverObject& /*unit*/, int32_t /*part*/) {}
+    /// <summary>
+    /// The part whose unit the game puts in the place of <paramref name="part"/>: of those that join the player, another's
+    /// (MCJoiningPlaces).
+    /// </summary>
+    virtual int32_t unitInPlaceOf(int32_t part) const { return part; }
 
     /// <summary>Says which units are beside the places the map gives them: another is there, or none can stand there.</summary>
     void notePutBeside();
@@ -320,12 +325,6 @@ protected:
     void readEntries();
 
     MoverObject* readUnit(int32_t part);
-
-    /// <summary>
-    /// Puts <paramref name="unit"/> on its cell or, where the map doesn't take it (a second wave's unit starts where one
-    /// of the first stands), on the nearest that does.
-    /// </summary>
-    bool addNear(MoverObject& unit);
 
     /// <summary>
     /// The unit of a profile of the mission's own, "x3k09ab1", by its file: which it is, and its equipment. None for one
@@ -610,8 +609,11 @@ protected:
 
     static EscortBrain* escortOf(const EditorObject& unit);
 
-    /// <summary>What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it.</summary>
-    static std::string explained(const std::string& deed);
+    /// <summary>
+    /// What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it. A solo
+    /// mission has no teams.
+    /// </summary>
+    std::string explained(const std::string& deed) const;
 
     /// <summary>The check a line is in, ", under "if (isdead(x)) then""; empty for one in none.</summary>
     static std::string whereOf(const ScriptDifference& difference, const MissionScript& script);
@@ -639,7 +641,7 @@ protected:
     /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
     /// brings a unit in, and counts the rest in <paramref name="plain"/>.
     /// </summary>
-    static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain);
+    void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain) const;
 
     /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
     void noteAdded(std::vector<ScriptDifference> differences, const MissionScript& written);

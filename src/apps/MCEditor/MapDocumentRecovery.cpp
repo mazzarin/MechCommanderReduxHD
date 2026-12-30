@@ -65,7 +65,7 @@ bool MapDocument::keepRecoveryCopy()
         DaoDatabase rows;
         rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
 
-        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name))
+        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name, MissionSave::Quick))
         {
             return false;
         }

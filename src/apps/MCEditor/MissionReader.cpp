@@ -20,6 +20,9 @@
 
 namespace
 {
+    /// <summary>What a note on a solo mission's units that the map shows beside their places ends with.</summary>
+    constexpr std::string_view STAYS = "In your copy, each unit keeps its place until you move it.";
+
     /// <summary>A text in memory as the file MissionText::read takes.</summary>
     class TextInMemory : public CStdioFile
     {
@@ -555,7 +558,16 @@ void MissionReader::readUnits()
 
     if (_unitsMoved > 0)
     {
-        note("The editor moved {} to the nearest cell and direction.", counted(_unitsMoved, "unit", "units"));
+        const std::string units = counted(_unitsMoved, "unit", "units");
+
+        if (_map.isMatchMap())
+        {
+            note("The editor moved {} to the nearest cell and direction.", units);
+        }
+        else
+        {
+            note("The map shows {} at the nearest cell and direction. {}", units, STAYS);
+        }
     }
 }
 
@@ -563,26 +575,29 @@ void MissionReader::noteShownAsOthers()
 {
     if (!_shownAsOthers.empty())
     {
-        note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows a similar type: "
-             "for {}, "
-             "a {}.",
+        note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows another type "
+             "in its place: for {}, the {}.",
              counted(_shownAsOthers.size(), "unit", "units"), _shownAsOthers.front().unit, _shownAsOthers.front().type);
     }
 }
 
 void MissionReader::notePutBeside()
 {
+    const bool isMatch = _map.isMatchMap();
+    const std::string stays = isMatch ? std::string() : std::format(" {}", STAYS);
+
     if (_putBeside.size() > PIECES_NAMED)
     {
         const auto& [unit, from, to] = _putBeside.front();
-        note("{} units had no free place. The editor moved each to a near one. The first is {}, from {} to {}.",
-             _putBeside.size(), unit, from, to);
+        note("{} units had no free place. The {} each {} a near one. The first is {}, from {} to {}.{}",
+             _putBeside.size(), isMatch ? "editor moved" : "map shows", isMatch ? "to" : "at", unit, from, to, stays);
         return;
     }
 
     for (const auto& [unit, from, to] : _putBeside)
     {
-        note("{} had no free place at {}. The editor moved it to {}.", unit, from, to);
+        note("{} had no free place at {}. The {} it {} {}.{}", unit, from, isMatch ? "editor moved" : "map shows",
+             isMatch ? "to" : "at", to, stays);
     }
 }
 
@@ -605,8 +620,8 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
     {
         if (units[unit] != nullptr)
         {
-            const size_t part = unit + 1;
-            const int32_t warrior = _fit.whole(std::format("Part{}", part), "Pilot", static_cast<int32_t>(part));
+            const int32_t part = unitInPlaceOf(static_cast<int32_t>(unit) + 1);
+            const int32_t warrior = _fit.whole(std::format("Part{}", part), "Pilot", part);
             const auto own = ordersOf.find(warrior);
             readOrders(*units[unit], own != ordersOf.end() ? own->second : std::string(), warrior);
         }
@@ -722,7 +737,9 @@ void MissionReader::readEntries()
 MoverObject* MissionReader::readUnit(int32_t part)
 {
     const std::string block = std::format("Part{}", part);
-    const std::string profile = _fit.find(block, "ObjectProfile").value_or(std::string());
+    const int32_t own = unitInPlaceOf(part);
+    const std::string ownBlock = std::format("Part{}", own);
+    const std::string profile = _fit.find(ownBlock, "ObjectProfile").value_or(std::string());
     const std::optional<UnitOfProfile> equipped = equippedUnitOf(profile);
     const std::optional<MCMapCell> cell = placeIn(block);
 
@@ -736,7 +753,15 @@ MoverObject* MissionReader::readUnit(int32_t part)
 
     if (const std::optional<std::string> shown = unit == nullptr ? shownAs(profile) : std::nullopt; shown.has_value())
     {
+        // Some have none like them: 1998's Towed Turret.
+        constexpr std::string_view AnyMech = "PM101100";
+        constexpr std::string_view AnyVehicle = "PV20500";
         unit = unitOf(*shown, *cell, block);
+
+        if (unit == nullptr)
+        {
+            unit = unitOf(std::string(shown->starts_with(MECH_PREFIX) ? AnyMech : AnyVehicle), *cell, block);
+        }
 
         // An Elemental's is another name for the editor's own.
         if (unit != nullptr && !vehicleOfFile(_database, profile).has_value())
@@ -758,7 +783,7 @@ MoverObject* MissionReader::readUnit(int32_t part)
     unit->forceGroup = slot.Group;
     unit->role = slot.Role;
 
-    readPilot(*unit, _fit.whole(block, "Pilot", part));
+    readPilot(*unit, _fit.whole(ownBlock, "Pilot", own));
 
     if (equipped.has_value())
     {
@@ -776,11 +801,17 @@ MoverObject* MissionReader::readUnit(int32_t part)
 
     readMore(*unit, part);
 
-    if (!addNear(*unit))
+    if (!_map.addMoverNear(*unit))
     {
         note("Unit {} ({}) has no free place near {}. The editor left it out.", part, inQuotes(profile),
              placeName(*cell));
         return nullptr;
+    }
+
+    if (!_map.isMatchMap())
+    {
+        unit->setShift(_map.shiftOf(*unit, _fit.whole(block, "PositionX"), _fit.whole(block, "PositionY"),
+                                    _fit.whole(block, "Rotation")));
     }
 
     if (unit->cellCol != cell->Col || unit->cellRow != cell->Row)
@@ -791,31 +822,6 @@ MoverObject* MissionReader::readUnit(int32_t part)
     }
 
     return unit.release();
-}
-
-bool MissionReader::addNear(MoverObject& unit)
-{
-    constexpr int32_t Furthest = 8;
-    const MCMapCell at{.Col = unit.cellCol, .Row = unit.cellRow};
-    std::vector<MCMapCell> cells;
-
-    for (int32_t col = -Furthest; col <= Furthest; col++)
-    {
-        for (int32_t row = -Furthest; row <= Furthest; row++)
-        {
-            cells.push_back({.Col = col, .Row = row});
-        }
-    }
-
-    std::ranges::stable_sort(cells, {},
-                             [](const MCMapCell& cell) { return cell.Col * cell.Col + cell.Row * cell.Row; });
-    return std::ranges::any_of(cells,
-                               [&](const MCMapCell& cell)
-                               {
-                                   unit.cellCol = at.Col + cell.Col;
-                                   unit.cellRow = at.Row + cell.Row;
-                                   return _map.isCellInGrid(unit.cellCol, unit.cellRow) && _map.addMover(&unit);
-                               });
 }
 
 std::optional<UnitOfProfile> MissionReader::equippedUnitOf(const std::string& profile)
@@ -899,8 +905,6 @@ std::unique_ptr<MoverObject> MissionReader::unitOf(const std::string& profile, c
     constexpr size_t PrefixSize = PROFILE_PREFIX_SIZE;
     constexpr size_t VariantDigit = 3;
     constexpr std::string_view VariantDigits = "143";
-    constexpr int32_t WholeTurn = 360;
-    constexpr int32_t QuarterTurn = 90;
     const std::optional<int32_t> type =
         profile.size() > PrefixSize ? wholeNumberOf(std::string_view(profile).substr(PrefixSize)) : std::nullopt;
 
@@ -909,11 +913,9 @@ std::unique_ptr<MoverObject> MissionReader::unitOf(const std::string& profile, c
         return nullptr;
     }
 
-    const int32_t turned = _fit.whole(block, "Rotation") % WholeTurn;
-    const int32_t rotation = turned < 0 ? turned + WholeTurn : turned;
-    // The frames face 45, 135, 225 and 315 degrees.
-    const int32_t facing = rotation / QuarterTurn;
-    const uint32_t frame = objectLibrary->findMoverFrame(*type, facing * QuarterTurn + QuarterTurn / 2);
+    const int32_t rotation = _fit.whole(block, "Rotation");
+    const int32_t facing = MoverObject::facingOf(rotation);
+    const uint32_t frame = objectLibrary->findMoverFrame(*type, facing);
     const bool isMech = lowerOf(profile).starts_with(MECH_PREFIX);
 
     // Every kind of unit is looked for: a mech's number is none for a vehicle.
@@ -927,7 +929,7 @@ std::unique_ptr<MoverObject> MissionReader::unitOf(const std::string& profile, c
     int32_t y = 0;
     _map.cellToWorld(cell.Col, cell.Row, &x, &y);
 
-    if (rotation % QuarterTurn != QuarterTurn / 2 || _fit.whole(block, "PositionX") != x ||
+    if ((rotation - facing) % MoverObject::WHOLE_TURN != 0 || _fit.whole(block, "PositionX") != x ||
         _fit.whole(block, "PositionY") != y)
     {
         _unitsMoved++;
@@ -1048,6 +1050,24 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
         gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).has_value())
     {
         unit.script = brain;
+
+        // Those that a save writes for one: its number alone. What the script's own start sets again (the orders' library
+        // does in defaultBrain, which ubinit.abi calls) never mattered.
+        constexpr int32_t SavedValues = 1;
+        const FitText values(text);
+        const std::string block = std::format("Warrior{}", warrior);
+        const std::string script = lowerOf(
+            withoutComments(gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).value_or(std::string())));
+        const bool setsCells = script.contains("ubinit.abi") || script.contains("defaultbrain");
+
+        if ((values.whole(block, "NumCells") > 0 && !setsCells) || values.whole(block, "NumStaticVars") > SavedValues)
+        {
+            note("The script of unit {}, {}, starts with values from the file of the units' orders. Your copy does not "
+                 "have them: put them in the script.",
+                 warrior, inQuotes(brain));
+            _result.IsScriptLost = true;
+        }
+
         return;
     }
 
@@ -1092,6 +1112,11 @@ void MissionReader::findGuarded(GuardBrain& guard, int32_t warrior)
         target.objectId = static_cast<int32_t>(object->id);
         target.cellCol = object->cellCol;
         target.cellRow = object->cellRow;
+    }
+    else if (number > MCFirstStructurePartId)
+    {
+        note("The building that unit {} guards, number {}, is not on the map. The unit guards none here.", warrior,
+             number);
     }
 }
 

@@ -129,6 +129,20 @@ namespace
                                       : std::format("{}: {}, {} of which {} a save.\n", name, count, stopping, stop);
     }
 
+    /// <summary>"river.mpk" or "river.sol": a match map and a solo mission can both be called river.</summary>
+    std::string savedAs(const MapListing& map)
+    {
+        const std::string name = map.room.empty() ? std::string(map.name.GetString()) : map.room;
+        const std::string path = map.match.value_or(true) ? roomFileOf(name) : saveFileOf(name);
+        return path.substr(path.find_last_of('\\') + 1);
+    }
+
+    /// <summary>Whether <paramref name="map"/>'s room file has the name of another's of <paramref name="maps"/>.</summary>
+    bool sharesRoom(const std::vector<MapListing>& maps, const MapListing& map)
+    {
+        return std::ranges::count(maps, map.room, &MapListing::room) > 1;
+    }
+
     /// <summary>
     /// The map of <paramref name="maps"/> that <paramref name="name"/> is: one of the map maker's own, or by its room
     /// file's name, its ground's or what the game calls it, in that order; or why there is none.
@@ -153,6 +167,7 @@ namespace
         {
             std::vector<MapListing> rooms = named(roomOf);
             found = !rooms.empty() ? std::move(rooms) : !found.empty() ? std::move(found) : named(titleOf);
+            found = found.empty() ? named(savedAs) : std::move(found);
         }
 
         if (found.size() > 1)
@@ -161,7 +176,9 @@ namespace
 
             for (const MapListing& map : found)
             {
-                rooms += std::format("{}{} ({})", rooms.empty() ? "" : ", ", map.room, utf8(map.title.c_str()));
+                rooms +=
+                    std::format("{}{}{}", rooms.empty() ? "" : ", ", sharesRoom(found, map) ? savedAs(map) : map.room,
+                                map.title.empty() ? std::string() : std::format(" ({})", titleOf(map)));
             }
 
             return std::unexpected(std::format("{} has {} missions: {}. Name one of them.", name, found.size(), rooms));
@@ -274,7 +291,7 @@ namespace
             {
                 return std::unexpected(std::format("{} has {}, so its mission can't be copied: check {} lists them.",
                                                    (*copied)->textName(), counted(mistakes, "mistake", "mistakes"),
-                                                   (*copied)->name));
+                                                   (*copied)->called));
             }
 
             if (const std::optional<std::string> why = (*copied)->whyMissionStays(); why.has_value())
@@ -419,7 +436,7 @@ std::string whyMapStays(const CommandMap& open)
                              : open.added         ? std::string("is an added map, in the Maps folder")
                                                   : std::string("is a map of the game's own");
     return std::format("{} {}, which stays as it is. Make a copy to change: --map new NAME --from {}", open.name, what,
-                       open.name);
+                       open.called);
 }
 
 std::vector<MCMapProblem> CommandMap::problems()
@@ -435,7 +452,7 @@ bool CommandMap::hasMission()
 std::string CommandMap::whyMissionIsnt(std::string_view shown) const
 {
     return std::format("{} has {}, so its mission isn't {}: check {} lists them.", textName(),
-                       counted(mistakes(), "mistake", "mistakes"), shown, name);
+                       counted(mistakes(), "mistake", "mistakes"), shown, called);
 }
 
 std::optional<std::string> CommandMap::whyMissionStays() const
@@ -446,7 +463,7 @@ std::optional<std::string> CommandMap::whyMissionStays() const
         return std::format(
             "{}'s mission is only in its finished files. --map read {} writes its text, which can then be "
             "changed.",
-            name, name);
+            name, called);
     }
 
     const int32_t unknown = map().unlistedUnits;
@@ -478,6 +495,9 @@ std::vector<EditorSaveFile> CommandDocument::filesOfSave(const CString& path, bo
             files.push_back({file + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
             files.push_back({file, EditorFileWrite::Replaced});
         }
+
+        std::ranges::transform(newMission->files, std::back_inserter(files), [](const OwnFile& file)
+                               { return EditorSaveFile{.path = file.path, .how = EditorFileWrite::Shared}; });
     }
 
     return files;
@@ -508,6 +528,7 @@ bool CommandDocument::writeSave(const CString& path, bool withMission, MissionSa
         return false;
     }
 
+    writeOwnFiles(newMission->files);
     return true;
 }
 
@@ -523,9 +544,16 @@ std::vector<std::string> CommandDocument::finishPictures()
             notes.push_back(utf8(news.failure.c_str()));
         }
 
-        for (const std::string& mark : news.leftOut)
+        if (!news.leftOut.empty())
         {
-            notes.push_back(std::format("The new briefing map leaves out {}", utf8(mark.c_str())));
+            std::string note = "The new briefing map cannot have marks that overlap or go past its edge.";
+
+            for (const std::string& mark : news.leftOut)
+            {
+                note += " " + utf8(mark.c_str());
+            }
+
+            notes.push_back(std::move(note));
         }
     }
 
@@ -610,6 +638,7 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
 
     // The game's go by their room files: a ground may have several missions, and is often called something else.
     command.name = listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
+    command.called = !listing->room.empty() && sharesRoom(maps, *listing) ? savedAs(*listing) : command.name;
 
     if (const CommandResult<void> turn = toWrite ? command.takeTurn(command.name) : CommandResult<void>(); !turn)
     {
@@ -898,7 +927,7 @@ CommandReport newCommand(const CommandOptions& options)
     // A copy brings the map maker's own script, which isn't to go over another. A new map has none, but may take one that
     // was written for it.
     const CommandResult<std::optional<std::vector<uint8_t>>> ownScript =
-        ownScriptFor(open, options.name, options.from + OWN_SCRIPT_SUFFIX);
+        ownScriptFor(open, options.name, open.name + OWN_SCRIPT_SUFFIX);
     // All of the map it copies is read: others may have it.
     open.turn.reset();
 
@@ -921,7 +950,7 @@ CommandReport newCommand(const CommandOptions& options)
     const std::string text = open.document.writtenText();
     open.name = options.name;
     // All of it or nothing: a map left without its mission would keep the next try from the name.
-    open.document.newMission = {.text = text, .script = *ownScript};
+    open.document.newMission = {.text = text, .script = *ownScript, .files = addedFilesOf(open.map())};
     // What the copy hasn't of the map it's made from, which a save forgets.
     std::vector<std::string> notes;
     std::ranges::transform(open.document.readBackNotes.value_or(std::vector<std::string>()), std::back_inserter(notes),

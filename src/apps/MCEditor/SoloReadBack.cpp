@@ -4,11 +4,17 @@
 #include <expected>
 #include <format>
 #include <memory>
+#include <optional>
+#include <ranges>
 #include <set>
+#include <string>
+#include <vector>
 
 #include "ControlLink.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
+#include "MissionStock.h"
 #include "MissionReader.h"
 #include "MissionWriteBack.h"
 #include "MoverObject.h"
@@ -19,6 +25,8 @@
 #include "ScriptCarry.h"
 #include "ScriptMistake.h"
 #include "ScriptOutline.h"
+#include "UnitBrain.h"
+#include "abl/MCAblIncludes.h"
 #include "platform/MCWindows1252.h"
 
 // Port-only (Redux HD): a campaign's mission, or a solo one of 1998's editor, read back from its files
@@ -32,8 +40,14 @@ namespace
     /// <summary>A saved game's packets: what the player starts with, then what the shop sells.</summary>
     constexpr size_t PLAYER_PACKET = 0;
     constexpr size_t SHOP_PACKET = 1;
+    /// <summary>The most a force or a shop has, for a file from anywhere: the longest known has 14 KB.</summary>
+    constexpr size_t MOST_OF_SAVE = 128 * 1024;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
     constexpr std::string_view CLAN_SHOP_SIGN = "Uller";
+    /// <summary>What a save asks for an objective that events decide, in its check of it (FitAblScript.cpp).</summary>
+    constexpr std::string_view NEVER = "if(false)then";
+    /// <summary>An own part that does nothing, for a save's script as it is beside one.</summary>
+    constexpr std::string_view EMPTY_PART = "function OwnPass;\ncode\nendfunction;\n";
 
     /// <summary>Reads a single-player mission.</summary>
     class SoloReader : public MissionReader
@@ -59,6 +73,8 @@ namespace
             placeBuildings();
             leaveAlone();
             readUnits();
+            noteAsleepOnArrival();
+            noteHunters();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -113,7 +129,67 @@ namespace
             readFlags(mission);
             readDropZones(mission, 1);
             readTrains(mission);
+            findJoining();
+
+            // The editor puts no unit in another.
+            const int32_t carriers = (std::min)(_fit.whole("Elemental Carriers", "Carriers"), MOST_UNITS);
+
+            for (int32_t carrier = 0; carrier < carriers; carrier++)
+            {
+                if (_fit.find(std::format("ECarrier{}", carrier), "Elemental0").has_value())
+                {
+                    note(
+                        "An Elemental carrier has Elementals in it. In your copy they start on the ground, beside it.");
+                    break;
+                }
+            }
+
             return mission;
+        }
+
+        /// <summary>
+        /// The units that join the player: those of the player's side that are asleep or can be captured, as the game has it
+        /// (MCLogistics::WriteStartFile).
+        /// </summary>
+        void findJoining()
+        {
+            const int32_t parts = (std::min)(_fit.whole("Parts", "NumParts"), MOST_UNITS);
+
+            for (int32_t part = 1; part <= parts; part++)
+            {
+                const std::string block = std::format("Part{}", part);
+
+                if (_fit.find(block, "TeamID").has_value() && _fit.whole(block, "TeamID") == 0 &&
+                    (_fit.whole(block, "Active", 1) == 0 || _fit.isTrue(block, "Capturable")))
+                {
+                    _joining.push_back(part);
+                }
+            }
+
+            if (_joining.size() > MCUnitsForPlayer)
+            {
+                note("The game lets only {} units join the player, and leaves {} out. So does your copy.",
+                     MCUnitsForPlayer, _joining.size() - MCUnitsForPlayer);
+                _joining.resize(MCUnitsForPlayer);
+            }
+
+            std::vector<bool> areVehicles;
+
+            for (const int32_t part : _joining)
+            {
+                // As the game tells them apart.
+                const std::string file = _fit.find(std::format("Part{}", part), "ObjectProfile").value_or("");
+                areVehicles.push_back(file.find_first_of("vV") != std::string::npos);
+            }
+
+            _joiningPlaces = MCJoiningPlaces(areVehicles);
+        }
+
+        int32_t unitInPlaceOf(int32_t part) const override
+        {
+            const auto joining = std::ranges::find(_joining, part);
+            return joining != _joining.end() ? _joining[_joiningPlaces[static_cast<size_t>(joining - _joining.begin())]]
+                                             : part;
         }
 
         /// <summary>What the player starts with and what is for sale, which a solo mission has in its saved game.</summary>
@@ -132,11 +208,31 @@ namespace
             mission.Teams[0].ResourcePoints =
                 limited(player.whole(POINTS_BLOCK, "numPoints", mission.Teams[0].ResourcePoints), 0,
                         MCMissionLimit::ResourcePoints, "The number of resource points");
-            mission.TechnologyBase = packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? 1 : 0;
 
-            if (player.whole("Mechs", "NumMechs") + player.whole("Vehicles", "NumVehicles") > 0)
+            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || packets[SHOP_PACKET].size() > MOST_OF_SAVE)
             {
-                note("The mission gives the player 'Mechs or vehicles to start with. Your copy will not have them.");
+                note("The mission's saved game is too large to read. Your copy has the editor's standard force and "
+                     "shop. You can set them with Mission > Starting Force and Mission > Shop.");
+                return;
+            }
+
+            SoloStart start = soloStartOf(
+                _stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], packets[SHOP_PACKET],
+                packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
+            mission.TechnologyBase = static_cast<int32_t>(start.base);
+            mission.Force = std::move(start.force);
+            mission.Shop = std::move(start.shop);
+            noteUnnamed("The player starts with", start.notInForce);
+            noteUnnamed("The shop sells", start.notInShop);
+        }
+
+        /// <summary>Tells of what <paramref name="has"/> that a copy won't, as the editor has no name for it.</summary>
+        void noteUnnamed(std::string_view has, const UnnamedThings& things)
+        {
+            if (things.count > 0)
+            {
+                note("{} {} that your copy cannot have. The first is {}.", has,
+                     counted(static_cast<size_t>(things.count), "thing", "things"), inQuotes(things.first));
             }
         }
 
@@ -155,7 +251,8 @@ namespace
                 const bool hasTurrets =
                     std::ranges::any_of(unnamed, [](const EditorObject* object)
                                         { return objectIdClass(object->id) == OBJECT_CLASS_TURRET; });
-                note("The script does not use {} on the map, the first a {} at {}. Your copy keeps them the same.{}",
+                note("The script does not use {} on the map. The first is the {} at {}. Your copy keeps them the "
+                     "same.{}",
                      counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
                      placeName(*unnamed.front()), hasTurrets ? " The turrets fight for the enemy." : "");
             }
@@ -167,8 +264,12 @@ namespace
             constexpr std::string_view TrainsBlock = "Trains";
             const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
 
+            // A train without a car the editor has is left out, and those after it take its number.
+            int32_t kept = 0;
+
             for (int32_t train = 0; train < trains; train++)
             {
+                const size_t before = mission.TrainCars.size();
                 const std::string block = std::format("Train{}", train);
                 const auto cars =
                     (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
@@ -180,7 +281,12 @@ namespace
                     const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
                     _trainParts.insert(part);
 
-                    if (!vehicleOfFile(_database, file).has_value())
+                    if (car == 0 && _fit.whole(place, "Velocity") != 0)
+                    {
+                        note("The train moves from the start. In your copy it stands still until the script moves it.");
+                    }
+
+                    if (!MCIsTrainCarFile(file))
                     {
                         note("Car {} of the train has a type that the editor does not have, {}.", car + 1,
                              inQuotes(file));
@@ -188,11 +294,13 @@ namespace
                     }
 
                     mission.TrainCars.push_back({.File = file,
-                                                 .Train = train + 1,
+                                                 .Train = kept + 1,
                                                  .X = _fit.whole(place, "PositionX"),
                                                  .Y = _fit.whole(place, "PositionY"),
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
+
+                kept += mission.TrainCars.size() > before ? 1 : 0;
             }
 
             if (!mission.TrainCars.empty())
@@ -214,26 +322,21 @@ namespace
                 return false;
             }
 
-            const std::optional<std::string> isPlayers = _fit.find(std::format("Part{}", part), "PlayerPart");
-            return !isPlayers.has_value() || lowerOf(*isPlayers) != "true" || joinsPlayer(part);
-        }
-
-        bool joinsPlayer(int32_t part) const
-        {
-            const std::string block = std::format("Part{}", part);
-            return _fit.whole(block, "TeamID") == 0 && _fit.whole(block, "Active", 1) == 0 &&
-                   _fit.whole(block, "Exists", 1) != 0;
+            return !_fit.isTrue(std::format("Part{}", part), "PlayerPart") || std::ranges::contains(_joining, part);
         }
 
         void readMore(MoverObject& unit, int32_t part) override
         {
             const MCUnitSlot& slot = _slots[static_cast<size_t>(part) - 1];
 
-            if (joinsPlayer(part) && _joining < MCUnitsForPlayer)
+            if (const auto joining = std::ranges::find(_joining, part); joining != _joining.end())
             {
                 unit.joinsPlayer = true;
+                // Whatever the mission has it do: until a script hands it over, the game has it wait.
+                unit.entryTime = MCUnitEntry::Asleep;
                 // As the game puts them in it.
-                unit.keptPlace = {.Group = MCPlayersUnitGroup, .Role = _joining++};
+                unit.keptPlace = {.Group = MCPlayersUnitGroup,
+                                  .Role = static_cast<int32_t>(joining - _joining.begin())};
             }
             else if (slot.Group >= 0)
             {
@@ -242,7 +345,8 @@ namespace
         }
 
         /// <summary>
-        /// A unit's group and place are the editor's to choose again where no script of the map maker's own may name them.
+        /// A unit's group and place are the editor's to choose again where no script of the map maker's own may name them,
+        /// and the editor chooses the same: units fight with their group, and think in the order of their numbers.
         /// </summary>
         void freeGroups()
         {
@@ -254,12 +358,79 @@ namespace
                 return;
             }
 
+            std::vector<std::optional<MCUnitPlace>> kept;
+
             for (EditorObject* const object : _map.movers)
             {
-                static_cast<MoverObject*>(object)->keptPlace.reset();
+                kept.push_back(std::exchange(static_cast<MoverObject*>(object)->keptPlace, std::nullopt));
+            }
+
+            _map.assignForceGroups();
+            const bool isSame = std::ranges::equal(
+                _map.movers, kept,
+                [](const EditorObject* object, const std::optional<MCUnitPlace>& place)
+                {
+                    const auto& unit = *static_cast<const MoverObject*>(object);
+                    return !place.has_value() || (unit.forceGroup == place->Group && unit.role == place->Role);
+                });
+
+            if (!isSame)
+            {
+                auto place = kept.begin();
+
+                for (EditorObject* const object : _map.movers)
+                {
+                    static_cast<MoverObject*>(object)->keptPlace = *place++;
+                }
+
+                _map.assignForceGroups();
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// 1998's script for an order to destroy a unit never tells its library which (UnitBrain::isScripted); the editor's
+        /// own does.
+        /// </summary>
+        void noteHunters()
+        {
+            const auto hunters =
+                static_cast<size_t>(std::ranges::count_if(_map.movers,
+                                                          [](const EditorObject* object)
+                                                          {
+                                                              const UnitBrain* const brain =
+                                                                  static_cast<const MoverObject*>(object)->brain;
+                                                              return brain != nullptr && brain->type == BRAIN_KILL;
+                                                          }));
+
+            if (hunters > 0)
+            {
+                note("In the mission, {} the order Destroy Unit but attack any enemy. In your copy, they prefer their "
+                     "target.",
+                     counted(hunters, "unit has", "units have"));
+            }
+        }
+
+        /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>
+        void noteAsleepOnArrival()
+        {
+            const bool bringsIn = std::ranges::any_of(_script.lines, [](const ScriptLine& line)
+                                                      { return line.text.contains("objectcreate("); });
+            size_t asleep = 0;
+
+            for (int32_t part = 1; bringsIn && part <= static_cast<int32_t>(_slots.size()); part++)
+            {
+                const std::string block = std::format("Part{}", part);
+                asleep +=
+                    isOnMap(part) && _fit.whole(block, "Exists", 1) == 0 && _fit.whole(block, "Active", 1) == 0 ? 1 : 0;
+            }
+
+            if (asleep > 0)
+            {
+                note("In the mission, {} asleep when the script brings them in. In your copy, they are awake.",
+                     counted(asleep, "unit is", "units are"));
+            }
         }
 
         /// <summary>
@@ -392,10 +563,14 @@ namespace
                 return;
             }
 
+            leaveToEvents(checks);
+            _unitsWords = unitScriptsWords();
+            _isPlayerAlone = isPlayerAlone();
+
             // Again where an objective or a building turns out to be the script's own; no more than once for each.
             for (size_t left = _objectives.size() + _map.objects.size() + 1; left > 0; left--)
             {
-                const std::expected<WrittenMission, std::string> written = writeScripts(_map, std::nullopt);
+                const std::expected<WrittenMission, std::string> written = writeScripts(_map, std::string(EMPTY_PART));
 
                 if (!written.has_value())
                 {
@@ -417,20 +592,51 @@ namespace
                                                             { return objective->isByScript; });
                 byScript > 0)
             {
-                note("The script decides {} in its own way. The editor shows {} as Decided by Events. Your copy "
-                     "keeps how the script decides.",
-                     counted(static_cast<size_t>(byScript), "objective", "objectives"), byScript == 1 ? "it" : "them");
+                note("The script decides {} in its own way. The editor shows {} as Decided by Events. {}",
+                     counted(static_cast<size_t>(byScript), "objective", "objectives"), byScript == 1 ? "it" : "them",
+                     whatIsKept("Your copy cannot decide them: make events that do.",
+                                "Your copy keeps how the script decides, but not the checks that end the pass.",
+                                "Your copy keeps how the script decides."));
             }
 
             if (!_scripted.empty())
             {
-                note("The script controls {} in its own way. The first is a {} at {}. Your copy keeps this in its "
-                     "script file.",
+                note("The script controls {} in its own way. The first is a {} at {}. {}",
                      counted(_scripted.size(), "building", "buildings"), objectTypeName(_scripted.front()->id),
-                     placeName(*_scripted.front()));
+                     placeName(*_scripted.front()),
+                     whatIsKept("Your copy does not do this.",
+                                "Your copy keeps this in its script file, but not the checks that end the pass.",
+                                "Your copy keeps this in its script file."));
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// The one that is so of what the script does in its own way: the copy has <paramref name="none"/> of it, all but the
+        /// checks that end the pass (leaveReturns), or <paramref name="all"/>.
+        /// </summary>
+        std::string_view whatIsKept(std::string_view none, std::string_view some, std::string_view all) const
+        {
+            const bool isNone = _isPartLeftOut || (_isReturnLeftOut && !_result.OwnPart.has_value());
+            return isNone ? none : _isReturnLeftOut ? some : all;
+        }
+
+        /// <summary>
+        /// Takes the objectives with a save's own check of one that events decide for such: this editor wrote the script, and
+        /// what decides them is in the mission's events or its own part.
+        /// </summary>
+        void leaveToEvents(const std::vector<ScriptCheck>& checks)
+        {
+            int32_t place = 0;
+
+            for (Objective* const objective : _map.objectives)
+            {
+                const ScriptCheck* const check = checkOf(_script, checks, place++);
+                const auto isNever = [this](const ScriptCheck& one) { return _script.lines[one.line].text == NEVER; };
+                objective->isByScript =
+                    objective->isByScript && (check == nullptr || std::ranges::none_of(check->then, isNever));
+            }
         }
 
         /// <summary>
@@ -441,7 +647,7 @@ namespace
         bool compareScripts(const std::vector<ScriptCheck>& checks, const MissionScript& written)
         {
             ScriptNumbers ownOnes = ownNumbers();
-            ownOnes.isPlayerAlone = true;
+            ownOnes.isPlayerAlone = _isPlayerAlone;
             const ScriptMeaning own(_script, std::move(ownOnes));
             const ScriptMeaning saved(written, writtenNumbers());
 
@@ -481,10 +687,139 @@ namespace
                 return true;
             }
 
-            std::erase_if(carry.lines, [&](size_t line) { return isFrame(outline, line); });
-            carry.used = unitScriptsWords();
+            std::erase_if(carry.lines, [&](size_t line) { return isFrame(outline, copy, line); });
+            leaveReturns(outline, carry.lines);
+            putInOrder(own, saved, outline, carry);
+            std::ranges::copy_if(_unitsWords, std::inserter(carry.used, carry.used.end()),
+                                 [&outline](const std::string& word)
+                                 {
+                                     const MCOptionalRef<const ScriptName> name = outline.nameOf(word);
+                                     return name.has_value() && name->get().isEveryones;
+                                 });
             keepOwnPart(outline, copy, carry);
+            noteOrder(differences.moved);
+            noteSavesOwn(differences, outline, written);
             return false;
+        }
+
+        /// <summary>
+        /// Leaves out of <paramref name="lines"/>, those to carry, each statement that ends the pass, "return (x);": the own
+        /// part's functions can only end themselves.
+        /// </summary>
+        void leaveReturns(const ScriptOutline& script, std::set<size_t>& lines)
+        {
+            std::vector<size_t> left;
+
+            for (const std::vector<ScriptStatement>* const part : {&script.start(), &script.passes()})
+            {
+                for (const ScriptStatement& statement : *part)
+                {
+                    const auto first = lines.lower_bound(statement.first);
+                    const auto end = lines.upper_bound(statement.last);
+
+                    if (first == end)
+                    {
+                        continue;
+                    }
+
+                    if (const std::optional<size_t> line = script.returnIn(statement); line.has_value())
+                    {
+                        left.push_back(*line);
+                        lines.erase(first, end);
+                    }
+                }
+            }
+
+            _isReturnLeftOut = !left.empty();
+            _result.IsScriptLost = _result.IsScriptLost || _isReturnLeftOut;
+
+            for (const size_t line : left | std::views::take(LINES_QUOTED))
+            {
+                const ScriptLine& said = _script.lines[line];
+                note("At {}, the script ends its pass in its own way: {}. Your copy will not have this, or the check "
+                     "that "
+                     "it is in.",
+                     _script.placeOf(said), inQuotes(said.said));
+            }
+        }
+
+        /// <summary>Puts what another line of the script would undo at the end of the own part's pass (ScriptOrder).</summary>
+        void putInOrder(const ScriptMeaning& own, const ScriptMeaning& saved, const ScriptOutline& script,
+                        ScriptToCarry& carry)
+        {
+            const ScriptOrder order =
+                orderOfCarried(own.parts(), saved.parts(), carry.lines,
+                               [&script](std::string_view name) { return script.isScratch(name); });
+            std::ranges::for_each(order.last, [&carry](const ScriptDeed* deed) { addDeedLines(*deed, carry.last); });
+            _result.IsScriptLost = _result.IsScriptLost || !order.isWhole || !order.misplaced.empty();
+
+            if (!order.isWhole)
+            {
+                note("The script is too large to compare with your copy.");
+            }
+
+            for (const ScriptDeed* const deed : order.misplaced | std::views::take(LINES_QUOTED))
+            {
+                const ScriptLine& line = _script.lines[deed->line];
+                note(
+                    "At {}, the script does {} between two parts that your copy does together. Your copy does it after "
+                    "them, so its result can be different.",
+                    _script.placeOf(line), inQuotes(line.said));
+            }
+        }
+
+        /// <summary>
+        /// Says which lines a save writes in another order, where the last one counts: the others do the same, whichever
+        /// comes first.
+        /// </summary>
+        void noteOrder(const std::vector<ScriptDifference>& moved)
+        {
+            std::vector<ScriptDifference> counting;
+            std::ranges::copy_if(moved, std::back_inserter(counting), [](const ScriptDifference& difference)
+                                 { return undoEachOther(*difference.deed, *difference.in); });
+            noteMoved(counting);
+        }
+
+        /// <summary>
+        /// Says what a save's script does that the map's doesn't. A value for a name that the map's script doesn't have
+        /// changes nothing in it.
+        /// </summary>
+        void noteSavesOwn(const ScriptDifferences& differences, const ScriptOutline& script,
+                          const MissionScript& written)
+        {
+            constexpr std::string_view PlayerDead = "playerforcedead";
+            std::vector<ScriptDifference> added;
+            size_t failed = 0;
+
+            for (const ScriptDifference& difference : differences.onlySecond)
+            {
+                const std::string& deed = difference.deed->text;
+                const size_t name = deed.find_first_of("=([ ");
+
+                if (name != std::string::npos && deed[name] == '=' && !script.declares(deed.substr(0, name)))
+                {
+                    continue;
+                }
+
+                // The mission is over then, so what the briefing says of them is all that is different.
+                if (difference.in != nullptr && difference.in->text.contains(PlayerDead))
+                {
+                    failed++;
+                    continue;
+                }
+
+                added.push_back(difference);
+            }
+
+            std::ranges::transform(differences.changed, std::back_inserter(added),
+                                   [](const ScriptChange& change) { return ScriptDifference{.deed = change.second}; });
+            noteAdded(std::move(added), written);
+
+            if (failed > 0)
+            {
+                note("When the player's force is lost, your copy fails {} that the original does not.",
+                     counted(failed, "objective", "objectives"));
+            }
         }
 
         /// <summary>
@@ -494,7 +829,7 @@ namespace
         /// <returns>Whether there is one that wasn't.</returns>
         bool leaveBuildings(const std::set<std::string>& about)
         {
-            std::set<EditorObject*> found;
+            std::set<const EditorObject*> found;
             std::ranges::copy_if(_map.objects, std::inserter(found, found.end()),
                                  [&](const EditorObject* object) { return about.contains(numberOf(*object)); });
 
@@ -507,16 +842,19 @@ namespace
                 }
             }
 
-            std::erase_if(found, [](const EditorObject* object)
-                          { return object == nullptr || object->isLeftAlone || !hasPart(*object); });
+            const size_t before = _scripted.size();
 
-            for (EditorObject* const object : found)
+            // In the map's order, for the note to name the same one each time.
+            for (EditorObject* const object : _map.objects)
             {
-                object->isLeftAlone = true;
-                _scripted.push_back(object);
+                if (found.contains(object) && !object->isLeftAlone && hasPart(*object))
+                {
+                    object->isLeftAlone = true;
+                    _scripted.push_back(object);
+                }
             }
 
-            return !found.empty();
+            return _scripted.size() > before;
         }
 
         /// <summary>Whether a save writes a row for <paramref name="object"/> for what it is.</summary>
@@ -628,7 +966,7 @@ namespace
                     .objectives = _objectives,
                     .leftOut = {},
                     .primaries = _primaries,
-                    .isPlayerAlone = true};
+                    .isPlayerAlone = _isPlayerAlone};
         }
 
         /// <summary>
@@ -690,9 +1028,10 @@ namespace
         }
 
         /// <summary>
-        /// Whether <paramref name="line"/> is of what every mission's script has around its own parts, which a save's has too.
+        /// Whether <paramref name="line"/> is of what every mission's script has around its own parts, which
+        /// <paramref name="saved"/>, a save's, says the same.
         /// </summary>
-        static bool isFrame(const ScriptOutline& script, size_t line)
+        static bool isFrame(const ScriptOutline& script, const ScriptOutline& saved, size_t line)
         {
             // How the statements start.
             constexpr std::array<std::string_view, 4> Frame = {"return", "gametime=gettime",
@@ -703,8 +1042,11 @@ namespace
                 if (const auto statement = ScriptOutline::statementWith(*part, line); statement.has_value())
                 {
                     const std::string& text = script.script().lines[statement->get().first].text;
+                    const auto isSaid = [&](const ScriptStatement& one)
+                    { return saved.script().lines[one.first].text == text; };
                     return std::ranges::any_of(Frame,
-                                               [&text](std::string_view start) { return text.starts_with(start); });
+                                               [&text](std::string_view start) { return text.starts_with(start); }) &&
+                           (std::ranges::any_of(saved.start(), isSaid) || std::ranges::any_of(saved.passes(), isSaid));
                 }
             }
 
@@ -712,24 +1054,55 @@ namespace
             return !ScriptOutline::statementWith(script.functions(), line).has_value();
         }
 
-        /// <summary>The words of the units' own scripts, which may be names they share with the mission's.</summary>
+        /// <summary>
+        /// The words of the units' own scripts and of the files those include, which may be names they share with the
+        /// mission's.
+        /// </summary>
         std::set<std::string> unitScriptsWords() const
         {
-            std::set<std::string> scripts;
-            std::set<std::string> found;
+            // Far past what all of a mission's units include.
+            constexpr size_t MostFiles = 1000;
+            std::set<std::string> files;
+            std::vector<std::string> left;
+            const auto add = [&](const std::string& name)
+            {
+                if (files.size() < MostFiles && files.insert(name).second)
+                {
+                    left.push_back(name);
+                }
+            };
 
             for (const EditorObject* const object : _map.movers)
             {
-                scripts.insert(static_cast<const MoverObject*>(object)->script);
+                if (const std::string& script = static_cast<const MoverObject*>(object)->script; !script.empty())
+                {
+                    add(lowerOf(script) + std::string(SCRIPT_EXTENSION));
+                }
             }
 
-            for (const std::string& name : scripts)
+            std::set<std::string> found;
+
+            while (!left.empty())
             {
-                if (const auto text = gameTextOf(_read, WARRIORS_FOLDER, name, SCRIPT_EXTENSION); text.has_value())
+                const std::string name = std::move(left.back());
+                left.pop_back();
+                const std::optional<std::string> text = gameTextOf(_read, WARRIORS_FOLDER, name, {});
+
+                if (!text.has_value())
                 {
-                    for (std::string& word : scriptWords(lowerOf(withoutComments(*text))))
+                    continue;
+                }
+
+                for (std::string& word : scriptWords(lowerOf(withoutComments(*text))))
+                {
+                    found.insert(std::move(word));
+                }
+
+                for (const std::string& file : MCAblIncludes(*text, WARRIORS_FOLDER))
+                {
+                    if (const std::string path = lowerOf(file); path.starts_with(WARRIORS_FOLDER))
                     {
-                        found.insert(std::move(word));
+                        add(path.substr(WARRIORS_FOLDER.size()));
                     }
                 }
             }
@@ -737,9 +1110,24 @@ namespace
             return found;
         }
 
+        /// <summary>Whether no script of the mission's captures a building: neither its own nor its units'.</summary>
+        bool isPlayerAlone() const
+        {
+            constexpr std::array<std::string_view, 2> Captures = {"setcaptured", "ordercapture"};
+            const auto captures = [&](const ScriptLine& line)
+            {
+                return std::ranges::any_of(Captures,
+                                           [&line](std::string_view call) { return line.text.contains(call); });
+            };
+
+            return std::ranges::none_of(Captures, [this](std::string_view call)
+                                        { return _unitsWords.contains(std::string(call)); }) &&
+                   std::ranges::none_of(_script.lines, captures);
+        }
+
         /// <summary>
         /// Makes the own part, if the map's script can run with it. Nothing is lost then: the notes say what the editor shows as
-        /// the script's.
+        /// the script's. A script that has one of its map maker's already keeps that as it is.
         /// </summary>
         void keepOwnPart(const ScriptOutline& outline, const ScriptOutline& copy, const ScriptToCarry& carry)
         {
@@ -758,21 +1146,74 @@ namespace
                 _result.IsScriptLost = true;
             }
 
-            std::optional<std::string>& part = carried.text;
+            const std::optional<std::vector<uint8_t>> theirs =
+                _script.ownPart.empty() ? std::nullopt : _read(std::string(MISSIONS_FOLDER) + _script.ownPart);
+            std::optional<std::string> part =
+                theirs.has_value() ? std::optional(std::string(theirs->begin(), theirs->end())) : carried.text;
 
             if (!part.has_value())
             {
                 return;
             }
 
-            const std::expected<WrittenMission, std::string> written = writeScripts(_map, part);
-            const ScriptLook look = written.has_value()
-                                        ? scriptMistakeOf(WrittenMission::NAME, false, written->reader())
-                                        : ScriptLook{.mistake = written.error(), .files = {}};
+            const ScriptLook look = scriptMistakeWith(_map, *part, _finished.Mission.c_str());
+
+            if (look.unchecked.has_value())
+            {
+                note("{}", *look.unchecked);
+            }
+
+            if (theirs.has_value())
+            {
+                const bool hasMore = carried.text.has_value() && !carry.lines.empty();
+                const std::vector<std::string> theirWords = scriptWords(lowerOf(*part));
+                std::vector<std::string> undeclared;
+
+                for (const std::string& name : carry.used)
+                {
+                    if (const ScriptName& own = *outline.nameOf(name);
+                        !copy.declaresSame(own) && !std::ranges::contains(theirWords, name))
+                    {
+                        undeclared.push_back(own.said);
+                    }
+                }
+
+                if (!undeclared.empty())
+                {
+                    const std::string_view them = undeclared.size() == 1 ? "it" : "them";
+                    note("The script has a file of its map maker's, {}. Your copy keeps that file as it is. "
+                         "The scripts of the units use {} that this file does not have. The first is {}. "
+                         "Declare {} in that file, and open the mission again.",
+                         _script.ownPart, counted(undeclared.size(), "variable", "variables"),
+                         inQuotes(undeclared.front()), them);
+                }
+
+                if (hasMore)
+                {
+                    const ScriptLine& first = _script.lines[*carry.lines.begin()];
+                    note(
+                        "The script has a file of its map maker's, {}. Your copy keeps that file, so the editor cannot "
+                        "put {} of the script in it. Your copy will not have them. The first is {}: {}.",
+                        _script.ownPart, counted(carry.lines.size(), "more line", "more lines"), _script.placeOf(first),
+                        inQuotes(first.said));
+                }
+
+                if (look.mistake.has_value())
+                {
+                    note("The file {} does not work with the script of your copy: {}", _script.ownPart, *look.mistake);
+                }
+
+                _isPartLeftOut = hasMore;
+                _result.IsScriptLost =
+                    _result.IsScriptLost || hasMore || !undeclared.empty() || look.mistake.has_value();
+                _result.OwnPart = std::move(part);
+                return;
+            }
 
             if (look.mistake.has_value())
             {
                 note("The editor cannot keep the parts of the script that it has no settings for: {}", *look.mistake);
+                _isPartLeftOut = true;
                 _result.IsScriptLost = true;
                 return;
             }
@@ -783,12 +1224,22 @@ namespace
             _result.OwnPart = std::move(part);
         }
 
+        /// <summary>The words of the units' own scripts (<see cref="unitScriptsWords"/>).</summary>
+        std::set<std::string> _unitsWords;
+        /// <summary>Whether whose a captured building is goes without saying (ScriptNumbers::isPlayerAlone).</summary>
+        bool _isPlayerAlone = true;
+        /// <summary>Whether the copy can't have what the script does that the editor has no settings for.</summary>
+        bool _isPartLeftOut = false;
+        /// <summary>Whether the copy doesn't have a check of the script that ends the pass.</summary>
+        bool _isReturnLeftOut = false;
         /// <summary>The buildings the script does more with than a save's would.</summary>
         std::vector<EditorObject*> _scripted;
         /// <summary>The parts that are cars of trains.</summary>
         std::set<int32_t> _trainParts;
         /// <summary>How many units join the player so far.</summary>
-        int32_t _joining = 0;
+        std::vector<int32_t> _joining;
+        /// The one of them whose place each stands in.
+        std::vector<size_t> _joiningPlaces;
     };
 }
 

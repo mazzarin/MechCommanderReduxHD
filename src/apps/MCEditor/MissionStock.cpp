@@ -2,6 +2,7 @@
 #include "MissionStock.h"
 
 #include "EditorFiles.h"
+#include "MissionScriptText.h"
 #include "lib/MCFitText.h"
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
@@ -25,6 +26,11 @@ namespace
     std::string pilotPathOf(std::string_view name)
     {
         return std::format("{}\\{}{}", PILOTS_FOLDER, name, PROFILE_EXTENSION);
+    }
+
+    bool isLooseAlone(const GameFiles& files, const std::string& path)
+    {
+        return files.isLoose(path) && !files.isArchived(path);
     }
 }
 
@@ -69,9 +75,41 @@ bool MissionStock::hasPilot(std::string_view name) const
     return has(pilotPathOf(name));
 }
 
+bool MissionStock::isPlayersPilot(std::string_view name) const
+{
+    const std::optional<std::string> text = read(pilotPathOf(name));
+    return text.has_value() && MCFitText(*text).Value("General", "Brain").has_value();
+}
+
+std::optional<std::string> MissionStock::addedProfile(std::string_view name) const
+{
+    return added(profilePathOf(name));
+}
+
+std::optional<std::string> MissionStock::addedPilot(std::string_view name) const
+{
+    return added(pilotPathOf(name));
+}
+
+bool MissionStock::isLooseProfile(std::string_view name) const
+{
+    return isLooseAlone(_files, profilePathOf(name));
+}
+
+bool MissionStock::isLoosePilot(std::string_view name) const
+{
+    return isLooseAlone(_files, pilotPathOf(name));
+}
+
 bool MissionStock::has(const std::string& path) const
 {
-    return _files.isLoose(path) || _files.isArchived(path);
+    // A save copies an added map's, so it has to be one that reads.
+    return _files.isLoose(path) || _files.isArchived(path) || read(path).has_value();
+}
+
+std::optional<std::string> MissionStock::added(const std::string& path) const
+{
+    return _files.isLoose(path) || _files.isArchived(path) ? std::nullopt : read(path);
 }
 
 const std::vector<MissionStock::Pilot>& MissionStock::pilots()
@@ -88,12 +126,14 @@ const std::vector<MissionStock::Pilot>& MissionStock::pilots()
         for (const std::string& profile : shop(start).Pilots)
         {
             const std::optional<std::string> text = read(pilotPathOf(profile));
-            const std::string callsign =
-                text.has_value() ? MCFitText(*text).Value("General", "Callsign").value_or("") : "";
+            const MCFitText pilot(text.value_or(std::string()));
+            const std::string callsign = pilot.Value("General", "Callsign").value_or("");
 
             if (!callsign.empty() && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
             {
-                _pilots->push_back({.callsign = callsign, .profile = profile});
+                _pilots->push_back({.callsign = callsign,
+                                    .profile = profile,
+                                    .rank = wholeNumberOf(pilot.Value("General", "Rank").value_or("")).value_or(0)});
             }
         }
     }

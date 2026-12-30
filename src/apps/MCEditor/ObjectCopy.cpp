@@ -275,9 +275,15 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         object->cellCol += offset.x;
         object->cellRow += offset.y;
 
+        // What only a mission that was read back has: a script knows the one that was copied, not this one.
+        object->isLeftAlone = false;
+
         if (isMoverClass(objectIdClass(id)))
         {
-            static_cast<MoverObject&>(*object).keptPlace.reset();
+            auto& unit = static_cast<MoverObject&>(*object);
+            unit.keptPlace.reset();
+            unit.setShift({});
+            unit.joinsPlayer = unit.joinsPlayer && !map.isMatchMap();
         }
 
         group.objects.push_back(std::move(object));

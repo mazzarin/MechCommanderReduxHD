@@ -13,6 +13,7 @@
 #include "EditorHdPictures.h"
 #include "MapCommand.h"
 #include "MapDocument.h"
+#include "MissionForce.h"
 #include "TileLibrary.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
@@ -115,12 +116,17 @@ void addSaid(CommandReport& report, const std::vector<SaidMessage>& said);
 class CommandDocument : public MapDocument
 {
 public:
-    /// <summary>The mission a new map gets, which isn't built yet: its text, and its own script, a copy of another's.</summary>
+    /// <summary>
+    /// The mission a new map gets, which isn't built yet: its text, and its own script and its units' files, copies of
+    /// another's.
+    /// </summary>
     struct NewMission
     {
         std::string text;
         /// <summary>The script that comes with a copy; none for a map without one.</summary>
         std::optional<std::vector<uint8_t>> script;
+        /// <summary>Those of its units and pilots that only the map it's made from has, an added one.</summary>
+        std::vector<OwnFile> files;
     };
 
     std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save) override;
@@ -147,6 +153,8 @@ struct CommandMap
     CommandDocument document;
     /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
+    /// <summary>What a command finds it by: its name, or its save's file where another map has the name too.</summary>
+    std::string called;
     /// <summary>
     /// Whether it's a map of the player's own, with files to write: not one of the game's archives', nor a mission on
     /// another map's ground.

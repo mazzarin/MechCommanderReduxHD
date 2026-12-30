@@ -1378,6 +1378,91 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
 }
 
 /// <summary>
+/// Units that join the player, as the game starts the mission (MCLogistics::WriteStartFile): however many lances the player
+/// brings, the script wakes them, asks after them and has an enemy hunt them by the right numbers, each stands where the
+/// editor has it, a 'Mech with a pilot of the player's, and the enemies' orders stay their own.
+/// </summary>
+TEST_CASE("Map command: units join a single-player mission's player, and the enemies keep their orders")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-joining");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Two more",
+  "time limit": "10:00",
+  "drop zones": [[60, 180], [80, 180]],
+  "settings": { "resource points": 100000, "drop weight": 400 },
+  "force": { "units": [{ "type": "Harasser", "number": NUMBER }] },
+  "units": {
+    "van": { "type": "Harasser", "at": [200, 60], "side": "allied", "comes in at": "asleep",
+             "joins the player": true },
+    "raven": { "type": "Commando W", "at": [220, 100], "side": "allied", "comes in at": "asleep",
+               "joins the player": true },
+    "tank": { "type": "Bulldog", "at": [240, 60], "side": "allied", "comes in at": "asleep",
+              "joins the player": true },
+    "walker": { "type": "Bulldog", "at": [250, 200], "side": "enemy",
+                "orders": { "do": "go to", "path": [[250, 212]] } },
+    "keeper": { "type": "Bulldog", "at": [280, 200], "side": "enemy", "orders": { "do": "none" } },
+    "hunter": { "type": "Mad Cat A", "at": [212, 60], "side": "enemy",
+                "orders": { "do": "destroy unit", "target": "van" } }
+  },
+  "events": {
+    "found": { "when": { "time": "0:05" }, "do": { "wake": ["van", "raven", "tank"] } },
+    "at the van": { "when": { "near": [200, 60], "who": ["van"], "within": 40 }, "do": { "alarm": "on" } },
+    "at the tank": { "when": { "near": [240, 60], "who": ["tank"], "within": 40 }, "do": { "alarm": "off" } },
+    "at the raven": { "when": { "near": [220, 100], "who": ["raven"], "within": 40 }, "do": { "alarm": "off" } },
+    "van lost": { "when": { "units left": ["van"], "at most": 0 }, "do": { "alarm": "off" } }
+  },
+  "objectives": [
+    { "do": "destroy all enemies" },
+    { "do": "guard units", "targets": ["van"], "description": "Keep the van", "primary": false }
+  ]
+}
+)";
+
+    // A lance of the player's, and two: those that join are the second, or the third.
+    for (const std::string_view number : {"1", "5"})
+    {
+        std::string text(Text);
+        text.replace(text.find("NUMBER"), std::string_view("NUMBER").size(), number);
+        WriteBytes(game.TextPath(OwnMap), text);
+        const Ran built = Run({"build", std::string(OwnMap)});
+        CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
+        REQUIRE_EQ(built.Code, Done);
+        const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "2", "--json"});
+        CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
+        REQUIRE_EQ(ran.Code, Done);
+        const nlohmann::json json = ran.Json();
+        const auto happenedAt = [&json](std::string_view event)
+        {
+            const std::vector<double> times = TimesOf(json, "event", "name", event);
+            return times.empty() ? -1.0 : times.front();
+        };
+
+        CHECK_EQ(happenedAt("found"), 5.0);
+        CHECK(happenedAt("at the van") >= 5.0);
+        CHECK(happenedAt("at the tank") >= 5.0);
+        CHECK(happenedAt("at the raven") >= 5.0);
+        CHECK(happenedAt("van lost") > 5.0);
+        CHECK(UnitOf(json, "walker")["cell"] == nlohmann::json({250, 212}));
+        CHECK_EQ(UnitOf(json, "keeper")["went"].get<int32_t>(), 0);
+
+        // The objective is lost with the van, not at the start, where a number that is no unit's would lose it.
+        const nlohmann::json& lost = EventOf(json, "objective");
+        CHECK_EQ(lost["state"], "failed");
+        CHECK(std::abs(lost["at"].get<double>() - happenedAt("van lost")) <= 1.0);
+    }
+}
+
+/// <summary>
 /// What a mission does at its very start, and to walls and buildings: told by the trial as what comes later is. Its force
 /// drops with its vehicles.
 /// </summary>

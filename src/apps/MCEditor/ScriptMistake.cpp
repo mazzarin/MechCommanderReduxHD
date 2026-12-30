@@ -11,6 +11,7 @@
 #include "mission/MCMissionScripts.h"
 
 #include <algorithm>
+#include <format>
 
 namespace
 {
@@ -48,6 +49,11 @@ namespace
                 .HasBlock = [&mission](std::string_view block) { return mission.HasBlock(block); }};
     }
 
+    std::string notThere(std::string_view path)
+    {
+        return std::format("The editor cannot check the scripts: the game does not have the file {}.", path);
+    }
+
     ScriptLook scriptMistakeOfWritten(const EditorMap& map, const CString& name,
                                       const std::expected<WrittenMission, std::string>& written)
     {
@@ -56,7 +62,7 @@ namespace
             // A save says why, or finds the mistake in the files it writes.
             TRACE("The scripts of %s weren't looked through: %s\n", static_cast<LPCTSTR>(name),
                   written.error().c_str());
-            return {};
+            return {.unchecked = std::format("The editor cannot check the scripts: {}.", written.error())};
         }
 
         return scriptMistakeOf(name, map.isMatchMap(), written->reader());
@@ -80,11 +86,12 @@ ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileRead
         return text;
     };
 
-    const std::optional<std::string> mission =
-        source(std::string(MISSIONS) + static_cast<LPCTSTR>(name) + std::string(MISSION_EXTENSION));
+    const std::string missionPath = std::string(MISSIONS) + static_cast<LPCTSTR>(name) + std::string(MISSION_EXTENSION);
+    const std::optional<std::string> mission = source(missionPath);
 
     if (!mission.has_value())
     {
+        look.unchecked = notThere(missionPath);
         return look;
     }
 
@@ -94,8 +101,11 @@ ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileRead
                            isMatch ? MCMissionStart::MatchWithUnits : MCMissionStart::Mission);
 
     // The libraries are the game's own: in a folder without them, nothing here tells how its scripts run.
-    if (std::ranges::any_of(scripts.Libraries, [&source](const std::string& library) { return !source(library); }))
+    if (const auto missing =
+            std::ranges::find_if(scripts.Libraries, [&source](const std::string& library) { return !source(library); });
+        missing != scripts.Libraries.end())
     {
+        look.unchecked = notThere(*missing);
         return look;
     }
 
