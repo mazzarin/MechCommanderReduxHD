@@ -32,3 +32,8 @@ ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileRead
 /// mistake of one that wouldn't write them.
 /// </summary>
 ScriptLook scriptMistakeIn(EditorMap& map, const CString& name);
+
+/// <summary>
+/// The same with <paramref name="ownPart"/> as the map maker's own part of the script, for one that no file has yet.
+/// </summary>
+ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart);

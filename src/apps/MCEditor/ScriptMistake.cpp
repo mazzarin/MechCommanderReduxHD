@@ -47,6 +47,20 @@ namespace
                 },
                 .HasBlock = [&mission](std::string_view block) { return mission.HasBlock(block); }};
     }
+
+    ScriptLook scriptMistakeOfWritten(const EditorMap& map, const CString& name,
+                                      const std::expected<WrittenMission, std::string>& written)
+    {
+        if (!written.has_value())
+        {
+            // A save says why, or finds the mistake in the files it writes.
+            TRACE("The scripts of %s weren't looked through: %s\n", static_cast<LPCTSTR>(name),
+                  written.error().c_str());
+            return {};
+        }
+
+        return scriptMistakeOf(name, map.isMatchMap(), written->reader());
+    }
 }
 
 ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileReader& read)
@@ -97,14 +111,10 @@ ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileRead
 
 ScriptLook scriptMistakeIn(EditorMap& map, const CString& name)
 {
-    const std::expected<WrittenMission, std::string> written = writeScripts(map, name);
+    return scriptMistakeOfWritten(map, name, writeScripts(map, name));
+}
 
-    if (!written.has_value())
-    {
-        // A save says why, or finds the mistake in the files it writes.
-        TRACE("The scripts of %s weren't looked through: %s\n", static_cast<LPCTSTR>(name), written.error().c_str());
-        return {};
-    }
-
-    return scriptMistakeOf(name, map.isMatchMap(), written->reader());
+ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart)
+{
+    return scriptMistakeOfWritten(map, WrittenMission::NAME, writeScripts(map, std::optional(ownPart)));
 }

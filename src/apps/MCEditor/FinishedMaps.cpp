@@ -2,8 +2,8 @@
 #include "FinishedMaps.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <optional>
 #include <set>
@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "EditorFiles.h"
 #include "GameFiles.h"
 #include "MapName.h"
 #include "MissionScriptText.h"
@@ -49,12 +50,25 @@ namespace
                                       {.briefing = "xbrf", .name = "Expansion"},
                                       {.briefing = "brf", .name = "Campaign"}};
 
+    /// <summary>The program's own table of names (setNamesTable); empty for none.</summary>
+    std::filesystem::path& programsNames()
+    {
+        static std::filesystem::path file;
+        return file;
+    }
+
     /// <summary>
     /// A table's part <paramref name="key"/>; empty when it isn't there or doesn't read: the maps then have their own names.
     /// </summary>
     nlohmann::json tableOf(const GameFiles& files, std::string_view path, const char* key = MAPS_KEY)
     {
-        const std::optional<std::vector<uint8_t>> bytes = files.read(path);
+        std::optional<std::vector<uint8_t>> bytes = files.read(path);
+
+        if (!bytes.has_value() && path == NAMES_TABLE && !programsNames().empty())
+        {
+            bytes = FileBytes(programsNames().string().c_str());
+        }
+
         const nlohmann::json table =
             bytes.has_value() ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json::object();
         const auto maps = table.is_object() ? table.find(key) : table.end();
@@ -188,6 +202,11 @@ namespace
     {
         return files.isArchived(std::format("data\\{}\\{}.fit", folder, name));
     }
+}
+
+void setNamesTable(std::filesystem::path file)
+{
+    programsNames() = std::move(file);
 }
 
 std::vector<FinishedListing> finishedMaps(const GameFiles& files)
