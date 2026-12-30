@@ -39,6 +39,8 @@ namespace
     constexpr size_t SHOP_PACKET = 1;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
     constexpr std::string_view CLAN_SHOP_SIGN = "Uller";
+    /// <summary>What a save asks for an objective that events decide, in its check of it (FitAblScript.cpp).</summary>
+    constexpr std::string_view NEVER = "if(false)then";
     /// <summary>An own part that does nothing, for a save's script as it is beside one.</summary>
     constexpr std::string_view EMPTY_PART = "function OwnPass;\ncode\nendfunction;\n";
 
@@ -399,6 +401,7 @@ namespace
                 return;
             }
 
+            leaveToEvents(checks);
             _unitsWords = unitScriptsWords();
             _isPlayerAlone = isPlayerAlone();
 
@@ -442,6 +445,23 @@ namespace
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// Takes the objectives with a save's own check of one that events decide for such: this editor wrote the script, and
+        /// what decides them is in the mission's events or its own part.
+        /// </summary>
+        void leaveToEvents(const std::vector<ScriptCheck>& checks)
+        {
+            int32_t place = 0;
+
+            for (Objective* const objective : _map.objectives)
+            {
+                const ScriptCheck* const check = checkOf(_script, checks, place++);
+                const auto isNever = [this](const ScriptCheck& one) { return _script.lines[one.line].text == NEVER; };
+                objective->isByScript =
+                    objective->isByScript && (check == nullptr || std::ranges::none_of(check->then, isNever));
+            }
         }
 
         /// <summary>
