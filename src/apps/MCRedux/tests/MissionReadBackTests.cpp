@@ -299,7 +299,7 @@ namespace
       "type": "Mad Cat A", "at": [160, 118], "side": "third side",
       "orders": { "do": "escort", "target": "warden", "direction": "right" }
     },
-    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00" }
+    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00", "body": 417 }
   },
   "objectives": {
     "team 1": [

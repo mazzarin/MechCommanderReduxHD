@@ -304,6 +304,15 @@ namespace
         return taken;
     }
 
+    /// <summary>What the game reads of the name of the file of a joining 'Mech's pilot (MCLogWarriorList::AddWarrior).</summary>
+    constexpr size_t JoiningPilotNameMost = 11;
+
+    /// <summary>Whether a 'Mech that joins the player can have <paramref name="pilot"/>, none of <paramref name="taken"/>.</summary>
+    bool canJoin(const MissionStock::Pilot& pilot, const std::set<std::string>& taken)
+    {
+        return pilot.profile.size() <= JoiningPilotNameMost && !taken.contains(lower(pilot.profile));
+    }
+
     /// <summary>The checks of <see cref="mistakesInForces"/>.</summary>
     class ForceChecks
     {
@@ -313,6 +322,7 @@ namespace
         std::vector<ForceMistake> run()
         {
             constexpr std::string_view MechFile = "PM";
+            constexpr std::string_view CarrierFile = "PV20400";
 
             for (const MCMissionUnitSource& unit : _mission.Units)
             {
@@ -344,6 +354,15 @@ namespace
                 {
                     note(std::format("units/{}/body", unit.Name), unit.Name,
                          std::format("the game has no {} number {}", isMech ? "'Mech" : "vehicle", unit.Body));
+                }
+
+                // The game gives a unit that joins its type's, and stops at a vehicle that is to carry Elementals and can't.
+                else if (type.has_value() && unit.Body != 0 &&
+                         (unit.JoinsPlayer || lower(type->own) == lower(CarrierFile)))
+                {
+                    note(std::format("units/{}/body", unit.Name), unit.Name,
+                         unit.JoinsPlayer ? "a unit that joins the player has the body of its type. Remove \"body\""
+                                          : "an Elemental Carrier has the body of its type. Remove \"body\"");
                 }
 
                 checkFile(pilotFileOf(unit), unit.Name, unit.PilotFile, &MissionStock::hasPilot);
@@ -402,8 +421,6 @@ namespace
         /// </summary>
         void checkJoiningPilot(const MCMissionUnitSource& unit)
         {
-            // What the game reads of the name of such a pilot's file (MCLogWarriorList::AddWarrior).
-            constexpr size_t NameMost = 11;
             const std::string file = gamesLetters(unit.PilotFile);
 
             if (file.empty())
@@ -432,13 +449,13 @@ namespace
                                  "player's, such as \"PMW00057\"",
                                  unit.PilotFile));
             }
-            else if (file.size() > NameMost)
+            else if (file.size() > JoiningPilotNameMost)
             {
                 note(pilotFileOf(unit), unit.Name,
                      std::format(
                          "\"{}\" has a name of {} characters: for a 'Mech that joins the player, the name of the "
                          "file can have {}. Give the file a shorter name",
-                         unit.PilotFile, file.size(), NameMost));
+                         unit.PilotFile, file.size(), JoiningPilotNameMost));
             }
         }
 
@@ -452,7 +469,7 @@ namespace
                                        &MCMissionUnitSource::PilotFile);
                 const std::set<std::string> taken = pilotsTaken(_stock, _mission.Force, named);
                 _pilotsLeft = std::ranges::count_if(_stock.pilots(), [&taken](const MissionStock::Pilot& pilot)
-                                                    { return !taken.contains(lower(pilot.profile)); });
+                                                    { return canJoin(pilot, taken); });
             }
 
             return *_pilotsLeft;
@@ -1274,7 +1291,7 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
 
         for (const MissionStock::Pilot& pilot : stock.pilots())
         {
-            if (!taken.contains(lower(pilot.profile)) && (chosen == nullptr || distance(pilot) < distance(*chosen)))
+            if (canJoin(pilot, taken) && (chosen == nullptr || distance(pilot) < distance(*chosen)))
             {
                 chosen = &pilot;
             }

@@ -494,8 +494,7 @@ namespace
                     {
                         const std::string_view facing = MCMissionWords::Ways[static_cast<size_t>(formation.Facing)];
                         const std::string_view square = MCMissionWords::Ways[static_cast<size_t>(formation.Square)];
-                        const bool isStart =
-                            formation.Facing == 0 && formation.Square == 0 && formation.Units == MCDropZone::Units;
+                        const bool isStart = formation == MCDropZoneFormation{};
                         const MCOrderedJson place = cellJson(at.Col, at.Row);
                         _report.json["drop zones"][teamName(_map, team)].push_back(
                             isStart ? place
@@ -508,6 +507,29 @@ namespace
                             _report.json["drop zones"][teamName(_map, team)].back()["units"] = formation.Units;
                             cells +=
                                 std::format(" (up to {} {})", formation.Units, formation.Units == 1 ? "unit" : "units");
+                        }
+
+                        if (formation.First != MCDropZone::Offset{})
+                        {
+                            MCOrderedJson& zone = _report.json["drop zones"][teamName(_map, team)].back();
+                            zone["shift x"] = formation.First.X;
+                            zone["shift y"] = formation.First.Y;
+                            cells +=
+                                std::format(" (the first {}, {} from there)", formation.First.X, formation.First.Y);
+                        }
+
+                        if (formation.Rest.has_value())
+                        {
+                            MCOrderedJson& others = _report.json["drop zones"][teamName(_map, team)].back()["others"];
+                            std::string places;
+
+                            for (const MCDropZone::Offset& from : *formation.Rest)
+                            {
+                                others.push_back({from.X, from.Y});
+                                places += std::format("{}[{}, {}]", places.empty() ? "" : ", ", from.X, from.Y);
+                            }
+
+                            cells += std::format(" (the others {} from the first)", places);
                         }
 
                         count++;

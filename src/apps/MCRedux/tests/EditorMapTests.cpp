@@ -1477,6 +1477,20 @@ TEST_CASE("Editor tools: how a drop zone's units stand is changed, undone and pa
     CHECK(zone.standing().First == MCDropZone::Offset{});
     zone.cellCol--;
     CHECK(zone.standing().First == line.First);
+
+    // Pasted into a match, whose zones take four in a square, it has only what those have.
+    zone.form({.Facing = West.Facing, .Units = line.Units, .First = line.First, .Rest = line.Rest});
+    const auto copy = std::make_shared<ObjectCopy>(map, std::vector<EditorObject*>{&zone});
+    MapDocument match;
+    MakeEmptyMap(match, true);
+    PasteTool intoMatch(*match.map, copy, "Paste", false);
+    intoMatch.begin(*match.map);
+    const POINT middle = ViewOfTile(*match.map, There);
+    CHECK(intoMatch.apply(*match.map, middle.x, middle.y, 0));
+    const std::unique_ptr<EditorAction> placed(intoMatch.end());
+    REQUIRE(placed != nullptr);
+    REQUIRE_EQ(match.map->dropZones.size(), size_t{1});
+    CHECK((match.map->dropZones.front()->standing() == MCDropZoneFormation{.Facing = West.Facing}));
 }
 
 /// <summary>A turret and then its control unlinked in one stroke are linked again by one undo.</summary>
@@ -2711,8 +2725,9 @@ TEST_CASE("Editor core: a save doesn't write the units' orders over a script som
     putMission(*document.map, reading.Mission);
 
     CHECK(!document.saveAll(game.MapPath(CopyName), true));
-    CHECK_EQ(MCEditorTestGame::Said(), "CopiedOrders.abl is a script that the editor didn't write, and this mission's "
-                                       "orders need that name. Give the script another name.\n");
+    CHECK_EQ(MCEditorTestGame::Said(),
+             "The orders of this mission need the name CopiedOrders.abl, but a different script "
+             "has it. Give that script a different name.\n");
     CHECK_EQ(MCEditorTestFiles::Bytes(script), own);
     CHECK(!std::filesystem::exists(std::filesystem::path(game.MapPath(CopyName).GetString())));
 

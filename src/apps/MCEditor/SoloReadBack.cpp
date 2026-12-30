@@ -141,8 +141,8 @@ namespace
             {
                 if (_fit.find(std::format("ECarrier{}", carrier), "Elemental0").has_value())
                 {
-                    note(
-                        "An Elemental carrier has Elementals in it. In your copy they start on the ground, beside it.");
+                    note("An Elemental carrier has Elementals in it. In your copy they start on the ground, at "
+                         "the positions that the mission gives them.");
                     break;
                 }
             }
@@ -278,9 +278,8 @@ namespace
 
             if (!isOfGame)
             {
-                note("The first car of train {} has a type that the editor does not have, {}. Your copy does not have "
-                     "this "
-                     "train.",
+                note("The first car of train {} has a type that the editor does not have, {}. Your copy does not "
+                     "have this train.",
                      train, inQuotes(file));
             }
             else if (!std::ranges::contains(MCTrainWays, rotation))
@@ -301,6 +300,7 @@ namespace
             // A train without its first car is left out, and those after it take its number: the game stops as a mission
             // starts at one whose first car isn't along the track, as another car of it may not be.
             int32_t kept = 0;
+            bool isRenumbered = false;
 
             for (int32_t train = 0; train < trains; train++)
             {
@@ -345,7 +345,14 @@ namespace
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
 
+                isRenumbered = isRenumbered || (isKept && kept != train);
                 kept += isKept ? 1 : 0;
+            }
+
+            if (isRenumbered)
+            {
+                note("A train is not in your copy, so the trains after it have different numbers. Examine the train "
+                     "numbers in the script.");
             }
 
             if (!mission.TrainCars.empty())
@@ -377,6 +384,8 @@ namespace
             if (const auto joining = std::ranges::find(_joining, part); joining != _joining.end())
             {
                 unit.joinsPlayer = true;
+                // The game gives it its type's as it starts.
+                unit.body = 0;
                 // Whatever the mission has it do: until a script hands it over, the game has it wait.
                 unit.entryTime = MCUnitEntry::Asleep;
                 // As the game puts them in it.

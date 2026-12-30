@@ -32,15 +32,18 @@ namespace
         // Its magic number and its first packet's place, then each packet's: how it is stored in the top three bits.
         constexpr size_t NumberSize = sizeof(uint32_t);
         constexpr size_t HeaderSize = 2 * NumberSize;
-        constexpr size_t MostPackets = 16;
+        // A solo mission's save has one for each unit of the player's with equipment of its own.
+        constexpr size_t MostPackets = 256;
         constexpr uint32_t KindShift = 29;
         constexpr uint32_t PlaceMask = (1u << KindShift) - 1;
         constexpr uint32_t Raw = 0;
         constexpr uint32_t Packed = 2;
         // LZDecomp's limits: a code has nine bits or more, and gives a string of its 4096 at most, and one letter.
         constexpr size_t MostPacked = 16 * 1024;
+        constexpr size_t MostPackedInAll = 16 * MostPacked;
         constexpr size_t MostOfACode = (1u << 12) + 1;
         std::vector<std::string> packets;
+        size_t packed = 0;
 
         const auto numberAt = [&bytes](size_t at)
         {
@@ -80,8 +83,10 @@ namespace
                 packet.assign(bytes.begin() + static_cast<ptrdiff_t>(start),
                               bytes.begin() + static_cast<ptrdiff_t>(end));
             }
-            else if (place >> KindShift == Packed && end - start > NumberSize && end - start <= MostPacked)
+            else if (place >> KindShift == Packed && end - start > NumberSize && end - start <= MostPacked &&
+                     packed + (end - start) <= MostPackedInAll)
             {
+                packed += end - start;
                 // Its size unpacked, then its data.
                 const size_t size = end - start - NumberSize;
                 std::vector<uint8_t> unpacked(size * MostOfACode);

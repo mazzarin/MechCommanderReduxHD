@@ -88,9 +88,7 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
 {
     const auto mostZones = static_cast<int32_t>(teams * MCMissionLimit::DropZones);
     const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
-    bool hasPlaces = true;
-    bool hasDirections = true;
-    bool areNear = true;
+    ZonesLike like;
 
     for (int32_t zone = 0; zone < limited(count, 0, mostZones, "The number of drop zones"); zone++)
     {
@@ -103,27 +101,32 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
             continue;
         }
 
-        const MCDropZoneFormation formation =
-            _map.isMatchMap()
-                ? MCDropZoneFormation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, hasPlaces)}
-                : soloZoneIn(block, *cell, hasDirections, areNear);
+        const MCDropZoneFormation formation = _map.isMatchMap()
+                                                  ? MCDropZoneFormation{.Facing = facingIn(block, like.hasDirections),
+                                                                        .Square = squareIn(block, like.hasPlaces)}
+                                                  : soloZoneIn(block, *cell, like);
         mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
             {.At = *cell, .Formation = formation});
     }
 
-    if (!hasPlaces)
+    if (!like.hasPlaces)
     {
         note("The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.");
     }
 
-    if (!hasDirections)
+    if (!like.hasDirections)
     {
         note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
     }
 
-    if (!areNear)
+    if (!like.areNear)
     {
         note("Some units start too far from their drop zones. Your copy puts them nearer.");
+    }
+
+    if (!like.areWhole)
+    {
+        note("The positions in the drop zones have decimals. Your copy has whole numbers.");
     }
 
     mission.MusicTrack =
@@ -312,28 +315,30 @@ int32_t MissionReader::squareIn(const std::string& block, bool& isExact)
     return 0;
 }
 
-MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections,
-                                              bool& areNear)
+MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, ZonesLike& like)
 {
     bool isSquare = true;
-    MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, isSquare)};
+    MCDropZoneFormation formation{.Facing = facingIn(block, like.hasDirections), .Square = squareIn(block, isSquare)};
     formation.Units = limited(_fit.whole(block, "NumSlots", MCDropZone::Units), 1, MCDropZone::Units,
                               "The number of units at a drop zone");
     MCScriptPlace middle;
     _map.cellToWorld(cell.Col, cell.Row, &middle.X, &middle.Y);
     // How far a place is from another, as far as the text of a mission takes it.
-    const auto away = [&areNear](double place, double from, int32_t most)
+    const auto away = [&like](double place, double from, int32_t most)
     {
         const double near = (std::clamp)(place, from - most, from + most);
-        areNear = areNear && near == place;
+        like.areNear = like.areNear && near == place;
+        like.areWhole = like.areWhole && place == std::trunc(place);
         return static_cast<int32_t>(std::lround(near) - std::lround(from));
     };
 
-    const double firstX = numberIn(block, "OffsetX", 0, 0.0);
-    const double firstY = numberIn(block, "OffsetY", 0, 0.0);
+    const double zoneX = _fit.number(block, "PositionX").value_or(middle.X);
+    const double zoneY = _fit.number(block, "PositionY").value_or(middle.Y);
     constexpr int32_t Shift = MCMissionLimit::Shift;
-    formation.First = {.X = away(_fit.number(block, "PositionX").value_or(middle.X) + firstX, middle.X, Shift),
-                       .Y = away(_fit.number(block, "PositionY").value_or(middle.Y) + firstY, middle.Y, Shift)};
+    formation.First = {.X = away(zoneX + numberIn(block, "OffsetX", 0, 0.0), middle.X, Shift),
+                       .Y = away(zoneY + numberIn(block, "OffsetY", 0, 0.0), middle.Y, Shift)};
+    const double firstX = middle.X + formation.First.X;
+    const double firstY = middle.Y + formation.First.Y;
     // The file has no places for the units that the zone doesn't take.
     const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(formation.Square)];
     MCDropZone::Square places = square;
@@ -345,8 +350,8 @@ MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MC
 
         if (x.has_value() && y.has_value())
         {
-            places[i] = {.X = away(*x - firstX, 0.0, MCMissionLimit::FromFirst),
-                         .Y = away(*y - firstY, 0.0, MCMissionLimit::FromFirst)};
+            places[i] = {.X = away(zoneX + *x, firstX, MCMissionLimit::FromFirst),
+                         .Y = away(zoneY + *y, firstY, MCMissionLimit::FromFirst)};
         }
     }
 
@@ -692,8 +697,9 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
         if (script.has_value() && script->starts_with(MCOrdersScriptMark))
         {
             note("The orders of {} are in a script that the editor made, {}. The editor cannot read it back, "
-                 "so they have no orders here.",
-                 counted(given, "unit", "units"), inQuotes(brain));
+                 "so they have no orders here. If you save the mission by the same name, the script stays as {}{}{}.",
+                 counted(given, "unit", "units"), inQuotes(brain), brain, SCRIPT_EXTENSION, KEPT_ORDERS_SUFFIX);
+            _map.unreadOrdersScripts.insert(lowerOf(brain));
             continue;
         }
 

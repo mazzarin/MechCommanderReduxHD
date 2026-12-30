@@ -160,7 +160,8 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
                 return false;
             }
 
-            unit.ObjectNumber = static_cast<uint32_t>(Vb::CLng(vehicleTable["TypeID"]));
+            unit.ObjectNumber =
+                static_cast<uint32_t>(bodyOf(units.size(), static_cast<int32_t>(Vb::CLng(vehicleTable["TypeID"]))));
             unit.ControlDataType = Vb::CLng(vehicleTable["VehicleType"]) == ELEMENTAL_VEHICLE_TYPE
                                        ? ELEMENTAL_CONTROL_DATA
                                        : VEHICLE_CONTROL_DATA;

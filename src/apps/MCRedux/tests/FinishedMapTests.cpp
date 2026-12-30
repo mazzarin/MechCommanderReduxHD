@@ -241,6 +241,20 @@ TEST_CASE("Finished map: a copy of a mission's ground has the original's routes 
     REQUIRE(std::filesystem::remove(loose));
     REQUIRE(document.openMap(game.MapPath(OwnMap), false));
 
+    // A Quick Save on the ground as it was, over a save of the ground changed since: the routes are the old ground's too.
+    EditorTile* const wet = document.map->getTile(60, 60);
+    REQUIRE(wet != nullptr);
+    const auto heights = std::to_array(wet->elevations);
+    const std::filesystem::path movement = game.TerrainFolder() / (std::string(OwnMap) + DAT_EXTENSION);
+    const std::string before = Bytes(movement);
+    std::ranges::for_each(wet->elevations, [](auto& elevation) { elevation += 40; });
+    CHECK(saved(MissionSave::Full) != original);
+    CHECK(Bytes(movement) != before);
+    std::ranges::copy(heights, wet->elevations);
+    CHECK(saved(MissionSave::Quick) == original);
+    CHECK(Bytes(movement) == before);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+
     // Its units move as the ground says, with nothing kept: another movement map. A Quick Save leaves the routes for the
     // next save to make.
     document.map->keptMovement = {};
@@ -490,16 +504,21 @@ TEST_CASE("Finished map: a save starts the mission that it has the number of")
     WriteBytes(game.DataFolder() / "Missions" / "campaignriver.fit",
                "FITini\r\n[Scenarios]\r\nul NumScenarios = 2\r\nul LastScenario = 0\r\nst Scenario0 = \"river\"\r\n"
                "st Scenario1 = \"mis0102\"\r\nFITend\r\n");
-    const auto startedBy = [&game](int32_t number)
+    const auto startedBy = [&game](int32_t number, size_t units = 0)
     {
-        WriteBytes(game.SavesFolder() / "river.sol",
-                   SaveOf({std::format("FITini\r\n[General]\r\nl MissionNumber = {}\r\nFITend\r\n", number)}));
+        std::vector<std::string> packets(units, "FITini\r\nFITend\r\n");
+        packets.insert(packets.begin(),
+                       std::format("FITini\r\n[General]\r\nl MissionNumber = {}\r\nFITend\r\n", number));
+        WriteBytes(game.SavesFolder() / "river.sol", SaveOf(packets));
         return missionStartedBy(GameFiles(EditorDataPath() + "\\"), "river", false).value_or("none");
     };
 
     CHECK_EQ(startedBy(0), "river");
     CHECK_EQ(startedBy(1), "mis0102");
     CHECK_EQ(startedBy(2), "none");
+    // One with a packet for each of the player's units.
+    constexpr size_t Many = 50;
+    CHECK_EQ(startedBy(1, Many), "mis0102");
 }
 
 TEST_CASE("Finished map: units move in a copy as in the game's map, but where the map maker changed it")

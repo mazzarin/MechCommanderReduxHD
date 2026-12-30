@@ -65,8 +65,8 @@ namespace
         "%s starts a different mission, by a different map maker. Save this map by a different name.";
     /// <summary>Said of a save whose units' orders would go over a script that somebody wrote.</summary>
     constexpr const char* TAKEN_ORDERS_SCRIPT =
-        "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
-        "another name.";
+        "The orders of this mission need the name %s.abl, but a different script has it. Give that script a different "
+        "name.";
     /// <summary>Said of a map that isn't opened, as the map command writes it.</summary>
     constexpr const char* MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Open it again when that has finished.";

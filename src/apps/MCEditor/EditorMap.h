@@ -5,6 +5,7 @@
 #include <map>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <tuple>
@@ -358,6 +359,22 @@ public:
     /// (<see cref="writeUnits"/>) over one that somebody wrote.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a unit has as its own script, in the mission's text, the one a save of the mission
+    /// <paramref name="name"/> writes the orders in.
+    /// </summary>
+    bool isOrdersScriptOfUnit(const CString& name) const;
+    /// <summary>
+    /// Port-only (Redux HD): the scripts of orders, in lower case, that a save made and that couldn't be read back with the
+    /// mission: a save that writes over one, or that has no more use for it, keeps it beside
+    /// (<see cref="KEPT_ORDERS_SUFFIX"/>). Those orders are nowhere else.
+    /// </summary>
+    std::set<std::string> unreadOrdersScripts;
+    /// <summary>
+    /// Port-only (Redux HD): notes that the script of orders of the mission <paramref name="name"/> is a save's of this
+    /// map: what another had in it is kept beside.
+    /// </summary>
+    void takeOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>

@@ -278,6 +278,12 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         // What only a mission that was read back has: a script knows the one that was copied, not this one.
         object->isLeftAlone = false;
 
+        // A match map's drop zones take four units, in a square.
+        if (map.isMatchMap())
+        {
+            object->formation = {.Facing = object->formation.Facing, .Square = object->formation.Square};
+        }
+
         if (isMoverClass(objectIdClass(id)))
         {
             auto& unit = static_cast<MoverObject&>(*object);

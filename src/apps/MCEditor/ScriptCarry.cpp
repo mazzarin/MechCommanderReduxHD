@@ -291,11 +291,27 @@ namespace
             // Those of the script that it shares with no unit: here, they are for all.
             std::set<std::string> renamed;
             std::ranges::set_intersection(_shared, _carry.taken, std::inserter(renamed, renamed.end()));
-            return renamed.empty()
-                       ? text
-                       : std::format("// The units' scripts have names of these too: here, those start with {}.\n",
-                                     RENAMED) +
-                             withNamesAfter(text, renamed, RENAMED);
+
+            if (renamed.empty())
+            {
+                return text;
+            }
+
+            // One that neither has.
+            std::string before(RENAMED);
+            const auto isTaken = [&](const std::string& name)
+            {
+                const std::string now = lowerOf(before + name);
+                return _carry.taken.contains(now) || lowerOf(text).contains(now);
+            };
+
+            for (int32_t more = 2; std::ranges::any_of(renamed, isTaken); more++)
+            {
+                before = std::format("{}{}", RENAMED, more);
+            }
+
+            return std::format("// The units' scripts have names of these too: here, those start with {}.\n", before) +
+                   withNamesAfter(text, renamed, before);
         }
 
     private:

@@ -119,7 +119,6 @@ std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& 
                               if (one->equipment != equipment)
                               {
                                   one->unitFile.clear();
-                                  one->body = 0;
                               }
 
                               one->equipment = equipment;

@@ -413,7 +413,10 @@ void MapDocument::findWaysOut()
 
 bool MapDocument::takesRoutesAlong(const CString& base)
 {
-    return _routesAsOpened.has_value() && FileStamp::of(base + GMM_EXTENSION) == FileStamp{} && isMovementAsOpened();
+    // Those that are there may be another ground's, of a save since the map was opened.
+    return _routesAsOpened.has_value() && isMovementAsOpened() &&
+           (FileStamp::of(base + GMM_EXTENSION) == FileStamp{} ||
+            FileBytes(base + DAT_EXTENSION) != std::optional(_routesAsOpened->Movement));
 }
 
 bool MapDocument::writeRoutes(const CString& gmmName, const std::vector<uint8_t>& routes)
@@ -1153,6 +1156,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
     {
         SetModifiedFlag(FALSE);
         forgetRecoveryCopies();
+        map->takeOrdersScript(mapNameOf(withoutExtension(path)));
         // Once nothing waits for the answers.
         warnStuckMovers();
     }

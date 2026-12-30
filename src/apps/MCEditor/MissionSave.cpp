@@ -13,6 +13,7 @@
 #include "MissionForce.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
+#include "MissionScriptText.h"
 #include "MissionStock.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
@@ -109,6 +110,16 @@ namespace
     CString ordersScriptPathOf(const CString& name)
     {
         return warriorsFolder() + ordersScriptOf(name) + SCRIPT_EXTENSION;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the script of orders of the mission <paramref name="name"/> has some that
+    /// <paramref name="map"/> doesn't (EditorMap::unreadOrdersScripts), and is there.
+    /// </summary>
+    bool isOrdersScriptUnread(const EditorMap& map, const CString& name)
+    {
+        return map.unreadOrdersScripts.contains(lowerOf(static_cast<LPCTSTR>(ordersScriptOf(name)))) &&
+               FileStamp::of(ordersScriptPathOf(name)) != FileStamp{};
     }
 
     /// <summary>
@@ -693,7 +704,19 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     if (save == MissionSave::Full)
     {
-        writeOrdersScript(ordersScriptPathOf(mission.m_MissionFileName), scripted, waysOut, ordersTold);
+        const CString script = ordersScriptPathOf(mission.m_MissionFileName);
+
+        if (isOrdersScriptUnread(*this, mission.m_MissionFileName) &&
+            CopyFileA(script, script + KEPT_ORDERS_SUFFIX, FALSE) == FALSE)
+        {
+            ThrowCannotWrite(script + KEPT_ORDERS_SUFFIX);
+        }
+
+        // With no orders to write, the file goes: not one that a unit has as its own.
+        if (!scripted.empty() || !isOrdersScriptOfUnit(mission.m_MissionFileName))
+        {
+            writeOrdersScript(script, scripted, waysOut, ordersTold);
+        }
     }
 
     return true;
@@ -771,13 +794,30 @@ bool EditorMap::mayWriteOrdersScript(const CString& name)
     const std::vector<uint8_t> there = FileBytes(path).value_or(std::vector<uint8_t>());
     const std::string_view script(reinterpret_cast<const char*>(there.data()), there.size());
     // One that can't be read may be somebody's.
-    return (script.empty() && !isFileUnread(path)) || script.starts_with(MCOrdersScriptMark) ||
+    return (script.empty() && !isFileUnread(path)) ||
+           (script.starts_with(MCOrdersScriptMark) && !isOrdersScriptOfUnit(name)) ||
            std::ranges::none_of(movers,
                                 [this](const EditorObject* object)
                                 {
                                     const auto& unit = static_cast<const MoverObject&>(*object);
                                     return isOrderedByScript(*this, unit, ordersGivenTo(*this, unit));
                                 });
+}
+
+void EditorMap::takeOrdersScript(const CString& name)
+{
+    unreadOrdersScripts.erase(lowerOf(static_cast<LPCTSTR>(ordersScriptOf(name))));
+}
+
+bool EditorMap::isOrdersScriptOfUnit(const CString& name) const
+{
+    const CString script = ordersScriptOf(name);
+    return std::ranges::any_of(movers,
+                               [&script](const EditorObject* object)
+                               {
+                                   const auto& unit = static_cast<const MoverObject&>(*object);
+                                   return script.CompareNoCase(unit.script.c_str()) == 0;
+                               });
 }
 
 std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
@@ -807,6 +847,12 @@ std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const
     if (save == MissionSave::Full)
     {
         files.push_back({ordersScriptPathOf(name), EditorFileWrite::Shared});
+
+        if (isOrdersScriptUnread(*this, name))
+        {
+            files.push_back({ordersScriptPathOf(name) + KEPT_ORDERS_SUFFIX, EditorFileWrite::Shared});
+        }
+
         addOwnFiles(files, EditorMap::ownFiles(name));
     }
 

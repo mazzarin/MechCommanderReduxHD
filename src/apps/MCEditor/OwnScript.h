@@ -108,6 +108,8 @@ std::expected<CString, std::string> unitScriptsToPack(const EditorMap& map, cons
 
 /// <summary>The script a save writes for the units of mission <paramref name="name"/>, without its ".abl".</summary>
 CString ordersScriptOf(const CString& name);
+/// <summary>What a save adds to the name of an orders' script that it keeps (EditorMap::unreadOrdersScripts).</summary>
+inline constexpr const char* KEPT_ORDERS_SUFFIX = ".bak";
 
 /// <summary>
 /// Whether the unit script <paramref name="brainFile"/> is named as those a save writes, for its mission's units' orders

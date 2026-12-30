@@ -1123,6 +1123,7 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
                 Put(mission, "0\r\nf OffsetY0", "214748364");
                 Put(mission, "0\r\nf Rotation2", "-90000000");
                 Put(mission, "              // Starting position in world.", ".25");
+                Put(mission, "\r\nf PositionY = -2482", ".6");
                 const size_t count = mission.find('=', mission.find("NumParts")) + 1;
                 mission.replace(count, mission.find_first_of("\r\n", count) - count, " 2147483647");
                 Put(mission, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
@@ -1155,6 +1156,7 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK_EQ(document.map->movers.size(), 8);
     CHECK(NotesOf(document).contains("Some units start too far from their drop zones."));
     CHECK(NotesOf(document).contains("The position or direction of 1 unit has decimals."));
+    CHECK(NotesOf(document).contains("The positions in the drop zones have decimals."));
     // Its text is one that the editor reads.
     REQUIRE(document.saveAll(game.MapPath(CopyName), true));
     REQUIRE(document.openMission(CopyName, false));
@@ -1392,6 +1394,31 @@ TEST_CASE("Solo read back: a train without its first car is not in a copy")
     CHECK(!notes.contains("Your copy will not have all of the mission"));
     // Another car's place is only empty.
     CHECK_EQ(readWith("short", "\"trainone\"", "\"PV20500\"").first, 10);
+    CHECK(!notes.contains("the trains after it"));
+
+    // A second train, of one car of the first's, is the first in a copy without that.
+    PutSolo(game, "second", "mis0205", "mis0205",
+            [&](std::string& mission, std::string&)
+            {
+                const auto numberOf = [&mission](std::string_view key, std::string_view block)
+                {
+                    const size_t start = mission.find('=', mission.find(key, mission.find(block)));
+                    REQUIRE(start != std::string::npos);
+                    const size_t first = mission.find_first_of("0123456789", start);
+                    return std::pair(first, mission.find_first_not_of("0123456789", first) - first);
+                };
+
+                const auto [car, digits] = numberOf("Car1", "[Train0]");
+                Put(mission, "[Train0]",
+                    std::format("[Train1]\r\nul Numcars = 1\r\nul Car0 = {}\r\n\r\n", mission.substr(car, digits)));
+                const auto [count, length] = numberOf("NumTrains", "[Trains]");
+                mission.replace(count, length, "2");
+                mission.replace(mission.find(Engine), Engine.size(), "\"PV20500\"");
+            });
+    MapDocument document;
+    OpenSolo(document, "second");
+    CHECK_EQ(missionOf(*document.map).TrainCars.size(), 1);
+    CHECK(NotesOf(document).contains("the trains after it have different numbers."));
 }
 
 /// <summary>
@@ -1527,7 +1554,8 @@ TEST_CASE("Solo read back: a unit's script and the mission's have the same varia
 
     // The mission's own Visits is another than the unit's: a function of the mission's counts in it.
     const SoloCopy visits = copyWith(
-        "visits", "    eternal integer Visits;\r\n", "    Visits = Visits + 1;\r\n",
+        "visits", "    eternal integer Visits;\r\n    eternal integer CarriedVisits;\r\n",
+        "    Visits = Visits + 1;\r\n",
         [](std::string& script)
         {
             Put(script, "static integer      ScenarioResult;", "integer Visits;\r\n            ");
@@ -1540,6 +1568,7 @@ TEST_CASE("Solo read back: a unit's script and the mission's have the same varia
     CHECK_EQ(visits.mistake, "none");
     CHECK(visits.own.contains("Flag8 = TRUE;"));
     CHECK(!visits.own.contains("eternal integer Visits;"));
+    CHECK(visits.own.contains("Carried2Visits = Carried2Visits + 1;"));
 
     // A save's script keeps the player's level to itself.
     const SoloCopy level = copyWith("level", "", "    Seen = VictoryLevel;\r\n",

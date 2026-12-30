@@ -476,6 +476,30 @@ TEST_CASE("Map command: check tells of the drop zones that put any of their unit
         warnings("north", "north"),
         "  (warning) Move these drop zones, or change the direction of their squares: [33, 179] and [180, 180]. Some "
         "of their units start where units cannot go.\n");
+
+    // One of a finished mission's: where its first unit is, and the others.
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Zones",
+  "drop zones": [
+    { "at": [33, 179] },
+    { "at": [180, 180], "units": 2, "shift x": 17, "shift y": -3, "others": [[0, -200], [0, -400], [0, -600]] }
+  ],
+  "units": { "guard": { "type": "Mad Cat A", "at": [200, 200], "side": "enemy" } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)");
+    const Ran shown = Run({"show", std::string(OwnMap)});
+    CHECK(shown.Text.contains("[33, 179] [180, 180] ("));
+    CHECK(shown.Text.contains(" (up to 2 units) (the first 17, -3 from there) (the others [0, -200], [0, -400], "
+                              "[0, -600] from the first)\n"));
+    const nlohmann::json zones = Run({"show", std::string(OwnMap), "--json"}).Json()["drop zones"];
+    REQUIRE_EQ(zones.size(), size_t{1});
+    const nlohmann::json& second = zones.front()[1];
+    CHECK_EQ(second["shift x"], 17);
+    CHECK_EQ(second["shift y"], -3);
+    CHECK_EQ(second["others"][2], nlohmann::json({0, -600}));
 }
 
 /// <summary>A unit on a closed cell walks off it in the game when an open one shares a side with it.</summary>

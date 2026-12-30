@@ -21,6 +21,7 @@
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MissionStock.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/OwnScript.h"
 #include "lib/MCFitText.h"
 
 #include <algorithm>
@@ -497,10 +498,10 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
               .starts_with("units/first/pilot file: first: \"PMW00114\" is a pilot of the computer's"));
 
     // Another type's body: the game stops at a number of nothing, or of a building.
-    const auto withBody = [&mistakesOf](const char* type, int32_t body)
+    const auto withBody = [&mistakesOf](const char* type, int32_t body, bool joins = false)
     {
         MCMissionSource mission;
-        mission.Units.push_back({.Name = "first", .Type = type, .Body = body});
+        mission.Units.push_back({.Name = "first", .Type = type, .Body = body, .JoinsPlayer = joins});
         return mistakesOf(mission);
     };
 
@@ -510,6 +511,10 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
     CHECK_EQ(withBody("Harasser", TowedTurret), "");
     CHECK_EQ(withBody("Commando A", TowedTurret), "units/first/body: first: the game has no 'Mech number 417\n");
     CHECK_EQ(withBody("Harasser", 9999), "units/first/body: first: the game has no vehicle number 9999\n");
+    CHECK_EQ(withBody("Elemental Carrier", TowedTurret),
+             "units/first/body: first: an Elemental Carrier has the body of its type. Remove \"body\"\n");
+    CHECK_EQ(withBody("Commando A", Turkina, true),
+             "units/first/body: first: a unit that joins the player has the body of its type. Remove \"body\"\n");
 
     // The game stops too at one of the player's without all that its list of them shows, and reads eleven characters of
     // its file's name.
@@ -993,6 +998,9 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
     const std::string fit = TextOf(GameFiles(EditorDataPath() + "\\"), "data\\missions\\stacked.fit");
     CHECK(fit.contains("\"DredKill01\""));
     CHECK(fit.contains("\"stackedOrders\""));
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "stackedOrders.abl";
+    const std::string orders = MCEditorTestFiles::Bytes(script);
+    CHECK(!orders.empty());
 
     for (int32_t save = 0; save < 2; save++)
     {
@@ -1019,7 +1027,23 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
         CHECK_EQ(isTold, save == 0);
         CHECK(Saved(document, game, Name).starts_with("saved\n"));
         CHECK(!MissionFiles(game).contains(Script));
+        // Its orders are nowhere else.
+        CHECK(MCEditorTestFiles::Bytes(script.string() + KEPT_ORDERS_SUFFIX) == orders);
     }
+
+    // The text can name it, by hand: then a save neither writes other orders in it nor takes it away.
+    const std::string_view own = R"("orders": { "do": "destroy unit", "target": "far", "any enemy": true } })";
+    const std::string named = Replaced(text, own, R"("script": "stackedOrders" })");
+    MCEditorTestFiles::WriteBytes(script, orders);
+    Put(document, game, Name, named);
+    CHECK(Saved(document, game, Name)
+              .starts_with(
+                  "not saved\nThe orders of this mission need the name stackedOrders.abl, but a different script "
+                  "has it."));
+    Put(document, game, Name,
+        Replaced(named, R"("orders": { "do": "destroy unit", "target": "far" })", R"("orders": { "do": "none" })"));
+    CHECK_EQ(Saved(document, game, Name), "saved\n");
+    CHECK(MCEditorTestFiles::Bytes(script) == orders);
 
     MCMissionReading off = MCReadMission(text);
     UnitNamed(off.Mission, "near").Shift.X = -MCMissionLimit::Shift;
@@ -1373,9 +1397,22 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     CHECK(action.redo());
     CHECK(missionOf(map) == after);
 
-    // Another variant alone is a step of its own, before the equipment it had already is undone.
+    // Another variant alone is a step of its own, before the equipment it had already is undone. A body that isn't its
+    // type's stays with other equipment, not with another variant.
     constexpr int32_t VariantW = 1;
+    constexpr int32_t Turkina = 878;
     MoverObject& changed = *units[0];
+    changed.body = Turkina;
+    const std::unique_ptr<EquipmentAction> bare = equipUnits("Bare", map, {&changed}, std::nullopt, changed, 0);
+    REQUIRE(bare != nullptr);
+    CHECK_EQ(changed.body, Turkina);
+    CHECK(bare->undo());
+    const std::unique_ptr<EquipmentAction> other = equipUnits("Other", map, {}, given.equipment(), changed, VariantW);
+    REQUIRE(other != nullptr);
+    CHECK_EQ(changed.body, 0);
+    CHECK(other->undo());
+    CHECK_EQ(changed.body, Turkina);
+    changed.body = 0;
     CHECK(equipUnits("Variant", map, units, given.equipment(), changed, 0) == nullptr);
     const std::unique_ptr<EquipmentAction> step = equipUnits("Variant", map, {}, given.equipment(), changed, VariantW);
     REQUIRE(step != nullptr);

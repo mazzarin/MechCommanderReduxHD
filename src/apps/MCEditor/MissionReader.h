@@ -240,12 +240,21 @@ protected:
     /// </summary>
     int32_t squareIn(const std::string& block, bool& isExact);
 
+    /// <summary>Whether the places and ways of a mission's drop zones are ones the editor has.</summary>
+    struct ZonesLike
+    {
+        bool hasPlaces = true;
+        bool hasDirections = true;
+        /// <summary>No further away than the text of a mission takes.</summary>
+        bool areNear = true;
+        bool areWhole = true;
+    };
+
     /// <summary>
     /// How the units of a solo mission's drop zone <paramref name="block"/>, on <paramref name="cell"/>, stand and how many
-    /// it takes, as they are; notes in <paramref name="hasDirections"/> ways the editor has none for, and in
-    /// <paramref name="areNear"/> places further away than the text of a mission takes.
+    /// it takes, as they are; notes in <paramref name="like"/> what it has that the editor hasn't.
     /// </summary>
-    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections, bool& areNear);
+    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, ZonesLike& like);
 
     /// <summary>
     /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face
