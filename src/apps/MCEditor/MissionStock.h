@@ -38,6 +38,15 @@ public:
     /// <summary>Whether the game has the pilot's file <paramref name="name"/> ("PMW00057").</summary>
     bool hasPilot(std::string_view name) const;
     /// <summary>
+    /// The text of a unit's file, or a pilot's, that only a map in the Maps folder has: whoever gets a copy of the map
+    /// needs the file too. None for one the game's folder or its archives have.
+    /// </summary>
+    std::optional<std::string> addedProfile(std::string_view name) const;
+    std::optional<std::string> addedPilot(std::string_view name) const;
+    /// <summary>Whether a unit's file, or a pilot's, is loose in the game's folder, and in none of its archives.</summary>
+    bool isLooseProfile(std::string_view name) const;
+    bool isLoosePilot(std::string_view name) const;
+    /// <summary>
     /// The pilots 1998's shops sell. The game has other files of some of them, with other skills, and its enemies' pilots,
     /// which have no names of their own.
     /// </summary>
@@ -57,6 +66,7 @@ public:
 private:
     std::optional<std::string> read(std::string_view gamePath) const;
     bool has(const std::string& path) const;
+    std::optional<std::string> added(const std::string& path) const;
 
     GameFiles _files;
     std::optional<std::vector<MCMasterComponent>> _parts;

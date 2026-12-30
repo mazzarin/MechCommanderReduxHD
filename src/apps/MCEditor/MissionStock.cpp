@@ -26,6 +26,11 @@ namespace
     {
         return std::format("{}\\{}{}", PILOTS_FOLDER, name, PROFILE_EXTENSION);
     }
+
+    bool isLooseAlone(const GameFiles& files, const std::string& path)
+    {
+        return files.isLoose(path) && !files.isArchived(path);
+    }
 }
 
 MissionStock::MissionStock() : _files(EditorGamePath())
@@ -69,9 +74,35 @@ bool MissionStock::hasPilot(std::string_view name) const
     return has(pilotPathOf(name));
 }
 
+std::optional<std::string> MissionStock::addedProfile(std::string_view name) const
+{
+    return added(profilePathOf(name));
+}
+
+std::optional<std::string> MissionStock::addedPilot(std::string_view name) const
+{
+    return added(pilotPathOf(name));
+}
+
+bool MissionStock::isLooseProfile(std::string_view name) const
+{
+    return isLooseAlone(_files, profilePathOf(name));
+}
+
+bool MissionStock::isLoosePilot(std::string_view name) const
+{
+    return isLooseAlone(_files, pilotPathOf(name));
+}
+
 bool MissionStock::has(const std::string& path) const
 {
-    return _files.isLoose(path) || _files.isArchived(path);
+    // A save copies an added map's, so it has to be one that reads.
+    return _files.isLoose(path) || _files.isArchived(path) || read(path).has_value();
+}
+
+std::optional<std::string> MissionStock::added(const std::string& path) const
+{
+    return _files.isLoose(path) || _files.isArchived(path) ? std::nullopt : read(path);
 }
 
 const std::vector<MissionStock::Pilot>& MissionStock::pilots()

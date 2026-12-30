@@ -132,6 +132,12 @@ struct MCForceFile
 /// </summary>
 std::string MCStartWithForce(std::string_view start, const MCForceFile& force);
 
+/// <summary>
+/// The starting force of <paramref name="start"/>, a start file's text, as the game reads it. An entry that is one of a
+/// saved game's own, a packet of it, goes by its block's name.
+/// </summary>
+MCForceFile MCForceOf(std::string_view start);
+
 /// <summary>A shop as its purchase file has it.</summary>
 struct MCShopFile
 {
