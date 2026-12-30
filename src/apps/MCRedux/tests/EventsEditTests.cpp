@@ -742,6 +742,68 @@ TEST_CASE("Events box: an action's settings are the map's own things, and say wh
     CHECK_EQ(Said(act, mission), "Wait 1:30");
 }
 
+/// <summary>A train's speed is offered where the mission has trains, and by their numbers.</summary>
+TEST_CASE("Events box: a train's speed is set in a mission that has trains")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Kind = "Set a train's speed";
+    constexpr std::string_view Events = "\"events\": {";
+    const MCEditorTestGame game("events-edit-trains");
+    const Map without(SoloText);
+    const EventsEdit none(without.Get());
+    CHECK(!std::ranges::contains(none.editLine(0, EventList::Do, std::nullopt).kinds(), Kind));
+
+    std::string text(SoloText);
+    text.insert(text.find(Events), R"("train cars": [
+    { "file": "engine", "x": -640, "y": 1280, "rotation": 45 },
+    { "file": "trainone", "train": 2, "x": 640, "y": 1280, "rotation": 45 }
+  ],
+  )");
+    const Map map(text);
+    EventsEdit edit(map.Get());
+    EventPartEdit act = edit.editLine(0, EventList::Do, std::nullopt);
+    act.setKind(KindNamed(act, Kind));
+    CHECK_EQ(act.mistake(), "");
+    CHECK_EQ(Said(act, edit.mission()), "Run train 1 at 8 m/s");
+    CHECK_EQ(Listed(SettingOf(act, EventSettingId::Train).choices), "Train 1\nTrain 2\n");
+    act.setValue(EventSettingId::Number, MCEventLimit::TrainSpeed + 1);
+    CHECK_EQ(act.mistake(), "Speed: type a number from 0 to 45.");
+    act.setValue(EventSettingId::Number, std::nullopt);
+    CHECK_EQ(act.mistake(), "Speed: type a number from 0 to 45.");
+    act.setValue(EventSettingId::Number, 0);
+    act.setValue(EventSettingId::Train, 1);
+    CHECK_EQ(Said(act, edit.mission()), "Stop train 2");
+    CHECK_EQ(act.mistake(), "");
+    edit.setLine(0, EventList::Do, std::nullopt, act.part());
+    CHECK_EQ(Found(edit), "");
+    const MCMissionReading reading = MCReadMission(MCMissionText(edit.mission()));
+    CHECK_EQ(LinesOf(reading.Mistakes), "");
+    CHECK(reading.Mission.Events == edit.events());
+
+    // The second has no engine to pull it.
+    act.setValue(EventSettingId::Number, 12);
+    const size_t line = edit.events()[0].Do.size() - 1;
+    edit.setLine(0, EventList::Do, line, act.part());
+    CHECK_EQ(Found(edit), "warning \"strikes\": it can't move train 2, which has no engine\n");
+
+    // The mission's text can take the train away. The line says so, and can still be changed.
+    map.Get().events = edit.events();
+    auto& cars = static_cast<SingleMap&>(map.Get()).trainCars;
+    cars.pop_back();
+    const EventsEdit after(map.Get());
+    CHECK_EQ(Found(after), std::format("[2/{}]\"strikes\": there's no train 2\n", line));
+    CHECK_EQ(after.editLine(0, EventList::Do, line).mistake(), "Choose a train.");
+    cars.clear();
+    const EventsEdit last(map.Get());
+    const EventPartEdit gone = last.editLine(0, EventList::Do, line);
+    CHECK_EQ(gone.kinds()[gone.kind()], Kind);
+    CHECK_EQ(gone.mistake(), "The mission has no trains.");
+}
+
 TEST_CASE("Events box: a thing without a name is never given one that an event has for a thing that is gone")
 {
     if (!MCEditorTestGame::HasEditor())

@@ -192,6 +192,9 @@ namespace
                 case MCEventAct::Earthquake:
                     return std::format("make an earthquake of {} % within {} m of {}", act.Number, act.Within,
                                        PlaceOf(act.Things));
+                case MCEventAct::TrainSpeed:
+                    return act.Number == 0 ? std::format("stop train {}", act.Train)
+                                           : std::format("run train {} at {} m/s", act.Train, act.Number);
                 case MCEventAct::Orders:
                     return std::format("give {} new orders: {}", Units(act.Units), OrdersText(act.Orders));
             }

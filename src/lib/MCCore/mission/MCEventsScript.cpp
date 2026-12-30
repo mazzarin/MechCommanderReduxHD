@@ -719,6 +719,10 @@ namespace
                 case MCEventAct::Earthquake:
                     MapStrike(MCMapStrike::Earthquake, act.At, act.Within, act.Number);
                     break;
+                case MCEventAct::TrainSpeed:
+                    Each(act, 4,
+                         [&act](int32_t car) { return std::format("setTrainSpeed({}, {}.0);", car, act.Number); });
+                    break;
                 case MCEventAct::Orders:
                 {
                     Each(act, 4,

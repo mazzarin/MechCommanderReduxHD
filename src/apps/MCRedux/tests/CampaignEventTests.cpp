@@ -10,6 +10,7 @@
 #include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCTrainCar.h"
 #include "terrain/MCTerrain.h"
 
 #include <array>
@@ -555,6 +556,71 @@ endfunction;
     Play(DecidedSeconds);
     CHECK_EQ(Stand(), "W");
     CHECK(ScenarioResult > QuitResult);
+}
+
+/// <summary>An event runs the train it names, no other, and another stops it.</summary>
+TEST_CASE_ISOLATED("Map editor: a solo mission's events run a train and stop it")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr std::string_view Trains = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Trains",
+  "drop zones": [[170, 290]],
+  "units": { "enemy": { "type": "Bulldog", "at": [140, 110], "side": "enemy", "orders": { "do": "none" } } },
+  "train cars": [
+    { "file": "engine", "x": 1280, "y": 1280, "rotation": 45 },
+    { "file": "engine", "train": 2, "x": 0, "y": 0, "rotation": 45 },
+    { "file": "trainone", "train": 2, "x": 0, "y": 0, "rotation": 45 }
+  ],
+  "events": {
+    "leaves": { "when": { "time": "0:03" }, "do": { "train speed": 8, "train": 2 } },
+    "arrives": { "when": { "time": "0:15" }, "do": { "train speed": 0, "train": 2 } }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr float Speed = 8.0f;
+    const PlayedMission played = GiveMap(Trains);
+    const std::string script = Written(std::format("{}.ABL", PlayedMap));
+    CHECK(script.contains("setTrainSpeed(512100, 8.0);"));
+    CHECK(script.contains("setTrainSpeed(512100, 0.0);"));
+    const MCScratchFolder campaign("mc_editor", "trains");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+
+    const auto engineOf = [](int32_t train)
+    {
+        const std::shared_ptr<MCBaseObject> car = ObjectList()->FindObjectFromPart(MCTrainPartId(train, 0));
+        REQUIRE(car != nullptr);
+        REQUIRE(car->ObjectClass == MCObjectClass::TrainCar);
+        return std::static_pointer_cast<MCTrainCar>(car);
+    };
+
+    const auto metersFrom = [](const MCTrainCar& car, const MCVector3D& start)
+    { return std::hypot(car.Position.X - start.X, car.Position.Y - start.Y) / WorldUnitsPerMeter; };
+    const std::shared_ptr<MCTrainCar> still = engineOf(0);
+    const std::shared_ptr<MCTrainCar> train = engineOf(1);
+    const MCVector3D stillStart = still->Position;
+    const MCVector3D start = train->Position;
+    Play(12);
+    CHECK_EQ(train->Speed, Speed);
+    // Some of the seconds it had, in meters.
+    CHECK(metersFrom(*train, start) > 4 * Speed);
+    CHECK(metersFrom(*train, start) < 12 * Speed);
+    CHECK_EQ(metersFrom(*still, stillStart), 0.0f);
+    Play(18);
+    CHECK_EQ(train->Speed, 0.0f);
+    const MCVector3D stopped = train->Position;
+    Play(3);
+    CHECK_EQ(metersFrom(*train, stopped), 0.0f);
 }
 
 /// <summary>What the events are held to: 1998's own script.</summary>

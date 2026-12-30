@@ -141,6 +141,16 @@ constexpr int32_t MCUnitPartId(int32_t commander, int32_t group, int32_t slot)
     return MCFirstUnitPartId + commander * MCUnitPartIdsPerCommander + group * MCUnitGroupSize + slot;
 }
 
+/// <summary>The part ids of a mission's train cars start here, each train's a hundred on (MCTrainCar::SetPartId).</summary>
+inline constexpr int32_t MCFirstTrainPartId = 512000;
+inline constexpr int32_t MCTrainPartIds = 100;
+
+/// <summary>The part id of car <paramref name="car"/> of train <paramref name="train"/>, each counted from 0.</summary>
+constexpr int32_t MCTrainPartId(int32_t train, int32_t car)
+{
+    return MCFirstTrainPartId + train * MCTrainPartIds + car;
+}
+
 /// <summary>The mission's TeamID of a unit of <paramref name="side"/> on a match map: 0 Team 1, 1 Team 2, 3 the third side.</summary>
 int32_t MCMatchUnitTeam(int32_t side);
 

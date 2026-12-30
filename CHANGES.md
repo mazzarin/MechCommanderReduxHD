@@ -450,6 +450,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   their exact places too, and a drop zone takes as many units as it did. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
 - **Redux HD.** In the map editor, the **Building Settings** of a solo mission have the parts that the player gets for the
   capture of the building. Before, only the mission's text file had them.
+- **Redux HD.** An event of a mission can set the speed of a train, or stop it, in a copy of a mission that has a train.
 - **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
   camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,

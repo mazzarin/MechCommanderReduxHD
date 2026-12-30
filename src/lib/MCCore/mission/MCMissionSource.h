@@ -373,6 +373,8 @@ inline constexpr std::array<int32_t, 4> MCTrainWays = {45, -45, 135, -135};
 
 /// <summary>Whether <paramref name="file"/> is one of the game's train cars', in any case.</summary>
 bool MCIsTrainCarFile(std::string_view file);
+/// <summary>Whether <paramref name="file"/> is the engine's, the only car that pulls, in any case.</summary>
+bool MCIsTrainEngineFile(std::string_view file);
 
 /// <summary>
 /// What is wrong with <paramref name="joining"/> units that join a player who has <paramref name="dropZones"/> drop zones;

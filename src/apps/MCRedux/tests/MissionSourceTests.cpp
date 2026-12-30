@@ -135,7 +135,8 @@ namespace
     class AnyEvents
     {
     public:
-        AnyEvents(std::mt19937& random, bool match) : _random(random), _match(match) {}
+        /// <summary>A mission's own have <paramref name="trains"/> trains to be about.</summary>
+        AnyEvents(std::mt19937& random, bool match, size_t trains) : _random(random), _match(match), _trains(trains) {}
 
         std::vector<MCMissionEvent> Some()
         {
@@ -395,6 +396,17 @@ namespace
                     act.Number = 1 + Pick(MCEventLimit::Strength);
                     break;
                 }
+                case MCEventAct::TrainSpeed:
+                {
+                    if (_trains == 0)
+                    {
+                        return {.Act = MCEventAct::Alarm};
+                    }
+
+                    act.Train = 1 + Pick(_trains);
+                    act.Number = Pick(MCEventLimit::TrainSpeed + 1);
+                    break;
+                }
                 case MCEventAct::Orders:
                 {
                     act.Units = {"sleeper", "reserve"};
@@ -415,6 +427,7 @@ namespace
 
         std::mt19937& _random;
         bool _match = false;
+        size_t _trains = 0;
         bool _isFirst = false;
     };
 
@@ -707,7 +720,7 @@ namespace
                 mission.Units.back().Entry = entry;
             }
 
-            mission.Events = AnyEvents(random, match).Some();
+            mission.Events = AnyEvents(random, match, mission.TrainCars.size()).Some();
         }
 
         return mission;
@@ -1587,6 +1600,59 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
     CHECK_EQ(mistakesWith("\"music track\": 5", "\"music track\": 5, \"drop zones\": [[9, 9], [40, 9]]"), "");
     CHECK_EQ(mistakesWith("\"music track\": 5", "\"music track\": 5, \"drop zones\": [[9, 9], [40, 9], [70, 9]]"),
              "units that join the player are the third lance: use at most 2 drop zones\n");
+}
+
+/// <summary>A train's speed is a solo mission's to set, of a train that it has: one that has no engine stays where it is.</summary>
+TEST_CASE("a mission's event sets the speed of a train")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "train cars": [
+    { "file": "engine", "x": -640, "y": 1280, "rotation": 45 },
+    { "file": "trainone", "train": 2, "x": 640, "y": 1280, "rotation": 45 }
+  ],
+  "events": {
+    "leaves": { "when": { "time": "0:10" }, "do": [{ "train speed": 8 }, { "train speed": 0, "train": 2 }] }
+  }
+}
+)";
+    const auto readWith = [Text](std::string_view from, std::string_view to)
+    {
+        std::string changed(Text);
+        changed.replace(changed.find(from), from.size(), to);
+        return MCReadMission(changed);
+    };
+
+    const auto mistakeWith = [&readWith](std::string_view from, std::string_view to)
+    {
+        const std::vector<MCTextMistake> mistakes = readWith(from, to).Mistakes;
+        return mistakes.empty() ? std::string() : mistakes.front().What;
+    };
+
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE(reading.Mistakes.empty());
+    REQUIRE_EQ(reading.Mission.Events.size(), 1U);
+    CHECK((reading.Mission.Events[0].Do ==
+           std::vector<MCEventAction>{{.Act = MCEventAct::TrainSpeed, .Number = 8},
+                                      {.Act = MCEventAct::TrainSpeed, .Number = 0, .Train = 2}}));
+    CHECK_EQ(MCMissionText(reading.Mission, Text), Text);
+    CHECK(MCEventWarnings(reading.Mission).empty());
+
+    CHECK(mistakeWith("\"train speed\": 0, \"train\": 2", "\"train speed\": 0, \"train\": 3")
+              .ends_with("there's no train 3"));
+    CHECK(mistakeWith("\"train speed\": 8", "\"train speed\": 46").contains("\"train speed\""));
+    CHECK(mistakeWith("\"train speed\": 8", "\"train speed\": -1").contains("\"train speed\""));
+    CHECK(mistakeWith("\"train speed\": 0, \"train\": 2", "\"train speed\": 0, \"train\": 5").contains("\"train\""));
+    CHECK((MCEventWarnings(readWith("\"train speed\": 0", "\"train speed\": 5").Mission) ==
+           std::vector<std::string>{"\"leaves\" can't move train 2, which has no engine"}));
+
+    // A match has no trains.
+    constexpr std::string_view Title = "\"title\": \"Pad\",";
+    constexpr std::string_view Leaves =
+        R"("events": { "leaves": { "when": { "time": "0:10" }, "do": { "train speed": 8 } } },)";
+    CHECK(MistakesWith(Title, std::string(Title).append(Leaves))
+              .contains("\"train speed\" is for a solo mission: a match has no trains"));
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

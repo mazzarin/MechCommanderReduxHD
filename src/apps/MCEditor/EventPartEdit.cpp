@@ -45,7 +45,7 @@ namespace
         {MCEventAsk::Chance, "By chance"},
     }};
     // Not an event's orders to units: the box shows them, and the mission's text changes them.
-    constexpr std::array<Kind<MCEventAct>, 16> ACTS = {{
+    constexpr std::array<Kind<MCEventAct>, 17> ACTS = {{
         {MCEventAct::Voice, "Play the computer's voice"},
         {MCEventAct::Wake, "Wake units"},
         {MCEventAct::Reveal, "Show a place on the map"},
@@ -62,6 +62,8 @@ namespace
         {MCEventAct::Capture, "Allow or refuse a capture"},
         {MCEventAct::Alarm, "Sound or stop the alarm"},
         {MCEventAct::Earthquake, "Make an earthquake"},
+        // The last, so the others keep their places where it isn't offered.
+        {MCEventAct::TrainSpeed, "Set a train's speed"},
     }};
 
     // What a new condition or action starts with.
@@ -69,6 +71,8 @@ namespace
     constexpr int32_t START_TIME_LEFT = 2 * SecondsAMinute;
     constexpr int32_t START_WAIT = 10;
     constexpr int32_t START_PERCENT = 50;
+    /// <summary>What 1998's campaign gives the supply train that it has the player destroy, in meters a second.</summary>
+    constexpr int32_t START_TRAIN_SPEED = 8;
 
     /// <summary>The sides a building can go to, as the box lists them.</summary>
     constexpr std::array<int32_t, 4> MATCH_SIDES = {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third,
@@ -91,6 +95,14 @@ namespace
                                         : ask.kind == MCEventAsk::AnyOf ? !where.isAmong
                                                                         : true;
                              });
+        return offered;
+    }
+
+    std::vector<Kind<MCEventAct>> actsOffered(bool offersTrains)
+    {
+        std::vector<Kind<MCEventAct>> offered;
+        std::ranges::copy_if(ACTS, std::back_inserter(offered), [offersTrains](const Kind<MCEventAct>& act)
+                             { return offersTrains || act.kind != MCEventAct::TrainSpeed; });
         return offered;
     }
 
@@ -194,7 +206,7 @@ std::string eventPartSentence(const EventPart& part, const MCMissionSource& miss
 
 EventPartEdit::EventPartEdit(EditorMap& map, const MCMissionSource& mission, const Where& where,
                              std::optional<EventPart> part)
-    : _map(map), _mission(mission), _where(where)
+    : _map(map), _mission(mission), _where(where), _offersTrains(!mission.TrainCars.empty())
 {
     if (!part.has_value())
     {
@@ -210,6 +222,8 @@ EventPartEdit::EventPartEdit(EditorMap& map, const MCMissionSource& mission, con
     else
     {
         _part = *part;
+        // One the mission's text took the trains from since.
+        _offersTrains = _offersTrains || act().Act == MCEventAct::TrainSpeed;
     }
 
     see();
@@ -232,7 +246,7 @@ std::vector<std::string_view> EventPartEdit::kinds() const
 
     if (isAct())
     {
-        std::ranges::transform(ACTS, std::back_inserter(names), &Kind<MCEventAct>::name);
+        std::ranges::transform(actsOffered(_offersTrains), std::back_inserter(names), &Kind<MCEventAct>::name);
     }
     else
     {
@@ -350,6 +364,9 @@ EventPart EventPartEdit::started(size_t place) const
                 firstThing(act.Things);
                 break;
             }
+            case MCEventAct::TrainSpeed:
+                act.Number = START_TRAIN_SPEED;
+                break;
             case MCEventAct::Objective:
             case MCEventAct::Marker:
             {
@@ -596,6 +613,16 @@ EventSetting EventPartEdit::teamSetting() const
     return setting;
 }
 
+EventSetting EventPartEdit::trainSetting() const
+{
+    EventSetting setting{.id = EventSettingId::Train, .caption = "Train"};
+    const std::vector<int32_t> offered = offeredTrains();
+    std::ranges::transform(offered, std::back_inserter(setting.choices),
+                           [](int32_t train) { return std::format("Train {}", train); });
+    setting.value = placeIn(offered, act().Train);
+    return setting;
+}
+
 void EventPartEdit::addPlace(std::vector<EventSetting>& settings, std::string caption) const
 {
     settings.push_back(placeSetting(std::move(caption)));
@@ -829,6 +856,12 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
             settings.push_back(numberSetting("Strength (%)", 1, MCEventLimit::Strength));
             break;
         }
+        case MCEventAct::TrainSpeed:
+        {
+            settings.push_back(trainSetting());
+            settings.push_back(numberSetting("Speed (meters a second)", 0, MCEventLimit::TrainSpeed));
+            break;
+        }
         case MCEventAct::Orders:
             break;
     }
@@ -924,6 +957,15 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
         case EventSettingId::Team:
             act().Team = chosen > 0 ? std::optional(chosen - 1) : std::nullopt;
             break;
+        case EventSettingId::Train:
+        {
+            if (const std::vector<int32_t> offered = offeredTrains(); place < offered.size())
+            {
+                act().Train = offered[place];
+            }
+
+            break;
+        }
         default:
             break;
     }
@@ -1161,6 +1203,8 @@ std::string EventPartEdit::mistakeOf(const EventSetting& setting) const
                     return setting.choices.empty() ? "There is no other event yet." : "Choose an event.";
                 case EventSettingId::Objective:
                     return setting.choices.empty() ? "The mission has no objectives yet." : "Choose an objective.";
+                case EventSettingId::Train:
+                    return setting.choices.empty() ? "The mission has no trains." : "Choose a train.";
                 default:
                     return "Choose a building, or pick one on the map.";
             }
@@ -1367,6 +1411,15 @@ std::vector<std::string> EventPartEdit::offeredEvents() const
         }
     }
 
+    return offered;
+}
+
+std::vector<int32_t> EventPartEdit::offeredTrains() const
+{
+    std::vector<int32_t> offered;
+    std::ranges::for_each(_mission.TrainCars,
+                          [&offered](const MCMissionTrainCar& car) { addOnce(offered, car.Train); });
+    std::ranges::sort(offered);
     return offered;
 }
 

@@ -708,6 +708,60 @@ TEST_CASE_ISOLATED("Events box: events made in the window are saved as the text'
 )"));
 }
 
+/// <summary>A train is chosen by its number and its speed typed, in a mission that has trains.</summary>
+TEST_CASE_ISOLATED("Events box: a train's speed set in the window is saved as the text's own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const auto missionWith = [](std::string_view events)
+    {
+        constexpr std::string_view Before = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Mine",
+  "drop zones": [[176, 66]],
+  "units": { "car": { "type": "Sedan", "at": [192, 180], "side": "enemy", "orders": { "do": "none" } } },
+)";
+        constexpr std::string_view After = R"(  "objectives": [{ "do": "destroy all enemies" }],
+  "train cars": [
+    { "file": "engine", "x": -640, "y": 1280, "rotation": 45 },
+    { "file": "engine", "train": 2, "x": 640, "y": 1280, "rotation": 45 }
+  ]
+}
+)";
+        return std::string(Before).append(events).append(After);
+    };
+
+    CheckSavedAs(missionWith({}),
+                 "menu Mission > Events...\n"
+                 "key Enter\n"
+                 "click #when-add\n"
+                 "choose #kind-box The mission has run for a time\n"
+                 "key Enter\n"
+                 "click #do-add\n"
+                 "choose #kind-box Set a train's speed\n"
+                 "expect text #finding Run train 1 at 8 m/s.\n"
+                 "choose #setting-0-box Train 2\n"
+                 "click #setting-1-box\n"
+                 "key Cmd+A\n"
+                 "type 46\n"
+                 "expect text #finding Speed: type a number from 0 to 45.\n"
+                 "expect class #ok off\n"
+                 "key Cmd+A\n"
+                 "type 12\n"
+                 "expect text #finding Run train 2 at 12 m/s.\n"
+                 "click #ok\n"
+                 "expect text #do Run train 2 at 12 m/s\n"
+                 "click #ok\n",
+                 missionWith(R"(  "events": {
+    "event 1": { "when": { "time": "5:00" }, "do": { "train speed": 12, "train": 2 } }
+  },
+)"));
+}
+
 /// <summary>
 /// The keys go through the box as in Windows': Enter does what a double click does, Delete takes out what's picked, a name
 /// it can't have gives way, and a box with changes asks before it goes.

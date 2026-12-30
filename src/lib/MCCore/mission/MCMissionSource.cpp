@@ -893,6 +893,11 @@ bool MCIsTrainCarFile(std::string_view file)
     return std::ranges::contains(MCTrainCarFiles, Lower(file));
 }
 
+bool MCIsTrainEngineFile(std::string_view file)
+{
+    return Lower(file) == MCTrainCarFiles.front();
+}
+
 std::optional<std::string> MCJoiningMistake(int64_t joining, size_t dropZones)
 {
     // Each drop zone is for a lance, and those that join are the third.

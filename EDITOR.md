@@ -1029,6 +1029,7 @@ To make a condition true when it is false, and false when it is true, select **N
 | **Allow or refuse a capture** | Units can or cannot capture the buildings. |
 | **Sound or stop the alarm** | The alarm of the base starts or stops. |
 | **Make an earthquake** | An earthquake occurs around the position. It causes damage to buildings, and 'Mechs can fall. |
+| **Set a train's speed** | The train runs at this speed. At the speed 0, it stops. Only a copy of a mission that has a train has this action. |
 
 An event can also give units new orders. The box shows this action, but you make it only in the [text
 file](#events-in-the-file). The same is true for **Any of these** in a different **Any of these**.
@@ -1674,8 +1675,9 @@ map](#play-without-a-player).
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
   numbers can change. If you remove a unit, the script does not find it. Then examine the file.
-- Trains stay in your copy, but the map does not show them. If the editor does not have the type of the first car of a
-  train, or if this car does not point along its track, the train is not in your copy.
+- Trains stay in your copy, but the map does not show them. To run or stop a train, use an
+  [event](#actions-of-an-event). If the editor does not have the type of the first car of a train, or if this car does not
+  point along its track, the train is not in your copy.
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
@@ -2140,6 +2142,7 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"marker": 1`, `"of": "team 1"`, `"at": [120, 140]` | The marker of the objective moves to this position. |
 | `"strike": "lab"`, `"with": "small artillery"` | An artillery strike hits the building. The start value is `"large artillery"`. |
 | `"earthquake": "lab"`, `"within": 500`, `"strength": 100` | An earthquake occurs around the building. It causes damage to buildings, and 'Mechs can fall. |
+| `"train speed": 8`, `"train": 1` | The train runs at this speed. At `0`, it stops. Only a solo mission has this action. |
 
 - `"reveal"`, `"strike"` and `"earthquake"` can also have a position, such as `[120, 140]`.
 - For a match map, `"say"`, `"voice"` and `"reveal"` can have `"to": "team 1"` or `"to": "team 2"`. Without it, they are
@@ -2149,6 +2152,8 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
   left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.
 - The game gives the usual warning before a strike. A strike and an earthquake are not from a team.
 - The strength of an earthquake is in percent, from 1 to 100.
+- The speed of a train is in meters a second, from 0 to 45. `"train"` is its number in `"train cars"`, and the start value
+  is 1. A train without an `"engine"` cannot move.
 - If an event or an objective is about the capture of a building, units can capture the building from the start of the
   battle. To prevent this, use `"capture"` with `"allowed"` in a different event. Units cannot capture the building before
   that event occurs.
