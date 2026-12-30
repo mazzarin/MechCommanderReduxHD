@@ -204,8 +204,9 @@ namespace
 
             if (packets.size() < LEAST_PACKETS)
             {
-                note("In the campaign, the player brings 'Mechs, vehicles and resource points to this mission. "
-                     "Your copy has the editor's standard ones. You can set them in Mission > Settings.");
+                note("In the campaign, the player brings units and resource points. Your copy has no units for the "
+                     "player, and the standard resource points. Set them in Mission > Starting Force and Mission > "
+                     "Settings.");
                 return;
             }
 
@@ -217,8 +218,9 @@ namespace
 
             if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || sold.size() > MOST_OF_SAVE)
             {
-                note("The mission's saved game is too large to read. Your copy has the editor's standard force and "
-                     "shop. You can set them with Mission > Starting Force and Mission > Shop.");
+                note("The mission's saved game is too large to read. Your copy has no units for the player, "
+                     "and has the editor's standard shop. You can set them with Mission > Starting Force and Mission > "
+                     "Shop.");
                 return;
             }
 

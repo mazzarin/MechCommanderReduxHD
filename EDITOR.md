@@ -1674,8 +1674,9 @@ map](#play-without-a-player).
   you move it or change the height of the ground below it.
 - A unit with the order **Destroy Unit** goes to its target, but attacks each enemy that it meets. To make it prefer its
   target, set `"any enemy"` to `false` in the text file.
-- In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
-  change them, click **Mission > Settings**.
+- In a campaign, the player brings units and resource points from the mission before. Your copy has no units for the
+  player, and has the standard resource points. To give the player units, click **Mission > Starting Force**. To change
+  the resource points, click **Mission > Settings**.
 - Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). A unit that is
   damaged at the start is not damaged in your copy. If the editor does not know a pilot or a part, your copy does not
   have it. A note tells you of each of these.

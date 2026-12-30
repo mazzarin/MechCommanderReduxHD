@@ -508,6 +508,9 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
 
         const MCMissionSource mission = missionOf(*document.map);
         CHECK(mission.Kind == MCMissionKind::Solo);
+        // What the campaign brings is the map maker's to give.
+        CHECK(NotesOf(document).contains("Your copy has no units for the player"));
+        CHECK(mission.Force.Units.empty());
         const auto count = [](const auto& things, const auto& is)
         { return static_cast<size_t>(std::ranges::count_if(things, is)); };
         CHECK_EQ(
