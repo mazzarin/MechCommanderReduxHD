@@ -60,6 +60,9 @@ namespace
     constexpr const char* TAKEN_ORDERS_SCRIPT =
         "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
         "another name.";
+    /// <summary>Said of one whose orders would go over the script that a unit has as its own.</summary>
+    constexpr const char* UNITS_ORDERS_SCRIPT =
+        "%s.abl is the script of a unit, and this mission's orders need that name. Give the script another name.";
     /// <summary>Said of a map that isn't opened, as the map command writes it.</summary>
     constexpr const char* MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Open it again when that has finished.";
@@ -423,9 +426,19 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             text = packedText(files, mission.GetString());
         }
 
-        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one.
-        std::optional<FinishedMap> finished =
-            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room, match);
+        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one. So has a
+        // solo mission whose text is gone: its rows don't have its events, its own part, or the units an objective names.
+        const bool isSoloOfRows = hasRow && !row->second.match;
+        std::optional<FinishedMap> finished = text.has_value() || (hasRow && !isSoloOfRows)
+                                                  ? std::nullopt
+                                                  : finishedMission(files, mission, room, isSoloOfRows ? false : match);
+
+        // The match map of the name is another mission.
+        if (isSoloOfRows && finished.has_value() && finished->IsMatch)
+        {
+            finished.reset();
+        }
+
         const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
 
         if (finished.has_value())
@@ -489,7 +502,8 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         if (!text.has_value() || !putText(reading))
         {
-            result = !hasRow || row->second.match != match || map->loadMission(database, mission);
+            result =
+                finished.has_value() || !hasRow || row->second.match != match || map->loadMission(database, mission);
 
             // A packed text that names what isn't there has the mission the game plays beside it.
             if (isPackedText && !hasRow)
@@ -774,7 +788,8 @@ bool MapDocument::mayWriteOrdersScript(const CString& name)
     if (!may)
     {
         CString message;
-        message.Format(TAKEN_ORDERS_SCRIPT, static_cast<LPCTSTR>(ordersScriptOf(name)));
+        message.Format(map->isOrdersScriptOfUnit(name) ? UNITS_ORDERS_SCRIPT : TAKEN_ORDERS_SCRIPT,
+                       static_cast<LPCTSTR>(ordersScriptOf(name)));
         ask(message, MB_OK | MB_ICONWARNING);
     }
 

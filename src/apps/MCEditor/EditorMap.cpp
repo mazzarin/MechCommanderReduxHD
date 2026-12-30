@@ -1036,6 +1036,15 @@ bool EditorMap::addMoverNear(MoverObject& mover)
 
 MCUnitShift EditorMap::shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const
 {
+    int32_t col = 0;
+    int32_t row = 0;
+    worldToCell(x, y, &col, &row);
+
+    if (!isCellInGrid(col, row))
+    {
+        return {};
+    }
+
     int32_t middleX = 0;
     int32_t middleY = 0;
     cellToWorld(mover.cellCol, mover.cellRow, &middleX, &middleY);
@@ -1580,6 +1589,36 @@ EditorObject* EditorMap::moverAt(int32_t col, int32_t row)
 {
     EditorObject* object = objectAt(col, row);
     return object != nullptr && isMoverClass(objectIdClass(object->id)) ? object : nullptr;
+}
+
+MCMapCell EditorMap::cellFrom(const MCMapCell& at, const MCUnitShift& shift) const
+{
+    if (shift == MCUnitShift{})
+    {
+        return at;
+    }
+
+    int32_t x = 0;
+    int32_t y = 0;
+    MCMapCell cell;
+    cellToWorld(at.Col, at.Row, &x, &y);
+    worldToCell(x + shift.X, y + shift.Y, &cell.Col, &cell.Row);
+    return cell;
+}
+
+const MoverObject* EditorMap::moverNumbered(int32_t side, int32_t forceGroup, int32_t role) const
+{
+    for (const EditorObject* const object : movers)
+    {
+        const auto& mover = static_cast<const MoverObject&>(*object);
+
+        if (mover.side == side && mover.forceGroup == forceGroup && mover.role == role)
+        {
+            return &mover;
+        }
+    }
+
+    return nullptr;
 }
 
 void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const

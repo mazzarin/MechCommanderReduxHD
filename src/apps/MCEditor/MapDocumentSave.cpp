@@ -73,7 +73,6 @@ namespace
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
-    const char* const GMM_EXTENSION = ".gmm";
     const char* const PRE_EXTENSION = ".pre";
     const char* const BDG_EXTENSION = ".bdg";
     const char* const TGA_EXTENSION = ".tga";
@@ -327,7 +326,8 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
 {
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
-    const bool isSaved = writeMap(base) && (!withMission || (writeMission(database, name, save) && saveText(name)));
+    const bool isSaved =
+        writeMap(base, save) && (!withMission || (writeMission(database, name, save) && saveText(name)));
 
     // What a save that failed part way wrote is no other program's change; what it didn't write still can be. A new name's
     // files aren't the open map's, nor are the working files (workingPath).
@@ -416,7 +416,7 @@ bool MapDocument::writeMovement(const CString& datName)
     return true;
 }
 
-bool MapDocument::writeMap(const CString& base)
+bool MapDocument::writeMap(const CString& base, MissionSave save)
 {
     CreateDirectoryA(base.Left(lastSeparator(base)), nullptr);
     const CString elvName = base + ELV_EXTENSION;
@@ -482,16 +482,35 @@ bool MapDocument::writeMap(const CString& base)
 
     // Port-only (Redux HD): a map with movement of its own says so, and has its file with every save, a Quick Save's too:
     // what the editor would make of the ground alone is another (KeptMovement).
-    if (!map->keptMovement.isEmpty())
+    const bool isMovementKept = !map->keptMovement.isEmpty();
+    // A Quick Save leaves the routes that are there: the original's, if they were and the movement map they are of stays.
+    const auto areRoutesThere = [&fitName]
     {
-        CString end;
-        end.Format(KEPT_MOVEMENT_BLOCK, KEPT_MOVEMENT_LINE, FIT_END);
-        settings.Replace(FIT_END, end);
+        const std::vector<uint8_t> there = FileBytes(fitName).value_or(std::vector<uint8_t>());
+        return std::string_view(reinterpret_cast<const char*>(there.data()), there.size()).contains(KEPT_ROUTES_LINE);
+    };
 
-        if (!writeMovement(base + DAT_EXTENSION))
+    const bool areRoutesKept = save == MissionSave::Full
+                                   ? isMovementAsOpened()
+                                   : areRoutesThere() && (!isMovementKept || isMovementAsOpened());
+
+    if (isMovementKept || areRoutesKept)
+    {
+        CString lines = isMovementKept ? KEPT_MOVEMENT_LINE : KEPT_ROUTES_LINE;
+
+        if (isMovementKept && areRoutesKept)
         {
-            return false;
+            lines += CString("\r\n") + KEPT_ROUTES_LINE;
         }
+
+        CString end;
+        end.Format(KEPT_MOVEMENT_BLOCK, static_cast<LPCTSTR>(lines), FIT_END);
+        settings.Replace(FIT_END, end);
+    }
+
+    if (isMovementKept && !writeMovement(base + DAT_EXTENSION))
+    {
+        return false;
     }
 
     FILE* fit = nullptr;
@@ -981,7 +1000,10 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         return false;
     }
 
-    map->scenarioMap->write(&datFile);
+    CMemFile movement(MEMORY_FILE_GROWTH);
+    map->scenarioMap->write(&movement);
+    const std::vector<uint8_t> movementBytes = bytesOf(movement);
+    datFile.Write(movementBytes.data(), static_cast<UINT>(movementBytes.size()));
     // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (drawHdPictures, after the save)
     // can read it: the file is opened unshared.
     datFile.Close();
@@ -994,7 +1016,16 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         return false;
     }
 
-    map->globalMap->write(&gmmFile);
+    // Units go the ways they went in the original, on the ground it had.
+    if (_routesAsOpened.has_value() && _routesAsOpened->Movement == movementBytes)
+    {
+        gmmFile.Write(_routesAsOpened->Routes.data(), static_cast<UINT>(_routesAsOpened->Routes.size()));
+    }
+    else
+    {
+        map->globalMap->write(&gmmFile);
+    }
+
     // Port: closed here, as the ones below, for the last of it to be written, or the save to fail.
     gmmFile.Close();
     CFile preFile;

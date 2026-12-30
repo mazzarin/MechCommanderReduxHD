@@ -519,6 +519,12 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         CHECK_EQ(LinesOf(PartsOf(copy)), LinesOf(PartsOf(original)));
         CHECK_EQ(LinesOf(NumberedOf(copy)), LinesOf(NumberedOf(original)));
 
+        // Its ground is the same, and so are the ways that its units go over it.
+        const auto routesOf = [&files](std::string_view ground)
+        { return TextOf(files, std::format("data\\terrain\\{}.gmm", ground)); };
+        CHECK(!routesOf(CopyName).empty());
+        CHECK(routesOf(CopyName) == routesOf(map->name.GetString()));
+
         // Those that join the player are the last parts: the game takes them out, and leaves some lists of the parts' numbers
         // as they were (1998's: past a group's fifth unit). The cars are the first.
         // Each has the pilot it had.
@@ -570,6 +576,17 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         MCMissionSource again = missionOf(*document.map);
         again.Title = mission.Title;
         CHECK_EQ(MCMissionText(again), MCMissionText(mission));
+
+        // Its text gone, it opens and saves as whole: the rows alone don't have what its own part does.
+        std::filesystem::remove(game.TextPath(CopyName));
+        REQUIRE(document.openMission(CopyName, false));
+        CHECK_EQ(missionOf(*document.map).Objectives[0].size(), wanted.Objectives.size());
+        CHECK_EQ(std::format("{}: {}", room,
+                             document.saveAll(game.MapPath(CopyName), true) ? "saved" : MCEditorTestGame::Said()),
+                 std::format("{}: saved", room));
+        CHECK(routesOf(CopyName) == routesOf(map->name.GetString()));
+        const std::string second = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
+        CHECK_EQ(LinesOf(PartsOf(second)), LinesOf(PartsOf(original)));
     }
 }
 

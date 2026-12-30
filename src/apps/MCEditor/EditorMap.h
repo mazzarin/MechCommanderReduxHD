@@ -355,6 +355,11 @@ public:
     /// (<see cref="writeUnits"/>) over one that somebody wrote.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a unit has as its own script the one a save of the mission <paramref name="name"/>
+    /// writes the orders in: one read back from the game's files, whose orders are nowhere else.
+    /// </summary>
+    bool isOrdersScriptOfUnit(const CString& name) const;
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -531,7 +536,8 @@ public:
     bool addMoverNear(MoverObject& mover);
     /// <summary>
     /// Port-only (Redux HD): how far (<paramref name="x"/>, <paramref name="y"/>), in the game's units, is from the middle of
-    /// <paramref name="mover"/>'s cell, and <paramref name="rotation"/> from the way it faces; none past what a mission keeps.
+    /// <paramref name="mover"/>'s cell, and <paramref name="rotation"/> from the way it faces; none for a place off the map
+    /// or past what a mission keeps.
     /// </summary>
     MCUnitShift shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const;
 
@@ -547,6 +553,16 @@ public:
     /// <summary>The mech or vehicle <see cref="objectAt"/> finds, null for another object.</summary>
     /// <remarks>0x0045cfe0.</remarks>
     EditorObject* moverAt(int32_t col, int32_t row);
+    /// <summary>
+    /// Port-only (Redux HD): the cell of the place that is <paramref name="shift"/> from the middle of cell
+    /// <paramref name="at"/>, where a unit of the two starts; it may be off the map.
+    /// </summary>
+    MCMapCell cellFrom(const MCMapCell& at, const MCUnitShift& shift) const;
+    /// <summary>
+    /// Port-only (Redux HD): the unit of side <paramref name="side"/> that is number <paramref name="role"/> of its group
+    /// <paramref name="forceGroup"/>, as the last save numbered them; null for none.
+    /// </summary>
+    const MoverObject* moverNumbered(int32_t side, int32_t forceGroup, int32_t role) const;
     /// <summary>
     /// The map block and the vertex (tile) in it of <paramref name="object"/>'s cell, the way the database numbers
     /// structures.

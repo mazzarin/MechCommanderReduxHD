@@ -576,6 +576,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     readBackNotes.reset();
     isScriptLost = false;
     _scriptAsOpened.reset();
+    _routesAsOpened.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;
@@ -627,7 +628,54 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     }
 
     keepMovement(name, elvName, fit);
+
+    if (!multiplayer)
+    {
+        takeRoutes(name, fit);
+    }
+
     return result;
+}
+
+void MapDocument::takeRoutes(const CString& name, std::string_view fit)
+{
+    if (std::ifstream(filePath(name + FIT_EXTENSION), std::ios::binary).is_open() && !fit.contains(KEPT_ROUTES_LINE))
+    {
+        return;
+    }
+
+    const GameFiles files(dataPath);
+    std::optional<std::vector<uint8_t>> movement = mapFile(files, name + DAT_EXTENSION);
+    std::optional<std::vector<uint8_t>> routes = mapFile(files, name + GMM_EXTENSION);
+    // The file starts with its version, two words that nothing reads, and the map's tiles, down and across.
+    std::array<int32_t, 5> start{};
+
+    if (!movement.has_value() || !routes.has_value() || routes->size() < sizeof(start))
+    {
+        return;
+    }
+
+    std::memcpy(start.data(), routes->data(), sizeof(start));
+
+    // The game takes no other version (mis0506's is older), nor a map of another size.
+    if (start[0] == GLOBALMAP_VERSION && start[3] == map->maxRow + 1 && start[4] == map->maxCol + 1)
+    {
+        _routesAsOpened = {.Movement = std::move(*movement), .Routes = std::move(*routes)};
+    }
+}
+
+bool MapDocument::isMovementAsOpened()
+{
+    const ScenarioMap* const movement = _routesAsOpened.has_value() ? movementNow() : nullptr;
+
+    if (movement == nullptr)
+    {
+        return false;
+    }
+
+    CMemFile file(MEMORY_FILE_GROWTH);
+    movement->write(&file);
+    return bytesOf(file) == _routesAsOpened->Movement;
 }
 
 void MapDocument::keepMovement(const CString& name, const CString& elvName, std::string_view fit)

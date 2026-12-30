@@ -156,12 +156,24 @@ namespace
         writeLong(stream, warrior, 3, 0, unit != nullptr ? unit->role : 0, "VehicleMember");
     }
 
-    /// <summary>The map position of <paramref name="target"/>'s cell, as two floats.</summary>
+    /// <summary>
+    /// The map position of <paramref name="target"/>'s cell, as two floats; of a solo mission's unit, where it is
+    /// (MCUnitShift).
+    /// </summary>
     std::vector<float> targetLocation(EditorMap& map, const TargetParameter& target)
     {
         int32_t x = 0;
         int32_t y = 0;
         map.cellToWorld(target.cellCol, target.cellRow, &x, &y);
+
+        if (const EditorObject* const unit = map.moverAt(target.cellCol, target.cellRow);
+            unit != nullptr && !target.structure && !map.isMatchMap())
+        {
+            const MCUnitShift shift = static_cast<const MoverObject&>(*unit).shift();
+            x += shift.X;
+            y += shift.Y;
+        }
+
         return {static_cast<float>(x), static_cast<float>(y)};
     }
 

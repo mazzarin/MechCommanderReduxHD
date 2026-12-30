@@ -659,7 +659,7 @@ TEST_CASE("Mission force: a save says so if a 'Mech would join the player after 
 /// The first and the last of a kind that join trade places as the game starts, so a save writes each in the other's row. A
 /// mission whose text can't be read opens from the rows, with each where it was.
 /// </summary>
-TEST_CASE("Mission force: units that join the player are where they were when a mission opens without its text")
+TEST_CASE("Mission force: units are where they were when a mission opens without its text, or from its rows alone")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -713,6 +713,85 @@ TEST_CASE("Mission force: units that join the player are where they were when a 
     REQUIRE(std::filesystem::remove(game.TextPath(Name)));
     REQUIRE(document.openMission(Name, false));
     CHECK(joining() == before);
+
+    // The files the game plays gone too, it has its rows.
+    REQUIRE(std::filesystem::remove(game.DataFolder() / "Missions" / std::format("{}.fit", Name)));
+    REQUIRE(document.openMission(Name, false));
+    CHECK(joining() == before);
+}
+
+/// <summary>
+/// Several units can be at one place, each shown on a cell of its own: what names one still names it when the mission opens
+/// without its text, whichever of them the map then shows there. The orders that a save wrote as a script stay a script,
+/// which the next save leaves as it is. A place off the map is refused.
+/// </summary>
+TEST_CASE("Mission force: orders keep the one they name of several units at one place, without the text too")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "stacked";
+    constexpr const char* Script = "warriors/stackedorders.abl";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-stacked");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    // Three allied units, all at [112, 124]: a cell is 128 / 3 units.
+    const std::string text =
+        Replaced(Raid, R"("first": {)", R"("near": { "type": "Bulldog", "at": [112, 124], "side": "allied" },
+    "middle": { "type": "Harasser", "at": [113, 124], "side": "allied", "shift x": -43 },
+    "far": { "type": "Commando A", "at": [114, 124], "side": "allied", "shift x": -85,
+      "orders": { "do": "escort", "target": "middle" } },
+    "hunter": { "type": "Mad Cat J", "at": [120, 124], "side": "enemy",
+      "orders": { "do": "destroy unit", "target": "far" } },
+    "first": {)");
+    Put(document, game, RaidMap, text);
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+    const std::string orders = MissionFiles(game).at(Script);
+
+    for (int32_t save = 0; save < 2; save++)
+    {
+        REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+        REQUIRE(document.openMission(Name, false));
+        const MCMissionSource mission = missionOf(*document.map);
+        std::string said;
+
+        for (const MCMissionUnitSource& unit : mission.Units)
+        {
+            const auto target = std::ranges::find(mission.Units, unit.Orders.Target, &MCMissionUnitSource::Name);
+
+            if (target != mission.Units.end() || !unit.Script.empty())
+            {
+                said += std::format("{}: {}\n", unit.Type, target != mission.Units.end() ? target->Type : unit.Script);
+            }
+        }
+
+        CHECK_EQ(said, "Commando A: Harasser\nMad Cat J: stackedOrders\n");
+        CHECK(Saved(document, game, Name).starts_with("saved\n"));
+        CHECK(MissionFiles(game)[Script] == orders);
+    }
+
+    // Orders of the editor's own would go over it.
+    MCMissionSource more = missionOf(*document.map);
+    const auto enemy = std::ranges::find(more.Units, "Mad Cat A", &MCMissionUnitSource::Type);
+    const auto prey = std::ranges::find(more.Units, "Commando A", &MCMissionUnitSource::Type);
+    REQUIRE(enemy != more.Units.end());
+    REQUIRE(prey != more.Units.end());
+    enemy->Orders = {.Do = MCUnitOrder::DestroyUnit, .Target = prey->Name};
+    putMission(*document.map, more);
+    const std::string refused = Saved(document, game, Name);
+    CHECK(refused.starts_with("not saved\n"));
+    CHECK(refused.contains("stackedOrders.abl is the script of a unit"));
+    CHECK(MissionFiles(game)[Script] == orders);
+
+    MCMissionReading off = MCReadMission(text);
+    UnitNamed(off.Mission, "near").Shift.X = -MCMissionLimit::Shift;
+    CHECK_EQ(LinesOf(mistakesOnMap(*document.map, off)), "");
+    UnitNamed(off.Mission, "near").At = {.Col = 2, .Row = 120};
+    CHECK(LinesOf(mistakesOnMap(*document.map, off)).contains("near: \"shift x\" and \"shift y\" put it off the map"));
 }
 
 /// <summary>

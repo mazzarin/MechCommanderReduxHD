@@ -1653,6 +1653,7 @@ The editor puts these parts in functions of their own, and it can change how the
 have a part, or if a part can operate differently, a note tells you. Read the notes. Then [play the
 map](#play-without-a-player).
 
+- If the mission has its own file `_OWN.abi`, your copy keeps that file as it is.
 - The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
@@ -1660,6 +1661,7 @@ map](#play-without-a-player).
 - Trains stay in your copy, but the map does not show them.
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
+- The units of your copy use the same routes as the original until you change the ground.
 - In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
   change them, click **Mission > Settings**.
 - Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). The editor does not know the names of
@@ -2698,7 +2700,8 @@ endfunction;
 Your part of the script can decide an objective:
 
 1. Select **Decided by Events** for the objective.
-2. Write `"own script": true` for it in the text file of the mission.
+2. Write `"own script": true` for it in the text file of the mission. In a solo mission, the editor then writes nothing for
+   this objective. Your script must also decide it at the end of its time, and end the mission after a failure.
 3. Write all of these lines in `OwnPass`, after your condition. This example makes the first objective a success:
 
 ```
@@ -2787,6 +2790,9 @@ The script relief_OWN.abi has a mistake on line 9: undefined identifier.
 ```
 
 Correct that line. Then you can save the mission. Until then, **File > Save Map Only** saves the map without its mission.
+
+If the game does not have a file that the scripts use, the editor cannot examine the scripts. A note gives the name of
+that file. Put it in the game folder.
 
 A script can be correct and not do what you want. To see what it does, [play the map](#play-without-a-player).
 

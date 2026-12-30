@@ -185,6 +185,50 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     CHECK_EQ(ground("m0203"), "m0203 (mis0203), 180, mission");
 }
 
+/// <summary>
+/// The routes over a map that a save makes aren't those 1998's tools made (EB-208), so a mission's units went other ways in
+/// a copy of it. It has the original's until its ground changes, however often it is saved.
+/// </summary>
+TEST_CASE("Finished map: a copy of a mission's ground has the original's routes until the ground changes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // One of 1998's whose areas and doors aren't what the editor makes of its ground either.
+    constexpr std::string_view Ground = "m0103";
+    const MCEditorTestGame game("kept-routes");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const CString folder = EditorDataPath() + "\\";
+    const std::string ground = std::format("Data\\Terrain\\{}", Ground);
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    const std::optional<std::vector<uint8_t>> archived = GameFiles(folder).read(ground + GMM_EXTENSION);
+    REQUIRE(archived.has_value());
+    const std::string original(archived->begin(), archived->end());
+    const auto saved = [&](MissionSave save)
+    {
+        document.SetModifiedFlag();
+        REQUIRE(document.saveWhole(game.MapPath(OwnMap), false, save));
+        return Bytes(game.TerrainFolder() / (std::string(OwnMap) + GMM_EXTENSION));
+    };
+
+    CHECK(saved(MissionSave::Full) == original);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved(MissionSave::Quick) == original);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved(MissionSave::Full) == original);
+
+    // Its units move as the ground says, with nothing kept: another movement map. A Quick Save leaves the routes for the
+    // next save to make.
+    document.map->keptMovement = {};
+    CHECK(saved(MissionSave::Full) != original);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved(MissionSave::Full) != original);
+}
+
 /// <summary>A Mac's app and Linux's have the table of names, and not the game's folder.</summary>
 TEST_CASE("Finished map: the campaigns' missions have the program's names where the game's folder has no table")
 {

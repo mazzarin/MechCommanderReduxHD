@@ -318,7 +318,7 @@ public:
     /// making its folder: <see cref="saveMap"/>'s, without the mission.
     /// </summary>
     /// <returns>Whether they were all written; one that wasn't is said.</returns>
-    bool writeMap(const CString& base);
+    bool writeMap(const CString& base, MissionSave save);
     /// <summary>Port-only (Redux HD): writes the movement map as it is now (<see cref="movementNow"/>).</summary>
     /// <returns>Whether it was written; one that wasn't is said.</returns>
     bool writeMovement(const CString& datName);
@@ -572,6 +572,28 @@ private:
     int32_t _actionInCopy = -1;
     /// <summary>This mission has a recovery copy, which goes when the mission closes, saved or not as was chosen.</summary>
     bool _copyKept = false;
+
+    /// <summary>
+    /// A single-player map's movement map and the routes over it as its files had them (.dat and .gmm); none for one
+    /// without. A save makes the routes again, and its own are not 1998's (EB-208), so the units of a mission would go
+    /// other ways: while the movement map stays the same, so do the routes.
+    /// </summary>
+    struct OpenedRoutes
+    {
+        std::vector<uint8_t> Movement;
+        std::vector<uint8_t> Routes;
+    };
+
+    std::optional<OpenedRoutes> _routesAsOpened;
+
+    /// <summary>
+    /// Takes the routes that the single-player map <paramref name="name"/>, whose settings are <paramref name="fit"/>, has
+    /// beside its movement map. A loose map's are the editor's own but where its settings say they are kept: a Quick Save
+    /// may have written the one file and not the other.
+    /// </summary>
+    void takeRoutes(const CString& name, std::string_view fit);
+    /// <summary>Whether the map has the routes it opened with, and still its movement map too.</summary>
+    bool isMovementAsOpened();
 
     /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;

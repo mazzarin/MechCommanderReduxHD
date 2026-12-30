@@ -1199,6 +1199,13 @@ namespace
 
             takeCell(path + "/at", unit.Name, unit.At);
 
+            if (const MCMapCell from = _map.cellFrom(unit.At, unit.Shift);
+                _map.isCellInGrid(unit.At.Col, unit.At.Row) && !_map.isCellInGrid(from.Col, from.Row))
+            {
+                note(path + (unit.Shift.X != 0 ? "/shift x" : "/shift y"),
+                     std::format("{}: \"shift x\" and \"shift y\" put it off the map", unit.Name));
+            }
+
             checkOrders(unit.Name, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
 
             for (size_t i = 0; i < unit.Then.size(); i++)
