@@ -2,6 +2,7 @@
 #include "MoverObject.h"
 #include "DialogTheme.h"
 #include "DaoDatabase.h"
+#include "DaoRecordset.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MechRecord.h"
@@ -64,9 +65,22 @@ long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant)
 
 std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type)
 {
+    // Not by TedIds.csv, which has a Sports Car and a Salvage Rig by the numbers of others.
     if (type.objectClass != OBJECT_CLASS_MECH)
     {
-        return type.frames.front().fitId;
+        CString filter;
+        filter.Format("[VehicleID] = %ld", static_cast<long>(type.profile));
+        DaoRecordset vehicles(&database);
+        vehicles.Open(dbOpenDynaset, "SELECT * FROM [Vehicles]", 0);
+
+        if (!vehicles.FindFirst(filter))
+        {
+            return std::nullopt;
+        }
+
+        COleVariant number = vehicles.GetFieldValue("TypeID");
+        number.ChangeType(VT_I4);
+        return number.lVal;
     }
 
     MechRecord mechs(&database);

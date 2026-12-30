@@ -1144,6 +1144,9 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK_EQ(scriptMistakeOf(CopyName, false, readerOf(files)).mistake.value_or("none"), "none");
     const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
     CHECK_EQ(copy.substr(bodyAt(copy), Turkina.size()), Turkina);
+    CHECK_EQ(std::ranges::count_if(document.map->movers, [](const EditorObject* unit)
+                                   { return static_cast<const MoverObject*>(unit)->body != 0; }),
+             1);
 
     OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);

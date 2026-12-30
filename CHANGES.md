@@ -452,6 +452,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,
   and does not show a different slope there.
+- **Redux HD.** In a solo mission that you make in the map editor, an objective to destroy the enemy's Sports Cars or
+  Salvage Rigs, or to guard yours, counts them. Before, it counted another vehicle.
 - **Redux HD.** All groups of a side stay in the mission when a group loses its only unit to another group. Before, the units
   of the groups after it did not fight as a group.
 - **Redux HD.** When you save or delete a mission in the map editor, a match map or a mission of another person with the same
