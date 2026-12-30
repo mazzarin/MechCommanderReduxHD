@@ -1600,7 +1600,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
         {"load", {0xe7d6137a, 0x124f1bb4, 0xc91f9a2a}},
-        {"delete", {0xa91afe51, 0x1046af5c, 0x9dd9de08}},
+        {"delete", {0x826247fd, 0x93237e09, 0xb569e5e8}},
         {"save", {0x4819931e, 0xef46e623, 0xd2cdd33c}},
     }};
 

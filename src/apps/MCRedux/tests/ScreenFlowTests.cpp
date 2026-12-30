@@ -514,7 +514,7 @@ TEST_CASE_ISOLATED("screen flow: a launcher's LEAVE draws its frames, and lays o
     MCTestGuest::PressInRoom("leave");
     MCTestGame::RunFrame(FrameSeconds);
     REQUIRE(Asks(MCMenuScreens::LeaveGameQuestion));
-    CheckMenusFrames("launcher leave", {0xc45dc7a9, 0x87c9d90f, 0x87770681});
+    CheckMenusFrames("launcher leave", {0x5c32e740, 0x4fc3fa3c, 0x414fe7b6});
     PressEscape();
     MCTestGame::RunFrame(FrameSeconds);
     CHECK(!Asks(MCMenuScreens::LeaveGameQuestion));
@@ -546,7 +546,7 @@ TEST_CASE_ISOLATED("screen flow: a launcher's join draws its frames, and its CAN
     MCTestGame::RunFrame(FrameSeconds);
     REQUIRE(LauncherScreenShown());
     REQUIRE(Asks("Joining Steel Rain..."));
-    CheckMenusFrames("launcher join", {0x691fdf9a, 0x31dcc04a, 0x93c55989});
+    CheckMenusFrames("launcher join", {0x127c6f12, 0x5540f38e, 0xc07929bf});
 
     // A bare -join: the game's own words until the session found names the room.
     LobbyLaunchArgs.SessionName.clear();

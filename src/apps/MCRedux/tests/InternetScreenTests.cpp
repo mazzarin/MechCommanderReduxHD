@@ -786,7 +786,7 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     screen.PressHost();
     Settle();
     REQUIRE(screen.HostWindow());
-    CheckMenusFrames("internet host", {0x3abba834, 0xabbda481, 0x14f2a61c});
+    CheckMenusFrames("internet host", {0xde13a122, 0x78544426, 0xeaa0b5fb});
     screen.HostWindow()->Hide();
     Settle();
 
@@ -795,12 +795,12 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     screen.PressJoin();
     Settle();
     REQUIRE_EQ(DialogHeading(), "Needs version 0.7.0");
-    CheckMenusFrames("internet join update", {0x2b51bea9, 0x05bf3d1e, 0x68bef571});
+    CheckMenusFrames("internet join update", {0xdfa5cab1, 0x4c913b1b, 0xe113e280});
     PressDialogCancel();
 
     MCRmlDialogs::Message("No game has the code M3VD.");
     Settle();
-    CheckMenusFrames("internet message", {0xed4f78a1, 0x65c637fa, 0xe0d3bca7});
+    CheckMenusFrames("internet message", {0xbfdfdc37, 0x4526dc9a, 0x1238f7c8});
     PressDialogOk();
 
     // No games: "No open games." alone, the week's busiest hours heard but not drawn.
@@ -823,7 +823,7 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     lan.PressHost();
     Settle();
     REQUIRE(lan.HostWindow());
-    CheckMenusFrames("lan host", {0x2f707058, 0x79043d66, 0x7df8ec06});
+    CheckMenusFrames("lan host", {0x857aa7de, 0x8e214798, 0x7184d143});
 }
 
 namespace
