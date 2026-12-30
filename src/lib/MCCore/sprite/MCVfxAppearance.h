@@ -73,8 +73,14 @@ public:
         Nothing,
     };
 
-    /// <summary>How <see cref="Render"/> draws the current state's frames.</summary>
-    MCFrameDrawing FrameDrawing() const;
+    /// <summary>How <see cref="Render"/> draws the current state's frames, <paramref name="frames"/>.</summary>
+    MCFrameDrawing FrameDrawing(std::span<const uint8_t> frames) const;
+
+    /// <summary>
+    /// The change <see cref="Render"/> draws over a delta animation's first shape: the current frame's, or the first's
+    /// before the state's first <see cref="Update"/> (an object at the view's edge is drawn without one).
+    /// </summary>
+    int32_t DeltaFrame() const { return std::max(CurrentFrame, 0); }
 
     /// <summary>
     /// The shape <see cref="Render"/> draws now: the state's (or sub-state's) packet for the owner's facing; its frame
