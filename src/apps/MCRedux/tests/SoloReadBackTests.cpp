@@ -797,6 +797,18 @@ endmodule.
          .added = {{Variables, "  static integer Seconds;\n"},
                    {Tick, "    Seconds = Seconds + 1;\n    ScenarioResult = 10 + Seconds;\n"}},
          .returned = "0 11 1 12 12 13 "},
+        {.what = "the clock counts a number from itself",
+         .added = {{Tick, "    x = 1;\n    x = x + 1;\n    ScenarioResult = 10 + x;\n"}},
+         .returned = "0 12 1 12 12 12 "},
+        {.what = "the clock has another in it, which has just been wound",
+         .added = {{Tick, "    if (gametime >= nextsecond) then\n      nextsecond = gametime + 1;\n"
+                          "      ScenarioResult = 9;\n    endif;\n"}},
+         .returned = "0 0 1 1 1 1 "},
+        {.what = "the clock gives a number that the pass asks for after it",
+         .added = {{Variables, "  static integer Seconds;\n"},
+                   {Tick, "    Seconds = Seconds + 1;\n    x = 4;\n"},
+                   {Before, "  if (Passes < 2) then\n    ScenarioResult = 5 + x + Seconds;\n  endif;\n"}},
+         .returned = "5 10 1 1 1 1 "},
         {.what = "the end of a pass changes the result",
          .added = {{After, "  if (ScenarioResult == 1) then\n    ScenarioResult = 2;\n  endif;\n"}},
          .returned = "0 0 2 2 2 2 "},
@@ -864,6 +876,12 @@ endmodule.
                                          "function See;\ncode\n  Seen[0] = 1;\nendfunction;\n"),
                                Before, "  See;\n"),
                      saved)
+               .isWhole);
+
+    // The clock's own check gives a number, and does what a save's does too: done twice, that would be another thing.
+    constexpr std::string_view Beeps = "    if (Passes == 4) then\n      x = 3;\n      Beep;\n    endif;\n";
+    CHECK(!CarriedOf(WithAfter(saved, Tick, std::format("{}    ScenarioResult = 10 + x;\n", Beeps)),
+                     WithAfter(saved, Tick, Beeps))
                .isWhole);
 
     // A name alone is one that a unit's script has from the mission's.
