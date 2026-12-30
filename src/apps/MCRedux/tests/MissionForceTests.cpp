@@ -746,11 +746,17 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
     "far": { "type": "Commando A", "at": [114, 124], "side": "allied", "shift x": -85,
       "orders": { "do": "escort", "target": "middle" } },
     "hunter": { "type": "Mad Cat J", "at": [120, 124], "side": "enemy",
+      "orders": { "do": "destroy unit", "target": "far", "any enemy": true } },
+    "picky": { "type": "Mad Cat J", "at": [118, 126], "side": "enemy",
       "orders": { "do": "destroy unit", "target": "far" } },
     "first": {)");
     Put(document, game, RaidMap, text);
     REQUIRE_EQ(Saved(document, game, Name), "saved\n");
-    const std::string orders = MissionFiles(game).at(Script);
+    // 1998's script plays the one that has no preference, the editor's own the other.
+    CHECK(MissionFiles(game).contains(Script));
+    const std::string fit = TextOf(GameFiles(EditorDataPath() + "\\"), "data\\missions\\stacked.fit");
+    CHECK(fit.contains("\"DredKill01\""));
+    CHECK(fit.contains("\"stackedOrders\""));
 
     for (int32_t save = 0; save < 2; save++)
     {
@@ -769,23 +775,15 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
             }
         }
 
-        CHECK_EQ(said, "Commando A: Harasser\nMad Cat J: stackedOrders\n");
+        CHECK_EQ(said, "Commando A: Harasser\nMad Cat J: Commando A\n");
+        // A script that a save wrote goes by the units' numbers, so it isn't kept as one of a unit's own.
+        const bool isTold =
+            std::ranges::any_of(document.readBackNotes.value_or(std::vector<std::string>()), [](const std::string& note)
+                                { return note.contains("in a script that the editor made, \"stackedOrders\""); });
+        CHECK_EQ(isTold, save == 0);
         CHECK(Saved(document, game, Name).starts_with("saved\n"));
-        CHECK(MissionFiles(game)[Script] == orders);
+        CHECK(!MissionFiles(game).contains(Script));
     }
-
-    // Orders of the editor's own would go over it.
-    MCMissionSource more = missionOf(*document.map);
-    const auto enemy = std::ranges::find(more.Units, "Mad Cat A", &MCMissionUnitSource::Type);
-    const auto prey = std::ranges::find(more.Units, "Commando A", &MCMissionUnitSource::Type);
-    REQUIRE(enemy != more.Units.end());
-    REQUIRE(prey != more.Units.end());
-    enemy->Orders = {.Do = MCUnitOrder::DestroyUnit, .Target = prey->Name};
-    putMission(*document.map, more);
-    const std::string refused = Saved(document, game, Name);
-    CHECK(refused.starts_with("not saved\n"));
-    CHECK(refused.contains("stackedOrders.abl is the script of a unit"));
-    CHECK(MissionFiles(game)[Script] == orders);
 
     MCMissionReading off = MCReadMission(text);
     UnitNamed(off.Mission, "near").Shift.X = -MCMissionLimit::Shift;

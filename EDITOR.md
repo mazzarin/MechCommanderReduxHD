@@ -1662,6 +1662,10 @@ map](#play-without-a-player).
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
+- The map shows each building and each tree in the middle of a cell. In your copy, it stays at its initial position until
+  you move it or change the height of the ground below it.
+- A unit with the order **Destroy Unit** goes to its target, but attacks each enemy that it meets. To make it prefer its
+  target, set `"any enemy"` to `false` in the text file.
 - In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
   change them, click **Mission > Settings**.
 - Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). The editor does not know the names of
@@ -1943,8 +1947,9 @@ not write a different one. To remove one of them, give it the number 0.
 | `"do"` | `"attack"`, `"sentry"`, `"guard"`, `"go to"`, `"patrol loop"`, `"patrol linear"`, `"destroy structure"`, `"destroy unit"`, `"ambush"`, `"escort"`, `"none"`, `"withdraw"` or `"start over"`. Refer to [Orders](#orders). | You must write it. |
 | `"path"` | A list of 1 to 16 positions. `"go to"`, `"patrol loop"` and `"patrol linear"` must have it. | None |
 | `"target"` | The name of a building for `"guard"` and `"destroy structure"`. The name of a unit for `"destroy unit"` and `"escort"`. | None |
+| `"any enemy"` | For `"destroy unit"`, `true` or `false`. With `true`, the unit goes to its target, but attacks each enemy that it meets. This has an effect only if the unit has one order and that order has no `"until"`, `"chase"` or `"least value"`. | `false` |
 | `"wall"` | For `"destroy structure"`, the position of a wall or a bridge. Do not write a `"target"` with it. | None |
-| `"direction"` | For `"escort"`: `"ahead"`, `"ahead right"`, `"right"`, `"behind right"`, `"behind"`, `"behind left"`, `"left"` or `"ahead left"` | `"ahead"` |
+| `"direction"` | For `"escort"`: `"ahead"`, `"ahead right"`, `"right"`, `"behind right"`, `"behind"`, `"behind left"`, `"left"` or `"ahead left"`. As an alternative, use a number of degrees from 0 to 359, from the front of the unit to its left | `"ahead"` |
 | `"rounds"` | For the two patrols, 0 to 999. 0 has no end. | `0` |
 | `"delay"` | For the orders that move, 0 to 9,999 seconds | `0` |
 | `"move and fire"` | For the orders that move, `true` or `false` | `false` |

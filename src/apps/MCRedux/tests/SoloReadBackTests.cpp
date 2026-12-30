@@ -64,12 +64,6 @@ namespace
         return found != maps.end() ? &*found : nullptr;
     }
 
-    std::string TextOf(const GameFiles& files, std::string_view path)
-    {
-        const std::optional<std::vector<uint8_t>> bytes = files.read(path);
-        return bytes.has_value() ? std::string(bytes->begin(), bytes->end()) : std::string();
-    }
-
     /// <summary>
     /// The parts of the mission <paramref name="fit"/>, each by its number: its file, its team, whether it is there and its
     /// brain. Those of the player's own force aren't.
@@ -524,6 +518,16 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         { return TextOf(files, std::format("data\\terrain\\{}.gmm", ground)); };
         CHECK(!routesOf(CopyName).empty());
         CHECK(routesOf(CopyName) == routesOf(map->name.GetString()));
+
+        // Its buildings and trees are where they were. A flag is an objective's, put there with it.
+        const auto objectsOf = [&files](std::string_view ground)
+        { return ObjectPlaces(TextOf(files, std::format("data\\terrain\\{}.obj", ground))); };
+        std::vector<std::string> moved;
+        std::ranges::set_symmetric_difference(objectsOf(CopyName), objectsOf(map->name.GetString()),
+                                              std::back_inserter(moved));
+        std::erase_if(moved, [](const std::string& place) { return place.starts_with(ObjectiveFlag); });
+        CHECK_EQ(std::format("{}: {}", room, LinesOf(std::multiset<std::string>(moved.begin(), moved.end()))),
+                 std::format("{}: ", room));
 
         // Those that join the player are the last parts: the game takes them out, and leaves some lists of the parts' numbers
         // as they were (1998's: past a group's fifth unit). The cars are the first.

@@ -122,15 +122,25 @@ std::vector<CString> launchFilesOf(const CString& name, bool isMatch)
     return {folder + SAVES_FOLDER + name + ".sol", folder + MISSIONS_FOLDER + CAMPAIGN_FILE_START + name + ".fit"};
 }
 
+bool isLaunchOfAnother(const CString& name, bool isMatch)
+{
+    if (!isThere(launchFilesOf(name, isMatch).front()))
+    {
+        return false;
+    }
+
+    const std::optional<std::string> started =
+        missionStartedBy(GameFiles(EditorDataPath() + "\\"), static_cast<LPCTSTR>(name), isMatch);
+    return !started.has_value() || name.CompareNoCase(started->c_str()) != 0;
+}
+
 std::vector<CString> ownLaunchFilesOf(const CString& name, bool isMatch)
 {
     std::vector<CString> files = launchFilesOf(name, isMatch);
 
     // EB-223 fixed: a save or a delete took these away by their names alone, and with them the start of another map maker's
     // match map or mission that has the same name.
-    if (isThere(files.front()) &&
-        name.CompareNoCase(
-            missionStartedBy(GameFiles(EditorDataPath() + "\\"), static_cast<LPCTSTR>(name), isMatch).c_str()) != 0)
+    if (isLaunchOfAnother(name, isMatch))
     {
         return {};
     }

@@ -34,7 +34,7 @@ struct MCScriptOrder
     std::vector<MCScriptPlace> Path;
     /// <summary>The part number in play of the building or unit it is about (as those below); 0 for none.</summary>
     int32_t Target = 0;
-    /// <summary>By MCMissionWords::Directions.</summary>
+    /// <summary>In degrees (MCEscortDirection).</summary>
     int32_t Direction = 0;
 
     // What ends it (MCOrderEnd).

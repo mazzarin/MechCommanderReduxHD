@@ -103,9 +103,15 @@ namespace MCMissionFields
             io.Cell("wall", orders.Wall);
         }
 
+        if (orders.Do == MCUnitOrder::DestroyUnit)
+        {
+            io.Flag("any enemy", orders.AnyEnemy);
+        }
+
         if (orders.Do == MCUnitOrder::Escort)
         {
-            io.Word("direction", orders.Direction, MCMissionWords::Directions, MCNeed::May);
+            io.WordOrNumber("direction", orders.Direction, MCMissionWords::Directions, MCEscortDirection::Sides,
+                            MCEscortDirection::Most);
         }
 
         constexpr int32_t EngageStart = MCEngageRadii[1];

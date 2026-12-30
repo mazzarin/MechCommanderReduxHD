@@ -51,10 +51,14 @@ struct MCMapCell
 /// </summary>
 namespace MCEscortDirection
 {
+    /// <summary>The degrees of each side (MCMissionWords::Directions).</summary>
+    inline constexpr std::array<int32_t, 8> Sides = {0, 315, 270, 225, 180, 135, 90, 45};
+    inline constexpr int32_t Most = 359;
+
+    /// <summary><paramref name="degrees"/> from 0 to <see cref="Most"/>.</summary>
+    int32_t InTurn(int32_t degrees);
     /// <summary>The side (MCMissionWords::Directions) nearest <paramref name="degrees"/>.</summary>
     int32_t Of(int32_t degrees);
-    /// <summary>The degrees of <paramref name="direction"/>.</summary>
-    int32_t Degrees(int32_t direction);
 }
 
 /// <summary>What ends an order before it ends by itself: the first of these that happens. Zero and empty for none.</summary>
@@ -104,8 +108,13 @@ struct MCMissionOrders
     std::vector<MCMapCell> Path;
     /// <summary>The name of the building or unit the orders are about, or the wall or bridge.</summary>
     std::string Target;
+    /// <summary>
+    /// For an order to destroy a unit: whether it goes to its target but has no preference for it, as 1998's script plays
+    /// the order. For one alone only: the editor's own script, which plays the others, always prefers the target.
+    /// </summary>
+    bool AnyEnemy = false;
     std::optional<MCMapCell> Wall;
-    /// <summary>The side of the unit it escorts that it keeps to (MCMissionWords::Directions).</summary>
+    /// <summary>Where it keeps to the unit it escorts, in degrees (MCEscortDirection).</summary>
     int32_t Direction = 0;
     /// <summary>How many times a patrol goes round, or there and back; 0 for without end.</summary>
     int32_t Rounds = 0;

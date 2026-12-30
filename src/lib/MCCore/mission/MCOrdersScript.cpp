@@ -1076,8 +1076,8 @@ code
                     _text.Line(level, std::format("if (HasLeft({})) then", MCPartInScript(order.Target)));
                     _text.Line(level + 1, "Over = TRUE;");
                     _text.Line(level, "else");
-                    OverAfter(level + 1, std::format("Escort({}, {}.0)", MCPartInScript(order.Target),
-                                                     MCEscortDirection::Degrees(order.Direction)));
+                    OverAfter(level + 1,
+                              std::format("Escort({}, {}.0)", MCPartInScript(order.Target), order.Direction));
                     _text.Line(level, "endif;");
                     break;
                 }

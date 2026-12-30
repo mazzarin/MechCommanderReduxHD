@@ -6,45 +6,6 @@
 #include <numeric>
 #include <span>
 
-#include "MoverObject.h"
-#include "UnitBrain.h"
-
-std::map<std::string, long> MissionReader::escortDirections() const
-{
-    std::map<std::string, long> directions;
-
-    for (const EditorObject* const unit : _map.movers)
-    {
-        if (const auto* const escort = escortOf(*unit); escort != nullptr)
-        {
-            directions[unit->name] = escort->direction.value;
-        }
-    }
-
-    return directions;
-}
-
-void MissionReader::keepDirections(const std::map<std::string, long>& directions)
-{
-    for (const EditorObject* const unit : _map.movers)
-    {
-        const auto kept = directions.find(unit->name);
-        EscortBrain* const escort = kept != directions.end() ? escortOf(*unit) : nullptr;
-
-        if (escort != nullptr && MCEscortDirection::Of(static_cast<int32_t>(kept->second)) ==
-                                     MCEscortDirection::Of(static_cast<int32_t>(escort->direction.value)))
-        {
-            escort->direction.value = kept->second;
-        }
-    }
-}
-
-EscortBrain* MissionReader::escortOf(const EditorObject& unit)
-{
-    UnitBrain* const brain = static_cast<const MoverObject&>(unit).brain;
-    return brain != nullptr && brain->type == BRAIN_ESCORT ? static_cast<EscortBrain*>(brain) : nullptr;
-}
-
 std::string MissionReader::explained(const std::string& deed) const
 {
     struct Meaning

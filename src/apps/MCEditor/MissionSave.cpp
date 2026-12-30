@@ -691,8 +691,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     ordersTold = isMatchMap() ? MCOrdersTold::Of(scripted) : std::nullopt;
 
-    // With no orders to write, the file goes: not one that a unit has as its own.
-    if (save == MissionSave::Full && (!scripted.empty() || !isOrdersScriptOfUnit(mission.m_MissionFileName)))
+    if (save == MissionSave::Full)
     {
         writeOrdersScript(ordersScriptPathOf(mission.m_MissionFileName), scripted, waysOut, ordersTold);
     }
@@ -772,25 +771,13 @@ bool EditorMap::mayWriteOrdersScript(const CString& name)
     const std::vector<uint8_t> there = FileBytes(path).value_or(std::vector<uint8_t>());
     const std::string_view script(reinterpret_cast<const char*>(there.data()), there.size());
     // One that can't be read may be somebody's.
-    return (script.empty() && !isFileUnread(path)) ||
-           (script.starts_with(MCOrdersScriptMark) && !isOrdersScriptOfUnit(name)) ||
+    return (script.empty() && !isFileUnread(path)) || script.starts_with(MCOrdersScriptMark) ||
            std::ranges::none_of(movers,
                                 [this](const EditorObject* object)
                                 {
                                     const auto& unit = static_cast<const MoverObject&>(*object);
                                     return isOrderedByScript(*this, unit, ordersGivenTo(*this, unit));
                                 });
-}
-
-bool EditorMap::isOrdersScriptOfUnit(const CString& name) const
-{
-    const CString script = ordersScriptOf(name);
-    return std::ranges::any_of(movers,
-                               [&script](const EditorObject* object)
-                               {
-                                   const auto& unit = static_cast<const MoverObject&>(*object);
-                                   return script.CompareNoCase(unit.script.c_str()) == 0;
-                               });
 }
 
 std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)

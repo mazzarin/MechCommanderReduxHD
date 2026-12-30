@@ -1045,9 +1045,13 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
     std::istringstream orders(text);
     std::unique_ptr<UnitBrain> read(readBrain(brain.c_str(), orders, _map, warrior));
 
-    // It runs its own as the mission has it.
-    if (read == nullptr && !_map.isMatchMap() && isUnitScriptName(brain) &&
-        gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).has_value())
+    // It runs its own as the mission has it. Not one that a save wrote: that knows a unit by its number, which the next save
+    // may give another, and goes with the mission it was written for.
+    const std::optional<std::string> own = read == nullptr && !_map.isMatchMap() && isUnitScriptName(brain)
+                                               ? gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION)
+                                               : std::nullopt;
+
+    if (own.has_value() && !own->starts_with(MCOrdersScriptMark))
     {
         unit.script = brain;
 
@@ -1056,8 +1060,7 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
         constexpr int32_t SavedValues = 1;
         const FitText values(text);
         const std::string block = std::format("Warrior{}", warrior);
-        const std::string script = lowerOf(
-            withoutComments(gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).value_or(std::string())));
+        const std::string script = lowerOf(withoutComments(*own));
         const bool setsCells = script.contains("ubinit.abi") || script.contains("defaultbrain");
 
         if ((values.whole(block, "NumCells") > 0 && !setsCells) || values.whole(block, "NumStaticVars") > SavedValues)

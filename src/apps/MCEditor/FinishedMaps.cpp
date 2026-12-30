@@ -174,9 +174,9 @@ namespace
     /// <summary>
     /// The mission the solo mission's save <paramref name="name"/> starts: that of its campaign whose number the save has,
     /// as the game has it. The campaign is of one mission, but for one a person wrote. 1998's editor gave a mission's files
-    /// a number for a name ("f19c80e0_7b42_...").
+    /// a number for a name ("f19c80e0_7b42_..."). None for a number that the campaign doesn't have, which starts nothing.
     /// </summary>
-    std::string missionOfSave(const GameFiles& files, const std::string& name)
+    std::optional<std::string> missionOfSave(const GameFiles& files, const std::string& name)
     {
         const std::optional<std::vector<uint8_t>> bytes =
             files.read(std::format("{}\\campaign{}{}", MISSION_FOLDER, name, MISSION_EXTENSION));
@@ -191,21 +191,22 @@ namespace
         { return campaign.find(SCENARIOS_BLOCK, std::format("Scenario{}", number)); };
         int32_t number = 0;
 
-        // The save is only read for one of several.
-        if (campaign.whole(SCENARIOS_BLOCK, LAST_SCENARIO) > 0)
+        // The save is only read for one of several, those past the campaign's last too: the game counts them.
+        if (numbered(1).has_value())
         {
             const std::vector<std::string> packets = savePacketsOf(readerOf(files), saveFileOf(name));
             number = packets.empty() ? 0 : FitText(packets.front()).whole("General", "MissionNumber");
         }
 
-        return numbered(number).or_else([&numbered] { return numbered(0); }).value_or(name);
+        return number == 0 ? numbered(number).value_or(name) : numbered(number);
     }
 
     std::optional<FinishedMap> finishedSoloCalled(const GameFiles& files, const std::string& name)
     {
         if (const std::string save = saveFileOf(name); files.sizeOf(save).has_value())
         {
-            return finishedSoloOf(missionOfSave(files, name), save, readerOf(files));
+            const std::optional<std::string> mission = missionOfSave(files, name);
+            return mission.has_value() ? finishedSoloOf(*mission, save, readerOf(files)) : std::nullopt;
         }
 
         return campaignMissions(files).contains(lowerOf(name)) ? finishedSoloOf(name, std::string(), readerOf(files))
@@ -294,7 +295,7 @@ std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::
     return isMatch ? finishedMapOf(roomFileOf(name), readerOf(files)) : finishedSoloCalled(files, name);
 }
 
-std::string missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch)
+std::optional<std::string> missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch)
 {
     if (!isMatch)
     {

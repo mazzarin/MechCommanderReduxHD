@@ -74,7 +74,6 @@ namespace
             leaveAlone();
             readUnits();
             noteAsleepOnArrival();
-            noteHunters();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -389,29 +388,6 @@ namespace
             _result.Mission = missionOf(_map);
         }
 
-        /// <summary>
-        /// 1998's script for an order to destroy a unit never tells its library which (UnitBrain::isScripted); the editor's
-        /// own does.
-        /// </summary>
-        void noteHunters()
-        {
-            const auto hunters =
-                static_cast<size_t>(std::ranges::count_if(_map.movers,
-                                                          [](const EditorObject* object)
-                                                          {
-                                                              const UnitBrain* const brain =
-                                                                  static_cast<const MoverObject*>(object)->brain;
-                                                              return brain != nullptr && brain->type == BRAIN_KILL;
-                                                          }));
-
-            if (hunters > 0)
-            {
-                note("In the mission, {} the order Destroy Unit but attack any enemy. In your copy, they prefer their "
-                     "target.",
-                     counted(hunters, "unit has", "units have"));
-            }
-        }
-
         /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>
         void noteAsleepOnArrival()
         {
@@ -553,9 +529,7 @@ namespace
                 note("The editor cannot put all of the mission on the map: {}.", mistake.What);
             }
 
-            const std::map<std::string, long> directions = escortDirections();
             putMission(_map, reading.Mission);
-            keepDirections(directions);
 
             // One that isn't there has its note.
             if (_script.files.empty())

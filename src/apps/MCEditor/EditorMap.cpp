@@ -304,6 +304,11 @@ EditorMap::~EditorMap()
 
 EditorTile* EditorMap::getTile(int32_t col, int32_t row)
 {
+    return const_cast<EditorTile*>(std::as_const(*this).getTile(col, row));
+}
+
+const EditorTile* EditorMap::getTile(int32_t col, int32_t row) const
+{
     if (col < 0 || col >= maxRow || row < 0 || row >= maxCol)
     {
         return nullptr;
@@ -1385,6 +1390,16 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
 
             if (addObject(object.get(), true))
             {
+                if (!isMatchMap())
+                {
+                    filePlaces.insert_or_assign(placedObject(*object),
+                                                FilePlace{.block = block,
+                                                          .vertex = vertex,
+                                                          .offsetX = offsetX,
+                                                          .offsetY = offsetY,
+                                                          .heights = heightsBy(cellCol, cellRow, block, vertex)});
+                }
+
                 object.release();
                 numbersInFile.add(objectNum, block, vertex, std::pair(cellCol, cellRow));
                 continue;
@@ -1623,7 +1638,43 @@ const MoverObject* EditorMap::moverNumbered(int32_t side, int32_t forceGroup, in
 
 void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const
 {
+    if (const std::optional<FilePlace> place = filePlaceOf(object); place.has_value())
+    {
+        *block = place->block;
+        *vertex = place->vertex;
+        return;
+    }
+
     tileBlockVertex(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE, block, vertex);
+}
+
+EditorMap::PlacedObject EditorMap::placedObject(const EditorObject& object)
+{
+    return {object.cellCol, object.cellRow, objectIdGroup(object.id), objectIdType(object.id)};
+}
+
+std::array<int32_t, 5> EditorMap::heightsBy(int32_t cellCol, int32_t cellRow, int32_t block, int32_t vertex) const
+{
+    const int32_t col = cellCol / MAP_CELLS_PER_TILE;
+    const int32_t row = cellRow / MAP_CELLS_PER_TILE;
+    const auto blocksPerRow = static_cast<int32_t>(static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES);
+    return {vertexElevation(col, row), vertexElevation(col + 1, row), vertexElevation(col, row + 1),
+            vertexElevation(col + 1, row + 1),
+            vertexElevation(vertex % MAP_BLOCK_TILES + block % blocksPerRow * MAP_BLOCK_TILES,
+                            vertex / MAP_BLOCK_TILES + block / blocksPerRow * MAP_BLOCK_TILES)};
+}
+
+std::optional<EditorMap::FilePlace> EditorMap::filePlaceOf(const EditorObject& object) const
+{
+    const auto place = filePlaces.find(placedObject(object));
+
+    if (place == filePlaces.end() ||
+        place->second.heights != heightsBy(object.cellCol, object.cellRow, place->second.block, place->second.vertex))
+    {
+        return std::nullopt;
+    }
+
+    return place->second;
 }
 
 int32_t EditorMap::wallAtCell(int32_t col, int32_t row)
@@ -1678,13 +1729,15 @@ int32_t EditorMap::wallPartId(int32_t col, int32_t row) const
     int32_t block = 0;
     int32_t vertex = 0;
     tileBlockVertex(tileCol, tileRow, &block, &vertex);
-    const auto onTile = std::ranges::count_if(objects,
-                                              [&](const EditorObject* object)
-                                              {
-                                                  return object->cellCol / MAP_CELLS_PER_TILE == tileCol &&
-                                                         object->cellRow / MAP_CELLS_PER_TILE == tileRow &&
-                                                         takesNumber(*object);
-                                              });
+    const auto onTile =
+        std::ranges::count_if(objects,
+                              [&](const EditorObject* object)
+                              {
+                                  int32_t objectBlock = 0;
+                                  int32_t objectVertex = 0;
+                                  blockVertex(*object, &objectBlock, &objectVertex);
+                                  return objectBlock == block && objectVertex == vertex && takesNumber(*object);
+                              });
     return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile) + keptNumbers(block, vertex, nullptr));
 }
 

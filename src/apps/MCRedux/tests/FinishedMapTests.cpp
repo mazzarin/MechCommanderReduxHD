@@ -221,6 +221,26 @@ TEST_CASE("Finished map: a copy of a mission's ground has the original's routes 
     REQUIRE(document.openMap(game.MapPath(OwnMap), false));
     CHECK(saved(MissionSave::Full) == original);
 
+    // A Quick Save under another name first: it has them for the full save after it.
+    constexpr const char* Quick = "quickway";
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    document.SetModifiedFlag();
+    REQUIRE(document.saveWhole(game.MapPath(Quick), false, MissionSave::Quick));
+    REQUIRE(document.openMap(game.MapPath(Quick), false));
+    document.SetModifiedFlag();
+    REQUIRE(document.saveWhole(game.MapPath(Quick), false, MissionSave::Full));
+    CHECK(Bytes(game.TerrainFolder() / (std::string(Quick) + GMM_EXTENSION)) == original);
+
+    // The ground's settings alone as a loose file, as 1998's own maps are.
+    const std::optional<std::vector<uint8_t>> settings = GameFiles(folder).read(ground + ".fit");
+    REQUIRE(settings.has_value());
+    const std::filesystem::path loose = game.TerrainFolder() / (std::string(Ground) + ".fit");
+    WriteBytes(loose, std::string(settings->begin(), settings->end()));
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    CHECK(saved(MissionSave::Full) == original);
+    REQUIRE(std::filesystem::remove(loose));
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+
     // Its units move as the ground says, with nothing kept: another movement map. A Quick Save leaves the routes for the
     // next save to make.
     document.map->keptMovement = {};
@@ -308,6 +328,164 @@ TEST_CASE("Finished map: a match map of the game opens with its mission, and a c
                        mission);
     CHECK(MCReadMission(text).Mistakes.empty());
     CHECK_EQ(MCMissionText(MCReadMission(text).Mission), mission);
+}
+
+/// <summary>
+/// 1998's campaigns have their buildings and trees anywhere, and the editor shows each in the middle of a cell. A copy has
+/// them where they were, but for those that the ground is changed under.
+/// </summary>
+TEST_CASE("Finished map: a copy has the original's buildings and trees where they were")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Ground = "m0103";
+    const MCEditorTestGame game("kept-objects");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const CString folder = EditorDataPath() + "\\";
+    const std::string ground = std::format("Data\\Terrain\\{}", Ground);
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    const std::vector<std::string> original = ObjectPlaces(TextOf(GameFiles(folder), ground + ".obj"));
+    constexpr size_t Many = 500;
+    REQUIRE(original.size() > Many);
+    const auto saved = [&]
+    {
+        document.SetModifiedFlag();
+        REQUIRE(document.saveWhole(game.MapPath(OwnMap), false, MissionSave::Full));
+        return ObjectPlaces(Bytes(game.TerrainFolder() / (std::string(OwnMap) + ".obj")));
+    };
+
+    CHECK(saved() == original);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved() == original);
+
+    EditorTile* const tile = document.map->getTile(document.map->objects.front()->cellCol / MAP_CELLS_PER_TILE,
+                                                   document.map->objects.front()->cellRow / MAP_CELLS_PER_TILE);
+    REQUIRE(tile != nullptr);
+    std::ranges::for_each(tile->elevations, [](auto& elevation) { elevation++; });
+    std::vector<std::string> moved;
+    std::ranges::set_difference(original, saved(), std::back_inserter(moved));
+    constexpr size_t Few = 20;
+    CHECK(!moved.empty());
+    CHECK(moved.size() < Few);
+}
+
+/// <summary>
+/// The start of a mission is known by its name alone, so another map maker's may have the name of one's own map: a save
+/// doesn't go over it.
+/// </summary>
+TEST_CASE("Finished map: a save does not go over the start of another map maker's mission")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "river";
+
+    for (const bool isMatch : {false, true})
+    {
+        MCTest::Scope named(isMatch ? "a match map" : "a solo mission");
+        const MCEditorTestGame game(isMatch ? "finished-start-match" : "finished-start-solo");
+        TakeMissions(game);
+        const std::filesystem::path start = game.SavesFolder() / (isMatch ? "river.mpk" : "river.sol");
+        const Ran made = Run({"new", Name, "--from", isMatch ? std::string(WholeRoom) : "mis0101"});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+
+        if (isMatch)
+        {
+            std::filesystem::copy_file(MCEditorTestGame::Found(game.SavesFolder() / "arena.mpk"), start);
+        }
+        else
+        {
+            PutOthersSolo(game, Name);
+        }
+
+        const std::string others = Bytes(start);
+        const Ran refused = Run({"build", Name});
+        CHECK(refused.Code != Done);
+        CHECK(
+            refused.Text.contains(std::format("{} starts a different mission, by a different map maker. Save this map "
+                                              "by a different name.",
+                                              start.filename().string())));
+        CHECK(Bytes(start) == others);
+
+        std::filesystem::remove(start);
+        const Ran built = Run({"build", Name});
+        CHECK_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        CHECK(Bytes(start) != others);
+    }
+}
+
+/// <summary>
+/// Without its text a mission opens as its last full save has it: a newer Quick Save is told of. Its own script is still
+/// the map maker's file, changed while the map is open or not.
+/// </summary>
+TEST_CASE("Finished map: a mission without its text tells of a Quick Save, and its script stays the file's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "river";
+    constexpr const char* Other = "ford";
+    const MCEditorTestGame game("finished-without-text");
+    TakeMissions(game);
+    REQUIRE_EQ(Run({"new", Name, "--from", "mis0101"}).Code, Done);
+    REQUIRE_EQ(Run({"build", Name}).Code, Done);
+    const std::filesystem::path own = game.DataFolder() / "Missions" / "river_OWN.abi";
+    REQUIRE(std::filesystem::exists(own));
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const auto isTold = [&document]
+    {
+        return std::ranges::any_of(document.readBackNotes.value_or(std::vector<std::string>()),
+                                   [](const std::string& note) { return note.contains("a Quick Save that is newer"); });
+    };
+
+    REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+    REQUIRE(document.openMission(Name, false));
+    CHECK(!isTold());
+    const std::string changed = Bytes(own) + "// changed\r\n";
+    WriteBytes(own, changed);
+    REQUIRE(document.saveAll(game.MapPath(Other), true));
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "ford_OWN.abi"), changed);
+
+    document.SetModifiedFlag();
+    REQUIRE(document.saveWhole(game.MapPath(Other), true, MissionSave::Quick));
+    REQUIRE(std::filesystem::remove(game.TextPath(Other)));
+    REQUIRE(document.openMission(Other, false));
+    CHECK(isTold());
+}
+
+/// <summary>The game starts the mission of a save's number, whatever the campaign says is its last.</summary>
+TEST_CASE("Finished map: a save starts the mission that it has the number of")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("finished-start-number");
+    TakeMissions(game);
+    WriteBytes(game.DataFolder() / "Missions" / "campaignriver.fit",
+               "FITini\r\n[Scenarios]\r\nul NumScenarios = 2\r\nul LastScenario = 0\r\nst Scenario0 = \"river\"\r\n"
+               "st Scenario1 = \"mis0102\"\r\nFITend\r\n");
+    const auto startedBy = [&game](int32_t number)
+    {
+        WriteBytes(game.SavesFolder() / "river.sol",
+                   SaveOf({std::format("FITini\r\n[General]\r\nl MissionNumber = {}\r\nFITend\r\n", number)}));
+        return missionStartedBy(GameFiles(EditorDataPath() + "\\"), "river", false).value_or("none");
+    };
+
+    CHECK_EQ(startedBy(0), "river");
+    CHECK_EQ(startedBy(1), "mis0102");
+    CHECK_EQ(startedBy(2), "none");
 }
 
 TEST_CASE("Finished map: units move in a copy as in the game's map, but where the map maker changed it")

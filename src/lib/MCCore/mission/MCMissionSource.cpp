@@ -699,16 +699,16 @@ namespace
     }
 }
 
+int32_t MCEscortDirection::InTurn(int32_t degrees)
+{
+    return (degrees % WholeTurn + WholeTurn) % WholeTurn;
+}
+
 int32_t MCEscortDirection::Of(int32_t degrees)
 {
     // The game's degrees go on by the unit's left, the names by its right.
     const int32_t byRight = (DegreesASide / 2 - degrees % WholeTurn + WholeTurn) % WholeTurn;
     return byRight / DegreesASide;
-}
-
-int32_t MCEscortDirection::Degrees(int32_t direction)
-{
-    return (WholeTurn - direction * DegreesASide) % WholeTurn;
 }
 
 bool MCMissionOrders::Ends() const

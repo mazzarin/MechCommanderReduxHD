@@ -20,7 +20,6 @@
 #include "MultiMap.h"
 #include "network/MCMapUnits.h"
 
-class EscortBrain;
 class GuardBrain;
 class MoverObject;
 class Objective;
@@ -598,16 +597,6 @@ protected:
 
     /// <summary>The cell of a place, or the place itself when it isn't the one a save writes of its cell.</summary>
     std::string placeOnGround(int32_t x, int32_t y) const;
-
-    /// <summary>
-    /// The directions of the units that escort another, by the units' names. The 1998 editor's are its list's places, 0 to
-    /// 7, where the game takes degrees: a mission's text says all of those "ahead", and the map keeps the number.
-    /// </summary>
-    std::map<std::string, long> escortDirections() const;
-
-    void keepDirections(const std::map<std::string, long>& directions);
-
-    static EscortBrain* escortOf(const EditorObject& unit);
 
     /// <summary>
     /// What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it. A solo

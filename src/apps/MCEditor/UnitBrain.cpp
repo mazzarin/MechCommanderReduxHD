@@ -290,6 +290,7 @@ UnitBrain::UnitBrain(const UnitBrain& other)
     , until(other.until)
     , rounds(other.rounds)
     , chase(other.chase)
+    , anyEnemy(other.anyEnemy)
     , leastValue(other.leastValue)
 {
     for (const std::unique_ptr<UnitBrain>& next : other.then)
@@ -320,7 +321,7 @@ bool UnitBrain::equals(const UnitBrain& other) const
     return type == other.type &&
            std::ranges::equal(table, other.table,
                               [](const Parameter* one, const Parameter* another) { return one->equals(*another); }) &&
-           until.equals(other.until) && rounds == other.rounds && chase == other.chase &&
+           until.equals(other.until) && rounds == other.rounds && chase == other.chase && anyEnemy == other.anyEnemy &&
            leastValue == other.leastValue &&
            std::ranges::equal(then, other.then,
                               [](const std::unique_ptr<UnitBrain>& one, const std::unique_ptr<UnitBrain>& another)
@@ -437,8 +438,8 @@ bool UnitBrain::isScripted() const
     // Its scripts take no engage radius past its editor's longest.
     const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
     // Its script to destroy a unit tells the library which in an assert, which the game leaves out: no preference at all.
-    return type == BRAIN_KILL || !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 ||
-           type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
+    return (type == BRAIN_KILL && !anyEnemy) || !then.empty() || until.isSet() || rounds > 0 || chase > 0 ||
+           leastValue > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const
@@ -776,8 +777,10 @@ bool KillBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     const EditorObject* mover = map.moverAt(col, row);
 
     // Port-only (Redux HD): a solo mission's can be shown beside the cell it had (MCUnitShift): by its numbers.
+    // Its script is 1998's, which has no preference for the unit (isScripted).
     if (!map.isMatchMap())
     {
+        anyEnemy = true;
         long side = 0;
         long forceGroup = 0;
         long role = 0;

@@ -718,6 +718,7 @@ namespace
             orders.Engage = within(brain.engageRadius.value, 0, MCMissionLimit::EngageMost);
             orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
             orders.Chase = brain.chase;
+            orders.AnyEnemy = brain.anyEnemy;
             orders.LeastValue = brain.leastValue;
             orders.Run = brain.run.value;
 
@@ -757,7 +758,7 @@ namespace
             if (orders.Do == MCUnitOrder::Escort)
             {
                 orders.Direction =
-                    MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
+                    MCEscortDirection::InTurn(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
             }
 
             return orders;
@@ -1405,6 +1406,7 @@ namespace
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
             brain->chase = orders.Chase;
+            brain->anyEnemy = orders.AnyEnemy;
             brain->leastValue = orders.LeastValue;
             brain->run.value = orders.Run;
 
@@ -1440,7 +1442,7 @@ namespace
 
             if (orders.Do == MCUnitOrder::Escort)
             {
-                static_cast<EscortBrain&>(*brain).direction.value = MCEscortDirection::Degrees(orders.Direction);
+                static_cast<EscortBrain&>(*brain).direction.value = orders.Direction;
             }
 
             return brain;

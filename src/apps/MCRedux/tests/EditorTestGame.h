@@ -8,6 +8,7 @@
 
 #include "../../MCEditor/EditorFiles.h"
 #include "../../MCEditor/EditorPath.h"
+#include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "MCCore.h"
 #include "MCScratchFolder.h"
@@ -22,10 +23,18 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+/// <summary>A file of the game's, loose or in an archive; empty when there is none.</summary>
+inline std::string TextOf(const GameFiles& files, std::string_view path)
+{
+    const std::optional<std::vector<uint8_t>> bytes = files.read(path);
+    return bytes.has_value() ? std::string(bytes->begin(), bytes->end()) : std::string();
+}
 
 /// <summary>
 /// A game folder of a test's own, which the editor may write in: the game's art and archives linked, the editor's folder

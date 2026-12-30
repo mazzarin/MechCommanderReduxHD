@@ -577,6 +577,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     isScriptLost = false;
     _scriptAsOpened.reset();
     _routesAsOpened.reset();
+    _openedBy.Empty();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;
@@ -639,7 +640,8 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
 
 void MapDocument::takeRoutes(const CString& name, std::string_view fit)
 {
-    if (std::ifstream(filePath(name + FIT_EXTENSION), std::ios::binary).is_open() && !fit.contains(KEPT_ROUTES_LINE))
+    // A Quick Save writes the movement map of a map whose movement is kept, and may leave the routes of the one before.
+    if (fit.contains(KEPT_MOVEMENT_LINE) && !fit.contains(KEPT_ROUTES_LINE))
     {
         return;
     }

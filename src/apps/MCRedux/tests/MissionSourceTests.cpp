@@ -544,7 +544,7 @@ namespace
                     case MCUnitOrder::Escort:
                     {
                         orders.Target = i > 0 ? "unit 0" : "";
-                        orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(8) : 0;
+                        orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(MCEscortDirection::Most + 1) : 0;
                         break;
                     }
                     default:
@@ -718,7 +718,7 @@ TEST_CASE("an escort's side is the degrees the game turns from the way its unit 
 {
     for (int32_t side = 0; side < static_cast<int32_t>(MCMissionWords::Directions.size()); side++)
     {
-        CHECK_EQ(MCEscortDirection::Of(MCEscortDirection::Degrees(side)), side);
+        CHECK_EQ(MCEscortDirection::Of(MCEscortDirection::Sides[static_cast<size_t>(side)]), side);
     }
 
     // What 1998's editor wrote, whichever of its eight was chosen.
@@ -727,7 +727,7 @@ TEST_CASE("an escort's side is the degrees the game turns from the way its unit 
         CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(MCEscortDirection::Of(place))], "ahead");
     }
 
-    CHECK_EQ(MCEscortDirection::Degrees(2), 270);
+    CHECK_EQ(MCEscortDirection::InTurn(-MCEscortDirection::Sides[1]), MCEscortDirection::Sides.back());
 }
 
 TEST_CASE("a mission written by hand reads as what it says")
@@ -763,7 +763,7 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(mission.FindUnit("shadow")->get().RepairsAt, 0);
     CHECK(guard->get().FocusFire);
     CHECK(!breacher->get().FocusFire);
-    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 5);
+    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, MCEscortDirection::Sides[5]);
     REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
     CHECK(mission.Objectives[0][0].Marker);
     CHECK(!mission.Objectives[0][1].Primary);

@@ -386,7 +386,8 @@ MCScriptOrder UnitBrain::scriptOrder(EditorMap& map)
 
     if (type == BRAIN_ESCORT)
     {
-        order.Direction = MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(*this).direction.value));
+        order.Direction =
+            MCEscortDirection::InTurn(static_cast<int32_t>(static_cast<EscortBrain&>(*this).direction.value));
     }
 
     return order;
