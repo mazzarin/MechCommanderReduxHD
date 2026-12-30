@@ -19,9 +19,13 @@ class EditorMap;
 
 /// <summary>What follows a mission's name in the file.</summary>
 inline constexpr const char* OWN_SCRIPT_SUFFIX = "_OWN.abi";
-/// <summary>The functions of it the script calls, when it has them: as the mission starts, and in each pass.</summary>
+/// <summary>
+/// The functions of it the script calls, when it has them: as the mission starts, in each pass before the script's own
+/// checks, and in each pass after them all.
+/// </summary>
 inline constexpr const char* OWN_START_FUNCTION = "OwnStart";
 inline constexpr const char* OWN_PASS_FUNCTION = "OwnPass";
+inline constexpr const char* OWN_LAST_FUNCTION = "OwnLast";
 
 struct OwnScript
 {
@@ -30,6 +34,7 @@ struct OwnScript
     /// <summary>Whether it has each of the functions the script calls.</summary>
     bool starts = false;
     bool passes = false;
+    bool endsPasses = false;
 
     bool operator==(const OwnScript&) const = default;
 };

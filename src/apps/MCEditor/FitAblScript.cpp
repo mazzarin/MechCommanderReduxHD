@@ -1437,6 +1437,16 @@ bool FitAbl::writeScript(short missionId)
         script.Line("         //*********************");
     }
 
+    // Port-only (Redux HD): what goes by all that a pass has done, in every game of a match too.
+    if (ownScript.endsPasses)
+    {
+        script.Line("            //---------------------------------------");
+        script.Line("            // The map maker's own part, at the end");
+        script.Line("            //---------------------------------------");
+        script.Line(CString("            ") + OWN_LAST_FUNCTION + ";");
+        script.Line();
+    }
+
     script.Line("            //---------------------------------------");
     script.Line("            // RETURN RESULT");
     script.Line("            //---------------------------------------");
