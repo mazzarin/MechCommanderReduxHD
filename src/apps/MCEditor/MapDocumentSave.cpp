@@ -610,6 +610,14 @@ MapProblems MapDocument::findProblems()
             problems.insert(problems.begin(),
                             {.Kind = MCMapProblemKind::ScriptMistake, .Sentence = *mistake, .Piece = {}});
         }
+
+        // Reading a finished mission back says so too.
+        if (const std::optional<std::string>& unchecked = _scriptLook.unchecked;
+            unchecked.has_value() &&
+            !std::ranges::contains(readBackNotes.value_or(std::vector<std::string>()), *unchecked))
+        {
+            problems.push_back({.Kind = MCMapProblemKind::ScriptNotChecked, .Sentence = *unchecked, .Piece = {}});
+        }
     }
 
     for (const std::string& note : readBackNotes.value_or(std::vector<std::string>()))
