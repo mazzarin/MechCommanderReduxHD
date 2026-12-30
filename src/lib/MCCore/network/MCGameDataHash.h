@@ -197,6 +197,12 @@ struct MCScenarioDataHashes
     bool operator==(const MCScenarioDataHashes&) const = default;
 };
 
+/// <summary>
+/// <paramref name="kind"/> as a save's list of its map's files has it (<see cref="MCScenarioDataHashes::MCMapFile"/>):
+/// "other" for one the game doesn't write, so no text of a save changed by hand reaches a report.
+/// </summary>
+std::string MCMapFileKindSaid(std::string_view kind);
+
 /// <summary>Scenario <paramref name="scenario"/>'s (data\missions\&lt;name&gt;.fit), as the game finds its files now.</summary>
 MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario);
 

@@ -705,19 +705,23 @@ namespace
         return files;
     }
 
+    /// <summary>The kinds of a map's files a report may name (the reports service's MAP_KIND is this list and the
+    /// other).</summary>
+    constexpr std::array<std::string_view, 11> MapFileKinds = {"bdg", "bin", "dat", "elv", "fit", "gmm",
+                                                               "lst", "map", "new", "obj", "pre"};
+    constexpr std::string_view OtherMapFileKind = "other";
+
     /// <summary>
     /// Port-only (Redux HD): the kind of <paramref name="path"/>, a file of the map <paramref name="map"/>, as a report may
-    /// say it (MCScenarioDataHashes::MCMapFile; the reports service's MAP_KIND is this list).
+    /// say it (MCScenarioDataHashes::MCMapFile).
     /// </summary>
     std::string MapFileKind(std::string_view path, std::string_view map)
     {
-        constexpr std::array<std::string_view, 11> kinds = {"bdg", "bin", "dat", "elv", "fit", "gmm",
-                                                            "lst", "map", "new", "obj", "pre"};
         const std::string key = Key(path);
         const auto found =
-            std::ranges::find_if(kinds, [&](std::string_view kind)
+            std::ranges::find_if(MapFileKinds, [&](std::string_view kind)
                                  { return key == Key(GamePath(TerrainPath, map, std::format(".{}", kind))); });
-        return std::string(found != kinds.end() ? *found : "other");
+        return std::string(found != MapFileKinds.end() ? *found : OtherMapFileKind);
     }
 
     /// <summary>
@@ -1317,6 +1321,11 @@ std::vector<std::string> MCMissionDataFiles(std::string_view missionFile, MCData
     MCDataFiles files = MissionFiles(missionFile);
     files.Read(std::nullopt);
     return files.Paths(version);
+}
+
+std::string MCMapFileKindSaid(std::string_view kind)
+{
+    return std::string(std::ranges::contains(MapFileKinds, kind) ? kind : OtherMapFileKind);
 }
 
 MCScenarioDataHashes MCScenarioDataHash(const std::string& scenario)

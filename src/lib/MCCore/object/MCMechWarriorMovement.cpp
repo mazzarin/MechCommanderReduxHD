@@ -770,7 +770,9 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             }
 
             MoveOrders.PathType = 2;
-            MoveOrders.NumGlobalSteps = static_cast<int8_t>(numGlobalSteps);
+            // Port fix (Redux HD): of a longer route only its first legs are there (CalcPath), and its count was cut to its
+            // low byte. The unit walks those, then plans on from there, as its last isn't in its goal's sector.
+            MoveOrders.NumGlobalSteps = static_cast<int8_t>(std::min(numGlobalSteps, MCGlobalMap::MaxPathSteps));
             MoveOrders.CurGlobalStep = 0;
             plannedNow = true;
             next = Next::GlobalLeg;

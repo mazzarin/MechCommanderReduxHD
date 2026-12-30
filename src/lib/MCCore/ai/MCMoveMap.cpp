@@ -825,6 +825,12 @@ auto MCMoveMap::SearchPath(const MCPathSearch& search, const MCScenarioMap& map,
             Assert(false, 0,
                    std::format(" Bad Move Goal: {} [{}({}), {}({})], ({:.2f}, {:.2f}, {:.2f})",
                                search.DebugMovePathType, GoalR, CellHeight, GoalC, CellWidth, goal.X, goal.Y, 0.0));
+
+            if (search.ClearBridgeTiles)
+            {
+                AdjustBridgeWeights(OverlayLevel, 10000);
+            }
+
             return 0;
         }
 

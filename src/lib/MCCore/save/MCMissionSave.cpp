@@ -131,9 +131,12 @@ namespace
         file.WriteIdString("MissionData", std::format("{:016x}", header.Data.Mission));
         file.WriteIdString("MapData", std::format("{:016x}", header.Data.Map));
         file.WriteBlock(MapFilesBlock);
-        file.WriteIdLong(MapFileCount, static_cast<int32_t>(header.Data.MapFiles.size()));
+        // (More than the reader takes: none, rather than some of them.)
+        const size_t files = header.Data.MapFiles.size();
+        const size_t mapFiles = files <= static_cast<size_t>(MostMapFiles) ? files : 0;
+        file.WriteIdLong(MapFileCount, static_cast<int32_t>(mapFiles));
 
-        for (size_t at = 0; at < header.Data.MapFiles.size(); at++)
+        for (size_t at = 0; at < mapFiles; at++)
         {
             const auto& [kind, digest] = header.Data.MapFiles[at];
             file.WriteIdString(std::format(MapFileFormat, at), std::format("{} {}", kind, digest));
@@ -731,7 +734,8 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
 
             if (const size_t space = file.find(' '); space != std::string::npos)
             {
-                header.Data.MapFiles.push_back({.Kind = file.substr(0, space), .Digest = file.substr(space + 1)});
+                header.Data.MapFiles.push_back({.Kind = MCMapFileKindSaid(std::string_view(file).substr(0, space)),
+                                                .Digest = file.substr(space + 1)});
             }
         }
     }
@@ -745,6 +749,8 @@ auto MCMissionSave::MapChangeOf(const MCScenarioDataHashes& saved, const MCScena
     {
         return {.Fault = "mapUnlisted", .Kinds = {}};
     }
+
+    constexpr std::string_view Changed = "mapChanged";
 
     const auto sorted = [](std::vector<MCScenarioDataHashes::MCMapFile> files)
     {
@@ -764,14 +770,18 @@ auto MCMissionSave::MapChangeOf(const MCScenarioDataHashes& saved, const MCScena
         return kinds;
     };
 
+    // The same files under each other's names: only the other kind has more than one.
+    if (before == after)
+    {
+        return {.Fault = std::string(Changed), .Kinds = MCMapFileKindSaid({})};
+    }
+
     const std::set<std::string> gone = kindsOnlyIn(before, after);
     const std::set<std::string> come = kindsOnlyIn(after, before);
     std::set<std::string> changed;
     std::ranges::set_intersection(gone, come, std::inserter(changed, changed.end()));
     const bool someGone = !gone.empty();
-    const std::string_view fault = !changed.empty() || (gone.empty() && come.empty()) ? "mapChanged"
-                                   : someGone                                         ? "mapMissing"
-                                                                                      : "mapAdded";
+    const std::string_view fault = !changed.empty() ? Changed : someGone ? "mapMissing" : "mapAdded";
     std::string kinds;
 
     for (const std::string& kind : !changed.empty() ? changed : someGone ? gone : come)
