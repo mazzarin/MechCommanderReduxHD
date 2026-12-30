@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "TestGame.h"
 #include "lib/MCFitText.h"
 #include "logistics/MCModsFolder.h"
 #include "logistics/MCModsSave.h"
@@ -121,6 +122,11 @@ namespace
 
 TEST_CASE("mods: a save's mods are read as they were written, and damaged ones refused")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     MCModRead mod = ReadOf({{std::string(Carrier), BytesOf(FastCarrier())},
                             {"data/missions/warriors/pcrewe.abl", BytesOf("module x;\nendmodule.\n")},
                             {"data/art/logart/lspilc60.tga", BytesOf("a picture")}});
@@ -261,6 +267,11 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
 
 TEST_CASE("mods: a unit owned takes a mod's values as its save opens with it, and the game's again without it")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     const MCModRead mod = ReadOf({{std::string(Carrier), BytesOf(FastCarrier())}});
     const MCModBase modded = With(mod);
     MCFitText own(GameText(Carrier));
@@ -295,6 +306,11 @@ TEST_CASE("mods: a unit owned takes a mod's values as its save opens with it, an
 
 TEST_CASE("mods: a campaign's shop gets what a mod sells the first time it's played with it, and loses it without")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     Packets start = MCPackedFiles::PacketsIn(*Game().Read(Start), MostBytes).value_or(Packets());
     MCFitText shop(TextOf(start.back()));
     const auto count = static_cast<int32_t>(shop.Number("Header", "NumComponants").value_or(0));
@@ -325,6 +341,11 @@ TEST_CASE("mods: a campaign's shop gets what a mod sells the first time it's pla
 
 TEST_CASE("mods: a campaign on ALL gets back what a mod left out of the other side's list")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     constexpr std::string_view Clan = "data/missions/clanpur.fit";
     MCFitText list(GameText(Clan));
     list.Set("Header", "l", "NumComponants", "0");
@@ -346,6 +367,11 @@ TEST_CASE("mods: a campaign on ALL gets back what a mod left out of the other si
 
 TEST_CASE("mods: what a mod sold is off sale once its file is gone, and nothing of the game's own")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     // Nothing changed: each of the game's shops keeps all it sells.
     for (const std::string_view start : {Start, std::string_view("data/savegame/xstart0.pkk")})
     {
@@ -372,6 +398,11 @@ TEST_CASE("mods: what a mod sold is off sale once its file is gone, and nothing 
 
 TEST_CASE("mods: a part only a mod has is taken out without it and paid back")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     constexpr size_t NewPart = 162;
     constexpr int64_t Price = 2150;
     MCModParts parts(GameText(MCModParts::Path));
@@ -472,6 +503,8 @@ TEST_CASE("mods: what the mods make is written once, and what isn't used any mor
     const std::filesystem::path parts = laid->at("data\\objects\\compbas.csv");
     std::ifstream in(parts, std::ios::binary);
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(in), {}), "parts"s);
+    // Windows removes no file that's open.
+    in.close();
     const auto written = std::filesystem::last_write_time(parts);
     CHECK(MCModsFolder::Unpack(root, files) == laid);
     CHECK(std::filesystem::last_write_time(parts) == written);
@@ -493,6 +526,11 @@ TEST_CASE("mods: what the mods make is written once, and what isn't used any mor
 
 TEST_CASE("mods: a mod's page says what it changes in the player's words")
 {
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
     MCModParts parts(GameText(MCModParts::Path));
     const std::string gun = parts.NameOf(MachineGun);
     parts.SetField(MachineGun, PriceField, "2150");

@@ -180,8 +180,13 @@ TEST_CASE("mods: a file thrown away goes into a desktop's Trash with where it wa
     CHECK(std::filesystem::exists(root / "Trash" / "files" / "50% off" / "a.fst"));
     std::ifstream in(root / "Trash" / "info" / "50% off.trashinfo");
     const std::string info(std::istreambuf_iterator<char>(in), {});
+    CHECK(info.starts_with("[Trash Info]\nPath="));
+    CHECK(info.contains("50%25%20off\nDeletionDate=20"));
+#if !defined(_WIN32)
+    // No Windows desktop has such a Trash: its paths have a drive and backslashes.
     CHECK(info.starts_with("[Trash Info]\nPath=/"));
-    CHECK(info.contains("/Mods/50%25%20off\nDeletionDate=20"));
+    CHECK(info.contains("/Mods/50%25%20off\n"));
+#endif
 
     // Another of the name beside it.
     std::filesystem::create_directories(root / "Mods" / "50% off");
