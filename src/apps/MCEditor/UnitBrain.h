@@ -199,6 +199,8 @@ public:
     int32_t rounds = 0;
     /// <summary>Port-only (Redux HD): how it chooses and follows its enemies (MCMissionOrders), 0 for as without.</summary>
     int32_t chase = 0;
+    /// <summary>Port-only (Redux HD): of an order to destroy a unit, as MCMissionOrders::AnyEnemy has it.</summary>
+    bool anyEnemy = false;
     int32_t leastValue = 0;
     /// <summary>Port-only (Redux HD): the first order's: those the unit has after it, which have none themselves.</summary>
     std::vector<std::unique_ptr<UnitBrain>> then;

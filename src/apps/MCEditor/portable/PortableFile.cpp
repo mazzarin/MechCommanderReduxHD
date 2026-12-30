@@ -1,5 +1,7 @@
 #include "PortableFile.h"
 
+#include "platform/MCUtf8Path.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -13,12 +15,6 @@ namespace
 
     /// <summary>The folder relative paths are from, in UTF-8.</summary>
     std::string currentFolder;
-
-    /// <summary>The path <paramref name="text"/> spells in UTF-8.</summary>
-    std::filesystem::path fromUtf8(const std::string& text)
-    {
-        return std::filesystem::path(std::u8string(text.begin(), text.end()));
-    }
 
     /// <summary>Whether two names are one with their ASCII letters' case ignored.</summary>
     bool sameName(const std::filesystem::path& a, const std::filesystem::path& b)
@@ -105,11 +101,11 @@ std::filesystem::path portablePath(const char* path)
 {
     std::string text = path != nullptr ? path : "";
     std::ranges::replace(text, '\\', '/');
-    std::filesystem::path whole = fromUtf8(text);
+    std::filesystem::path whole = MCFileSystem::FromUtf8(text);
 
     if (whole.is_relative() && !currentFolder.empty())
     {
-        whole = fromUtf8(currentFolder) / whole;
+        whole = MCFileSystem::FromUtf8(currentFolder) / whole;
     }
 
     std::error_code error;

@@ -30,6 +30,7 @@ StaticObject::StaticObject(const EditorObject& other)
     label = other.label;
     animation = other.animation;
     formation = other.formation;
+    formedAt = other.formedAt;
     groundTile = other.groundTile;
 }
 

@@ -23,6 +23,9 @@ namespace
     constexpr std::string_view VehicleFile = "Filename";
     constexpr std::string_view PartID = "ComponantID";
     constexpr std::string_view Profile = "Profile";
+    /// <summary>A pilot's in a purchase file, and that of one the player can hire (MCPurPilotData::ForHire).</summary>
+    constexpr std::string_view PilotStatus = "Status";
+    constexpr int32_t ForHire = 0;
     /// <summary>A shop's variants, in the order of <see cref="MCShopFile::MCMech"/>.</summary>
     constexpr std::array<char, 3> Variants = {'A', 'W', 'J'};
 
@@ -197,7 +200,11 @@ MCShopFile MCShopOf(std::string_view purchases)
 
     for (int32_t i = 0; i < BlocksOf(fit, NumPilots); i++)
     {
-        shop.Pilots.push_back(fit.Value(std::format("Warrior{}", i), Profile).value_or(""));
+        // One hired, dead, sold or taken off the shop is in its list too (MCPurPilotData).
+        if (const std::string block = std::format("Warrior{}", i); WholeOf(fit, block, PilotStatus) == ForHire)
+        {
+            shop.Pilots.push_back(fit.Value(block, Profile).value_or(""));
+        }
     }
 
     return shop;
@@ -241,7 +248,7 @@ std::string MCPurchasesOf(const MCShopFile& shop)
                                      vehicle.Profile);
               });
     AddParts(text, parts);
-    AddBlocks(text, "Warrior", std::span(shop.Pilots),
-              [](const std::string& pilot) { return std::format("st {} = \"{}\"\nl Status = 0\n", Profile, pilot); });
+    AddBlocks(text, "Warrior", std::span(shop.Pilots), [](const std::string& pilot)
+              { return std::format("st {} = \"{}\"\nl {} = {}\n", Profile, pilot, PilotStatus, ForHire); });
     return MCFitText(text + "FITend\n").Text();
 }

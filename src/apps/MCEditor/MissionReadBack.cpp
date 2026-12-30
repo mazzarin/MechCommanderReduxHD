@@ -330,9 +330,7 @@ namespace
                 note("The editor cannot put all of the mission on the map: {}.", mistake.What);
             }
 
-            const std::map<std::string, long> directions = escortDirections();
             putMission(_map, reading.Mission);
-            keepDirections(directions);
             const std::array<bool, TEAMS> isWithout = {_result.Mission.Objectives[0].empty(),
                                                        _result.Mission.Objectives[1].empty()};
             const std::expected<WrittenMission, std::string> written = writeWithObjectives(isWithout);
@@ -399,6 +397,7 @@ namespace
                 return;
             }
 
+            noteOwnCalls();
             const ScriptMeaning own(_script, withLeftOut(ownNumbers(), _script));
             const ScriptMeaning saved(written, withLeftOut(writtenNumbers(isWithout), written));
 

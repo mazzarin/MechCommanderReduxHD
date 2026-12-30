@@ -165,6 +165,8 @@ public:
     /// </summary>
     std::string unitFile;
     std::string pilotFile;
+    /// <summary>Port-only (Redux HD): the game's type whose body it has in place of its own type's; 0 for its own.</summary>
+    int32_t body = 0;
     /// <summary>The pilot's rank (string IDS_RANK_VEHICLE_CREW + rank names it): a mech starts at its weight class.</summary>
     int32_t rank = 0;
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>

@@ -446,7 +446,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The map editor opens the missions of the campaigns, the solo missions, and solo missions made in the 1998
   editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. A solo mission's
   starting force and shop come too, and so do the parts of the scripts that the editor has no settings for. Each unit
-  starts exactly where it did, and takes the same ways until you change the ground. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
+  starts exactly where it did, and takes the same ways until you change the ground. Buildings, trees and drop zones keep
+  their exact places too, and a drop zone takes as many units as it did. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
 - **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
   camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,

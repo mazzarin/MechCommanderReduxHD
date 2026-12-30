@@ -100,6 +100,8 @@ public:
     /// written: the database doesn't have them (MissionForce.h).
     /// </summary>
     std::vector<std::string> ownProfiles;
+    /// <summary>Port-only (Redux HD): the same of the numbers of the game's types whose bodies they have; 0 for their own.</summary>
+    std::vector<int32_t> ownBodies;
     /// <summary>Port-only (Redux HD): the mission's music track.</summary>
     int32_t musicTrack = 0;
     /// <summary>Port-only (Redux HD): the same of the files of its units' pilots.</summary>
@@ -153,6 +155,8 @@ public:
 private:
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
     static CString profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock);
+    /// <summary>The number of the game's type whose body the unit has; <paramref name="stock"/> for its own type's.</summary>
+    int32_t bodyOf(size_t unit, int32_t stock) const;
     /// <summary>
     /// Opens the database <paramref name="name"/> (".MDB" added when it has no .mdb) in <paramref name="path"/>.
     /// </summary>

@@ -64,12 +64,6 @@ namespace
         return found != maps.end() ? &*found : nullptr;
     }
 
-    std::string TextOf(const GameFiles& files, std::string_view path)
-    {
-        const std::optional<std::vector<uint8_t>> bytes = files.read(path);
-        return bytes.has_value() ? std::string(bytes->begin(), bytes->end()) : std::string();
-    }
-
     /// <summary>
     /// The parts of the mission <paramref name="fit"/>, each by its number: its file, its team, whether it is there and its
     /// brain. Those of the player's own force aren't.
@@ -166,6 +160,30 @@ namespace
         return units;
     }
 
+    /// <summary>Where the player's units start in the mission <paramref name="fit"/>, as many as each drop zone takes.</summary>
+    std::multiset<std::string> ZonesOf(const std::string& fit)
+    {
+        const FitText mission(fit);
+        std::multiset<std::string> places;
+
+        for (int32_t zone = 0; zone < mission.whole("Campaign", "NumDropZones"); zone++)
+        {
+            const std::string block = std::format("DropZone{}", zone);
+            const auto numberOf = [&mission, &block](std::string_view key, int32_t unit)
+            { return mission.number(block, std::format("{}{}", key, unit)).value_or(0.0); };
+
+            for (int32_t unit = 0; unit < mission.whole(block, "NumSlots"); unit++)
+            {
+                places.insert(std::format("{}, {}: {}, {}, turned {}", zone, unit,
+                                          mission.number(block, "PositionX").value_or(0.0) + numberOf("OffsetX", unit),
+                                          mission.number(block, "PositionY").value_or(0.0) + numberOf("OffsetY", unit),
+                                          numberOf("Rotation", unit)));
+            }
+        }
+
+        return places;
+    }
+
     std::string LinesOf(const std::multiset<std::string>& parts)
     {
         std::string lines;
@@ -197,8 +215,11 @@ namespace
         std::ranges::for_each(deed.otherwise, [&lines](const ScriptDeed& one) { AddDeedLines(one, lines); });
     }
 
-    /// <summary>The own part that a save's script, <paramref name="saved"/>, gets for what only <paramref name="original"/> does.</summary>
-    CarriedPart CarriedOf(const std::string& original, const std::string& saved)
+    /// <summary>
+    /// The own part that a save's script, <paramref name="saved"/>, gets for what only <paramref name="original"/> does, where
+    /// the units' scripts have the names <paramref name="taken"/> too.
+    /// </summary>
+    CarriedPart CarriedOf(const std::string& original, const std::string& saved, std::set<std::string> taken = {})
     {
         const GameFileReader readOriginal = ReaderOf(original);
         const GameFileReader readSaved = ReaderOf(saved);
@@ -215,7 +236,7 @@ namespace
         const ScriptMeaning own(script, numbers());
         const ScriptMeaning other(copy, numbers());
         const ScriptOutline outline(script);
-        ScriptToCarry carry;
+        ScriptToCarry carry{.lines = {}, .last = {}, .used = {}, .taken = std::move(taken)};
 
         for (const ScriptDifference& difference : scriptDifferences(own.parts(), other.parts()).onlyFirst)
         {
@@ -518,12 +539,24 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
         CHECK_EQ(LinesOf(PartsOf(copy)), LinesOf(PartsOf(original)));
         CHECK_EQ(LinesOf(NumberedOf(copy)), LinesOf(NumberedOf(original)));
+        CHECK(!ZonesOf(original).empty());
+        CHECK_EQ(LinesOf(ZonesOf(copy)), LinesOf(ZonesOf(original)));
 
         // Its ground is the same, and so are the ways that its units go over it.
         const auto routesOf = [&files](std::string_view ground)
         { return TextOf(files, std::format("data\\terrain\\{}.gmm", ground)); };
         CHECK(!routesOf(CopyName).empty());
         CHECK(routesOf(CopyName) == routesOf(map->name.GetString()));
+
+        // Its buildings and trees are where they were. A flag is an objective's, put there with it.
+        const auto objectsOf = [&files](std::string_view ground)
+        { return ObjectPlaces(TextOf(files, std::format("data\\terrain\\{}.obj", ground))); };
+        std::vector<std::string> moved;
+        std::ranges::set_symmetric_difference(objectsOf(CopyName), objectsOf(map->name.GetString()),
+                                              std::back_inserter(moved));
+        std::erase_if(moved, [](const std::string& place) { return place.starts_with(ObjectiveFlag); });
+        CHECK_EQ(std::format("{}: {}", room, LinesOf(std::multiset<std::string>(moved.begin(), moved.end()))),
+                 std::format("{}: ", room));
 
         // Those that join the player are the last parts: the game takes them out, and leaves some lists of the parts' numbers
         // as they were (1998's: past a group's fifth unit). The cars are the first.
@@ -797,8 +830,25 @@ endmodule.
          .added = {{Variables, "  static integer Seconds;\n"},
                    {Tick, "    Seconds = Seconds + 1;\n    ScenarioResult = 10 + Seconds;\n"}},
          .returned = "0 11 1 12 12 13 "},
+        {.what = "the clock counts a number from itself",
+         .added = {{Tick, "    x = 1;\n    x = x + 1;\n    ScenarioResult = 10 + x;\n"}},
+         .returned = "0 12 1 12 12 12 "},
+        {.what = "the clock has another in it, which has just been wound",
+         .added = {{Tick, "    if (gametime >= nextsecond) then\n      nextsecond = gametime + 1;\n"
+                          "      ScenarioResult = 9;\n    endif;\n"}},
+         .returned = "0 0 1 1 1 1 "},
+        {.what = "the clock gives a number that the pass asks for after it",
+         .added = {{Variables, "  static integer Seconds;\n"},
+                   {Tick, "    Seconds = Seconds + 1;\n    x = 4;\n"},
+                   {Before, "  if (Passes < 2) then\n    ScenarioResult = 5 + x + Seconds;\n  endif;\n"}},
+         .returned = "5 10 1 1 1 1 "},
         {.what = "the end of a pass changes the result",
          .added = {{After, "  if (ScenarioResult == 1) then\n    ScenarioResult = 2;\n  endif;\n"}},
+         .returned = "0 0 2 2 2 2 "},
+        {.what = "the end of a pass gives a function the result that it changes to",
+         .added = {{Functions, "function Finish(integer outcome);\ncode\n  if (ScenarioResult == 1) then\n"
+                               "    ScenarioResult = outcome;\n  endif;\nendfunction;\n"},
+                   {After, "  Finish(2);\n"}},
          .returned = "0 0 2 2 2 2 "},
         {.what = "the end of a pass asks for what was so in it alone",
          .added = {{After, "  if (PerimeterBreach) then\n    ScenarioResult = 8;\n  endif;\n"}},
@@ -835,6 +885,15 @@ endmodule.
         CHECK_EQ(std::format("{}: {}", written.what,
                              PlayedPasses(withOwnPart(saved, ownScriptOfText(*carried.text)), *carried.text)),
                  std::format("{}: {}", written.what, written.returned));
+
+        // It does the same where a unit's script has a variable for all by the name of one of its own.
+        const CarriedPart beside = CarriedOf(original, saved, {"visits", "wins", "seconds"});
+        REQUIRE(beside.text.has_value());
+        CHECK(!beside.text->contains("eternal integer Visits"));
+        CHECK(!beside.text->contains("eternal integer Wins"));
+        CHECK_EQ(std::format("{}: {}", written.what,
+                             PlayedPasses(withOwnPart(saved, ownScriptOfText(*beside.text)), *beside.text)),
+                 std::format("{}: {}", written.what, written.returned));
     }
 
     // One of the save's own names, kept from pass to pass here alone.
@@ -861,6 +920,12 @@ endmodule.
                      saved)
                .isWhole);
 
+    // The clock's own check gives a number, and does what a save's does too: done twice, that would be another thing.
+    constexpr std::string_view Beeps = "    if (Passes == 4) then\n      x = 3;\n      Beep;\n    endif;\n";
+    CHECK(!CarriedOf(WithAfter(saved, Tick, std::format("{}    ScenarioResult = 10 + x;\n", Beeps)),
+                     WithAfter(saved, Tick, Beeps))
+               .isWhole);
+
     // A name alone is one that a unit's script has from the mission's.
     const GameFileReader readOriginal = ReaderOf(WithAfter(saved, Variables, "  eternal integer Signal;\n"));
     const GameFileReader readSaved = ReaderOf(saved);
@@ -870,6 +935,30 @@ endmodule.
         carriedPart(ScriptOutline(script), ScriptOutline(copy), {.lines = {}, .last = {}, .used = {"signal"}}, "Test");
     REQUIRE(named.text.has_value());
     CHECK(named.text->contains("eternal integer Signal;"));
+
+    // One that a save's script keeps to itself: the own part can declare it for the units, and can't give it a value.
+    std::string shared = saved;
+    constexpr std::string_view Kept = "  static integer Passes;\n";
+    shared.replace(shared.find(Kept), Kept.size(), "  eternal integer Passes;\n");
+    const GameFileReader readShared = ReaderOf(shared);
+    const MissionScript passes(readShared, "mission");
+    const CarriedPart hidden =
+        carriedPart(ScriptOutline(passes), ScriptOutline(copy), {.lines = {}, .last = {}, .used = {"passes"}}, "Test");
+    CHECK(!hidden.isWhole);
+    REQUIRE(hidden.text.has_value());
+    CHECK(hidden.text->contains("eternal integer Passes;"));
+    CHECK(!hidden.text->contains("Passes = "));
+    // Where no unit asks for it, it is the same.
+    CHECK(!carriedPart(ScriptOutline(passes), ScriptOutline(copy), {}, "Test").text.has_value());
+}
+
+/// <summary>A name of a script's is changed wherever it is one, and to none that the script has.</summary>
+TEST_CASE("Solo read back: a script's names are changed where they are names")
+{
+    constexpr std::string_view Text = "// Visits\n  Visits = Visits2 + VISITS; // Visits\n  print(\"Visits\");\n";
+    CHECK_EQ(withNamesAfter(std::string(Text), {"visits"}, "My"),
+             "// Visits\n  MyVisits = Visits2 + MyVISITS; // Visits\n  print(\"Visits\");\n");
+    CHECK_EQ(withNamesAfter("Visits = MyVisits;", {"visits"}, "My"), "MyMyVisits = MyVisits;");
 }
 
 /// <summary>
@@ -1009,9 +1098,20 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     const MCEditorTestGame game("solo-numbered");
     game.TakeMapArchive();
     game.TakeUnitArchive();
+    // One unit has another type's body.
+    constexpr std::string_view Turkina = "878";
+    constexpr std::string_view Profile = "PM207360";
+    const auto bodyAt = [&Profile](const std::string& mission)
+    {
+        const size_t key = mission.rfind("ObjectNumber", mission.find(Profile));
+        return mission.find_first_of("0123456789", key);
+    };
+
     PutSolo(game, Room, AceHunt, AceHuntScript,
-            [&](std::string&, std::string& script)
+            [&](std::string& mission, std::string& script)
             {
+                const size_t body = bodyAt(mission);
+                mission.replace(body, mission.find_first_not_of("0123456789", body) - body, Turkina);
                 Put(script, "static integer      ScenarioResult;", "static integer Shouts;\r\n            ");
                 Put(script, "function init", Function);
                 Put(script, Returning, Call);
@@ -1042,6 +1142,8 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK(declared < own.find("function OwnPass;"));
     CHECK_EQ(own.find("integer Shouts;", declared + sizeof("eternal integer Shouts;")), std::string::npos);
     CHECK_EQ(scriptMistakeOf(CopyName, false, readerOf(files)).mistake.value_or("none"), "none");
+    const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
+    CHECK_EQ(copy.substr(bodyAt(copy), Turkina.size()), Turkina);
 
     OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);
@@ -1160,6 +1262,168 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK_EQ(more.own, Theirs);
     CHECK(more.isLost);
     CHECK(more.notes.contains(both + "_own.abi. Your copy keeps that file"));
+    constexpr std::string_view Differently = "The original calls it in its own way";
+    constexpr std::string_view Never = "The original does not call it";
+    CHECK(!more.notes.contains(Differently));
+    CHECK(!more.notes.contains(Never));
+
+    // One whose functions the script calls in its own way, or not at all: a copy calls each in every pass.
+    constexpr std::string_view Three = "function OwnStart;\r\ncode\r\n    Flag1 = FALSE;\r\nendfunction;\r\n"
+                                       "function OwnPass;\r\nvar\r\n    eternal boolean bombsdropped;\r\ncode\r\n"
+                                       "    Flag1 = TRUE;\r\nendfunction;\r\n"
+                                       "function OwnLast;\r\ncode\r\n    Flag2 = TRUE;\r\nendfunction;\r\n";
+    constexpr std::string_view Starts =
+        "            if (NOT OwnStarted) then\r\n                  OwnStarted = TRUE;\r\n"
+        "                  OwnStart;\r\n            endif;\r\n";
+    constexpr std::string_view Passes = "            OwnPass;\r\n";
+    constexpr std::string_view Lasts = "            OwnLast;\r\n";
+    constexpr std::string_view Guard = "            if (gametime > 300.0) then\r\n";
+    constexpr std::string_view GuardEnd = "            endif;\r\n";
+    const auto noteOf = [&](std::string_view room, const std::string& first, const std::string& atEnd)
+    {
+        const std::string number = std::format("{}{}", room, NumberSuffix);
+        PutSolo(
+            game, room, AceHunt, AceHuntScript,
+            [&](std::string&, std::string& script)
+            {
+                Put(script, "static integer      ScenarioResult;", "static boolean OwnStarted;\r\n            ");
+                Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", number));
+                Put(script, "            //---------------------------------------\r\n            // Structure", first);
+                Put(script, Returning, atEnd);
+            },
+            {{number + "_own.abi", std::string(Three)}});
+        MapDocument opened;
+        OpenSolo(opened, room);
+        const std::string notes = NotesOf(opened);
+        std::string said;
+
+        for (const std::string_view function : {"OwnStart", "OwnPass", "OwnLast"})
+        {
+            const std::string about = std::format("To have {} as in the original", function);
+            const size_t at = notes.find(about);
+            const std::string note = at != std::string::npos ? notes.substr(at, notes.find('\n', at) - at) : "";
+            said += note.contains(Differently) ? "differently " : note.contains(Never) ? "never " : "same ";
+        }
+
+        CHECK((opened.isScriptLost || said == "same same same "));
+        return said;
+    };
+
+    const auto joined = [](std::initializer_list<std::string_view> parts)
+    {
+        std::string text;
+        std::ranges::for_each(parts, [&text](std::string_view part) { text += part; });
+        return text;
+    };
+
+    CHECK_EQ(noteOf("whole", joined({Starts, Passes}), joined({Lasts})), "same same same ");
+    CHECK_EQ(noteOf("guarded", joined({Starts, Guard, Passes, GuardEnd}), joined({Guard, Lasts, GuardEnd})),
+             "same differently differently ");
+    CHECK_EQ(noteOf("moved", joined({Lasts}), joined({"            OwnStart;\r\n", Passes})),
+             "differently differently differently ");
+    CHECK_EQ(noteOf("twice", joined({Passes, Passes}), ""), "never differently never ");
+    CHECK_EQ(noteOf("early", joined({Passes, Starts}), joined({Lasts})), "same differently same ");
+    // OwnStart in each pass: nothing says that it was called, or that is forgotten.
+    CHECK_EQ(noteOf("unsaid",
+                    joined({"            if (NOT OwnStarted) then\r\n", "                  OwnStart;\r\n", GuardEnd,
+                            Passes}),
+                    joined({Lasts})),
+             "differently same same ");
+    CHECK_EQ(noteOf("forgets", joined({Starts, Passes}), joined({Lasts, "            OwnStarted = FALSE;\r\n"})),
+             "differently same same ");
+    // The copy calls all three, as it says.
+    const SoloCopy every = CopyOf(game, "twice");
+    CHECK(every.script.contains(joined({Starts, Passes})));
+    CHECK(every.script.contains(Lasts));
+    MapDocument everyDocument;
+    OpenFinished(everyDocument, game, "copyoftwice");
+    CHECK_EQ(everyDocument.isScriptLost ? NotesOf(everyDocument) : "", "");
+    CHECK(!NotesOf(everyDocument).contains(Never));
+}
+
+/// <summary>The game stops as a mission starts at a train whose first car isn't along its track: one that the copy can't have
+/// takes the others with it.</summary>
+TEST_CASE("Solo read back: a train without its first car is not in a copy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Engine = "\"engine\"";
+    const MCEditorTestGame game("solo-train");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto readWith = [&game](std::string_view room, std::string_view file, std::string_view by)
+    {
+        PutSolo(game, room, "mis0205", "mis0205",
+                [&](std::string& mission, std::string&)
+                {
+                    const size_t at = mission.find(file);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, file.size(), by);
+                });
+        MapDocument document;
+        OpenSolo(document, room);
+        return std::pair(missionOf(*document.map).TrainCars.size(), NotesOf(document));
+    };
+
+    const auto [whole, saysNothing] = readWith("express", Engine, Engine);
+    CHECK_EQ(whole, 11);
+    CHECK(!saysNothing.contains("does not have"));
+    const auto [cars, notes] = readWith("special", Engine, "\"PV20500\"");
+    CHECK_EQ(cars, 0);
+    CHECK(
+        notes.contains("The first car of train 1 has a type that the editor does not have, \"PV20500\". Your copy does "
+                       "not have this train."));
+    CHECK(!notes.contains("Your copy will not have all of the mission"));
+    // Another car's place is only empty.
+    CHECK_EQ(readWith("short", "\"trainone\"", "\"PV20500\"").first, 10);
+}
+
+/// <summary>
+/// The game numbers a mission's units without the player's own places, and the orders' file has those numbers: a copy is
+/// read by the mission's, so one where they differ is said.
+/// </summary>
+TEST_CASE("Solo read back: units that the game gives other numbers than their mission are said")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-numbers");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto notesWith = [&game](std::string_view room, bool isPlayersFirst, bool hasOrders)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&](std::string& mission, std::string&)
+                {
+                    if (hasOrders)
+                    {
+                        Put(mission, "ul NumWarriors", "st BrainParameterFile = \"zzorders\"\r\n");
+                    }
+
+                    if (isPlayersFirst)
+                    {
+                        constexpr std::string_view Own = "b PlayerPart            = False";
+                        const size_t at = mission.find(Own, mission.find("[Part1]"));
+                        REQUIRE(at != std::string::npos);
+                        mission.replace(at, Own.size(), "b PlayerPart            = True");
+                    }
+                },
+                {{"warriors\\zzorders.fit",
+                  "FITini\r\n[Warrior2]\r\nul NumCells = 0\r\nul NumStaticVars = 0\r\nFITend\r\n"}});
+        MapDocument document;
+        OpenSolo(document, room);
+        return NotesOf(document);
+    };
+
+    constexpr std::string_view Said = "The game gives 7 units other numbers than the mission does";
+    CHECK(notesWith("first", true, true).contains(Said));
+    CHECK(!notesWith("alone", true, false).contains("other numbers"));
+    CHECK(!notesWith("last", false, true).contains("other numbers"));
 }
 
 /// <summary>
@@ -1212,6 +1476,122 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
                  : notes,
              "");
     CHECK(!notes.contains("more line"));
+}
+
+/// <summary>
+/// A unit's script can have a variable for all by the name of one that the mission keeps to itself, and it can have one from
+/// the mission that a save's script keeps to itself.
+/// </summary>
+TEST_CASE("Solo read back: a unit's script and the mission's have the same variables in common as before")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-common");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto copyWith = [&game](std::string_view room, std::string_view variable, std::string_view does,
+                                  const std::function<void(std::string & script)>& change)
+    {
+        const std::string guard = std::format("module zzguard : integer;\r\nvar\r\n    static integer Seen;\r\n{}"
+                                              "function Init;\r\ncode\r\nendfunction;\r\ncode\r\n{}"
+                                              "    return (1);\r\nendmodule.\r\n",
+                                              variable, does);
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&change](std::string& mission, std::string& script)
+                {
+                    constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                    const size_t at = mission.find(Brain);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, Brain.size(), "\"zzguard\"");
+                    change(script);
+                },
+                {{"warriors\\zzguard.abl", guard}});
+        return CopyOf(game, room);
+    };
+
+    // The mission's own Visits is another than the unit's: a function of the mission's counts in it.
+    const SoloCopy visits = copyWith(
+        "visits", "    eternal integer Visits;\r\n", "    Visits = Visits + 1;\r\n",
+        [](std::string& script)
+        {
+            Put(script, "static integer      ScenarioResult;", "integer Visits;\r\n            ");
+            Put(script, "function init", "function Visit;\r\ncode\r\n    Visits = Visits + 1;\r\nendfunction;\r\n\r\n");
+            Put(script, Returning,
+                "            Visit;\r\n            if (Visits == 1) then\r\n                  Flag8 = TRUE;\r\n"
+                "            endif;\r\n\r\n");
+        });
+    CHECK_EQ(visits.isLost ? visits.notes : "", "");
+    CHECK_EQ(visits.mistake, "none");
+    CHECK(visits.own.contains("Flag8 = TRUE;"));
+    CHECK(!visits.own.contains("eternal integer Visits;"));
+
+    // A save's script keeps the player's level to itself.
+    const SoloCopy level = copyWith("level", "", "    Seen = VictoryLevel;\r\n",
+                                    [](std::string& script)
+                                    {
+                                        constexpr std::string_view Level = "static integer      VictoryLevel;";
+                                        const size_t at = script.find(Level);
+                                        REQUIRE(at != std::string::npos);
+                                        script.replace(at, Level.size(), "eternal integer     VictoryLevel;");
+                                    });
+    CHECK(level.isLost);
+    CHECK(level.notes.contains("A part of the script needs another part that the editor cannot copy."));
+    CHECK_EQ(level.mistake, "none");
+    CHECK(level.own.contains("eternal integer VictoryLevel;"));
+}
+
+/// <summary>
+/// A unit's own script starts with the values its file gives it. A save writes the unit's number alone, so any other is
+/// said to be lost, but for a cell of its memory that the script's own start sets again.
+/// </summary>
+TEST_CASE("Solo read back: a value that a unit's script starts with is said to be lost")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-values");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto isSaid = [&game](std::string_view room, std::string_view starts, std::string_view values)
+    {
+        const std::string guard = std::format("module zzguard : integer;\r\nvar\r\n    static integer TargetID;\r\n"
+                                              "    static integer UnitNumber;\r\nfunction Init;\r\ncode\r\n{}"
+                                              "endfunction;\r\ncode\r\n    return (1);\r\nendmodule.\r\n",
+                                              starts);
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [](std::string& mission, std::string&)
+                {
+                    constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                    const size_t at = mission.find(Brain);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, Brain.size(), "\"zzguard\"");
+                },
+                {{"warriors\\zzguard.abl", guard},
+                 {std::format("warriors\\{}{}.fit", room, NumberSuffix),
+                  std::format("FITini\r\n[Warrior5]\r\n{}FITend\r\n", values)}});
+        MapDocument document;
+        OpenSolo(document, room);
+        const bool said = NotesOf(document).contains("starts with values from the file of the units' orders");
+        CHECK_EQ(std::format("{}: {}", room, document.isScriptLost), std::format("{}: {}", room, said));
+        return said;
+    };
+
+    constexpr std::string_view Static = "l NumCells = 0\r\nl NumStaticVars = 1\r\n\r\n[Warrior5Static0]\r\n"
+                                        "l Type = 0\r\nst Name = \"{}\"\r\nl Value = {}\r\n";
+    constexpr std::string_view Cell = "l NumCells = 1\r\nl NumStaticVars = 0\r\n\r\n[Warrior5Cell0]\r\n"
+                                      "l Cell = {}\r\nl MemType = 0\r\nl Value = 3\r\n";
+    constexpr std::string_view Library = "    #include_ \"ubinit.abi\"\r\n";
+    CHECK(!isSaid("number", "", std::format(Static, "UnitNumber", 5)));
+    CHECK(isSaid("another", "", std::format(Static, "UnitNumber", 7)));
+    CHECK(isSaid("target", "", std::format(Static, "TargetID", 896)));
+    CHECK(isSaid("cell", "", std::format(Cell, 2)));
+    CHECK(!isSaid("again", Library, std::format(Cell, 2)));
+    CHECK(isSaid("spare", Library, std::format(Cell, 45)));
 }
 
 /// <summary>
@@ -1271,6 +1651,27 @@ TEST_CASE("Solo read back: an objective to capture is the script's where that ca
                                  "            endif;\r\n\r\n");
                          }),
              static_cast<int32_t>(MCObjectiveKind::ByEvents));
+
+    // So where its map maker's own part does, in a file which that includes.
+    const std::string own = std::format("handed{}", NumberSuffix);
+    PutSolo(
+        game, "handed", "mis0206", "mis0206",
+        [&own](std::string&, std::string& script)
+        {
+            Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", own));
+            Put(script, "            //---------------------------------------\r\n            // Structure",
+                "            OwnPass;\r\n");
+        },
+        {{own + "_own.abi", "#include_ \"zzhand.abi\"\r\nfunction OwnPass;\r\ncode\r\n    Hand;\r\nendfunction;\r\n"},
+         {"zzhand.abi", "function Hand;\r\ncode\r\n    if (gametime > 600.0) then\r\n        setCaptured(193888);\r\n"
+                        "    endif;\r\nendfunction;\r\n"}});
+    MapDocument handed;
+    OpenSolo(handed, "handed");
+    const MCMissionSource mission = missionOf(*handed.map);
+    REQUIRE(!mission.Objectives[0].empty());
+    CHECK_EQ(static_cast<int32_t>(mission.Objectives[0].front().Do), static_cast<int32_t>(MCObjectiveKind::ByEvents));
+    // Its file stays as it is, so what decides the objective is the map maker's to write, and that is said.
+    CHECK(NotesOf(handed).contains("Your copy cannot decide them: make events that do."));
 }
 
 /// <summary>A script that couldn't be looked through isn't one without a mistake: which file isn't there is said.</summary>

@@ -155,7 +155,7 @@ bool EditorMap::viewToTile(int32_t viewX, int32_t viewY, int32_t* col, int32_t* 
     return *col >= 0 && *col < maxRow && *row >= 0 && *row < maxCol;
 }
 
-int32_t EditorMap::vertexElevation(int32_t col, int32_t row)
+int32_t EditorMap::vertexElevation(int32_t col, int32_t row) const
 {
     const EditorTile* tile = getTile(col - 1, row - 1);
     int32_t corner = 3;

@@ -21,7 +21,7 @@ inline constexpr const char* GMM_EXTENSION = ".gmm";
 /// (KeptMovement). The game doesn't read it.
 /// </summary>
 inline constexpr const char* KEPT_MOVEMENT_LINE = "b KeptMovement=1";
-/// <summary>What a single-player map says whose routes (.gmm) are the original's (MapDocument::takeRoutes).</summary>
+/// <summary>What such a map says too when its routes (.gmm) are of the movement map it has (MapDocument::takeRoutes).</summary>
 inline constexpr const char* KEPT_ROUTES_LINE = "b KeptRoutes=1";
 /// <summary>The editor's folder under the game folder, and FitAbl's database in it.</summary>
 inline constexpr const char* TEDITOR_FOLDER = "Teditor";

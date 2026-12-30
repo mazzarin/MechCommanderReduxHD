@@ -19,32 +19,48 @@ namespace MCMissionWords
                                                              "north", "northwest", "west", "southwest"};
 }
 
-/// <summary>How a drop zone's four units stand: each of them a place in MCMissionWords::Ways.</summary>
+namespace MCDropZone
+{
+    /// <summary>The units after the first.</summary>
+    inline constexpr size_t Others = 3;
+    inline constexpr int32_t Units = static_cast<int32_t>(Others) + 1;
+
+    /// <summary>A unit's place from the first one's in the world's units: X with the map's columns, Y against its rows.</summary>
+    struct Offset
+    {
+        int32_t X = 0;
+        int32_t Y = 0;
+
+        bool operator==(const Offset&) const = default;
+    };
+
+    using Square = std::array<Offset, Others>;
+}
+
+/// <summary>How a drop zone's four units stand: the ways are places in MCMissionWords::Ways.</summary>
 struct MCDropZoneFormation
 {
     /// <summary>The way all four face.</summary>
     int32_t Facing = 0;
     /// <summary>The way the square goes from the first of them, which stands at the zone's place.</summary>
     int32_t Square = 0;
+    /// <summary>A solo mission's: how many units the player may bring here.</summary>
+    int32_t Units = MCDropZone::Units;
+    /// <summary>A solo mission's: the first unit's place from the middle of the zone's cell.</summary>
+    MCDropZone::Offset First;
+    /// <summary>A solo mission's: the others' places from the first one's, where they aren't the square's.</summary>
+    std::optional<MCDropZone::Square> Rest;
+
+    /// <summary>The others' places from the first one's.</summary>
+    const MCDropZone::Square& Places() const;
 
     bool operator==(const MCDropZoneFormation&) const = default;
 };
 
 namespace MCDropZone
 {
-    /// <summary>The units after the first.</summary>
-    inline constexpr size_t Others = 3;
     inline constexpr int32_t WholeTurn = 360;
     inline constexpr int32_t DegreesAWay = WholeTurn / static_cast<int32_t>(MCMissionWords::Ways.size());
-
-    /// <summary>A unit's place from the first one's in the world's units: X with the map's columns, Y against its rows.</summary>
-    struct Offset
-    {
-        int32_t X;
-        int32_t Y;
-    };
-
-    using Square = std::array<Offset, Others>;
 
     /// <summary>
     /// The squares by the way they go. 1998's own: its editor's "Diamond" has all but the one that goes north, which its
@@ -92,4 +108,9 @@ namespace MCDropZone
         const int32_t turned = (degrees % WholeTurn + WholeTurn) % WholeTurn;
         return turned % DegreesAWay == 0 ? std::optional(turned / DegreesAWay) : std::nullopt;
     }
+}
+
+inline const MCDropZone::Square& MCDropZoneFormation::Places() const
+{
+    return Rest.has_value() ? *Rest : MCDropZone::Squares[static_cast<size_t>(Square)];
 }

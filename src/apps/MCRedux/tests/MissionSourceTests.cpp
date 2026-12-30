@@ -544,7 +544,7 @@ namespace
                     case MCUnitOrder::Escort:
                     {
                         orders.Target = i > 0 ? "unit 0" : "";
-                        orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(8) : 0;
+                        orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(MCEscortDirection::Most + 1) : 0;
                         break;
                     }
                     default:
@@ -718,7 +718,7 @@ TEST_CASE("an escort's side is the degrees the game turns from the way its unit 
 {
     for (int32_t side = 0; side < static_cast<int32_t>(MCMissionWords::Directions.size()); side++)
     {
-        CHECK_EQ(MCEscortDirection::Of(MCEscortDirection::Degrees(side)), side);
+        CHECK_EQ(MCEscortDirection::Of(MCEscortDirection::Sides[static_cast<size_t>(side)]), side);
     }
 
     // What 1998's editor wrote, whichever of its eight was chosen.
@@ -727,7 +727,7 @@ TEST_CASE("an escort's side is the degrees the game turns from the way its unit 
         CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(MCEscortDirection::Of(place))], "ahead");
     }
 
-    CHECK_EQ(MCEscortDirection::Degrees(2), 270);
+    CHECK_EQ(MCEscortDirection::InTurn(-MCEscortDirection::Sides[1]), MCEscortDirection::Sides.back());
 }
 
 TEST_CASE("a mission written by hand reads as what it says")
@@ -763,7 +763,7 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(mission.FindUnit("shadow")->get().RepairsAt, 0);
     CHECK(guard->get().FocusFire);
     CHECK(!breacher->get().FocusFire);
-    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 5);
+    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, MCEscortDirection::Sides[5]);
     REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
     CHECK(mission.Objectives[0][0].Marker);
     CHECK(!mission.Objectives[0][1].Primary);
@@ -1112,6 +1112,27 @@ TEST_CASE("a mission's drop zone has a facing and a square of its own")
              "5: drop zones, 0: \"square\" must be \"south\", \"southeast\", \"east\", \"northeast\", \"north\", "
              "\"northwest\", \"west\" or \"southwest\"");
     CHECK_EQ(MistakesWith("[45, 180]", "{ \"facing\": \"north\" }", Text), "5: drop zones, 0: \"at\" is missing");
+    // Of a solo mission alone: how many units it takes, and where they are.
+    const std::string special = MCMissionText(
+        [&reading]
+        {
+            MCMissionSource mission = reading.Mission;
+            mission.DropZones[0][0].Formation = {
+                .Units = 2, .First = {.X = 17, .Y = -3}, .Rest = MCDropZone::Square{{{0, -200}, {0, -400}, {0, -600}}}};
+            return mission;
+        }(),
+        Text);
+    CHECK(special.contains(R"("units": 2, "shift x": 17, "shift y": -3, "others": [[0, -200], [0, -400], [0, -600]])"));
+    const MCMissionReading specialRead = MCReadMission(special);
+    CHECK(specialRead.Mistakes.empty());
+    const MCDropZoneFormation& formation = specialRead.Mission.DropZones[0][0].Formation;
+    CHECK_EQ(formation.Units, 2);
+    CHECK((formation.First == MCDropZone::Offset{.X = 17, .Y = -3}));
+    CHECK((formation.Places() == MCDropZone::Square{{{0, -200}, {0, -400}, {0, -600}}}));
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"units\": 5 }", Text),
+             "5: drop zones, 0: \"units\" must be a whole number from 1 to 4");
+    CHECK_EQ(MistakesWith("[45, 180]", "{ \"at\": [45, 180], \"others\": [[0, -200], [0, -400]] }", Text),
+             "5: drop zones, 0: \"others\" must be 3 places [x, y] in [ ], each number from -5000 to 5000");
     // The degrees of a mission's file are the ways', any turns off.
     CHECK_EQ(MCDropZone::WayOf(-135).value_or(-1), 5);
     CHECK_EQ(MCDropZone::WayOf(180 + 360).value_or(-1), 4);

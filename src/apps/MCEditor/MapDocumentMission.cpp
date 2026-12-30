@@ -56,13 +56,17 @@ namespace
     /// </summary>
     constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
     constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
+    /// <summary>Said of a mission without its text whose last save was a Quick Save: the game's files are older.</summary>
+    constexpr const char* LOST_QUICK_SAVE = "This mission has a Quick Save that is newer than its last full save. The "
+                                            "editor cannot read it without the text "
+                                            "file of the mission. You see the mission as the last full save made it.";
+    /// <summary>Said of a save that would go over what starts another map maker's mission.</summary>
+    constexpr const char* TAKEN_LAUNCH =
+        "%s starts a different mission, by a different map maker. Save this map by a different name.";
     /// <summary>Said of a save whose units' orders would go over a script that somebody wrote.</summary>
     constexpr const char* TAKEN_ORDERS_SCRIPT =
         "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
         "another name.";
-    /// <summary>Said of one whose orders would go over the script that a unit has as its own.</summary>
-    constexpr const char* UNITS_ORDERS_SCRIPT =
-        "%s.abl is the script of a unit, and this mission's orders need that name. Give the script another name.";
     /// <summary>Said of a map that isn't opened, as the map command writes it.</summary>
     constexpr const char* MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Open it again when that has finished.";
@@ -92,6 +96,7 @@ namespace
     {
         CString name;
         bool match = false;
+        CString script;
     };
 
     /// <summary>The database's missions by their names in lower case.</summary>
@@ -105,7 +110,9 @@ namespace
         {
             CString key = missions.m_MissionName;
             key.MakeLower();
-            rows.try_emplace(key, MissionRow{.name = missions.m_MissionName, .match = missions.m_Multiplayer != FALSE});
+            rows.try_emplace(key, MissionRow{.name = missions.m_MissionName,
+                                             .match = missions.m_Multiplayer != FALSE,
+                                             .script = missions.m_ScriptFileName});
         }
 
         return rows;
@@ -524,12 +531,28 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 if (back->OwnPart.has_value())
                 {
                     _scriptAsOpened.emplace(back->OwnPart->begin(), back->OwnPart->end());
+
+                    // The file it is in already is the map maker's to change while the map is open.
+                    if (hasFiles)
+                    {
+                        nameDocument(fitPath);
+                    }
+                }
+
+                if (isSoloOfRows && FileStamp::of(QuickOrdersPath(row->second.script)) != FileStamp{})
+                {
+                    readBackNotes->insert(readBackNotes->begin(), LOST_QUICK_SAVE);
                 }
             }
             else
             {
                 ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
             }
+        }
+
+        if (finished.has_value())
+        {
+            _openedBy = isAnothers ? CString(room.c_str()) : mission;
         }
 
         if (finished.has_value() || isPackedText)
@@ -781,6 +804,20 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
            ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
 }
 
+bool MapDocument::mayTakeLaunch(const CString& name)
+{
+    if (_openedBy.CompareNoCase(name) == 0 || !isLaunchOfAnother(name, map->isMatchMap()))
+    {
+        return true;
+    }
+
+    const CString path = launchFilesOf(name, map->isMatchMap()).front();
+    CString message;
+    message.Format(TAKEN_LAUNCH, static_cast<LPCTSTR>(path.Mid(path.ReverseFind('\\') + 1)));
+    ask(message, MB_OK | MB_ICONWARNING);
+    return false;
+}
+
 bool MapDocument::mayWriteOrdersScript(const CString& name)
 {
     const bool may = map->mayWriteOrdersScript(name);
@@ -788,8 +825,7 @@ bool MapDocument::mayWriteOrdersScript(const CString& name)
     if (!may)
     {
         CString message;
-        message.Format(map->isOrdersScriptOfUnit(name) ? UNITS_ORDERS_SCRIPT : TAKEN_ORDERS_SCRIPT,
-                       static_cast<LPCTSTR>(ordersScriptOf(name)));
+        message.Format(TAKEN_ORDERS_SCRIPT, static_cast<LPCTSTR>(ordersScriptOf(name)));
         ask(message, MB_OK | MB_ICONWARNING);
     }
 

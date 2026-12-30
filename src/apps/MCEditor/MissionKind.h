@@ -34,6 +34,12 @@ std::vector<CString> launchFilesOf(const CString& name, bool isMatch);
 /// </summary>
 std::vector<CString> ownLaunchFilesOf(const CString& name, bool isMatch);
 
+/// <summary>
+/// Whether what starts the match map, or the solo mission, <paramref name="name"/> is there and starts another: another map
+/// maker's, whose files are called the same.
+/// </summary>
+bool isLaunchOfAnother(const CString& name, bool isMatch);
+
 /// <summary>A briefing and the mission it's of.</summary>
 struct BriefingOwner
 {

@@ -4,9 +4,13 @@
 #include "EditorFiles.h"
 #include "MissionScriptText.h"
 #include "lib/MCFitText.h"
+#include "lib/packet.h"
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
+#include "object/MCBaseObject.h"
 
+#include <algorithm>
+#include <array>
 #include <format>
 
 namespace
@@ -15,6 +19,8 @@ namespace
     constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles";
     constexpr std::string_view PILOTS_FOLDER = "data\\missions\\warriors";
     constexpr std::string_view PROFILE_EXTENSION = ".fit";
+    /// <summary>The game's types, by their numbers.</summary>
+    constexpr const char* BODIES = "data\\objects\\object2.pak";
     /// <summary>1998's two shops, under Teditor, by <see cref="MCShopStart"/>.</summary>
     constexpr std::string_view SHOP_FILES[] = {"teditor\\issolo.pur", "teditor\\clansolo.pur"};
 
@@ -26,6 +32,20 @@ namespace
     std::string pilotPathOf(std::string_view name)
     {
         return std::format("{}\\{}{}", PILOTS_FOLDER, name, PROFILE_EXTENSION);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="pilot"/> has all that the game reads of one of the player's (MCLogWarriorList::AddWarrior):
+    /// it stops at one without.
+    /// </summary>
+    bool isPlayers(const MCFitText& pilot)
+    {
+        constexpr std::string_view General = "General";
+        constexpr std::array<std::string_view, 8> Entries = {"Name",       "NameIndex",  "Callsign", "Picture",
+                                                             "pilotVideo", "pilotAudio", "Brain",    "paintScheme"};
+        return std::ranges::all_of(Entries, [&](std::string_view entry)
+                                   { return !pilot.Value(General, entry).value_or(std::string()).empty(); }) &&
+               pilot.HasBlock("PersonalityTraits") && pilot.HasBlock("Skills");
     }
 
     bool isLooseAlone(const GameFiles& files, const std::string& path)
@@ -70,6 +90,22 @@ bool MissionStock::hasProfile(std::string_view name) const
     return has(profilePathOf(name));
 }
 
+std::optional<bool> MissionStock::isMechBody(int32_t number) const
+{
+    PacketFile types;
+
+    if (types.open(_files.folder() + BODIES) != NO_ERR || number < 0 || number >= types.getNumPackets())
+    {
+        return std::nullopt;
+    }
+
+    const std::vector<uint8_t> type = PacketBytes(types, number);
+    const int32_t kind =
+        FitText({reinterpret_cast<const char*>(type.data()), type.size()}).whole("ObjectClass", "ObjectTypeNum");
+    const bool isMech = kind == static_cast<int32_t>(MCObjectClass::BattleMech);
+    return isMech || kind == static_cast<int32_t>(MCObjectClass::GroundVehicle) ? std::optional(isMech) : std::nullopt;
+}
+
 bool MissionStock::hasPilot(std::string_view name) const
 {
     return has(pilotPathOf(name));
@@ -78,7 +114,7 @@ bool MissionStock::hasPilot(std::string_view name) const
 bool MissionStock::isPlayersPilot(std::string_view name) const
 {
     const std::optional<std::string> text = read(pilotPathOf(name));
-    return text.has_value() && MCFitText(*text).Value("General", "Brain").has_value();
+    return text.has_value() && isPlayers(MCFitText(*text));
 }
 
 std::optional<std::string> MissionStock::addedProfile(std::string_view name) const
@@ -129,7 +165,7 @@ const std::vector<MissionStock::Pilot>& MissionStock::pilots()
             const MCFitText pilot(text.value_or(std::string()));
             const std::string callsign = pilot.Value("General", "Callsign").value_or("");
 
-            if (!callsign.empty() && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
+            if (isPlayers(pilot) && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
             {
                 _pilots->push_back({.callsign = callsign,
                                     .profile = profile,

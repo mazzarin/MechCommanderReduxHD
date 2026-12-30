@@ -11,6 +11,8 @@
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
 
+#include <ranges>
+
 // What the map draws through a device context, over the picture EditorMap.cpp draws of its terrain and objects: the
 // footprints and cells, the marks, the selected vertices and the boxes. Apart from it so that the map itself builds
 // without Windows' drawing (mc_editor).
@@ -428,7 +430,7 @@ void EditorMap::drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& z
     };
 
     drawArrow({});
-    std::ranges::for_each(MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)], drawArrow);
+    std::ranges::for_each(zone.formation.Places() | std::views::take(zone.formation.Units - 1), drawArrow);
     SelectObject(dc, oldPen);
     DeleteObject(pen);
 }

@@ -20,7 +20,6 @@
 #include "MultiMap.h"
 #include "network/MCMapUnits.h"
 
-class EscortBrain;
 class GuardBrain;
 class MoverObject;
 class Objective;
@@ -240,6 +239,12 @@ protected:
     /// hasn't.
     /// </summary>
     int32_t squareIn(const std::string& block, bool& isExact);
+
+    /// <summary>
+    /// How the units of a solo mission's drop zone <paramref name="block"/>, on <paramref name="cell"/>, stand and how many
+    /// it takes, as they are; notes in <paramref name="hasDirections"/> ways the editor has none for.
+    /// </summary>
+    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections);
 
     /// <summary>
     /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face
@@ -600,16 +605,6 @@ protected:
     std::string placeOnGround(int32_t x, int32_t y) const;
 
     /// <summary>
-    /// The directions of the units that escort another, by the units' names. The 1998 editor's are its list's places, 0 to
-    /// 7, where the game takes degrees: a mission's text says all of those "ahead", and the map keeps the number.
-    /// </summary>
-    std::map<std::string, long> escortDirections() const;
-
-    void keepDirections(const std::map<std::string, long>& directions);
-
-    static EscortBrain* escortOf(const EditorObject& unit);
-
-    /// <summary>
     /// What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it. A solo
     /// mission has no teams.
     /// </summary>
@@ -633,6 +628,12 @@ protected:
 
     /// <summary>Says which lines a save writes in another order.</summary>
     void noteMoved(const std::vector<ScriptDifference>& moved);
+
+    /// <summary>
+    /// Says which functions of the map maker's own part the script doesn't call as a save's script does: that calls each one
+    /// the part has.
+    /// </summary>
+    void noteOwnCalls();
 
     /// <summary>Whether <paramref name="difference"/> is in a note of its own (<see cref="_noted"/>).</summary>
     bool isNoted(const ScriptDifference& difference) const;
@@ -673,6 +674,8 @@ protected:
     FitText _fit;
     /// <summary>The file of the units' orders.</summary>
     FitText _orders{{}};
+    /// <summary>The name of the file of the units' orders; empty for a mission without one.</summary>
+    std::string _ordersFile;
 
     /// <summary>The game's units and parts, once a unit has equipment of its own.</summary>
     std::optional<MissionStock> _stock;

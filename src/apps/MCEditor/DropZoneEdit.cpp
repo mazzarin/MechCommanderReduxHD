@@ -64,8 +64,17 @@ std::unique_ptr<DropZoneAction> formDropZones(const std::string& name, EditorMap
 {
     const auto formed = [&choice](const EditorObject* zone)
     {
-        return MCDropZoneFormation{.Facing = choice.facing.value_or(zone->formation.Facing),
-                                   .Square = choice.square.value_or(zone->formation.Square)};
+        MCDropZoneFormation formation = zone->formation;
+        formation.Facing = choice.facing.value_or(formation.Facing);
+
+        // Another square in place of the places they had.
+        if (choice.square.value_or(formation.Square) != formation.Square)
+        {
+            formation.Square = *choice.square;
+            formation.Rest.reset();
+        }
+
+        return formation;
     };
 
     if (!MCDropZone::IsWay(choice.facing.value_or(0)) || !MCDropZone::IsWay(choice.square.value_or(0)) ||

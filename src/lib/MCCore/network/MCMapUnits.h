@@ -122,11 +122,12 @@ struct MCUnitToGroup
 /// The force groups of <paramref name="units"/>, as 1998's editor gave them at save, each side's apart, in
 /// <paramref name="groups"/> groups a side: the units an objective names share its group (the first free one); the
 /// others fill the first group no objective has, up to 12. Original behaviour: a unit several objectives name is put
-/// in each one's group, the last one winning, and counts in every group (so a group may be left with no unit in it or
-/// with gaps in its roles); objectives' groups have no size limit (the mission's writer refuses one past 12).
+/// in each one's group, the last one winning, and counts in every group (so a group may be left with no unit in it);
+/// objectives' groups have no size limit (the mission's writer refuses one past 12).
 /// Port-only (Redux HD): a unit that keeps its place has that, the first of two that keep the same, and the others go in
-/// groups that have none of those. Those that join the player are all in <see cref="MCPlayersUnitGroup"/>, first the ones
-/// that keep a place there.
+/// groups that have none of those. Only a group with such a unit has gaps in its roles. Those that join the player are all
+/// in <see cref="MCPlayersUnitGroup"/>, first the ones that keep a place there. A unit that no group has room for has the
+/// group -1.
 /// </summary>
 std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, int32_t groups);
 

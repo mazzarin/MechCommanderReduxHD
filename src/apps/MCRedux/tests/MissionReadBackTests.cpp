@@ -790,10 +790,12 @@ TEST_CASE("Mission read back: a building is known by its place in the map's file
         readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
                         Renumbered(SavedReader(game), numbers.Building, numbers.Other));
     REQUIRE(back.has_value());
-    CHECK_EQ(LinesOf(back->Notes),
-             std::format("The script uses building number {}, which the game does not have. The editor reads it as the "
-                         "Missile Turret at [238, 112].\n",
-                         numbers.Other));
+    CHECK_EQ(
+        LinesOf(back->Notes),
+        std::format("The script uses building number {}, which the game does not have, thus nothing occurs. The "
+                    "editor reads it as the Missile Turret at [238, 112]. In your copy, the script has its effect on "
+                    "that building.\n",
+                    numbers.Other));
 }
 
 /// <summary>
@@ -1709,8 +1711,8 @@ TEST_CASE("Mission read back: an escort's direction and tactic keep their number
                             [&](std::string_view path) { return lowerOf(path) == orders ? before : read(path); });
         REQUIRE(back.has_value());
         CHECK_EQ(LinesOf(back->Notes), "");
-        CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(back->Mission.Units.front().Orders.Direction)],
-                 "ahead");
+        CHECK_EQ(back->Mission.Units.front().Orders.Direction, place);
+        CHECK_EQ(MCEscortDirection::Of(place), 0);
         CHECK_EQ(back->Mission.Units.front().Orders.Tactic, tactic);
 
         REQUIRE(document.saveAll(game.MapPath(YardMap), true));

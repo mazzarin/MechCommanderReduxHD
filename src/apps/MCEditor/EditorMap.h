@@ -2,10 +2,12 @@
 
 #include <array>
 #include <list>
+#include <map>
 #include <functional>
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "EditorFiles.h"
@@ -204,6 +206,7 @@ public:
 
     /// <summary>The tile at (<paramref name="col"/>, <paramref name="row"/>), or null outside the map.</summary>
     EditorTile* getTile(int32_t col, int32_t row);
+    const EditorTile* getTile(int32_t col, int32_t row) const;
     /// <summary>
     /// Which side of the play area's edges tile (<paramref name="col"/>, <paramref name="row"/>) lies on: inside when
     /// exactly one of two edge tests holds and the tile isn't a corner tile, on the edge when it lies on either line.
@@ -355,11 +358,6 @@ public:
     /// (<see cref="writeUnits"/>) over one that somebody wrote.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
-    /// <summary>
-    /// Port-only (Redux HD): whether a unit has as its own script the one a save of the mission <paramref name="name"/>
-    /// writes the orders in: one read back from the game's files, whose orders are nowhere else.
-    /// </summary>
-    bool isOrdersScriptOfUnit(const CString& name) const;
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -385,7 +383,7 @@ public:
     /// Port-only (Redux HD): where the four units of <paramref name="zone"/> start, the first at the zone's place, as its
     /// mission's file gives them (<see cref="writeDropZones"/>, FitAbl::writeDropZoneOffsets).
     /// </summary>
-    std::array<MCScriptPlace, 1 + MCDropZone::Others> dropZonePlaces(const EditorObject& zone) const;
+    std::vector<MCScriptPlace> dropZonePlaces(const EditorObject& zone) const;
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -565,7 +563,7 @@ public:
     const MoverObject* moverNumbered(int32_t side, int32_t forceGroup, int32_t role) const;
     /// <summary>
     /// The map block and the vertex (tile) in it of <paramref name="object"/>'s cell, the way the database numbers
-    /// structures.
+    /// structures; those the map's file has it by, while it has its place there (<see cref="filePlaceOf"/>).
     /// </summary>
     /// <remarks>0x0045c080.</remarks>
     void blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const;
@@ -683,7 +681,7 @@ public:
     /// </summary>
     /// <returns>The elevation; 0x7fffffff off the map.</returns>
     /// <remarks>0x00453160.</remarks>
-    int32_t vertexElevation(int32_t col, int32_t row);
+    int32_t vertexElevation(int32_t col, int32_t row) const;
     /// <summary>
     /// Adds vertex (<paramref name="col"/>, <paramref name="row"/>) to <see cref="selectedVertices"/>, or when it is
     /// there already removes it unless <paramref name="keep"/>.
@@ -946,6 +944,32 @@ public:
     /// written back as they were.
     /// </summary>
     std::vector<KeptObject> keptObjects;
+
+    /// <summary>
+    /// Port-only (Redux HD): where a single-player map's file has an object, which the editor shows in the middle of a cell:
+    /// its block, its vertex there and how far it is from that in the view. 1998's campaigns have objects anywhere, some of
+    /// them by the vertex of a tile beside their own, and a save put each in the middle of its cell.
+    /// </summary>
+    struct FilePlace
+    {
+        int32_t block = 0;
+        int32_t vertex = 0;
+        int16_t offsetX = 0;
+        int16_t offsetY = 0;
+        /// <summary>The ground's heights there when it was read (<see cref="heightsBy"/>).</summary>
+        std::array<int32_t, 5> heights{};
+    };
+
+    /// <summary>The heights of the corners of the tile that a cell is on, and of the vertex (a tile's) in a block.</summary>
+    std::array<int32_t, 5> heightsBy(int32_t cellCol, int32_t cellRow, int32_t block, int32_t vertex) const;
+    /// <summary>The cell of an object, and its group and type in the object library.</summary>
+    using PlacedObject = std::tuple<int32_t, int32_t, int32_t, int32_t>;
+    static PlacedObject placedObject(const EditorObject& object);
+    /// <summary>
+    /// The place of <paramref name="object"/> in the file; none for one that has moved, or that the ground has changed under.
+    /// </summary>
+    std::optional<FilePlace> filePlaceOf(const EditorObject& object) const;
+    std::map<PlacedObject, FilePlace> filePlaces;
     /// <summary>
     /// Port-only (Redux HD): the numbers the objects have in the map's file, as it was last read or written.
     /// </summary>

@@ -241,9 +241,19 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
     {
         addMapFiles(FULL_SAVE_MAP_FILES);
     }
-    else if (!map->keptMovement.isEmpty())
+    else
     {
-        files.push_back({base + DAT_EXTENSION, EditorFileWrite::Alone});
+        const bool takesRoutes = takesRoutesAlong(base);
+
+        if (takesRoutes || !map->keptMovement.isEmpty())
+        {
+            files.push_back({base + DAT_EXTENSION, EditorFileWrite::Alone});
+        }
+
+        if (takesRoutes)
+        {
+            files.push_back({base + GMM_EXTENSION, EditorFileWrite::Alone});
+        }
     }
 
     if (withMission)
@@ -318,8 +328,9 @@ bool MapDocument::mayBeSaved(const CString& path, bool withMission, MissionSave 
 {
     const CString name = mapNameOf(withoutExtension(path));
     return (missionName().CompareNoCase(name) != 0 || mayReplaceFiles(withMission)) &&
-           (!withMission || (mayTakeBriefings(name) && checkMission(name) && mayReplaceText(name) &&
-                             mayTakeOwnScript(name) && (save != MissionSave::Full || mayWriteOrdersScript(name))));
+           (!withMission ||
+            (mayTakeBriefings(name) && checkMission(name) && mayReplaceText(name) && mayTakeOwnScript(name) &&
+             mayTakeLaunch(name) && (save != MissionSave::Full || mayWriteOrdersScript(name))));
 }
 
 bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave save)
@@ -398,6 +409,25 @@ void MapDocument::findWaysOut()
 {
     const ScenarioMap* movement = movementNow();
     map->waysOut = movement != nullptr ? waysOutOf(*map, *movement) : std::vector<MCScriptPlace>();
+}
+
+bool MapDocument::takesRoutesAlong(const CString& base)
+{
+    return _routesAsOpened.has_value() && FileStamp::of(base + GMM_EXTENSION) == FileStamp{} && isMovementAsOpened();
+}
+
+bool MapDocument::writeRoutes(const CString& gmmName, const std::vector<uint8_t>& routes)
+{
+    CFile gmmFile;
+
+    if (!gmmFile.Open(gmmName, PATH_MAP_OPEN_FLAGS))
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, gmmName);
+        return false;
+    }
+
+    gmmFile.Write(routes.data(), static_cast<UINT>(routes.size()));
+    return true;
 }
 
 bool MapDocument::writeMovement(const CString& datName)
@@ -483,22 +513,21 @@ bool MapDocument::writeMap(const CString& base, MissionSave save)
     // Port-only (Redux HD): a map with movement of its own says so, and has its file with every save, a Quick Save's too:
     // what the editor would make of the ground alone is another (KeptMovement).
     const bool isMovementKept = !map->keptMovement.isEmpty();
-    // A Quick Save leaves the routes that are there: the original's, if they were and the movement map they are of stays.
-    const auto areRoutesThere = [&fitName]
+    const bool takesRoutes = save == MissionSave::Quick && takesRoutesAlong(base);
+
+    if (isMovementKept)
     {
-        const std::vector<uint8_t> there = FileBytes(fitName).value_or(std::vector<uint8_t>());
-        return std::string_view(reinterpret_cast<const char*>(there.data()), there.size()).contains(KEPT_ROUTES_LINE);
-    };
+        // A full save writes the routes too. A Quick Save leaves those that are there.
+        const auto areRoutesThere = [&fitName]
+        {
+            const std::vector<uint8_t> there = FileBytes(fitName).value_or(std::vector<uint8_t>());
+            return std::string_view(reinterpret_cast<const char*>(there.data()), there.size())
+                .contains(KEPT_ROUTES_LINE);
+        };
 
-    const bool areRoutesKept = save == MissionSave::Full
-                                   ? isMovementAsOpened()
-                                   : areRoutesThere() && (!isMovementKept || isMovementAsOpened());
+        CString lines = KEPT_MOVEMENT_LINE;
 
-    if (isMovementKept || areRoutesKept)
-    {
-        CString lines = isMovementKept ? KEPT_MOVEMENT_LINE : KEPT_ROUTES_LINE;
-
-        if (isMovementKept && areRoutesKept)
+        if (save == MissionSave::Full || takesRoutes || (areRoutesThere() && isMovementAsOpened()))
         {
             lines += CString("\r\n") + KEPT_ROUTES_LINE;
         }
@@ -508,7 +537,12 @@ bool MapDocument::writeMap(const CString& base, MissionSave save)
         settings.Replace(FIT_END, end);
     }
 
-    if (isMovementKept && !writeMovement(base + DAT_EXTENSION))
+    if ((isMovementKept || takesRoutes) && !writeMovement(base + DAT_EXTENSION))
+    {
+        return false;
+    }
+
+    if (takesRoutes && !writeRoutes(base + GMM_EXTENSION, _routesAsOpened->Routes))
     {
         return false;
     }
@@ -1064,6 +1098,7 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownProfiles),
                                [&own](const MoverObject* unit) { return own.of(unit); });
         writer.ownPilots = pilotFilesOf(*map);
+        writer.ownBodies = bodiesOf(*map);
 
         tellWriter(writer, *map, ownScriptOf(name));
 

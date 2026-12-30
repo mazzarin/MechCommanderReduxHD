@@ -3,6 +3,7 @@
 #include "mission/MCDropZone.h"
 #include "mission/MCMissionForce.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -112,4 +113,25 @@ public:
     int32_t animation = 0;
     /// <summary>Port-only (Redux HD): how the units of a drop zone stand (DropZoneEdit.h changes it).</summary>
     MCDropZoneFormation formation;
+    /// <summary>The cell the zone had when its formation's First was set.</summary>
+    std::array<int32_t, 2> formedAt{};
+
+    /// <summary>
+    /// Port-only (Redux HD): gives a drop zone <paramref name="standing"/>, whose First is from the middle of the cell it has.
+    /// </summary>
+    void form(const MCDropZoneFormation& standing)
+    {
+        formation = standing;
+        formedAt = {cellCol, cellRow};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): how a drop zone's units stand now: the first of one that was moved is in the middle of its cell.
+    /// </summary>
+    MCDropZoneFormation standing() const
+    {
+        MCDropZoneFormation now = formation;
+        now.First = formedAt == std::array{cellCol, cellRow} ? now.First : MCDropZone::Offset{};
+        return now;
+    }
 };

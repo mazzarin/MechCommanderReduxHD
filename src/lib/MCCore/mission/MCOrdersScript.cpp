@@ -1076,8 +1076,8 @@ code
                     _text.Line(level, std::format("if (HasLeft({})) then", MCPartInScript(order.Target)));
                     _text.Line(level + 1, "Over = TRUE;");
                     _text.Line(level, "else");
-                    OverAfter(level + 1, std::format("Escort({}, {}.0)", MCPartInScript(order.Target),
-                                                     MCEscortDirection::Degrees(order.Direction)));
+                    OverAfter(level + 1,
+                              std::format("Escort({}, {}.0)", MCPartInScript(order.Target), order.Direction));
                     _text.Line(level, "endif;");
                     break;
                 }
@@ -1124,12 +1124,13 @@ code
 
             if (order.UntilDestroyed != 0)
             {
-                over(MCOrderCause::Destroyed, std::format("isDeadOrFled({0}) OR HasLeft({0})", order.UntilDestroyed));
+                over(MCOrderCause::Destroyed,
+                     std::format("isDeadOrFled({0}) OR HasLeft({0})", MCPartInScript(order.UntilDestroyed)));
             }
 
             if (order.UntilCaptured != 0)
             {
-                over(MCOrderCause::Captured, std::format("isCaptured({}) > 0", order.UntilCaptured));
+                over(MCOrderCause::Captured, std::format("isCaptured({}) > 0", MCPartInScript(order.UntilCaptured)));
             }
         }
 
@@ -1398,8 +1399,17 @@ code
     /// <summary>Whether an order of <paramref name="unit"/>'s is about a unit that joins the player.</summary>
     bool NamesJoiningUnit(const MCScriptUnitOrders& unit)
     {
-        return std::ranges::any_of(ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
-                                   { return std::ranges::any_of(*list, MCIsJoiningUnit, &MCScriptOrder::Target); });
+        return std::ranges::any_of(ListsOf(unit),
+                                   [](const std::vector<MCScriptOrder>* list)
+                                   {
+                                       return std::ranges::any_of(*list,
+                                                                  [](const MCScriptOrder& order)
+                                                                  {
+                                                                      return MCIsJoiningUnit(order.Target) ||
+                                                                             MCIsJoiningUnit(order.UntilDestroyed) ||
+                                                                             MCIsJoiningUnit(order.UntilCaptured);
+                                                                  });
+                                   });
     }
 
     /// <summary>The part before the units' own functions.</summary>

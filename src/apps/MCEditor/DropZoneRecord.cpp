@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "DropZoneRecord.h"
 
+#include <format>
+#include <sstream>
+
 DropZoneRecord::DropZoneRecord(DaoDatabase* pDatabase) : DaoRecordset(pDatabase)
 {
     m_MissionID = 0;
@@ -17,6 +20,31 @@ DropZoneRecord::DropZoneRecord(DaoDatabase* pDatabase) : DaoRecordset(pDatabase)
 CString DropZoneRecord::GetDefaultDBName()
 {
     return _T("E:\\FIT\\Teditor\\fitabl.mdb");
+}
+
+CString DropZoneRecord::formationOf(const MCDropZone::Square& places)
+{
+    std::string text;
+
+    for (const MCDropZone::Offset& place : places)
+    {
+        text += std::format("{}{} {}", text.empty() ? "" : " ", place.X, place.Y);
+    }
+
+    return CString(text.c_str());
+}
+
+std::optional<MCDropZone::Square> DropZoneRecord::placesOf(const std::string& formation)
+{
+    MCDropZone::Square places;
+    std::istringstream text(formation);
+
+    for (MCDropZone::Offset& place : places)
+    {
+        text >> place.X >> place.Y;
+    }
+
+    return text.fail() ? std::nullopt : std::optional(places);
 }
 
 CString DropZoneRecord::GetDefaultSQL()

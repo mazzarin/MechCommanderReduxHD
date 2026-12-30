@@ -37,9 +37,12 @@ namespace
 {
     constexpr std::string_view ARTILLERY_BLOCK = "Artillery";
     constexpr std::string_view BRIEFING_KEY = "BriefingFile";
-    /// <summary>A saved game's packets: what the player starts with, then what the shop sells.</summary>
+    /// <summary>
+    /// A saved game's packets: what the player starts with, and last what the shop sells, where the game looks for it. A save
+    /// from a campaign has more between them.
+    /// </summary>
     constexpr size_t PLAYER_PACKET = 0;
-    constexpr size_t SHOP_PACKET = 1;
+    constexpr size_t LEAST_PACKETS = 2;
     /// <summary>The most a force or a shop has, for a file from anywhere: the longest known has 14 KB.</summary>
     constexpr size_t MOST_OF_SAVE = 128 * 1024;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
@@ -73,8 +76,8 @@ namespace
             placeBuildings();
             leaveAlone();
             readUnits();
+            noteRenumbered();
             noteAsleepOnArrival();
-            noteHunters();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -197,33 +200,40 @@ namespace
         {
             const std::vector<std::string> packets = savePacketsOf(_read, _finished.RoomFile);
 
-            if (packets.size() <= SHOP_PACKET)
+            if (packets.size() < LEAST_PACKETS)
             {
                 note("In the campaign, the player brings 'Mechs, vehicles and resource points to this mission. "
                      "Your copy has the editor's standard ones. You can set them in Mission > Settings.");
                 return;
             }
 
+            const std::string& sold = packets.back();
             const FitText player(packets[PLAYER_PACKET]);
             mission.Teams[0].ResourcePoints =
                 limited(player.whole(POINTS_BLOCK, "numPoints", mission.Teams[0].ResourcePoints), 0,
                         MCMissionLimit::ResourcePoints, "The number of resource points");
 
-            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || packets[SHOP_PACKET].size() > MOST_OF_SAVE)
+            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || sold.size() > MOST_OF_SAVE)
             {
                 note("The mission's saved game is too large to read. Your copy has the editor's standard force and "
                      "shop. You can set them with Mission > Starting Force and Mission > Shop.");
                 return;
             }
 
-            SoloStart start = soloStartOf(
-                _stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], packets[SHOP_PACKET],
-                packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
+            SoloStart start = soloStartOf(_stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], sold,
+                                          sold.contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
             mission.TechnologyBase = static_cast<int32_t>(start.base);
             mission.Force = std::move(start.force);
             mission.Shop = std::move(start.shop);
             noteUnnamed("The player starts with", start.notInForce);
             noteUnnamed("The shop sells", start.notInShop);
+
+            if (const int32_t gifts = FitText(sold).whole("Header", "NumGifts"); gifts > 0)
+            {
+                note("The shop gives the player {}. Your copy does not have {}. You can add them to Mission > Starting "
+                     "Force.",
+                     counted(static_cast<size_t>(gifts), "free thing", "free things"), gifts == 1 ? "it" : "them");
+            }
         }
 
         /// <summary>Tells of what <paramref name="has"/> that a copy won't, as the editor has no name for it.</summary>
@@ -258,21 +268,46 @@ namespace
             }
         }
 
+        /// <summary>
+        /// Whether a car of the file <paramref name="file"/> that points <paramref name="rotation"/> degrees can be the first
+        /// of train <paramref name="train"/> of a copy, which has a note if not.
+        /// </summary>
+        bool canLead(int32_t train, const std::string& file, int32_t rotation)
+        {
+            const bool isOfGame = MCIsTrainCarFile(file);
+
+            if (!isOfGame)
+            {
+                note("The first car of train {} has a type that the editor does not have, {}. Your copy does not have "
+                     "this "
+                     "train.",
+                     train, inQuotes(file));
+            }
+            else if (!std::ranges::contains(MCTrainWays, rotation))
+            {
+                note("The first car of train {} does not point along its track. Your copy does not have this train.",
+                     train);
+            }
+
+            return isOfGame && std::ranges::contains(MCTrainWays, rotation);
+        }
+
         /// <summary>The trains, which the editor keeps without a picture of them.</summary>
         void readTrains(MCMissionSource& mission)
         {
             constexpr std::string_view TrainsBlock = "Trains";
             const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
 
-            // A train without a car the editor has is left out, and those after it take its number.
+            // A train without its first car is left out, and those after it take its number: the game stops as a mission
+            // starts at one whose first car isn't along the track, as another car of it may not be.
             int32_t kept = 0;
 
             for (int32_t train = 0; train < trains; train++)
             {
-                const size_t before = mission.TrainCars.size();
                 const std::string block = std::format("Train{}", train);
                 const auto cars =
                     (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
+                bool isKept = false;
 
                 for (int32_t car = 0; car < cars; car++)
                 {
@@ -280,6 +315,16 @@ namespace
                     const std::string place = std::format("Part{}", part);
                     const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
                     _trainParts.insert(part);
+
+                    if (car == 0)
+                    {
+                        isKept = canLead(train + 1, file, _fit.whole(place, "Rotation"));
+                    }
+
+                    if (!isKept)
+                    {
+                        continue;
+                    }
 
                     if (car == 0 && _fit.whole(place, "Velocity") != 0)
                     {
@@ -300,7 +345,7 @@ namespace
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
 
-                kept += mission.TrainCars.size() > before ? 1 : 0;
+                kept += isKept ? 1 : 0;
             }
 
             if (!mission.TrainCars.empty())
@@ -390,25 +435,40 @@ namespace
         }
 
         /// <summary>
-        /// 1998's script for an order to destroy a unit never tells its library which (UnitBrain::isScripted); the editor's
-        /// own does.
+        /// The game takes the player's own places out of a mission as it starts, and numbers what comes after them again: the
+        /// file of the units' orders has those numbers, and so do a group's list from its sixth unit on and a train's, which
+        /// the game leaves as they are (MCLogistics::WriteStartFile). A copy is read by the mission's own numbers. No mission
+        /// of 1998's, nor any known of others', has a place of the player's before what these name.
         /// </summary>
-        void noteHunters()
+        void noteRenumbered()
         {
-            const auto hunters =
-                static_cast<size_t>(std::ranges::count_if(_map.movers,
-                                                          [](const EditorObject* object)
-                                                          {
-                                                              const UnitBrain* const brain =
-                                                                  static_cast<const MoverObject*>(object)->brain;
-                                                              return brain != nullptr && brain->type == BRAIN_KILL;
-                                                          }));
+            // The mates of a group that the game numbers again.
+            constexpr int32_t Renumbered = 5;
+            const auto parts = static_cast<int32_t>(_slots.size());
+            int32_t before = 0;
+            size_t moved = 0;
+            bool isNamed = !_ordersFile.empty();
 
-            if (hunters > 0)
+            for (int32_t part = 1; part <= parts; part++)
             {
-                note("In the mission, {} the order Destroy Unit but attack any enemy. In your copy, they prefer their "
-                     "target.",
-                     counted(hunters, "unit has", "units have"));
+                if (_fit.isTrue(std::format("Part{}", part), "PlayerPart"))
+                {
+                    before++;
+                }
+                else if (before > 0)
+                {
+                    moved++;
+                    isNamed = isNamed || _trainParts.contains(part) ||
+                              _slots[static_cast<size_t>(part) - 1].Role >= Renumbered;
+                }
+            }
+
+            if (moved > 0 && isNamed)
+            {
+                note("The game gives {} other numbers than the mission does, because a place of the player is before "
+                     "{}. "
+                     "The orders, the groups and the trains of your copy can be different. Examine them.",
+                     counted(moved, "unit", "units"), moved == 1 ? "it" : "them");
             }
         }
 
@@ -553,9 +613,7 @@ namespace
                 note("The editor cannot put all of the mission on the map: {}.", mistake.What);
             }
 
-            const std::map<std::string, long> directions = escortDirections();
             putMission(_map, reading.Mission);
-            keepDirections(directions);
 
             // One that isn't there has its note.
             if (_script.files.empty())
@@ -563,6 +621,7 @@ namespace
                 return;
             }
 
+            noteOwnCalls();
             leaveToEvents(checks);
             _unitsWords = unitScriptsWords();
             _isPlayerAlone = isPlayerAlone();
@@ -690,12 +749,15 @@ namespace
             std::erase_if(carry.lines, [&](size_t line) { return isFrame(outline, copy, line); });
             leaveReturns(outline, carry.lines);
             putInOrder(own, saved, outline, carry);
-            std::ranges::copy_if(_unitsWords, std::inserter(carry.used, carry.used.end()),
-                                 [&outline](const std::string& word)
-                                 {
-                                     const MCOptionalRef<const ScriptName> name = outline.nameOf(word);
-                                     return name.has_value() && name->get().isEveryones;
-                                 });
+
+            for (const std::string& word : _unitsWords)
+            {
+                if (const MCOptionalRef<const ScriptName> name = outline.nameOf(word); name.has_value())
+                {
+                    (name->get().isEveryones ? carry.used : carry.taken).insert(word);
+                }
+            }
+
             keepOwnPart(outline, copy, carry);
             noteOrder(differences.moved);
             noteSavesOwn(differences, outline, written);
@@ -1054,55 +1116,47 @@ namespace
             return !ScriptOutline::statementWith(script.functions(), line).has_value();
         }
 
-        /// <summary>
-        /// The words of the units' own scripts and of the files those include, which may be names they share with the
-        /// mission's.
-        /// </summary>
-        std::set<std::string> unitScriptsWords() const
+        /// <summary>The words of some scripts and of the files that those include.</summary>
+        struct ScriptsWords
+        {
+            std::set<std::string> words;
+            /// <summary>False when one of the files isn't there, or isn't where the missions' scripts are.</summary>
+            bool isWhole = true;
+        };
+
+        ScriptsWords wordsOf(std::set<std::string> files, std::string_view folder) const
         {
             // Far past what all of a mission's units include.
             constexpr size_t MostFiles = 1000;
-            std::set<std::string> files;
-            std::vector<std::string> left;
-            const auto add = [&](const std::string& name)
-            {
-                if (files.size() < MostFiles && files.insert(name).second)
-                {
-                    left.push_back(name);
-                }
-            };
-
-            for (const EditorObject* const object : _map.movers)
-            {
-                if (const std::string& script = static_cast<const MoverObject*>(object)->script; !script.empty())
-                {
-                    add(lowerOf(script) + std::string(SCRIPT_EXTENSION));
-                }
-            }
-
-            std::set<std::string> found;
+            ScriptsWords found;
+            std::vector<std::string> left(files.begin(), files.end());
 
             while (!left.empty())
             {
                 const std::string name = std::move(left.back());
                 left.pop_back();
-                const std::optional<std::string> text = gameTextOf(_read, WARRIORS_FOLDER, name, {});
+                const std::optional<std::string> text = gameTextOf(_read, folder, name, {});
 
                 if (!text.has_value())
                 {
+                    found.isWhole = false;
                     continue;
                 }
 
                 for (std::string& word : scriptWords(lowerOf(withoutComments(*text))))
                 {
-                    found.insert(std::move(word));
+                    found.words.insert(std::move(word));
                 }
 
-                for (const std::string& file : MCAblIncludes(*text, WARRIORS_FOLDER))
+                for (const std::string& file : MCAblIncludes(*text, folder))
                 {
-                    if (const std::string path = lowerOf(file); path.starts_with(WARRIORS_FOLDER))
+                    const std::string path = lowerOf(file);
+                    const std::string included = path.starts_with(folder) ? path.substr(folder.size()) : std::string();
+                    found.isWhole = found.isWhole && !included.empty() && files.size() < MostFiles;
+
+                    if (!included.empty() && files.size() < MostFiles && files.insert(included).second)
                     {
-                        add(path.substr(WARRIORS_FOLDER.size()));
+                        left.push_back(included);
                     }
                 }
             }
@@ -1110,7 +1164,26 @@ namespace
             return found;
         }
 
-        /// <summary>Whether no script of the mission's captures a building: neither its own nor its units'.</summary>
+        /// <summary>The words of the units' own scripts, which may be names they share with the mission's.</summary>
+        std::set<std::string> unitScriptsWords() const
+        {
+            std::set<std::string> scripts;
+
+            for (const EditorObject* const object : _map.movers)
+            {
+                if (const std::string& script = static_cast<const MoverObject*>(object)->script; !script.empty())
+                {
+                    scripts.insert(lowerOf(script) + std::string(SCRIPT_EXTENSION));
+                }
+            }
+
+            return wordsOf(std::move(scripts), WARRIORS_FOLDER).words;
+        }
+
+        /// <summary>
+        /// Whether no script of the mission's captures a building: neither its own, with the map maker's part of it, nor its
+        /// units'.
+        /// </summary>
         bool isPlayerAlone() const
         {
             constexpr std::array<std::string_view, 2> Captures = {"setcaptured", "ordercapture"};
@@ -1120,8 +1193,15 @@ namespace
                                            [&line](std::string_view call) { return line.text.contains(call); });
             };
 
-            return std::ranges::none_of(Captures, [this](std::string_view call)
-                                        { return _unitsWords.contains(std::string(call)); }) &&
+            const auto hasNone = [&Captures](const std::set<std::string>& words)
+            {
+                return std::ranges::none_of(Captures, [&words](std::string_view call)
+                                            { return words.contains(std::string(call)); });
+            };
+
+            const ScriptsWords part =
+                _script.ownPart.empty() ? ScriptsWords() : wordsOf({_script.ownPart}, MISSIONS_FOLDER);
+            return part.isWhole && hasNone(part.words) && hasNone(_unitsWords) &&
                    std::ranges::none_of(_script.lines, captures);
         }
 
@@ -1172,7 +1252,7 @@ namespace
                 for (const std::string& name : carry.used)
                 {
                     if (const ScriptName& own = *outline.nameOf(name);
-                        !copy.declaresSame(own) && !std::ranges::contains(theirWords, name))
+                        (!copy.declaresSame(own) || copy.hides(own)) && !std::ranges::contains(theirWords, name))
                     {
                         undeclared.push_back(own.said);
                     }

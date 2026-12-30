@@ -93,8 +93,9 @@ EditorObject* MissionReader::objectOf(int32_t partId)
 
     if (object != nullptr && !_isByCell && _map.structureInFile(partId) == nullptr)
     {
-        note("The script uses building number {}, which the game does not have. The editor reads it as the "
-             "{} at {}.",
+        note("The script uses building number {}, which the game does not have, thus nothing occurs. The editor reads "
+             "it "
+             "as the {} at {}. In your copy, the script has its effect on that building.",
              partId, objectTypeName(object->id), placeName(*object));
     }
 

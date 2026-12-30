@@ -28,8 +28,13 @@ namespace
     void addObject(DrawnState& state, const EditorObject& object)
     {
         state.add(object.id, both(object.cellCol, object.cellRow), object.side, object.selected,
-                  reinterpret_cast<uintptr_t>(object.shapeSlot),
-                  both(object.formation.Facing, object.formation.Square));
+                  reinterpret_cast<uintptr_t>(object.shapeSlot), both(object.formation.Facing, object.formation.Square),
+                  object.formation.Units);
+
+        for (const MCDropZone::Offset& offset : object.formation.Rest.value_or(MCDropZone::Square{}))
+        {
+            state.add(both(offset.X, offset.Y));
+        }
     }
 
     /// <summary>

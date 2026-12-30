@@ -530,6 +530,11 @@ protected:
     /// somebody wrote (EditorMap::mayWriteOrdersScript); one it would is said.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
+    /// <summary>
+    /// Whether a save as <paramref name="name"/> may write what starts the mission: not over another map maker's, which is
+    /// said. The mission open may have been opened by it.
+    /// </summary>
+    bool mayTakeLaunch(const CString& name);
     /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
     void noteFiles();
     /// <summary>
@@ -585,15 +590,22 @@ private:
     };
 
     std::optional<OpenedRoutes> _routesAsOpened;
+    /// <summary>The name of what started the finished mission that is open; empty for none.</summary>
+    CString _openedBy;
 
     /// <summary>
     /// Takes the routes that the single-player map <paramref name="name"/>, whose settings are <paramref name="fit"/>, has
-    /// beside its movement map. A loose map's are the editor's own but where its settings say they are kept: a Quick Save
-    /// may have written the one file and not the other.
+    /// beside its movement map, but for those of another movement map.
     /// </summary>
     void takeRoutes(const CString& name, std::string_view fit);
     /// <summary>Whether the map has the routes it opened with, and still its movement map too.</summary>
     bool isMovementAsOpened();
+    /// <summary>
+    /// Whether a Quick Save as <paramref name="base"/> writes those routes: there are none yet, and the next full save
+    /// would make others.
+    /// </summary>
+    bool takesRoutesAlong(const CString& base);
+    bool writeRoutes(const CString& gmmName, const std::vector<uint8_t>& routes);
 
     /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;

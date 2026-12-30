@@ -313,6 +313,44 @@ namespace MCMissionFields
             }
         }
 
+        /// <summary>Where the units of a drop zone after the first stand from it: all of them.</summary>
+        void Offsets(std::string_view key, std::optional<MCDropZone::Square>& offsets, int32_t most)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            const auto isOffset = [most](const MCOrderedJson& value)
+            {
+                return value.is_array() && value.size() == 2 &&
+                       std::ranges::all_of(value,
+                                           [most](const MCOrderedJson& number)
+                                           {
+                                               return number.is_number_integer() && number.get<int64_t>() >= -most &&
+                                                      number.get<int64_t>() <= most;
+                                           });
+            };
+
+            const MCOrderedJson& given = node->get().Value;
+
+            if (!given.is_array() || given.size() != MCDropZone::Others || !std::ranges::all_of(given, isOffset))
+            {
+                Mistake(node->get().Start, std::format("{} must be {} places [x, y] in [ ], each number from {} to {}",
+                                                       Quoted(key), MCDropZone::Others, -most, most));
+                return;
+            }
+
+            MCDropZone::Square& all = offsets.emplace();
+
+            for (size_t i = 0; i < all.size(); i++)
+            {
+                all[i] = {.X = given[i][0].get<int32_t>(), .Y = given[i][1].get<int32_t>()};
+            }
+        }
+
         /// <summary>
         /// Things that each have a place: the place alone, or a structure with it and what <paramref name="describe"/>
         /// says.
@@ -1024,6 +1062,18 @@ namespace MCMissionFields
             MCOrderedJson list = MCOrderedJson::array();
             std::ranges::transform(cells, std::back_inserter(list), Json);
             Put(key, std::move(list), !cells.empty());
+        }
+
+        void Offsets(std::string_view key, const std::optional<MCDropZone::Square>& offsets, int32_t)
+        {
+            MCOrderedJson list = MCOrderedJson::array();
+
+            for (const MCDropZone::Offset& offset : offsets.value_or(MCDropZone::Square{}))
+            {
+                list.push_back(MCOrderedJson::array({offset.X, offset.Y}));
+            }
+
+            Put(key, std::move(list), offsets.has_value());
         }
 
         template <typename T, typename Describer>

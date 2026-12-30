@@ -3,6 +3,7 @@
 #include "ControlLink.h"
 #include "MapOverlay.h"
 #include "MissionEvents.h"
+#include "MissionFile.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
@@ -257,6 +258,48 @@ namespace
     }
 
     /// <summary>
+    /// The units that join the player and were given something to do: orders, which <paramref name="mission"/> has, the map's,
+    /// or a script.
+    /// </summary>
+    std::vector<MCIdleUnit> idleUnits(const EditorMap& map, const MCMissionSource& mission)
+    {
+        // The player's own, which the game gives every unit that joins. A copy of a campaign's mission names it.
+        constexpr const char* PLAYERS_SCRIPT = "pbrain";
+        std::vector<MCIdleUnit> idle;
+        auto object = map.movers.begin();
+
+        for (const MCMissionUnitSource& unit : mission.Units)
+        {
+            const EditorObject& mover = **object++;
+
+            if (!unit.JoinsPlayer)
+            {
+                continue;
+            }
+
+            const auto isGivenOrders = [&unit](const MCMissionEvent& event)
+            {
+                return std::ranges::any_of(
+                    event.Do, [&unit](const MCEventAction& act)
+                    { return act.Act == MCEventAct::Orders && std::ranges::contains(act.Units, unit.Name); });
+            };
+
+            const std::string& script = static_cast<const MoverObject&>(mover).script;
+            const bool hasScript = !script.empty() && _stricmp(script.c_str(), PLAYERS_SCRIPT) != 0;
+            const bool waits = unit.Orders.Do == MCUnitOrder::None || unit.Orders == MCMissionOrders{};
+
+            if (hasScript || !waits || !unit.Then.empty() || unit.RepairsAt > 0 || unit.FocusFire ||
+                std::ranges::any_of(mission.Events, isGivenOrders))
+            {
+                idle.push_back({.Unit = pieceOf(mover, objectLibrary->moverName(mover.id)),
+                                .Script = hasScript ? script : std::string()});
+            }
+        }
+
+        return idle;
+    }
+
+    /// <summary>
     /// The units that go for repairs and have no bay to go to: none for their kind is on their side, nor does an event put
     /// one on another side than it starts on. A script of a unit's own takes its repairs' place too.
     /// </summary>
@@ -455,7 +498,7 @@ namespace
             const auto isTheZone = [zone](const MCMissionDropZone& came)
             {
                 return came.At == MCMapCell{.Col = zone->cellCol, .Row = zone->cellRow} &&
-                       came.Formation.Square == zone->formation.Square;
+                       came.Formation.Places() == zone->formation.Places();
             };
 
             const auto places = map.dropZonePlaces(*zone);
@@ -550,6 +593,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     facts.UnlinkedControls = unlinkedControls(map);
     facts.UnmendedUnits = unmendedUnits(map);
     facts.UnscriptedUnits = unscriptedUnits(map);
+    facts.IdleUnits = map.hasJoiningUnits() ? idleUnits(map, missionOf(map)) : std::vector<MCIdleUnit>();
 
     if (facts.IsMatch)
     {

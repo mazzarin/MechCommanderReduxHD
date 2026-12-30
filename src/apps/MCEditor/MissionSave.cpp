@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <expected>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -68,10 +69,9 @@ namespace
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
     inline constexpr int32_t FRAME_DEGREES = 90;
     inline constexpr int32_t FIRST_FRAME_DEGREES = 45;
-    /// <summary>A new drop zone's formation, spacing and number of slots.</summary>
+    /// <summary>A new drop zone's formation and spacing.</summary>
     const char* const DROP_ZONE_FORMATION = "Diamond";
     inline constexpr long DROP_ZONE_SPACING = 1;
-    inline constexpr long DROP_ZONE_SLOTS = 4;
     /// <summary>An objective's TimeLeft when it has no time limit of its own.</summary>
     inline constexpr float NO_TIME_LIMIT = -1.0f;
     /// <summary>The name a structure whose class has none is identified by.</summary>
@@ -691,8 +691,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     ordersTold = isMatchMap() ? MCOrdersTold::Of(scripted) : std::nullopt;
 
-    // With no orders to write, the file goes: not one that a unit has as its own.
-    if (save == MissionSave::Full && (!scripted.empty() || !isOrdersScriptOfUnit(mission.m_MissionFileName)))
+    if (save == MissionSave::Full)
     {
         writeOrdersScript(ordersScriptPathOf(mission.m_MissionFileName), scripted, waysOut, ordersTold);
     }
@@ -772,25 +771,13 @@ bool EditorMap::mayWriteOrdersScript(const CString& name)
     const std::vector<uint8_t> there = FileBytes(path).value_or(std::vector<uint8_t>());
     const std::string_view script(reinterpret_cast<const char*>(there.data()), there.size());
     // One that can't be read may be somebody's.
-    return (script.empty() && !isFileUnread(path)) ||
-           (script.starts_with(MCOrdersScriptMark) && !isOrdersScriptOfUnit(name)) ||
+    return (script.empty() && !isFileUnread(path)) || script.starts_with(MCOrdersScriptMark) ||
            std::ranges::none_of(movers,
                                 [this](const EditorObject* object)
                                 {
                                     const auto& unit = static_cast<const MoverObject&>(*object);
                                     return isOrderedByScript(*this, unit, ordersGivenTo(*this, unit));
                                 });
-}
-
-bool EditorMap::isOrdersScriptOfUnit(const CString& name) const
-{
-    const CString script = ordersScriptOf(name);
-    return std::ranges::any_of(movers,
-                               [&script](const EditorObject* object)
-                               {
-                                   const auto& unit = static_cast<const MoverObject&>(*object);
-                                   return script.CompareNoCase(unit.script.c_str()) == 0;
-                               });
 }
 
 std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const CString& name, MissionSave save)
@@ -836,18 +823,24 @@ bool EditorMap::isMatchMap() const
     return dynamic_cast<const MultiMap*>(this) != nullptr;
 }
 
-void EditorMap::assignForceGroups()
+std::vector<MCUnitPlace> forceGroupsOf(EditorMap& map)
 {
-    const std::vector<MCUnitToGroup> units = unitsToGroup(*this);
+    const std::vector<MCUnitToGroup> units = unitsToGroup(map);
     std::vector<MCUnitPlace> places = MCGroupUnits(units, MCUnitGroups);
 
     // A match map's mission numbers them without the gaps this leaves, and an order that names a unit by its group and
     // role is read by the mission's numbers. A single-player mission has them as they are.
-    if (isMatchMap())
+    if (map.isMatchMap())
     {
         places = MCMatchUnitPlaces(slotsOf(units, places));
     }
 
+    return places;
+}
+
+void EditorMap::assignForceGroups()
+{
+    const std::vector<MCUnitPlace> places = forceGroupsOf(*this);
     auto place = places.begin();
 
     for (EditorObject* object : movers)
@@ -897,16 +890,19 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
     return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
-std::array<MCScriptPlace, 1 + MCDropZone::Others> EditorMap::dropZonePlaces(const EditorObject& zone) const
+std::vector<MCScriptPlace> EditorMap::dropZonePlaces(const EditorObject& zone) const
 {
-    std::array<MCScriptPlace, 1 + MCDropZone::Others> places;
-    cellToWorld(zone.cellCol, zone.cellRow, &places[0].X, &places[0].Y);
-    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)];
+    const MCDropZoneFormation formation = zone.standing();
+    MCScriptPlace first;
+    cellToWorld(zone.cellCol, zone.cellRow, &first.X, &first.Y);
+    first.X += formation.First.X;
+    first.Y += formation.First.Y;
+    std::vector<MCScriptPlace> places = {first};
 
-    for (size_t i = 0; i < square.size(); i++)
+    for (const MCDropZone::Offset& offset : formation.Places() | std::views::take(formation.Units - 1))
     {
-        places[i + 1] = {.X = places[0].X + square[i].X * static_cast<int32_t>(DROP_ZONE_SPACING),
-                         .Y = places[0].Y + square[i].Y * static_cast<int32_t>(DROP_ZONE_SPACING)};
+        places.push_back({.X = first.X + offset.X * static_cast<int32_t>(DROP_ZONE_SPACING),
+                          .Y = first.Y + offset.Y * static_cast<int32_t>(DROP_ZONE_SPACING)});
     }
 
     return places;
@@ -930,20 +926,21 @@ bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
             }
 
             zones.AddNew();
-            int32_t x = 0;
-            int32_t y = 0;
-            cellToWorld(zone->cellCol, zone->cellRow, &x, &y);
-            zones.m_PlayerEntryPointX = x;
-            zones.m_PlayerEntryPointY = y;
+            const MCDropZoneFormation formation = zone->standing();
+            const MCScriptPlace first = dropZonePlaces(*zone).front();
+            zones.m_PlayerEntryPointX = first.X;
+            zones.m_PlayerEntryPointY = first.Y;
             // Redux HD: 1998's "Diamond" at 0 degrees is the square that goes south; one that goes another way, or whose
-            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets).
-            const auto& [facing, square] = zone->formation;
-            zones.m_Formation = zone->formation == MCDropZoneFormation{}
-                                    ? CString(DROP_ZONE_FORMATION)
-                                    : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(square)]).c_str());
-            zones.m_Slots = DROP_ZONE_SLOTS;
+            // units face another way than it was made for, is named by its own (FitAbl::writeDropZoneOffsets), and places
+            // that are no square by themselves.
+            const bool isDiamond = formation.Facing == 0 && formation.Square == 0;
+            zones.m_Formation =
+                formation.Rest.has_value() ? DropZoneRecord::formationOf(*formation.Rest)
+                : isDiamond ? CString(DROP_ZONE_FORMATION)
+                            : CString(std::string(MCMissionWords::Ways[static_cast<size_t>(formation.Square)]).c_str());
+            zones.m_Slots = formation.Units;
             zones.m_MissionID = missionId;
-            zones.m_Rotation = MCDropZone::DegreesOf(facing);
+            zones.m_Rotation = MCDropZone::DegreesOf(formation.Facing);
             zones.m_Spacing = DROP_ZONE_SPACING;
             zones.Update();
         }
@@ -1344,7 +1341,7 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
         return refuseMission(refusal);
     }
 
-    if (const CString refusal = ownFilesRefusal(ownFiles(name)); !refusal.IsEmpty())
+    if (const CString refusal = ownFilesRefusal(ownFiles(name), name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
     }

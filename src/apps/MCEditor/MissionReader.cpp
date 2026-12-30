@@ -102,8 +102,10 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
             continue;
         }
 
-        const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
-                                            .Square = squareIn(block, hasPlaces)};
+        const MCDropZoneFormation formation =
+            _map.isMatchMap()
+                ? MCDropZoneFormation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, hasPlaces)}
+                : soloZoneIn(block, *cell, hasDirections);
         mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
             {.At = *cell, .Formation = formation});
     }
@@ -302,6 +304,38 @@ int32_t MissionReader::squareIn(const std::string& block, bool& isExact)
 
     isExact = false;
     return 0;
+}
+
+MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections)
+{
+    bool isSquare = true;
+    MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, isSquare)};
+    formation.Units = limited(_fit.whole(block, "NumSlots", MCDropZone::Units), 1, MCDropZone::Units,
+                              "The number of units at a drop zone");
+    MCScriptPlace middle;
+    _map.cellToWorld(cell.Col, cell.Row, &middle.X, &middle.Y);
+    const auto whole = [](double place) { return static_cast<int32_t>(std::lround(place)); };
+    const double firstX = numberIn(block, "OffsetX", 0, 0.0);
+    const double firstY = numberIn(block, "OffsetY", 0, 0.0);
+    formation.First = {.X = whole(_fit.number(block, "PositionX").value_or(middle.X) + firstX) - middle.X,
+                       .Y = whole(_fit.number(block, "PositionY").value_or(middle.Y) + firstY) - middle.Y};
+    // The file has no places for the units that the zone doesn't take.
+    const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(formation.Square)];
+    MCDropZone::Square places = square;
+
+    for (size_t i = 0; i < places.size(); i++)
+    {
+        const std::optional<double> x = _fit.number(block, std::format("OffsetX{}", i + 1));
+        const std::optional<double> y = _fit.number(block, std::format("OffsetY{}", i + 1));
+
+        if (x.has_value() && y.has_value())
+        {
+            places[i] = {.X = whole(*x - firstX), .Y = whole(*y - firstY)};
+        }
+    }
+
+    formation.Rest = places == square ? std::nullopt : std::optional(places);
+    return formation;
 }
 
 int32_t MissionReader::facingIn(const std::string& block, bool& isExact)
@@ -613,6 +647,7 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
         return;
     }
 
+    _ordersFile = text.has_value() ? file : std::string();
     _orders = FitText(text.value_or(std::string()));
     const std::map<int32_t, std::string> ordersOf = ordersByUnit(text.value_or(std::string()));
 
@@ -776,6 +811,15 @@ MoverObject* MissionReader::readUnit(int32_t part)
     {
         note("Unit {} has a type that the editor does not have, {}.", part, inQuotes(profile));
         return nullptr;
+    }
+
+    const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(unit->id)].types[objectIdType(unit->id)];
+
+    // Of one kind's body and another's file: 1998's editor had such.
+    if (const int32_t body = _fit.whole(ownBlock, "ObjectNumber");
+        body > 0 && body <= MCMissionLimit::GameType && body != gameTypeNumber(_database, type))
+    {
+        unit->body = body;
     }
 
     // Another's escort knows it by them.
@@ -1045,22 +1089,38 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
     std::istringstream orders(text);
     std::unique_ptr<UnitBrain> read(readBrain(brain.c_str(), orders, _map, warrior));
 
-    // It runs its own as the mission has it.
-    if (read == nullptr && !_map.isMatchMap() && isUnitScriptName(brain) &&
-        gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).has_value())
+    // It runs its own as the mission has it. Not one that a save wrote: that knows a unit by its number, which the next save
+    // may give another, and goes with the mission it was written for.
+    const std::optional<std::string> own = read == nullptr && !_map.isMatchMap() && isUnitScriptName(brain)
+                                               ? gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION)
+                                               : std::nullopt;
+
+    if (own.has_value() && !own->starts_with(MCOrdersScriptMark))
     {
         unit.script = brain;
 
-        // Those that a save writes for one: its number alone. What the script's own start sets again (the orders' library
-        // does in defaultBrain, which ubinit.abi calls) never mattered.
-        constexpr int32_t SavedValues = 1;
+        // A save writes the unit's own number for one, and nothing else (WriteScriptedWarrior). What the script's own start
+        // sets again (the orders' library does in defaultBrain, which ubinit.abi calls) never mattered.
         const FitText values(text);
         const std::string block = std::format("Warrior{}", warrior);
-        const std::string script = lowerOf(
-            withoutComments(gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).value_or(std::string())));
+        const std::string variable = block + "Static0";
+        constexpr int32_t WholeNumber = 0;
+        const int32_t variables = values.whole(block, "NumStaticVars");
+        const bool isItsNumber =
+            variables == 1 && values.whole(variable, "Type", -1) == WholeNumber &&
+            lowerOf(values.find(variable, "Name").value_or(std::string())) == lowerOf(MCOrdersScriptUnit) &&
+            values.whole(variable, "Value") == warrior;
+        const std::string script = lowerOf(withoutComments(*own));
         const bool setsCells = script.contains("ubinit.abi") || script.contains("defaultbrain");
+        // Its library sets those before this one, and leaves the others to the map maker's scripts.
+        constexpr int32_t FirstSpareCell = 40;
+        // How many a unit has (MCMechWarrior::NumMemoryCells).
+        constexpr int32_t MostCells = 50;
+        const auto isLost = [&](int32_t cell)
+        { return !setsCells || values.whole(std::format("{}Cell{}", block, cell), "Cell") >= FirstSpareCell; };
+        const auto cells = std::views::iota(0, std::clamp(values.whole(block, "NumCells"), 0, MostCells));
 
-        if ((values.whole(block, "NumCells") > 0 && !setsCells) || values.whole(block, "NumStaticVars") > SavedValues)
+        if (std::ranges::any_of(cells, isLost) || (variables > 0 && !isItsNumber))
         {
             note("The script of unit {}, {}, starts with values from the file of the units' orders. Your copy does not "
                  "have them: put them in the script.",

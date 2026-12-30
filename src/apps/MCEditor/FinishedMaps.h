@@ -56,9 +56,9 @@ std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::
 
 /// <summary>
 /// The mission that the room file, or the save, called <paramref name="name"/> starts, there or not: it may be another
-/// one's. <paramref name="name"/> where nothing says which.
+/// one's. <paramref name="name"/> where nothing says which; none for a save that starts nothing.
 /// </summary>
-std::string missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch);
+std::optional<std::string> missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch);
 
 /// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,
