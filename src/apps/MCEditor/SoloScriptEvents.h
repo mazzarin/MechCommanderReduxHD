@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+
+#include "ScriptOutline.h"
+
+class EditorMap;
+class EditorObject;
+class MoverObject;
+
+// Port-only (Redux HD): what a single-player mission's script does by hand that the map editor has a setting or an event
+// for: units that come in or wake up at a time or when somebody is near, and look-outs, which show a place on the map. A
+// copy has those for the script's lines (SoloReadBack.cpp).
+
+/// <summary>A unit of the mission's, as a script means it.</summary>
+struct ScriptedUnit
+{
+    MoverObject* unit = nullptr;
+    /// <summary>Where it stands as the mission starts, in map units.</summary>
+    int32_t x = 0;
+    int32_t y = 0;
+    /// <summary>Whether it is awake once a script brings it in.</summary>
+    bool isAwake = true;
+};
+
+/// <summary>What a script's words stand for.</summary>
+struct ScriptedThings
+{
+    /// <summary>The unit of a number; none for one that isn't on the map.</summary>
+    std::function<std::optional<ScriptedUnit>(int32_t)> unit;
+    /// <summary>The building of a script's name, or of its number as a text; null for none.</summary>
+    std::function<EditorObject*(const std::string&)> building;
+    /// <summary>The words of the units' own scripts, in small letters.</summary>
+    std::set<std::string> unitsWords;
+    /// <summary>Whether there are trains: their cars are of the enemy's force, and the map doesn't show them.</summary>
+    bool hasTrains = false;
+};
+
+/// <summary>
+/// Gives <paramref name="map"/> an event, or a unit the time it comes in at, for each statement of a pass that does no more
+/// than that, among those that have <paramref name="lines"/>, what a save's script doesn't do.
+/// </summary>
+/// <returns>The lines of the script that those are for: a copy doesn't need them.</returns>
+std::set<size_t> readScriptEvents(EditorMap& map, const ScriptOutline& script, const std::set<size_t>& lines,
+                                  const ScriptedThings& things);

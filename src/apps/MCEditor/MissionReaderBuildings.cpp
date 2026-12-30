@@ -150,7 +150,7 @@ void MissionReader::readBuildings()
 
     for (const ScriptLine& line : linesOfInit())
     {
-        if (!readName(line, control) && !readSide(line, control) && !readLook(line))
+        if (!readName(line, control) && !readSide(line, control) && !readLook(line) && !readSalvage(line))
         {
             readMarker(line);
         }
@@ -338,11 +338,7 @@ bool MissionReader::readLook(const ScriptLine& line)
         what.remove_suffix(State.size());
     }
 
-    const std::string who(what);
-    const FoundBuilding* const known = named(who);
-    EditorObject* const object = known != nullptr ? known->object
-                                 : isName(who)    ? nullptr
-                                                  : buildingOf(who).value_or(nullptr);
+    EditorObject* const object = buildingSaid(std::string(what));
 
     if (object == nullptr)
     {
@@ -367,6 +363,67 @@ bool MissionReader::readLook(const ScriptLine& line)
 
     building.animation = *animation + 1;
     return true;
+}
+
+EditorObject* MissionReader::buildingSaid(const std::string& said)
+{
+    if (const FoundBuilding* const known = named(said); known != nullptr)
+    {
+        return known->object;
+    }
+
+    return isName(said) ? nullptr : buildingOf(said).value_or(nullptr);
+}
+
+bool MissionReader::readSalvage(const ScriptLine& line)
+{
+    constexpr std::string_view Gives = "setsalvage(";
+    const std::string_view text = line.text;
+    const size_t last = text.rfind(',');
+    const size_t part = last != std::string_view::npos ? text.rfind(',', last - 1) : std::string_view::npos;
+
+    if (_map.isMatchMap() || !text.starts_with(Gives) || !text.ends_with(')') || part == std::string_view::npos)
+    {
+        return false;
+    }
+
+    // One that the script rolls dice for has no number here.
+    const std::optional<int32_t> number = wholeNumberOf(text.substr(part + 1, last - part - 1));
+    const std::optional<int32_t> count = wholeNumberOf(text.substr(last + 1, text.size() - last - 2));
+    const std::optional<std::string> name = number.has_value() ? partNameOf(*number) : std::nullopt;
+    EditorObject* const object = buildingSaid(std::string(text.substr(Gives.size(), part - Gives.size())));
+
+    if (object == nullptr || !name.has_value() || !count.has_value() || *count < 1 ||
+        *count > MCMissionLimit::Salvage || !objectLibrary->isCapturable(object->id))
+    {
+        return false;
+    }
+
+    std::vector<MCNamedCount>& salvage = _buildings[buildingAt(*object)].salvage;
+
+    // The game gives both of two lines of one part; a mission's text has each part once.
+    if (std::ranges::contains(salvage, *name, &MCNamedCount::Name))
+    {
+        return false;
+    }
+
+    salvage.push_back({.Name = *name, .Count = *count});
+    return true;
+}
+
+std::optional<std::string> MissionReader::partNameOf(int32_t number)
+{
+    const MCRefitRules::MCComponents parts = stock().parts();
+    const auto part = std::ranges::find(parts, number, &MCMasterComponent::MasterID);
+
+    if (number < 0 || part == parts.end())
+    {
+        return std::nullopt;
+    }
+
+    const std::string name = MCPartName(*part);
+    const std::expected<uint8_t, std::string> named = MCPartNamed(parts, name);
+    return named.has_value() && *named == number ? std::optional(name) : std::nullopt;
 }
 
 void MissionReader::readLabels()
@@ -550,6 +607,7 @@ void MissionReader::placeBuildings()
         checkKind(building);
         object.label = building.label;
         object.animation = building.animation;
+        object.salvage = building.salvage;
         object.side = building.side.value_or(building.alignment.value_or(object.side));
 
         if (building.alignment.value_or(object.side) != object.side)

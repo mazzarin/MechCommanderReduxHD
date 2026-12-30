@@ -60,7 +60,8 @@ namespace
                 _isWhole = CopyFileA(_gameFolder + name, _folder + name, FALSE) != FALSE && _isWhole;
             }
 
-            SetEditorDataPath(_folder);
+            // What a save looks up of the game's own, as the numbers of the parts to salvage, isn't in it.
+            SetEditorDataPath(_folder, _gameFolder);
         }
 
         ~WriteFolder()

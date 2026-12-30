@@ -207,7 +207,10 @@ bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, Objec
             return false;
         }
 
-        const long count = units.GetRecordCount();
+        // Port: so many of them, for an objective with a number.
+        const bool isAll = record.m_ActionParm3 == ScriptWords::ALL || record.m_ActionParm3.IsEmpty();
+        const long inLance = units.GetRecordCount();
+        const long count = isAll ? inLance : (std::min)(std::atol(record.m_ActionParm3), inLance);
         ObjectiveRecord row(&database);
         row.Open(dbOpenDynaset, nullptr, 0);
         row.AddNew();

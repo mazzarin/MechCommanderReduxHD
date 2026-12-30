@@ -25,6 +25,7 @@
 #include "ScriptCarry.h"
 #include "ScriptMistake.h"
 #include "ScriptOutline.h"
+#include "SoloScriptEvents.h"
 #include "UnitBrain.h"
 #include "abl/MCAblIncludes.h"
 #include "platform/MCWindows1252.h"
@@ -132,6 +133,7 @@ namespace
             readEnvironment(mission);
 
             readFlags(mission);
+            _flags = mission.Markers;
             readDropZones(mission, 1);
             readTrains(mission);
             findJoining();
@@ -226,7 +228,7 @@ namespace
 
             const SavedUnits saved = savedUnitsOf(player, packets);
             SoloStart start =
-                soloStartOf(_stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], sold,
+                soloStartOf(stock(), packets[PLAYER_PACKET], sold,
                             sold.contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere, saved);
             mission.TechnologyBase = static_cast<int32_t>(start.base);
             mission.Force = std::move(start.force);
@@ -768,6 +770,7 @@ namespace
             }
 
             const ScriptDifferences differences = scriptDifferences(own.parts(), saved.parts());
+
             const ScriptOutline outline(_script);
             const ScriptOutline copy(written);
             ScriptToCarry carry;
@@ -810,10 +813,96 @@ namespace
                 }
             }
 
-            keepOwnPart(outline, copy, carry);
+            keepRest(outline, copy, carry);
             noteOrder(differences.moved);
             noteSavesOwn(differences, outline, written);
             return false;
+        }
+
+        /// <summary>
+        /// Gives the map events for what they can do of <paramref name="carry"/> (SoloScriptEvents.h), and makes the own part
+        /// of the rest, for the script that a save writes with those: it has more names then than <paramref name="copy"/>.
+        /// </summary>
+        void keepRest(const ScriptOutline& outline, const ScriptOutline& copy, ScriptToCarry& carry)
+        {
+            const std::set<size_t> asEvents = readScriptEvents(_map, outline, carry.lines, scriptedThings());
+
+            if (asEvents.empty())
+            {
+                keepOwnPart(outline, copy, carry);
+                return;
+            }
+
+            for (std::set<size_t>* const lines : {&carry.lines, &carry.last})
+            {
+                std::erase_if(*lines, [&asEvents](size_t line) { return asEvents.contains(line); });
+            }
+
+            const std::expected<WrittenMission, std::string> written = writeScripts(_map, std::string(EMPTY_PART));
+
+            if (!written.has_value())
+            {
+                note("The editor cannot compare your copy with the original: {}.", written.error());
+                _result.IsScriptLost = true;
+                return;
+            }
+
+            const GameFileReader read = written->reader();
+            const MissionScript script(read, WrittenMission::NAME);
+            keepOwnPart(outline, ScriptOutline(script), carry);
+        }
+
+        /// <summary>What the words of the mission's script stand for on the map.</summary>
+        ScriptedThings scriptedThings()
+        {
+            std::map<int32_t, MoverObject*> byNumber;
+            std::map<int32_t, MoverObject*> joining;
+
+            for (EditorObject* const object : _map.movers)
+            {
+                auto& unit = static_cast<MoverObject&>(*object);
+
+                // Its number goes by the lances that the player brings: the script's own is the mission's.
+                if (unit.joinsPlayer && unit.keptPlace.has_value())
+                {
+                    joining.emplace(unit.keptPlace->Role, &unit);
+                }
+                else if (!unit.joinsPlayer)
+                {
+                    byNumber.emplace(_map.unitPartId(unit, unit.side), &unit);
+                }
+            }
+
+            const std::vector<int32_t> numbers = MCUnitPartIds(_slots, _map.isMatchMap());
+            std::map<int32_t, ScriptedUnit> units;
+
+            for (size_t place = 0; place < numbers.size(); place++)
+            {
+                const auto part = static_cast<int32_t>(place) + 1;
+                const auto joins = std::ranges::find(_joining, part);
+                const std::map<int32_t, MoverObject*>& known = joins != _joining.end() ? joining : byNumber;
+                const auto unit = known.find(joins != _joining.end() ? static_cast<int32_t>(joins - _joining.begin())
+                                                                     : numbers[place]);
+
+                if (unit != known.end())
+                {
+                    const std::string block = std::format("Part{}", part);
+                    units.emplace(numbers[place], ScriptedUnit{.unit = unit->second,
+                                                               .x = _fit.whole(block, "PositionX"),
+                                                               .y = _fit.whole(block, "PositionY"),
+                                                               .isAwake = _fit.whole(block, "Active", 1) != 0});
+                }
+            }
+
+            return {.unit =
+                        [units = std::move(units)](int32_t number)
+                    {
+                        const auto unit = units.find(number);
+                        return unit != units.end() ? std::optional(unit->second) : std::nullopt;
+                    },
+                    .building = [this](const std::string& said) { return buildingSaid(said); },
+                    .unitsWords = _unitsWords,
+                    .hasTrains = !static_cast<const SingleMap&>(_map).trainCars.empty()};
         }
 
         /// <summary>
@@ -961,9 +1050,10 @@ namespace
             // In the map's order, for the note to name the same one each time.
             for (EditorObject* const object : _map.objects)
             {
-                if (found.contains(object) && !object->isLeftAlone && hasPart(*object))
+                if (found.contains(object) && (hasPart(*object) ? !object->isLeftAlone : !object->salvage.empty()))
                 {
-                    object->isLeftAlone = true;
+                    object->isLeftAlone = hasPart(*object);
+                    object->salvage.clear();
                     _scripted.push_back(object);
                 }
             }
@@ -1080,7 +1170,8 @@ namespace
                     .objectives = _objectives,
                     .leftOut = {},
                     .primaries = _primaries,
-                    .isPlayerAlone = _isPlayerAlone};
+                    .isPlayerAlone = _isPlayerAlone,
+                    .groups = enemyGroups()};
         }
 
         /// <summary>
@@ -1113,7 +1204,10 @@ namespace
             return isAny;
         }
 
-        /// <summary>Makes <paramref name="objective"/> one that the script decides.</summary>
+        /// <summary>
+        /// Makes <paramref name="objective"/> one that the script decides. The flag of an area to move to goes with it, but for
+        /// one that the mission has there.
+        /// </summary>
         void leave(Objective*& objective)
         {
             std::unique_ptr<Objective> left = byScript();
@@ -1122,9 +1216,16 @@ namespace
             left->reward = objective->reward;
             // The script's own check of it goes by the same time.
             left->timeLimit = objective->timeLimit;
-            objective->release(_map);
-            delete objective;
-            objective = left.release();
+            const std::unique_ptr<Objective> gone(std::exchange(objective, left.release()));
+            gone->release(_map);
+
+            for (const MCMapCell& flag : _flags)
+            {
+                if (_map.areaFlagAt(flag.Col, flag.Row) == nullptr)
+                {
+                    _map.addAreaFlag(flag.Col, flag.Row);
+                }
+            }
         }
 
         /// <summary>Whether the statement of a pass that has <paramref name="check"/> has one of <paramref name="lines"/>.</summary>
@@ -1370,6 +1471,8 @@ namespace
         std::set<int32_t> _trainParts;
         /// <summary>How many units join the player so far.</summary>
         std::vector<int32_t> _joining;
+        /// <summary>Where the mission's Extraction Markers are.</summary>
+        std::vector<MCMapCell> _flags;
         /// The one of them whose place each stands in.
         std::vector<size_t> _joiningPlaces;
     };

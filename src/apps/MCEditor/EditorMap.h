@@ -430,8 +430,8 @@ public:
     bool writeStructureRow(StructureRecord& structures, long missionId, const EditorObject& object,
                            int32_t objectClass);
     /// <summary>
-    /// Marks the building <paramref name="object"/> captureable in its Structure row, added if it has none. A database error
-    /// goes up.
+    /// Marks the building <paramref name="object"/> captureable in its Structure row, added if it has none. The game puts it
+    /// on the side of the unit that captures it. A database error goes up.
     /// </summary>
     /// <returns>The row's StructureID.</returns>
     long makeCaptureable(DaoDatabase& database, long missionId, const EditorObject& object);

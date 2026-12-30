@@ -62,6 +62,8 @@ struct ScriptNumbers
     /// where no script captures any.
     /// </summary>
     bool isPlayerAlone = false;
+    /// <summary>How many units each of the enemy's groups has, a solo mission's.</summary>
+    std::map<int32_t, int32_t> groups = {};
 };
 
 /// <summary>Everything a script does, from its constants to its last line.</summary>
@@ -122,6 +124,11 @@ private:
     bool setValue(const std::string& text, Values& values);
     void addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed);
 
+    /// <summary>
+    /// <paramref name="condition"/> about an enemy's group as every script has it: "isdead(clanstar(2))" of five units is
+    /// "numdead(clanstar(2))>=5", and that none of them can't be captured any more is said in one way of two.
+    /// </summary>
+    std::string groupAsked(std::string condition) const;
     std::vector<std::string> conditionsOf(const std::string& text, const Values& values, bool& isPartial);
     std::string meaningOf(const Words& words, const Values& values, bool& isLeftOut);
     size_t addWord(std::string& said, const Words& words, size_t at, const Values& values, bool& isLeftOut);

@@ -57,8 +57,10 @@ namespace
     const char* const MISSION_NAME_FILTER = "[MissionName] = '%s'";
     /// <summary>The filter of a structure's row.</summary>
     const char* const STRUCTURE_FILTER = "[MissionID] = %d AND [Block] = %d AND [Vertex] = %d AND [Number] = %d";
-    /// <summary>The building type a captureable structure's new Structure row gets.</summary>
+    /// <summary>The building type a captureable structure's new Structure row gets on a match map.</summary>
     const char* const CAPTURE_BUILDING_TYPE = "Mech Bay";
+    /// <summary>What starts such a structure's identifier in a solo mission, where it has no type.</summary>
+    const char* const CAPTURE_NAME = "Building";
     /// <summary>A structure's identifier: its building type, block, vertex and number.</summary>
     const char* const STRUCTURE_IDENTIFIER = "%s_%03ld%03ld%03ld";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
@@ -1061,9 +1063,12 @@ long EditorMap::makeCaptureable(DaoDatabase& database, long missionId, const Edi
     structures.m_Vertex = vertex;
     structures.m_Number = number;
     structures.m_MissionID = missionId;
-    structures.m_BuildingType = CAPTURE_BUILDING_TYPE;
+    // EB-224 fixed: the original makes it a 'Mech bay in a solo mission too, and the script then has one of the enemy's
+    // among the bays that its 'Mechs go to for repairs. 1998's own missions have such a building without a type.
+    const char* const type = isMatchMap() ? CAPTURE_BUILDING_TYPE : "";
+    structures.m_BuildingType = type;
     CString identifier;
-    identifier.Format(STRUCTURE_IDENTIFIER, static_cast<LPCTSTR>(structures.m_BuildingType), static_cast<long>(block),
+    identifier.Format(STRUCTURE_IDENTIFIER, isMatchMap() ? type : CAPTURE_NAME, static_cast<long>(block),
                       static_cast<long>(vertex), static_cast<long>(number));
     identifier.Replace(' ', '_');
     structures.m_Identifier = identifier;

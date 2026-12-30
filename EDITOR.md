@@ -1004,7 +1004,7 @@ To make a condition true when it is false, and false when it is true, select **N
 |---|---|
 | **Play the computer's voice** | The computer speaks one of its lines. |
 | **Wake units** | The units get power. They must have the setting **Asleep until woken**. |
-| **Show a place on the map** | The players see the area around a building or a position. |
+| **Show a place on the map** | The players see the area around a building or a position. In a solo mission, **To** can also be the enemy. |
 | **Move an objective's marker** | The marker of the objective moves. |
 | **Open or close gates** | The gates stay open or closed, or they move again. |
 | **Bring in units** | The units come into the battle. They must have the setting **Out of play**. |
@@ -1659,6 +1659,9 @@ have a part, or if a part can operate differently, a note tells you. Read the no
 map](#play-without-a-player).
 
 - If the mission has its own file `_OWN.abi`, your copy keeps that file as it is.
+- The script can show a place, wake a unit or bring in a unit. In your copy, these are [events](#events), such as "Look-out
+  1", "Wake-up 1" and "Arrival 1". If a unit comes in at a set time, **Comes in at** in the settings of the unit has the
+  time. If the script does more at the same moment, it stays in the file.
 - The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
@@ -2132,8 +2135,10 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"earthquake": "lab"`, `"within": 500`, `"strength": 100` | An earthquake occurs around the building. It causes damage to buildings, and 'Mechs can fall. |
 
 - `"reveal"`, `"strike"` and `"earthquake"` can also have a position, such as `[120, 140]`.
+- Two more numbers move a position away from the middle of its cell, such as `[120, 140, 12, -5]`. They are from -30 to 30.
 - For a match map, `"say"`, `"voice"` and `"reveal"` can have `"to": "team 1"` or `"to": "team 2"`. Without it, they are
   for all the players.
+- For a solo mission, `"reveal"` can have `"to": "player"` or `"to": "enemy"`. Without it, it is for the player.
 - The text of `"say"` has a maximum of 100 characters. It cannot contain `#`, `//` or `/*`.
 - The lines of `"voice"` are `"objective complete"`, `"objective failed"`, `"secondary objective failed"`, `"two minutes
   left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.

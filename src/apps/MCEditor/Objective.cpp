@@ -295,8 +295,28 @@ bool Objective::countsTargets(EditorMap& map) const
         // Port: a unit is in one lance, so one that two objectives name is missing from the first's. The original's row
         // asks for that lance all the same, and is won without the unit. (guardsFirstOnly has the units to guard.)
         const auto joins = [&map](const MoverObject* unit) { return map.isJoiningUnit(*unit); };
-        return count > 0 || map.isMatchMap() || std::ranges::any_of(unitsNamed(map), joins) ||
-               (type != OBJECTIVE_GUARD_UNITS && !isOneLance(map));
+        const std::vector<const MoverObject*> named = unitsNamed(map);
+
+        if (map.isMatchMap() || std::ranges::any_of(named, joins))
+        {
+            return true;
+        }
+
+        if (type == OBJECTIVE_GUARD_UNITS)
+        {
+            return count > 0;
+        }
+
+        if (named.empty())
+        {
+            return false;
+        }
+
+        // 1998's scripts ask for all or so many of one lance to be destroyed, and for all of each of several. Any other
+        // units to destroy are a list here, and so is a number of a lance to capture: 1998's row counts the enemy's others
+        // with them.
+        const size_t lances = wholeLances(map).size();
+        return type == OBJECTIVE_DESTROY_UNITS ? (count > 0 ? lances != 1 : lances == 0) : count > 0 || lances != 1;
     }
 
     return objectiveTargetsBuildings(type) && (count > 0 || type == OBJECTIVE_HOLD_BUILDINGS);
@@ -323,18 +343,32 @@ std::vector<const MoverObject*> Objective::unitsNamed(EditorMap& map) const
     return named;
 }
 
-bool Objective::isOneLance(EditorMap& map) const
+std::vector<const MoverObject*> Objective::wholeLances(EditorMap& map) const
 {
     const std::vector<const MoverObject*> named = unitsNamed(map);
-    return named.empty() || std::ranges::all_of(map.movers,
-                                                [&named](const EditorObject* object)
-                                                {
-                                                    const auto* unit = static_cast<const MoverObject*>(object);
-                                                    const bool isInLance =
-                                                        unit->side == named.front()->side &&
-                                                        unit->forceGroup == named.front()->forceGroup;
-                                                    return isInLance == std::ranges::contains(named, unit);
-                                                });
+    std::vector<const MoverObject*> firsts;
+    const auto isWithAny = [](const std::vector<const MoverObject*>& units, const MoverObject* unit)
+    {
+        const auto isWith = [unit](const MoverObject* one)
+        { return one->side == unit->side && one->forceGroup == unit->forceGroup; };
+        return std::ranges::any_of(units, isWith);
+    };
+
+    for (const MoverObject* unit : named)
+    {
+        if (!isWithAny(firsts, unit))
+        {
+            firsts.push_back(unit);
+        }
+    }
+
+    const auto isLeftOut = [&](const EditorObject* object)
+    {
+        const auto* unit = static_cast<const MoverObject*>(object);
+        return isWithAny(firsts, unit) && !std::ranges::contains(named, unit);
+    };
+
+    return std::ranges::any_of(map.movers, isLeftOut) ? std::vector<const MoverObject*>() : firsts;
 }
 
 std::vector<int32_t> Objective::targetIds(EditorMap& map) const
@@ -530,6 +564,8 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
     }
 
     const int32_t sideSign = side != 1 ? 1 : -1;
+    const std::vector<const MoverObject*> lances =
+        !portRows && type == OBJECTIVE_DESTROY_UNITS ? wholeLances(map) : std::vector<const MoverObject*>();
 
     for (int32_t i = 0; i < PARAMETER_SLOTS; i++)
     {
@@ -544,7 +580,15 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
         }
         else
         {
-            parameters[i]->writeScripting(i, database, record, map, kind, sideSign);
+            // The first unit writes its lance's row. So does the first of each of several lances.
+            const auto isFirst = [&](const Parameter& target)
+            {
+                const auto& unit = static_cast<const TargetParameter&>(target);
+                return std::ranges::contains(lances, map.moverAt(unit.cellCol, unit.cellRow));
+            };
+
+            const int32_t place = !lances.empty() && isFirst(*parameters[i]) ? 0 : i;
+            parameters[i]->writeScripting(place, database, record, map, kind, sideSign);
         }
     }
 

@@ -173,10 +173,13 @@ std::unique_ptr<Objective> MissionReader::readObjective(const ScriptCheck& check
 
         std::optional<FoundAction> action = actionOf(part, values, TEAM_WORDS[team], number, hasPrevious);
 
-        // Of those without a building, the map editor's have one; all its buildings have one time limit and wait.
+        // Of those without a building or a whole group, the map editor's have one; all its buildings have one time limit
+        // and wait.
+        const auto isWhole = [](const FoundAction& one)
+        { return one.target != nullptr || (!one.group.empty() && one.number == 0); };
         const bool isAnother =
             !actions.empty() && action.has_value() &&
-            (actions.front().kind != action->kind || action->target == nullptr ||
+            (actions.front().kind != action->kind || !isWhole(*action) || !isWhole(actions.front()) ||
              actions.front().timeLimit != action->timeLimit || actions.front().afterPrevious != action->afterPrevious);
 
         if (!action.has_value() || isAnother || actions.size() == MCMissionLimit::Targets)
@@ -185,6 +188,11 @@ std::unique_ptr<Objective> MissionReader::readObjective(const ScriptCheck& check
         }
 
         actions.push_back(*action);
+
+        if (targetsOf(actions).size() > MCMissionLimit::Targets)
+        {
+            return isUnknown(part);
+        }
     }
 
     if (actions.empty())
@@ -319,7 +327,7 @@ std::optional<FoundAction> MissionReader::actionOf(const ScriptCheck& check, con
     }
 
     return isAreaAsked(asks, fails, values, team, action) || isBuildingAsked(asks, fails, values, team, action) ||
-                   (fails == TIME_OUT && isForceAsked(asks, team, action))
+                   (fails == TIME_OUT && isForceAsked(asks, team, action)) || isGroupAsked(asks, fails, team, action)
                ? std::optional(action)
                : std::nullopt;
 }
@@ -412,6 +420,99 @@ bool MissionReader::isForceAsked(std::string_view asks, const TeamWords& team, F
     return false;
 }
 
+std::map<int32_t, int32_t> MissionReader::enemyGroups() const
+{
+    std::map<int32_t, int32_t> groups;
+
+    for (const MCUnitSlot& slot : _slots)
+    {
+        if (slot.Side == MCMapSide::Team2)
+        {
+            groups[slot.Group]++;
+        }
+    }
+
+    return groups;
+}
+
+std::vector<EditorObject*> MissionReader::unitsOfGroup(int32_t group) const
+{
+    const auto isInGroup = [group](const EditorObject* object)
+    {
+        const auto* const unit = static_cast<const MoverObject*>(object);
+        return unit->side == MCMapSide::Team2 && unit->forceGroup == group;
+    };
+
+    const std::map<int32_t, int32_t> groups = enemyGroups();
+    const auto size = groups.find(group);
+    std::vector<EditorObject*> units;
+    std::ranges::copy_if(_map.movers, std::back_inserter(units), isInGroup);
+    const bool isWhole = size != groups.end() && std::cmp_equal(size->second, units.size());
+    return isWhole ? units : std::vector<EditorObject*>();
+}
+
+bool MissionReader::isGroupAsked(std::string_view asks, std::string_view fails, const TeamWords& team,
+                                 FoundAction& action) const
+{
+    if (_map.isMatchMap() || &team != &TEAM_WORDS.front())
+    {
+        return false;
+    }
+
+    const auto all = partsOf(asks, "if(isdead(clanstar(?)))then");
+    const auto some = partsOf(asks, "if(numdead(clanstar(?))>=?)then");
+    const auto captured = partsOf(asks, "if(iscaptured(clanstar(?))>=?)then");
+    const auto& said = all.has_value() ? all : some.has_value() ? some : captured;
+    const std::optional<int32_t> group = said.has_value() ? wholeNumberOf(said->front()) : std::nullopt;
+
+    if (!group.has_value())
+    {
+        return false;
+    }
+
+    action.group = unitsOfGroup(*group);
+    action.withdrawnCount = false;
+    const auto size = static_cast<int32_t>(action.group.size());
+    const int32_t number = all.has_value() ? size : wholeNumberOf(said->back()).value_or(0);
+
+    if (number < 1 || number > size)
+    {
+        return false;
+    }
+
+    // All of them is what it asks without a number.
+    action.number = number < size ? number : 0;
+
+    if (!captured.has_value())
+    {
+        action.kind = MCObjectiveKind::DestroyUnits;
+        return fails == TIME_OUT;
+    }
+
+    // Lost once one of them can't be captured any more.
+    const std::string gone = std::format("numcapturedeadorfled(clanstar({}))", *group);
+    action.kind = MCObjectiveKind::CaptureUnits;
+    return action.number == 0 && (fails == std::format("if(({})or({}>0))then", TIME_IS_UP, gone) ||
+                                  fails == std::format("if(({0})or({1}-{2}<{1}))then", TIME_IS_UP, size, gone));
+}
+
+std::vector<EditorObject*> MissionReader::targetsOf(const std::vector<FoundAction>& actions)
+{
+    std::vector<EditorObject*> targets;
+
+    for (const FoundAction& action : actions)
+    {
+        if (action.target != nullptr)
+        {
+            targets.push_back(action.target);
+        }
+
+        targets.insert(targets.end(), action.group.begin(), action.group.end());
+    }
+
+    return targets;
+}
+
 bool MissionReader::takeNumber(std::string_view said, FoundAction& action)
 {
     action.number = wholeNumberOf(said).value_or(0);
@@ -473,12 +574,15 @@ std::unique_ptr<Objective> MissionReader::objectiveOf(const std::vector<FoundAct
         area.clearOfEnemies = first.clearOfEnemies;
     }
 
-    for (size_t i = 0; i < actions.size() && first.target != nullptr; i++)
+    const std::vector<EditorObject*> targets = targetsOf(actions);
+
+    for (size_t i = 0; i < targets.size(); i++)
     {
         auto& target = static_cast<TargetParameter&>(*objective->parameters[i]);
-        target.cellCol = actions[i].target->cellCol;
-        target.cellRow = actions[i].target->cellRow;
-        target.objectId = static_cast<int32_t>(actions[i].target->id);
+        target.cellCol = targets[i]->cellCol;
+        target.cellRow = targets[i]->cellRow;
+        target.objectId = static_cast<int32_t>(targets[i]->id);
+        target.structure = first.group.empty();
     }
 
     int32_t x = 0;
@@ -534,7 +638,8 @@ ScriptNumbers MissionReader::ownNumbers()
     return {.building = building,
             .place = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
             .objectives = _objectives,
-            .primaries = _primaries};
+            .primaries = _primaries,
+            .groups = enemyGroups()};
 }
 
 std::string MissionReader::objectiveName(size_t team, size_t place)

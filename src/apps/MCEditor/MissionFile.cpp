@@ -328,8 +328,8 @@ namespace
 
         /// <summary>
         /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
-        /// its own, a vehicle bay's, and that of any that an objective, an event or a unit's orders wait to see captured, or that an event
-        /// puts on a side.
+        /// its own, a vehicle bay's, that of any with salvage, and that of any that an objective, an event or a unit's orders
+        /// wait to see captured, or that an event puts on a side.
         /// </summary>
         bool canHaveSide(const EditorObject& building)
         {
@@ -350,7 +350,8 @@ namespace
             };
 
             return isMissionStructure(objectIdClass(building.id)) || objectLibrary->isVehicleBay(building.id) ||
-                   _map.isPlantInUse(building) || std::ranges::any_of(_map.objectives, captures) ||
+                   _map.isPlantInUse(building) || !building.salvage.empty() ||
+                   std::ranges::any_of(_map.objectives, captures) ||
                    (!building.name.empty() && std::ranges::contains(_taken, building.name)) ||
                    std::ranges::any_of(_map.movers, waitsFor);
         }
@@ -1077,11 +1078,13 @@ namespace
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
                      !isMissionStructure(objectIdClass(object->id)) && !objectLibrary->isVehicleBay(object->id) &&
                      !(objectLibrary->isIdlePlant(object->id) && !building.Controls.empty()) &&
-                     !_mission.IsToCapture(building.Name) && !_mission.IsTaken(building.Name))
+                     building.Salvage.empty() && !_mission.IsToCapture(building.Name) &&
+                     !_mission.IsTaken(building.Name))
             {
                 note(path + "/side",
-                     std::format("{}: a \"{}\" can't have a side, unless an objective or an event takes it",
-                                 building.Name, building.Type));
+                     std::format(
+                         "{}: a \"{}\" can't have a side, unless it has salvage or an objective or an event takes it",
+                         building.Name, building.Type));
             }
             else if (!building.Salvage.empty() && !objectLibrary->isCapturable(object->id))
             {

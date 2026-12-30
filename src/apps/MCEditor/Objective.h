@@ -217,10 +217,10 @@ public:
 private:
     static int32_t nextIdentity();
     /// <summary>
-    /// Port-only (Redux HD): whether the lance of its first unit has its units and no other. One that a later objective names
-    /// too is in that one's (MCGroupUnits).
+    /// Port-only (Redux HD): the first unit it names of each lance, when it names every unit of those lances; none otherwise.
+    /// One that a later objective names too is in that one's lance (MCGroupUnits).
     /// </summary>
-    bool isOneLance(EditorMap& map) const;
+    std::vector<const MoverObject*> wholeLances(EditorMap& map) const;
     /// <summary>Port-only (Redux HD): the units it names that are on the map.</summary>
     std::vector<const MoverObject*> unitsNamed(EditorMap& map) const;
     /// <summary>The settings after the values, for the copies.</summary>

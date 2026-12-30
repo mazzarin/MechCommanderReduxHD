@@ -105,6 +105,8 @@ struct FoundBuilding
     /// <summary>Its name for a player and its animation (EditorObject::label, animation).</summary>
     std::string label;
     int32_t animation = 0;
+    /// <summary>The parts it gives whoever captures it (EditorObject::salvage).</summary>
+    std::vector<MCNamedCount> salvage;
 };
 
 /// <summary>What a check of an objective asks.</summary>
@@ -112,6 +114,8 @@ struct FoundAction
 {
     MCObjectiveKind kind = MCObjectiveKind::DestroyAll;
     EditorObject* target = nullptr;
+    /// <summary>The units of an enemy's group, a solo mission's.</summary>
+    std::vector<EditorObject*> group;
     /// <summary>An area's centre and radius.</summary>
     int32_t x = 0;
     int32_t y = 0;
@@ -459,6 +463,13 @@ protected:
     /// editor can write them.
     /// </summary>
     bool readLook(const ScriptLine& line);
+    /// <summary>Reads "setSalvage(Warehouse,130,4);": a part, by the game's number for it, and how many.</summary>
+    bool readSalvage(const ScriptLine& line);
+    /// <summary>The building that <paramref name="said"/> is about, a name of the script's or its number; none for neither.</summary>
+    EditorObject* buildingSaid(const std::string& said);
+    /// <summary>The name a mission's text has for the part <paramref name="number"/>; none for one it can't have.</summary>
+    std::optional<std::string> partNameOf(int32_t number);
+    MissionStock& stock() { return _stock.has_value() ? *_stock : _stock.emplace(); }
 
     /// <summary>
     /// The names in the map maker's own words, the mission's file's (MCBuildingLabels), by the numbers the game gives the
@@ -590,6 +601,16 @@ protected:
 
     /// <summary>Whether the enemy's force is asked for: all of it dead, or so many, with those that withdrew or without.</summary>
     static bool isForceAsked(std::string_view asks, const TeamWords& team, FoundAction& action);
+    /// <summary>
+    /// Whether it asks for an enemy's group to be destroyed or captured, by "ClanStar(2)": in the editor, its units by name.
+    /// </summary>
+    bool isGroupAsked(std::string_view asks, std::string_view fails, const TeamWords& team, FoundAction& action) const;
+    /// <summary>The units on the map of the enemy's group <paramref name="group"/>; none when one of them isn't there.</summary>
+    std::vector<EditorObject*> unitsOfGroup(int32_t group) const;
+    /// <summary>How many units each of the enemy's groups has.</summary>
+    std::map<int32_t, int32_t> enemyGroups() const;
+    /// <summary>What <paramref name="actions"/> are about, their buildings or their groups' units, one after the other.</summary>
+    static std::vector<EditorObject*> targetsOf(const std::vector<FoundAction>& actions);
 
     /// <summary>Takes how many enemies <paramref name="said"/> says; false for more or fewer than a mission's text can.</summary>
     static bool takeNumber(std::string_view said, FoundAction& action);

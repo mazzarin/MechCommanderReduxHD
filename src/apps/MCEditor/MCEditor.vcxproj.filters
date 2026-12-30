@@ -285,6 +285,7 @@
     <ClCompile Include="ShopDialog.cpp" />
     <ClCompile Include="SingleView.cpp" />
     <ClCompile Include="SoloReadBack.cpp" />
+    <ClCompile Include="SoloScriptEvents.cpp" />
     <ClCompile Include="SplashDialog.cpp" />
     <ClCompile Include="SprayTreesTool.cpp" />
     <ClCompile Include="StartingForceDialog.cpp" />
@@ -691,6 +692,7 @@
     <ClInclude Include="SettingsPlayerDialog.h" />
     <ClInclude Include="ShopDialog.h" />
     <ClInclude Include="SingleView.h" />
+    <ClInclude Include="SoloScriptEvents.h" />
     <ClInclude Include="SplashDialog.h" />
     <ClInclude Include="SprayTreesTool.h" />
     <ClInclude Include="StartingForceDialog.h" />

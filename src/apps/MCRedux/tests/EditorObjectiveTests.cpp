@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -433,12 +434,14 @@ TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script
     constexpr int32_t Saves = 3;
     const PlayedMission given = GiveMap(SoloKinds, Saves);
     const std::string script = Written("zzorders_INIT.ABI");
-    constexpr std::string_view Lasers = "setSalvage(Mech_Bay_020133000,143,4);";
+    constexpr std::string_view Lasers = "setSalvage(Building_020133000,143,4);";
     const size_t lasers = script.find(Lasers);
     REQUIRE(lasers != std::string::npos);
     CHECK_EQ(script.find(Lasers, lasers + 1), std::string::npos);
-    CHECK(script.contains("setSalvage(Mech_Bay_020133000,105,2);"));
-    CHECK(script.contains("setCaptureable(Mech_Bay_020133000, TRUE);"));
+    CHECK(script.contains("setSalvage(Building_020133000,105,2);"));
+    CHECK(script.contains("setCaptureable(Building_020133000, TRUE);"));
+    // It is no bay for the enemy's 'Mechs to go to.
+    CHECK(!script.contains("MechBays[0]"));
 
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"side\": \"enemy\"", "\"salvage\": { \"Laser\": 1 }")),
              "8: gun: a \"Laser Turret\" can't be captured, so it gives nothing\n");
@@ -816,7 +819,7 @@ TEST_CASE("Editor: the objectives box's rows keep the events about their objecti
 
 /// <summary>
 /// Two objectives that name one unit: 1998's row for the first asks for a lance the unit isn't in, so it was won with the
-/// unit alive. Both ask for their units now; one that shares none has its lance as ever.
+/// unit alive. Both ask for all of theirs now, by their lances where those have no other unit.
 /// </summary>
 TEST_CASE_ISOLATED("Editor: solo objectives that name the same unit each ask for all of theirs")
 {
@@ -827,19 +830,29 @@ TEST_CASE_ISOLATED("Editor: solo objectives that name the same unit each ask for
 
     constexpr std::string_view First = R"("do": "destroy enemies", "type": "Mad Cat", "number": 1, "reward": 700)";
     constexpr std::string_view Third = R"("do": "destroy enemies", "type": "Harasser", "primary": false)";
-    constexpr std::string_view Lance = "ClanStar(";
-    const auto script = [&](std::string_view second)
+    const auto checksOf = [&](std::string_view first)
     {
-        const std::string text =
-            With(With(SoloKinds, First, R"("do": "destroy units", "targets": ["mech", "truck"])"), Third, second);
+        const std::string text = With(With(SoloKinds, First, first), Third,
+                                      R"("do": "destroy units", "targets": ["truck"], "number": 1, "primary": false)");
         const PlayedMission given = GiveMap(text);
-        return Written("zzorders.ABL");
+        std::istringstream script(Written("zzorders.ABL"));
+        std::string checks;
+
+        for (std::string line; std::getline(script, line);)
+        {
+            if (line.contains("NumDead(") || line.contains("(x >= "))
+            {
+                checks += line.substr(line.find("if"), line.rfind(" then") - line.find("if")) + "; ";
+            }
+        }
+
+        return checks;
     };
 
-    const std::string shared = script(R"("do": "destroy units", "targets": ["truck"], "number": 1, "primary": false)");
-    CHECK(!shared.contains(Lance));
-    CHECK(shared.contains("if (x >= 2) then"));
-    CHECK(shared.contains("if (x >= 1) then"));
-    CHECK(script(R"("do": "destroy enemies", "number": 1, "primary": false)").contains(Lance));
+    CHECK_EQ(checksOf(R"("do": "destroy units", "targets": ["mech", "truck"])"),
+             "if (NumDead(ClanStar(0)) >= 1); if (NumDead(ClanStar(1)) >= 1); if (NumDead(ClanStar(1)) >= 1); ");
+    // Either of them.
+    CHECK_EQ(checksOf(R"("do": "destroy units", "targets": ["mech", "truck"], "number": 1)"),
+             "if (x >= 1); if (NumDead(ClanStar(1)) >= 1); ");
 }
 #endif

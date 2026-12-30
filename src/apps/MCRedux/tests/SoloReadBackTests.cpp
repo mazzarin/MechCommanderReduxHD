@@ -22,10 +22,12 @@
 #include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/ScriptCarry.h"
 #include "../../MCEditor/ScriptMistake.h"
+#include "../../MCEditor/WaysOut.h"
 
 #include "abl/MCAblRuntime.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "main/MCGameContext.h"
+#include "mission/MCEventSentence.h"
 #include "mission/MCMissionSource.h"
 
 #include <algorithm>
@@ -430,11 +432,27 @@ namespace
         text.erase(at, dropped.size());
     }
 
-    /// <summary>A solo mission of 1998's, and where its script returns its result.</summary>
+    /// <summary>A solo mission of 1998's, the file with its look-outs, and where its script returns its result.</summary>
     constexpr std::string_view AceHunt = "acehunt";
     constexpr std::string_view AceHuntScript = "mcxs0401";
+    constexpr std::string_view AceHuntLookouts = "4_1MXLP.ABI";
     constexpr std::string_view Returning =
         "            //---------------------------------------\r\n            // RETURN RESULT";
+
+    std::string Including(std::string_view file)
+    {
+        return std::format("#include_ \"{}\"", file);
+    }
+
+    /// <summary>Puts what is in <paramref name="file"/>, which <paramref name="script"/> includes, in its place there.</summary>
+    void Inline(std::string& script, std::string_view file)
+    {
+        const GameFiles files(EditorDataPath() + "\\");
+        const std::string text = TextOf(files, std::format("data\\missions\\{}", file));
+        REQUIRE(!text.empty());
+        Put(script, Including(file), text + "\r\n");
+        Drop(script, Including(file));
+    }
 
     /// <summary>What is to be so of a campaign's mission.</summary>
     struct Wanted
@@ -473,7 +491,7 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         {.Room = "mis0206", .Objectives = {Capture, ByScript}, .FirstLimit = 360},
         {.Room = "mis0401", .Cars = 13, .Joining = 2, .Objectives = {ByScript, Destroy}},
         {.Room = "mis0406", .LeftAlone = 16, .Objectives = {Destroy, Destroy, Destroy}},
-        {.Room = "mis0502", .LeftAlone = 7, .Objectives = {MCObjectiveKind::DestroyAll}},
+        {.Room = "mis0502", .LeftAlone = 2, .Objectives = {MCObjectiveKind::DestroyAll}},
         {.Room = "mcx0203",
          .LeftAlone = 8,
          .Music = 3,
@@ -1205,10 +1223,12 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     game.TakeMapArchive();
     game.TakeUnitArchive();
 
-    // A result that goes by the one the script has just come to.
+    // A result that goes by the one the script has just come to. (Its look-outs would be events, which only a mission's text
+    // has: it is read back without below.)
     PutSolo(game, "worse", AceHunt, AceHuntScript,
             [](std::string&, std::string& script)
             {
+                Drop(script, Including(AceHuntLookouts));
                 Put(script, Returning,
                     "            if (ScenarioResult == PLAYER_WIN_BIG) then\r\n"
                     "                  ScenarioResult = PLAYER_LOST_BIG;\r\n            endif;\r\n\r\n");
@@ -1236,6 +1256,8 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
                     "            endif;\r\n\r\n");
                 Drop(script, "return (ScenarioResult);");
                 Put(script, "endmodule.", "            return (PLAYER_WIN_BIG);\r\n");
+                // One that the script decides.
+                Put(script, "isDead(ClanStar(0))", "gametime > 800.0) AND (");
             });
     const SoloCopy early = CopyOf(game, "early");
     CHECK(early.isLost);
@@ -1275,7 +1297,8 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK_EQ(again.keptPlaces, 8);
 
     // Bays for vehicles, whose side a save gives by its number: the same as the original's, and as itself read back.
-    PutSolo(game, "bays", "mis0202", "mis0202", [](std::string&, std::string&) {});
+    PutSolo(game, "bays", "mis0202", "mis0202",
+            [](std::string&, std::string& script) { Drop(script, Including("2_2LOP.ABI")); });
     const SoloCopy bays = CopyOf(game, "bays");
     CHECK(bays.script.contains("OwnPass;"));
     CHECK(!bays.isLost);
@@ -1327,6 +1350,7 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
             game, room, AceHunt, AceHuntScript,
             [&](std::string&, std::string& script)
             {
+                Drop(script, Including(AceHuntLookouts));
                 Put(script, "static integer      ScenarioResult;", "static boolean OwnStarted;\r\n            ");
                 Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", number));
                 Put(script, "            //---------------------------------------\r\n            // Structure", first);
@@ -1380,6 +1404,135 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     OpenFinished(everyDocument, game, "copyoftwice");
     CHECK_EQ(everyDocument.isScriptLost ? NotesOf(everyDocument) : "", "");
     CHECK(!NotesOf(everyDocument).contains(Never));
+}
+
+/// <summary>
+/// What a script does by hand that the editor has a setting or an event for is that in a copy, and not in its own script:
+/// 1998's look-outs, units that come in at a time, and salvage. What does more than an event can stays in the script.
+/// </summary>
+TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the map maker's to change")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-events");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto eventsOf = [](const MapDocument& document)
+    {
+        const MCMissionSource mission = missionOf(*document.map);
+        std::string said;
+
+        for (const MCMissionEvent& event : mission.Events)
+        {
+            said += event.Name + "\n";
+            std::ranges::for_each(event.When, [&](const MCEventCondition& ask)
+                                  { said += "  " + MCEventSentence(ask, mission) + "\n"; });
+            std::ranges::for_each(event.Do, [&](const MCEventAction& act)
+                                  { said += "  - " + MCEventSentence(act, mission) + "\n"; });
+        }
+
+        return said;
+    };
+
+    const auto copied = [&](std::string_view room, const Change& change)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript, change);
+        MapDocument document;
+        OpenSolo(document, room);
+        const std::string events = eventsOf(document);
+        const SoloCopy copy = CopyOf(game, room, document);
+        CHECK_EQ(copy.mistake, "none");
+        return std::pair(events, copy.own);
+    };
+
+    const auto [plain, plainOwn] = copied("plain", [](std::string&, std::string&) {});
+    constexpr std::string_view First = "Look-out 1\n"
+                                       "  One of the enemy's units is within 500 m of the place at [66, 229]\n"
+                                       "  - Show the enemy the map within 220 m of the place at [66, 229]\n";
+    CHECK_EQ(plain, std::string(First) + "Look-out 2\n"
+                                         "  One of the enemy's units is within 200 m of the place at [72, 157]\n"
+                                         "  - Show the enemy the map within 300 m of the place at [72, 157]\n"
+                                         "Look-out 3\n"
+                                         "  One of the enemy's units is within 300 m of the place at [175, 56]\n"
+                                         "  - Show the enemy the map within 400 m of the place at [175, 56]\n");
+    CHECK(!plainOwn.contains("setRevealed"));
+    CHECK(!plainOwn.contains("LOP"));
+
+    // Another statement looks at the second's flag, and the third sets one of its own.
+    const auto [some, someOwn] =
+        copied("some",
+               [](std::string&, std::string& script)
+               {
+                   Inline(script, AceHuntLookouts);
+                   Put(script, Returning,
+                       "            if (LOP1) then\r\n                  Flag8 = TRUE;\r\n            endif;\r\n\r\n");
+                   Put(script, "LOP2 = FALSE;", "Flag9 = TRUE;\r\n                  ");
+               });
+    CHECK_EQ(some, First);
+    CHECK(!someOwn.contains("LOP0"));
+    CHECK(someOwn.contains("LOP1 = FALSE;"));
+    CHECK(someOwn.contains("LOP2 = FALSE;"));
+
+    // Where nothing starts it, nothing is shown.
+    const auto [never, neverOwn] = copied("never",
+                                          [](std::string&, std::string& script)
+                                          {
+                                              Inline(script, "4_1MXIN.ABI");
+                                              Drop(script, "LOP0 = TRUE;");
+                                          });
+    CHECK(!never.contains("500 m"));
+
+    // Units that come in after so many seconds have those as a setting.
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const auto copyOfCampaign = [&](std::string_view room)
+    {
+        const MapListing* const map = ByRoom(maps, room);
+        REQUIRE(map != nullptr);
+        REQUIRE(document.openMission(map->name, false, map->room));
+        CHECK(!document.isScriptLost);
+        const MCMissionSource mission = missionOf(*document.map);
+        return std::pair(mission, CopyOf(game, room, document));
+    };
+
+    const auto [arriving, arrivingCopy] = copyOfCampaign("mis0105");
+    std::string times;
+    std::ranges::for_each(arriving.Units, [&times](const MCMissionUnitSource& unit)
+                          { times += unit.Entry != MCUnitEntry::InPlay ? std::format("{} ", unit.Entry) : ""; });
+    CHECK_EQ(times,
+             "289 294 310 310 287 305 305 305 310 310 296 292 505 355 -2 -2 -2 -2 -2 455 90 455 32 32 32 32 380 6 3 "
+             "380 9 ");
+    CHECK(!arrivingCopy.own.contains("objectCreate"));
+
+    // A look-out past the map's edge is worth a warning only where nobody's area reaches over it.
+    CHECK(isPastEdge(*document.map, 0, 0));
+    CHECK(isPastEdge(*document.map, 0, 0, 100.0));
+    CHECK(!isPastEdge(*document.map, 0, 0, MCEventLimit::Within));
+
+    const auto [stocked, stockedCopy] = copyOfCampaign("mis0202");
+    std::string salvage;
+
+    for (const MCMissionBuilding& building : stocked.Buildings)
+    {
+        std::ranges::for_each(building.Salvage, [&](const MCNamedCount& part)
+                              { salvage += std::format("{}: {} {}\n", building.Name, part.Count, part.Name); });
+    }
+
+    CHECK_EQ(salvage,
+             "WH_POWER1: 1 PPC\nWH_POWER1: 1 C Gauss Rifle\nWH_POWER1: 1 C Heavy Flamer\n"
+             "WH_POWER1: 1 C ST-SR Missile Pack\nGEN2WH: 4 C ST-SR Missile Pack\n"
+             "GEN2WH: 1 C Lt. Ultra Autocannon\nGEN2CARGO: 2 Pulse Laser\nGEN2CARGO: 2 Heavy Flamer\n"
+             "GEN2CARGO: 1 SR Missile Pack\nMINE_WAREHOUSE: 2 C Heavy Flamer\nMINE_WAREHOUSE: 1 C Pulse Laser\n"
+             "MINE_WAREHOUSE: 2 C LR Missile Rack\nELEM_CACHE: 1 Heavy Flamer\nELEM_CACHE: 2 ST SR Missile Pack\n"
+             "ELEM_CACHE: 1 Sensor - Intermed\nCARGO_STACK: 3 LRM Rack\nCARGO_STACK2: 2 Pulse Laser\n");
+    CHECK(!stockedCopy.own.contains("setSalvage"));
+    CHECK(!stockedCopy.notes.contains("The script controls"));
+    const GameFiles files(EditorDataPath() + "\\");
+    CHECK(TextOf(files, "data\\missions\\copyofmis0202_init.abi").contains("setSalvage(Building_"));
 }
 
 /// <summary>The game stops as a mission starts at a train whose first car isn't along its track: one that the copy can't have
@@ -1516,6 +1669,7 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
                 const size_t at = mission.find(Brain);
                 REQUIRE(at != std::string::npos);
                 mission.replace(at, Brain.size(), "\"zzguard\"");
+                Drop(script, Including(AceHuntLookouts));
                 Put(script, "static integer      ScenarioResult;", "eternal integer Signal;\r\n            ");
             },
             {{"warriors\\zzguard.abl", guard}, {"warriors\\zzguard.abi", "    Seen = Signal;\r\n"}});

@@ -1210,6 +1210,22 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
 /// The conditions of a check that must all hold, without those that always do. The match's end asks for each objective of a
 /// team, and is said without those that aren't read.
 /// </summary>
+std::string ScriptMeaning::groupAsked(std::string condition) const
+{
+    if (const auto dead = partsOf(condition, "isdead(clanstar(?))"); dead.has_value())
+    {
+        const auto size = _numbers.groups.find(wholeNumberOf(dead->front()).value_or(-1));
+        return size != _numbers.groups.end() ? std::format("numdead(clanstar({}))>={}", dead->front(), size->second)
+                                             : condition;
+    }
+
+    // "3 - NumCaptureDeadorFled(ClanStar(2)) < 3".
+    const auto gone = partsOf(condition, "?-numcapturedeadorfled(clanstar(?))<?");
+    return gone.has_value() && gone->front() == gone->back()
+               ? std::format("numcapturedeadorfled(clanstar({}))>0", (*gone)[1])
+               : condition;
+}
+
 std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, const Values& values, bool& isPartial)
 {
     const Words words = scriptWords(text);
@@ -1260,7 +1276,21 @@ std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, co
             continue;
         }
 
-        conditions.push_back(std::move(said));
+        conditions.push_back(groupAsked(std::move(said)));
+    }
+
+    // "if ((IsCaptured(x) == 1) AND (objectSide(x) <> xAlignment) AND (xAlignment <> -2)) then", as a save and 1998's later
+    // maps have it, and its earlier ones without the last. That is for a control destroyed since, whose turrets are off
+    // already: they only change sides again.
+    for (const std::string& condition : std::vector(conditions))
+    {
+        constexpr std::string_view SideOf = "objectside(";
+        constexpr std::string_view IsNot = ")<>";
+
+        if (const size_t at = condition.find(IsNot); condition.starts_with(SideOf) && at != std::string::npos)
+        {
+            std::erase(conditions, condition.substr(at + IsNot.size()) + "<>-2");
+        }
     }
 
     // "if ((IsCaptured(x) == 1) AND (objectSide(x) == INNER_SPHERE)) then".

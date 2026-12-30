@@ -945,12 +945,7 @@ std::optional<UnitOfProfile> MissionReader::readEquippedUnit(const std::string& 
         return std::nullopt;
     }
 
-    if (!_stock.has_value())
-    {
-        _stock.emplace();
-    }
-
-    return unitOfProfile(*_stock, *file);
+    return unitOfProfile(stock(), *file);
 }
 
 const std::optional<std::string>& MissionReader::profileText(const std::string& profile)

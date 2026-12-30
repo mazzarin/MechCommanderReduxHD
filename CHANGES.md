@@ -448,6 +448,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
   starting force and shop come too, and so do the parts of the scripts that the editor has no settings for. Each unit
   starts exactly where it did, and takes the same ways until you change the ground. Buildings, trees and drop zones keep
   their exact places too, and a drop zone takes as many units as it did. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
+- **Redux HD.** In such a copy, more of the mission is yours to change in the editor: the parts that the capture of a building
+  gives, the units that a script brings in or wakes, and the places that it shows. An objective to destroy or capture a
+  whole group is one of the editor's own too.
+- **Redux HD.** An event of a solo mission can show a place to the enemy, as 1998's missions do.
+- **Redux HD.** In a solo mission that you make in the map editor, the enemy's 'Mechs do not go to a building for repairs
+  because it can be captured.
 - **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
   camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,

@@ -29,7 +29,7 @@ foreach(name BrushTool BuildingLooks BuildingSettingsEdit CampaignCheck Campaign
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary ObjectSettingsAction Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
-             PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName ScriptCarry ScriptMistake ScriptOutline SelectTool SoloReadBack SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape TakenReferences Thumbnail TileLibrary
+             PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName ScriptCarry ScriptMistake ScriptOutline SelectTool SoloReadBack SoloScriptEvents SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape TakenReferences Thumbnail TileLibrary
              TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord UnitSettingsAction UnitSettingsEdit VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/packet portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
