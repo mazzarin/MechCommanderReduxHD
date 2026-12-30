@@ -1663,7 +1663,7 @@ map](#play-without-a-player).
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
   numbers can change. If you remove a unit, the script does not find it. Then examine the file.
 - Trains stay in your copy, but the map does not show them. If the editor does not have the type of the first car of a
-  train, the train is not in your copy.
+  train, or if this car does not point along its track, the train is not in your copy.
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
