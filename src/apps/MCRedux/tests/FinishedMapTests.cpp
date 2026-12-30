@@ -1599,6 +1599,8 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     CHECK(map->added);
     CHECK(map->match == std::optional(false));
     CHECK_EQ(map->name, CString(std::string(GroundName).c_str()));
+    // The mission's name is first: the ground's is a number that says nothing.
+    CHECK_EQ(map->shown(), std::format("{} ({})", OwnMap, GroundName));
     CHECK(document.openMapAlone(map->name, true));
     const Ran shown = Run({"show", OwnMap});
     CHECK_EQ(shown.Code, Done);

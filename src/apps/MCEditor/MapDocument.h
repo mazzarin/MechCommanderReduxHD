@@ -58,13 +58,14 @@ struct MapListing
 
     /// <summary>
     /// The name to show it by: its files', as its map maker chose it, or what the game calls it, with its room file's where
-    /// another is called that.
+    /// another is called that. One on another's ground has its mission's name before the ground's, which 1998's editor made
+    /// a long number.
     /// </summary>
     std::string shown() const
     {
         if (own || title.empty())
         {
-            return isOnAnothers() ? std::string(name.GetString()) + " (" + room + ")" : name.GetString();
+            return isOnAnothers() ? room + " (" + name.GetString() + ")" : name.GetString();
         }
 
         return sharesTitle ? title + " (" + (room.empty() ? std::string(name.GetString()) : room) + ")" : title;

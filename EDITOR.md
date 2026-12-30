@@ -1300,7 +1300,8 @@ The list has your maps first, and then the other maps. Each line shows the name 
 mission. When you save it, the editor asks you for a new name, and the map in `Maps` does not change.
 
 The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
-also shows the names of their files.
+also shows the names of their files. If a mission uses the ground of another map, the list shows the name of the mission,
+and then the name of the ground.
 
 The missions of the campaigns have the names that the game shows, such as "Campaign 1-1: Liberate work camps". They open
 with their units and objectives, as do the solo missions of the game. Refer to [Change One of the Maps of the
