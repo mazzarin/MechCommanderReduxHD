@@ -1398,6 +1398,7 @@ namespace
         std::string MadeParts(std::string_view own) const
         {
             MCModParts parts(own);
+            std::vector<std::reference_wrapper<const MCModChange>> late;
 
             for (const MCModChange& change : _Changes)
             {
@@ -1420,20 +1421,45 @@ namespace
                 const std::vector<MCModParts::MCColumn> columns = MCModParts::ColumnsOf(fields[FormField]);
                 const auto column = std::ranges::find(columns, change.Name, &MCModParts::MCColumn::Name);
 
+                if (column != columns.end() &&
+                    !SetWithin(parts, part, static_cast<size_t>(column - columns.begin()), *change.Now))
+                {
+                    late.emplace_back(change);
+                }
+            }
+
+            // What a row had no room for, another of its changes may have made room for since.
+            for (const MCModChange& change : late)
+            {
+                const size_t part = static_cast<size_t>(LineNumber(change.Item));
+                const std::vector<MCModParts::MCColumn> columns = MCModParts::ColumnsOf(parts.Fields(part)[FormField]);
+                const auto column = std::ranges::find(columns, change.Name, &MCModParts::MCColumn::Name);
+
                 if (column != columns.end())
                 {
-                    const std::string before = parts.Row(part);
-                    parts.SetField(part, static_cast<size_t>(column - columns.begin()), *change.Now);
-
-                    // Two mods' long names together: the game would read the rest of the line as the next part.
-                    if (parts.Row(part).size() > LongestRow)
-                    {
-                        parts.SetRow(part, before);
-                    }
+                    SetWithin(parts, part, static_cast<size_t>(column - columns.begin()), *change.Now);
                 }
             }
 
             return parts.Text();
+        }
+
+        /// <summary>
+        /// Sets a value of a part, unless its row would be too long, as two mods' long names together are: the game would
+        /// read the rest of the line as the next part.
+        /// </summary>
+        static bool SetWithin(MCModParts& parts, size_t part, size_t field, std::string_view value)
+        {
+            const std::string before = parts.Row(part);
+            parts.SetField(part, field, value);
+
+            if (parts.Row(part).size() <= LongestRow)
+            {
+                return true;
+            }
+
+            parts.SetRow(part, before);
+            return false;
         }
 
         std::string MadeLines(std::string_view own) const
@@ -1824,8 +1850,8 @@ bool MCModChanges::IsWhole(const MCModChange& change)
     const auto isNumber = [&isLine](const std::string& text)
     {
         const std::optional<double> number = isLine(text) ? NumberOf(text) : std::nullopt;
-        return number.has_value() && std::abs(*number) <= std::numeric_limits<int32_t>::max() &&
-               *number == std::floor(*number);
+        return number.has_value() && *number >= std::numeric_limits<int32_t>::min() &&
+               *number <= std::numeric_limits<int32_t>::max() && *number == std::floor(*number);
     };
 
     // A list goes on over further lines: written into a file, it's still the one entry.
@@ -1888,14 +1914,17 @@ MCModJoined MCModChanges::JoinChecked(std::span<const MCModRead> mods, const MCM
     MCModJoined whole = Join(mods, base);
     const MCModRead made = Read({.Files = whole.Files}, base);
 
-    // Nothing the game can't take: its files are used just as they were joined.
-    if (made.LeftOut.empty())
-    {
-        return whole;
-    }
-
     MCModJoined joined = Join(std::span(&made, 1), base);
     joined.LeftOut = made.LeftOut;
+
+    for (auto& [path, file] : whole.Files)
+    {
+        if (path.starts_with(SaveFolder))
+        {
+            joined.Starts.emplace(path, std::move(file));
+        }
+    }
+
     return joined;
 }
 

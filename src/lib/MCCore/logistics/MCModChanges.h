@@ -91,6 +91,11 @@ struct MCModJoined
     /// <summary>Each file that differs from the game's own, whole, by its path.</summary>
     std::map<std::string, std::vector<uint8_t>, std::less<>> Files;
     std::vector<MCModClash> Clashes;
+    /// <summary>
+    /// With mods from outside: the files a campaign starts from as their changes alone make them, with sales whose files
+    /// are gone, to know by name what their shop sold. Never to play.
+    /// </summary>
+    std::map<std::string, std::vector<uint8_t>, std::less<>> Starts;
     /// <summary>What wasn't taken of mods from outside (<see cref="MCModChanges::JoinChecked"/>).</summary>
     std::vector<MCModPackage::MCLeftOut> LeftOut;
 };

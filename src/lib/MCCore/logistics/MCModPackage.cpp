@@ -126,7 +126,13 @@ namespace
 
         void Add(std::string_view path, std::vector<uint8_t> bytes)
         {
-            if (const std::expected<std::string, std::string> place = PlaceOf(Lowered(path)); place.has_value())
+            if (const std::expected<std::string, std::string> place = PlaceOf(Lowered(path));
+                place.has_value() && !MCSafePath::Problem(*place).empty())
+            {
+                // A save couldn't name it.
+                Leave(path, std::format("Its path {}.", MCSafePath::Problem(*place)));
+            }
+            else if (place.has_value())
             {
                 Put(path, *place, std::move(bytes), true);
             }
@@ -234,10 +240,7 @@ namespace
 
                 if (_Base.HasFolder(std::string_view(whole).substr(0, whole.rfind(Separator) + 1)))
                 {
-                    // The data folder's name before it may make it too long for a save to name.
-                    return MCSafePath::Problem(whole).empty()
-                               ? std::expected<std::string, std::string>(std::move(whole))
-                               : std::unexpected("Its path is too long.");
+                    return whole;
                 }
             }
 

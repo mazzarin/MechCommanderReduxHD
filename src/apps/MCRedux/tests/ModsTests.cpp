@@ -183,8 +183,20 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
 
     // What a mod may change to, though it's no plain number or line: no place in the order list, and a list over two lines.
     MCModRead plain = mod;
-    plain.Changes.push_back(
-        {.Kind = MCModKind::Order, .Path = "data/objects/objsort.rsp", .Item = "5", .Was = "3", .Now = "-1"});
+    const std::string order = GameText("data/objects/objsort.rsp");
+    size_t placed = 0;
+
+    for (size_t at = 0; order.compare(at, 2, "-1") == 0; placed++)
+    {
+        at = order.find('\n', at) + 1;
+        REQUIRE(at != 0);
+    }
+
+    plain.Changes.push_back({.Kind = MCModKind::Order,
+                             .Path = "data/objects/objsort.rsp",
+                             .Item = std::to_string(placed),
+                             .Was = "0",
+                             .Now = "-1"});
     plain.Changes.push_back({.Kind = MCModKind::Entry,
                              .Path = "data/missions/gamesys.fit",
                              .Item = "Warrior",
@@ -193,8 +205,20 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
                              .Was = "1 1 1 1",
                              .Now = "1 1\n1 2"});
     CHECK(MCModsSave::Unpacked(MCModsSave::Packed(std::span(&plain, 1))).has_value());
+    CHECK(TextOf(MCModChanges::Join(std::span(&plain, 1), Game()).Files.at("data/objects/objsort.rsp")) != order);
     CHECK(MCModChanges::JoinChecked(std::span(&plain, 1), Game()).Files ==
           MCModChanges::Join(std::span(&plain, 1), Game()).Files);
+
+    // A list's count, which the game reads from what's listed, is never a change of its own.
+    MCModRead counted = mod;
+    counted.Changes.push_back({.Kind = MCModKind::Entry,
+                               .Path = "data/missions/ispur.fit",
+                               .Item = "Header",
+                               .Name = "NumMechs",
+                               .Type = "l",
+                               .Now = "100000"});
+    CHECK(!TextOf(MCModChanges::JoinChecked(std::span(&counted, 1), Game()).Files["data/missions/ispur.fit"])
+               .contains("100000"));
 
     // But not a second entry behind the first.
     plain.Changes.back().Now = "1 1 1 1\n[Other]\nl Number = 5";
