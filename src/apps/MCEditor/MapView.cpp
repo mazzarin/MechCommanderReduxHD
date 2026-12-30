@@ -1779,7 +1779,7 @@ PopupMenu MapView::popupOf(EditorObject* object, UINT missionMenu, UINT building
         popup.removed.push_back(ID_ROTATE_BUILDING);
     }
 
-    const bool hasSettings = BuildingSettingsEdit::isFor(*object);
+    const bool hasSettings = BuildingSettingsEdit::isFor(*map(), *object);
 
     if (!hasSettings)
     {
@@ -1906,7 +1906,7 @@ UINT MapView::settingsAt(const POINT& point)
     const bool isDropZone = objectIdClass(object->id) == OBJECT_CLASS_DROPZONE;
 
     // Only then, as it selects what's there: a unit's double click leaves the selection as it is.
-    if ((!isDropZone && !BuildingSettingsEdit::isFor(*object)) || !clickForMenu(point))
+    if ((!isDropZone && !BuildingSettingsEdit::isFor(*map(), *object)) || !clickForMenu(point))
     {
         return 0;
     }
@@ -2160,8 +2160,8 @@ CommandState MapView::stateOf(UINT id)
             // Port: the object turned is a new one, so not while its settings or an objective about it are open.
             return {.isEnabled = canEditObjects() && clickedObject != nullptr && clickedObject->hasOtherFrame()};
         case ID_BUILDING_SETTINGS:
-            return {.isEnabled =
-                        canEditObjects() && clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)};
+            return {.isEnabled = canEditObjects() && clickedObject != nullptr &&
+                                 BuildingSettingsEdit::isFor(*map(), *clickedObject)};
         case ID_DROP_ZONE_SETTINGS:
             return {.isEnabled = canEditObjects() && !selectedDropZones(*map()).empty()};
         case ID_LINK_BUILDINGS_TO_THIS:

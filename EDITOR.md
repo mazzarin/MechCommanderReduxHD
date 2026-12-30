@@ -537,9 +537,20 @@ To open the settings, double-click the building with the **Select** tool. You ca
 | **Name for the Player** | The name that a player sees when the pointer is on the building, a maximum of 40 characters. If it is blank, the player sees the name of the type. |
 | **Names in the Game** | The names that the game has for buildings, such as **Sensor Power**. The name that you select goes into **Name for the Player**. The game shows it in the language of the player. |
 | **Animation at Start** | The animation that the building shows from the start, such as a power plant that operates. [These types](#buildings-in-the-file) have animations. |
+| **Parts at Capture** | The parts that the player gets for the capture of the building. Only a solo mission has them. |
 
 If the game shows no name for a building, the first two fields are gray. For a gate, only **Names in the Game** is gray. If
-the type has no animations, the last field is gray.
+the type has no animations, **Animation at Start** is gray. If units cannot capture the building, **Parts at Capture** is
+gray. In a match map, it is always gray.
+
+To set the parts that the player gets:
+
+1. In the settings of the building, click **Salvage...**.
+2. In **Search**, type a part of a name.
+3. Select a line below it. Then click **Add**.
+4. Below **Player gets at capture**, select the new line.
+5. Type the **Number**. The maximum is 255.
+6. Click **OK**.
 
 ### Turrets
 
@@ -1018,6 +1029,7 @@ To make a condition true when it is false, and false when it is true, select **N
 | **Allow or refuse a capture** | Units can or cannot capture the buildings. |
 | **Sound or stop the alarm** | The alarm of the base starts or stops. |
 | **Make an earthquake** | An earthquake occurs around the position. It causes damage to buildings, and 'Mechs can fall. |
+| **Set a train's speed** | The train runs at this speed. At the speed 0, it stops. Only a copy of a mission that has a train has this action. |
 
 An event can also give units new orders. The box shows this action, but you make it only in the [text
 file](#events-in-the-file). The same is true for **Any of these** in a different **Any of these**.
@@ -1319,7 +1331,8 @@ mission or an `.mpk` file for a match:
 
 **File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
 
-You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
+You can also search for the name of a file. To find the first mission of the campaign, type "mis0101" in **Search**. To
+find the largest maps, type a size, "240" or "180".
 
 **Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
 the ground and the buildings. When you save them, the editor asks you for a new name. If this option is gray, the
@@ -1659,15 +1672,16 @@ have a part, or if a part can operate differently, a note tells you. Read the no
 map](#play-without-a-player).
 
 - If the mission has its own file `_OWN.abi`, your copy keeps that file as it is.
-- The script can show a place, wake a unit or bring in a unit. In your copy, these are [events](#events), such as "Look-out
-  1", "Wake-up 1" and "Arrival 1". If a unit comes in at a set time, **Comes in at** in the settings of the unit has the
+- The script can show a place, wake a unit, bring in a unit or start a train. In your copy, these are [events](#events),
+  such as "Look-out 1", "Wake-up 1", "Arrival 1" and "Train 1". If a unit comes in at a set time, **Comes in at** in the settings of the unit has the
   time. If the script does more at the same moment, it stays in the file.
 - The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
   numbers can change. If you remove a unit, the script does not find it. Then examine the file.
-- Trains stay in your copy, but the map does not show them. If the editor does not have the type of the first car of a
-  train, or if this car does not point along its track, the train is not in your copy.
+- Trains stay in your copy, but the map does not show them. To run or stop a train, use an
+  [event](#actions-of-an-event). If the editor does not have the type of the first car of a train, or if this car does not
+  point along its track, the train is not in your copy.
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
@@ -1900,11 +1914,10 @@ The other buildings stay on the map, but the file does not have them.
 | `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. A building can have only one control. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
-| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. |
+| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. If you change the side, the links or the parts at capture of the building in the editor, the editor removes `"left alone"`. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
-You can set `"salvage"` only in this file. No box of the editor shows it. [Building Settings](#building-settings) has the
-label and the animation.
+[Building Settings](#building-settings) has the salvage, the label and the animation.
 
 These building types have animations:
 
@@ -2133,6 +2146,7 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
 | `"marker": 1`, `"of": "team 1"`, `"at": [120, 140]` | The marker of the objective moves to this position. |
 | `"strike": "lab"`, `"with": "small artillery"` | An artillery strike hits the building. The start value is `"large artillery"`. |
 | `"earthquake": "lab"`, `"within": 500`, `"strength": 100` | An earthquake occurs around the building. It causes damage to buildings, and 'Mechs can fall. |
+| `"train speed": 8`, `"train": 1` | The train runs at this speed. At `0`, it stops. Only a solo mission has this action. |
 
 - `"reveal"`, `"strike"` and `"earthquake"` can also have a position, such as `[120, 140]`.
 - Two more numbers move a position away from the middle of its cell, such as `[120, 140, 12, -5]`. They are from -30 to 30.
@@ -2144,6 +2158,8 @@ A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `
   left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.
 - The game gives the usual warning before a strike. A strike and an earthquake are not from a team.
 - The strength of an earthquake is in percent, from 1 to 100.
+- The speed of a train is in meters a second, from 0 to 45. `"train"` is its number in `"train cars"`, and the start value
+  is 1. A train without an `"engine"` cannot move.
 - If an event or an objective is about the capture of a building, units can capture the building from the start of the
   battle. To prevent this, use `"capture"` with `"allowed"` in a different event. Units cannot capture the building before
   that event occurs.

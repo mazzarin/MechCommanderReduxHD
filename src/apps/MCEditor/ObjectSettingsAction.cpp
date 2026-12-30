@@ -61,7 +61,13 @@ bool SideAction::undo()
 }
 
 LooksAction::LooksAction(EditorMap& map, const EditorObject& building)
-    : EditorAction(LOOKS_NAME), _map(map), _of(building), _label(building.label), _animation(building.animation)
+    : EditorAction(LOOKS_NAME)
+    , _map(map)
+    , _of(building)
+    , _label(building.label)
+    , _animation(building.animation)
+    , _salvage(building.salvage)
+    , _isLeftAlone(building.isLeftAlone)
 {
 }
 
@@ -71,6 +77,8 @@ bool LooksAction::redo()
     {
         std::swap(building->get().label, _label);
         std::swap(building->get().animation, _animation);
+        std::swap(building->get().salvage, _salvage);
+        std::swap(building->get().isLeftAlone, _isLeftAlone);
     }
 
     return true;
@@ -82,9 +90,11 @@ bool LooksAction::undo()
 }
 
 std::unique_ptr<LooksAction> giveLooks(EditorMap& map, EditorObject& building, const std::string& label,
-                                       int32_t animation)
+                                       int32_t animation, const std::vector<MCNamedCount>& salvage)
 {
-    if (building.label == label && building.animation == animation)
+    const bool hasNewSalvage = building.salvage != salvage;
+
+    if (building.label == label && building.animation == animation && !hasNewSalvage)
     {
         return nullptr;
     }
@@ -92,6 +102,8 @@ std::unique_ptr<LooksAction> giveLooks(EditorMap& map, EditorObject& building, c
     auto action = std::make_unique<LooksAction>(map, building);
     building.label = label;
     building.animation = animation;
+    building.salvage = salvage;
+    building.isLeftAlone = building.isLeftAlone && (!hasNewSalvage || salvage.empty());
     return action;
 }
 

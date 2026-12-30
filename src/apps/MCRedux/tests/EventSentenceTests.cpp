@@ -252,6 +252,14 @@ TEST_CASE("Event sentences: an earthquake, and new orders for units")
     CHECK_EQ(MCEventSentence(orders, mission), "Give guard 1 new orders: go to, ambush then attack");
 }
 
+TEST_CASE("Event sentences: a train is run at a speed, or stopped")
+{
+    const MCMissionSource mission;
+    CHECK_EQ(MCEventSentence(MCEventAction{.Act = MCEventAct::TrainSpeed, .Number = 8, .Train = 2}, mission),
+             "Run train 2 at 8 m/s");
+    CHECK_EQ(MCEventSentence(MCEventAction{.Act = MCEventAct::TrainSpeed}, mission), "Stop train 1");
+}
+
 TEST_CASE("Event sentences: a part with nothing chosen yet still reads")
 {
     const MCMissionSource mission;

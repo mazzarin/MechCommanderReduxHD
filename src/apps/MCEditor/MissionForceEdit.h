@@ -13,7 +13,8 @@
 class MissionStock;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): what the boxes of a unit's equipment, a solo mission's
-// starting force and its shop change, and how, without their windows (EquipmentDialog, StartingForceDialog, ShopDialog).
+// starting force, its shop and a building's salvage change, and how, without their windows (EquipmentDialog,
+// StartingForceDialog, ShopDialog, SalvageDialog).
 
 /// <summary><paramref name="mistake"/> as a sentence of its own: with a capital and a full stop.</summary>
 std::string sentenceOf(std::string_view mistake);
@@ -92,6 +93,8 @@ struct ForceThing
 
 /// <summary>All there are: the 'Mechs and vehicles the game has files of, the pilots of 1998's shops, and the parts.</summary>
 std::vector<ForceThing> forceThings(MissionStock& stock);
+/// <summary>The parts among them, all that a building's salvage can have.</summary>
+std::vector<ForceThing> partThings(MissionStock& stock);
 
 /// <summary>A solo mission's starting force as a box changes it.</summary>
 class ForceEdit
@@ -106,7 +109,8 @@ public:
         bool hasOwnEquipment = false;
     };
 
-    explicit ForceEdit(MCMissionForce force);
+    /// <summary>The force <paramref name="force"/>, which can have <paramref name="mostParts"/> of each part.</summary>
+    explicit ForceEdit(MCMissionForce force, int32_t mostParts = MCForceLimit::Copies);
 
     const MCMissionForce& force() const { return _force; }
     std::vector<Line> lines() const;
@@ -127,6 +131,7 @@ public:
 
 private:
     MCMissionForce _force;
+    int32_t _mostParts;
 };
 
 /// <summary>A solo mission's shop as a box changes it.</summary>

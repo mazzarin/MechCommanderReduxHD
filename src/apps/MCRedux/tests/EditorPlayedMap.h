@@ -193,8 +193,9 @@ namespace MCEditorPlay
         const MCMissionReading reading = MCReadMission(text);
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
 
-        // A unit's own equipment is put in its type's file.
-        if (std::ranges::any_of(reading.Mission.Units, [](const auto& unit) { return unit.Equipment.has_value(); }))
+        // A unit's own equipment is put in its type's file, and a train's cars have theirs.
+        if (!reading.Mission.TrainCars.empty() ||
+            std::ranges::any_of(reading.Mission.Units, [](const auto& unit) { return unit.Equipment.has_value(); }))
         {
             game.TakeUnitArchive();
         }

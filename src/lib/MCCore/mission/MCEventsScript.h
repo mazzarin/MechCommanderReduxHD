@@ -97,8 +97,8 @@ struct MCScriptAct
     /// <summary>The team it is for, or whose objective it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
     int32_t Team = MCEveryTeam;
     /// <summary>
-    /// The spoken line, the damage or an earthquake's strength in percent, the objective's place among the mission's, or
-    /// the orders' number (MCScriptGivenOrders).
+    /// The spoken line, the damage or an earthquake's strength in percent, a train's speed in meters a second, the
+    /// objective's place among the mission's, or the orders' number (MCScriptGivenOrders).
     /// </summary>
     int32_t Number = 0;
     /// <summary>Whether the alarm is on, a building may be captured, an objective is done, or a strike is a large one.</summary>

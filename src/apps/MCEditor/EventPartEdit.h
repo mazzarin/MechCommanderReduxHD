@@ -51,6 +51,7 @@ enum class EventSettingId : int32_t
     State,
     Line,
     Team,
+    Train,
     MarkerCell,
     /// <summary>What "any of these" has.</summary>
     Among,
@@ -225,6 +226,7 @@ private:
     EventSetting teamSetting() const;
     /// <summary>To whom a solo mission shows a place.</summary>
     EventSetting shownSetting() const;
+    EventSetting trainSetting() const;
     void addPlace(std::vector<EventSetting>& settings, std::string caption) const;
     void addHowMany(std::vector<EventSetting>& settings, size_t named) const;
     std::vector<EventSetting> conditionSettings() const;
@@ -248,6 +250,8 @@ private:
     /// <summary>Whether it can be about <paramref name="unit"/>: one asleep to wake, or one out of play to bring in.</summary>
     bool isFit(const MCMissionUnitSource& unit) const;
     std::vector<std::string> offeredEvents() const;
+    /// <summary>The numbers of the mission's trains.</summary>
+    std::vector<int32_t> offeredTrains() const;
     /// <summary>The numbers and teams of the mission's objectives.</summary>
     std::vector<std::pair<int32_t, int32_t>> offeredObjectives() const;
     EventName nameOf(const MCEventThing& thing, const NamedBuildings& buildings) const;
@@ -265,6 +269,8 @@ private:
     EditorMap& _map;
     const MCMissionSource& _mission;
     Where _where;
+    /// <summary>Whether an action can be a train's speed: the mission has trains, or this one is that already.</summary>
+    bool _offersTrains = false;
     EventPart _part;
     bool _isNot = false;
     /// <summary>The parts it was before, by their kinds' places.</summary>

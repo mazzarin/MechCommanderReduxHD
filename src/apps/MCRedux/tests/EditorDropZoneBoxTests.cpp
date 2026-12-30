@@ -94,7 +94,7 @@ TEST_CASE("Drop zone settings: the drop zones chosen get what is chosen, as one 
     const std::vector<MCDropZoneFormation> start = {{}, {.Facing = East}, {}};
     REQUIRE((TeamOnes(map) == start));
     CHECK(std::ranges::none_of(map.dropZones,
-                               [](const EditorObject* zone) { return BuildingSettingsEdit::isFor(*zone); }));
+                               [&map](const EditorObject* zone) { return BuildingSettingsEdit::isFor(map, *zone); }));
 
     std::string directions;
     std::ranges::for_each(DropZoneSettingsEdit::directions(),

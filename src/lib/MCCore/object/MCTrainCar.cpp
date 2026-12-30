@@ -13,6 +13,7 @@
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
+#include "network/MCMapUnits.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCCollisionSystem.h"
 #include "object/MCExplosion.h"
@@ -166,7 +167,7 @@ auto MCTrainCar::Init(std::shared_ptr<MCObjectType> objType) -> int32_t
 
 auto MCTrainCar::SetPartId(int32_t trainNumber, int32_t carNumber) -> void
 {
-    AssignPartId(carNumber + (trainNumber * 5 + 0x6400) * 0x14);
+    AssignPartId(MCTrainPartId(trainNumber, carNumber));
 }
 
 auto MCTrainCar::IsRevealed() -> int

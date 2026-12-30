@@ -19,7 +19,7 @@
                     <div id="left">
                         <div id="units" class="top"></div>
                         <div class="label">Player starts with</div>
-                        <div id="force" class="table"></div>
+                        <div id="given" class="table"></div>
                         <div class="under">
                             <div>Number</div><input type="text" id="number" act="number"/>
                             <button id="equipment" class="push" act="equipment">Equipment...</button>

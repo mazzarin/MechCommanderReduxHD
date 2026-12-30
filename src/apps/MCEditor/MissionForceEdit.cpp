@@ -266,15 +266,19 @@ std::vector<ForceThing> forceThings(MissionStock& stock)
         things.push_back({.name = pilot.callsign, .kind = ForceKind::Pilot, .profile = pilot.profile});
     }
 
-    for (std::string& part : stock.partNames())
-    {
-        things.push_back({.name = std::move(part), .kind = ForceKind::Part, .profile = {}});
-    }
-
+    std::ranges::move(partThings(stock), std::back_inserter(things));
     return things;
 }
 
-ForceEdit::ForceEdit(MCMissionForce force) : _force(std::move(force))
+std::vector<ForceThing> partThings(MissionStock& stock)
+{
+    std::vector<ForceThing> parts;
+    std::ranges::transform(stock.partNames(), std::back_inserter(parts), [](const std::string& part)
+                           { return ForceThing{.name = part, .kind = ForceKind::Part, .profile = {}}; });
+    return parts;
+}
+
+ForceEdit::ForceEdit(MCMissionForce force, int32_t mostParts) : _force(std::move(force)), _mostParts(mostParts)
 {
 }
 
@@ -329,7 +333,7 @@ size_t ForceEdit::add(const ForceThing& thing)
             }
             else
             {
-                part->Count = (std::min)(part->Count + 1, MCForceLimit::Copies);
+                part->Count = (std::min)(part->Count + 1, _mostParts);
             }
 
             return units + pilots + place;
@@ -385,7 +389,7 @@ int32_t ForceEdit::mostOf(size_t line) const
         return MCForceLimit::Owned;
     }
 
-    return line < units + _force.Pilots.size() ? 1 : MCForceLimit::Copies;
+    return line < units + _force.Pilots.size() ? 1 : _mostParts;
 }
 
 void ForceEdit::setNumber(size_t line, int32_t number)

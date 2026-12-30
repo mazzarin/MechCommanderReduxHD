@@ -411,7 +411,7 @@ MoverObject* MapPanel::unitOfMenu() const
 
 MCOptionalRef<EditorObject> MapPanel::buildingOfMenu() const
 {
-    return clickedObject != nullptr && BuildingSettingsEdit::isFor(*clickedObject)
+    return clickedObject != nullptr && BuildingSettingsEdit::isFor(*map(), *clickedObject)
                ? MCOptionalRef<EditorObject>(*clickedObject)
                : std::nullopt;
 }

@@ -280,6 +280,14 @@ namespace MCMissionFields
                 io.Number("strength", act.Number, 1, MCEventLimit::Strength, MCEventLimit::Strength);
                 break;
             }
+            case MCEventAct::TrainSpeed:
+            {
+                // Written where it is 0 too, which stops the train.
+                constexpr int32_t NoStart = -1;
+                io.Number(key, act.Number, 0, MCEventLimit::TrainSpeed, NoStart);
+                io.Number("train", act.Train, 1, MCMissionLimit::Trains, 1);
+                break;
+            }
             case MCEventAct::Orders:
             {
                 io.OneOrList(key, act.Orders, MCMissionLimit::Orders, MCNeed::Must, DescribeOrders);

@@ -22,7 +22,7 @@
 #include "SoloScriptEvents.h"
 #include "network/MCMapUnits.h"
 
-// Port-only (Redux HD): 1998's look-outs, arrivals and wake-ups as events (SoloScriptEvents.h). A statement is taken only
+// Port-only (Redux HD): 1998's look-outs, arrivals, wake-ups and trains as events (SoloScriptEvents.h). A statement is taken only
 // where the events do the same at the same moment: anything else about it leaves it in the script.
 
 namespace
@@ -279,7 +279,7 @@ namespace
 
             if (who->get().event != MCEventForce::First && std::ranges::none_of(_map.movers, awake))
             {
-                return !_things.hasTrains ? std::optional(atOnce) : std::nullopt;
+                return _things.trains.empty() ? std::optional(atOnce) : std::nullopt;
             }
 
             if (isPastEveryCorner(*radius, x, y))
@@ -348,6 +348,14 @@ namespace
                               numberOf(asked.substr(less + Less.size())), unit->x, unit->y);
             }
 
+            if (const auto parts = partsOf(asked, "gametime>=?"); parts.has_value())
+            {
+                const std::optional<int32_t> seconds = wholeNumberOf(parts->front());
+                return seconds.has_value() && *seconds >= 0 && *seconds <= MCUnitEntry::Latest
+                           ? std::optional(MCEventCondition{.Ask = MCEventAsk::Time, .Seconds = *seconds})
+                           : std::nullopt;
+            }
+
             if (const auto parts = partsOf(asked, "iscaptured(@)==1"); parts.has_value())
             {
                 EditorObject* const building = _things.building(parts->front());
@@ -371,8 +379,8 @@ namespace
         }
 
         /// <summary>
-        /// Takes what <paramref name="text"/> does into <paramref name="deed"/>: a place shown, a unit woken or brought in. A
-        /// unit that comes in at <paramref name="time"/> has that as a setting of its own.
+        /// Takes what <paramref name="text"/> does into <paramref name="deed"/>: a place shown, a unit woken or brought in, a
+        /// train's speed. A unit that comes in at <paramref name="time"/> has that as a setting of its own.
         /// </summary>
         bool addDoing(std::string_view text, const Point& point, std::optional<int32_t> time, Deed& deed) const
         {
@@ -392,6 +400,23 @@ namespace
                                      .Things = {*place},
                                      .Team = side == -1 ? std::optional(MCEventForce::Second) : std::nullopt,
                                      .Within = *radius});
+                return true;
+            }
+
+            if (const auto parts = partsOf(text, "settrainspeed(?,?)"); parts.has_value())
+            {
+                const std::optional<int32_t> car = wholeNumberOf(parts->front());
+                const std::optional<int32_t> speed = wholeNumberOf(parts->back());
+                const auto train = std::ranges::find_if(_things.trains, [&](int32_t number)
+                                                        { return car == MCTrainPartId(number - 1, 0); });
+
+                if (train == _things.trains.end() || !speed.has_value() || *speed < 0 ||
+                    *speed > MCEventLimit::TrainSpeed)
+                {
+                    return false;
+                }
+
+                deed.does.push_back({.Act = MCEventAct::TrainSpeed, .Number = *speed, .Train = *train});
                 return true;
             }
 
@@ -736,9 +761,10 @@ namespace
 
         std::string nameFor(MCEventAct act) const
         {
-            const std::string_view kind = act == MCEventAct::Reveal ? "Look-out"
-                                          : act == MCEventAct::Wake ? "Wake-up"
-                                                                    : "Arrival";
+            const std::string_view kind = act == MCEventAct::Reveal       ? "Look-out"
+                                          : act == MCEventAct::Wake       ? "Wake-up"
+                                          : act == MCEventAct::TrainSpeed ? "Train"
+                                                                          : "Arrival";
             const auto isTaken = [](const std::vector<MCMissionEvent>& events, const std::string& name)
             { return std::ranges::contains(events, name, &MCMissionEvent::Name); };
 

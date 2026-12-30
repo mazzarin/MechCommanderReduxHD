@@ -8,9 +8,9 @@
 
 #include "MissionForceEdit.h"
 
-// Port-only (Redux HD): how the boxes of a solo mission's starting force, its shop and a unit's equipment show what they
-// change (MissionForceEdit.h), without their windows: StartingForceDialog, ShopDialog and EquipmentDialog on Windows,
-// window/ForceBoxes elsewhere.
+// Port-only (Redux HD): how the boxes of a solo mission's starting force, its shop, a unit's equipment and a building's
+// salvage show what they change (MissionForceEdit.h), without their windows: StartingForceDialog, ShopDialog,
+// EquipmentDialog and SalvageDialog on Windows, window/ForceBoxes elsewhere.
 
 /// <summary>What the lists of the Starting Force and Shop boxes call a kind of thing: "'Mech", "Pilot".</summary>
 CString forceKindText(ForceKind kind);
@@ -21,6 +21,11 @@ std::vector<CString> forceLineTexts(const ForceEdit& force, size_t line);
 std::vector<std::vector<CString>> forceTexts(const ForceEdit& force);
 /// <summary>How many units it has of the most there can be: "3 of 50 units".</summary>
 CString forceUnitsText(const ForceEdit& force);
+
+/// <summary>What a building's salvage <paramref name="salvage"/> is, on a line: "2 Laser, 1 C ER PPC", or "None".</summary>
+CString salvageText(const std::vector<MCNamedCount>& salvage);
+/// <summary>The title of the box of the salvage of a building of <paramref name="type"/>.</summary>
+CString salvageTitle(const std::string& type);
 
 /// <summary>
 /// A line of the shop: its name, kind, how many are for sale, and what the shop starts with when that's another number.

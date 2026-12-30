@@ -463,6 +463,10 @@ namespace
                 case MCEventAct::Earthquake:
                     act.At = placeOf(source.Things);
                     break;
+                case MCEventAct::TrainSpeed:
+                    // Any car's number is its train's to the game, and the first is one that every train has.
+                    act.Parts = {MCTrainPartId(source.Train - 1, 0)};
+                    break;
                 case MCEventAct::Orders:
                 {
                     act.Parts = scriptNumbersOf(source.Units);

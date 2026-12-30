@@ -14,8 +14,8 @@ class EditorObject;
 class MoverObject;
 
 // Port-only (Redux HD): what a single-player mission's script does by hand that the map editor has a setting or an event
-// for: units that come in or wake up at a time or when somebody is near, and look-outs, which show a place on the map. A
-// copy has those for the script's lines (SoloReadBack.cpp).
+// for: units that come in or wake up at a time or when somebody is near, look-outs, which show a place on the map, and a
+// train that starts to run. A copy has those for the script's lines (SoloReadBack.cpp).
 
 /// <summary>A unit of the mission's, as a script means it.</summary>
 struct ScriptedUnit
@@ -37,8 +37,8 @@ struct ScriptedThings
     std::function<EditorObject*(const std::string&)> building;
     /// <summary>The words of the units' own scripts, in small letters.</summary>
     std::set<std::string> unitsWords;
-    /// <summary>Whether there are trains: their cars are of the enemy's force, and the map doesn't show them.</summary>
-    bool hasTrains = false;
+    /// <summary>The trains' numbers, from 1: their cars are of the enemy's force, and the map doesn't show them.</summary>
+    std::set<int32_t> trains;
 };
 
 /// <summary>

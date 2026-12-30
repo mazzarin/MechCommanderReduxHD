@@ -461,7 +461,7 @@ TEST_CASE_ISOLATED("Editor window: a number pasted with a comma keeps its size")
                                         "key Cmd+A\n"
                                         "type 1,000\n"
                                         "expect value #number 1000\n"
-                                        "expect text #force 1000\n"
+                                        "expect text #given 1000\n"
                                         "key Cmd+A\n"
                                         "type 5,000\n"
                                         "expect value #number 1000\n"

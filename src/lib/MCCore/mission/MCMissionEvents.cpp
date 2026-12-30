@@ -287,6 +287,18 @@ namespace
             }
         }
 
+        void Train(const std::string& path, std::string_view key, int32_t number)
+        {
+            if (_mission.Kind == MCMissionKind::Match)
+            {
+                Note(path, std::format("{} is for a solo mission: a match has no trains", Quoted(key)));
+            }
+            else if (!std::ranges::contains(_mission.TrainCars, number, &MCMissionTrainCar::Train))
+            {
+                Note(path, std::format("there's no train {}", number));
+            }
+        }
+
         /// <summary>Notes each of <paramref name="act"/>'s units that isn't out of play as it must be, to come into it.</summary>
         void Entries(const std::string& path, std::string_view key, const MCEventAction& act, int32_t entry,
                      std::string_view word)
@@ -359,6 +371,9 @@ namespace
                 }
                 case MCEventAct::Objective:
                     Objective(path, key, act.Number, act.Team);
+                    break;
+                case MCEventAct::TrainSpeed:
+                    Train(path, key, act.Train);
                     break;
                 case MCEventAct::Orders:
                 {
@@ -633,6 +648,22 @@ void MCCheckEvents(MCMissionReading& reading)
     MCEventChecks(reading).Run();
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether <paramref name="act"/> is to move a train that stands still: the game takes a train's pull from its engine
+    /// (MCTrain::RecalcInfo).
+    /// </summary>
+    bool MovesWithoutEngine(const MCMissionSource& mission, const MCEventAction& act)
+    {
+        const auto pulls = [&act](const MCMissionTrainCar& car)
+        { return car.Train == act.Train && MCIsTrainEngineFile(car.File); };
+        return act.Act == MCEventAct::TrainSpeed && act.Number > 0 &&
+               std::ranges::contains(mission.TrainCars, act.Train, &MCMissionTrainCar::Train) &&
+               std::ranges::none_of(mission.TrainCars, pulls);
+    }
+}
+
 std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
 {
     std::vector<std::string> warnings;
@@ -643,6 +674,15 @@ std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
         if (const std::optional<std::string> why = reach.WhyNever(i); why.has_value())
         {
             warnings.push_back(std::format("{} can't happen: {}", Quoted(mission.Events[i].Name), *why));
+        }
+
+        for (const MCEventAction& act : mission.Events[i].Do)
+        {
+            if (MovesWithoutEngine(mission, act))
+            {
+                warnings.push_back(std::format("{} can't move train {}, which has no engine",
+                                               Quoted(mission.Events[i].Name), act.Train));
+            }
         }
     }
 

@@ -116,6 +116,8 @@ scrollbarcorner { width: 0; height: 0; }
 .picked { flex: 1 1 0; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge);
           border-radius: 4dp; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pick .push { flex: 0 0 30dp; min-width: 30dp; height: 26dp; padding: 3dp 0; margin-left: 5dp; }
+.pick .push.words { flex: 0 0 auto; min-width: 88dp; }
+.field.off .picked { color: var(--disabled); }
 
 .box .hidden { display: none; }
 

@@ -894,6 +894,9 @@ namespace
                 }
             }
 
+            std::set<int32_t> trains;
+            std::ranges::transform(static_cast<const SingleMap&>(_map).trainCars, std::inserter(trains, trains.end()),
+                                   &MCMissionTrainCar::Train);
             return {.unit =
                         [units = std::move(units)](int32_t number)
                     {
@@ -902,7 +905,7 @@ namespace
                     },
                     .building = [this](const std::string& said) { return buildingSaid(said); },
                     .unitsWords = _unitsWords,
-                    .hasTrains = !static_cast<const SingleMap&>(_map).trainCars.empty()};
+                    .trains = std::move(trains)};
         }
 
         /// <summary>

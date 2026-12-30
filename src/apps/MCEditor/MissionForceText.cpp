@@ -88,6 +88,25 @@ CString forceUnitsText(const ForceEdit& force)
     return units;
 }
 
+CString salvageText(const std::vector<MCNamedCount>& salvage)
+{
+    std::string text;
+
+    for (const MCNamedCount& part : salvage)
+    {
+        text += std::format("{}{} {}", text.empty() ? "" : ", ", part.Count, part.Name);
+    }
+
+    return text.empty() ? resourceText(IDS_FOR_SALE_NONE) : CString(text.c_str());
+}
+
+CString salvageTitle(const std::string& type)
+{
+    CString title;
+    title.Format(IDS_SALVAGE_OF_S, type.c_str());
+    return title;
+}
+
 std::vector<CString> shopLineTexts(const ShopEdit::Line& line)
 {
     return {line.name.c_str(), forceKindText(line.kind), forSaleText(line.forSale),

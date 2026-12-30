@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "BuildingSettingsEdit.h"
 #include "BuildingLooks.h"
+#include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorText.h"
 #include "ObjectLibrary.h"
@@ -39,6 +40,12 @@ namespace
         return names;
     }
 
+    /// <summary>Whether <paramref name="object"/>, a building of <paramref name="map"/>, can have salvage.</summary>
+    bool canHaveSalvage(const EditorMap& map, const EditorObject& object)
+    {
+        return !map.isMatchMap() && objectLibrary->isCapturable(object.id);
+    }
+
     /// <summary>
     /// Whether the mission's text can have <paramref name="label"/>, by the text's own check: it reads one building with
     /// it. All that a label is refused for is there, and none of it here.
@@ -57,20 +64,24 @@ namespace
 
 const int32_t BuildingSettingsEdit::LONGEST_NAME = static_cast<int32_t>(MCMissionLimit::Name);
 
-bool BuildingSettingsEdit::isFor(const EditorObject& object)
+bool BuildingSettingsEdit::isFor(const EditorMap& map, const EditorObject& object)
 {
     // The flag that marks an area's centre is of a type that the game names, but it's no building of the mission.
-    // A drop zone's id isn't one of the buildings' types.
+    // A drop zone's id isn't one of the buildings' types, and a unit has settings of its own.
     return !isAreaFlag(object.id) && objectIdClass(object.id) != OBJECT_CLASS_DROPZONE &&
-           (objectLibrary->hasLabel(object.id) || objectLibrary->animationsOf(object.id) > 0);
+           !isMoverClass(objectIdClass(object.id)) &&
+           (objectLibrary->hasLabel(object.id) || objectLibrary->animationsOf(object.id) > 0 ||
+            canHaveSalvage(map, object));
 }
 
 BuildingSettingsEdit::BuildingSettingsEdit(EditorMap& map, EditorObject& building)
     : name(shownText(building.label))
     , animation(building.animation)
+    , salvage(building.salvage)
     , _map(map)
     , _building(building)
     , _hasName(objectLibrary->hasLabel(building.id))
+    , _hasSalvage(canHaveSalvage(map, building))
     , _nameBefore(name)
     , _animations(animationNamesOf(building.id))
 {
@@ -81,10 +92,15 @@ BuildingSettingsEdit::BuildingSettingsEdit(EditorMap& map, EditorObject& buildin
     }
 }
 
+std::string BuildingSettingsEdit::typeName() const
+{
+    return objectTypeName(_building.id);
+}
+
 CString BuildingSettingsEdit::title() const
 {
     CString title;
-    title.Format(IDS_BUILDING_SETTINGS_OF_S, objectTypeName(_building.id));
+    title.Format(IDS_BUILDING_SETTINGS_OF_S, typeName().c_str());
     return title;
 }
 
@@ -123,7 +139,7 @@ CString BuildingSettingsEdit::accept()
         }
     }
 
-    if (std::unique_ptr<LooksAction> action = giveLooks(_map, _building, label, animation); action != nullptr)
+    if (std::unique_ptr<LooksAction> action = giveLooks(_map, _building, label, animation, salvage); action != nullptr)
     {
         undoList->push(action.release());
     }

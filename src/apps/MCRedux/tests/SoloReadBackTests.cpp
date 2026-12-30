@@ -1513,6 +1513,11 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(isPastEdge(*document.map, 0, 0, 100.0));
     CHECK(!isPastEdge(*document.map, 0, 0, MCEventLimit::Within));
 
+    // The train that is to be destroyed leaves by an event.
+    const auto [train, trainCopy] = copyOfCampaign("mis0205");
+    CHECK(eventsOf(document).contains("Train 1\n  The mission has run for 0:17\n  - Run train 1 at 8 m/s\n"));
+    CHECK(!trainCopy.own.contains("SetTrainSpeed"));
+
     const auto [stocked, stockedCopy] = copyOfCampaign("mis0202");
     std::string salvage;
 
