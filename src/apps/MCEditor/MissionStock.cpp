@@ -184,9 +184,15 @@ std::expected<std::string, std::string> MissionStock::pilotNamed(std::string_vie
 
     for (const Pilot& pilot : pilots())
     {
-        if (MCIsSameName(pilot.callsign, callsign) || MCIsSameName(pilot.profile, callsign))
+        if (MCIsSameName(pilot.callsign, callsign))
         {
             return pilot.profile;
+        }
+
+        // A pilot has one name.
+        if (MCIsSameName(pilot.profile, callsign))
+        {
+            return std::unexpected(std::format("the name of the pilot \"{}\" is \"{}\"", callsign, pilot.callsign));
         }
 
         names.push_back(pilot.callsign);

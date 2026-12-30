@@ -840,7 +840,7 @@ namespace
         {
             if (const auto saved = _saved.find(profile); saved != _saved.end())
             {
-                std::optional<std::string> type = typeWithBodyOf(saved->second);
+                std::optional<std::string> type = savedTypeOf(saved->second);
                 return type.has_value() ? std::optional(MCStartingUnit{.Type = *std::move(type)}) : std::nullopt;
             }
 
@@ -864,28 +864,42 @@ namespace
             return found != names.end() ? std::optional(found->second) : std::nullopt;
         }
 
-        /// <summary>The type that has the body of <paramref name="saved"/>, the text of a unit.</summary>
-        std::optional<std::string> typeWithBodyOf(const std::string& saved) const
+        /// <summary>
+        /// The type of the unit of a saved game whose text is <paramref name="saved"/>. A 'Mech's three variants have one
+        /// body, and so do some vehicles, such as the Light Transport and the Armored Car.
+        /// </summary>
+        std::optional<std::string> savedTypeOf(const std::string& saved) const
         {
-            const std::optional<double> body = bodyIn(saved);
+            constexpr std::string_view Block = "General";
+            constexpr std::string_view Body = "Chassis";
+            constexpr std::string_view Variant = "NameVariant";
+            const FitText unit(saved);
+            const std::optional<double> body = unit.number(Block, Body);
+            std::optional<std::string> nearest;
+            int32_t most = 0;
 
             for (const NamedUnitType& type : namedUnitTypes())
             {
                 const std::optional<std::string> text =
                     body.has_value() ? _stock.profile(type.profiles.own) : std::nullopt;
+                const FitText own(text.value_or(std::string()));
 
-                if (text.has_value() && bodyIn(*text) == body)
+                if (!text.has_value() || own.number(Block, Body) != body)
                 {
-                    return type.name;
+                    continue;
+                }
+
+                const int32_t alike = 1 + (own.number(Block, Variant) == unit.number(Block, Variant) ? 1 : 0) +
+                                      (own.find(Block, "Name") == unit.find(Block, "Name") ? 1 : 0);
+
+                if (alike > most)
+                {
+                    most = alike;
+                    nearest = type.name;
                 }
             }
 
-            return std::nullopt;
-        }
-
-        static std::optional<double> bodyIn(const std::string& unit)
-        {
-            return FitText(unit).number("General", "Chassis");
+            return nearest;
         }
 
         MissionStock& _stock;
