@@ -1203,6 +1203,51 @@ TEST_CASE("Solo read back: a train without its first car is not in a copy")
 }
 
 /// <summary>
+/// The game numbers a mission's units without the player's own places, and the orders' file has those numbers: a copy is
+/// read by the mission's, so one where they differ is said.
+/// </summary>
+TEST_CASE("Solo read back: units that the game gives other numbers than their mission are said")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-numbers");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto notesWith = [&game](std::string_view room, bool isPlayersFirst, bool hasOrders)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&](std::string& mission, std::string&)
+                {
+                    if (hasOrders)
+                    {
+                        Put(mission, "ul NumWarriors", "st BrainParameterFile = \"zzorders\"\r\n");
+                    }
+
+                    if (isPlayersFirst)
+                    {
+                        constexpr std::string_view Own = "b PlayerPart            = False";
+                        const size_t at = mission.find(Own, mission.find("[Part1]"));
+                        REQUIRE(at != std::string::npos);
+                        mission.replace(at, Own.size(), "b PlayerPart            = True");
+                    }
+                },
+                {{"warriors\\zzorders.fit",
+                  "FITini\r\n[Warrior2]\r\nul NumCells = 0\r\nul NumStaticVars = 0\r\nFITend\r\n"}});
+        MapDocument document;
+        OpenSolo(document, room);
+        return NotesOf(document);
+    };
+
+    constexpr std::string_view Said = "The game gives 7 units other numbers than the mission does";
+    CHECK(notesWith("first", true, true).contains(Said));
+    CHECK(!notesWith("alone", true, false).contains("other numbers"));
+    CHECK(!notesWith("last", false, true).contains("other numbers"));
+}
+
+/// <summary>
 /// The names that a file of a unit's script has from the mission's are in the copy's, though nothing in the mission's own
 /// does anything with them.
 /// </summary>

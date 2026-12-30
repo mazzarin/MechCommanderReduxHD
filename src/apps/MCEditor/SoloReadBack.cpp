@@ -76,6 +76,7 @@ namespace
             placeBuildings();
             leaveAlone();
             readUnits();
+            noteRenumbered();
             noteAsleepOnArrival();
             noteHunters();
             readObjectives(checks);
@@ -454,6 +455,44 @@ namespace
                 note("In the mission, {} the order Destroy Unit but attack any enemy. In your copy, they prefer their "
                      "target.",
                      counted(hunters, "unit has", "units have"));
+            }
+        }
+
+        /// <summary>
+        /// The game takes the player's own places out of a mission as it starts, and numbers what comes after them again: the
+        /// file of the units' orders has those numbers, and so do a group's list from its sixth unit on and a train's, which
+        /// the game leaves as they are (MCLogistics::WriteStartFile). A copy is read by the mission's own numbers. No mission
+        /// of 1998's, nor any known of others', has a place of the player's before what these name.
+        /// </summary>
+        void noteRenumbered()
+        {
+            // The mates of a group that the game numbers again.
+            constexpr int32_t Renumbered = 5;
+            const auto parts = static_cast<int32_t>(_slots.size());
+            int32_t before = 0;
+            size_t moved = 0;
+            bool isNamed = !_ordersFile.empty();
+
+            for (int32_t part = 1; part <= parts; part++)
+            {
+                if (_fit.isTrue(std::format("Part{}", part), "PlayerPart"))
+                {
+                    before++;
+                }
+                else if (before > 0)
+                {
+                    moved++;
+                    isNamed = isNamed || _trainParts.contains(part) ||
+                              _slots[static_cast<size_t>(part) - 1].Role >= Renumbered;
+                }
+            }
+
+            if (moved > 0 && isNamed)
+            {
+                note("The game gives {} other numbers than the mission does, because a place of the player is before "
+                     "{}. "
+                     "The orders, the groups and the trains of your copy can be different. Examine them.",
+                     counted(moved, "unit", "units"), moved == 1 ? "it" : "them");
             }
         }
 
