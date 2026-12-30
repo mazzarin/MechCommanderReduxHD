@@ -292,9 +292,6 @@ void MCSavesDialog::OnLoaded(Rml::ElementDocument& /*document*/)
 void MCSavesDialog::Ask(MCSay say)
 {
     _Say = std::move(say);
-    // A question opens on CANCEL (FirstFocus), a message on its answer.
-    _EnterAnswers = !_Say.Asks;
-    SetKeys();
 
     // Escape is a question's CANCEL, and a message's OK.
     Back = _Say.Asks ? std::function<void()>([this] { Hide(); }) : std::function<void()>([this] { Answer(); });
@@ -332,34 +329,6 @@ void MCSavesDialog::OnFrame()
     if (_Say.ClosesAfter > 0 && RmlNow() - _ShownAt >= _Say.ClosesAfter)
     {
         Answer();
-        return;
-    }
-
-    // A question's hint line follows the focus as the keys move it between CANCEL and the answer.
-    Rml::Element* answer = Document().has_value() ? Document()->get().GetElementById(AnswerId) : nullptr;
-
-    if (const bool onAnswer = answer != nullptr && Layer().Context().GetFocusElement() == answer;
-        _Say.Asks && onAnswer != _EnterAnswers)
-    {
-        _EnterAnswers = onAnswer;
-        SetKeys();
-        ShowKeys();
-    }
-}
-
-void MCSavesDialog::SetKeys()
-{
-    // Enter presses what has the focus: the hint names it while that's the answer (CANCEL is Escape's already).
-    Keys.clear();
-
-    if (_EnterAnswers)
-    {
-        Keys.push_back({"Enter", _Say.Answer});
-    }
-
-    if (_Say.Asks)
-    {
-        Keys.push_back({"Esc", "Cancel"});
     }
 }
 

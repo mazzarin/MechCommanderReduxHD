@@ -29,11 +29,10 @@
                 <div class="set-control"><div class="switch" id="who"><div class="on">Public</div><div>Private</div></div></div>
             </div>
             <div class="foot row">
-                <div class="button" id="cancel" data-hint="Cancel">Cancel</div>
+                <div class="button" id="cancel">Cancel</div>
                 <div class="grow"></div>
-                <div class="button main" id="host" data-hint="Host">Host game</div>
+                <div class="button main" id="host">Host game</div>
             </div>
-            <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
         </div>
     </div>
 </body>

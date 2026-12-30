@@ -69,9 +69,6 @@ body.over-battle #frame { padding-top: var(--s-16); padding-bottom: 34dp /* plac
 /* A battle's name whole ("M3 Destroy enemy convoy 112.40"). */
 body.over-battle #foot .field { width: 200dp; }
 
-/* A window's own hint line over the screen's, in the well, so the screen's keys don't show through it. */
-.window-body #hintbar { background-color: var(--c-well); }
-
 /* A 4:3 or 5:4 window: the picked save's column narrows, so the missions keep their room; LOAD GAME's campaigns too,
    and its saves keep MISSION and SAVED (RP and DATE on the page). */
 @media (max-aspect-ratio: 3/2) {

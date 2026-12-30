@@ -1,7 +1,6 @@
 /* Port-only (SPEC-menus.md's stage 3): HOST GAME's window over the games list, a dialog (dialog.rcss) with its
    settings in Preferences' rows: a setting's name at the left, its control at the right. */
 #hostwin { width: 420dp; }
-#hostwin .hints { margin-top: var(--s-8); }
 #hostwin .set-control { width: 164dp; }
 #hostwin .set-control input.text.field { width: 150dp; }
 /* Port-only (SPEC-in-game-lobby.md): a private game's code's window: its box as narrow as INTERNET's CODE box. */

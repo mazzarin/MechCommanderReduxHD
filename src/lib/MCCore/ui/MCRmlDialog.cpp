@@ -10,8 +10,6 @@
 namespace
 {
     constexpr const char* DialogDocument = "dialog.rml";
-    constexpr const char* EnterKey = "ENTER";
-    constexpr const char* EscapeKey = "ESC";
     /// <summary>The look's class for a titlebar with no title (the eyebrow over the sentence alone).</summary>
     constexpr const char* BareClass = "bare";
     constexpr const char* NoDisplay = "none";
@@ -160,19 +158,6 @@ void MCRmlDialog::Fill()
     if (Rml::Element* foot = page.GetElementById("foot"); foot != nullptr)
     {
         ShowElement(*foot, !_Say.Main.empty() || !_Say.Other.empty());
-    }
-
-    Keys.clear();
-
-    // One that leaves opens on its way back, which Enter would press: Enter isn't its answer's key.
-    if (!_Say.Main.empty() && !(_Say.Leaves && !_Say.Other.empty()))
-    {
-        Keys.push_back({EnterKey, _Say.Main});
-    }
-
-    if (!_Say.Other.empty())
-    {
-        Keys.push_back({EscapeKey, _Say.Other});
     }
 }
 

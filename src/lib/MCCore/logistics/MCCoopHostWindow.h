@@ -93,7 +93,7 @@ private:
     void Changed();
     /// <summary>The rows read again from the copies kept, the copy <paramref name="pick"/> picked (none: the first row).</summary>
     void ReadRows(const std::optional<std::string>& pick);
-    /// <summary>DELETE on, and the hint line's keys, as the row picked allows.</summary>
+    /// <summary>DELETE on as the row picked allows.</summary>
     void ShowDelete();
     /// <summary>HOST GAME on once PLAYER NAME holds one, as INTERNET's.</summary>
     void ShowHost();
