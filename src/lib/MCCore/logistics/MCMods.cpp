@@ -873,9 +873,21 @@ void MCModsOpening::Start()
             std::ranges::transform(playing, std::back_inserter(listed), &MCMods::MCKept::Read);
             const MCModJoined toJoined = MCModChanges::Join(listed, *base);
             std::ranges::copy(PathsOf(ownJoined, toJoined), std::inserter(named, named.end()));
+            std::map<std::string, std::vector<uint8_t>, std::less<>> ownFiles = ownJoined.Files;
+
+            // What its shop sold is taken off sale by its names alone, so also what isn't whole any more.
+            for (const auto& [path, file] : MCModChanges::Join(*own, *base).Files)
+            {
+                if (path.starts_with(MCModsSave::StartFolder))
+                {
+                    ownFiles.insert_or_assign(path, file);
+                    named.insert(path);
+                }
+            }
+
             const std::vector<std::string> changed(named.begin(), named.end());
-            MCModsSave::MCFitted fitted = MCModsSave::FitTo(std::move(*packets), base->With(ownJoined.Files),
-                                                            base->With(toJoined.Files), changed);
+            MCModsSave::MCFitted fitted =
+                MCModsSave::FitTo(std::move(*packets), base->With(ownFiles), base->With(toJoined.Files), changed);
             TakenOut = std::move(fitted.TakenOut);
             PaidBack = fitted.PaidBack;
             Image = std::make_shared<const std::vector<uint8_t>>(MCPackedFiles::PacketFileOf(fitted.Packets));

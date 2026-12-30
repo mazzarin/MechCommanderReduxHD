@@ -181,6 +181,25 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
         CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&bad, 1))).has_value());
     }
 
+    // What a mod may change to, though it's no plain number or line: no place in the order list, and a list over two lines.
+    MCModRead plain = mod;
+    plain.Changes.push_back(
+        {.Kind = MCModKind::Order, .Path = "data/objects/objsort.rsp", .Item = "5", .Was = "3", .Now = "-1"});
+    plain.Changes.push_back({.Kind = MCModKind::Entry,
+                             .Path = "data/missions/gamesys.fit",
+                             .Item = "Warrior",
+                             .Name = "SkillWeightings",
+                             .Type = "f[4]",
+                             .Was = "1 1 1 1",
+                             .Now = "1 1\n1 2"});
+    CHECK(MCModsSave::Unpacked(MCModsSave::Packed(std::span(&plain, 1))).has_value());
+    CHECK(MCModChanges::JoinChecked(std::span(&plain, 1), Game()).Files ==
+          MCModChanges::Join(std::span(&plain, 1), Game()).Files);
+
+    // But not a second entry behind the first.
+    plain.Changes.back().Now = "1 1 1 1\n[Other]\nl Number = 5";
+    CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&plain, 1))).has_value());
+
     // A value past what the game takes, in a shape it could have: the game's own is used.
     MCModRead wild = mod;
     const std::vector<std::string> laser = MCModParts(GameText(parts)).Fields(FirstWeapon());
@@ -461,7 +480,7 @@ TEST_CASE("tool: --mod-in-save says whether a mod's changes come back from a sav
     REQUIRE(back.has_value());
     CHECK(back->front().Changes == read.Changes);
     CHECK(MCModsSave::Complete(*back, std::span(&read, 1)).empty());
-    const MCModJoined joined = MCModChanges::Join(*back, Game());
+    const MCModJoined joined = MCModChanges::Join(std::span(&read, 1), Game());
     const MCModJoined checked = MCModChanges::JoinChecked(*back, Game());
     CHECK_EQ(checked.Files.size(), joined.Files.size());
 

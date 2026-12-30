@@ -18,6 +18,9 @@ namespace MCModsSave
     inline constexpr std::string_view RecordBlock = "Mods";
     inline constexpr std::string_view RecordPacket = "Packet";
 
+    /// <summary>The folder of the files a new campaign starts from, whose shop its save goes on with.</summary>
+    inline constexpr std::string_view StartFolder = "data/savegame/";
+
     /// <summary>The most bytes of files a save carries: past them (a total overhaul's) it needs its mod.</summary>
     inline constexpr size_t MostCarried = 2 << 20;
 

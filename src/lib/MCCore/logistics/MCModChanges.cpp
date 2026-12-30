@@ -1820,6 +1820,22 @@ bool MCModChanges::IsWhole(const MCModChange& change)
         return number.has_value() && *number >= 0 && *number < MostLines && *number == std::floor(*number);
     };
 
+    // The order list's -1 is a part with no place in it.
+    const auto isNumber = [&isLine](const std::string& text)
+    {
+        const std::optional<double> number = isLine(text) ? NumberOf(text) : std::nullopt;
+        return number.has_value() && std::abs(*number) <= std::numeric_limits<int32_t>::max() &&
+               *number == std::floor(*number);
+    };
+
+    // A list goes on over further lines: written into a file, it's still the one entry.
+    const auto isList = [](const MCModChange& entry)
+    {
+        const MCFitEntry written{
+            .Block = entry.Item, .Type = entry.Type, .Name = entry.Name, .Value = entry.Now.value_or("")};
+        return MCFitText(BlocksOf(std::span(&written, 1))).Entries() == std::vector{written};
+    };
+
     if (!isLine(change.Item) || !isLine(change.Name) || !isLine(change.Type))
     {
         return false;
@@ -1847,9 +1863,9 @@ bool MCModChanges::IsWhole(const MCModChange& change)
         case MCModKind::Order:
         case MCModKind::Picture:
             return form == (change.Kind == MCModKind::Order ? MCForm::Order : MCForm::Pictures) &&
-                   isPlace(change.Item) && isPlace(*change.Now);
+                   isPlace(change.Item) && isNumber(*change.Now);
         case MCModKind::Entry:
-            return isFit && isLine(*change.Now);
+            return isFit && (isLine(*change.Now) || isList(change));
         case MCModKind::Equipment:
             return isFit && !isStart;
         case MCModKind::Sold:
@@ -1869,7 +1885,14 @@ bool MCModChanges::IsWhole(const MCModChange& change)
 
 MCModJoined MCModChanges::JoinChecked(std::span<const MCModRead> mods, const MCModBase& base)
 {
-    const MCModRead made = Read({.Files = Join(mods, base).Files}, base);
+    MCModJoined whole = Join(mods, base);
+    const MCModRead made = Read({.Files = whole.Files}, base);
+
+    // Nothing the game can't take: its files are used just as they were joined.
+    if (made.LeftOut.empty())
+    {
+        return whole;
+    }
 
     MCModJoined joined = Join(std::span(&made, 1), base);
     joined.LeftOut = made.LeftOut;

@@ -234,7 +234,10 @@ namespace
 
                 if (_Base.HasFolder(std::string_view(whole).substr(0, whole.rfind(Separator) + 1)))
                 {
-                    return whole;
+                    // The data folder's name before it may make it too long for a save to name.
+                    return MCSafePath::Problem(whole).empty()
+                               ? std::expected<std::string, std::string>(std::move(whole))
+                               : std::unexpected("Its path is too long.");
                 }
             }
 
