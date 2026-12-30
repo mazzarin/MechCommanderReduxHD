@@ -294,34 +294,33 @@ bool FitAbl::writeFitFile(short missionId)
 
         do
         {
-            if (Vb::Ne(assignments["MWID"], Vb::Integer(0)))
+            // Port-only (Redux HD): every car of a train, not only those with a pilot's number: the units are numbered past
+            // them.
+            if (Vb::Eq(assignments["Alignment"], literal("aTrain")))
             {
-                if (Vb::Ne(assignments["Alignment"], literal("aTrain")))
-                {
-                    if (Vb::Eq(assignments["Alignment"], literal("Other")))
-                    {
-                        alliedTeam = true;
-                    }
-
-                    warriors->FindFirst(join("[MWID] = ", assignments["MWID"]));
-
-                    if (warriors->noMatch)
-                    {
-                        Vb::MsgBox(Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("MWID "), assignments["MWID"]),
-                                                                    literal(" not found in database. [")),
-                                                            Vb::Integer(missionId)),
-                                                    literal("]"))));
-                        return false;
-                    }
-
-                    warriorCount = Vb::Add(warriorCount, Vb::Integer(1));
-                }
-                else
-                {
-                    ++trainCount;
-                }
+                ++trainCount;
             }
-            else if (Vb::Ne(assignments["Alignment"], literal("aTrain")))
+            else if (Vb::Ne(assignments["MWID"], Vb::Integer(0)))
+            {
+                if (Vb::Eq(assignments["Alignment"], literal("Other")))
+                {
+                    alliedTeam = true;
+                }
+
+                warriors->FindFirst(join("[MWID] = ", assignments["MWID"]));
+
+                if (warriors->noMatch)
+                {
+                    Vb::MsgBox(Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("MWID "), assignments["MWID"]),
+                                                                literal(" not found in database. [")),
+                                                        Vb::Integer(missionId)),
+                                                literal("]"))));
+                    return false;
+                }
+
+                warriorCount = Vb::Add(warriorCount, Vb::Integer(1));
+            }
+            else
             {
                 Vb::MsgBox("MWID cannot be Zero. [" + missionNumber + "]");
                 return false;

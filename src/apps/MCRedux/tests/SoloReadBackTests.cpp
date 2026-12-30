@@ -282,6 +282,60 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has all that
     CHECK(!carriedPart(outline, saved, {.lines = {message}, .used = {}}, "Test").isWhole);
 }
 
+/// <summary>
+/// A name that keeps no value has the one a line before gives it: of a function that hands it one, before a part of it is set
+/// again, and of a check that does no more than that. A check that does more isn't taken, and that is said.
+/// </summary>
+TEST_CASE("Solo read back: the part of a script that a copy carries has the values its lines had")
+{
+    const auto reads = [](std::string script) -> GameFileReader
+    {
+        return [script = std::move(script)](std::string_view path)
+        {
+            return path == "data\\missions\\mission.abl"
+                       ? std::optional(std::vector<uint8_t>(script.begin(), script.end()))
+                       : std::nullopt;
+        };
+    };
+
+    const std::string names = "module mission : integer;\nvar\n  integer x;\n  real[3] aPoint;\n";
+    const std::string starts = "function init;\ncode\nendfunction;\ncode\n";
+    // What a save's script has of those names isn't what its lines had.
+    const GameFileReader readCopy = reads(names + starts + "endmodule.\n");
+    const MissionScript copy(readCopy, "mission");
+    const ScriptOutline saved(copy);
+    const auto carriedOf = [&](const std::string& before)
+    {
+        const GameFileReader read = reads(names + "  static integer Kept;\n  real[3] spot;\n" + starts + before +
+                                          "\nMark(x, aPoint, spot);\nendmodule.\n");
+        const MissionScript original(read, "mission");
+        const auto mark =
+            std::ranges::find_if(original.lines, [](const ScriptLine& line) { return line.text.starts_with("mark("); });
+        REQUIRE(mark != original.lines.end());
+        return carriedPart(ScriptOutline(original), saved,
+                           {.lines = {static_cast<size_t>(mark - original.lines.begin())}, .used = {}}, "Test");
+    };
+
+    const CarriedPart given = carriedOf("x = 1;\nx = 5;\ngetObjectPosition(x, aPoint);\naPoint[2] = 0.0;\n"
+                                        "if (x == 5) then\n  getObjectPosition(x, spot);\nendif;\n");
+    CHECK(given.isWhole);
+    REQUIRE(given.text.has_value());
+    CHECK(!given.text->contains("x = 1;"));
+    CHECK(given.text->contains("x = 5;"));
+    CHECK(given.text->contains("getObjectPosition(x, aPoint);"));
+    CHECK(given.text->contains("aPoint[2] = 0.0;"));
+    CHECK(given.text->contains("getObjectPosition(x, spot);"));
+
+    const CarriedPart checked = carriedOf("x = 1;\nif (Kept == 2) then\n  x = 3;\nelse\n  x = 4;\nendif;\n");
+    CHECK(checked.isWhole);
+    REQUIRE(checked.text.has_value());
+    CHECK(checked.text->contains("x = 1;"));
+    CHECK(checked.text->contains("x = 3;"));
+    CHECK(checked.text->contains("x = 4;"));
+
+    CHECK(!carriedOf("if (Kept == 2) then\n  x = 3;\n  Kept = 3;\nendif;\n").isWhole);
+}
+
 /// <summary>A file's name can have anything in it that a stranger's mission writes.</summary>
 TEST_CASE("Solo read back: a vehicle is found by its file's name, whatever is in that")
 {
@@ -295,7 +349,7 @@ TEST_CASE("Solo read back: a vehicle is found by its file's name, whatever is in
     const auto missions = document.openMissions();
     REQUIRE(missions != nullptr);
     DaoDatabase& database = *missions->m_pDatabase;
-    CHECK(vehicleOfFile(database, "PV21400").has_value());
+    CHECK(vehicleOfFile(database, "TrainOne").has_value());
     CHECK(!vehicleOfFile(database, "O'Brien").has_value());
     CHECK(!vehicleOfFile(database, "' OR '1' = '1").has_value());
     CHECK(!vehicleOfFile(database, "").has_value());

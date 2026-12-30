@@ -27,6 +27,12 @@ namespace
     /// <summary>The line before a function's code.</summary>
     constexpr std::string_view CODE = "code";
 
+    /// <summary>Whether <paramref name="text"/> is a line of a check that says when: "if(x==1)then", "else", "endif".</summary>
+    bool isCheckLine(std::string_view text)
+    {
+        return text == "else" || text == "endif" || (text.starts_with("if") && text.ends_with("then"));
+    }
+
     /// <summary>Whether <paramref name="statement"/> has one of <paramref name="lines"/>.</summary>
     bool hasOneOf(const ScriptStatement& statement, const std::set<size_t>& lines)
     {
@@ -83,7 +89,8 @@ namespace
         }
 
         /// <summary>
-        /// Whether no function that isn't taken, and that the script or the game calls, has one of <paramref name="lines"/>.
+        /// Whether all that is taken has the values it had, and no function that isn't taken, and that the script or the game
+        /// calls, has one of <paramref name="lines"/>.
         /// </summary>
         bool hasAll(const std::set<size_t>& lines) const
         {
@@ -107,7 +114,7 @@ namespace
 
             const auto codeCalls = [&](const ScriptStatement& function)
             { return calls({.first = codeOf(function), .last = function.last}); };
-            return !left.contains(MESSAGES) && std::ranges::none_of(_original.start(), calls) &&
+            return _isSure && !left.contains(MESSAGES) && std::ranges::none_of(_original.start(), calls) &&
                    std::ranges::none_of(_original.passes(), calls) && std::ranges::none_of(functions, codeCalls);
         }
 
@@ -188,7 +195,7 @@ namespace
 
                 for (const std::string& word : _original.wordsOf(one))
                 {
-                    if (_original.declares(word) && (_original.sets(one, word) || isGiven(statement, word)))
+                    if (_original.declares(word) && (_original.sets(one, word) || isGiven(one, word)))
                     {
                         given.insert(word);
                     }
@@ -438,7 +445,8 @@ namespace
 
         /// <summary>
         /// Takes the lines before <paramref name="place"/> that give <paramref name="name"/> the value it has there: the last
-        /// one, or for a place, "aPoint[0] = 128;", the last of each of its parts.
+        /// one, or for a place, "aPoint[0] = 128;", the last of each of its parts. A check that does no more than give values,
+        /// "if ... x = 1; endif;", is taken with those before it; one that does something else can't be: a save's has that.
         /// </summary>
         void takeValue(const Place& place, const std::string& name)
         {
@@ -465,16 +473,19 @@ namespace
 
                 if (statement.first != statement.last)
                 {
+                    if (!onlyGivesValues(statement))
+                    {
+                        _isSure = false;
+                        return;
+                    }
+
+                    takeStatement(before);
                     continue;
                 }
 
                 if (isGiven(statement, name))
                 {
-                    if (set.empty())
-                    {
-                        takeStatement(before);
-                    }
-
+                    takeStatement(before);
                     return;
                 }
 
@@ -494,6 +505,24 @@ namespace
                     return;
                 }
             }
+        }
+
+        /// <summary>Whether <paramref name="statement"/>, a check, does no more than give names that keep none their values.</summary>
+        bool onlyGivesValues(const ScriptStatement& statement) const
+        {
+            for (size_t line = statement.first; line <= statement.last; line++)
+            {
+                const ScriptStatement one{.first = line, .last = line};
+                const auto isGivenOne = [&](const std::string& word)
+                { return _original.isScratch(word) && (_original.sets(one, word) || isGiven(one, word)); };
+
+                if (!isCheckLine(lineAt(line)) && std::ranges::none_of(_original.wordsOf(one), isGivenOne))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -528,6 +557,8 @@ namespace
         /// <summary>Those of the functions they call.</summary>
         std::set<size_t> _functions;
         std::set<std::string> _names;
+        /// <summary>Whether all that is taken has the values it had.</summary>
+        bool _isSure = true;
         /// <summary>Those whose needs aren't taken yet.</summary>
         std::vector<Place> _newStatements;
         std::vector<size_t> _newFunctions;

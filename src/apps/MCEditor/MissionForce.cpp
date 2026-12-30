@@ -159,15 +159,15 @@ namespace
                 }
 
                 checkFile(std::format("units/{}/unit file", unit.Name), unit.Name, unit.UnitFile,
-                          _stock.hasProfile(unit.UnitFile));
+                          &MissionStock::hasProfile);
                 checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
-                          _stock.hasPilot(unit.PilotFile));
+                          &MissionStock::hasPilot);
             }
 
             for (size_t i = 0; i < _mission.TrainCars.size(); i++)
             {
                 const std::string& file = _mission.TrainCars[i].File;
-                checkFile(std::format("train cars/{}/file", i + 1), "a train car", file, _stock.hasProfile(file));
+                checkFile(std::format("train cars/{}/file", i + 1), "a train car", file, &MissionStock::hasProfile);
             }
 
             for (const MCMissionBuilding& building : _mission.Buildings)
@@ -189,10 +189,11 @@ namespace
             _mistakes.push_back({.path = std::move(path), .what = std::format("{}: {}", who, what)});
         }
 
-        /// <summary>Notes a <paramref name="file"/> of the game's that isn't there.</summary>
-        void checkFile(std::string path, std::string_view who, const std::string& file, bool isThere)
+        /// <summary>Notes a <paramref name="file"/> of the game's that isn't there; one that isn't a name isn't looked for.</summary>
+        void checkFile(std::string path, std::string_view who, const std::string& file,
+                       bool (MissionStock::*isThere)(std::string_view) const)
         {
-            if (!file.empty() && !(isFileName(file) && isThere))
+            if (!file.empty() && !(isFileName(file) && (_stock.*isThere)(file)))
             {
                 note(std::move(path), who, std::format("the game has no file {}{}", file, PROFILE_EXTENSION));
             }
@@ -434,12 +435,14 @@ namespace
 
 std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
 {
-    const bool hasEquipment =
-        std::ranges::any_of(mission.Units, [](const MCMissionUnitSource& unit) { return unit.Equipment.has_value(); });
+    const bool hasEquipment = std::ranges::any_of(
+        mission.Units, [](const MCMissionUnitSource& unit)
+        { return unit.Equipment.has_value() || !unit.UnitFile.empty() || !unit.PilotFile.empty(); });
     const bool hasSalvage = std::ranges::any_of(mission.Buildings, [](const MCMissionBuilding& building)
                                                 { return !building.Salvage.empty(); });
     // The game's files are only read for a mission that has any.
-    return hasEquipment || hasSalvage || mission.Force != MCMissionForce{} || mission.Shop != MCMissionShop{}
+    return hasEquipment || hasSalvage || !mission.TrainCars.empty() || mission.Force != MCMissionForce{} ||
+                   mission.Shop != MCMissionShop{}
                ? ForceChecks(mission).run()
                : std::vector<ForceMistake>();
 }
@@ -468,10 +471,15 @@ CString ownFilesRefusal(const std::vector<OwnFile>& files)
 CString forceRefusal(EditorMap& map)
 {
     const bool hasEquipment =
-        std::ranges::any_of(map.movers, [](const EditorObject* unit)
-                            { return static_cast<const MoverObject*>(unit)->equipment.has_value(); });
+        std::ranges::any_of(map.movers,
+                            [](const EditorObject* object)
+                            {
+                                const auto& unit = static_cast<const MoverObject&>(*object);
+                                return unit.equipment.has_value() || !unit.unitFile.empty() || !unit.pilotFile.empty();
+                            });
     const bool hasStart = !map.isMatchMap() && (static_cast<SingleMap&>(map).force != MCMissionForce{} ||
-                                                static_cast<SingleMap&>(map).shop != MCMissionShop{});
+                                                static_cast<SingleMap&>(map).shop != MCMissionShop{} ||
+                                                !static_cast<SingleMap&>(map).trainCars.empty());
 
     // The mission as its text names the objects on the map: not for one with nothing to check.
     if (!hasEquipment && !hasStart)

@@ -752,7 +752,9 @@ namespace
 
             if (!carried.isWhole)
             {
-                note("A function of the script does things that the editor cannot read. Your copy will not have them.");
+                note("A part of the script needs another part that the editor cannot copy. Your copy cannot do all "
+                     "that the "
+                     "original does.");
                 _result.IsScriptLost = true;
             }
 

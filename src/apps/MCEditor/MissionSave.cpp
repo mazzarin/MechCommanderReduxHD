@@ -725,8 +725,7 @@ void SingleMap::writeTrains(DaoDatabase& database, long missionId)
         row.m_Role = cars[car.Train]++;
         row.m_XCoordinate = car.X;
         row.m_YCoordinate = car.Y;
-        // A car has no pilot, but 1998's writer numbers the units' past the cars that have one, whichever it is.
-        row.m_MWID = 1;
+        row.m_MWID = 0;
         row.m_Rotation = car.Rotation;
         row.Update();
     }

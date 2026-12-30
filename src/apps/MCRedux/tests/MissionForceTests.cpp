@@ -431,6 +431,47 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
     CHECK_EQ(ProfilesIn(MissionFiles(game)).size(), size_t{0});
 }
 
+/// <summary>A mission may give nothing else of the game's: each file is looked for all the same, and only by a name.</summary>
+TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one the game has")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-files");
+    game.TakeUnitArchive();
+    const auto mistakesOf = [](const MCMissionSource& mission)
+    {
+        std::string lines;
+
+        for (const ForceMistake& mistake : mistakesInForces(mission))
+        {
+            lines += std::format("{}: {}\n", mistake.path, mistake.what);
+        }
+
+        return lines;
+    };
+
+    const auto withUnit = [&mistakesOf](std::string unitFile, std::string pilotFile)
+    {
+        MCMissionSource mission;
+        mission.Units.push_back({.Name = "first", .UnitFile = std::move(unitFile), .PilotFile = std::move(pilotFile)});
+        return mistakesOf(mission);
+    };
+
+    CHECK_EQ(withUnit("PM207100", ""), "");
+    CHECK_EQ(withUnit("PM999999", ""), "units/first/unit file: first: the game has no file PM999999.fit\n");
+    CHECK_EQ(withUnit("..\\warriors\\PM207100", ""),
+             "units/first/unit file: first: the game has no file ..\\warriors\\PM207100.fit\n");
+    CHECK_EQ(withUnit("", "../PMW00114"), "units/first/pilot file: first: the game has no file ../PMW00114.fit\n");
+
+    MCMissionSource train;
+    train.TrainCars.push_back({.File = "..\\engine"});
+    CHECK_EQ(mistakesOf(train), "train cars/1/file: a train car: the game has no file ..\\engine.fit\n");
+}
+
 TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and says what's too heavy")
 {
     if (!MCEditorTestGame::HasEditor())

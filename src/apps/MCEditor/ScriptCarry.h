@@ -26,7 +26,10 @@ struct CarriedPart
 {
     /// <summary>None when there is nothing to carry.</summary>
     std::optional<std::string> text;
-    /// <summary>False when a function does one of the things to carry, and nothing the own part has calls it.</summary>
+    /// <summary>
+    /// False when a function does one of the things to carry and nothing the own part has calls it, or when a value may come
+    /// from a check that does more than give it.
+    /// </summary>
     bool isWhole = true;
 };
 
