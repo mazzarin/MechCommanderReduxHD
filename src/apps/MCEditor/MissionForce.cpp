@@ -431,7 +431,8 @@ namespace
         /// </summary>
         void checkSaves(std::string path, std::string_view who, const std::string& file)
         {
-            const std::optional<std::string> text = isOwnName(lower(file)) ? _stock.profile(file) : std::nullopt;
+            const std::string named = gamesLetters(file);
+            const std::optional<std::string> text = isOwnName(lower(named)) ? _stock.profile(named) : std::nullopt;
 
             if (text.has_value() && unitOfProfile(_stock, *text).has_value())
             {

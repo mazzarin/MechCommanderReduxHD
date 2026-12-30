@@ -5,6 +5,7 @@
 
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
+#include "MCFastFileFixture.h"
 
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/FinishedMaps.h"
@@ -1029,6 +1030,36 @@ TEST_CASE("Mission force: a unit's file with an accent in its name has the text'
                                    }),
              1);
     CHECK(missionOf(*document.map) == mission);
+
+    // It is one name to every check, of a file in a folder and of one in an archive.
+    const std::string pilot = PlayersPilot();
+    const std::string computers = Replaced(pilot, "st Brain", "st Another");
+    const auto withPilot = [](std::string pilotFile)
+    {
+        MCMissionSource joining;
+        joining.Units.push_back(
+            {.Name = "first", .Type = "Commando A", .JoinsPlayer = true, .PilotFile = std::move(pilotFile)});
+        const std::vector<ForceMistake> mistakes = mistakesInForces(joining);
+        return mistakes.empty() ? std::string() : mistakes.front().what;
+    };
+
+    const std::filesystem::path warriors = game.DataFolder() / "Missions" / "Warriors";
+    MCEditorTestFiles::WriteBytes(warriors / std::filesystem::path(u8"Jos\u00e9.fit"), pilot);
+    MCEditorTestFiles::WriteBytes(warriors / std::filesystem::path(u8"Andr\u00e9.fit"), computers);
+    CHECK_EQ(withPilot("Jos\u00e9"), "");
+    CHECK(withPilot("Andr\u00e9").starts_with("first: \"Andr\u00e9\" is a pilot of the computer's"));
+    const auto entry = [](const std::string& name, const std::string& text)
+    {
+        return MCFastFileFixture::FastEntry{.Name = std::format("data\\missions\\warriors\\{}.fit", name),
+                                            .Data = std::vector<uint8_t>(text.begin(), text.end())};
+    };
+
+    const std::vector<uint8_t> archive =
+        MCFastFileFixture::BuildFastFile({entry("ren\xe9", pilot), entry("ga\xebl", computers)});
+    MCEditorTestFiles::WriteBytes(game.DataFolder().parent_path() / "accents.fst",
+                                  std::string(archive.begin(), archive.end()));
+    CHECK_EQ(withPilot("Ren\u00e9"), "");
+    CHECK(withPilot("Ga\u00ebl").starts_with("first: \"Ga\u00ebl\" is a pilot of the computer's"));
 }
 
 /// <summary>
