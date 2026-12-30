@@ -4,6 +4,7 @@
 #include "ObjectiveSettings.h"
 #include "ParameterEdit.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCMissionSource.h"
 
 #include <array>
 #include <memory>
@@ -33,7 +34,7 @@ public:
     ObjectiveRowEdit(MCOptionalRef<Objective> objective, int32_t side, bool isFirst);
 
     /// <summary>The longest description.</summary>
-    static constexpr int32_t LONGEST_DESCRIPTION = 0x28;
+    static constexpr auto LONGEST_DESCRIPTION = static_cast<int32_t>(MCMissionLimit::Objective);
     /// <summary>The number of fields a row has room for.</summary>
     static constexpr size_t FIELD_COLUMNS = 3;
 

@@ -1462,7 +1462,7 @@ TEST_CASE("Mission read back: what no save writes is noted")
          {"a marker off every map", start, "setObjectivePos(0,",
           "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "the script puts a marker off the map"},
          {"a long objective", fit, "\"Destroy the plant\"", std::format("\"{}\"", longName),
-          "The text of team 1's objective 1 has 41 letters. Your copy keeps the first 40."},
+          "The text of team 1's objective 1 has 45 letters. Your copy keeps the first 44."},
          {"a long briefing", briefing, "Take it.", longText, "Team 1's briefing has 30001 letters"},
          {"more files than are read", script, "function init;", includes + "function init;",
           "The script has too many files. The editor read 2 of them."},

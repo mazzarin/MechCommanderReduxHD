@@ -327,12 +327,6 @@ protected:
     MoverObject* readUnit(int32_t part);
 
     /// <summary>
-    /// Puts <paramref name="unit"/> on its cell or, where the map doesn't take it (a second wave's unit starts where one
-    /// of the first stands), on the nearest that does.
-    /// </summary>
-    bool addNear(MoverObject& unit);
-
-    /// <summary>
     /// The unit of a profile of the mission's own, "x3k09ab1", by its file: which it is, and its equipment. None for one
     /// of the game's, and for a file no save writes. Units with the same equipment have the same file, read once.
     /// </summary>

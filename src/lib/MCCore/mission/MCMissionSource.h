@@ -194,7 +194,8 @@ namespace MCMissionLimit
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
-    inline constexpr size_t Objective = 40;
+    /// <summary>An objective's text: the longest of the campaigns' own (1998's editor took 40 letters).</summary>
+    inline constexpr size_t Objective = 44;
     /// <summary>The animations of the type that has the most, the HPG.</summary>
     inline constexpr int32_t Animations = 8;
     /// <summary>The most of a part a building's salvage gives: what the game's count holds.</summary>
@@ -213,6 +214,8 @@ namespace MCMissionLimit
     inline constexpr size_t TrainCars = 64;
     /// <summary>The furthest from the middle a map goes, in the game's own units (240 tiles of 128).</summary>
     inline constexpr int32_t FromMiddle = 15360;
+    /// <summary>How far from the middle of its cell a unit's MCUnitShift can have it: the map editor shows it at most 8 cells away.</summary>
+    inline constexpr int32_t Shift = 400;
     inline constexpr int32_t Rotation = 360;
     inline constexpr size_t Path = 16;
     /// <summary>A unit's orders, one after the other.</summary>
@@ -289,6 +292,19 @@ struct MCMissionBuilding
     bool operator==(const MCMissionBuilding&) const = default;
 };
 
+/// <summary>
+/// How far a unit is from the middle of its cell (x to the east, y to the north, in the game's units: a cell is 128/3), and
+/// how many degrees it's turned from the way it faces. 1998's campaigns have units between cells, and several at one place.
+/// </summary>
+struct MCUnitShift
+{
+    int32_t X = 0;
+    int32_t Y = 0;
+    int32_t Rotation = 0;
+
+    bool operator==(const MCUnitShift&) const = default;
+};
+
 /// <summary>A unit the computer controls.</summary>
 struct MCMissionUnitSource
 {
@@ -334,6 +350,8 @@ struct MCMissionUnitSource
     /// </summary>
     int32_t Group = 0;
     int32_t PlaceInGroup = 0;
+    /// <summary>A solo mission's: where it is from the middle of its cell.</summary>
+    MCUnitShift Shift;
     MCMissionOrders Orders;
     /// <summary>What it does next, one after the other; after the last it attacks from where it stands.</summary>
     std::vector<MCMissionOrders> Then;

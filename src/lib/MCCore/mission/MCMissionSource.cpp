@@ -158,6 +158,9 @@ namespace
             io.Flag(JoinsPlayerKey, unit.JoinsPlayer);
             io.Number("group", unit.Group, 1, MCMissionLimit::Groups);
             io.Number("place in group", unit.PlaceInGroup, 1, MCMissionLimit::UnitsInGroup);
+            io.Number("shift x", unit.Shift.X, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+            io.Number("shift y", unit.Shift.Y, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+            io.Number("shift rotation", unit.Shift.Rotation, -MCMissionLimit::Rotation, MCMissionLimit::Rotation);
         }
 
         // Attack from where it stands is what a unit without orders does, and what a new one has.

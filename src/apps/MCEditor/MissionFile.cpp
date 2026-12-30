@@ -693,6 +693,8 @@ namespace
                 source.PlaceInGroup = unit.keptPlace->Role + 1;
             }
 
+            source.Shift = unit.shift();
+
             return source;
         }
 
@@ -1691,6 +1693,8 @@ namespace
                 {
                     unit->keptPlace = {.Group = source.Group - 1, .Role = source.PlaceInGroup - 1};
                 }
+
+                unit->setShift(source.Shift);
 
                 if (_map.addMover(unit.get()))
                 {

@@ -888,7 +888,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
-3. Type a **Description** of 40 characters or less. The player reads this text in the game.
+3. Type a **Description** of 44 characters or less. The player reads this text in the game.
 4. If the objective has a target, click the **...** button. Then click the target on the map. An empty line for the next
    target shows below it. An objective can have 3 targets.
 5. Set the options of the objective.
@@ -1916,6 +1916,7 @@ name of the type.
 | `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
 | `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it, and the mission can then have a maximum of 2 drop zones. If it is a 'Mech, its `"pilot file"` must be a pilot of the player. Without one, the editor selects a pilot of the player that has the nearest skill. | `false` |
 | `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
+| `"shift x"`, `"shift y"`, `"shift rotation"` | The distance of the unit from the center of its cell, and its turn from `"facing"` in degrees. A cell is approximately 43 of these units. X increases to the east and Y to the north, to a maximum of 400. The units of a solo mission that you copy can have these. | 0 |
 | `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
@@ -1983,7 +1984,7 @@ For example, a unit with a **Least Enemy Value** of 200 attacks 'Mechs, but no s
 | Part | Value | Start value |
 |---|---|---|
 | `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"`, `"guard force"` or `"decided by events"`. Refer to [Objectives](#objectives) and [Events in the File](#events-in-the-file). | You must write it. |
-| `"description"` | The text that the player reads, with a maximum of 40 characters | The name of the objective |
+| `"description"` | The text that the player reads, with a maximum of 44 characters | The name of the objective |
 | `"targets"` | A list of the names of 1 to 10 buildings or units. The objectives for units and buildings must have it. | None |
 | `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. For `"guard units"` in a solo mission, only the first unit. |
 | `"at"` | The position of the area. `"move to area"` must have it. | None |

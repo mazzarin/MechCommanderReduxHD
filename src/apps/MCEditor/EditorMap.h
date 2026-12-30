@@ -524,6 +524,16 @@ public:
     /// <returns>false, placing nothing, when its cell is taken or a mech or vehicle stands one cell down-right.</returns>
     /// <remarks>0x0045c7a0.</remarks>
     bool addMover(MoverObject* mover);
+    /// <summary>
+    /// Port-only (Redux HD): puts <paramref name="mover"/> on its cell or, where the map doesn't take it (a second wave's
+    /// unit starts where one of the first stands), on the nearest that does. false, placing nothing, if none is near.
+    /// </summary>
+    bool addMoverNear(MoverObject& mover);
+    /// <summary>
+    /// Port-only (Redux HD): how far (<paramref name="x"/>, <paramref name="y"/>), in the game's units, is from the middle of
+    /// <paramref name="mover"/>'s cell, and <paramref name="rotation"/> from the way it faces; none past what a mission keeps.
+    /// </summary>
+    MCUnitShift shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const;
 
     /// <summary>
     /// The object on cell (<paramref name="col"/>, <paramref name="row"/>), or a mech or vehicle on the cell one down

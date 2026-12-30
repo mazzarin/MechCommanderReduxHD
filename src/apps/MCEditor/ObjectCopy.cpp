@@ -282,6 +282,7 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         {
             auto& unit = static_cast<MoverObject&>(*object);
             unit.keptPlace.reset();
+            unit.setShift({});
             unit.joinsPlayer = unit.joinsPlayer && !map.isMatchMap();
         }
 

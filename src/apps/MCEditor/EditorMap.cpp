@@ -43,6 +43,8 @@ namespace
     {
         int32_t col = 0;
         int32_t row = 0;
+        int32_t x = 0;
+        int32_t y = 0;
         int32_t rotation = 0;
         int32_t forceGroup = 0;
         int32_t role = 0;
@@ -1007,6 +1009,52 @@ bool EditorMap::addMover(MoverObject* mover)
     return true;
 }
 
+bool EditorMap::addMoverNear(MoverObject& mover)
+{
+    constexpr int32_t Furthest = 8;
+    const MCMapCell at{.Col = mover.cellCol, .Row = mover.cellRow};
+    std::vector<MCMapCell> cells;
+
+    for (int32_t col = -Furthest; col <= Furthest; col++)
+    {
+        for (int32_t row = -Furthest; row <= Furthest; row++)
+        {
+            cells.push_back({.Col = col, .Row = row});
+        }
+    }
+
+    std::ranges::stable_sort(cells, {},
+                             [](const MCMapCell& cell) { return cell.Col * cell.Col + cell.Row * cell.Row; });
+    return std::ranges::any_of(cells,
+                               [&](const MCMapCell& cell)
+                               {
+                                   mover.cellCol = at.Col + cell.Col;
+                                   mover.cellRow = at.Row + cell.Row;
+                                   return isCellInGrid(mover.cellCol, mover.cellRow) && addMover(&mover);
+                               });
+}
+
+MCUnitShift EditorMap::shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const
+{
+    int32_t middleX = 0;
+    int32_t middleY = 0;
+    cellToWorld(mover.cellCol, mover.cellRow, &middleX, &middleY);
+    // From a stranger's file: any numbers.
+    const int64_t shiftX = static_cast<int64_t>(x) - middleX;
+    const int64_t shiftY = static_cast<int64_t>(y) - middleY;
+
+    if (std::abs(shiftX) > MCMissionLimit::Shift || std::abs(shiftY) > MCMissionLimit::Shift)
+    {
+        return {};
+    }
+
+    constexpr int32_t WholeTurn = MoverObject::WHOLE_TURN;
+    const int32_t turned = (rotation % WholeTurn + WholeTurn) % WholeTurn;
+    return {.X = static_cast<int32_t>(shiftX),
+            .Y = static_cast<int32_t>(shiftY),
+            .Rotation = turned - MoverObject::facingOf(rotation)};
+}
+
 bool EditorMap::addObject(EditorObject* object, bool reading)
 {
     if (!takeCells(*object))
@@ -1828,6 +1876,8 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
         {
             RowPlace& place = standing.emplace_back();
             unitCell(&place.col, &place.row);
+            place.x = static_cast<int32_t>(unit.m_XCoordinate);
+            place.y = static_cast<int32_t>(unit.m_YCoordinate);
             place.rotation = static_cast<int32_t>(unit.m_Rotation);
             place.forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
             place.role = static_cast<int32_t>(unit.m_Role);
@@ -1864,7 +1914,10 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             const int32_t side = listed == MCMapSide::Player ? MCMapSide::Team1 : listed;
             const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
             const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
-            const uint32_t frame = objectLibrary->findMoverFrame(type, place.rotation);
+            // Port-only (Redux HD): a solo mission's can be between two cells or ways (MCUnitShift), and several at one place.
+            const bool isSolo = !isMatchMap();
+            const uint32_t frame =
+                objectLibrary->findMoverFrame(type, isSolo ? MoverObject::facingOf(place.rotation) : place.rotation);
 
             // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
             // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
@@ -1915,10 +1968,14 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.
-            if (!addMover(mover))
+            if (!(isSolo ? addMoverNear(*mover) : addMover(mover)))
             {
                 delete mover;
                 mover = nullptr;
+            }
+            else if (isSolo)
+            {
+                mover->setShift(shiftOf(*mover, place.x, place.y, place.rotation));
             }
 
             made.push_back(mover);

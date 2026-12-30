@@ -593,6 +593,8 @@ namespace
             {
                 unit.Group = pick(3) == 0 ? 1 + pick(MCMissionLimit::Groups) : 0;
                 unit.PlaceInGroup = unit.Group > 0 ? 1 + pick(MCMissionLimit::UnitsInGroup) : 0;
+                unit.Shift = {
+                    .X = pick(3) == 0 ? 21 - pick(43) : 0, .Y = pick(3) == 0 ? -pick(300) : 0, .Rotation = -pick(2)};
             }
 
             if (!match && i < MCUnitsForPlayer && pick(4) == 0)
@@ -1504,7 +1506,7 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
   "units": {
     "ace": {
       "type": "Mad Cat A", "at": [31, 341], "side": "enemy", "unit file": "PM207350", "pilot file": "PMW00339",
-      "group": 12, "place in group": 5
+      "group": 12, "place in group": 5, "shift x": -21, "shift rotation": 30
     },
     "raven": {
       "type": "Raven J", "at": [41, 341], "side": "allied", "comes in at": "asleep", "joins the player": true
@@ -1533,6 +1535,7 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
     CHECK_EQ(reading.Mission.MusicTrack, 5);
     CHECK_EQ(reading.Mission.Units[0].UnitFile, "PM207350");
     CHECK_EQ(reading.Mission.Units[0].Group, 12);
+    CHECK((reading.Mission.Units[0].Shift == MCUnitShift{.X = -21, .Rotation = 30}));
     CHECK(reading.Mission.Units[1].JoinsPlayer);
     REQUIRE_EQ(reading.Mission.TrainCars.size(), 1);
     CHECK_EQ(reading.Mission.TrainCars[0].X, -640);
@@ -1548,6 +1551,7 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
     CHECK_EQ(mistakesWith("PMW00339", "customtank"), "");
     CHECK(!mistakesWith("\"music track\": 5", "\"music track\": 6").empty());
     CHECK(!mistakesWith("\"place in group\": 5", "\"place in group\": 13").empty());
+    CHECK(!mistakesWith("\"shift x\": -21", "\"shift x\": -401").empty());
     CHECK(!mistakesWith("\"x\": -640", "\"x\": -640000").empty());
 
     // The game stops as it starts a mission with a train that isn't along its track, or has no car, or another's.

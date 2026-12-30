@@ -95,9 +95,13 @@ namespace
             // A train's car has no pilot.
             const bool isUnit = profile.starts_with("pm") || profile.starts_with("pv");
             const std::string warrior = std::format("Warrior{}", mission.whole(part, "Pilot"));
-            parts.insert(std::format("{} of team {}, active {}, there {}, {}", profile, mission.whole(part, "TeamID"),
-                                     active, exists,
-                                     isUnit ? Lowered(mission.find(warrior, "Brain").value_or("")) : "no brain"));
+            // Where it was, between two cells or with another at one place as it may be.
+            constexpr int32_t WholeTurn = 360;
+            const int32_t turned = (mission.whole(part, "Rotation") % WholeTurn + WholeTurn) % WholeTurn;
+            parts.insert(std::format("{} of team {}, active {}, there {}, {}, at {}, {}, turned {}", profile,
+                                     mission.whole(part, "TeamID"), active, exists,
+                                     isUnit ? Lowered(mission.find(warrior, "Brain").value_or("")) : "no brain",
+                                     mission.whole(part, "PositionX"), mission.whole(part, "PositionY"), turned));
         }
 
         return parts;
@@ -529,16 +533,6 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
             if (isPlayers)
             {
                 CHECK_EQ(pilotOf(parts, i), pilotOf(originals, i + before));
-                // A cell is 128 / 3 of them.
-                constexpr double Cell = 43.0;
-                const auto isNear = [&, i](std::string_view key)
-                {
-                    return std::abs(parts.number(std::format("Part{}", i), key).value_or(0.0) -
-                                    originals.number(std::format("Part{}", i + before), key).value_or(-1.0)) < Cell;
-                };
-
-                CHECK(isNear("PositionX"));
-                CHECK(isNear("PositionY"));
             }
         }
 

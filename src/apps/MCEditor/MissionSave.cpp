@@ -635,10 +635,12 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         int32_t x = 0;
         int32_t y = 0;
         cellToWorld(place.cellCol, place.cellRow, &x, &y);
-        unit.m_XCoordinate = x;
-        unit.m_YCoordinate = y;
+        const MCUnitShift shift = isMatchMap() ? MCUnitShift{} : place.shift();
+        unit.m_XCoordinate = x + shift.X;
+        unit.m_YCoordinate = y + shift.Y;
         unit.m_MWID = mover.findPilotId(database);
-        unit.m_Rotation = static_cast<int32_t>(objectIdFrame(place.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
+        unit.m_Rotation =
+            static_cast<int32_t>(objectIdFrame(place.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES + shift.Rotation;
 
         // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
         // used.

@@ -673,8 +673,10 @@ TEST_CASE("Mission force: units that join the player are where they were when a 
     game.TakeUnitArchive();
     MapDocument document;
     Put(document, game, RaidMap,
-        RaidWithJoining(JoiningUnit("van", "Harasser", 110) + JoiningUnit("tank", "Bulldog", 114) +
-                        JoiningUnit("friend", "Commando A", 118) + JoiningUnit("other", "Commando W", 122)));
+        RaidWithJoining(
+            JoiningUnit("van", "Harasser", 110, R"(, "shift x": 9, "shift y": -60, "shift rotation": -45)") +
+            JoiningUnit("tank", "Bulldog", 114) + JoiningUnit("friend", "Commando A", 118) +
+            JoiningUnit("other", "Commando W", 122)));
     REQUIRE_EQ(Saved(document, game, Name), "saved\n");
 
     const auto joining = [&document]
@@ -685,7 +687,11 @@ TEST_CASE("Mission force: units that join the player are where they were when a 
         {
             if (unit.JoinsPlayer)
             {
-                units[unit.At.Col] = unit.Type;
+                int32_t x = 0;
+                int32_t y = 0;
+                document.map->cellToWorld(unit.At.Col, unit.At.Row, &x, &y);
+                units[x + unit.Shift.X] =
+                    std::format("{} at {}, turned {}", unit.Type, y + unit.Shift.Y, unit.Shift.Rotation);
             }
         }
 
@@ -694,6 +700,16 @@ TEST_CASE("Mission force: units that join the player are where they were when a 
 
     const std::map<int32_t, std::string> before = joining();
     REQUIRE_EQ(before.size(), 4);
+
+    // One that is moved is in the middle of its new cell, and one that is put back is where it was.
+    const auto shifted = std::ranges::find_if(document.map->movers, [](const EditorObject* object)
+                                              { return static_cast<const MoverObject*>(object)->shift().X == 9; });
+    REQUIRE(shifted != document.map->movers.end());
+    auto& van = static_cast<MoverObject&>(**shifted);
+    van.cellCol++;
+    CHECK((van.shift() == MCUnitShift{}));
+    van.cellCol--;
+    CHECK((van.shift() == MCUnitShift{.X = 9, .Y = -60, .Rotation = -45}));
     REQUIRE(std::filesystem::remove(game.TextPath(Name)));
     REQUIRE(document.openMission(Name, false));
     CHECK(joining() == before);

@@ -1,11 +1,14 @@
 #pragma once
 
+#include <array>
 #include <list>
 #include <optional>
 #include <vector>
 
 #include "EditorObject.h"
+#include "ObjectLibrary.h"
 #include "mission/MCMissionForce.h"
+#include "mission/MCMissionSource.h"
 #include "network/MCMapUnits.h"
 
 class DaoDatabase;
@@ -126,6 +129,31 @@ public:
     /// have one place.
     /// </summary>
     std::optional<MCUnitPlace> keptPlace;
+    static constexpr int32_t WHOLE_TURN = 360;
+    /// <summary>The degrees that the frames face nearest to <paramref name="rotation"/>: 45, 135, 225 or 315.</summary>
+    static constexpr int32_t facingOf(int32_t rotation)
+    {
+        constexpr int32_t QuarterTurn = 90;
+        const int32_t turned = rotation % WHOLE_TURN;
+        return (turned < 0 ? turned + WHOLE_TURN : turned) / QuarterTurn * QuarterTurn + QuarterTurn / 2;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): where the game has it from the middle of its cell, while it stands where it did when this was
+    /// set: one moved or turned is in the middle of its cell, and one put back is where it was.
+    /// </summary>
+    MCUnitShift shift() const
+    {
+        return _shiftedAt == std::array{cellCol, cellRow, static_cast<int32_t>(objectIdFrame(id))} ? _shift
+                                                                                                   : MCUnitShift{};
+    }
+
+    void setShift(const MCUnitShift& shift)
+    {
+        _shift = shift;
+        _shiftedAt = {cellCol, cellRow, static_cast<int32_t>(objectIdFrame(id))};
+    }
+
     /// <summary>
     /// Port-only (Redux HD): whether, on a single-player map, it is the player's: it waits asleep until a script of the map
     /// maker's own gives it to them. The editor's own sides have it among the allies.
@@ -161,6 +189,11 @@ public:
     /// (mission/MCUnitEquipment.h); none for its variant's. In the mission's text alone: the database has no column for it.
     /// </summary>
     std::optional<std::vector<MCNamedCount>> equipment;
+
+private:
+    MCUnitShift _shift;
+    /// <summary>The cell and the frame it had when <see cref="_shift"/> was set.</summary>
+    std::array<int32_t, 3> _shiftedAt{};
 
 protected:
     /// <summary>
