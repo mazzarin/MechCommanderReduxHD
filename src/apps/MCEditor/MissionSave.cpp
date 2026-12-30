@@ -1064,8 +1064,9 @@ long EditorMap::makeCaptureable(DaoDatabase& database, long missionId, const Edi
     structures.m_Number = number;
     structures.m_MissionID = missionId;
     // EB-224 fixed: the original makes one of the enemy's a 'Mech bay too, and a solo mission's script then has it among
-    // the bays that its 'Mechs go to for repairs. 1998's own missions have such a building without a type.
-    const bool isBay = isMatchMap() || object.side != MCMapSide::Team2;
+    // the bays that its 'Mechs go to for repairs. 1998's own missions have such a building without a type, and one that
+    // gives salvage too.
+    const bool isBay = isMatchMap() || (object.side != MCMapSide::Team2 && object.salvage.empty());
     const char* const type = isBay ? CAPTURE_BUILDING_TYPE : "";
     structures.m_BuildingType = type;
     CString identifier;
