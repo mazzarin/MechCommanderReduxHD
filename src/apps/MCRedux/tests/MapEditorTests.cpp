@@ -940,6 +940,28 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     CHECK(!with.contains("{"));
 }
 
+TEST_CASE("map editor: a unit that goes after another as after any enemy doesn't fight it first")
+{
+    constexpr int32_t First = 3584;
+    constexpr int32_t Second = 3585;
+    const MCScriptUnitOrders picky{
+        .Number = 1, .Name = "Picky", .Orders = {{.Do = MCUnitOrder::DestroyUnit, .Target = First}}};
+    const MCScriptUnitOrders plain{
+        .Number = 2, .Name = "Plain", .Orders = {{.Do = MCUnitOrder::DestroyUnit, .AnyEnemy = true, .Target = Second}}};
+    const std::string both = MCOrdersScript({picky, plain}, {});
+    CHECK(both.contains("        if (NOT AnyEnemy) then\n            Prefer(Unit, 99999.0);\n        endif;\n"));
+    CHECK(both.contains("static boolean AnyEnemy;"));
+    CHECK(both.contains("AnyEnemy = FALSE;\n                GoAfter(3584);"));
+    CHECK(both.contains("AnyEnemy = TRUE;\n                GoAfter(3585);"));
+    CHECK(!both.contains("{"));
+
+    // A script with one way alone has no need to tell them apart.
+    CHECK(!MCOrdersScript({picky}, {}).contains("AnyEnemy"));
+    const std::string neither = MCOrdersScript({plain}, {});
+    CHECK(!neither.contains("AnyEnemy"));
+    CHECK(!neither.contains("Prefer("));
+}
+
 TEST_CASE("map editor: a unit's script has how it chooses and follows its enemies only where its orders say so")
 {
     MCScriptUnitOrders guard{.Number = 1,

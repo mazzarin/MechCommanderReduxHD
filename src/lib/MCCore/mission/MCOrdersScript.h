@@ -27,6 +27,8 @@ struct MCScriptOrder
     int32_t Chase = 0;
     int32_t LeastValue = 0;
     bool Run = false;
+    /// <summary>Of an order to destroy a unit: it is no more to it than the other enemies it sees on its way.</summary>
+    bool AnyEnemy = false;
     bool MoveAndFire = false;
     int32_t Delay = 0;
     int32_t Rounds = 0;

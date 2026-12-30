@@ -347,6 +347,7 @@ MCScriptOrder UnitBrain::scriptOrder(EditorMap& map)
                         .Chase = chase,
                         .LeastValue = leastValue,
                         .Run = run.value,
+                        .AnyEnemy = anyEnemy,
                         .Rounds = rounds,
                         .UntilSeconds = until.seconds,
                         .UntilHit = until.hit,

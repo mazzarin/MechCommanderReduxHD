@@ -588,6 +588,15 @@ endfunction;
 
     /// <summary>What a unit sent after another does in each pass.</summary>
     constexpr std::string_view PreferSought = "        Prefer(Unit, {SoughtRating});\n\n";
+    /// <summary>The same where another order is to go after one without fighting it first.</summary>
+    constexpr std::string_view PreferSoughtOrNot = R"(        if (NOT AnyEnemy) then
+            Prefer(Unit, {SoughtRating});
+        endif;
+
+)";
+    constexpr std::string_view AnyEnemyVariable =
+        "    static boolean AnyEnemy;        // whether it fights the one it goes after as any other\n";
+    constexpr std::string_view AnyEnemyInit = "        AnyEnemy = FALSE;\n";
     /// <summary>
     /// A script none of whose units is sent after another keeps the line it had, which does nothing: its file stays the
     /// same.
@@ -821,12 +830,25 @@ code
         return lists;
     }
 
-    /// <summary>Whether <paramref name="unit"/> is sent after another in one of its orders.</summary>
-    bool SeeksUnit(const MCScriptUnitOrders& unit)
+    /// <summary>
+    /// Whether <paramref name="unit"/> is sent after another in one of its orders, which it fights first or, for
+    /// <paramref name="isAnyEnemy"/>, as it does any other.
+    /// </summary>
+    bool IsSentAfter(const MCScriptUnitOrders& unit, bool isAnyEnemy)
     {
         return std::ranges::any_of(
-            ListsOf(unit), [](const std::vector<MCScriptOrder>* list)
-            { return std::ranges::contains(*list, MCUnitOrder::DestroyUnit, &MCScriptOrder::Do); });
+            ListsOf(unit),
+            [isAnyEnemy](const std::vector<MCScriptOrder>* list)
+            {
+                return std::ranges::any_of(
+                    *list, [isAnyEnemy](const MCScriptOrder& order)
+                    { return order.Do == MCUnitOrder::DestroyUnit && order.AnyEnemy == isAnyEnemy; });
+            });
+    }
+
+    bool SeeksUnit(const MCScriptUnitOrders& unit)
+    {
+        return IsSentAfter(unit, false);
     }
 
     /// <summary>Whether an event gives <paramref name="unit"/> orders that it may go on with.</summary>
@@ -844,12 +866,26 @@ code
             { return std::ranges::any_of(*list, [](const MCScriptOrder& order) { return order.LeastValue > 0; }); });
     }
 
+    /// <summary>
+    /// Whether the script of <paramref name="units"/> has both: units that fight first the one they are sent after, and units
+    /// that don't.
+    /// </summary>
+    bool SeekBothWays(const std::vector<MCScriptUnitOrders>& units)
+    {
+        return std::ranges::any_of(units, SeeksUnit) &&
+               std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return IsSentAfter(unit, true); });
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
     public:
-        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit)
-            : _text(text), _unit(unit), _mayGoOn(MayGoOn(unit)), _choosesTargets(ChoosesTargets(unit))
+        MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit, bool seekBothWays)
+            : _text(text)
+            , _unit(unit)
+            , _mayGoOn(MayGoOn(unit))
+            , _choosesTargets(ChoosesTargets(unit))
+            , _seekBothWays(seekBothWays)
         {
         }
 
@@ -1066,8 +1102,15 @@ code
                     Destroy(order, level);
                     break;
                 case MCUnitOrder::DestroyUnit:
+                {
+                    if (_seekBothWays)
+                    {
+                        _text.Line(level, std::format("AnyEnemy = {};", order.AnyEnemy ? "TRUE" : "FALSE"));
+                    }
+
                     _text.Line(level, std::format("GoAfter({});", MCPartInScript(order.Target)));
                     break;
+                }
                 case MCUnitOrder::Ambush:
                     Ambush(level);
                     break;
@@ -1138,6 +1181,7 @@ code
         const MCScriptUnitOrders& _unit;
         const bool _mayGoOn;
         const bool _choosesTargets;
+        const bool _seekBothWays;
     };
 
     /// <summary>
@@ -1422,6 +1466,7 @@ code
         const bool anyFocus =
             std::ranges::any_of(units, [](const MCScriptUnitOrders& unit) { return unit.Mates.has_value(); });
         const bool anySeek = std::ranges::any_of(units, SeeksUnit);
+        const bool seekBothWays = SeekBothWays(units);
         const auto ifPrefers = [prefers = anySeek || anyFocus](std::string_view text)
         { return prefers ? text : std::string_view(); };
         const bool anyLeave = std::ranges::any_of(units, &MCOrdersWithdraw);
@@ -1454,12 +1499,13 @@ code
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
-        PutIn(head, "{PreferVariables}", ifPrefers(PreferVariables));
-        PutIn(head, "{PreferInit}", ifPrefers(PreferInit));
+        PutIn(head, "{PreferVariables}",
+              std::string(ifPrefers(PreferVariables)) + std::string(seekBothWays ? AnyEnemyVariable : ""));
+        PutIn(head, "{PreferInit}", std::string(ifPrefers(PreferInit)) + std::string(seekBothWays ? AnyEnemyInit : ""));
         PutIn(head, "{PreferOver}", ifPrefers(PreferOver));
         PutIn(head, "{RateFunction}", ifPrefers(RateFunction));
         PutIn(head, "{NoneSought}", anySeek ? std::string_view() : NoneSought);
-        PutIn(head, "{PreferSought}", anySeek ? PreferSought : std::string_view());
+        PutIn(head, "{PreferSought}", seekBothWays ? PreferSoughtOrNot : anySeek ? PreferSought : std::string_view());
         PutInTold(head, told);
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
@@ -1559,6 +1605,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
 {
     MCScriptText text;
     text.Line(0, HeadOf(units, waysOut, told));
+    const bool seekBothWays = SeekBothWays(units);
 
     for (const MCScriptUnitOrders& unit : units)
     {
@@ -1589,7 +1636,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
         WriteRepairs(text, unit, lists);
         WriteFocusFire(text, unit, lists);
         text.Line(2, "switch (Order)");
-        MCOrderWriter writer(text, unit);
+        MCOrderWriter writer(text, unit, seekBothWays);
 
         for (size_t place = 0; place < lists.size(); place++)
         {
