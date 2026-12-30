@@ -1251,7 +1251,9 @@
     <ClCompile Include="tests\SessionScreenTests.cpp" />
     <ClCompile Include="tests\SharpPicturesTests.cpp" />
     <ClCompile Include="tests\SmackerTests.cpp" />
-    <ClCompile Include="tests\SoloReadBackTests.cpp" />
+    <ClCompile Include="tests\SoloReadBackTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\SortTests.cpp" />
     <ClCompile Include="tests\SoundTests.cpp" />
     <ClCompile Include="tests\SpriteTests.cpp" />
