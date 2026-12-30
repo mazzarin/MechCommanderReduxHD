@@ -105,6 +105,29 @@ namespace
         return std::format("{}{}\", made by the map editor.", OWN_MARK, lower(static_cast<LPCTSTR>(name)));
     }
 
+    /// <summary>
+    /// The mission, in small letters, that the profile <paramref name="text"/> was made for (<see cref="ownMarkOf"/>), whose
+    /// saves take it away; none for one that no save made.
+    /// </summary>
+    std::optional<std::string> ownerOf(std::string_view text)
+    {
+        const size_t mark = text.find(OWN_MARK);
+
+        if (mark == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view name = text.substr(mark + OWN_MARK.size());
+        return std::string(name.substr(0, name.find('"')));
+    }
+
+    bool isMissionThere(const std::string& name)
+    {
+        return GetFileAttributesA(EditorDataPath() + MISSIONS_FOLDER + name.c_str() + PROFILE_EXTENSION.data()) !=
+               INVALID_FILE_ATTRIBUTES;
+    }
+
     std::string bytesOf(const CString& path)
     {
         std::ifstream file(filePath(path), std::ios::binary);
@@ -1047,12 +1070,27 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
                : std::vector<ForceMistake>();
 }
 
-CString ownFilesRefusal(const std::vector<OwnFile>& files)
+CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name)
 {
     CString message;
 
     for (const OwnFile& file : files)
     {
+        const CString named = file.path.Mid(file.path.ReverseFind('\\') + 1);
+        const std::optional<std::string> owner =
+            isOwnName(lower(static_cast<LPCTSTR>(named.Left(named.ReverseFind('.'))))) ? ownerOf(file.text)
+                                                                                       : std::nullopt;
+
+        // Another mission's, that a unit of this one names: that mission's next save would take it away.
+        if (owner.has_value() && *owner != lower(static_cast<LPCTSTR>(name)) && isMissionThere(*owner))
+        {
+            message.Format(
+                "%s is a file of the mission %s. A save of that mission can remove it. Copy the file, and give "
+                "the copy a name of your own. Then write that name in \"unit file\".",
+                static_cast<LPCTSTR>(named), owner->c_str());
+            break;
+        }
+
         const bool isShop = file.text.contains(MCOwnShopMark);
         const std::string before = bytesOf(file.path);
 

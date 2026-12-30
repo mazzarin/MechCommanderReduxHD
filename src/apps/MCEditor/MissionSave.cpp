@@ -1350,7 +1350,7 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
         return refuseMission(refusal);
     }
 
-    if (const CString refusal = ownFilesRefusal(ownFiles(name)); !refusal.IsEmpty())
+    if (const CString refusal = ownFilesRefusal(ownFiles(name), name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
     }

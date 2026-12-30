@@ -999,6 +999,16 @@ TEST_CASE("Mission force: a save never takes away a profile that a unit of the m
     CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
     CHECK(std::filesystem::exists(another));
     CHECK(std::ranges::contains(ProfilesOfParts(MissionFiles(game)[std::format("{}.fit", RaidMap)]), changed));
+
+    // That mission's next save could take it from another that names it.
+    constexpr const char* Other = "another";
+    CHECK(Saved(document, game, Other)
+              .starts_with(std::format("not saved\n{}.fit is a file of the mission {}.", changed, RaidMap)));
+    // One with a name of the map maker's is no save's.
+    std::ofstream(profiles / "mytank.fit", std::ios::binary) << Bytes(another);
+    UnitNamed(mission, "first").UnitFile = "mytank";
+    putMission(*document.map, mission);
+    CHECK_EQ(Saved(document, game, Other), "saved\n");
 }
 
 /// <summary>

@@ -59,10 +59,11 @@ struct OwnFile
 };
 
 /// <summary>
-/// What a save that writes <paramref name="files"/> says when one would go over a file made by hand, which hasn't the line
-/// a save puts in its own; empty when none would.
+/// What a save of mission <paramref name="name"/> that writes <paramref name="files"/> says when one would go over a file
+/// made by hand, which hasn't the line a save puts in its own, or is another mission's, whose saves take it away; empty when
+/// none would.
 /// </summary>
-CString ownFilesRefusal(const std::vector<OwnFile>& files);
+CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles
