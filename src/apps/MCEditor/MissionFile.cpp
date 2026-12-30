@@ -684,8 +684,8 @@ namespace
             source.RepairsAt = unit.repairsAt;
             source.FocusFire = unit.focusFire;
             source.Script = MCWindows1252::Utf8Of(unit.script);
-            source.UnitFile = unit.unitFile;
-            source.PilotFile = unit.pilotFile;
+            source.UnitFile = MCWindows1252::Utf8Of(unit.unitFile);
+            source.PilotFile = MCWindows1252::Utf8Of(unit.pilotFile);
 
             if (unit.keptPlace.has_value())
             {
@@ -1684,8 +1684,8 @@ namespace
                 unit->repairsAt = source.RepairsAt;
                 unit->focusFire = source.FocusFire;
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
-                unit->unitFile = source.UnitFile;
-                unit->pilotFile = source.PilotFile;
+                unit->unitFile = MCWindows1252::BytesOf(source.UnitFile).value_or(source.UnitFile);
+                unit->pilotFile = MCWindows1252::BytesOf(source.PilotFile).value_or(source.PilotFile);
 
                 if (source.Group > 0 && source.PlaceInGroup > 0)
                 {

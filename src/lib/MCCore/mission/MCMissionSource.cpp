@@ -148,7 +148,7 @@ namespace
         io.Number("repairs at", unit.RepairsAt, 1, MCMissionLimit::Percent);
         io.Flag("focus fire", unit.FocusFire);
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
-        io.Text(UnitFileKey, unit.UnitFile, MCNeed::May, MCMissionLimit::Name);
+        io.Text(UnitFileKey, unit.UnitFile, MCNeed::May, MCMissionLimit::UnitFile);
         io.Text(PilotFileKey, unit.PilotFile, MCNeed::May, MCMissionLimit::Name);
 
         // A match numbers its units without gaps, and has no player who gets some.

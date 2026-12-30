@@ -188,6 +188,8 @@ namespace MCMissionLimit
     inline constexpr int32_t ChaseLeast = 275;
     inline constexpr int32_t TargetValue = 10000;
     inline constexpr size_t Name = 40;
+    /// <summary>A unit's file's name: the most the game reads of one (MCLogisticsScenario's ObjectProfile).</summary>
+    inline constexpr size_t UnitFile = 8;
     inline constexpr size_t Title = 128;
     /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
