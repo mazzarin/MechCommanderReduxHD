@@ -1463,6 +1463,47 @@ TEST_CASE("Map command: units join a single-player mission's player, and the ene
 }
 
 /// <summary>
+/// The game finds the pilot of a 'Mech that joins by its place among all that join, and stops as the mission starts if a
+/// vehicle is before it (MCLogistics::WriteStartFile). A build says so first.
+/// </summary>
+TEST_CASE("Map command: a mission with a 'Mech that joins the player after a vehicle is not built")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-joining-order");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Out of turn",
+  "time limit": "10:00",
+  "drop zones": [[60, 180]],
+  "settings": { "resource points": 100000, "drop weight": 400 },
+  "force": { "units": [{ "type": "Harasser", "number": 1 }] },
+  "units": {
+    "van": { "type": "Harasser", "at": [200, 60], "side": "allied", "comes in at": "asleep",
+             "joins the player": true, "group": 1, "place in group": 2 },
+    "raven": { "type": "Commando W", "at": [220, 100], "side": "allied", "comes in at": "asleep",
+               "joins the player": true, "group": 2, "place in group": 1 },
+    "keeper": { "type": "Bulldog", "at": [280, 200], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    WriteBytes(game.TextPath(OwnMap), std::string(Text));
+    const Ran built = Run({"build", std::string(OwnMap)});
+    // Built, it is played: the game must take what a build does.
+    const Ran ran = built.Code == Done ? Run({"play", std::string(OwnMap), "--minutes", "1"}) : built;
+    CHECK_EQ(ran.Text.contains("A 'Mech cannot join the player after a vehicle.") ? "" : ran.Text, "");
+    CHECK(ran.Code != Done);
+}
+
+/// <summary>
 /// What a mission does at its very start, and to walls and buildings: told by the trial as what comes later is. Its force
 /// drops with its vehicles.
 /// </summary>

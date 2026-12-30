@@ -781,7 +781,7 @@ bool FitAbl::writeScript(short missionId)
     for (const int32_t part : capturable)
     {
         CString allow;
-        allow.Format("setCaptureable(%d,TRUE)", part);
+        allow.Format("setCaptureable(%s,TRUE)", MCPartInScript(part).c_str());
         addInitialization(allow, "");
     }
 

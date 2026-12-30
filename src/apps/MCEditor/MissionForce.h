@@ -8,6 +8,7 @@
 
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
+#include "network/MCMapUnits.h"
 
 class EditorMap;
 class MissionStock;
@@ -36,6 +37,12 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 CString forceRefusal(EditorMap& map);
 
 /// <summary>
+/// The force group and place that a save gives each of <paramref name="map"/>'s units, in their order (MCGroupUnits), as the
+/// mission numbers them; a group of -1 for one that no group has room for.
+/// </summary>
+std::vector<MCUnitPlace> forceGroupsOf(EditorMap& map);
+
+/// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
 /// none for a type there isn't.
 /// </summary>
@@ -52,10 +59,11 @@ struct OwnFile
 };
 
 /// <summary>
-/// What a save that writes <paramref name="files"/> says when one would go over a file made by hand, which hasn't the line
-/// a save puts in its own; empty when none would.
+/// What a save of mission <paramref name="name"/> that writes <paramref name="files"/> says when one would go over a file
+/// made by hand, which hasn't the line a save puts in its own, or is another mission's, whose saves take it away; empty when
+/// none would.
 /// </summary>
-CString ownFilesRefusal(const std::vector<OwnFile>& files);
+CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles

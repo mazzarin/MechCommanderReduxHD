@@ -1205,6 +1205,91 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK(more.notes.contains(both + "_own.abi. Your copy keeps that file"));
 }
 
+/// <summary>The game stops as a mission starts at a train whose first car isn't along its track: one that the copy can't have
+/// takes the others with it.</summary>
+TEST_CASE("Solo read back: a train without its first car is not in a copy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Engine = "\"engine\"";
+    const MCEditorTestGame game("solo-train");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto readWith = [&game](std::string_view room, std::string_view file, std::string_view by)
+    {
+        PutSolo(game, room, "mis0205", "mis0205",
+                [&](std::string& mission, std::string&)
+                {
+                    const size_t at = mission.find(file);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, file.size(), by);
+                });
+        MapDocument document;
+        OpenSolo(document, room);
+        return std::pair(missionOf(*document.map).TrainCars.size(), NotesOf(document));
+    };
+
+    const auto [whole, saysNothing] = readWith("express", Engine, Engine);
+    CHECK_EQ(whole, 11);
+    CHECK(!saysNothing.contains("does not have"));
+    const auto [cars, notes] = readWith("special", Engine, "\"PV20500\"");
+    CHECK_EQ(cars, 0);
+    CHECK(
+        notes.contains("The first car of train 1 has a type that the editor does not have, \"PV20500\". Your copy does "
+                       "not have this train."));
+    CHECK(!notes.contains("Your copy will not have all of the mission"));
+    // Another car's place is only empty.
+    CHECK_EQ(readWith("short", "\"trainone\"", "\"PV20500\"").first, 10);
+}
+
+/// <summary>
+/// The game numbers a mission's units without the player's own places, and the orders' file has those numbers: a copy is
+/// read by the mission's, so one where they differ is said.
+/// </summary>
+TEST_CASE("Solo read back: units that the game gives other numbers than their mission are said")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-numbers");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto notesWith = [&game](std::string_view room, bool isPlayersFirst, bool hasOrders)
+    {
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&](std::string& mission, std::string&)
+                {
+                    if (hasOrders)
+                    {
+                        Put(mission, "ul NumWarriors", "st BrainParameterFile = \"zzorders\"\r\n");
+                    }
+
+                    if (isPlayersFirst)
+                    {
+                        constexpr std::string_view Own = "b PlayerPart            = False";
+                        const size_t at = mission.find(Own, mission.find("[Part1]"));
+                        REQUIRE(at != std::string::npos);
+                        mission.replace(at, Own.size(), "b PlayerPart            = True");
+                    }
+                },
+                {{"warriors\\zzorders.fit",
+                  "FITini\r\n[Warrior2]\r\nul NumCells = 0\r\nul NumStaticVars = 0\r\nFITend\r\n"}});
+        MapDocument document;
+        OpenSolo(document, room);
+        return NotesOf(document);
+    };
+
+    constexpr std::string_view Said = "The game gives 7 units other numbers than the mission does";
+    CHECK(notesWith("first", true, true).contains(Said));
+    CHECK(!notesWith("alone", true, false).contains("other numbers"));
+    CHECK(!notesWith("last", false, true).contains("other numbers"));
+}
+
 /// <summary>
 /// The names that a file of a unit's script has from the mission's are in the copy's, though nothing in the mission's own
 /// does anything with them.

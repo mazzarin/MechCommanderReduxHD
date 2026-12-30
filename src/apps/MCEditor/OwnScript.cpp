@@ -5,8 +5,10 @@
 #include "EditorPath.h"
 #include "GameFiles.h"
 #include "MapPack.h"
+#include "MissionForce.h"
 #include "MissionScriptText.h"
 #include "MoverObject.h"
+#include "abl/MCAblIncludes.h"
 #include "logistics/MCAddedMaps.h"
 #include "mission/MCOrdersScript.h"
 
@@ -25,9 +27,11 @@
 
 namespace
 {
+    constexpr std::string_view UNIT_SCRIPTS_FOLDER = "data\\missions\\warriors\\";
+
     std::string unitScriptPath(const std::string& script)
     {
-        return "data\\missions\\warriors\\" + script + ".abl";
+        return std::string(UNIT_SCRIPTS_FOLDER) + script + ".abl";
     }
 
     /// <summary>Whether <paramref name="path"/>, a file of the game's, is loose in its folder.</summary>
@@ -203,6 +207,55 @@ std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& n
     }
 
     return loose;
+}
+
+std::vector<OwnFile> addedScriptsOf(const EditorMap& map)
+{
+    std::vector<std::string> paths;
+    std::ranges::transform(unitScriptsOf(map), std::back_inserter(paths), unitScriptPath);
+    std::vector<OwnFile> added;
+
+    if (paths.empty())
+    {
+        return added;
+    }
+
+    const GameFiles files(EditorDataPath() + "\\");
+
+    for (size_t i = 0; i < paths.size(); i++)
+    {
+        // Copied: more are added on the way.
+        const std::string path = paths[i];
+        const bool isLoose = files.isLoose(path);
+        const std::optional<std::vector<uint8_t>> bytes =
+            isLoose || !files.isArchived(path) ? files.read(path) : std::nullopt;
+
+        // The game's own include only the game's.
+        if (!bytes.has_value())
+        {
+            continue;
+        }
+
+        std::string text(bytes->begin(), bytes->end());
+
+        for (const std::string& included : MCAblIncludes(text, UNIT_SCRIPTS_FOLDER))
+        {
+            std::string file = MCMapPackage::Lowered(included);
+            std::ranges::replace(file, '/', '\\');
+
+            if (!std::ranges::contains(paths, file))
+            {
+                paths.push_back(std::move(file));
+            }
+        }
+
+        if (!isLoose)
+        {
+            added.push_back({.path = EditorDataPath() + "\\" + path.c_str(), .text = std::move(text)});
+        }
+    }
+
+    return added;
 }
 
 bool hasOwnScripts(const EditorMap& map, const CString& name)

@@ -922,7 +922,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 
 | Setting | Function |
 |---|---|
-| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. But in a solo mission, **Guard Units** without a number guards only the first unit. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
+| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. But in a solo mission, **Guard Units** without a number guards only the first unit. If one of its units joins the player, all are necessary. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
 | **Unit Type** | The type of the units. This setting is only for a solo mission. |
 | **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
 | **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
@@ -1262,6 +1262,8 @@ Click a problem to select its cause on the map.
 | "...runs the script.... A script's name can have only..." | Change the name of the file. Then change the name in **Own script**. |
 | "The script...has a mistake on line..." | Correct that line of the file. Refer to [Find a Mistake in a Script](#find-a-mistake-in-a-script). |
 | "...can be only in a solo mission." | Delete the unit. |
+| "...joins the player, so it does not follow the orders that you gave it." | Remove the orders of the unit, and its orders in the [events](#events-in-the-file). The player commands it. |
+| "...joins the player, so it does not run the script..." | Remove the name from **Own script**. The player commands the unit. |
 | "...is where it can't move." | Move the unit to ground that units can enter, or to a cell beside that ground. Two cells are not beside each other if they touch only at a corner. |
 | "Move the...drop zone at..., or change the direction of its square..." | Move the [drop zone](#drop-zones) away from walls, water and buildings. As an alternative, change its **Direction of the Square**. |
 | "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
@@ -1635,8 +1637,10 @@ A person wrote lines in the script of some maps:
 - In a solo mission or a mission of a campaign, your copy keeps the lines that it can. Refer to [the next
   part](#a-solo-mission-or-a-mission-of-a-campaign).
 
-An added map can have a unit or a pilot with a file that only its package contains. A save puts a copy of this file in the
-game folder. Your copy of the map then operates without the package. The file stays when you delete your map. If a new
+An added map can have a unit, a pilot or a script of a unit with a file that only its package contains. A save puts a copy
+of this file in the game folder, with the files that the script includes. Your copy of the map then operates without the
+package. If [your part of the script](#your-part-of-the-script-of-a-mission) includes such a file, you must put it in the
+folder. The file stays when you delete your map. If a new
 version of the added map has a different file with the same name, the game does not use the new version. The command
 `--map list` then shows the name of the file. Delete this file from the game folder.
 
@@ -1658,7 +1662,8 @@ map](#play-without-a-player).
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
   numbers can change. If you remove a unit, the script does not find it. Then examine the file.
-- Trains stay in your copy, but the map does not show them.
+- Trains stay in your copy, but the map does not show them. If the editor does not have the type of the first car of a
+  train, or if this car does not point along its track, the train is not in your copy.
 - In a campaign, a unit can be between two cells, or on one cell with other units. The map shows it on the nearest empty
   cell. In your copy, the unit starts at its initial position until you move it.
 - The units of your copy use the same routes as the original until you change the ground.
@@ -1927,10 +1932,10 @@ name of the type.
 | `"comes in at"` | The time when the unit comes in, such as `"3:00"`, with a maximum of `"99:59"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
 | `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
 | `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
-| `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it, and the mission can then have a maximum of 2 drop zones. If it is a 'Mech, its `"pilot file"` must be a pilot of the player. Without one, the editor selects a pilot of the player that has the nearest skill. | `false` |
-| `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
+| `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it, and the mission can then have a maximum of 2 drop zones. If it is a 'Mech, its `"pilot file"` must be a pilot of the player. Without one, the editor selects a pilot of the player that has the nearest skill. The unit waits for the player's commands: it does not use its `"orders"` or its `"script"`. | `false` |
+| `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. If a unit has these settings, the editor puts no other units in its group. Of the units that join the player, put the 'Mechs before the vehicles. | The editor selects them. |
 | `"shift x"`, `"shift y"`, `"shift rotation"` | The distance of the unit from the center of its cell, and its turn from `"facing"` in degrees. A cell is approximately 43 of these units. X increases to the east and Y to the north, to a maximum of 400. The units of a solo mission that you copy can have these. | 0 |
-| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
+| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. The name in `"pilot file"` then has a maximum of 11 characters. A unit with a `"unit file"` cannot have `"equipment"`. | None |
 | `"body"` | The number of a type of the game, 1 to 9999. The unit then looks and moves as that type. It must be a 'Mech for a 'Mech, and a vehicle for a vehicle. Some units of the missions that you copy have it. | The body of its type |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
@@ -2001,7 +2006,7 @@ For example, a unit with a **Least Enemy Value** of 200 attacks 'Mechs, but no s
 | `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"`, `"guard force"` or `"decided by events"`. Refer to [Objectives](#objectives) and [Events in the File](#events-in-the-file). | You must write it. |
 | `"description"` | The text that the player reads, with a maximum of 44 characters | The name of the objective |
 | `"targets"` | A list of the names of 1 to 10 buildings or units. The objectives for units and buildings must have it. | None |
-| `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. For `"guard units"` in a solo mission, only the first unit. |
+| `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. For `"guard units"` in a solo mission, only the first unit, or all if one of them joins the player. |
 | `"at"` | The position of the area. `"move to area"` must have it. | None |
 | `"radius"` | The radius of the area, from 1 to 5,000 meters | `75` |
 | `"who"` | `"one unit"`, `"all units"` or `"all allies"` | `"one unit"` |
@@ -2740,8 +2745,9 @@ endif;
 5. Save the map.
 
 If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package or the `.dpk`
-file then contains them. If the script came with a map from a different person, also put a copy of it in that folder. If you
-do not, the editor cannot write the package.
+file then contains them. If the script came with an added map from a different person, use a copy of that map: the copy puts
+the script in that folder. As an alternative, put it there yourself. If the script is not there, the editor cannot write the
+package.
 
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.

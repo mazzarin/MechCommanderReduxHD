@@ -10,6 +10,7 @@
 #include "MissionStock.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "lib/MCFnvHash.h"
 #include "platform/MCWindows1252.h"
 
@@ -103,6 +104,29 @@ namespace
     std::string ownMarkOf(const CString& name)
     {
         return std::format("{}{}\", made by the map editor.", OWN_MARK, lower(static_cast<LPCTSTR>(name)));
+    }
+
+    /// <summary>
+    /// The mission, in small letters, that the profile <paramref name="text"/> was made for (<see cref="ownMarkOf"/>), whose
+    /// saves take it away; none for one that no save made.
+    /// </summary>
+    std::optional<std::string> ownerOf(std::string_view text)
+    {
+        const size_t mark = text.find(OWN_MARK);
+
+        if (mark == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        const std::string_view name = text.substr(mark + OWN_MARK.size());
+        return std::string(name.substr(0, name.find('"')));
+    }
+
+    bool isMissionThere(const std::string& name)
+    {
+        return GetFileAttributesA(EditorDataPath() + MISSIONS_FOLDER + name.c_str() + PROFILE_EXTENSION.data()) !=
+               INVALID_FILE_ATTRIBUTES;
     }
 
     std::string bytesOf(const CString& path)
@@ -262,6 +286,24 @@ namespace
         return files;
     }
 
+    /// <summary>
+    /// The pilots that somebody in a mission has, by their files in small letters: those the player starts with, and
+    /// <paramref name="files"/>.
+    /// </summary>
+    std::set<std::string> pilotsTaken(MissionStock& stock, const MCMissionForce& force,
+                                      const std::vector<std::string>& files)
+    {
+        std::set<std::string> taken;
+
+        for (const std::string& callsign : force.Pilots)
+        {
+            taken.insert(lower(stock.pilotNamed(callsign).value_or(std::string())));
+        }
+
+        std::ranges::transform(files, std::inserter(taken, taken.end()), lower);
+        return taken;
+    }
+
     /// <summary>The checks of <see cref="mistakesInForces"/>.</summary>
     class ForceChecks
     {
@@ -304,17 +346,11 @@ namespace
                          std::format("the game has no {} number {}", isMech ? "'Mech" : "vehicle", unit.Body));
                 }
 
-                checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
-                          &MissionStock::hasPilot);
+                checkFile(pilotFileOf(unit), unit.Name, unit.PilotFile, &MissionStock::hasPilot);
 
-                if (type.has_value() && type->own.starts_with(MechFile) && unit.JoinsPlayer &&
-                    _stock.hasPilot(unit.PilotFile) && !_stock.isPlayersPilot(unit.PilotFile))
+                if (type.has_value() && type->own.starts_with(MechFile) && unit.JoinsPlayer)
                 {
-                    note(std::format("units/{}/pilot file", unit.Name), unit.Name,
-                         std::format(
-                             "\"{}\" is a pilot of the computer's: a 'Mech that joins the player needs one of the "
-                             "player's, such as \"PMW00057\"",
-                             unit.PilotFile));
+                    checkJoiningPilot(unit);
                 }
             }
 
@@ -355,13 +391,81 @@ namespace
             }
         }
 
+        static std::string pilotFileOf(const MCMissionUnitSource& unit)
+        {
+            return std::format("units/{}/pilot file", unit.Name);
+        }
+
+        /// <summary>
+        /// Notes the pilot of a 'Mech that joins the player who can't be one of the player's, or that there is none left for
+        /// one without: the game stops as the mission starts.
+        /// </summary>
+        void checkJoiningPilot(const MCMissionUnitSource& unit)
+        {
+            // What the game reads of the name of such a pilot's file (MCLogWarriorList::AddWarrior).
+            constexpr size_t NameMost = 11;
+            const std::string file = gamesLetters(unit.PilotFile);
+
+            if (file.empty())
+            {
+                if (pilotsLeft() <= 0)
+                {
+                    note(pilotFileOf(unit), unit.Name,
+                         "no pilot is left for this 'Mech. Remove a pilot from the pilots of the starting force, or "
+                         "give the unit a \"pilot file\"");
+                }
+
+                --*_pilotsLeft;
+                return;
+            }
+
+            // One that isn't there is noted already.
+            if (!isFileName(file) || !_stock.hasPilot(file))
+            {
+                return;
+            }
+
+            if (!_stock.isPlayersPilot(file))
+            {
+                note(pilotFileOf(unit), unit.Name,
+                     std::format("\"{}\" is a pilot of the computer's: a 'Mech that joins the player needs one of the "
+                                 "player's, such as \"PMW00057\"",
+                                 unit.PilotFile));
+            }
+            else if (file.size() > NameMost)
+            {
+                note(pilotFileOf(unit), unit.Name,
+                     std::format(
+                         "\"{}\" has a name of {} characters: for a 'Mech that joins the player, the name of the "
+                         "file can have {}. Give the file a shorter name",
+                         unit.PilotFile, file.size(), NameMost));
+            }
+        }
+
+        /// <summary>How many of the player's pilots nobody in the mission has, less those given to 'Mechs so far.</summary>
+        int64_t pilotsLeft()
+        {
+            if (!_pilotsLeft.has_value())
+            {
+                std::vector<std::string> named;
+                std::ranges::transform(_mission.Units, std::back_inserter(named), gamesLetters,
+                                       &MCMissionUnitSource::PilotFile);
+                const std::set<std::string> taken = pilotsTaken(_stock, _mission.Force, named);
+                _pilotsLeft = std::ranges::count_if(_stock.pilots(), [&taken](const MissionStock::Pilot& pilot)
+                                                    { return !taken.contains(lower(pilot.profile)); });
+            }
+
+            return *_pilotsLeft;
+        }
+
         /// <summary>
         /// Notes a unit's <paramref name="file"/> that a save made for a unit's equipment: the next save of its mission
         /// takes it away. One that isn't equipment's any more can only be named.
         /// </summary>
         void checkSaves(std::string path, std::string_view who, const std::string& file)
         {
-            const std::optional<std::string> text = isOwnName(lower(file)) ? _stock.profile(file) : std::nullopt;
+            const std::string named = gamesLetters(file);
+            const std::optional<std::string> text = isOwnName(lower(named)) ? _stock.profile(named) : std::nullopt;
 
             if (text.has_value() && unitOfProfile(_stock, *text).has_value())
             {
@@ -478,7 +582,60 @@ namespace
         const MCMissionSource& _mission;
         MissionStock _stock;
         std::vector<ForceMistake> _mistakes;
+        /// <summary>pilotsLeft's, once asked.</summary>
+        std::optional<int64_t> _pilotsLeft;
     };
+
+    /// <summary>
+    /// What a save says of the units' places in their groups: one that no group has room for, whose number would be another
+    /// unit's, or a 'Mech that joins the player after a vehicle. The game finds that 'Mech's pilot by its place among all
+    /// that join, and stops as the mission starts. Empty when it takes them all.
+    /// </summary>
+    CString placesRefusal(EditorMap& map)
+    {
+        // By group, then by place in it, as the mission lists them.
+        std::optional<std::pair<int32_t, int32_t>> firstVehicle;
+        std::optional<std::pair<int32_t, int32_t>> lastMech;
+        const std::vector<MCUnitPlace> places = forceGroupsOf(map);
+        auto place = places.begin();
+
+        for (const EditorObject* const object : map.movers)
+        {
+            const auto& unit = static_cast<const MoverObject&>(*object);
+            const std::pair at(place->Group, place->Role);
+            ++place;
+
+            if (at.first < 0)
+            {
+                CString message;
+                message.Format(
+                    "No group has room for %s. A group with a unit that keeps its place takes no others. In the "
+                    "text of the mission, remove \"group\" and \"place in group\" from units of its side.",
+                    unit.name.empty() ? objectLibrary->moverName(unit.id) : unit.name.c_str());
+                return message;
+            }
+
+            if (!map.isJoiningUnit(unit))
+            {
+                continue;
+            }
+
+            if (objectIdClass(unit.id) == OBJECT_CLASS_MECH)
+            {
+                lastMech = (std::max)(lastMech, std::optional(at));
+            }
+            else
+            {
+                firstVehicle = (std::min)(firstVehicle.value_or(at), at);
+            }
+        }
+
+        return firstVehicle.has_value() && firstVehicle < lastMech
+                   ? "A 'Mech cannot join the player after a vehicle. In the text of the mission, remove \"group\" and "
+                     "\"place in group\" from the units that join. Then examine the numbers of these units in your "
+                     "script."
+                   : "";
+    }
 
     bool isSameFile(std::string_view a, std::string_view b)
     {
@@ -923,12 +1080,27 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
                : std::vector<ForceMistake>();
 }
 
-CString ownFilesRefusal(const std::vector<OwnFile>& files)
+CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name)
 {
     CString message;
 
     for (const OwnFile& file : files)
     {
+        const CString named = file.path.Mid(file.path.ReverseFind('\\') + 1);
+        const std::optional<std::string> owner =
+            isOwnName(lower(static_cast<LPCTSTR>(named.Left(named.ReverseFind('.'))))) ? ownerOf(file.text)
+                                                                                       : std::nullopt;
+
+        // Another mission's, that a unit of this one names: that mission's next save would take it away.
+        if (owner.has_value() && *owner != lower(static_cast<LPCTSTR>(name)) && isMissionThere(*owner))
+        {
+            message.Format(
+                "%s is a file of the mission %s. A save of that mission can remove it. Copy the file, and give "
+                "the copy a name of your own. Then write that name in \"unit file\".",
+                static_cast<LPCTSTR>(named), owner->c_str());
+            break;
+        }
+
         const bool isShop = file.text.contains(MCOwnShopMark);
         const std::string before = bytesOf(file.path);
 
@@ -955,35 +1127,9 @@ CString forceRefusal(EditorMap& map)
         return mistake->c_str();
     }
 
-    // The game finds the pilot of a 'Mech that joins by its place among all that join: the 'Mechs are the first. Only
-    // vehicles that keep their places are before one (MCGroupUnits).
-    int32_t firstVehicle = MCUnitGroupSize;
-    int32_t lastMech = -1;
-
-    for (const EditorObject* const object : map.movers)
+    if (const CString refusal = placesRefusal(map); !refusal.IsEmpty())
     {
-        const auto& unit = static_cast<const MoverObject&>(*object);
-
-        if (!map.isJoiningUnit(unit))
-        {
-            continue;
-        }
-
-        if (objectIdClass(unit.id) == OBJECT_CLASS_MECH)
-        {
-            lastMech = (std::max)(lastMech, unit.keptPlace.has_value() ? unit.keptPlace->Role : MCUnitGroupSize);
-        }
-        else if (unit.keptPlace.has_value())
-        {
-            firstVehicle = (std::min)(firstVehicle, unit.keptPlace->Role);
-        }
-    }
-
-    if (firstVehicle < lastMech)
-    {
-        return "A 'Mech cannot join the player after a vehicle. In the text of the mission, remove \"group\" and "
-               "\"place in group\" from the vehicles that join. Then examine the numbers of these units in your "
-               "script.";
+        return refusal;
     }
 
     const bool hasEquipment = std::ranges::any_of(map.movers,
@@ -1077,6 +1223,7 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
         }
     }
 
+    std::ranges::move(addedScriptsOf(map), std::back_inserter(own.files));
     return own;
 }
 
@@ -1098,17 +1245,7 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
     }
 
     MissionStock stock;
-    std::set<std::string> taken;
-
-    for (const std::string& callsign : static_cast<const SingleMap&>(map).force.Pilots)
-    {
-        taken.insert(lower(stock.pilotNamed(callsign).value_or(std::string())));
-    }
-
-    for (const std::string& file : files)
-    {
-        taken.insert(lower(file));
-    }
+    std::set<std::string> taken = pilotsTaken(stock, static_cast<const SingleMap&>(map).force, files);
 
     for (size_t i = 0; i < files.size(); i++)
     {
@@ -1144,7 +1281,9 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
 std::vector<OwnFile> addedFilesOf(const EditorMap& map)
 {
     const std::vector<NamedFile> named = filesNamedOn(map);
-    return named.empty() ? std::vector<OwnFile>() : addedAmong(named, MissionStock());
+    std::vector<OwnFile> files = named.empty() ? std::vector<OwnFile>() : addedAmong(named, MissionStock());
+    std::ranges::move(addedScriptsOf(map), std::back_inserter(files));
+    return files;
 }
 
 std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile)

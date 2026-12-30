@@ -37,9 +37,12 @@ namespace
 {
     constexpr std::string_view ARTILLERY_BLOCK = "Artillery";
     constexpr std::string_view BRIEFING_KEY = "BriefingFile";
-    /// <summary>A saved game's packets: what the player starts with, then what the shop sells.</summary>
+    /// <summary>
+    /// A saved game's packets: what the player starts with, and last what the shop sells, where the game looks for it. A save
+    /// from a campaign has more between them.
+    /// </summary>
     constexpr size_t PLAYER_PACKET = 0;
-    constexpr size_t SHOP_PACKET = 1;
+    constexpr size_t LEAST_PACKETS = 2;
     /// <summary>The most a force or a shop has, for a file from anywhere: the longest known has 14 KB.</summary>
     constexpr size_t MOST_OF_SAVE = 128 * 1024;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
@@ -73,6 +76,7 @@ namespace
             placeBuildings();
             leaveAlone();
             readUnits();
+            noteRenumbered();
             noteAsleepOnArrival();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
@@ -196,33 +200,40 @@ namespace
         {
             const std::vector<std::string> packets = savePacketsOf(_read, _finished.RoomFile);
 
-            if (packets.size() <= SHOP_PACKET)
+            if (packets.size() < LEAST_PACKETS)
             {
                 note("In the campaign, the player brings 'Mechs, vehicles and resource points to this mission. "
                      "Your copy has the editor's standard ones. You can set them in Mission > Settings.");
                 return;
             }
 
+            const std::string& sold = packets.back();
             const FitText player(packets[PLAYER_PACKET]);
             mission.Teams[0].ResourcePoints =
                 limited(player.whole(POINTS_BLOCK, "numPoints", mission.Teams[0].ResourcePoints), 0,
                         MCMissionLimit::ResourcePoints, "The number of resource points");
 
-            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || packets[SHOP_PACKET].size() > MOST_OF_SAVE)
+            if (packets[PLAYER_PACKET].size() > MOST_OF_SAVE || sold.size() > MOST_OF_SAVE)
             {
                 note("The mission's saved game is too large to read. Your copy has the editor's standard force and "
                      "shop. You can set them with Mission > Starting Force and Mission > Shop.");
                 return;
             }
 
-            SoloStart start = soloStartOf(
-                _stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], packets[SHOP_PACKET],
-                packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
+            SoloStart start = soloStartOf(_stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], sold,
+                                          sold.contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
             mission.TechnologyBase = static_cast<int32_t>(start.base);
             mission.Force = std::move(start.force);
             mission.Shop = std::move(start.shop);
             noteUnnamed("The player starts with", start.notInForce);
             noteUnnamed("The shop sells", start.notInShop);
+
+            if (const int32_t gifts = FitText(sold).whole("Header", "NumGifts"); gifts > 0)
+            {
+                note("The shop gives the player {}. Your copy does not have {}. You can add them to Mission > Starting "
+                     "Force.",
+                     counted(static_cast<size_t>(gifts), "free thing", "free things"), gifts == 1 ? "it" : "them");
+            }
         }
 
         /// <summary>Tells of what <paramref name="has"/> that a copy won't, as the editor has no name for it.</summary>
@@ -257,21 +268,46 @@ namespace
             }
         }
 
+        /// <summary>
+        /// Whether a car of the file <paramref name="file"/> that points <paramref name="rotation"/> degrees can be the first
+        /// of train <paramref name="train"/> of a copy, which has a note if not.
+        /// </summary>
+        bool canLead(int32_t train, const std::string& file, int32_t rotation)
+        {
+            const bool isOfGame = MCIsTrainCarFile(file);
+
+            if (!isOfGame)
+            {
+                note("The first car of train {} has a type that the editor does not have, {}. Your copy does not have "
+                     "this "
+                     "train.",
+                     train, inQuotes(file));
+            }
+            else if (!std::ranges::contains(MCTrainWays, rotation))
+            {
+                note("The first car of train {} does not point along its track. Your copy does not have this train.",
+                     train);
+            }
+
+            return isOfGame && std::ranges::contains(MCTrainWays, rotation);
+        }
+
         /// <summary>The trains, which the editor keeps without a picture of them.</summary>
         void readTrains(MCMissionSource& mission)
         {
             constexpr std::string_view TrainsBlock = "Trains";
             const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
 
-            // A train without a car the editor has is left out, and those after it take its number.
+            // A train without its first car is left out, and those after it take its number: the game stops as a mission
+            // starts at one whose first car isn't along the track, as another car of it may not be.
             int32_t kept = 0;
 
             for (int32_t train = 0; train < trains; train++)
             {
-                const size_t before = mission.TrainCars.size();
                 const std::string block = std::format("Train{}", train);
                 const auto cars =
                     (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
+                bool isKept = false;
 
                 for (int32_t car = 0; car < cars; car++)
                 {
@@ -279,6 +315,16 @@ namespace
                     const std::string place = std::format("Part{}", part);
                     const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
                     _trainParts.insert(part);
+
+                    if (car == 0)
+                    {
+                        isKept = canLead(train + 1, file, _fit.whole(place, "Rotation"));
+                    }
+
+                    if (!isKept)
+                    {
+                        continue;
+                    }
 
                     if (car == 0 && _fit.whole(place, "Velocity") != 0)
                     {
@@ -299,7 +345,7 @@ namespace
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
 
-                kept += mission.TrainCars.size() > before ? 1 : 0;
+                kept += isKept ? 1 : 0;
             }
 
             if (!mission.TrainCars.empty())
@@ -386,6 +432,44 @@ namespace
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// The game takes the player's own places out of a mission as it starts, and numbers what comes after them again: the
+        /// file of the units' orders has those numbers, and so do a group's list from its sixth unit on and a train's, which
+        /// the game leaves as they are (MCLogistics::WriteStartFile). A copy is read by the mission's own numbers. No mission
+        /// of 1998's, nor any known of others', has a place of the player's before what these name.
+        /// </summary>
+        void noteRenumbered()
+        {
+            // The mates of a group that the game numbers again.
+            constexpr int32_t Renumbered = 5;
+            const auto parts = static_cast<int32_t>(_slots.size());
+            int32_t before = 0;
+            size_t moved = 0;
+            bool isNamed = !_ordersFile.empty();
+
+            for (int32_t part = 1; part <= parts; part++)
+            {
+                if (_fit.isTrue(std::format("Part{}", part), "PlayerPart"))
+                {
+                    before++;
+                }
+                else if (before > 0)
+                {
+                    moved++;
+                    isNamed = isNamed || _trainParts.contains(part) ||
+                              _slots[static_cast<size_t>(part) - 1].Role >= Renumbered;
+                }
+            }
+
+            if (moved > 0 && isNamed)
+            {
+                note("The game gives {} other numbers than the mission does, because a place of the player is before "
+                     "{}. "
+                     "The orders, the groups and the trains of your copy can be different. Examine them.",
+                     counted(moved, "unit", "units"), moved == 1 ? "it" : "them");
+            }
         }
 
         /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>

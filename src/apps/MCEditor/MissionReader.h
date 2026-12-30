@@ -668,6 +668,8 @@ protected:
     FitText _fit;
     /// <summary>The file of the units' orders.</summary>
     FitText _orders{{}};
+    /// <summary>The name of the file of the units' orders; empty for a mission without one.</summary>
+    std::string _ordersFile;
 
     /// <summary>The game's units and parts, once a unit has equipment of its own.</summary>
     std::optional<MissionStock> _stock;

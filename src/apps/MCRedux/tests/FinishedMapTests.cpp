@@ -1346,6 +1346,66 @@ TEST_CASE("Finished map: a copy of an added map has the files of its units and p
     }
 }
 
+/// <summary>
+/// A map's package can bring the scripts its units run, and files that those include: a copy has them all, so it plays, and
+/// goes to other players, without the package.
+/// </summary>
+TEST_CASE("Finished map: a copy of an added map has the scripts of its units that only the package had")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Objectives = "\n  \"objectives\"";
+    constexpr std::string_view Unit = "\n  \"units\": { \"guard\": { \"type\": \"Mad Cat A\", \"at\": [178, 178], "
+                                      "\"side\": \"third side\", \"script\": \"Lookout\" } },\n  \"objectives\"";
+    const std::map<std::string, std::string> scripts = {{"lookout.abl", UnitScript("#include_ \"lookout.abi\"\n")},
+                                                        {"lookout.abi", "#include_ \"lookmore.abi\"\n"},
+                                                        {"lookmore.abi", "// Nothing yet.\n"}};
+    std::string packed;
+
+    {
+        const MCEditorTestGame game("finished-scripts");
+        TakeMissions(game);
+        static_cast<void>(MakeOwnMap(game));
+        std::string text = Bytes(game.TextPath(OwnMap));
+        REQUIRE(text.contains(Objectives));
+        text.replace(text.find(Objectives), Objectives.size(), Unit);
+        WriteBytes(game.TextPath(OwnMap), text);
+
+        for (const auto& [file, script] : scripts)
+        {
+            WriteBytes(game.DataFolder() / "Missions" / "Warriors" / file, script);
+        }
+
+        const Ran built = Run({"build", OwnMap});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
+        const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        packed = Bytes(package);
+    }
+
+    const MCEditorTestGame game("finished-scripts-copy");
+    game.TakeUnitArchive();
+    const std::filesystem::path package = game.DataFolder().parent_path() / "Maps" / "sent.mcgmap";
+    WriteBytes(package, packed);
+    const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+    CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+
+    for (const auto& [file, script] : scripts)
+    {
+        CHECK_EQ(Bytes(filePath(CString((game.DataFolder() / "Missions" / "Warriors" / file).c_str()))), script);
+    }
+
+    std::filesystem::remove(package);
+    const Ran built = Run({"build", "mycopy"});
+    CHECK_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+    const std::filesystem::path others = game.DataFolder().parent_path() / "mine.mcgmap";
+    CHECK_EQ(Run({"pack", "mycopy", "--author", "Wren", "--out", others.string()}).Code, Done);
+}
+
 /// 1998's .dpk gives its map's ground a name of its own, and the list took it for the map's: the map was there to open, and
 /// opening it failed ("Couldn't open the ...\\Data\\Terrain\\mybase.fit file.").
 TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's name, whatever its ground is called")

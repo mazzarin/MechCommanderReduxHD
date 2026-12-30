@@ -647,6 +647,7 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
         return;
     }
 
+    _ordersFile = text.has_value() ? file : std::string();
     _orders = FitText(text.value_or(std::string()));
     const std::map<int32_t, std::string> ordersOf = ordersByUnit(text.value_or(std::string()));
 

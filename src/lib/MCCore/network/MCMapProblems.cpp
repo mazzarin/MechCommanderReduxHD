@@ -338,6 +338,15 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
              unit.Unit});
     }
 
+    for (const MCIdleUnit& unit : map.IdleUnits)
+    {
+        problems.push_back({MCMapProblemKind::IdleUnit,
+                            std::format("{} joins the player, so it does not {}.", WithArticle(unit.Unit.Name),
+                                        unit.Script.empty() ? std::string("follow the orders that you gave it")
+                                                            : std::format("run the script \"{}\"", unit.Script)),
+                            unit.Unit});
+    }
+
     if (!map.BlockedDropZones.empty())
     {
         problems.push_back(ProblemOfZones(map.BlockedDropZones));

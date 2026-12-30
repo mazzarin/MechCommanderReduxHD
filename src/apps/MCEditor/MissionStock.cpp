@@ -9,6 +9,8 @@
 #include "mission/MCUnitEquipment.h"
 #include "object/MCBaseObject.h"
 
+#include <algorithm>
+#include <array>
 #include <format>
 
 namespace
@@ -30,6 +32,20 @@ namespace
     std::string pilotPathOf(std::string_view name)
     {
         return std::format("{}\\{}{}", PILOTS_FOLDER, name, PROFILE_EXTENSION);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="pilot"/> has all that the game reads of one of the player's (MCLogWarriorList::AddWarrior):
+    /// it stops at one without.
+    /// </summary>
+    bool isPlayers(const MCFitText& pilot)
+    {
+        constexpr std::string_view General = "General";
+        constexpr std::array<std::string_view, 8> Entries = {"Name",       "NameIndex",  "Callsign", "Picture",
+                                                             "pilotVideo", "pilotAudio", "Brain",    "paintScheme"};
+        return std::ranges::all_of(Entries, [&](std::string_view entry)
+                                   { return !pilot.Value(General, entry).value_or(std::string()).empty(); }) &&
+               pilot.HasBlock("PersonalityTraits") && pilot.HasBlock("Skills");
     }
 
     bool isLooseAlone(const GameFiles& files, const std::string& path)
@@ -98,7 +114,7 @@ bool MissionStock::hasPilot(std::string_view name) const
 bool MissionStock::isPlayersPilot(std::string_view name) const
 {
     const std::optional<std::string> text = read(pilotPathOf(name));
-    return text.has_value() && MCFitText(*text).Value("General", "Brain").has_value();
+    return text.has_value() && isPlayers(MCFitText(*text));
 }
 
 std::optional<std::string> MissionStock::addedProfile(std::string_view name) const
@@ -149,7 +165,7 @@ const std::vector<MissionStock::Pilot>& MissionStock::pilots()
             const MCFitText pilot(text.value_or(std::string()));
             const std::string callsign = pilot.Value("General", "Callsign").value_or("");
 
-            if (!callsign.empty() && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
+            if (isPlayers(pilot) && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
             {
                 _pilots->push_back({.callsign = callsign,
                                     .profile = profile,

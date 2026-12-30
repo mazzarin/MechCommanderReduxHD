@@ -12,6 +12,7 @@
 #include <vector>
 
 class EditorMap;
+struct OwnFile; // MissionForce.h
 
 // Port-only (Redux HD): the map maker's own scripts, written by hand in the game's script language, which no save writes:
 // their part of a mission's script, Data\Missions\NAME_OWN.abi, which the script includes, and a unit's, a file of
@@ -88,6 +89,12 @@ private:
 /// </summary>
 std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& name,
                                           const std::set<std::string>& others);
+
+/// <summary>
+/// The scripts of <paramref name="map"/>'s units, and the files those include, that only a map in the Maps folder has:
+/// whoever gets a copy of the map needs them too.
+/// </summary>
+std::vector<OwnFile> addedScriptsOf(const EditorMap& map);
 
 /// <summary>Whether mission <paramref name="name"/>, <paramref name="map"/>'s, runs a script of the map maker's own.</summary>
 bool hasOwnScripts(const EditorMap& map, const CString& name);

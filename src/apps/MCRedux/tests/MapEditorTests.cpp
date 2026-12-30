@@ -636,7 +636,9 @@ TEST_CASE("map editor: units go in force groups as 1998's editor put them")
         {.Side = MCMapSide::Team2, .Objectives = {0, 1}}, {.Side = MCMapSide::Team2, .Objectives = {0}},
     };
 
-    const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 3}};
+    // 1998's left the third place of the first group to the unit that is in the third group, and its mission's writer
+    // closed the gap.
+    const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 2}};
     CHECK(MCGroupUnits(units, MCUnitGroups) == expected);
 
     // Those the 12 groups of 1998's editor held keep them; the units past them had none.
@@ -661,6 +663,11 @@ TEST_CASE("map editor: units go in force groups as 1998's editor put them")
     const std::vector<MCUnitPlace> loose = MCGroupUnits(std::vector<MCUnitToGroup>(13), MCUnitGroups);
     CHECK((loose[11] == MCUnitPlace{0, 11}));
     CHECK((loose[12] == MCUnitPlace{1, 0}));
+
+    // A group with a unit that keeps its place has the gaps it had: a script knows its units by them.
+    const std::vector<MCUnitPlace> kept =
+        MCGroupUnits({{.Kept = MCUnitPlace{0, 1}}, {.Kept = MCUnitPlace{0, 4}}, {}}, MCUnitGroups);
+    CHECK((kept == std::vector<MCUnitPlace>{{0, 1}, {0, 4}, {1, 0}}));
 
     // One group: the first objective's takes it; the other objective's unit gets none.
     const std::vector<MCUnitPlace> full = MCGroupUnits({{.Objectives = {0}}, {.Objectives = {1}}}, 1);
