@@ -561,7 +561,8 @@ std::optional<std::string> MapDocument::scriptMistake()
         if (_scriptAsOpened.has_value())
         {
             // A save has still to write it: a copy's units may have names of it in their scripts.
-            _scriptLook = scriptMistakeWith(*map, std::string(_scriptAsOpened->begin(), _scriptAsOpened->end()));
+            _scriptLook = scriptMistakeWith(*map, std::string(_scriptAsOpened->begin(), _scriptAsOpened->end()),
+                                            missionName().IsEmpty() ? GetTitle() : missionName());
         }
         else
         {

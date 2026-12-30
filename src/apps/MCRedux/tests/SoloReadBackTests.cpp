@@ -169,6 +169,10 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         CHECK(!document.isScriptLost);
         // Before the first save too, which writes the own part that some units' scripts have names of (mis0101's Uller).
         CHECK_EQ(document.scriptMistake().value_or("none"), "none");
+        // One in it is told of the file that the save will write.
+        CHECK(scriptMistakeWith(*document.map, "function OwnPass;\ncode\n    nothingOfTheName;\nendfunction;\n", "mine")
+                  .mistake.value_or("none")
+                  .starts_with("The script mine_OWN.abi has a mistake on line 3"));
 
         const MCMissionSource mission = missionOf(*document.map);
         CHECK(mission.Kind == MCMissionKind::Solo);

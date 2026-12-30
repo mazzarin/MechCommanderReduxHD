@@ -34,6 +34,7 @@ ScriptLook scriptMistakeOf(const CString& name, bool isMatch, const GameFileRead
 ScriptLook scriptMistakeIn(EditorMap& map, const CString& name);
 
 /// <summary>
-/// The same with <paramref name="ownPart"/> as the map maker's own part of the script, for one that no file has yet.
+/// The same with <paramref name="ownPart"/> as the map maker's own part of the script, for one that no file has yet:
+/// <paramref name="called"/> is the mission's name in what's said of it.
 /// </summary>
-ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart);
+ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart, const CString& called);
