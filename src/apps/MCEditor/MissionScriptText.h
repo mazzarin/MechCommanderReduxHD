@@ -68,6 +68,8 @@ public:
     std::optional<double> number(std::string_view block, std::string_view key) const;
     /// <summary>The same in full; <paramref name="otherwise"/> when it isn't a number an int32_t holds.</summary>
     int32_t whole(std::string_view block, std::string_view key, int32_t otherwise = 0) const;
+    /// <summary>Whether it is yes, as the game reads one: "True", "T" or a number past 0.</summary>
+    bool isTrue(std::string_view block, std::string_view key) const;
 
 private:
     struct Value

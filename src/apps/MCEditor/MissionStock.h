@@ -24,6 +24,8 @@ public:
     {
         std::string callsign;
         std::string profile;
+        /// <summary>From 0, a green one's.</summary>
+        int32_t rank = 0;
     };
 
     MissionStock();
@@ -37,6 +39,11 @@ public:
     bool hasProfile(std::string_view name) const;
     /// <summary>Whether the game has the pilot's file <paramref name="name"/> ("PMW00057").</summary>
     bool hasPilot(std::string_view name) const;
+    /// <summary>
+    /// Whether the pilot <paramref name="name"/> can be one of the player's, who have a callsign and a picture: the game
+    /// stops as a mission starts with another in a 'Mech that joins the player.
+    /// </summary>
+    bool isPlayersPilot(std::string_view name) const;
     /// <summary>
     /// The pilots 1998's shops sell. The game has other files of some of them, with other skills, and its enemies' pilots,
     /// which have no names of their own.

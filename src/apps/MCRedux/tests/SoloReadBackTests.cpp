@@ -24,10 +24,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -90,6 +92,65 @@ namespace
         }
 
         return parts;
+    }
+
+    /// <summary>
+    /// The units of the mission <paramref name="fit"/> by the numbers that the game gives them as it starts it: each group's
+    /// first five by their new part numbers, the player's own taken out, and the others by the numbers the file has
+    /// (MCLogistics::WriteStartFile).
+    /// </summary>
+    std::multiset<std::string> NumberedOf(const std::string& fit)
+    {
+        constexpr size_t Renumbered = 5;
+        const FitText mission(fit);
+        std::vector<int32_t> started;
+
+        for (int32_t i = 1; i <= mission.whole("Parts", "NumParts"); i++)
+        {
+            if (Lowered(mission.find(std::format("Part{}", i), "PlayerPart").value_or("")) != "true")
+            {
+                started.push_back(i);
+            }
+        }
+
+        std::multiset<std::string> units;
+
+        for (int32_t commander = 1; commander <= 2; commander++)
+        {
+            for (int32_t group = 0;; group++)
+            {
+                const std::optional<std::string> mates =
+                    mission.find(std::format("Commander{}Group:{}", commander, group), "Mates");
+
+                if (!mates.has_value())
+                {
+                    break;
+                }
+
+                size_t place = 0;
+
+                for (const auto word : std::views::split(*mates, ','))
+                {
+                    int32_t part = std::stoi(std::string(word.begin(), word.end()));
+
+                    if (part > 0 && place >= Renumbered)
+                    {
+                        part = static_cast<size_t>(part) <= started.size() ? started[static_cast<size_t>(part) - 1] : 0;
+                    }
+
+                    if (part > 0)
+                    {
+                        units.insert(std::format(
+                            "{}, {}, {}: {}", commander, group, place,
+                            Lowered(mission.find(std::format("Part{}", part), "ObjectProfile").value_or("none"))));
+                    }
+
+                    place++;
+                }
+            }
+        }
+
+        return units;
     }
 
     std::string LinesOf(const std::multiset<std::string>& parts)
@@ -206,6 +267,7 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
                  std::format("{}: saved", room));
         const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
         CHECK_EQ(LinesOf(PartsOf(copy)), LinesOf(PartsOf(original)));
+        CHECK_EQ(LinesOf(NumberedOf(copy)), LinesOf(NumberedOf(original)));
 
         // Those that join the player are the last parts: the game takes them out, and leaves some lists of the parts' numbers
         // as they were (1998's: past a group's fifth unit). The cars are the first.
@@ -229,7 +291,29 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
             if (isPlayers)
             {
                 CHECK_EQ(pilotOf(parts, i), pilotOf(originals, i + before));
+                // A cell is 128 / 3 of them.
+                constexpr double Cell = 43.0;
+                const auto isNear = [&, i](std::string_view key)
+                {
+                    return std::abs(parts.number(std::format("Part{}", i), key).value_or(0.0) -
+                                    originals.number(std::format("Part{}", i + before), key).value_or(-1.0)) < Cell;
+                };
+
+                CHECK(isNear("PositionX"));
+                CHECK(isNear("PositionY"));
             }
+        }
+
+        // The game has the first of those of a kind in the last one's place: 3-5's Mine Layer, the last, is the northmost.
+        if (room == "mis0305")
+        {
+            const auto isJoining = [](const MCMissionUnitSource& unit) { return unit.JoinsPlayer; };
+            std::vector<MCMissionUnitSource> joining;
+            std::ranges::copy_if(mission.Units, std::back_inserter(joining), isJoining);
+            const auto northmost =
+                std::ranges::min_element(joining, {}, [](const MCMissionUnitSource& unit) { return unit.At.Row; });
+            REQUIRE(northmost != joining.end());
+            CHECK_EQ(northmost->Type, "Mine Layer");
         }
 
         for (size_t car = 1; car <= wanted.Cars; car++)

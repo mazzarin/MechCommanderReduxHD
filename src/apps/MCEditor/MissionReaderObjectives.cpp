@@ -71,7 +71,18 @@ void MissionReader::readObjectives(const std::vector<ScriptCheck>& checks)
         const size_t team = objective < team1Count ? 0 : 1;
         const std::string block = std::format("Objective{}", objective);
         const std::string name = _fit.find(block, "Name").value_or(std::string());
-        const bool isPrimary = _fit.whole(block, "Type") == 0;
+        constexpr int32_t Secondary = 1;
+        const int32_t type = _fit.whole(block, "Type");
+        const bool isPrimary = type == 0;
+
+        if (type > Secondary || _fit.whole(block, "Status") != 0)
+        {
+            note("{}'s objective {} has a type or a first state that the editor does not have. In your copy it is a {} "
+                 "objective, and not done.",
+                 sideName(TEAM_WORDS[team].side), objective - (team == 0 ? 0 : team1Count) + 1,
+                 isPrimary ? "primary" : "secondary");
+        }
+
         _primaries[team] += isPrimary ? 1 : 0;
         const ScriptCheck* const check = checkOf(_script, checks, objective);
         const int32_t first = team == 0 ? 0 : team1Count;

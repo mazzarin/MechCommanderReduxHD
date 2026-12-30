@@ -75,6 +75,13 @@ struct OwnProfiles
 /// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>
 OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
 
+/// <summary>
+/// The pilot's file of each unit of <paramref name="map"/> as its mission has them (EditorMap::unitsAsWritten); empty for
+/// its skill's. A 'Mech that joins the player has one of the player's (MissionStock::isPlayersPilot): with none given, one
+/// of its pilot's skill that neither the player's force nor another of those has.
+/// </summary>
+std::vector<std::string> pilotFilesOf(const EditorMap& map);
+
 /// <summary>A unit as a profile of a mission's own says it.</summary>
 struct UnitOfProfile
 {

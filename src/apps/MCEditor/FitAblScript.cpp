@@ -767,6 +767,17 @@ bool FitAbl::writeScript(short missionId)
         addVariable(("eternal real" + units).c_str(), std::string(MCOrdersTold::SinceName).c_str(), "");
     }
 
+    // The units' own script reads it too, and finds them itself if it runs first.
+    if (hasJoiningUnits)
+    {
+        addVariable("eternal integer", std::string(MCJoiningUnitsName).c_str(), "");
+
+        for (const std::string& line : MCFindJoiningUnits())
+        {
+            addInitialization(line.c_str(), "");
+        }
+    }
+
     for (const int32_t part : capturable)
     {
         CString allow;

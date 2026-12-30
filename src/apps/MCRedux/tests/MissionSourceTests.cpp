@@ -611,11 +611,13 @@ namespace
 
             for (int32_t i = pick(3); i > 0; i--)
             {
-                mission.TrainCars.push_back({.File = "engine",
-                                             .Train = 1 + pick(MCMissionLimit::Trains),
-                                             .X = pick(MCMissionLimit::FromMiddle),
-                                             .Y = -pick(MCMissionLimit::FromMiddle),
-                                             .Rotation = pick(MCMissionLimit::Rotation)});
+                mission.TrainCars.push_back(
+                    {.File = std::string(
+                         MCTrainCarFiles[static_cast<size_t>(pick(static_cast<int32_t>(MCTrainCarFiles.size())))]),
+                     .Train = static_cast<int32_t>(mission.TrainCars.size()) + 1,
+                     .X = pick(MCMissionLimit::FromMiddle),
+                     .Y = -pick(MCMissionLimit::FromMiddle),
+                     .Rotation = MCTrainWays[static_cast<size_t>(pick(static_cast<int32_t>(MCTrainWays.size())))]});
             }
         }
 
@@ -633,8 +635,11 @@ namespace
                 mission.Teams[team].Briefing.Title = pick(2) == 0 ? std::nullopt : std::optional(text("Ours"));
             }
 
+            // Units that join the player are the third lance.
+            const bool hasJoining = std::ranges::any_of(mission.Units, &MCMissionUnitSource::JoinsPlayer);
+            const int32_t zones = pick(4);
             mission.DropZones[team].assign(
-                static_cast<size_t>(pick(4)),
+                static_cast<size_t>(hasJoining ? (std::min)(zones, 2) : zones),
                 {.At = cell(), .Formation = {.Facing = pick(8), .Square = pick(2) == 0 ? 0 : pick(8)}});
 
             for (int32_t i = pick(5); i > 0; i--)
@@ -1505,7 +1510,7 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
       "type": "Raven J", "at": [41, 341], "side": "allied", "comes in at": "asleep", "joins the player": true
     }
   },
-  "train cars": [{ "file": "engine", "x": -640, "y": 1280, "rotation": 90 }]
+  "train cars": [{ "file": "engine", "x": -640, "y": 1280, "rotation": 45 }]
 }
 )";
     const auto mistakesWith = [Text](std::string_view from, std::string_view to)
@@ -1540,6 +1545,19 @@ TEST_CASE("a single-player mission's train, music and special units are read, an
     CHECK(!mistakesWith("\"music track\": 5", "\"music track\": 6").empty());
     CHECK(!mistakesWith("\"place in group\": 5", "\"place in group\": 13").empty());
     CHECK(!mistakesWith("\"x\": -640", "\"x\": -640000").empty());
+
+    // The game stops as it starts a mission with a train that isn't along its track, or has no car, or another's.
+    CHECK_EQ(mistakesWith("\"rotation\": 45", "\"rotation\": 90"),
+             "the first car of train 1 points along its track: use 45, -45, 135 or -135\n");
+    CHECK_EQ(mistakesWith("\"x\": -640", "\"train\": 2, \"x\": -640"),
+             "number the trains 1, 2, 3 and so on: each one needs a car\n");
+    CHECK(mistakesWith("\"engine\"", "\"PV20600\"").contains("the game has no train car \"PV20600\""));
+    CHECK_EQ(mistakesWith("\"engine\"", "\"TrainOne\""), "");
+
+    // Those that join are the player's third lance.
+    CHECK_EQ(mistakesWith("\"music track\": 5", "\"music track\": 5, \"drop zones\": [[9, 9], [40, 9]]"), "");
+    CHECK_EQ(mistakesWith("\"music track\": 5", "\"music track\": 5, \"drop zones\": [[9, 9], [40, 9], [70, 9]]"),
+             "units that join the player are the third lance: use at most 2 drop zones\n");
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

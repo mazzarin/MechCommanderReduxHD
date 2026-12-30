@@ -83,8 +83,7 @@ void FitAbl::writeTargetCounts(const std::vector<int32_t>& targets, const CStrin
 
         for (const int32_t target : targets)
         {
-            CString id;
-            id.Format("%d", target);
+            const CString id = MCPartInScript(target).c_str();
             CString test = of;
             test.Replace("%", id);
             script.Tab(CHECK_COLUMN).Line("if (" + test + ") then " + counter + " = " + counter + " + 1; endif;");
@@ -548,8 +547,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             {
                 for (const int32_t target : targets)
                 {
-                    CString id;
-                    id.Format("%d", target);
+                    const CString id = MCPartInScript(target).c_str();
                     addInitialization("setCaptureable(" + id + ",TRUE)", "");
                 }
 

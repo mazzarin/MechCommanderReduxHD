@@ -291,6 +291,11 @@ protected:
 
     /// <summary>What a mission of this kind says of unit <paramref name="part"/> besides, onto <paramref name="unit"/>.</summary>
     virtual void readMore(MoverObject& /*unit*/, int32_t /*part*/) {}
+    /// <summary>
+    /// The part whose unit the game puts in the place of <paramref name="part"/>: of those that join the player, another's
+    /// (MCJoiningPlaces).
+    /// </summary>
+    virtual int32_t unitInPlaceOf(int32_t part) const { return part; }
 
     /// <summary>Says which units are beside the places the map gives them: another is there, or none can stand there.</summary>
     void notePutBeside();

@@ -256,6 +256,7 @@ void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own)
     writer.musicTrack = map.musicTrack;
     writer.events = eventsScriptOf(map);
     writer.ordersTold = map.ordersTold;
+    writer.hasJoiningUnits = map.hasJoiningUnits();
     writer.capturable = partsToCapture(map);
     writer.allowedLater = partsAllowedLater(map);
     writer.takenSides = sidesOfTaken(map);

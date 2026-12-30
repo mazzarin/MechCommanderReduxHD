@@ -98,6 +98,7 @@ namespace
     constexpr std::string_view UnitFileKey = "unit file";
     constexpr std::string_view PilotFileKey = "pilot file";
     constexpr std::string_view JoinsPlayerKey = "joins the player";
+    constexpr std::string_view TrainCarsKey = "train cars";
     constexpr std::string_view PartsKey = "parts";
     constexpr std::string_view PilotsKey = "pilots";
     /// <summary>How many of a weapon a unit has: 0 also takes its variant's sensor, ECM or probe off it.</summary>
@@ -331,7 +332,7 @@ namespace
         }
         else
         {
-            io.List("train cars", mission.TrainCars, MCMissionLimit::TrainCars, DescribeTrainCar);
+            io.List(TrainCarsKey, mission.TrainCars, MCMissionLimit::TrainCars, DescribeTrainCar);
             io.List(ObjectivesKey, mission.Objectives[0], MCMissionLimit::Objectives, DescribeObjective);
         }
 
@@ -345,6 +346,38 @@ namespace
     /// </summary>
     class MCMissionChecks : private MCOrderChecks
     {
+        /// <summary>What the game would stop at as the mission starts.</summary>
+        void TrainCars()
+        {
+            std::set<int32_t> trains;
+
+            for (size_t i = 0; i < _mission.TrainCars.size(); i++)
+            {
+                const MCMissionTrainCar& car = _mission.TrainCars[i];
+                const std::string path = std::format("{}/{}", TrainCarsKey, i + 1);
+                const bool isFirst = trains.insert(car.Train).second;
+
+                if (!MCIsTrainCarFile(car.File))
+                {
+                    Note(path + "/file", std::format("the game has no train car {}: use one of {}", Quoted(car.File),
+                                                     Listed(MCTrainCarFiles)));
+                }
+
+                if (isFirst && !std::ranges::contains(MCTrainWays, car.Rotation))
+                {
+                    Note(path + "/rotation",
+                         std::format("the first car of train {} points along its track: use 45, -45, 135 or -135",
+                                     car.Train));
+                }
+            }
+
+            // Each once and in order, so the last is their count.
+            if (!trains.empty() && *trains.rbegin() != static_cast<int32_t>(trains.size()))
+            {
+                Note(std::string(TrainCarsKey), "number the trains 1, 2, 3 and so on: each one needs a car");
+            }
+        }
+
     public:
         using MCOrderChecks::MCOrderChecks;
 
@@ -388,11 +421,14 @@ namespace
                 AllOrders(unit);
             }
 
-            if (const auto joining = std::ranges::count(_mission.Units, true, &MCMissionUnitSource::JoinsPlayer);
-                joining > MCUnitsForPlayer)
+            TrainCars();
+
+            if (const std::optional<std::string> mistake =
+                    MCJoiningMistake(std::ranges::count(_mission.Units, true, &MCMissionUnitSource::JoinsPlayer),
+                                     _mission.DropZones[0].size());
+                mistake.has_value())
             {
-                Note(UnitsKey, std::format("{} is for at most {} units: {} have it", Quoted(JoinsPlayerKey),
-                                           MCUnitsForPlayer, joining));
+                Note(UnitsKey, *mistake);
             }
 
             const bool match = _mission.Kind == MCMissionKind::Match;
@@ -837,6 +873,29 @@ std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
     }
 
     return MCJsonText::Written(JsonOf(mission));
+}
+
+bool MCIsTrainCarFile(std::string_view file)
+{
+    return std::ranges::contains(MCTrainCarFiles, Lower(file));
+}
+
+std::optional<std::string> MCJoiningMistake(int64_t joining, size_t dropZones)
+{
+    // Each drop zone is for a lance, and those that join are the third.
+    constexpr size_t MostZones = MCPlayersUnitGroup;
+
+    if (joining > MCUnitsForPlayer)
+    {
+        return std::format("at most {} units can join the player: {} do", MCUnitsForPlayer, joining);
+    }
+
+    if (joining > 0 && dropZones > MostZones)
+    {
+        return std::format("units that join the player are the third lance: use at most {} drop zones", MostZones);
+    }
+
+    return std::nullopt;
 }
 
 std::optional<std::string_view> MCNearestWord(std::string_view typed, const std::vector<std::string_view>& words)

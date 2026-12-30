@@ -2,6 +2,7 @@
 #include "MissionStock.h"
 
 #include "EditorFiles.h"
+#include "MissionScriptText.h"
 #include "lib/MCFitText.h"
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
@@ -69,6 +70,12 @@ bool MissionStock::hasPilot(std::string_view name) const
     return has(pilotPathOf(name));
 }
 
+bool MissionStock::isPlayersPilot(std::string_view name) const
+{
+    const std::optional<std::string> text = read(pilotPathOf(name));
+    return text.has_value() && MCFitText(*text).Value("General", "Brain").has_value();
+}
+
 bool MissionStock::has(const std::string& path) const
 {
     return _files.isLoose(path) || _files.isArchived(path);
@@ -88,12 +95,14 @@ const std::vector<MissionStock::Pilot>& MissionStock::pilots()
         for (const std::string& profile : shop(start).Pilots)
         {
             const std::optional<std::string> text = read(pilotPathOf(profile));
-            const std::string callsign =
-                text.has_value() ? MCFitText(*text).Value("General", "Callsign").value_or("") : "";
+            const MCFitText pilot(text.value_or(std::string()));
+            const std::string callsign = pilot.Value("General", "Callsign").value_or("");
 
             if (!callsign.empty() && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
             {
-                _pilots->push_back({.callsign = callsign, .profile = profile});
+                _pilots->push_back({.callsign = callsign,
+                                    .profile = profile,
+                                    .rank = wholeNumberOf(pilot.Value("General", "Rank").value_or("")).value_or(0)});
             }
         }
     }

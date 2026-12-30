@@ -9,6 +9,7 @@
 #include "MissionFile.h"
 #include "MissionStock.h"
 #include "MoverObject.h"
+#include "ObjectLibrary.h"
 #include "lib/MCFnvHash.h"
 #include "platform/MCWindows1252.h"
 
@@ -151,9 +152,13 @@ namespace
 
         std::vector<ForceMistake> run()
         {
+            constexpr std::string_view MechFile = "PM";
+
             for (const MCMissionUnitSource& unit : _mission.Units)
             {
-                if (const auto type = unitProfilesNamed(unit.Type); type.has_value() && unit.Equipment.has_value())
+                const auto type = unitProfilesNamed(unit.Type);
+
+                if (type.has_value() && unit.Equipment.has_value())
                 {
                     checkEquipment(std::format("units/{}", unit.Name), unit.Name, type->own, *unit.Equipment);
                 }
@@ -162,6 +167,16 @@ namespace
                           &MissionStock::hasProfile);
                 checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
                           &MissionStock::hasPilot);
+
+                if (type.has_value() && type->own.starts_with(MechFile) && unit.JoinsPlayer &&
+                    _stock.hasPilot(unit.PilotFile) && !_stock.isPlayersPilot(unit.PilotFile))
+                {
+                    note(std::format("units/{}/pilot file", unit.Name), unit.Name,
+                         std::format(
+                             "\"{}\" is a pilot of the computer's: a 'Mech that joins the player needs one of the "
+                             "player's, such as \"PMW00057\"",
+                             unit.PilotFile));
+                }
             }
 
             for (size_t i = 0; i < _mission.TrainCars.size(); i++)
@@ -470,6 +485,15 @@ CString ownFilesRefusal(const std::vector<OwnFile>& files)
 
 CString forceRefusal(EditorMap& map)
 {
+    // One the player pastes or sets in the window: the text has its own check.
+    const auto joining = std::ranges::count_if(map.movers, [&map](const EditorObject* object)
+                                               { return map.isJoiningUnit(static_cast<const MoverObject&>(*object)); });
+
+    if (const std::optional<std::string> mistake = MCJoiningMistake(joining, map.dropZones.size()); mistake.has_value())
+    {
+        return mistake->c_str();
+    }
+
     const bool hasEquipment =
         std::ranges::any_of(map.movers,
                             [](const EditorObject* object)
@@ -549,6 +573,60 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
 
     own.files = maker.has_value() ? maker->takeFiles() : std::vector<OwnFile>();
     return own;
+}
+
+std::vector<std::string> pilotFilesOf(const EditorMap& map)
+{
+    std::vector<std::string> files;
+    std::ranges::transform(map.unitsAsWritten, std::back_inserter(files), &MoverObject::pilotFile);
+
+    if (!map.hasJoiningUnits())
+    {
+        return files;
+    }
+
+    MissionStock stock;
+    std::set<std::string> taken;
+
+    for (const std::string& callsign : static_cast<const SingleMap&>(map).force.Pilots)
+    {
+        taken.insert(lowerOf(stock.pilotNamed(callsign).value_or(std::string())));
+    }
+
+    for (const std::string& file : files)
+    {
+        taken.insert(lowerOf(file));
+    }
+
+    for (size_t i = 0; i < files.size(); i++)
+    {
+        const MoverObject& unit = *map.unitsAsWritten[i];
+
+        if (!files[i].empty() || !map.isJoiningUnit(unit) || objectIdClass(unit.id) != OBJECT_CLASS_MECH)
+        {
+            continue;
+        }
+
+        // The nearest skill there is one left of.
+        const MissionStock::Pilot* chosen = nullptr;
+        const auto distance = [&unit](const MissionStock::Pilot& pilot) { return std::abs(pilot.rank - unit.rank); };
+
+        for (const MissionStock::Pilot& pilot : stock.pilots())
+        {
+            if (!taken.contains(lowerOf(pilot.profile)) && (chosen == nullptr || distance(pilot) < distance(*chosen)))
+            {
+                chosen = &pilot;
+            }
+        }
+
+        if (chosen != nullptr)
+        {
+            files[i] = chosen->profile;
+            taken.insert(lowerOf(chosen->profile));
+        }
+    }
+
+    return files;
 }
 
 std::optional<UnitOfProfile> unitOfProfile(MissionStock& stock, std::string_view profile)

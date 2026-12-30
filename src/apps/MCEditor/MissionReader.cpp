@@ -563,9 +563,8 @@ void MissionReader::noteShownAsOthers()
 {
     if (!_shownAsOthers.empty())
     {
-        note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows a similar type: "
-             "for {}, "
-             "a {}.",
+        note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows another type "
+             "in its place: for {}, a {}.",
              counted(_shownAsOthers.size(), "unit", "units"), _shownAsOthers.front().unit, _shownAsOthers.front().type);
     }
 }
@@ -605,8 +604,8 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
     {
         if (units[unit] != nullptr)
         {
-            const size_t part = unit + 1;
-            const int32_t warrior = _fit.whole(std::format("Part{}", part), "Pilot", static_cast<int32_t>(part));
+            const int32_t part = unitInPlaceOf(static_cast<int32_t>(unit) + 1);
+            const int32_t warrior = _fit.whole(std::format("Part{}", part), "Pilot", part);
             const auto own = ordersOf.find(warrior);
             readOrders(*units[unit], own != ordersOf.end() ? own->second : std::string(), warrior);
         }
@@ -722,7 +721,9 @@ void MissionReader::readEntries()
 MoverObject* MissionReader::readUnit(int32_t part)
 {
     const std::string block = std::format("Part{}", part);
-    const std::string profile = _fit.find(block, "ObjectProfile").value_or(std::string());
+    const int32_t own = unitInPlaceOf(part);
+    const std::string ownBlock = std::format("Part{}", own);
+    const std::string profile = _fit.find(ownBlock, "ObjectProfile").value_or(std::string());
     const std::optional<UnitOfProfile> equipped = equippedUnitOf(profile);
     const std::optional<MCMapCell> cell = placeIn(block);
 
@@ -736,7 +737,15 @@ MoverObject* MissionReader::readUnit(int32_t part)
 
     if (const std::optional<std::string> shown = unit == nullptr ? shownAs(profile) : std::nullopt; shown.has_value())
     {
+        // Some have none like them: 1998's Towed Turret.
+        constexpr std::string_view AnyMech = "PM101100";
+        constexpr std::string_view AnyVehicle = "PV20500";
         unit = unitOf(*shown, *cell, block);
+
+        if (unit == nullptr)
+        {
+            unit = unitOf(std::string(shown->starts_with(MECH_PREFIX) ? AnyMech : AnyVehicle), *cell, block);
+        }
 
         // An Elemental's is another name for the editor's own.
         if (unit != nullptr && !vehicleOfFile(_database, profile).has_value())
@@ -758,7 +767,7 @@ MoverObject* MissionReader::readUnit(int32_t part)
     unit->forceGroup = slot.Group;
     unit->role = slot.Role;
 
-    readPilot(*unit, _fit.whole(block, "Pilot", part));
+    readPilot(*unit, _fit.whole(ownBlock, "Pilot", own));
 
     if (equipped.has_value())
     {
@@ -1048,6 +1057,24 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
         gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).has_value())
     {
         unit.script = brain;
+
+        // Those that a save writes for one: its number alone. What the script's own start sets again (the orders' library
+        // does in defaultBrain, which ubinit.abi calls) never mattered.
+        constexpr int32_t SavedValues = 1;
+        const FitText values(text);
+        const std::string block = std::format("Warrior{}", warrior);
+        const std::string script = lowerOf(
+            withoutComments(gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).value_or(std::string())));
+        const bool setsCells = script.contains("ubinit.abi") || script.contains("defaultbrain");
+
+        if ((values.whole(block, "NumCells") > 0 && !setsCells) || values.whole(block, "NumStaticVars") > SavedValues)
+        {
+            note("The script of unit {}, {}, starts with values from the file of the units' orders. Your copy does not "
+                 "have them: put them in the script.",
+                 warrior, inQuotes(brain));
+            _result.IsScriptLost = true;
+        }
+
         return;
     }
 
@@ -1092,6 +1119,11 @@ void MissionReader::findGuarded(GuardBrain& guard, int32_t warrior)
         target.objectId = static_cast<int32_t>(object->id);
         target.cellCol = object->cellCol;
         target.cellRow = object->cellRow;
+    }
+    else if (number > MCFirstStructurePartId)
+    {
+        note("The building that unit {} guards, number {}, is not on the map. The unit guards none here.", warrior,
+             number);
     }
 }
 

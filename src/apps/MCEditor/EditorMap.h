@@ -368,6 +368,9 @@ public:
     /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
     /// </summary>
     int32_t unitPartId(const MoverObject& mover, int32_t side);
+    /// <summary>Port-only (Redux HD): whether <paramref name="mover"/> joins the player: a match map's never do.</summary>
+    bool isJoiningUnit(const MoverObject& mover) const;
+    bool hasJoiningUnits() const;
     /// <summary>
     /// Port-only (Redux HD): for the script's writer, by the objectives' numbers in the mission as <see cref="saveUnits"/>
     /// gives them, the part ids of the targets it is to count (Objective::targetIds).

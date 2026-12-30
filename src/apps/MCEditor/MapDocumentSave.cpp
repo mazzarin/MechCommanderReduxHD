@@ -1024,7 +1024,7 @@ bool MapDocument::writeRest(const CString& path, bool withMission)
         writeOwnFiles(own.files);
         std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownProfiles),
                                [&own](const MoverObject* unit) { return own.of(unit); });
-        std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownPilots), &MoverObject::pilotFile);
+        writer.ownPilots = pilotFilesOf(*map);
 
         tellWriter(writer, *map, ownScriptOf(name));
 

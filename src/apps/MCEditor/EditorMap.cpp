@@ -1791,9 +1791,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
     UnitRecord unit(&database);
     CString sql;
-    sql.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld ORDER BY [Alignment] DESC, "
-               "[ForceGroup] ASC, [Role] ASC",
-               missionId);
+    sql.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld%s", missionId, MCUnitRowsOrder.data());
 
     // The record's position in cells: the coordinates are map units with the map's centre as origin, y up.
     const auto unitCell = [&](int32_t* col, int32_t* row)

@@ -294,13 +294,15 @@ bool Objective::countsTargets(EditorMap& map) const
         // EB-175 fixed: a match's units have part ids of their own: the lances the original's rows check are the players'.
         // Port: a unit is in one lance, so one that two objectives name is missing from the first's. The original's row
         // asks for that lance all the same, and is won without the unit. (guardsFirstOnly has the units to guard.)
-        return count > 0 || map.isMatchMap() || (type != OBJECTIVE_GUARD_UNITS && !isOneLance(map));
+        const auto joins = [&map](const MoverObject* unit) { return map.isJoiningUnit(*unit); };
+        return count > 0 || map.isMatchMap() || std::ranges::any_of(unitsNamed(map), joins) ||
+               (type != OBJECTIVE_GUARD_UNITS && !isOneLance(map));
     }
 
     return objectiveTargetsBuildings(type) && (count > 0 || type == OBJECTIVE_HOLD_BUILDINGS);
 }
 
-bool Objective::isOneLance(EditorMap& map) const
+std::vector<const MoverObject*> Objective::unitsNamed(EditorMap& map) const
 {
     std::vector<const MoverObject*> named;
 
@@ -318,6 +320,12 @@ bool Objective::isOneLance(EditorMap& map) const
         }
     }
 
+    return named;
+}
+
+bool Objective::isOneLance(EditorMap& map) const
+{
+    const std::vector<const MoverObject*> named = unitsNamed(map);
     return named.empty() || std::ranges::all_of(map.movers,
                                                 [&named](const EditorObject* object)
                                                 {

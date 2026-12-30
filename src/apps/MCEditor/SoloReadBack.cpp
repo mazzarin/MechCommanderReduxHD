@@ -59,6 +59,7 @@ namespace
             placeBuildings();
             leaveAlone();
             readUnits();
+            noteAsleepOnArrival();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -113,7 +114,67 @@ namespace
             readFlags(mission);
             readDropZones(mission, 1);
             readTrains(mission);
+            findJoining();
+
+            // The editor puts no unit in another.
+            const int32_t carriers = _fit.whole("Elemental Carriers", "Carriers");
+
+            for (int32_t carrier = 0; carrier < carriers; carrier++)
+            {
+                if (_fit.find(std::format("ECarrier{}", carrier), "Elemental0").has_value())
+                {
+                    note(
+                        "An Elemental carrier has Elementals in it. In your copy they start on the ground, beside it.");
+                    break;
+                }
+            }
+
             return mission;
+        }
+
+        /// <summary>
+        /// The units that join the player: those of the player's side that are asleep or can be captured, as the game has it
+        /// (MCLogistics::WriteStartFile).
+        /// </summary>
+        void findJoining()
+        {
+            const int32_t parts = _fit.whole("Parts", "NumParts");
+
+            for (int32_t part = 1; part <= parts; part++)
+            {
+                const std::string block = std::format("Part{}", part);
+
+                if (_fit.find(block, "TeamID").has_value() && _fit.whole(block, "TeamID") == 0 &&
+                    (_fit.whole(block, "Active", 1) == 0 || _fit.isTrue(block, "Capturable")))
+                {
+                    _joining.push_back(part);
+                }
+            }
+
+            if (_joining.size() > MCUnitsForPlayer)
+            {
+                note("The game lets only {} units join the player, and leaves {} out. So does your copy.",
+                     MCUnitsForPlayer, _joining.size() - MCUnitsForPlayer);
+                _joining.resize(MCUnitsForPlayer);
+            }
+
+            std::vector<bool> areVehicles;
+
+            for (const int32_t part : _joining)
+            {
+                // As the game tells them apart.
+                const std::string file = _fit.find(std::format("Part{}", part), "ObjectProfile").value_or("");
+                areVehicles.push_back(file.find_first_of("vV") != std::string::npos);
+            }
+
+            _joiningPlaces = MCJoiningPlaces(areVehicles);
+        }
+
+        int32_t unitInPlaceOf(int32_t part) const override
+        {
+            const auto joining = std::ranges::find(_joining, part);
+            return joining != _joining.end() ? _joining[_joiningPlaces[static_cast<size_t>(joining - _joining.begin())]]
+                                             : part;
         }
 
         /// <summary>What the player starts with and what is for sale, which a solo mission has in its saved game.</summary>
@@ -167,8 +228,12 @@ namespace
             constexpr std::string_view TrainsBlock = "Trains";
             const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
 
+            // A train without a car the editor has is left out, and those after it take its number.
+            int32_t kept = 0;
+
             for (int32_t train = 0; train < trains; train++)
             {
+                const size_t before = mission.TrainCars.size();
                 const std::string block = std::format("Train{}", train);
                 const auto cars =
                     (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
@@ -180,7 +245,12 @@ namespace
                     const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
                     _trainParts.insert(part);
 
-                    if (!vehicleOfFile(_database, file).has_value())
+                    if (car == 0 && _fit.whole(place, "Velocity") != 0)
+                    {
+                        note("The train moves from the start. In your copy it stands still until the script moves it.");
+                    }
+
+                    if (!MCIsTrainCarFile(file))
                     {
                         note("Car {} of the train has a type that the editor does not have, {}.", car + 1,
                              inQuotes(file));
@@ -188,11 +258,13 @@ namespace
                     }
 
                     mission.TrainCars.push_back({.File = file,
-                                                 .Train = train + 1,
+                                                 .Train = kept + 1,
                                                  .X = _fit.whole(place, "PositionX"),
                                                  .Y = _fit.whole(place, "PositionY"),
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
+
+                kept += mission.TrainCars.size() > before ? 1 : 0;
             }
 
             if (!mission.TrainCars.empty())
@@ -214,26 +286,21 @@ namespace
                 return false;
             }
 
-            const std::optional<std::string> isPlayers = _fit.find(std::format("Part{}", part), "PlayerPart");
-            return !isPlayers.has_value() || lowerOf(*isPlayers) != "true" || joinsPlayer(part);
-        }
-
-        bool joinsPlayer(int32_t part) const
-        {
-            const std::string block = std::format("Part{}", part);
-            return _fit.whole(block, "TeamID") == 0 && _fit.whole(block, "Active", 1) == 0 &&
-                   _fit.whole(block, "Exists", 1) != 0;
+            return !_fit.isTrue(std::format("Part{}", part), "PlayerPart") || std::ranges::contains(_joining, part);
         }
 
         void readMore(MoverObject& unit, int32_t part) override
         {
             const MCUnitSlot& slot = _slots[static_cast<size_t>(part) - 1];
 
-            if (joinsPlayer(part) && _joining < MCUnitsForPlayer)
+            if (const auto joining = std::ranges::find(_joining, part); joining != _joining.end())
             {
                 unit.joinsPlayer = true;
+                // Whatever the mission has it do: until a script hands it over, the game has it wait.
+                unit.entryTime = MCUnitEntry::Asleep;
                 // As the game puts them in it.
-                unit.keptPlace = {.Group = MCPlayersUnitGroup, .Role = _joining++};
+                unit.keptPlace = {.Group = MCPlayersUnitGroup,
+                                  .Role = static_cast<int32_t>(joining - _joining.begin())};
             }
             else if (slot.Group >= 0)
             {
@@ -242,7 +309,8 @@ namespace
         }
 
         /// <summary>
-        /// A unit's group and place are the editor's to choose again where no script of the map maker's own may name them.
+        /// A unit's group and place are the editor's to choose again where no script of the map maker's own may name them,
+        /// and the editor chooses the same: units fight with their group, and think in the order of their numbers.
         /// </summary>
         void freeGroups()
         {
@@ -254,12 +322,56 @@ namespace
                 return;
             }
 
+            std::vector<std::optional<MCUnitPlace>> kept;
+
             for (EditorObject* const object : _map.movers)
             {
-                static_cast<MoverObject*>(object)->keptPlace.reset();
+                kept.push_back(std::exchange(static_cast<MoverObject*>(object)->keptPlace, std::nullopt));
+            }
+
+            _map.assignForceGroups();
+            const bool isSame = std::ranges::equal(
+                _map.movers, kept,
+                [](const EditorObject* object, const std::optional<MCUnitPlace>& place)
+                {
+                    const auto& unit = *static_cast<const MoverObject*>(object);
+                    return !place.has_value() || (unit.forceGroup == place->Group && unit.role == place->Role);
+                });
+
+            if (!isSame)
+            {
+                auto place = kept.begin();
+
+                for (EditorObject* const object : _map.movers)
+                {
+                    static_cast<MoverObject*>(object)->keptPlace = *place++;
+                }
+
+                _map.assignForceGroups();
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>
+        void noteAsleepOnArrival()
+        {
+            const bool bringsIn = std::ranges::any_of(_script.lines, [](const ScriptLine& line)
+                                                      { return line.text.contains("objectcreate("); });
+            size_t asleep = 0;
+
+            for (int32_t part = 1; bringsIn && part <= static_cast<int32_t>(_slots.size()); part++)
+            {
+                const std::string block = std::format("Part{}", part);
+                asleep +=
+                    isOnMap(part) && _fit.whole(block, "Exists", 1) == 0 && _fit.whole(block, "Active", 1) == 0 ? 1 : 0;
+            }
+
+            if (asleep > 0)
+            {
+                note("In the mission, {} asleep when the script brings them in. In your copy, they are awake.",
+                     counted(asleep, "unit is", "units are"));
+            }
         }
 
         /// <summary>
@@ -788,7 +900,9 @@ namespace
         /// <summary>The parts that are cars of trains.</summary>
         std::set<int32_t> _trainParts;
         /// <summary>How many units join the player so far.</summary>
-        int32_t _joining = 0;
+        std::vector<int32_t> _joining;
+        /// The one of them whose place each stands in.
+        std::vector<size_t> _joiningPlaces;
     };
 }
 

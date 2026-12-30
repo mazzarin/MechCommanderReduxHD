@@ -339,6 +339,21 @@ struct MCMissionUnitSource
     bool operator==(const MCMissionUnitSource&) const = default;
 };
 
+/// <summary>The files of the game's train cars. As a mission starts, the game stops at a car of any other.</summary>
+inline constexpr std::array<std::string_view, 7> MCTrainCarFiles = {"engine",   "trainone", "traintwo", "trainthr",
+                                                                    "trainfor", "trainfiv", "trainsix"};
+/// <summary>The ways of a train's first car, along its track. The game stops at any other.</summary>
+inline constexpr std::array<int32_t, 4> MCTrainWays = {45, -45, 135, -135};
+
+/// <summary>Whether <paramref name="file"/> is one of the game's train cars', in any case.</summary>
+bool MCIsTrainCarFile(std::string_view file);
+
+/// <summary>
+/// What is wrong with <paramref name="joining"/> units that join a player who has <paramref name="dropZones"/> drop zones;
+/// none when the game takes them all.
+/// </summary>
+std::optional<std::string> MCJoiningMistake(int64_t joining, size_t dropZones);
+
 /// <summary>
 /// A car of a train of 1998's campaigns, where the map's track is, in the game's own units. The game drives a train by the
 /// mission's script alone.
