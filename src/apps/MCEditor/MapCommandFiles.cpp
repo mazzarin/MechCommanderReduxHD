@@ -883,12 +883,24 @@ CommandReport readCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(scriptPath)));
     }
 
+    const std::optional<CString> keptOrders = open.document.map->keptOrdersPath(name);
+
+    if (!open.document.map->keepUnreadOrders(name))
+    {
+        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(*keptOrders)));
+    }
+
     if (!writeMissionText(name, open.document.writtenText()))
     {
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
     }
 
     SavedFiles saved = {.written = {std::format("Data/Missions/{}", open.textName())}, .notes = {}};
+
+    if (keptOrders.has_value())
+    {
+        saved.written.push_back("Data/Missions/Warriors/" + utf8(keptOrders->Mid(keptOrders->ReverseFind('\\') + 1)));
+    }
 
     if (isScriptNew)
     {

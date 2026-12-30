@@ -502,6 +502,45 @@ TEST_CASE("Map command: check tells of the drop zones that put any of their unit
     CHECK_EQ(second["others"][2], nlohmann::json({0, -600}));
 }
 
+/// <summary>The text of a mission that has none is without the orders that a build wrote as a script: that is kept.</summary>
+TEST_CASE("Map command: read keeps a script of orders that it can't read")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-orders");
+    game.TakeUnitArchive();
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Hunters",
+  "drop zones": [[33, 179]],
+  "units": {
+    "prey": { "type": "Bulldog", "at": [180, 180], "side": "allied" },
+    "hunter": {
+      "type": "Mad Cat A", "at": [200, 200], "side": "enemy", "orders": { "do": "destroy unit", "target": "prey" }
+    }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)");
+    REQUIRE_EQ(Run({"build", std::string(OwnMap)}).Code, Done);
+    const std::filesystem::path script =
+        game.DataFolder() / "Missions" / "Warriors" / (std::string(OwnMap) + "Orders.abl");
+    const std::string orders = Bytes(script);
+    REQUIRE(!orders.empty());
+    REQUIRE(std::filesystem::remove(game.TextPath(OwnMap)));
+    const Ran read = Run({"read", std::string(OwnMap)});
+    CHECK_EQ(read.Code, Done);
+    CHECK(read.Text.contains("Orders.abl.bak\n"));
+    REQUIRE_EQ(Run({"build", std::string(OwnMap)}).Code, Done);
+    CHECK(Bytes(script).empty());
+    CHECK(Bytes(script.string() + ".bak") == orders);
+}
+
 /// <summary>A unit on a closed cell walks off it in the game when an open one shares a side with it.</summary>
 TEST_CASE("Map command: check tells of the units that can't move, not of those that walk off closed ground")
 {

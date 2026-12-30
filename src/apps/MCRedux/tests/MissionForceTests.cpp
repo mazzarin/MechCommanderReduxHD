@@ -1002,6 +1002,22 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
     const std::string orders = MCEditorTestFiles::Bytes(script);
     CHECK(!orders.empty());
 
+    // A Quick Save writes the text, from which the mission opens then: the script is kept by that time, and it stays.
+    const std::filesystem::path kept = script.string() + KEPT_ORDERS_SUFFIX;
+    REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+    REQUIRE(document.openMission(Name, false));
+    REQUIRE(document.saveWhole(game.MapPath(Name), true, MissionSave::Quick));
+    CHECK(MCEditorTestFiles::Bytes(script) == orders);
+    CHECK(MCEditorTestFiles::Bytes(kept) == orders);
+    REQUIRE(document.openMission(Name, false));
+    CHECK(Saved(document, game, Name).starts_with("saved\n"));
+    CHECK(!MissionFiles(game).contains(Script));
+    CHECK(MCEditorTestFiles::Bytes(kept) == orders);
+    REQUIRE(std::filesystem::remove(kept));
+    Put(document, game, Name, text);
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+    REQUIRE(MCEditorTestFiles::Bytes(script) == orders);
+
     for (int32_t save = 0; save < 2; save++)
     {
         REQUIRE(std::filesystem::remove(game.TextPath(Name)));
@@ -1028,7 +1044,7 @@ TEST_CASE("Mission force: orders keep the one they name of several units at one 
         CHECK(Saved(document, game, Name).starts_with("saved\n"));
         CHECK(!MissionFiles(game).contains(Script));
         // Its orders are nowhere else.
-        CHECK(MCEditorTestFiles::Bytes(script.string() + KEPT_ORDERS_SUFFIX) == orders);
+        CHECK(MCEditorTestFiles::Bytes(kept) == orders);
     }
 
     // The text can name it, by hand: then a save neither writes other orders in it nor takes it away.

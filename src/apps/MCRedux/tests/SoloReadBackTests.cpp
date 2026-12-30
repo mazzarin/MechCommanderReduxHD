@@ -1122,8 +1122,6 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
             {
                 Put(mission, "0\r\nf OffsetY0", "214748364");
                 Put(mission, "0\r\nf Rotation2", "-90000000");
-                Put(mission, "              // Starting position in world.", ".25");
-                Put(mission, "\r\nf PositionY = -2482", ".6");
                 const size_t count = mission.find('=', mission.find("NumParts")) + 1;
                 mission.replace(count, mission.find_first_of("\r\n", count) - count, " 2147483647");
                 Put(mission, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
@@ -1155,13 +1153,38 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);
     CHECK(NotesOf(document).contains("Some units start too far from their drop zones."));
-    CHECK(NotesOf(document).contains("The position or direction of 1 unit has decimals."));
-    CHECK(NotesOf(document).contains("The positions in the drop zones have decimals."));
     // Its text is one that the editor reads.
     REQUIRE(document.saveAll(game.MapPath(CopyName), true));
     REQUIRE(document.openMission(CopyName, false));
     CHECK_EQ(document.missionText.mistakes.size(), 0);
     CHECK_EQ(document.map->dropZones.size(), 2);
+}
+
+TEST_CASE("Solo read back: a copy says so where the mission's positions have decimals")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Exact = "exact";
+    constexpr std::string_view Between = "between";
+    const MCEditorTestGame game("solo-decimals");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    PutSolo(game, Exact, AceHunt, AceHuntScript, [](std::string&, std::string&) {});
+    PutSolo(game, Between, AceHunt, AceHuntScript,
+            [](std::string& mission, std::string&)
+            {
+                Put(mission, "              // Starting position in world.", ".25");
+                Put(mission, "\r\nf PositionY = -2482", ".6");
+            });
+    MapDocument document;
+    OpenSolo(document, Exact);
+    CHECK(!NotesOf(document).contains("decimals"));
+    OpenSolo(document, Between);
+    CHECK(NotesOf(document).contains("The position or direction of 1 unit has decimals."));
+    CHECK(NotesOf(document).contains("The positions in the drop zones have decimals."));
 }
 
 /// <summary>

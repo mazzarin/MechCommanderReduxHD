@@ -366,10 +366,18 @@ public:
     bool isOrdersScriptOfUnit(const CString& name) const;
     /// <summary>
     /// Port-only (Redux HD): the scripts of orders, in lower case, that a save made and that couldn't be read back with the
-    /// mission: a save that writes over one, or that has no more use for it, keeps it beside
-    /// (<see cref="KEPT_ORDERS_SUFFIX"/>). Those orders are nowhere else.
+    /// mission. Those orders are nowhere else.
     /// </summary>
     std::set<std::string> unreadOrdersScripts;
+    /// <summary>
+    /// Port-only (Redux HD): keeps the script of orders of the mission <paramref name="name"/> beside
+    /// (<see cref="KEPT_ORDERS_SUFFIX"/>) if it is one of <see cref="unreadOrdersScripts"/>: done before the mission's text
+    /// is written, as a save of what opens from that writes over the script, or takes it away. Whether it is kept, or there
+    /// is none to keep.
+    /// </summary>
+    [[nodiscard]] bool keepUnreadOrders(const CString& name) const;
+    /// <summary>The file it is kept in, where there is one to keep.</summary>
+    std::optional<CString> keptOrdersPath(const CString& name) const;
     /// <summary>
     /// Port-only (Redux HD): notes that the script of orders of the mission <paramref name="name"/> is a save's of this
     /// map: what another had in it is kept beside.

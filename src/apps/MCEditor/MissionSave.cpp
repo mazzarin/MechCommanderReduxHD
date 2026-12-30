@@ -113,16 +113,6 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): whether the script of orders of the mission <paramref name="name"/> has some that
-    /// <paramref name="map"/> doesn't (EditorMap::unreadOrdersScripts), and is there.
-    /// </summary>
-    bool isOrdersScriptUnread(const EditorMap& map, const CString& name)
-    {
-        return map.unreadOrdersScripts.contains(lowerOf(static_cast<LPCTSTR>(ordersScriptOf(name)))) &&
-               FileStamp::of(ordersScriptPathOf(name)) != FileStamp{};
-    }
-
-    /// <summary>
     /// Port-only (Redux HD): whether a save writes the orders of <paramref name="unit"/> in the mission's own script: those
     /// no brain of 1998's can do, and those of a unit that goes for repairs, focuses its fire or gets others from events
     /// (<paramref name="given"/>), or that are about a unit that joins the player. One that runs the map maker's own script
@@ -702,20 +692,17 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
     ordersTold = isMatchMap() ? MCOrdersTold::Of(scripted) : std::nullopt;
 
+    if (!keepUnreadOrders(mission.m_MissionFileName))
+    {
+        ThrowCannotWrite(ordersScriptPathOf(mission.m_MissionFileName) + KEPT_ORDERS_SUFFIX);
+    }
+
     if (save == MissionSave::Full)
     {
-        const CString script = ordersScriptPathOf(mission.m_MissionFileName);
-
-        if (isOrdersScriptUnread(*this, mission.m_MissionFileName) &&
-            CopyFileA(script, script + KEPT_ORDERS_SUFFIX, FALSE) == FALSE)
-        {
-            ThrowCannotWrite(script + KEPT_ORDERS_SUFFIX);
-        }
-
         // With no orders to write, the file goes: not one that a unit has as its own.
         if (!scripted.empty() || !isOrdersScriptOfUnit(mission.m_MissionFileName))
         {
-            writeOrdersScript(script, scripted, waysOut, ordersTold);
+            writeOrdersScript(ordersScriptPathOf(mission.m_MissionFileName), scripted, waysOut, ordersTold);
         }
     }
 
@@ -804,6 +791,20 @@ bool EditorMap::mayWriteOrdersScript(const CString& name)
                                 });
 }
 
+std::optional<CString> EditorMap::keptOrdersPath(const CString& name) const
+{
+    const CString path = ordersScriptPathOf(name);
+    const bool isUnread = unreadOrdersScripts.contains(lowerOf(static_cast<LPCTSTR>(ordersScriptOf(name)))) &&
+                          FileStamp::of(path) != FileStamp{};
+    return isUnread ? std::optional(path + KEPT_ORDERS_SUFFIX) : std::nullopt;
+}
+
+bool EditorMap::keepUnreadOrders(const CString& name) const
+{
+    const std::optional<CString> kept = keptOrdersPath(name);
+    return !kept.has_value() || CopyFileA(ordersScriptPathOf(name), *kept, FALSE) != FALSE;
+}
+
 void EditorMap::takeOrdersScript(const CString& name)
 {
     unreadOrdersScripts.erase(lowerOf(static_cast<LPCTSTR>(ordersScriptOf(name))));
@@ -844,15 +845,14 @@ std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const
         {quickOrders, EditorFileWrite::Replaced}};
 
     // The units' script and own profiles go with the mission FIT that names them.
+    if (const std::optional<CString> kept = keptOrdersPath(name); kept.has_value())
+    {
+        files.push_back({*kept, EditorFileWrite::Shared});
+    }
+
     if (save == MissionSave::Full)
     {
         files.push_back({ordersScriptPathOf(name), EditorFileWrite::Shared});
-
-        if (isOrdersScriptUnread(*this, name))
-        {
-            files.push_back({ordersScriptPathOf(name) + KEPT_ORDERS_SUFFIX, EditorFileWrite::Shared});
-        }
-
         addOwnFiles(files, EditorMap::ownFiles(name));
     }
 
