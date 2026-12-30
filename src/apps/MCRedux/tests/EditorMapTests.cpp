@@ -900,6 +900,12 @@ TEST_CASE("Editor tools: a unit at the water's edge stays when the ground change
     const POINT at = TileOf(opened.Get("prey"));
     map.getTile(at.x, at.y)->setElevations(OneWet);
     REQUIRE(map.getTile(at.x, at.y)->hasTexture(TEXTURE_WATER));
+    // Its neighbours' corners aren't its own: the hills below ask for slopes that no tile has, one of them this (EB-221).
+    constexpr uint8_t TooSteep[4] = {3, 1, 0, 1};
+    uint8_t grounds[4];
+    std::ranges::fill(grounds, TileLibrary::getDefaultTexture());
+    CHECK_EQ(tileLibrary->pickTile(grounds, TooSteep, -1), NO_TILE);
+    CHECK(!tileLibrary->hasTile(grounds, TooSteep));
     VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
 
     for (const bool isHilly : {true, false})
