@@ -195,11 +195,13 @@ namespace
         deed.key = joined(text, deed.insideKey);
     }
 
+    /// <summary>How a line starts that puts a building or a unit on a side.</summary>
+    constexpr std::string_view SIDE_CHANGE = "objectchangesides(";
+
     /// <summary>What <paramref name="line"/> sets, "#44680.alignment" or "objectchangesides(#44680"; empty for none.</summary>
     std::string_view setBy(std::string_view line)
     {
-        constexpr std::string_view Side = "objectchangesides(";
-        const size_t end = line.starts_with(Side) ? line.find(',') : line.find_first_of("=([ ");
+        const size_t end = line.starts_with(SIDE_CHANGE) ? line.find(',') : line.find_first_of("=([ ");
         const bool isSet = end != std::string_view::npos && (line[end] == '=' || line[end] == ',');
         return isSet ? line.substr(0, end) : std::string_view();
     }
@@ -1293,6 +1295,18 @@ std::string ScriptMeaning::meaningOf(const Words& words, const Values& values, b
         {
             _isWhole = false;
             break;
+        }
+    }
+
+    // A save gives the side of a building without a row by its number (sidesOfTaken), and the maps' scripts by its name.
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> Sides = {
+        {{",-1)", ",clan)"}, {",0)", ",neutral)"}, {",1)", ",inner_sphere)"}}};
+
+    for (const auto& [number, name] : Sides)
+    {
+        if (said.starts_with(SIDE_CHANGE) && said.ends_with(number))
+        {
+            said.replace(said.size() - number.size(), number.size(), name);
         }
     }
 

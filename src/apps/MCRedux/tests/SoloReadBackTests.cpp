@@ -18,6 +18,7 @@
 #include "../../MCEditor/MissionScriptMeaning.h"
 #include "../../MCEditor/MissionScriptText.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/Objective.h"
 #include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/ScriptCarry.h"
 #include "../../MCEditor/ScriptMistake.h"
@@ -369,6 +370,17 @@ namespace
         MapDocument document;
         OpenSolo(document, room);
         return CopyOf(game, room, document);
+    }
+
+    /// <summary>Opens the saved mission <paramref name="name"/> from its files, as another player's that has no text.</summary>
+    void OpenFinished(MapDocument& document, const MCEditorTestGame& game, const std::string& name)
+    {
+        const std::string room = "again" + name;
+        std::filesystem::remove(game.TextPath(name));
+        WriteBytes(game.DataFolder() / "Missions" / std::format("campaign{}.fit", room), CampaignOf(name));
+        PutSave(game, room);
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(name.c_str(), false, room));
     }
 
     void Put(std::string& text, std::string_view before, std::string_view added)
@@ -1061,12 +1073,8 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK(open.notes.contains("Your copy adds \"if (isDeadorFled(ALLIED_FORCE)) then\" to the script."));
 
     // The first copy, read from its files as another player's: its own part is kept as it is, and nothing is added to it.
-    std::filesystem::remove(game.TextPath("copyofworse"));
-    WriteBytes(game.DataFolder() / "Missions" / "campaignagain.fit", CampaignOf("copyofworse"));
-    PutSave(game, "again");
     MapDocument document;
-    REQUIRE(document.openMissions() != nullptr);
-    REQUIRE(document.openMission("copyofworse", false, "again"));
+    OpenFinished(document, game, "copyofworse");
     const SoloCopy again = CopyOf(game, "again", document);
     CHECK_EQ(again.isLost ? again.notes : "", "");
     CHECK_EQ(again.own, worse.own);
@@ -1074,6 +1082,18 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK_EQ(again.mistake, "none");
     // It can name a unit by its place.
     CHECK_EQ(again.keptPlaces, 8);
+
+    // Bays for vehicles, whose side a save gives by its number: the same as the original's, and as itself read back.
+    PutSolo(game, "bays", "mis0202", "mis0202", [](std::string&, std::string&) {});
+    const SoloCopy bays = CopyOf(game, "bays");
+    CHECK(bays.script.contains("OwnPass;"));
+    CHECK(!bays.isLost);
+    CHECK(!bays.notes.contains("objectChangeSides"));
+    MapDocument baysDocument;
+    OpenFinished(baysDocument, game, "copyofbays");
+    const SoloCopy baysAgain = CopyOf(game, "againbays", baysDocument);
+    CHECK_EQ(baysAgain.isLost ? baysAgain.notes : "", "");
+    CHECK_EQ(baysAgain.own, bays.own);
 
     // An own part with a name of the mission's that a unit's script has, and more in the script than it has.
     constexpr std::string_view Theirs =
@@ -1166,6 +1186,11 @@ TEST_CASE("Solo read back: an objective to capture is the script's where that ca
         REQUIRE(part.contains(Pass));
         WriteBytes(own, part.replace(part.find(Pass), Pass.size(), "function Unused;"));
         CHECK(savesCheck());
+        // Read back, that check is one of an objective for the events: the script has no more than a save writes.
+        MapDocument finished;
+        OpenFinished(finished, game, copy);
+        CHECK(!finished.isScriptLost);
+        CHECK(std::ranges::none_of(finished.map->objectives, &Objective::isByScript));
         return static_cast<int32_t>(mission.Objectives[0].front().Do);
     };
 
