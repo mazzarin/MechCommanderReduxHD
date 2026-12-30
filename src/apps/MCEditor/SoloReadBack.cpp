@@ -1058,55 +1058,47 @@ namespace
             return !ScriptOutline::statementWith(script.functions(), line).has_value();
         }
 
-        /// <summary>
-        /// The words of the units' own scripts and of the files those include, which may be names they share with the
-        /// mission's.
-        /// </summary>
-        std::set<std::string> unitScriptsWords() const
+        /// <summary>The words of some scripts and of the files that those include.</summary>
+        struct ScriptsWords
+        {
+            std::set<std::string> words;
+            /// <summary>False when one of the files isn't there, or isn't where the missions' scripts are.</summary>
+            bool isWhole = true;
+        };
+
+        ScriptsWords wordsOf(std::set<std::string> files, std::string_view folder) const
         {
             // Far past what all of a mission's units include.
             constexpr size_t MostFiles = 1000;
-            std::set<std::string> files;
-            std::vector<std::string> left;
-            const auto add = [&](const std::string& name)
-            {
-                if (files.size() < MostFiles && files.insert(name).second)
-                {
-                    left.push_back(name);
-                }
-            };
-
-            for (const EditorObject* const object : _map.movers)
-            {
-                if (const std::string& script = static_cast<const MoverObject*>(object)->script; !script.empty())
-                {
-                    add(lowerOf(script) + std::string(SCRIPT_EXTENSION));
-                }
-            }
-
-            std::set<std::string> found;
+            ScriptsWords found;
+            std::vector<std::string> left(files.begin(), files.end());
 
             while (!left.empty())
             {
                 const std::string name = std::move(left.back());
                 left.pop_back();
-                const std::optional<std::string> text = gameTextOf(_read, WARRIORS_FOLDER, name, {});
+                const std::optional<std::string> text = gameTextOf(_read, folder, name, {});
 
                 if (!text.has_value())
                 {
+                    found.isWhole = false;
                     continue;
                 }
 
                 for (std::string& word : scriptWords(lowerOf(withoutComments(*text))))
                 {
-                    found.insert(std::move(word));
+                    found.words.insert(std::move(word));
                 }
 
-                for (const std::string& file : MCAblIncludes(*text, WARRIORS_FOLDER))
+                for (const std::string& file : MCAblIncludes(*text, folder))
                 {
-                    if (const std::string path = lowerOf(file); path.starts_with(WARRIORS_FOLDER))
+                    const std::string path = lowerOf(file);
+                    const std::string included = path.starts_with(folder) ? path.substr(folder.size()) : std::string();
+                    found.isWhole = found.isWhole && !included.empty() && files.size() < MostFiles;
+
+                    if (!included.empty() && files.size() < MostFiles && files.insert(included).second)
                     {
-                        add(path.substr(WARRIORS_FOLDER.size()));
+                        left.push_back(included);
                     }
                 }
             }
@@ -1114,7 +1106,26 @@ namespace
             return found;
         }
 
-        /// <summary>Whether no script of the mission's captures a building: neither its own nor its units'.</summary>
+        /// <summary>The words of the units' own scripts, which may be names they share with the mission's.</summary>
+        std::set<std::string> unitScriptsWords() const
+        {
+            std::set<std::string> scripts;
+
+            for (const EditorObject* const object : _map.movers)
+            {
+                if (const std::string& script = static_cast<const MoverObject*>(object)->script; !script.empty())
+                {
+                    scripts.insert(lowerOf(script) + std::string(SCRIPT_EXTENSION));
+                }
+            }
+
+            return wordsOf(std::move(scripts), WARRIORS_FOLDER).words;
+        }
+
+        /// <summary>
+        /// Whether no script of the mission's captures a building: neither its own, with the map maker's part of it, nor its
+        /// units'.
+        /// </summary>
         bool isPlayerAlone() const
         {
             constexpr std::array<std::string_view, 2> Captures = {"setcaptured", "ordercapture"};
@@ -1124,8 +1135,15 @@ namespace
                                            [&line](std::string_view call) { return line.text.contains(call); });
             };
 
-            return std::ranges::none_of(Captures, [this](std::string_view call)
-                                        { return _unitsWords.contains(std::string(call)); }) &&
+            const auto hasNone = [&Captures](const std::set<std::string>& words)
+            {
+                return std::ranges::none_of(Captures, [&words](std::string_view call)
+                                            { return words.contains(std::string(call)); });
+            };
+
+            const ScriptsWords part =
+                _script.ownPart.empty() ? ScriptsWords() : wordsOf({_script.ownPart}, MISSIONS_FOLDER);
+            return part.isWhole && hasNone(part.words) && hasNone(_unitsWords) &&
                    std::ranges::none_of(_script.lines, captures);
         }
 

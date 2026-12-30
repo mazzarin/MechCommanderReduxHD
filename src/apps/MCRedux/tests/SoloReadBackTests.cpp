@@ -1472,6 +1472,27 @@ TEST_CASE("Solo read back: an objective to capture is the script's where that ca
                                  "            endif;\r\n\r\n");
                          }),
              static_cast<int32_t>(MCObjectiveKind::ByEvents));
+
+    // So where its map maker's own part does, in a file which that includes.
+    const std::string own = std::format("handed{}", NumberSuffix);
+    PutSolo(
+        game, "handed", "mis0206", "mis0206",
+        [&own](std::string&, std::string& script)
+        {
+            Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", own));
+            Put(script, "            //---------------------------------------\r\n            // Structure",
+                "            OwnPass;\r\n");
+        },
+        {{own + "_own.abi", "#include_ \"zzhand.abi\"\r\nfunction OwnPass;\r\ncode\r\n    Hand;\r\nendfunction;\r\n"},
+         {"zzhand.abi", "function Hand;\r\ncode\r\n    if (gametime > 600.0) then\r\n        setCaptured(193888);\r\n"
+                        "    endif;\r\nendfunction;\r\n"}});
+    MapDocument handed;
+    OpenSolo(handed, "handed");
+    const MCMissionSource mission = missionOf(*handed.map);
+    REQUIRE(!mission.Objectives[0].empty());
+    CHECK_EQ(static_cast<int32_t>(mission.Objectives[0].front().Do), static_cast<int32_t>(MCObjectiveKind::ByEvents));
+    // Its file stays as it is, so what decides the objective is the map maker's to write, and that is said.
+    CHECK(NotesOf(handed).contains("Your copy cannot decide them: make events that do."));
 }
 
 /// <summary>A script that couldn't be looked through isn't one without a mistake: which file isn't there is said.</summary>
