@@ -39,7 +39,6 @@ namespace
     using MCWords = MCClassicLetters::MCWords;
     using MCMenuSounds::ClickSound;
     using MCMenuSounds::PickedUpSound;
-    using MCMenuSounds::PilotPickedSpeech;
     using MCMenuSounds::PlacedSound;
     using MCMenuSounds::RefusedSound;
     using MCMenuSounds::TabSound;
@@ -782,7 +781,7 @@ void MCTradeClassic::ListMouse(int list, int kind, int x, int y, int button)
 
     if (held->Row.Warrior != nullptr)
     {
-        PlayPilotSpeech(held->Row.Warrior->PilotAudio, PilotPickedSpeech);
+        PlayPilotPicked(held->Row.Warrior->PilotAudio, held->Row.Warrior->Callsign);
     }
     else
     {

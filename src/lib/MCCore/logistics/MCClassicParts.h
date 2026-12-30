@@ -148,6 +148,9 @@ namespace MCClassicParts
 
     /// <summary>A MechWarrior's speech <paramref name="speech"/> in their voice <paramref name="audio"/>.</summary>
     void PlayPilotSpeech(const std::string& audio, int32_t speech);
+    /// <summary>A MechWarrior picked up, in their voice <paramref name="audio"/>: their name, unless the voice is
+    /// another's (MCSoundSystem::PlayPilotPicked).</summary>
+    void PlayPilotPicked(const std::string& audio, const std::string& callsign);
 
     /// <summary>
     /// Port-only: the picture <paramref name="source"/> (<paramref name="width"/> x <paramref name="height"/>) at

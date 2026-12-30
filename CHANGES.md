@@ -611,6 +611,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Escape answers a yes-or-no question with CANCEL; it used to answer OK, so Escape on "Are you sure you want to exit?"
   left the game, and at the 'Mech bay's refit question took the damaged parts off (OB-074). A message with one button
   still closes with Escape.
+- **Redux HD.** A MechWarrior of a fan campaign who has another's voice no longer says the other's name when picked up in
+  CLASSIC, or before a message on the radio. In Prometheus, Cleopatra and Leya both said "This is Isis."
 - **Redux HD.** CHANGE FORCE after a lost mission opens the briefing with the units you dropped still in their slots. The
   original emptied them.
 - A campaign with weapons and sensors of its own (LosTech's) keeps the spare ones. A save, a mission's start and its

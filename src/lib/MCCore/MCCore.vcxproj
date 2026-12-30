@@ -771,6 +771,7 @@
     <ClCompile Include="save\MCSaveText.cpp" />
     <ClCompile Include="sound\MCHdAudio.cpp" />
     <ClCompile Include="sound\MCMusicAhead.cpp" />
+    <ClCompile Include="sound\MCPilotVoices.cpp" />
     <ClCompile Include="sound\MCRadio.cpp" />
     <ClCompile Include="sound\MCRadioMessage.cpp" />
     <ClCompile Include="sound\MCSoundSystem.cpp" />
@@ -1494,6 +1495,7 @@
     <ClInclude Include="sound\MCHdAudio.h" />
     <ClInclude Include="sound\MCMenuSounds.h" />
     <ClInclude Include="sound\MCMusicAhead.h" />
+    <ClInclude Include="sound\MCPilotVoices.h" />
     <ClInclude Include="sound\MCRadio.h" />
     <ClInclude Include="sound\MCRadioMessage.h" />
     <ClInclude Include="sound\MCSoundSystem.h" />

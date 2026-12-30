@@ -400,6 +400,14 @@ void MCClassicParts::PlayPilotSpeech(const std::string& audio, int32_t speech)
     }
 }
 
+void MCClassicParts::PlayPilotPicked(const std::string& audio, const std::string& callsign)
+{
+    if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
+    {
+        sound->PlayPilotPicked(audio, callsign);
+    }
+}
+
 void MCClassicParts::PaintIconEdge(MCPainter& painter, int width, int height)
 {
     painter.Line(0, 0, width - 1, 0, IconEdge);

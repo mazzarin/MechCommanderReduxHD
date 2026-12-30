@@ -43,11 +43,11 @@ namespace
     using MCClassicParts::MouseRelease;
     using MCClassicParts::MouseWheel;
     using MCClassicParts::NowMs;
+    using MCClassicParts::PlayPilotPicked;
     using MCClassicParts::PlayPilotSpeech;
     using MCClassicParts::RightButton;
     using MCClassicTokens::Scroll::RepeatMs;
     using MCMenuSounds::PickedUpSound;
-    using MCMenuSounds::PilotPickedSpeech;
     using MCMenuSounds::PilotSpeech;
     using MCMenuSounds::PlacedSound;
     using MCMenuSounds::RefusedSound;
@@ -745,7 +745,7 @@ void MCMechBayClassic::InventoryMouse(int kind, int x, int y, int button)
 
     if (row->Warrior != nullptr)
     {
-        PlayPilotSpeech(row->Warrior->PilotAudio, PilotPickedSpeech);
+        PlayPilotPicked(row->Warrior->PilotAudio, row->Warrior->Callsign);
 
         // Dragged, the MechWarrior is assigned (release 12's): it leaves the list.
         if (!right)
@@ -930,7 +930,7 @@ void MCMechBayClassic::MechRowMouse(int kind, int x, int y, int button, const st
         // The MechWarrior off the 'Mech: their panel left blank under the icon.
         if (const std::shared_ptr<MCLogWarrior> pilot = MCClassicParts::PilotOf(*mech); pilot != nullptr)
         {
-            PlayPilotSpeech(pilot->PilotAudio, PilotPickedSpeech);
+            PlayPilotPicked(pilot->PilotAudio, pilot->Callsign);
         }
 
         const auto [iconX, iconY] = _Host.IconAt(IconFromMouse);

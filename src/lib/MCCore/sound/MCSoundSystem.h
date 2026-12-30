@@ -299,6 +299,12 @@ public:
     /// <summary>Plays a speech wave (packet <paramref name="speechId"/> of <paramref name="fileName"/>.pak) on the
     /// pilot speech channel, in logistics.</summary>
     int32_t PlayPilotSpeech(std::string_view fileName, int32_t speechId);
+    /// <summary>
+    /// A MechWarrior picked up (MCMenuSounds::PilotPickedSpeech): "This is Isis." in their voice
+    /// <paramref name="fileName"/>. Port fix (Redux HD): one whose voice is another's, as many of the fan campaigns'
+    /// are, takes the order instead ("Leave it to me, sir."), and gives no name.
+    /// </summary>
+    int32_t PlayPilotPicked(std::string_view fileName, std::string_view callsign);
     /// <summary>An ABL script's music request.</summary>
     void PlayAblDigitalMusic(int32_t musicId);
     /// <summary>Stops the music (with sound on).</summary>
@@ -369,6 +375,8 @@ public:
     int32_t LastBettyId = 0;
 
 private:
+    /// <summary>PlayPilotSpeech's work, and PlayPilotPicked's with the MechWarrior's callsign.</summary>
+    int32_t PlayPilotLine(std::string_view fileName, int32_t speechId, std::optional<std::string_view> callsign);
     /// <summary>Loads sound bite <paramref name="biteId"/>'s wave from the sound file into
     /// <see cref="Sounds"/>.</summary>
     /// <returns>Whether its packet was there (and not empty).</returns>

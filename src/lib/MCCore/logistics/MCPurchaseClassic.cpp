@@ -144,12 +144,12 @@ namespace
     using MCClassicParts::MouseRelease;
     using MCClassicParts::MouseWheel;
     using MCClassicParts::NowMs;
+    using MCClassicParts::PlayPilotPicked;
     using MCClassicParts::PlayPilotSpeech;
     using MCClassicParts::RightButton;
     using MCClassicTokens::Scroll::RepeatMs;
     using MCMenuSounds::ClickSound;
     using MCMenuSounds::PickedUpSound;
-    using MCMenuSounds::PilotPickedSpeech;
     using MCMenuSounds::PilotSpeech;
     using MCMenuSounds::PlacedSound;
     using MCMenuSounds::RefusedSound;
@@ -641,7 +641,7 @@ void MCPurchaseClassic::InventoryMouse(int kind, int x, int y, int button)
 
     if (row->Warrior != nullptr)
     {
-        PlayPilotSpeech(row->Warrior->PilotAudio, PilotPickedSpeech);
+        PlayPilotPicked(row->Warrior->PilotAudio, row->Warrior->Callsign);
     }
     else
     {
@@ -758,7 +758,7 @@ void MCPurchaseClassic::StoreMouse(int kind, int x, int y, int button)
 
     if (row->Pilot != nullptr)
     {
-        PlayPilotSpeech(row->Pilot->PilotAudio, PilotPickedSpeech);
+        PlayPilotPicked(row->Pilot->PilotAudio, row->Pilot->Callsign);
     }
     else
     {

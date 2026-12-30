@@ -12,6 +12,7 @@
 #include "gui/MCScreenChange.h"
 #include "iface/MCInterfaceTypes.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
@@ -56,11 +57,15 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCRoomEnd.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 #include "platform/MCRenderer.h"
 #include "sound/MCMenuSounds.h"
+#include "sound/MCPilotVoices.h"
+#include "sound/MCRadio.h"
+#include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCMenusStyle.h"
@@ -3396,6 +3401,139 @@ TEST_CASE_ISOLATED("game: a MechWarrior whose voice lacks the line is picked up 
         Drag(SpareGood, Nowhere);
         CHECK(said.Take().contains(pickedUp));
         CHECK(!SoundSystem()->IsChannelPlaying(PILOT_SPEECH_CHANNEL));
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a MechWarrior whose voice is another's, as Prometheus's Cleopatra and Leya have Isis's, gives
+/// no name: picked up in CLASSIC they take the order ("Leave it to me, sir."), and on the radio they say their message
+/// alone. Isis says hers. Red before: "This is Isis." from all three.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior with another's voice doesn't give the other's name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Voice = "pilote";
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    static_cast<void>(StartingCompany());
+    SetUpMechBay();
+    EmptyFirst();
+    MCSoundSystem& sound = *SoundSystem();
+    MCPacketFile voice;
+    REQUIRE(voice.Open(GamePath(CDsoundPath, Voice, ".pak")) == 0);
+    const auto line = [&voice](int32_t packet)
+    {
+        REQUIRE(voice.SeekPacket(packet) == 0);
+        std::vector<uint8_t> wave(static_cast<size_t>(voice.GetPacketSize()));
+        voice.ReadPacket(packet, wave);
+        return wave;
+    };
+
+    const std::vector<uint8_t> hereIsis = line(MCPilotVoices::NameHereLine);
+    const std::vector<uint8_t> thisIsIsis = line(MCPilotVoices::ThisIsNameLine);
+    const std::vector<uint8_t> orderTaken = line(MCPilotVoices::OrderTakenLine);
+    CHECK(!MCPilotVoices::SaysAnothersCallsign(orderTaken, "CLEO"));
+    // The tests' games run without sound, and a radio without it queues nothing.
+    UseSound = 1;
+
+    struct MCSpeaker
+    {
+        std::string_view Callsign;
+        bool Isis;
+    };
+
+    // The files write callsigns in capitals; Isis in any case is Isis.
+    for (const MCSpeaker& speaker : {MCSpeaker{"CLEO", false}, MCSpeaker{"ISIS", true}, MCSpeaker{"Isis", true}})
+    {
+        const MCTest::Scope who(std::string(speaker.Callsign));
+
+        for (const MCLogWarriorList* list : {GlobalLog()->WarriorList.get(), GlobalLog()->AssignedWarriorList.get()})
+        {
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
+            {
+                warrior->PilotAudio = Voice;
+                warrior->Callsign = speaker.Callsign;
+            }
+        }
+
+        for (const std::shared_ptr<MCPurPilotData>& sold : GlobalLog()->PurPilotList->Pilots)
+        {
+            // On sale, the one SetUpMechBay hired too: the store has no other.
+            sold->Status = MCPurPilotData::ForHire;
+            sold->PilotAudio = Voice;
+            sold->Callsign = speaker.Callsign;
+        }
+
+        const std::vector<uint8_t>& pickedUp = speaker.Isis ? thisIsIsis : orderTaken;
+        const auto picksUp = [&](std::string_view from, const MCOnPage& pilot)
+        {
+            const MCTest::Scope scope(std::string{from});
+            sound.PilotLogisticsSpeech.clear();
+            Drag(pilot, Nowhere);
+            CHECK(sound.PilotLogisticsSpeech == pickedUp);
+        };
+
+        for (const MCPlanningTab page : {MCPlanningTab::Purchasing, MCPlanningTab::MechBay})
+        {
+            const MCTest::Scope scope(page == MCPlanningTab::MechBay ? "the 'MECH BAY" : "PURCHASING");
+            OpenShelf(page, MCShelf::Pilots);
+            SettleSales();
+
+            if (page == MCPlanningTab::MechBay)
+            {
+                // The empty 'Mech worked on: a crewed one greys the spares out.
+                Click(ForceUnit(0));
+            }
+
+            picksUp("the inventory", SpareGood);
+
+            if (page == MCPlanningTab::Purchasing)
+            {
+                picksUp("the store", StoreRow);
+            }
+            else
+            {
+                picksUp("a 'Mech", ForcePilot(1));
+            }
+        }
+
+        // The radio: a message in which the pilot may say who he is first, so many times that he would have.
+        constexpr int32_t Messages = 200;
+        std::expected<std::unique_ptr<MCRadio>, int32_t> radio = MCRadio::Create(sound, Voice, "");
+        REQUIRE(radio.has_value());
+        const auto pilot = std::make_shared<MCMechWarrior>();
+        pilot->Callsign = speaker.Callsign;
+        (*radio)->Owner = pilot;
+        const auto named = std::ranges::find_if(sound.RadioMessageInfo, &MCRadioMessageInfo::PilotIdentifiesSelf);
+        REQUIRE(named != sound.RadioMessageInfo.end());
+        const auto type = static_cast<MCRadioMessageType>(named - sound.RadioMessageInfo.begin());
+        int32_t names = 0;
+        int32_t said = 0;
+
+        for (int32_t i = 0; i < Messages; i++)
+        {
+            sound.RadioQueue.Clear();
+
+            if ((*radio)->PlayMessage(type); sound.RadioQueue.Size() == 0)
+            {
+                continue;
+            }
+
+            const std::vector<std::vector<uint8_t>>& fragments = sound.RadioQueue.At(0).Fragments;
+            REQUIRE(!fragments.empty());
+            names += static_cast<int32_t>(std::ranges::count(fragments, hereIsis) +
+                                          std::ranges::count(fragments, thisIsIsis));
+            said += fragments.back() != hereIsis && fragments.back() != thisIsIsis ? 1 : 0;
+        }
+
+        sound.RadioQueue.Clear();
+        CHECK(said > 0);
+        CHECK_EQ(names > 0, speaker.Isis);
     }
 }
 

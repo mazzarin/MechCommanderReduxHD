@@ -15,6 +15,7 @@
 #include "object/MCMechWarrior.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSmacker.h"
+#include "sound/MCPilotVoices.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
@@ -348,18 +349,20 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
 
         if (roll < 45)
         {
-            idPacket = 10;
+            idPacket = MCPilotVoices::ThisIsNameLine;
         }
 
         if (roll < 30)
         {
-            idPacket = 9;
+            idPacket = MCPilotVoices::NameHereLine;
         }
 
         if (idPacket != 0)
         {
             // The original gave up on the message when the radio heap was full; the port's memory isn't.
-            if (std::optional<std::vector<uint8_t>> id = LoadPacket(*RadioFile, idPacket); id.has_value())
+            // Port fix (Redux HD): and a pilot with another's voice, as many of the fan campaigns' have, gives no name.
+            if (std::optional<std::vector<uint8_t>> id = LoadPacket(*RadioFile, idPacket);
+                id.has_value() && !MCPilotVoices::SaysAnothersCallsign(*id, owner->Callsign))
             {
                 message->Fragments.push_back(std::move(*id));
             }

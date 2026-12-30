@@ -17,6 +17,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
 #include "linkup/MCFidpMessage.h"
@@ -85,6 +86,8 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "sound/MCPilotVoices.h"
+#include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
@@ -10030,6 +10033,29 @@ namespace
         Settle();
     }
 
+    /// <summary>
+    /// Gives the spare MechWarriors Isis's voice and another's name.
+    /// </summary>
+    /// <returns>What one then says picked up: the order's taking, not "This is Isis."</returns>
+    std::vector<uint8_t> GiveIsisVoice()
+    {
+        constexpr std::string_view Voice = "pilote";
+
+        for (const std::shared_ptr<MCLogWarrior>& spare : GlobalLog()->WarriorList->Warriors)
+        {
+            spare->PilotAudio = Voice;
+            spare->Callsign = "CLEO";
+        }
+
+        MCPacketFile voice;
+        REQUIRE(voice.Open(GamePath(CDsoundPath, Voice, ".pak")) == 0);
+        REQUIRE(voice.SeekPacket(MCPilotVoices::OrderTakenLine) == 0);
+        std::vector<uint8_t> line(static_cast<size_t>(voice.GetPacketSize()));
+        voice.ReadPacket(MCPilotVoices::OrderTakenLine, line);
+        SoundSystem()->PilotLogisticsSpeech.clear();
+        return line;
+    }
+
     void ClassicMove(std::pair<int32_t, int32_t> at)
     {
         MCClassicStage::StageMove(at.first, at.second);
@@ -10137,8 +10163,11 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     {
         ClassicClick(TradeTabs[kind]);
         REQUIRE_EQ(static_cast<size_t>(page.ShownTab()), kind);
+        const std::vector<uint8_t> pickedUp = GiveIsisVoice();
         ClassicDrag(TradeOwnRow, TradeGiveSlot);
         REQUIRE_EQ(things(MCSide::Give), size_t{1});
+        CHECK((SoundSystem()->PilotLogisticsSpeech == pickedUp) ==
+              (page.ShownTab() == MCClassicInventory::MCTab::Pilots));
 
         for (size_t open = 0; open < TradeTabs.size(); open++)
         {

@@ -25,7 +25,9 @@
 #include "platform/MCFlac.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCHdAudio.h"
+#include "sound/MCMenuSounds.h"
 #include "sound/MCMusicAhead.h"
+#include "sound/MCPilotVoices.h"
 #include "sprite/MCWeather.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -1629,6 +1631,17 @@ void MCSoundSystem::StopDigitalMusic()
 
 int32_t MCSoundSystem::PlayPilotSpeech(std::string_view fileName, int32_t speechId)
 {
+    return PlayPilotLine(fileName, speechId, std::nullopt);
+}
+
+int32_t MCSoundSystem::PlayPilotPicked(std::string_view fileName, std::string_view callsign)
+{
+    return PlayPilotLine(fileName, MCMenuSounds::PilotPickedSpeech, callsign);
+}
+
+int32_t MCSoundSystem::PlayPilotLine(std::string_view fileName, int32_t speechId,
+                                     std::optional<std::string_view> callsign)
+{
     if (OnAsked)
     {
         OnAsked({.Kind = MCAskedSound::MCKind::PilotSpeech, .Id = static_cast<uint32_t>(speechId)});
@@ -1656,6 +1669,20 @@ int32_t MCSoundSystem::PlayPilotSpeech(std::string_view fileName, int32_t speech
 
     std::vector<uint8_t> speech(static_cast<size_t>(speechFile.GetPacketSize()), 0);
     speechFile.ReadPacket(speechId, speech);
+
+    if (callsign.has_value() && MCPilotVoices::SaysAnothersCallsign(speech, *callsign))
+    {
+        speechId = MCPilotVoices::OrderTakenLine;
+        result = speechFile.SeekPacket(speechId);
+
+        if (result != 0)
+        {
+            return result;
+        }
+
+        speech.assign(static_cast<size_t>(speechFile.GetPacketSize()), 0);
+        speechFile.ReadPacket(speechId, speech);
+    }
 
     // Port fix (Redux HD): a voice with no such line says nothing, as Betty's and the effects' do. The voices of the
     // MechWarriors DSC Raid starts with (crewa to crewe, epilot) keep an empty packet for the line of one picked up,
