@@ -129,6 +129,20 @@ namespace
                                       : std::format("{}: {}, {} of which {} a save.\n", name, count, stopping, stop);
     }
 
+    /// <summary>"river.mpk" or "river.sol": a match map and a solo mission can both be called river.</summary>
+    std::string savedAs(const MapListing& map)
+    {
+        const std::string name = map.room.empty() ? std::string(map.name.GetString()) : map.room;
+        const std::string path = map.match.value_or(true) ? roomFileOf(name) : saveFileOf(name);
+        return path.substr(path.find_last_of('\\') + 1);
+    }
+
+    /// <summary>Whether <paramref name="map"/>'s room file has the name of another's of <paramref name="maps"/>.</summary>
+    bool sharesRoom(const std::vector<MapListing>& maps, const MapListing& map)
+    {
+        return std::ranges::count(maps, map.room, &MapListing::room) > 1;
+    }
+
     /// <summary>
     /// The map of <paramref name="maps"/> that <paramref name="name"/> is: one of the map maker's own, or by its room
     /// file's name, its ground's or what the game calls it, in that order; or why there is none.
@@ -147,14 +161,6 @@ namespace
         const auto roomOf = [](const MapListing& map) { return std::string_view(map.room); };
         // The game's names are the editor's text, and a command line is UTF-8.
         const auto titleOf = [](const MapListing& map) { return utf8(map.title.c_str()); };
-        // "river.mpk" or "river.sol": a match map and a solo mission can both be called river.
-        const auto savedAs = [](const MapListing& map)
-        {
-            const std::string name = map.room.empty() ? std::string(map.name.GetString()) : map.room;
-            const std::string path = map.match.value_or(true) ? roomFileOf(name) : saveFileOf(name);
-            return path.substr(path.find_last_of('\\') + 1);
-        };
-
         std::vector<MapListing> found = named(fileOf);
 
         if (found.size() != 1 || !found.front().own)
@@ -170,9 +176,9 @@ namespace
 
             for (const MapListing& map : found)
             {
-                const bool isShared = std::ranges::count(found, map.room, &MapListing::room) > 1;
-                rooms += std::format("{}{}{}", rooms.empty() ? "" : ", ", isShared ? savedAs(map) : map.room,
-                                     map.title.empty() ? std::string() : std::format(" ({})", titleOf(map)));
+                rooms +=
+                    std::format("{}{}{}", rooms.empty() ? "" : ", ", sharesRoom(found, map) ? savedAs(map) : map.room,
+                                map.title.empty() ? std::string() : std::format(" ({})", titleOf(map)));
             }
 
             return std::unexpected(std::format("{} has {} missions: {}. Name one of them.", name, found.size(), rooms));
@@ -430,7 +436,7 @@ std::string whyMapStays(const CommandMap& open)
                              : open.added         ? std::string("is an added map, in the Maps folder")
                                                   : std::string("is a map of the game's own");
     return std::format("{} {}, which stays as it is. Make a copy to change: --map new NAME --from {}", open.name, what,
-                       open.name);
+                       open.called);
 }
 
 std::vector<MCMapProblem> CommandMap::problems()
@@ -625,6 +631,7 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
 
     // The game's go by their room files: a ground may have several missions, and is often called something else.
     command.name = listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
+    command.called = !listing->room.empty() && sharesRoom(maps, *listing) ? savedAs(*listing) : command.name;
 
     if (const CommandResult<void> turn = toWrite ? command.takeTurn(command.name) : CommandResult<void>(); !turn)
     {
@@ -913,7 +920,7 @@ CommandReport newCommand(const CommandOptions& options)
     // A copy brings the map maker's own script, which isn't to go over another. A new map has none, but may take one that
     // was written for it.
     const CommandResult<std::optional<std::vector<uint8_t>>> ownScript =
-        ownScriptFor(open, options.name, options.from + OWN_SCRIPT_SUFFIX);
+        ownScriptFor(open, options.name, open.name + OWN_SCRIPT_SUFFIX);
     // All of the map it copies is read: others may have it.
     open.turn.reset();
 

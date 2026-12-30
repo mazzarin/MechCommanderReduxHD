@@ -921,6 +921,7 @@ TEST_CASE("Finished map: a match map and a solo mission of one name are told apa
     CHECK(both.ends_with("), river.sol. Name one of them.\n"));
     CHECK(Run({"show", "river.mpk"}).Text.contains("a match map"));
     CHECK(Run({"show", "river.sol"}).Text.contains("a single-player map"));
+    CHECK(Run({"build", "river.sol"}).Text.ends_with("--from river.sol\n"));
     const Ran copied = Run({"new", "mycopy", "--from", "river.sol"});
     CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
     CHECK(MCReadMission(Bytes(game.TextPath("mycopy"))).Mission.Kind == MCMissionKind::Solo);
