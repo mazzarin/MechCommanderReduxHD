@@ -22,6 +22,11 @@ struct ScriptToCarry
     std::set<size_t> last;
     /// <summary>The names the units' own scripts use, in small letters: those the mission's script shares with them.</summary>
     std::set<std::string> used;
+    /// <summary>
+    /// The others of the mission's script that they have too: a unit's script can have a variable for all by such a name, so
+    /// the own part's are called something else.
+    /// </summary>
+    std::set<std::string> taken;
 };
 
 /// <summary>The own part's file, and what of the script it couldn't take.</summary>
@@ -31,7 +36,8 @@ struct CarriedPart
     std::optional<std::string> text;
     /// <summary>
     /// False when a function does one of the things to carry and nothing the own part has calls it, when a value may come
-    /// from a check that does more than give it, or when two of its functions can't share a variable as the script's do.
+    /// from a check that does more than give it, when two of its functions can't share a variable as the script's do, or
+    /// when the units' scripts ask for one that the copy's script keeps to itself.
     /// </summary>
     bool isWhole = true;
 };

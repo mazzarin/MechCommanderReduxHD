@@ -99,6 +99,12 @@ bool ScriptOutline::declaresSame(const ScriptName& name) const
            own->get().isKept == name.isKept;
 }
 
+bool ScriptOutline::hides(const ScriptName& name) const
+{
+    const MCOptionalRef<const ScriptName> own = nameOf(name.name);
+    return name.isEveryones && own.has_value() && !own->get().isEveryones;
+}
+
 bool ScriptOutline::isScratch(std::string_view name) const
 {
     const MCOptionalRef<const ScriptName> own = nameOf(name);

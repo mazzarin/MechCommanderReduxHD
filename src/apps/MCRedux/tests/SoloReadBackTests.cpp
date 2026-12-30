@@ -197,8 +197,11 @@ namespace
         std::ranges::for_each(deed.otherwise, [&lines](const ScriptDeed& one) { AddDeedLines(one, lines); });
     }
 
-    /// <summary>The own part that a save's script, <paramref name="saved"/>, gets for what only <paramref name="original"/> does.</summary>
-    CarriedPart CarriedOf(const std::string& original, const std::string& saved)
+    /// <summary>
+    /// The own part that a save's script, <paramref name="saved"/>, gets for what only <paramref name="original"/> does, where
+    /// the units' scripts have the names <paramref name="taken"/> too.
+    /// </summary>
+    CarriedPart CarriedOf(const std::string& original, const std::string& saved, std::set<std::string> taken = {})
     {
         const GameFileReader readOriginal = ReaderOf(original);
         const GameFileReader readSaved = ReaderOf(saved);
@@ -215,7 +218,7 @@ namespace
         const ScriptMeaning own(script, numbers());
         const ScriptMeaning other(copy, numbers());
         const ScriptOutline outline(script);
-        ScriptToCarry carry;
+        ScriptToCarry carry{.lines = {}, .last = {}, .used = {}, .taken = std::move(taken)};
 
         for (const ScriptDifference& difference : scriptDifferences(own.parts(), other.parts()).onlyFirst)
         {
@@ -852,6 +855,15 @@ endmodule.
         CHECK_EQ(std::format("{}: {}", written.what,
                              PlayedPasses(withOwnPart(saved, ownScriptOfText(*carried.text)), *carried.text)),
                  std::format("{}: {}", written.what, written.returned));
+
+        // It does the same where a unit's script has a variable for all by the name of one of its own.
+        const CarriedPart beside = CarriedOf(original, saved, {"visits", "wins", "seconds"});
+        REQUIRE(beside.text.has_value());
+        CHECK(!beside.text->contains("eternal integer Visits"));
+        CHECK(!beside.text->contains("eternal integer Wins"));
+        CHECK_EQ(std::format("{}: {}", written.what,
+                             PlayedPasses(withOwnPart(saved, ownScriptOfText(*beside.text)), *beside.text)),
+                 std::format("{}: {}", written.what, written.returned));
     }
 
     // One of the save's own names, kept from pass to pass here alone.
@@ -893,6 +905,30 @@ endmodule.
         carriedPart(ScriptOutline(script), ScriptOutline(copy), {.lines = {}, .last = {}, .used = {"signal"}}, "Test");
     REQUIRE(named.text.has_value());
     CHECK(named.text->contains("eternal integer Signal;"));
+
+    // One that a save's script keeps to itself: the own part can declare it for the units, and can't give it a value.
+    std::string shared = saved;
+    constexpr std::string_view Kept = "  static integer Passes;\n";
+    shared.replace(shared.find(Kept), Kept.size(), "  eternal integer Passes;\n");
+    const GameFileReader readShared = ReaderOf(shared);
+    const MissionScript passes(readShared, "mission");
+    const CarriedPart hidden =
+        carriedPart(ScriptOutline(passes), ScriptOutline(copy), {.lines = {}, .last = {}, .used = {"passes"}}, "Test");
+    CHECK(!hidden.isWhole);
+    REQUIRE(hidden.text.has_value());
+    CHECK(hidden.text->contains("eternal integer Passes;"));
+    CHECK(!hidden.text->contains("Passes = "));
+    // Where no unit asks for it, it is the same.
+    CHECK(!carriedPart(ScriptOutline(passes), ScriptOutline(copy), {}, "Test").text.has_value());
+}
+
+/// <summary>A name of a script's is changed wherever it is one, and to none that the script has.</summary>
+TEST_CASE("Solo read back: a script's names are changed where they are names")
+{
+    constexpr std::string_view Text = "// Visits\n  Visits = Visits2 + VISITS; // Visits\n  print(\"Visits\");\n";
+    CHECK_EQ(withNamesAfter(std::string(Text), {"visits"}, "My"),
+             "// Visits\n  MyVisits = Visits2 + MyVISITS; // Visits\n  print(\"Visits\");\n");
+    CHECK_EQ(withNamesAfter("Visits = MyVisits;", {"visits"}, "My"), "MyMyVisits = MyVisits;");
 }
 
 /// <summary>
@@ -1235,6 +1271,71 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
                  : notes,
              "");
     CHECK(!notes.contains("more line"));
+}
+
+/// <summary>
+/// A unit's script can have a variable for all by the name of one that the mission keeps to itself, and it can have one from
+/// the mission that a save's script keeps to itself.
+/// </summary>
+TEST_CASE("Solo read back: a unit's script and the mission's have the same variables in common as before")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-common");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto copyWith = [&game](std::string_view room, std::string_view variable, std::string_view does,
+                                  const std::function<void(std::string & script)>& change)
+    {
+        const std::string guard = std::format("module zzguard : integer;\r\nvar\r\n    static integer Seen;\r\n{}"
+                                              "function Init;\r\ncode\r\nendfunction;\r\ncode\r\n{}"
+                                              "    return (1);\r\nendmodule.\r\n",
+                                              variable, does);
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [&change](std::string& mission, std::string& script)
+                {
+                    constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                    const size_t at = mission.find(Brain);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, Brain.size(), "\"zzguard\"");
+                    change(script);
+                },
+                {{"warriors\\zzguard.abl", guard}});
+        return CopyOf(game, room);
+    };
+
+    // The mission's own Visits is another than the unit's: a function of the mission's counts in it.
+    const SoloCopy visits = copyWith(
+        "visits", "    eternal integer Visits;\r\n", "    Visits = Visits + 1;\r\n",
+        [](std::string& script)
+        {
+            Put(script, "static integer      ScenarioResult;", "integer Visits;\r\n            ");
+            Put(script, "function init", "function Visit;\r\ncode\r\n    Visits = Visits + 1;\r\nendfunction;\r\n\r\n");
+            Put(script, Returning,
+                "            Visit;\r\n            if (Visits == 1) then\r\n                  Flag8 = TRUE;\r\n"
+                "            endif;\r\n\r\n");
+        });
+    CHECK_EQ(visits.isLost ? visits.notes : "", "");
+    CHECK_EQ(visits.mistake, "none");
+    CHECK(visits.own.contains("Flag8 = TRUE;"));
+    CHECK(!visits.own.contains("eternal integer Visits;"));
+
+    // A save's script keeps the player's level to itself.
+    const SoloCopy level = copyWith("level", "", "    Seen = VictoryLevel;\r\n",
+                                    [](std::string& script)
+                                    {
+                                        constexpr std::string_view Level = "static integer      VictoryLevel;";
+                                        const size_t at = script.find(Level);
+                                        REQUIRE(at != std::string::npos);
+                                        script.replace(at, Level.size(), "eternal integer     VictoryLevel;");
+                                    });
+    CHECK(level.isLost);
+    CHECK(level.notes.contains("A part of the script needs another part that the editor cannot copy."));
+    CHECK_EQ(level.mistake, "none");
+    CHECK(level.own.contains("eternal integer VictoryLevel;"));
 }
 
 /// <summary>

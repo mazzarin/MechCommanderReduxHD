@@ -604,6 +604,31 @@ std::vector<std::string> scriptWords(std::string_view text)
     return words;
 }
 
+std::string withNamesAfter(const std::string& text, const std::set<std::string>& names, std::string_view before)
+{
+    // As long as the text, with blanks for its comments.
+    const std::string read = lowerOf(withoutComments(text));
+    const std::vector<std::string> words = scriptWords(read);
+    const std::set<std::string_view> taken(words.begin(), words.end());
+    std::string added(before);
+
+    while (std::ranges::any_of(names, [&](const std::string& name) { return taken.contains(lowerOf(added) + name); }))
+    {
+        added += before;
+    }
+
+    std::string renamed;
+
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = wordEnd(read, at);
+        renamed += (names.contains(read.substr(at, end - at)) ? added : std::string()) + text.substr(at, end - at);
+        at = end;
+    }
+
+    return renamed;
+}
+
 std::optional<std::vector<std::string>> partsOf(std::string_view text, std::string_view form)
 {
     constexpr char AnyNumber = '?';

@@ -690,12 +690,15 @@ namespace
             std::erase_if(carry.lines, [&](size_t line) { return isFrame(outline, copy, line); });
             leaveReturns(outline, carry.lines);
             putInOrder(own, saved, outline, carry);
-            std::ranges::copy_if(_unitsWords, std::inserter(carry.used, carry.used.end()),
-                                 [&outline](const std::string& word)
-                                 {
-                                     const MCOptionalRef<const ScriptName> name = outline.nameOf(word);
-                                     return name.has_value() && name->get().isEveryones;
-                                 });
+
+            for (const std::string& word : _unitsWords)
+            {
+                if (const MCOptionalRef<const ScriptName> name = outline.nameOf(word); name.has_value())
+                {
+                    (name->get().isEveryones ? carry.used : carry.taken).insert(word);
+                }
+            }
+
             keepOwnPart(outline, copy, carry);
             noteOrder(differences.moved);
             noteSavesOwn(differences, outline, written);
@@ -1172,7 +1175,7 @@ namespace
                 for (const std::string& name : carry.used)
                 {
                     if (const ScriptName& own = *outline.nameOf(name);
-                        !copy.declaresSame(own) && !std::ranges::contains(theirWords, name))
+                        (!copy.declaresSame(own) || copy.hides(own)) && !std::ranges::contains(theirWords, name))
                     {
                         undeclared.push_back(own.said);
                     }

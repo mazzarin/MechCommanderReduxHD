@@ -35,6 +35,8 @@ namespace
     constexpr size_t MOST_GIVERS = 1'000'000;
     /// <summary>How a variable is kept that all functions have.</summary>
     constexpr std::string_view SHARED = "eternal";
+    /// <summary>What comes before the name of one that a unit's script has another for.</summary>
+    constexpr std::string_view RENAMED = "Carried";
 
     /// <summary>Where the statements stand: in the first pass's block, and in the function itself.</summary>
     constexpr size_t START_INDENT = 15;
@@ -285,7 +287,15 @@ namespace
                 text += passText(declared, lastNames);
             }
 
-            return _last.empty() ? text : text + "\n" + lastText(declared, lastNames);
+            text += _last.empty() ? std::string() : "\n" + lastText(declared, lastNames);
+            // Those of the script that it shares with no unit: here, they are for all.
+            std::set<std::string> renamed;
+            std::ranges::set_intersection(_shared, _carry.taken, std::inserter(renamed, renamed.end()));
+            return renamed.empty()
+                       ? text
+                       : std::format("// The units' scripts have names of these too: here, those start with {}.\n",
+                                     RENAMED) +
+                             withNamesAfter(text, renamed, RENAMED);
         }
 
     private:
@@ -601,11 +611,14 @@ namespace
             return line;
         }
 
-        /// <summary>Whether <paramref name="name"/> is one of the script's that a save's doesn't have, or has for something else.</summary>
+        /// <summary>
+        /// Whether <paramref name="name"/> is one of the script's that a save's doesn't have, or has for something else: for
+        /// itself alone too, where the units' scripts ask for it.
+        /// </summary>
         bool isOwn(const std::string& name) const
         {
             const MCOptionalRef<const ScriptName> own = _original.nameOf(name);
-            return own.has_value() && !_copy.declaresSame(*own);
+            return own.has_value() && (!_copy.declaresSame(*own) || (_copy.hides(*own) && _carry.used.contains(name)));
         }
 
         /// <summary>The names of the mission's script that only <paramref name="function"/>'s code has to declare here.</summary>
@@ -764,7 +777,12 @@ namespace
                 const std::string name = last(_newNames);
                 std::ranges::for_each(declaredWith(name), [this](const std::string& word) { takeName(word); });
 
-                if (const auto givers = _givers.find(name); givers != _givers.end())
+                // The own part declares it for the units' scripts, and its lines have the save's script's.
+                if (_copy.hides(*_original.nameOf(name)))
+                {
+                    _isWhole = false;
+                }
+                else if (const auto givers = _givers.find(name); givers != _givers.end())
                 {
                     // A save's script does that of a name it has for something else too, but for a line that only gives it.
                     const auto isSaves = [this, &name](const Place& place)

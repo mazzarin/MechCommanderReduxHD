@@ -60,6 +60,11 @@ public:
     /// that is, or not.
     /// </summary>
     bool declaresSame(const ScriptName& name) const;
+    /// <summary>
+    /// Whether the script has a name as <paramref name="name"/>, another's for all, and keeps it to itself: the units'
+    /// scripts don't have it, and no line of this one can reach theirs.
+    /// </summary>
+    bool hides(const ScriptName& name) const;
     /// <summary>The places in <see cref="names"/> of those of <paramref name="names"/> it declares, in the script's order.</summary>
     std::set<size_t> placesOf(const std::set<std::string>& names) const;
     /// <summary>Whether <paramref name="name"/> is a variable that has no value until the pass gives it one.</summary>

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -166,6 +167,12 @@ private:
 /// each.
 /// </summary>
 std::vector<std::string> scriptWords(std::string_view text);
+
+/// <summary>
+/// <paramref name="text"/>, a script's, with <paramref name="before"/> in front of each of <paramref name="names"/>, in
+/// small letters, wherever it stands; more than once where a name of the text's is that already.
+/// </summary>
+std::string withNamesAfter(const std::string& text, const std::set<std::string>& names, std::string_view before);
 
 /// <summary>
 /// What <paramref name="text"/> has where <paramref name="form"/> has a ?, any number, or an @, any name; none when it
