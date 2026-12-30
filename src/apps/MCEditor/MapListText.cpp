@@ -23,5 +23,6 @@ CString mapSizeText(const MapListing& map)
 
 CString mapSearchText(const MapListing& map)
 {
-    return mapKindText(map) + " " + mapOwnerText(map) + " " + map.name + " " + mapSizeText(map);
+    return mapKindText(map) + " " + mapOwnerText(map) + " " + map.name + " " + map.room.c_str() + " " +
+           mapSizeText(map);
 }

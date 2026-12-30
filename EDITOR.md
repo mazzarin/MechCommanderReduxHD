@@ -1331,7 +1331,8 @@ mission or an `.mpk` file for a match:
 
 **File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
 
-You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
+You can also search for the name of a file. To find the first mission of the campaign, type "mis0101" in **Search**. To
+find the largest maps, type a size, "240" or "180".
 
 **Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
 the ground and the buildings. When you save them, the editor asks you for a new name. If this option is gray, the

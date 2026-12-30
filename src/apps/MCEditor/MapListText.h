@@ -11,7 +11,7 @@ CString mapOwnerText(const MapListing& map);
 /// <summary>Its size, "240 x 240".</summary>
 CString mapSizeText(const MapListing& map);
 /// <summary>
-/// What a search finds it by, but for the name it's shown by: its files' name finds one the game calls something else, and
-/// "240" the largest.
+/// What a search finds it by, but for the name it's shown by: its files' names, its ground's and its mission's ("m0101" and
+/// "mis0101"), find one the game calls something else, and "240" the largest.
 /// </summary>
 CString mapSearchText(const MapListing& map);

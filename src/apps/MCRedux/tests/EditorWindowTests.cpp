@@ -199,6 +199,12 @@ TEST_CASE("Editor window: the Open box tells whose a map is, what its mission is
     {
         CHECK(std::string(mapSearchText(match).GetString()).contains(part.GetString()));
     }
+
+    // A campaign's mission by its own file too, which isn't its ground's.
+    const MapListing mission{
+        .name = "m0101", .title = "Campaign 1-1: Liberate work camps", .room = "mis0101", .match = false};
+    CHECK(std::string(mapSearchText(mission).GetString()).contains("mis0101"));
+    CHECK(!mission.shown().contains("mis0101"));
 }
 
 namespace

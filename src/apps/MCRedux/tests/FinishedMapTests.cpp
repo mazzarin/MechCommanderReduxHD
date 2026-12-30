@@ -15,6 +15,7 @@
 #include "../../MCEditor/MapCommand.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapDocumentFiles.h"
+#include "../../MCEditor/MapListText.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForce.h"
 #include "../../MCEditor/MapDelete.h"
@@ -179,6 +180,11 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     };
 
     CHECK_EQ(ground("m0101"), "Campaign 1-1: Liberate work camps, 120, mission");
+    // A search finds it by its mission's file as well as its ground's.
+    const MapListing* camps = ByRoom(maps, "mis0101");
+    REQUIRE(camps != nullptr);
+    CHECK_EQ(camps->name, CString("m0101"));
+    CHECK(std::string(mapSearchText(*camps).GetString()).contains("mis0101"));
     CHECK_EQ(ground("m0506"), "m0506, 240");
     CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport, 180, mission");
     CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120, mission");
