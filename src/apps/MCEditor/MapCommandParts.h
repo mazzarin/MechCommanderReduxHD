@@ -153,6 +153,8 @@ struct CommandMap
     CommandDocument document;
     /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
+    /// <summary>What a command finds it by: its name, or its save's file where another map has the name too.</summary>
+    std::string called;
     /// <summary>
     /// Whether it's a map of the player's own, with files to write: not one of the game's archives', nor a mission on
     /// another map's ground.
