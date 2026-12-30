@@ -194,6 +194,15 @@ namespace
         putMission(*document.map, reading.Mission);
     }
 
+    /// <summary>The file of a pilot of the player's, from the game's archive.</summary>
+    std::string PlayersPilot()
+    {
+        const std::optional<std::vector<uint8_t>> pilot =
+            GameFiles(EditorDataPath() + "\\").read("data\\missions\\warriors\\pmw00057.fit");
+        REQUIRE(pilot.has_value());
+        return std::string(pilot->begin(), pilot->end());
+    }
+
     std::string Saved(MapDocument& document, const MCEditorTestGame& game, const char* name)
     {
         const bool saved = document.saveAll(game.MapPath(name), true);
@@ -485,6 +494,23 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
     CHECK(withPilot("Commando A", "PMW00114", true)
               .starts_with("units/first/pilot file: first: \"PMW00114\" is a pilot of the computer's"));
 
+    // The game stops too at one of the player's without all that its list of them shows, and reads eleven characters of
+    // its file's name.
+    const std::string pilot = PlayersPilot();
+    const auto givePilot = [&game](const std::string& name, const std::string& text)
+    { MCEditorTestFiles::WriteBytes(game.DataFolder() / "Missions" / "Warriors" / (name + ".fit"), text); };
+
+    givePilot("Elevenlong1", pilot);
+    givePilot("Twelve_long1", pilot);
+    givePilot("nosign", Replaced(pilot, "st Callsign", "st Another"));
+    givePilot("noface", Replaced(pilot, "st Picture", "st Another"));
+    CHECK_EQ(withPilot("Commando A", "Elevenlong1", true), "");
+    CHECK_EQ(withPilot("Commando A", "Twelve_long1", false), "");
+    CHECK(withPilot("Commando A", "Twelve_long1", true)
+              .starts_with("units/first/pilot file: first: \"Twelve_long1\" has a name of 12 characters"));
+    CHECK(withPilot("Commando A", "nosign", true).starts_with("units/first/pilot file: first: \"nosign\" is a pilot"));
+    CHECK(withPilot("Commando A", "noface", true).starts_with("units/first/pilot file: first: \"noface\" is a pilot"));
+
     MCMissionSource train;
     train.TrainCars.push_back({.File = "..\\engine"});
     CHECK_EQ(mistakesOf(train), "train cars/1/file: a train car: the game has no file ..\\engine.fit\n");
@@ -533,6 +559,50 @@ TEST_CASE("Mission force: a 'Mech that joins the player has one of the player's 
     {
         CHECK(!std::ranges::contains(pilots, Lower(MissionStock().pilotNamed(callsign).value_or(""))));
     }
+}
+
+/// <summary>A 'Mech that joins with no pilot of its own gets one that nobody has: a save says so when there is none.</summary>
+TEST_CASE("Mission force: a save says so if no pilot is left for a 'Mech that joins the player")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-no-pilot");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    MissionStock stock;
+
+    const auto savedWith = [&](size_t left)
+    {
+        MCMissionSource mission = MCReadMission(Raid).Mission;
+        mission.DropZones[0].pop_back();
+        mission.Force.Pilots.clear();
+        std::ranges::transform(stock.pilots() | std::views::take(stock.pilots().size() - left),
+                               std::back_inserter(mission.Force.Pilots), &MissionStock::Pilot::callsign);
+
+        for (int32_t friends = 0; friends < 2; friends++)
+        {
+            mission.Units.push_back({.Name = std::format("friend {}", friends + 1),
+                                     .Type = "Commando A",
+                                     .At = {.Col = 110 + friends * 4, .Row = 124},
+                                     .Side = MCMapSide::Team1,
+                                     .Entry = MCUnitEntry::Asleep,
+                                     .JoinsPlayer = true});
+        }
+
+        putMission(*document.map, mission);
+        return Saved(document, game, "everyone");
+    };
+
+    CHECK_EQ(savedWith(2), "saved\n");
+    CHECK_EQ(savedWith(1),
+             "not saved\nfriend 2: no pilot is left for this 'Mech. Remove a pilot from the pilots of the "
+             "starting force, or give the unit a \"pilot file\"\n");
 }
 
 namespace

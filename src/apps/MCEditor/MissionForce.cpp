@@ -262,6 +262,24 @@ namespace
         return files;
     }
 
+    /// <summary>
+    /// The pilots that somebody in a mission has, by their files in small letters: those the player starts with, and
+    /// <paramref name="files"/>.
+    /// </summary>
+    std::set<std::string> pilotsTaken(MissionStock& stock, const MCMissionForce& force,
+                                      const std::vector<std::string>& files)
+    {
+        std::set<std::string> taken;
+
+        for (const std::string& callsign : force.Pilots)
+        {
+            taken.insert(lower(stock.pilotNamed(callsign).value_or(std::string())));
+        }
+
+        std::ranges::transform(files, std::inserter(taken, taken.end()), lower);
+        return taken;
+    }
+
     /// <summary>The checks of <see cref="mistakesInForces"/>.</summary>
     class ForceChecks
     {
@@ -295,17 +313,11 @@ namespace
                 }
 
                 checkSaves(unitFile, unit.Name, unit.UnitFile);
-                checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
-                          &MissionStock::hasPilot);
+                checkFile(pilotFileOf(unit), unit.Name, unit.PilotFile, &MissionStock::hasPilot);
 
-                if (type.has_value() && type->own.starts_with(MechFile) && unit.JoinsPlayer &&
-                    _stock.hasPilot(unit.PilotFile) && !_stock.isPlayersPilot(unit.PilotFile))
+                if (type.has_value() && type->own.starts_with(MechFile) && unit.JoinsPlayer)
                 {
-                    note(std::format("units/{}/pilot file", unit.Name), unit.Name,
-                         std::format(
-                             "\"{}\" is a pilot of the computer's: a 'Mech that joins the player needs one of the "
-                             "player's, such as \"PMW00057\"",
-                             unit.PilotFile));
+                    checkJoiningPilot(unit);
                 }
             }
 
@@ -344,6 +356,73 @@ namespace
             {
                 note(std::move(path), who, std::format("the game has no file {}{}", file, PROFILE_EXTENSION));
             }
+        }
+
+        static std::string pilotFileOf(const MCMissionUnitSource& unit)
+        {
+            return std::format("units/{}/pilot file", unit.Name);
+        }
+
+        /// <summary>
+        /// Notes the pilot of a 'Mech that joins the player who can't be one of the player's, or that there is none left for
+        /// one without: the game stops as the mission starts.
+        /// </summary>
+        void checkJoiningPilot(const MCMissionUnitSource& unit)
+        {
+            // What the game reads of the name of such a pilot's file (MCLogWarriorList::AddWarrior).
+            constexpr size_t NameMost = 11;
+            const std::string file = gamesLetters(unit.PilotFile);
+
+            if (file.empty())
+            {
+                if (pilotsLeft() <= 0)
+                {
+                    note(pilotFileOf(unit), unit.Name,
+                         "no pilot is left for this 'Mech. Remove a pilot from the pilots of the starting force, or "
+                         "give the unit a \"pilot file\"");
+                }
+
+                --*_pilotsLeft;
+                return;
+            }
+
+            // One that isn't there is noted already.
+            if (!isFileName(file) || !_stock.hasPilot(file))
+            {
+                return;
+            }
+
+            if (!_stock.isPlayersPilot(file))
+            {
+                note(pilotFileOf(unit), unit.Name,
+                     std::format("\"{}\" is a pilot of the computer's: a 'Mech that joins the player needs one of the "
+                                 "player's, such as \"PMW00057\"",
+                                 unit.PilotFile));
+            }
+            else if (file.size() > NameMost)
+            {
+                note(pilotFileOf(unit), unit.Name,
+                     std::format(
+                         "\"{}\" has a name of {} characters: for a 'Mech that joins the player, the name of the "
+                         "file can have {}. Give the file a shorter name",
+                         unit.PilotFile, file.size(), NameMost));
+            }
+        }
+
+        /// <summary>How many of the player's pilots nobody in the mission has, less those given to 'Mechs so far.</summary>
+        int64_t pilotsLeft()
+        {
+            if (!_pilotsLeft.has_value())
+            {
+                std::vector<std::string> named;
+                std::ranges::transform(_mission.Units, std::back_inserter(named), gamesLetters,
+                                       &MCMissionUnitSource::PilotFile);
+                const std::set<std::string> taken = pilotsTaken(_stock, _mission.Force, named);
+                _pilotsLeft = std::ranges::count_if(_stock.pilots(), [&taken](const MissionStock::Pilot& pilot)
+                                                    { return !taken.contains(lower(pilot.profile)); });
+            }
+
+            return *_pilotsLeft;
         }
 
         /// <summary>
@@ -469,6 +548,8 @@ namespace
         const MCMissionSource& _mission;
         MissionStock _stock;
         std::vector<ForceMistake> _mistakes;
+        /// <summary>pilotsLeft's, once asked.</summary>
+        std::optional<int64_t> _pilotsLeft;
     };
 
     /// <summary>
@@ -1107,17 +1188,7 @@ std::vector<std::string> pilotFilesOf(const EditorMap& map)
     }
 
     MissionStock stock;
-    std::set<std::string> taken;
-
-    for (const std::string& callsign : static_cast<const SingleMap&>(map).force.Pilots)
-    {
-        taken.insert(lower(stock.pilotNamed(callsign).value_or(std::string())));
-    }
-
-    for (const std::string& file : files)
-    {
-        taken.insert(lower(file));
-    }
+    std::set<std::string> taken = pilotsTaken(stock, static_cast<const SingleMap&>(map).force, files);
 
     for (size_t i = 0; i < files.size(); i++)
     {
