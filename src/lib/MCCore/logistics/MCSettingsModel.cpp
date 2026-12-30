@@ -45,6 +45,7 @@ namespace
     /// (off: a clear sky); a match whose rules play its weather plays it whatever the setting (mission/MCWeatherPlay.h).
     /// </summary>
     constexpr std::string_view WeatherLine = "Changes only how the weather looks.";
+    constexpr std::string_view SteamDeckLine = "After your Steam Deck restarts.";
 
     /// <summary>More choices than a switch holds go on a stepper.</summary>
     constexpr size_t MostSwitchChoices = 4;
@@ -76,6 +77,16 @@ namespace
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether STEAM DECK CONTROLS were on as it opened: Steam's files change when it's kept with
+    /// them otherwise.
+    /// </summary>
+    std::optional<bool> SteamDeckWasOn;
+
+    bool SteamDeckOn()
+    {
+        return GSteamDeckControls == MCSteamDeckControls::On;
+    }
 
     /// <summary>
     /// Port-only (Redux HD): whether Preferences is open with settings CANCEL puts back (from Save to Keep or Restore),
@@ -102,6 +113,7 @@ namespace
     constexpr std::string_view VolumesGroup = "Volumes";
     constexpr std::string_view HdPackGroup = "HD pack";
     constexpr std::string_view PrivacyGroup = "Privacy";
+    constexpr std::string_view SteamDeckGroup = "Steam Deck";
 
     /// <summary>The HD pack's buttons.</summary>
     constexpr std::string_view GetWord = "Get";
@@ -476,7 +488,7 @@ namespace
         return found != values.end() ? static_cast<int>(std::distance(values.begin(), found)) + first : 0;
     }
 
-    std::vector<MCSetting> MakeAll(bool managed)
+    std::vector<MCSetting> MakeAll(bool managed, bool steamDeck)
     {
         std::vector<MCSetting> all;
 
@@ -968,6 +980,24 @@ namespace
         { return GHdAudio != HdAudioOff && !MCHdAudio::PackReadable() ? PackNeeded("audio") : std::string(); };
         all.push_back(std::move(hdAudio));
 
+        // Port-only (Redux HD, Linux): on a Steam Deck, the game's controls there (logistics/MCSteamDeckSetup.h). The
+        // player's own answer, as REPORTS is.
+        if (steamDeck)
+        {
+            all.push_back(
+                MCSetting{.Id = "steam-deck",
+                          .Section = MCSection::Controls,
+                          .Group = SteamDeckGroup,
+                          .Name = "Steam Deck controls",
+                          .Control = MCControl::Switch,
+                          .Choices = Words(OffOn),
+                          .Get = [] { return SteamDeckOn() ? 1 : 0; },
+                          .Set = [](int choice)
+                          { GSteamDeckControls = choice != 0 ? MCSteamDeckControls::On : MCSteamDeckControls::Off; },
+                          .Line = [] { return std::string(SteamDeckLine); },
+                          .InMission = MCInMission::NotInMission});
+        }
+
         // REPORTS: the player's own answer; DEFAULTS and ORIGINAL leave it.
         const MCHdSettings::MCSetting& reports = MCHdSettings::Find(ReportsKey);
         all.push_back(MCSetting{.Id = "reports",
@@ -988,11 +1018,11 @@ namespace
     }
 
     /// <summary>The table, made once for each kind of game (its rows' functions are listened to by address).</summary>
-    const std::vector<MCSetting>& Table(bool managed)
+    const std::vector<MCSetting>& Table(bool managed, bool steamDeck)
     {
-        static const std::vector<MCSetting> withPack = MakeAll(true);
-        static const std::vector<MCSetting> withoutPack = MakeAll(false);
-        return managed ? withPack : withoutPack;
+        static const std::array tables = {MakeAll(false, false), MakeAll(false, true), MakeAll(true, false),
+                                          MakeAll(true, true)};
+        return tables[(managed ? 2 : 0) + (steamDeck ? 1 : 0)];
     }
 
     /// <summary>Whether a running mission holds <paramref name="setting"/>.</summary>
@@ -1025,7 +1055,7 @@ std::string_view MCSettingsModel::SectionName(MCSection section)
 
 std::span<const MCSetting> MCSettingsModel::All()
 {
-    return Table(MCUpdater::HdPack().Managed);
+    return Table(MCUpdater::HdPack().Managed, MCSteamDeckSetup::Available());
 }
 
 MCOptionalRef<const MCSetting> MCSettingsModel::Find(std::string_view id)
@@ -1059,6 +1089,7 @@ int MCSettingsModel::LevelPercent(const MCSetting& setting, int level)
 void MCSettingsModel::Opened(bool inMission)
 {
     ReportsChanged = false;
+    SteamDeckWasOn = SteamDeckOn();
 
     if (!inMission)
     {
@@ -1080,6 +1111,7 @@ auto MCSettingsModel::Save() -> MCSaved
                   .BattleResolution = GBattleResolution,
                   .InterfaceSize = GInterfaceSize,
                   .ScrollSpeed = GScrollSpeed,
+                  .SteamDeck = GSteamDeckControls,
                   .Hd = MCHdSettings::Now()};
 
     if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
@@ -1117,8 +1149,10 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GBattleResolution = saved.BattleResolution;
     GInterfaceSize = saved.InterfaceSize;
     GScrollSpeed = saved.ScrollSpeed;
+    GSteamDeckControls = saved.SteamDeck;
     MCHdSettings::Restore(saved.Hd);
     ReportsChanged = false;
+    SteamDeckWasOn.reset();
     PutBackOpen = false;
 
     // Full screen switched meanwhile stays as it is, kept now with the settings as they were.
@@ -1145,6 +1179,11 @@ uint64_t MCSettingsModel::Keep()
     if (std::exchange(ReportsChanged, false))
     {
         MCTelemetry::Chosen();
+    }
+
+    if (std::exchange(SteamDeckWasOn, std::nullopt).value_or(SteamDeckOn()) != SteamDeckOn())
+    {
+        MCSteamDeckSetup::Chosen();
     }
 
     PutBackOpen = false;

@@ -44,15 +44,34 @@ UPDATE on the main menu gets new versions. Choose INSTALL, then RESTART: the new
 takes the old file's place, under the same name.
 
 
+On a Steam Deck
+---------------
+
+1. In Desktop Mode, start the game as above.
+
+2. The game asks whether to set up the controls. Choose Set up. It adds itself to Steam,
+   with controls made for the Steam Deck.
+
+3. Restart the Steam Deck. In Gaming Mode, start MechCommander Redux HD from your library.
+
+Aim with the right trackpad and click with R2. Hold L1 to run or L4 to jump, then click
+where to go. Hold L2 for the rest. Steam shows every button in the game's controller
+settings.
+
+The game keeps a controller layout you chose for it in Steam. To use the one made for it,
+open its controller settings in Steam and choose MechCommander Redux HD under Templates.
+
+To turn the controls off or on later, open PREFERENCES on the main menu and choose Controls.
+They use the game's DEFAULTS keys, not LAPTOP or keys you changed.
+
+
 Playing from Steam
 ------------------
 
 1. In Steam, open the Games menu and choose Add a Non-Steam Game to My Library. Choose
-   Browse, find MechCommander-Redux-HD.AppImage and add it. On a Steam Deck, do this in
-   Desktop Mode.
+   Browse, find MechCommander-Redux-HD.AppImage and add it.
 
-2. Start the game from Steam once, and answer its questions. On a Steam Deck, do this in
-   Desktop Mode too. From then on it's in your library in Gaming Mode as well.
+2. Start the game from Steam once, and answer its questions.
 
 3. If PLAY does nothing, right-click the game in Steam, choose Properties, and type this
    under Launch Options:
@@ -62,8 +81,7 @@ Playing from Steam
    The game then opens without FUSE, which Steam's own environment and some Steam Decks
    don't have.
 
-The game is played with a mouse and keyboard. On a Steam Deck, choose a controller layout
-that has both.
+The game is played with a mouse and keyboard.
 
 UPDATE works from Steam too: the file keeps its name, and RESTART stays in Steam.
 

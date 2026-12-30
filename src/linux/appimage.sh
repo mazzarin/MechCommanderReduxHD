@@ -100,6 +100,10 @@ done
 cp -R "$build/ui" "$packed/usr/bin/ui"
 install -D -m 644 "$here/MCRedux.desktop" "$packed/usr/share/applications/MCRedux.desktop"
 
+# The controls the game puts in Steam on a Steam Deck (MCSteamDeck.h).
+layout=controller_neptune_mechcommander_redux_hd.vdf
+install -D -m 644 "$here/$layout" "$packed/usr/share/MCRedux/$layout"
+
 licences=$packed/usr/share/doc/MCRedux/licences.txt
 pwsh -NoProfile -File "$source/installer/windows/make_licences.ps1" -LibDir "$source/lib" -Out "$licences" \
   -Platform linux -Also "$here/appimage-starter.txt"

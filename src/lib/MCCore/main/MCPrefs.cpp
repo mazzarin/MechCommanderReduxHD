@@ -90,6 +90,8 @@ namespace
         WriteChanged(prefs, "TouchpadNoticeSeen", TouchpadNoticeSeen, MCPrefsDefaults::TouchpadNoticeSeen);
         WriteChanged(prefs, "GraphicsDriverNoticeSeen", GraphicsDriverNoticeSeen,
                      MCPrefsDefaults::GraphicsDriverNoticeSeen);
+        WriteChanged(prefs, "SteamDeckControls", std::to_underlying(GSteamDeckControls),
+                     std::to_underlying(MCPrefsDefaults::SteamDeckControls));
         // Port: never a debug console's art mode (MCArtModes.h), but the player's own.
         {
             const MCPlayersArtScope playersArt;

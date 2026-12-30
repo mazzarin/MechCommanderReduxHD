@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lib/MCOptionalRef.h"
+#include "logistics/MCSteamDeckSetup.h"
 
 // Port-only (SPEC-menus.md's stage 6, "Preferences"): the settings model. Every setting a player changes, from the
 // main menu's Preferences and the pause, as one table: where it shows (its section and group), its name and control,
@@ -145,6 +146,7 @@ namespace MCSettingsModel
         int32_t BattleResolution = 0;
         int32_t InterfaceSize = 0;
         int32_t ScrollSpeed = 0;
+        MCSteamDeckControls SteamDeck = MCSteamDeckControls::NotAsked;
         std::vector<int32_t> Hd;
     };
 

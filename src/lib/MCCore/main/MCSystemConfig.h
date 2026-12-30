@@ -1,5 +1,7 @@
 #pragma once
 
+#include "logistics/MCSteamDeckSetup.h"
+
 #include <functional>
 #include <string>
 #include <string_view>
@@ -73,6 +75,8 @@ namespace MCPrefsDefaults
     inline constexpr bool TouchpadNoticeSeen = false;
     /// <summary>"GraphicsDriverNoticeSeen": the graphics driver notice not shown yet.</summary>
     inline constexpr bool GraphicsDriverNoticeSeen = false;
+    /// <summary>"SteamDeckControls": a player on a Steam Deck not asked yet.</summary>
+    inline constexpr MCSteamDeckControls SteamDeckControls = MCSteamDeckControls::NotAsked;
     /// <summary>"BattleResolution": native.</summary>
     inline constexpr int32_t BattleResolution = 0;
     inline constexpr int32_t Difficulty = 1;

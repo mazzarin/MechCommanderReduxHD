@@ -337,6 +337,7 @@
     <ClCompile Include="logistics\MCSmuti.cpp" />
     <ClCompile Include="logistics\MCSoloMenu.cpp" />
     <ClCompile Include="logistics\MCSoloMissions.cpp" />
+    <ClCompile Include="logistics\MCSteamDeckSetup.cpp" />
     <ClCompile Include="logistics\MCStore.cpp" />
     <ClCompile Include="logistics\MCTradeClassic.cpp" />
     <ClCompile Include="logistics\MCTradeTab.cpp" />
@@ -1136,6 +1137,7 @@
     <ClInclude Include="logistics\MCSmuti.h" />
     <ClInclude Include="logistics\MCSoloMenu.h" />
     <ClInclude Include="logistics\MCSoloMissions.h" />
+    <ClInclude Include="logistics\MCSteamDeckSetup.h" />
     <ClInclude Include="logistics\MCStore.h" />
     <ClInclude Include="logistics\MCTradeClassic.h" />
     <ClInclude Include="logistics\MCTradeTab.h" />

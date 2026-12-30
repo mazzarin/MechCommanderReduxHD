@@ -600,6 +600,9 @@
     <ClCompile Include="tests\StateHashTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\SteamDeckTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\TelemetryBackendTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

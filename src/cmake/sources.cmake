@@ -32,11 +32,12 @@ mc_vcxproj_sources(MCCORE_SOURCES ${MC_SRC}/lib/MCCore/MCCore.vcxproj ${MC_SRC}/
 mc_vcxproj_sources(MCREDUX_SOURCES ${MC_SRC}/apps/MCRedux/MCRedux.vcxproj ${MC_SRC}/apps/MCRedux)
 mc_vcxproj_sources(MCTESTS_SOURCES ${MC_SRC}/apps/MCRedux/mc_tests.vcxproj ${MC_SRC}/apps/MCRedux)
 
-# The AppImage's own update, and Steam's variables kept from what the game opens, plain C++: a Linux build puts them in
-# the game; the Mac's in its tests alone.
+# The AppImage's own update, Steam's variables kept from what the game opens, and the game's controls put in Steam on a
+# Steam Deck, plain C++: a Linux build puts them in the game; the Mac's in its tests alone.
 set(MC_APPIMAGE_SOURCES ${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCAppImageBackend.cpp
-                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp)
+                        ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp ${MC_SRC}/apps/MCRedux/MCSteamDeck.cpp)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCSteamVariables.cpp
+                            ${MC_SRC}/apps/MCRedux/MCSteamDeck.cpp
                             PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # Linux's search of the home folder for a copy of the game, which MCGameFolder.cpp calls there: the same.

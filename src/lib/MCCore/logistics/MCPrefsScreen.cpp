@@ -256,11 +256,6 @@ void MCPrefsScreen::MakeRows(Rml::ElementDocument& document)
         tabs += std::format("<div class=\"tab side-tab\">{}</div>", MCSettingsModel::SectionName(section));
         rows += std::format(R"(<div class="section" id="{}">)", SectionId(section));
 
-        if (section == MCSection::Controls)
-        {
-            rows += ControlsRml();
-        }
-
         std::string_view group;
         bool first = true;
 
@@ -280,6 +275,12 @@ void MCPrefsScreen::MakeRows(Rml::ElementDocument& document)
             }
 
             rows += RowRml(setting, false);
+        }
+
+        // The keys come under CONTROLS' settings, which a Steam Deck has (logistics/MCSteamDeckSetup.h).
+        if (section == MCSection::Controls)
+        {
+            rows += ControlsRml();
         }
 
         if (section == MCSection::Reports)

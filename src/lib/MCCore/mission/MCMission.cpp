@@ -51,6 +51,7 @@
 #include "logistics/MCDueArtNotice.h"
 #include "logistics/MCReadAtResults.h"
 #include "logistics/MCReportsNotice.h"
+#include "logistics/MCSteamDeckSetup.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
@@ -872,6 +873,8 @@ auto MCMission::Run() -> int32_t
             ShowReportsNotice();
             // Port-only (Redux HD): after it, no driver for the graphics card, said once (logistics/MCDriverNotice.h).
             MCDriverNotice::Frame();
+            // Port-only (Redux HD, Linux): then a Steam Deck's controls, asked once (logistics/MCSteamDeckSetup.h).
+            MCSteamDeckSetup::Frame();
             AskGivenWayKeys();
             MCLobbyUpdate::Frame();
             MCIdleCheck::Frame();

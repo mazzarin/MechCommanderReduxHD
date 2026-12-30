@@ -1256,6 +1256,7 @@
     <ClCompile Include="tests\SpriteTests.cpp" />
     <ClCompile Include="tests\StagedBattleTests.cpp" />
     <ClCompile Include="tests\StateHashTests.cpp" />
+    <ClCompile Include="tests\SteamDeckTests.cpp" />
     <ClCompile Include="tests\TelemetryBackendTests.cpp" />
     <ClCompile Include="tests\TelemetryTests.cpp" />
     <ClCompile Include="tests\TerrainGridTests.cpp" />

@@ -2,6 +2,7 @@
 #ifdef __linux__
 #include "MCAppImage.h"
 #include "MCAppImageBackend.h"
+#include "MCSteamDeck.h"
 #include "MCSteamVariables.h"
 #endif
 #include "MCConsole.h"
@@ -820,6 +821,29 @@ namespace
                                                  appImage && appImage->Unpacked, arguments, added));
         ReportStop(notStarted);
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): on a Steam Deck, the menus told how the game's controls are set up in Steam, which starts
+    /// <paramref name="appImage"/> (logistics/MCSteamDeckSetup.h). Nothing on another machine, nor where the program runs
+    /// from no AppImage.
+    /// </summary>
+    void SetupSteamDeck(const std::expected<MCAppImage::MCFile, std::string>& appImage)
+    {
+        if (!appImage || !MCSteamDeck::IsDeck())
+        {
+            return;
+        }
+
+        std::expected<MCSteamDeck::MCPlaces, std::string> places = MCSteamDeck::Places(appImage->Path, MCProgramPath());
+
+        if (!places)
+        {
+            SDL_Log("Steam Deck: the controls can't be set up: %s", places.error().c_str());
+            return;
+        }
+
+        MCSteamDeckSetup::SetSystem(MCSteamDeck::MakeSystem(*std::move(places), MCSteamDeck::AskSteam));
+    }
 #endif
 
     /// <summary>
@@ -1496,6 +1520,10 @@ int main(int argc, char** argv)
     MCTouchpadTaps::SetSystem(MCLetTouchpadTapsThrough);
     // Port-only (Redux HD): no driver for the graphics card, said once in the menus (logistics/MCDriverNotice.h).
     MCDriverNotice::SetProbe(MCDisplayDriverMissing);
+#endif
+#ifdef __linux__
+    // Port-only (Redux HD): a Steam Deck's controls, asked about once in the menus (logistics/MCSteamDeckSetup.h).
+    SetupSteamDeck(appImage);
 #endif
     MCInternetGame::Setup({.Open = MCOpenWebSocket, .Get = MCMakeHttpGet, .Version = MC_VERSION_SHOWN});
     SetupMco(*options);
