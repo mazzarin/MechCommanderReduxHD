@@ -230,7 +230,7 @@ bool DirectionEdit::save([[maybe_unused]] EditorMap& map)
     // One left as it is keeps its number, 1998's a few degrees off straight ahead.
     if (_chosen != MCEscortDirection::Of(static_cast<int32_t>(_direction.value)))
     {
-        _direction.value = MCEscortDirection::Degrees(_chosen);
+        _direction.value = MCEscortDirection::Sides[static_cast<size_t>(_chosen)];
     }
 
     return true;

@@ -8,11 +8,15 @@
 #include <format>
 #include <map>
 #include <numeric>
+#include <set>
+#include <tuple>
 
 namespace
 {
     /// <summary>No objective has a force group (1998's null objective).</summary>
     constexpr int32_t NoObjective = -1;
+    /// <summary>A group with units that keep their places in it.</summary>
+    constexpr int32_t KeptGroup = -2;
     /// <summary>No part id, for a unit in no group.</summary>
     constexpr int32_t NoPartId = -1;
     /// <summary>The players' commanders of a match (MCForces::MaxPlayerCommanders): its computer commanders come after.</summary>
@@ -23,7 +27,8 @@ namespace
     constexpr int32_t Team1Id = 0;
     constexpr int32_t Team2Id = 1;
     constexpr int32_t ThirdSideId = 3;
-    /// <summary>The mission's commanders: Team 1's on a match map, the enemy's, the allies' (and the third side's).</summary>
+    /// <summary>The mission's commanders: the player's (Team 1's on a match map), the enemy's, the allies' (and the third side's).</summary>
+    constexpr int32_t PlayersMissionCommander = 0;
     constexpr int32_t Team1MissionCommander = 0;
     constexpr int32_t EnemyMissionCommander = 1;
     constexpr int32_t AlliedMissionCommander = 2;
@@ -104,7 +109,8 @@ namespace
     /// <summary>
     /// Each of <paramref name="units"/>' group and slot: its slot its rank in its force group in the mission's order;
     /// its group, on a match map (<paramref name="match"/>), its force group's rank among its side's, else its force
-    /// group. -1 for a unit in no group.
+    /// group, with its role for its slot. Of those that join the player, their rank in the group the game packs them in. -1
+    /// for a unit in no group.
     /// </summary>
     std::vector<GroupSlot> GroupSlots(const std::vector<MCUnitSlot>& units, bool match)
     {
@@ -112,6 +118,7 @@ namespace
         // Per side, its force groups' numbers in the mission and the units each holds so far.
         std::map<int32_t, std::map<int32_t, int32_t>> numbers;
         std::map<std::pair<int32_t, int32_t>, int32_t> filled;
+        int32_t joining = 0;
 
         for (const size_t index : MissionOrder(units))
         {
@@ -123,11 +130,18 @@ namespace
             }
 
             const int32_t side = UnitSide(unit.Side);
+
+            if (side == MCMapSide::Player)
+            {
+                slots[index] = {.Group = MCPlayersUnitGroup, .Slot = joining++};
+                continue;
+            }
+
             std::map<int32_t, int32_t>& sideGroups = numbers[side];
             const int32_t number =
                 sideGroups.try_emplace(unit.Group, static_cast<int32_t>(sideGroups.size())).first->second;
-            slots[index].Group = match ? number : unit.Group;
-            slots[index].Slot = filled[{side, unit.Group}]++;
+            const int32_t rank = filled[{side, unit.Group}]++;
+            slots[index] = {.Group = match ? number : unit.Group, .Slot = match ? rank : unit.Role};
         }
 
         return slots;
@@ -148,6 +162,8 @@ std::string_view MCUnitAlignmentOf(int32_t side)
             return MCUnitAlignment::Clan;
         case MCMapSide::Third:
             return MCUnitAlignment::Third;
+        case MCMapSide::Player:
+            return MCUnitAlignment::Player;
         default:
             return MCUnitAlignment::Other;
     }
@@ -171,6 +187,11 @@ int32_t MCUnitSideOf(std::string_view alignment)
         return MCMapSide::Team2;
     }
 
+    if (is(MCUnitAlignment::Player))
+    {
+        return MCMapSide::Player;
+    }
+
     return is(MCUnitAlignment::Third) ? MCMapSide::Third : MCMapSide::Team1;
 }
 
@@ -185,13 +206,50 @@ std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, i
 
     std::map<int32_t, std::vector<Group>> sides;
     std::vector<MCUnitPlace> places(units.size());
+    const auto groupsOf = [&](int32_t side) -> std::vector<Group>&
+    { return sides.try_emplace(UnitSide(side), static_cast<size_t>(std::max(groups, 0))).first->second; };
+    std::set<std::tuple<int32_t, int32_t, int32_t>> kept;
+    /// The next role of a unit that joins the player, after those that keep one.
+    int32_t joining = 0;
 
     for (size_t index = 0; index < units.size(); index++)
     {
         const MCUnitToGroup& unit = units[index];
-        std::vector<Group>& sideGroups =
-            sides.try_emplace(UnitSide(unit.Side), static_cast<size_t>(std::max(groups, 0))).first->second;
-        bool grouped = false;
+
+        if (unit.Kept.has_value() && unit.Kept->Group >= 0 && unit.Kept->Group < groups && unit.Kept->Role >= 0 &&
+            unit.Kept->Role < MCUnitGroupSize &&
+            kept.emplace(UnitSide(unit.Side), unit.Kept->Group, unit.Kept->Role).second)
+        {
+            Group& group = groupsOf(unit.Side)[static_cast<size_t>(unit.Kept->Group)];
+            group.Objective = KeptGroup;
+            group.Count++;
+            places[index] = *unit.Kept;
+            joining = unit.Side == MCMapSide::Player ? (std::max)(joining, unit.Kept->Role + 1) : joining;
+        }
+    }
+
+    for (const bool isVehicle : {false, true})
+    {
+        for (size_t index = 0; index < units.size(); index++)
+        {
+            if (units[index].Side == MCMapSide::Player && units[index].IsVehicle == isVehicle &&
+                places[index].Group < 0)
+            {
+                places[index] = {.Group = MCPlayersUnitGroup, .Role = joining++};
+            }
+        }
+    }
+
+    for (size_t index = 0; index < units.size(); index++)
+    {
+        const MCUnitToGroup& unit = units[index];
+        std::vector<Group>& sideGroups = groupsOf(unit.Side);
+        bool grouped = places[index].Group >= 0;
+
+        if (grouped)
+        {
+            continue;
+        }
 
         for (const int32_t objective : unit.Objectives)
         {
@@ -231,6 +289,23 @@ std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, i
         }
     }
 
+    // Port-only (Redux HD): a unit that another objective took from a group leaves no gap in it. 1998's editor left one,
+    // and its mission's writer closed it: the numbers that scripts know the units by have none. A group with units that
+    // keep their places has theirs.
+    std::map<std::pair<int32_t, int32_t>, int32_t> members;
+
+    for (size_t index = 0; index < units.size(); index++)
+    {
+        MCUnitPlace& place = places[index];
+        const int32_t side = UnitSide(units[index].Side);
+
+        if (side != MCMapSide::Player && place.Group >= 0 &&
+            groupsOf(side)[static_cast<size_t>(place.Group)].Objective != KeptGroup)
+        {
+            place.Role = members[{side, place.Group}]++;
+        }
+    }
+
     return places;
 }
 
@@ -261,6 +336,8 @@ int32_t MCMissionUnitCommander(int32_t side, bool match)
             return EnemyMissionCommander;
         case MCMapSide::Third:
             return AlliedMissionCommander;
+        case MCMapSide::Player:
+            return PlayersMissionCommander;
         default:
             return match ? Team1MissionCommander : AlliedMissionCommander;
     }
@@ -296,9 +373,75 @@ std::vector<MCUnitPlace> MCMatchUnitPlaces(const std::vector<MCUnitSlot>& units)
     return places;
 }
 
+namespace
+{
+    /// <summary><paramref name="partId"/>, of a unit that joins the player, from the first of them: "JoiningUnits + 1".</summary>
+    std::string FromFirstJoining(int32_t partId)
+    {
+        const int32_t place = partId - MCUnitPartId(0, MCPlayersUnitGroup, 0);
+        return place == 0 ? std::string(MCJoiningUnitsName) : std::format("{} + {}", MCJoiningUnitsName, place);
+    }
+}
+
+std::vector<size_t> MCJoiningPlaces(const std::vector<bool>& areVehicles)
+{
+    std::vector<size_t> places(areVehicles.size());
+
+    for (const bool isVehicle : {false, true})
+    {
+        std::vector<size_t> kind;
+
+        for (size_t i = 0; i < areVehicles.size(); i++)
+        {
+            if (areVehicles[i] == isVehicle)
+            {
+                kind.push_back(i);
+            }
+        }
+
+        for (size_t i = 0; i < kind.size(); i++)
+        {
+            places[kind[i]] = kind[kind.size() - 1 - i];
+        }
+    }
+
+    return places;
+}
+
+std::string MCPartInScript(int32_t partId)
+{
+    if (!MCIsJoiningUnit(partId))
+    {
+        return std::to_string(partId);
+    }
+
+    const std::string name = FromFirstJoining(partId);
+    return name == MCJoiningUnitsName ? name : std::format("({})", name);
+}
+
+std::vector<std::string> MCFindJoiningUnits()
+{
+    std::vector<std::string> lines = {std::format("{} = {};", MCJoiningUnitsName, MCUnitPartId(0, 0, 0))};
+
+    // The lances are numbered on from 0, so the last there is has the highest number.
+    for (int32_t lance = 1; lance <= MCPlayersUnitGroup; lance++)
+    {
+        const int32_t first = MCUnitPartId(0, lance, 0);
+        lines.push_back(std::format("if (objectExists({0}) == 1) then {1} = {0}; endif;", first, MCJoiningUnitsName));
+    }
+
+    return lines;
+}
+
 std::string MCUnitNumberText(int32_t partId)
 {
-    return partId < 0 ? std::string("Unit -") : std::format("Unit 0x{:x}", partId);
+    if (partId < 0)
+    {
+        return "Unit -";
+    }
+
+    return MCIsJoiningUnit(partId) ? std::format("Unit {}", FromFirstJoining(partId))
+                                   : std::format("Unit 0x{:x}", partId);
 }
 
 int32_t MCUnitEntryOf(bool exists, bool isAwake, int32_t entryTime)

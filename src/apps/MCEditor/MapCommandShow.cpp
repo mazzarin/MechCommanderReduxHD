@@ -113,12 +113,7 @@ namespace
             else if (!_hasMission)
             {
                 line(_open.own ? std::format("It has no mission yet: {} would be its text.", _open.textName())
-                     : _open.added
-                         ? std::string(
-                               "Its mission isn't shown: it came without its text, and the editor reads the match "
-                               "maps' files alone.")
-                         : std::string("Its mission isn't shown: of the game's own, the editor reads the match maps' "
-                                       "alone."));
+                               : std::string("It is a ground alone: it has no mission."));
             }
 
             if (_isArea)
@@ -255,8 +250,19 @@ namespace
         /// <summary>The number that the game's scripts call something by.</summary>
         static void addNumber(MCOrderedJson& json, std::string& lines, int32_t part)
         {
-            json["number"] = part;
-            lines += std::format(", number {}", part);
+            // Of a unit that joins the player, what the mission's script has it by.
+            const std::string number = MCPartInScript(part);
+
+            if (MCIsJoiningUnit(part))
+            {
+                json["number"] = number;
+            }
+            else
+            {
+                json["number"] = part;
+            }
+
+            lines += std::format(", number {}", number);
         }
 
         /// <summary>
@@ -411,6 +417,22 @@ namespace
                     lines += std::format(", script \"{}\"", unit.Script);
                 }
 
+                for (const auto& [key, file] :
+                     {std::pair("unit file", unit.UnitFile), std::pair("pilot file", unit.PilotFile)})
+                {
+                    if (!file.empty())
+                    {
+                        json[key] = file;
+                        lines += std::format(", {} {}", key, file);
+                    }
+                }
+
+                if (unit.Body != 0)
+                {
+                    json["body"] = unit.Body;
+                    lines += std::format(", body {}", unit.Body);
+                }
+
                 if (const auto* const mover = static_cast<const MoverObject*>(_map.moverAt(unit.At.Col, unit.At.Row));
                     mover != nullptr)
                 {
@@ -479,6 +501,37 @@ namespace
                                     : MCOrderedJson::object({{"at", place}, {"facing", facing}, {"square", square}}));
                         cells += " " + cellText(at.Col, at.Row);
                         cells += isStart ? "" : std::format(" (faces {}, square {})", facing, square);
+
+                        if (formation.Units < MCDropZone::Units)
+                        {
+                            _report.json["drop zones"][teamName(_map, team)].back()["units"] = formation.Units;
+                            cells +=
+                                std::format(" (up to {} {})", formation.Units, formation.Units == 1 ? "unit" : "units");
+                        }
+
+                        if (formation.First != MCDropZone::Offset{})
+                        {
+                            MCOrderedJson& zone = _report.json["drop zones"][teamName(_map, team)].back();
+                            zone["shift x"] = formation.First.X;
+                            zone["shift y"] = formation.First.Y;
+                            cells +=
+                                std::format(" (the first {}, {} from there)", formation.First.X, formation.First.Y);
+                        }
+
+                        if (formation.Rest.has_value())
+                        {
+                            MCOrderedJson& others = _report.json["drop zones"][teamName(_map, team)].back()["others"];
+                            std::string places;
+
+                            for (const MCDropZone::Offset& from : *formation.Rest)
+                            {
+                                others.push_back({from.X, from.Y});
+                                places += std::format("{}[{}, {}]", places.empty() ? "" : ", ", from.X, from.Y);
+                            }
+
+                            cells += std::format(" (the others {} from the first)", places);
+                        }
+
                         count++;
                     }
                 }

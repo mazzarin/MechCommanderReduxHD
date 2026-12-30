@@ -49,6 +49,8 @@ public:
 
         /// <summary>The thing's address, which names its row.</summary>
         const void* Key() const;
+        /// <summary>The tab with things of its kind; none for a row with nothing in it.</summary>
+        std::optional<MCTab> Kind() const;
     };
 
     /// <summary>A 'Mech's small diagram: each location's state, the battle rating bar.</summary>
@@ -65,6 +67,8 @@ public:
     explicit MCClassicInventory(const MCClassicHost& host);
 
     MCTab Tab() const { return _Tab; }
+    /// <summary>The tab whose labels INVENTORY INFORMATION has; none while it isn't shown.</summary>
+    std::optional<MCTab> InfoTab() const { return _InfoArt; }
     /// <summary>
     /// Release 12's SetUp*Inv: tab <paramref name="tab"/> shown (its header), its list from the top with
     /// <paramref name="resetScroll"/>, INVENTORY INFORMATION blank with <paramref name="blank"/>.
@@ -79,7 +83,7 @@ public:
     void Blank();
     /// <summary>INVENTORY INFORMATION blank in tab <paramref name="art"/>'s box (release 12's DrawBlankInvInfoBlock(n)).</summary>
     void Blank(MCTab art);
-    /// <summary>INVENTORY INFORMATION, in the tab's box, showing <paramref name="row"/>'s details.</summary>
+    /// <summary>INVENTORY INFORMATION, with the labels of <paramref name="row"/>'s kind, showing its details.</summary>
     void ShowDetails(const MCRow& row);
     /// <summary>
     /// The 'MECH BAY's details of a force 'Mech (release 12's RepairMech): the 'Mechs' box, the diagram without a row's

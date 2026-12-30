@@ -607,7 +607,9 @@ TEST_CASE("map editor: a unit's side, its row's word and the order the sides are
         words.push_back(word);
     }
 
-    CHECK(std::ranges::is_sorted(words, std::greater<>()));
+    // The rows' own order, but for the units that join the player, which come last (MCUnitRowsOrder).
+    CHECK_EQ(MCUnitSidePasses.back(), MCMapSide::Player);
+    CHECK(std::is_sorted(words.begin(), words.end() - 1, std::greater<>()));
     CHECK(std::ranges::adjacent_find(words) == words.end());
 
     CHECK_EQ(MCMatchUnitTeam(MCMapSide::Team1), MCForces::InnerSphereId);
@@ -634,7 +636,9 @@ TEST_CASE("map editor: units go in force groups as 1998's editor put them")
         {.Side = MCMapSide::Team2, .Objectives = {0, 1}}, {.Side = MCMapSide::Team2, .Objectives = {0}},
     };
 
-    const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 3}};
+    // 1998's left the third place of the first group to the unit that is in the third group, and its mission's writer
+    // closed the gap.
+    const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 2}};
     CHECK(MCGroupUnits(units, MCUnitGroups) == expected);
 
     // Those the 12 groups of 1998's editor held keep them; the units past them had none.
@@ -659,6 +663,11 @@ TEST_CASE("map editor: units go in force groups as 1998's editor put them")
     const std::vector<MCUnitPlace> loose = MCGroupUnits(std::vector<MCUnitToGroup>(13), MCUnitGroups);
     CHECK((loose[11] == MCUnitPlace{0, 11}));
     CHECK((loose[12] == MCUnitPlace{1, 0}));
+
+    // A group with a unit that keeps its place has the gaps it had: a script knows its units by them.
+    const std::vector<MCUnitPlace> kept =
+        MCGroupUnits({{.Kept = MCUnitPlace{0, 1}}, {.Kept = MCUnitPlace{0, 4}}, {}}, MCUnitGroups);
+    CHECK((kept == std::vector<MCUnitPlace>{{0, 1}, {0, 4}, {1, 0}}));
 
     // One group: the first objective's takes it; the other objective's unit gets none.
     const std::vector<MCUnitPlace> full = MCGroupUnits({{.Objectives = {0}}, {.Objectives = {1}}}, 1);
@@ -771,7 +780,8 @@ TEST_CASE("map editor: a match map's computer units read back and numbered as th
     }
 
     CHECK(read.Units[OrderedWarrior - 1].Orders == std::optional<MCBrainParameters>(orders));
-    constexpr std::array<int32_t, 3> GameSides = {2, 0, 1};
+    // Of MCUnitSidePasses' sides, in its order: the player's own are Team 1's to the game.
+    constexpr std::array<int32_t, MCUnitSidePasses.size()> GameSides = {2, 0, 1, 0};
 
     for (size_t index = 0; index < units.size(); index++)
     {
@@ -854,6 +864,53 @@ TEST_CASE("map editor: a single-player mission's units numbered as its load numb
     const std::vector<int32_t> expected = {MCUnitPartId(2, 0, 0), MCUnitPartId(1, 1, 0), MCUnitPartId(2, 0, 1), -1};
     CHECK(MCUnitPartIds(units, false) == expected);
     CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
+
+    // A unit keeps its number when the one before it in its group is gone; a match map's are numbered without gaps.
+    const std::vector<MCUnitSlot> gap = {{.Side = MCMapSide::Team2, .Group = 3, .Role = 2},
+                                         {.Side = MCMapSide::Team2, .Group = 3, .Role = 5}};
+    CHECK((MCUnitPartIds(gap, false) == std::vector<int32_t>{MCUnitPartId(1, 3, 2), MCUnitPartId(1, 3, 5)}));
+    CHECK((MCUnitPartIds(gap, true) == std::vector<int32_t>{MCUnitPartId(7, 0, 0), MCUnitPartId(7, 0, 1)}));
+}
+
+/// <summary>
+/// Port-only (Redux HD): units that join the player. The game puts them after those the player brings, whose lances say
+/// what numbers they have, so a script finds the first one's as it starts; 'Mechs first, for their pilots.
+/// </summary>
+TEST_CASE("map editor: units that join the player have one group, numbered from what the script finds")
+{
+    constexpr int32_t First = MCUnitPartId(0, MCPlayersUnitGroup, 0);
+    const std::vector<MCUnitToGroup> units = {
+        {.Side = MCMapSide::Player, .IsVehicle = true},
+        {.Side = MCMapSide::Team2},
+        {.Side = MCMapSide::Player, .Objectives = {0}},
+        {.Side = MCMapSide::Player, .Kept = MCUnitPlace{.Group = MCPlayersUnitGroup, .Role = 0}},
+    };
+
+    const std::vector<MCUnitPlace> places = MCGroupUnits(units, MCUnitGroups);
+    std::vector<MCUnitSlot> slots;
+
+    for (size_t i = 0; i < units.size(); i++)
+    {
+        slots.push_back({.Side = units[i].Side, .Group = places[i].Group, .Role = places[i].Role});
+    }
+
+    CHECK((MCUnitPartIds(slots, false) ==
+           std::vector<int32_t>{First + 2, MCUnitPartId(1, places[1].Group, places[1].Role), First + 1, First}));
+
+    CHECK_EQ(MCPartInScript(First), "JoiningUnits");
+    CHECK_EQ(MCPartInScript(First + 3), "(JoiningUnits + 3)");
+    CHECK_EQ(MCPartInScript(First + MCUnitsForPlayer), std::to_string(First + MCUnitsForPlayer));
+    CHECK_EQ(MCPartInScript(MCUnitPartId(1, 0, 0)), "896");
+    CHECK_EQ(MCUnitNumberText(First + 1), "Unit JoiningUnits + 1");
+    CHECK(
+        (MCFindJoiningUnits() ==
+         std::vector<std::string>{"JoiningUnits = 512;", "if (objectExists(524) == 1) then JoiningUnits = 524; endif;",
+                                  "if (objectExists(536) == 1) then JoiningUnits = 536; endif;"}));
+
+    // The first and the last of a kind trade places.
+    CHECK((MCJoiningPlaces({true, true, true}) == std::vector<size_t>{2, 1, 0}));
+    CHECK((MCJoiningPlaces({false, true, false, true}) == std::vector<size_t>{2, 3, 0, 1}));
+    CHECK((MCJoiningPlaces({}).empty()));
 }
 
 TEST_CASE("map editor: only a unit that focuses its fire has that in its script, on the orders it fights in")
@@ -881,6 +938,28 @@ TEST_CASE("map editor: only a unit that focuses its fire has that in its script,
     CHECK(neither.contains("        LastCause = 0;\n\nendfunction;\n\n//--"));
     CHECK(!neither.contains("Rate("));
     CHECK(!with.contains("{"));
+}
+
+TEST_CASE("map editor: a unit that goes after another as after any enemy doesn't fight it first")
+{
+    constexpr int32_t First = 3584;
+    constexpr int32_t Second = 3585;
+    const MCScriptUnitOrders picky{
+        .Number = 1, .Name = "Picky", .Orders = {{.Do = MCUnitOrder::DestroyUnit, .Target = First}}};
+    const MCScriptUnitOrders plain{
+        .Number = 2, .Name = "Plain", .Orders = {{.Do = MCUnitOrder::DestroyUnit, .AnyEnemy = true, .Target = Second}}};
+    const std::string both = MCOrdersScript({picky, plain}, {});
+    CHECK(both.contains("        if (NOT AnyEnemy) then\n            Prefer(Unit, 99999.0);\n        endif;\n"));
+    CHECK(both.contains("static boolean AnyEnemy;"));
+    CHECK(both.contains("AnyEnemy = FALSE;\n                GoAfter(3584);"));
+    CHECK(both.contains("AnyEnemy = TRUE;\n                GoAfter(3585);"));
+    CHECK(!both.contains("{"));
+
+    // A script with one way alone has no need to tell them apart.
+    CHECK(!MCOrdersScript({picky}, {}).contains("AnyEnemy"));
+    const std::string neither = MCOrdersScript({plain}, {});
+    CHECK(!neither.contains("AnyEnemy"));
+    CHECK(!neither.contains("Prefer("));
 }
 
 TEST_CASE("map editor: a unit's script has how it chooses and follows its enemies only where its orders say so")

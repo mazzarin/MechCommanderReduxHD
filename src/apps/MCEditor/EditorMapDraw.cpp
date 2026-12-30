@@ -11,6 +11,8 @@
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
 
+#include <ranges>
+
 // What the map draws through a device context, over the picture EditorMap.cpp draws of its terrain and objects: the
 // footprints and cells, the marks, the selected vertices and the boxes. Apart from it so that the map itself builds
 // without Windows' drawing (mc_editor).
@@ -396,7 +398,8 @@ void EditorMap::drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& z
     constexpr double HALF_CELL = 0.5;
     const double unit = tileWorldWidth / TILE_UNITS;
     const double cell = static_cast<double>(tileWorldWidth) / MAP_CELLS_PER_TILE;
-    const MCDropZone::Step& way = MCDropZone::Steps[static_cast<size_t>(zone.formation.Facing)];
+    const MCDropZoneFormation formation = zone.standing();
+    const MCDropZone::Step& way = MCDropZone::Steps[static_cast<size_t>(formation.Facing)];
     const double length = std::hypot(way.Columns, way.Rows);
     // Along the map's columns and rows, from the zone's place.
     const auto toView = [&](double across, double down)
@@ -412,8 +415,9 @@ void EditorMap::drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& z
     HPEN pen = CreatePen(PS_SOLID, 1, color);
     HGDIOBJ oldPen = SelectObject(dc, pen);
 
-    const auto drawArrow = [&](const MCDropZone::Offset& at)
+    const auto drawArrow = [&](const MCDropZone::Offset& fromFirst)
     {
+        const MCDropZone::Offset at{.X = formation.First.X + fromFirst.X, .Y = formation.First.Y + fromFirst.Y};
         // Forward along the way it faces, and to its side.
         const auto point = [&](double forward, double aside)
         {
@@ -428,7 +432,7 @@ void EditorMap::drawZoneUnits(const POINT& origin, HDC dc, const EditorObject& z
     };
 
     drawArrow({});
-    std::ranges::for_each(MCDropZone::Squares[static_cast<size_t>(zone.formation.Square)], drawArrow);
+    std::ranges::for_each(formation.Places() | std::views::take(formation.Units - 1), drawArrow);
     SelectObject(dc, oldPen);
     DeleteObject(pen);
 }

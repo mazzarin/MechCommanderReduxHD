@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "DropZoneRecord.h"
 #include "EditorThirdSide.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
 #include "mission/MCDropZone.h"
+#include "network/MCMapUnits.h"
 
 // FitAbl's .FIT writer (0x11011fb0-0x11026bd0): the mission's settings, drop zones, objectives, warriors, parts,
 // commander groups, trains and elemental carriers, from the mission database.
@@ -22,6 +24,15 @@ namespace
     inline constexpr short ELEMENTAL_TYPE = 400;
     /// <summary>The Vehicles table's VehicleType of an elemental.</summary>
     inline constexpr short ELEMENTAL_VEHICLE_TYPE = 3;
+
+    /// <summary>Port-only (Redux HD): the Alignment of a unit that joins the player (MCUnitAlignment::Player).</summary>
+    const char* const PLAYERS_ALIGNMENT = MCUnitAlignment::Player.data();
+
+    /// <summary>Whether a unit of <paramref name="alignment"/> is the player's.</summary>
+    bool isPlayers(const COleVariant& alignment)
+    {
+        return Vb::Eq(alignment, Vb::String("Inner Sphere")) || Vb::Eq(alignment, Vb::String(PLAYERS_ALIGNMENT));
+    }
 
     /// <summary>The square of a formation's slots 1-3 at a rotation, in spacings (MCDropZone::Squares).</summary>
     struct SlotSquare
@@ -213,7 +224,7 @@ bool FitAbl::writeFitFile(short missionId)
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(false)))
     {
         assignments.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber +
-                                " ORDER BY [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC");
+                                MCUnitRowsOrder.data());
         assignments.FindFirst(missionFilter(missionId));
 
         if (assignments.noMatch)
@@ -280,34 +291,33 @@ bool FitAbl::writeFitFile(short missionId)
 
         do
         {
-            if (Vb::Ne(assignments["MWID"], Vb::Integer(0)))
+            // Port-only (Redux HD): every car of a train, not only those with a pilot's number: the units are numbered past
+            // them.
+            if (Vb::Eq(assignments["Alignment"], literal("aTrain")))
             {
-                if (Vb::Ne(assignments["Alignment"], literal("aTrain")))
-                {
-                    if (Vb::Eq(assignments["Alignment"], literal("Other")))
-                    {
-                        alliedTeam = true;
-                    }
-
-                    warriors->FindFirst(join("[MWID] = ", assignments["MWID"]));
-
-                    if (warriors->noMatch)
-                    {
-                        Vb::MsgBox(Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("MWID "), assignments["MWID"]),
-                                                                    literal(" not found in database. [")),
-                                                            Vb::Integer(missionId)),
-                                                    literal("]"))));
-                        return false;
-                    }
-
-                    warriorCount = Vb::Add(warriorCount, Vb::Integer(1));
-                }
-                else
-                {
-                    ++trainCount;
-                }
+                ++trainCount;
             }
-            else if (Vb::Ne(assignments["Alignment"], literal("aTrain")))
+            else if (Vb::Ne(assignments["MWID"], Vb::Integer(0)))
+            {
+                if (Vb::Eq(assignments["Alignment"], literal("Other")))
+                {
+                    alliedTeam = true;
+                }
+
+                warriors->FindFirst(join("[MWID] = ", assignments["MWID"]));
+
+                if (warriors->noMatch)
+                {
+                    Vb::MsgBox(Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("MWID "), assignments["MWID"]),
+                                                                literal(" not found in database. [")),
+                                                        Vb::Integer(missionId)),
+                                                literal("]"))));
+                    return false;
+                }
+
+                warriorCount = Vb::Add(warriorCount, Vb::Integer(1));
+            }
+            else
             {
                 Vb::MsgBox("MWID cannot be Zero. [" + missionNumber + "]");
                 return false;
@@ -476,7 +486,7 @@ bool FitAbl::writeFitFile(short missionId)
     fit.Line("st PaletteSystem = " + quote + palette + quote);
     fit.Line();
     fit.Line("[Music]");
-    fit.Line("uc scenarioTuneNum = 0");
+    fit.Line(std::format("uc scenarioTuneNum = {}", musicTrack).c_str());
     fit.Line();
     fit.Line("[CollisionSystem]");
 
@@ -778,6 +788,7 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr((*warriors)["FITFileName"]);
             }
 
+            line = profileOf(ownPilots, static_cast<size_t>(Vb::CInt(counter) - 1), line);
             fit.Line("st Profile = " + quote + line + quote);
             const COleVariant brain = assignments["BrainFile"];
 
@@ -835,8 +846,9 @@ bool FitAbl::writeFitFile(short missionId)
             {
                 line = Vb::CStr((*vehicles)["TypeID"]);
 
-                // An elemental carrier: remember its part for the carriers' section.
-                if (line == CARRIER_TYPE)
+                // An elemental carrier: remember its part for the carriers' section. One that joins the player isn't
+                // in it: the game takes it out of the parts, and stops at a number past the rest.
+                if (line == CARRIER_TYPE && !isPlayers(assignments["Alignment"]))
                 {
                     ++carrierCount;
                     carrierParts.resize(carrierCount + 1);
@@ -844,11 +856,17 @@ bool FitAbl::writeFitFile(short missionId)
                 }
             }
 
+            // The trains' cars, which come before the units, have no pilots; the units' are in the units' order.
+            const int pilot = Vb::CInt(counter) - trainCount;
+
+            if (pilot > 0)
+            {
+                line.Format("%d", bodyOf(static_cast<size_t>(pilot) - 1, atoi(line)));
+            }
+
             fit.Line("ul ObjectNumber         = " + line);
             fit.Line("ul ControlType          = 2                 // player = 1, ai = 2, net = 3");
-            fit.Text("b PlayerPart            = ")
-                .Value(Vb::CmpEq(assignments["Alignment"], literal("Inner Sphere")))
-                .EndLine();
+            fit.Text("b PlayerPart            = ").Value(Vb::Boolean(isPlayers(assignments["Alignment"]))).EndLine();
 
             if (isMech)
             {
@@ -866,7 +884,7 @@ bool FitAbl::writeFitFile(short missionId)
             fit.Line("c MyIcon                = 0                 //");
             const COleVariant alignment = assignments["Alignment"];
 
-            if (Vb::Eq(alignment, literal("Inner Sphere")))
+            if (isPlayers(alignment))
             {
                 fit.Line("c TeamID                = 0    // 0 = IS, 1 = CLAN, 2 = ALLIED");
                 fit.Line("c CommanderID           = 0    // 0 = IS, 1 = CLAN, 2 = ALLIED");
@@ -896,12 +914,16 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr(unit["FITFileName"]);
             }
 
-            line = profileOf(static_cast<size_t>(Vb::CInt(counter) - 1), line);
+            if (pilot > 0)
+            {
+                line = profileOf(ownProfiles, static_cast<size_t>(pilot) - 1, line);
+            }
+
             fit.Line("st ObjectProfile        = " + quote + line + quote + "        // " + text);
 
-            if (Vb::Ne(assignments["Alignment"], Vb::String("aTrain")))
+            if (pilot > 0)
             {
-                fit.Text("ul Pilot                =").Value(Vb::Sub(counter, Vb::Integer(trainCount))).EndLine();
+                fit.Text("ul Pilot                =").Value(Vb::Integer(static_cast<short>(pilot))).EndLine();
             }
             else
             {
@@ -941,7 +963,9 @@ bool FitAbl::writeFitFile(short missionId)
             const char* section;
         };
 
-        const std::array<Commander, 3> commanders = {{
+        // Port-only (Redux HD): "Player", which a map of 1998's never has, for the units that join the player.
+        const std::array<Commander, 4> commanders = {{
+            {PLAYERS_ALIGNMENT, "[Commander0Group:"},
             {"Inner Sphere", "[Commander0Group:"},
             {"Clan", "[Commander1Group:"},
             {"Other", "[Commander2Group:"},
@@ -950,85 +974,65 @@ bool FitAbl::writeFitFile(short missionId)
         for (const Commander& commander : commanders)
         {
             // The allied commander only when there are allied ("Other") units.
-            if (commander.alignment == commanders[2].alignment && !alliedTeam)
+            if (commander.alignment == commanders.back().alignment && !alliedTeam)
             {
                 break;
             }
 
-            counter2 = Vb::Integer(0);
-            counter = Vb::Integer(-1);
-            COleVariant slots = Vb::Integer(0);
-            auto finishGroup = [&]()
+            // The parts' numbers, by their group and their place in it.
+            std::map<long, std::map<long, int>> groups;
+            int part = 0;
+
+            for (assignments.FindFirst(missionFilter(missionId)); !assignments.noMatch;
+                 assignments.FindNext(missionFilter(missionId)))
             {
-                while (Vb::Lt(slots, Vb::Integer(GROUP_SIZE)))
+                part++;
+
+                if (!Vb::Eq(assignments["Alignment"], Vb::String(commander.alignment)))
                 {
-                    line += ", 0";
-                    slots = Vb::Add(slots, Vb::Integer(1));
+                    continue;
                 }
 
-                fit.Line(line);
-                fit.Line();
-                slots = Vb::Integer(0);
-            };
+                std::map<long, int>& mates = groups[Vb::CLng(assignments["ForceGroup"])];
+                const long next = mates.empty() ? 0 : mates.rbegin()->first + 1;
 
-            assignments.FindFirst(missionFilter(missionId));
+                // One without a place of its own comes after those before it.
+                mates.emplace((std::max)(Vb::CLng(assignments["Role"]), next), part);
 
-            while (!assignments.noMatch)
-            {
-                counter2 = Vb::Add(counter2, Vb::Integer(1));
-
-                if (Vb::Eq(assignments["Alignment"], Vb::String(commander.alignment)))
+                if (mates.rbegin()->first >= GROUP_SIZE)
                 {
-                    if (Vb::Ne(counter, assignments["ForceGroup"]))
-                    {
-                        if (Vb::Gt(slots, Vb::Integer(0)))
-                        {
-                            finishGroup();
-                        }
-
-                        counter = assignments["ForceGroup"];
-                        line = Vb::CStr(Vb::Cat(
-                            Vb::Cat(Vb::String(commander.section), Vb::Sub(counter, Vb::Integer(1))), Vb::String("]")));
-                        fit.Line(line);
-                        line = Vb::CStr(Vb::Cat(Vb::String("l[12] Mates             = "), counter2));
-                        slots = Vb::Integer(1);
-                    }
-                    else
-                    {
-                        slots = Vb::Add(slots, Vb::Integer(1));
-
-                        if (Vb::Gt(slots, Vb::Integer(GROUP_SIZE)))
-                        {
-                            Vb::MsgBox(Vb::CStr(Vb::Cat(
-                                Vb::Cat(Vb::Cat(Vb::String("Too many assignments to "), assignments["Alignment"]),
+                    Vb::MsgBox(Vb::CStr(
+                        Vb::Cat(Vb::Cat(Vb::Cat(Vb::String("Too many assignments to "), assignments["Alignment"]),
                                         Vb::String(" Group ")),
                                 assignments["ForceGroup"])));
-                            return false;
-                        }
-
-                        line = Vb::CStr(Vb::Cat(Vb::String(line + ", "), counter2));
-
-                        // Original behaviour: a full group is written, but the next part of the same force group
-                        // carries on from its line.
-                        if (Vb::Eq(slots, Vb::Integer(GROUP_SIZE)))
-                        {
-                            fit.Line(line);
-                            fit.Line();
-                            slots = Vb::Integer(0);
-                        }
-                    }
+                    return false;
                 }
-                else if (Vb::Gt(slots, Vb::Integer(0)))
-                {
-                    finishGroup();
-                }
-
-                assignments.FindNext(missionFilter(missionId));
             }
 
-            if (Vb::Gt(slots, Vb::Integer(0)))
+            // EB-222 fixed: the game takes a unit's number from its place in the list, and stops at the first group that
+            // isn't there. The original left out a group that lost its only unit to another, and with it every group after
+            // it; and it moved the units after a place that lost its own one forward.
+            const long last = groups.empty() ? 0 : groups.rbegin()->first;
+
+            for (long group = 1; group <= last; group++)
             {
-                finishGroup();
+                std::array<int, GROUP_SIZE> places{};
+
+                for (const auto& [place, mate] : groups[group])
+                {
+                    places[static_cast<size_t>(place)] = mate;
+                }
+
+                fit.Line(std::format("{}{}]", commander.section, group - 1).c_str());
+                std::string list;
+
+                for (const int place : places)
+                {
+                    list += std::format("{}{}", list.empty() ? "" : ", ", place);
+                }
+
+                fit.Line(("l[12] Mates             = " + list).c_str());
+                fit.Line();
             }
         }
     }
@@ -1183,7 +1187,10 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
         square = entry->way;
     }
 
-    if (square < MCDropZone::Squares.size())
+    const std::optional<MCDropZone::Square> places =
+        DropZoneRecord::placesOf(static_cast<LPCTSTR>(Vb::CStr(formation)));
+
+    if (places.has_value() || square < MCDropZone::Squares.size())
     {
         fit.Line("f OffsetX0 = 0");
         fit.Line("f OffsetY0 = 0");
@@ -1192,7 +1199,8 @@ void FitAbl::writeDropZoneOffsets(FitAblRecordset& dropZone)
 
         for (int slot = 1; slot <= 3; ++slot)
         {
-            const MCDropZone::Offset& offset = MCDropZone::Squares[square][static_cast<size_t>(slot) - 1];
+            const MCDropZone::Offset& offset =
+                (places.has_value() ? *places : MCDropZone::Squares[square])[static_cast<size_t>(slot) - 1];
 
             for (int axis = 0; axis < 2; ++axis)
             {

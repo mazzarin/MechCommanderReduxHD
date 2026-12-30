@@ -691,6 +691,10 @@ TEST_CASE("Unit settings: an undo brings back what a new side took away")
     REQUIRE(move->redo());
     undoList->push(move.release());
     CHECK_EQ(open.UnitAt(Moved).side, open.UnitAt(Hunter).side);
+    // One that comes back keeps the place that scripts know it by, and a copy of one has none.
+    constexpr MCUnitPlace HunterPlace = {.Group = 5, .Role = 3};
+    open.UnitAt(Hunter).keptPlace = HunterPlace;
+    open.UnitAt(Car).keptPlace = {.Group = 5, .Role = 4};
     auto cut = std::make_unique<GroupAction>("Cut", &map, true);
     cut->recordObject(open.UnitAt(Hunter));
     REQUIRE(cut->takeOff());
@@ -698,12 +702,18 @@ TEST_CASE("Unit settings: an undo brings back what a new side took away")
     const ObjectCopy copy(map, {&open.UnitAt(Car)});
     const std::optional<CopiedGroup> group = copy.groupFor(map, Pasted, {});
     REQUIRE(group.has_value());
+    CHECK(!static_cast<const MoverObject&>(*group->objects.front()).keptPlace.has_value());
+    open.UnitAt(Car).keptPlace.reset();
     auto paste = std::make_unique<GroupAction>("Paste", &map, false);
     REQUIRE(paste->putDown(*group));
     undoList->push(paste.release());
     CHECK_EQ(map.movers.size(), size_t{3});
     const std::string last = open.Text();
     Undo(3);
+    REQUIRE(open.UnitAt(Hunter).keptPlace.has_value());
+    CHECK_EQ(open.UnitAt(Hunter).keptPlace->Group, HunterPlace.Group);
+    CHECK_EQ(open.UnitAt(Hunter).keptPlace->Role, HunterPlace.Role);
+    open.UnitAt(Hunter).keptPlace.reset();
     CHECK_EQ(open.Text(), after);
     Undo();
     CHECK_EQ(open.Text(), before);

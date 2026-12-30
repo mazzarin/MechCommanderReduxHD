@@ -6,6 +6,7 @@
 
 class DaoDatabase;
 class EditorMap;
+class MoverObject;
 class EditorObject;
 class ObjectiveRecord;
 class Parameter;
@@ -146,7 +147,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): whether the script counts the objective's targets by their part ids
-    /// (<see cref="targetIds"/>): so many of them, or units that aren't the lance 1998's checks ask, as a match's never are.
+    /// (<see cref="targetIds"/>): so many of them, or units that aren't the lance 1998's checks ask, as a match's and those
+    /// that join the player never are.
     /// </summary>
     /// <remarks>Once the units have their force groups.</remarks>
     bool countsTargets(EditorMap& map) const;
@@ -195,6 +197,11 @@ public:
     int32_t force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool withdrawnCount = false;
+    /// <summary>
+    /// Whether the map's own script decides it (OwnScript.h): one the events decide. A save writes no check of a solo
+    /// mission's (FitAbl::scriptedObjectives).
+    /// </summary>
+    bool isByScript = false;
     /// <summary>Its own time limit in seconds, 0 for none (the row's TimeLeft, -1 for none).</summary>
     int32_t timeLimit = 0;
     /// <summary>What it's worth in RP (the row's ResourcePoints).</summary>
@@ -214,6 +221,8 @@ private:
     /// too is in that one's (MCGroupUnits).
     /// </summary>
     bool isOneLance(EditorMap& map) const;
+    /// <summary>Port-only (Redux HD): the units it names that are on the map.</summary>
+    std::vector<const MoverObject*> unitsNamed(EditorMap& map) const;
     /// <summary>The settings after the values, for the copies.</summary>
     void copySettings(const Objective& other);
     /// <summary>

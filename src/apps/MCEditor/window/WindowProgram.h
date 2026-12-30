@@ -48,6 +48,11 @@ struct WindowOptions
 std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::string> arguments);
 
 /// <summary>
+/// Has the editor name the game's maps and missions by the program's own table: a Mac's and Linux's game folder has none.
+/// </summary>
+void useProgramsNames();
+
+/// <summary>
 /// Opens the editor's window on the game in the folder setMapCommandFolder set, and runs it until it's closed.
 /// </summary>
 /// <returns>The program's exit code: 0, or 1 where it couldn't run or a step of the script went wrong.</returns>

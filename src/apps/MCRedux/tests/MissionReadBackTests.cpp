@@ -299,7 +299,7 @@ namespace
       "type": "Mad Cat A", "at": [160, 118], "side": "third side",
       "orders": { "do": "escort", "target": "warden", "direction": "right" }
     },
-    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00" }
+    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00", "body": 417 }
   },
   "objectives": {
     "team 1": [
@@ -790,10 +790,12 @@ TEST_CASE("Mission read back: a building is known by its place in the map's file
         readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
                         Renumbered(SavedReader(game), numbers.Building, numbers.Other));
     REQUIRE(back.has_value());
-    CHECK_EQ(LinesOf(back->Notes),
-             std::format("The script uses building number {}, which the game does not have. The editor reads it as the "
-                         "Missile Turret at [238, 112].\n",
-                         numbers.Other));
+    CHECK_EQ(
+        LinesOf(back->Notes),
+        std::format("The script uses building number {}, which the game does not have, thus nothing occurs. The "
+                    "editor reads it as the Missile Turret at [238, 112]. In your copy, the script has its effect on "
+                    "that building.\n",
+                    numbers.Other));
 }
 
 /// <summary>
@@ -1025,7 +1027,8 @@ TEST_CASE("Mission read back: a script of units' orders is noted as the save's o
         "The orders of 1 unit are in a hand-written script, \"LookoutOrders\". The editor cannot read it, so they have "
         "no orders here.\n"
         "The orders of 1 unit are in a script that the editor made, \"achillesOrders\". The editor cannot "
-        "read it back, so they have no orders here.\n");
+        "read it back, so they have no orders here. If you save the mission by the same name, the script stays as "
+        "achillesOrders.abl.bak.\n");
 }
 
 /// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>
@@ -1462,7 +1465,7 @@ TEST_CASE("Mission read back: what no save writes is noted")
          {"a marker off every map", start, "setObjectivePos(0,",
           "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "the script puts a marker off the map"},
          {"a long objective", fit, "\"Destroy the plant\"", std::format("\"{}\"", longName),
-          "The text of team 1's objective 1 has 41 letters. Your copy keeps the first 40."},
+          "The text of team 1's objective 1 has 45 letters. Your copy keeps the first 44."},
          {"a long briefing", briefing, "Take it.", longText, "Team 1's briefing has 30001 letters"},
          {"more files than are read", script, "function init;", includes + "function init;",
           "The script has too many files. The editor read 2 of them."},
@@ -1665,7 +1668,7 @@ TEST_CASE("Mission read back: a briefing changed by hand loses no line")
                      (briefing.Objectives + briefing.Description + briefing.TacticalWarnings + briefing.TacticalNotices)
                          .contains(Added)),
                  std::format("{}: true", mark));
-        CHECK(LinesOf(back->Notes).contains("has a different layout"));
+        CHECK(!LinesOf(back->Notes).contains("has a different layout"));
     }
 }
 
@@ -1709,8 +1712,8 @@ TEST_CASE("Mission read back: an escort's direction and tactic keep their number
                             [&](std::string_view path) { return lowerOf(path) == orders ? before : read(path); });
         REQUIRE(back.has_value());
         CHECK_EQ(LinesOf(back->Notes), "");
-        CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(back->Mission.Units.front().Orders.Direction)],
-                 "ahead");
+        CHECK_EQ(back->Mission.Units.front().Orders.Direction, place);
+        CHECK_EQ(MCEscortDirection::Of(place), 0);
         CHECK_EQ(back->Mission.Units.front().Orders.Tactic, tactic);
 
         REQUIRE(document.saveAll(game.MapPath(YardMap), true));

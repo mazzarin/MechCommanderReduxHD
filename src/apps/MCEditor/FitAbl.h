@@ -11,6 +11,7 @@
 #include "network/MCScriptEvents.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,6 +100,12 @@ public:
     /// written: the database doesn't have them (MissionForce.h).
     /// </summary>
     std::vector<std::string> ownProfiles;
+    /// <summary>Port-only (Redux HD): the same of the numbers of the game's types whose bodies they have; 0 for their own.</summary>
+    std::vector<int32_t> ownBodies;
+    /// <summary>Port-only (Redux HD): the mission's music track.</summary>
+    int32_t musicTrack = 0;
+    /// <summary>Port-only (Redux HD): the same of the files of its units' pilots.</summary>
+    std::vector<std::string> ownPilots;
     /// <summary>
     /// Port-only (Redux HD): what plays the mission's events, for before the script is written: the database doesn't have
     /// them (MissionEvents.h).
@@ -109,6 +116,11 @@ public:
     /// the script is written.
     /// </summary>
     std::optional<MCOrdersTold> ordersTold;
+    /// <summary>
+    /// Port-only (Redux HD): whether units join the player, whose numbers the script finds as it starts
+    /// (<see cref="MCJoiningUnitsName"/>).
+    /// </summary>
+    bool hasJoiningUnits = false;
     /// <summary>
     /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
     /// unit's orders that wait for it (partsToCapture).
@@ -134,10 +146,17 @@ public:
     /// mission; empty for one whose rows say what it is about. The database has no room for them.
     /// </summary>
     std::vector<std::vector<int32_t>> objectiveTargets;
+    /// <summary>
+    /// Port-only (Redux HD): the objectives of a single-player mission that the map maker's own part of the script decides,
+    /// by their numbers in it (Objective::isByScript): that has the whole check of each, and what a failed one does.
+    /// </summary>
+    std::set<int32_t> scriptedObjectives;
 
 private:
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
-    CString profileOf(size_t unit, const CString& variants) const;
+    static CString profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock);
+    /// <summary>The number of the game's type whose body the unit has; <paramref name="stock"/> for its own type's.</summary>
+    int32_t bodyOf(size_t unit, int32_t stock) const;
     /// <summary>
     /// Opens the database <paramref name="name"/> (".MDB" added when it has no .mdb) in <paramref name="path"/>.
     /// </summary>

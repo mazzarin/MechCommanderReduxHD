@@ -1,6 +1,7 @@
 #pragma once
 
-#include <map>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -8,19 +9,28 @@
 
 class GameFiles;
 
-// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the finished match maps there are to open with the
-// mission in their files (MissionReadBack.h), by the names the game's CHOOSE MAP shows: a file is often called
-// something else ("mp0506" is Starbase's ground), and one ground may have several missions.
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the finished maps there are to open with the mission in
+// their files (MissionReadBack.h), by the names the game shows: a file is often called something else ("mp0506" is
+// Starbase's ground), and one ground may have several missions.
 
-/// <summary>A finished match map there is.</summary>
+/// <summary>A finished map there is.</summary>
 struct FinishedListing
 {
     FinishedMap Files;
-    /// <summary>Its room file's name, "starbase".</summary>
+    /// <summary>Its room file's name, "starbase"; a single-player mission's own, "mis0103".</summary>
     std::string Room;
-    /// <summary>What the game calls it: its tables' name for it, or else the map's own.</summary>
+    /// <summary>
+    /// What the game calls it: its tables' name for it, or else the map's own. A campaign's is as the game's own screens call
+    /// the mission, "Campaign 1-1: Liberate work camps"; empty for one that has none.
+    /// </summary>
     std::string Title;
 };
+
+/// <summary>
+/// Has the names of the game's maps and missions read from <paramref name="file"/> where the game's folder hasn't its table
+/// of them (ui\missions.json): it is beside the program on Windows, and in the app on a Mac and on Linux.
+/// </summary>
+void setNamesTable(std::filesystem::path file);
 
 /// <summary>
 /// The finished match maps in <paramref name="files"/>, in the order of their room files' names. One CHOOSE MAP leaves
@@ -29,10 +39,26 @@ struct FinishedListing
 std::vector<FinishedListing> finishedMaps(const GameFiles& files);
 
 /// <summary>
-/// What to call the grounds of the game's campaigns, by their files' names in lower case: "Campaign 1-1: Liberate work
-/// camps", as the game's own screens call the mission. To the editor they are grounds without a mission.
+/// The finished single-player missions in <paramref name="files"/>, in the order of their names: those of the game's
+/// campaigns, and the solo ones, each with a save of its name.
 /// </summary>
-std::map<std::string, std::string> campaignGrounds(const GameFiles& files);
+std::vector<FinishedListing> finishedSoloMissions(const GameFiles& files);
+
+/// <summary>
+/// The finished map called <paramref name="name"/>: the match map with that room file, or else the single-player mission.
+/// </summary>
+std::optional<FinishedMap> finishedMapCalled(const GameFiles& files, const std::string& name);
+/// <summary>
+/// The match map with the room file <paramref name="name"/>, or the single-player mission called that: one may have the
+/// name of the other, as those of two map makers.
+/// </summary>
+std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::string& name, bool isMatch);
+
+/// <summary>
+/// The mission that the room file, or the save, called <paramref name="name"/> starts, there or not: it may be another
+/// one's. <paramref name="name"/> where nothing says which; none for a save that starts nothing.
+/// </summary>
+std::optional<std::string> missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch);
 
 /// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,
@@ -46,6 +72,8 @@ bool isAddedMap(const GameFiles& files, const std::string& name);
 
 /// <summary>The path in the game folder of the room file called <paramref name="name"/>.</summary>
 std::string roomFileOf(const std::string& name);
+/// <summary>The same of a solo mission's save.</summary>
+std::string saveFileOf(const std::string& name);
 
 /// <summary><paramref name="files"/> as the reader of a finished map takes them.</summary>
 GameFileReader readerOf(const GameFiles& files);

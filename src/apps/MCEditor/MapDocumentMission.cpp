@@ -56,10 +56,17 @@ namespace
     /// </summary>
     constexpr const char* ANOTHER_SCRIPT = "%s is there already, with another script.\n\nReplace it with %s?";
     constexpr const char* SCRIPT_OF_REPLACED = "%s, the script of the map you replace, will run in this mission too.";
+    /// <summary>Said of a mission without its text whose last save was a Quick Save: the game's files are older.</summary>
+    constexpr const char* LOST_QUICK_SAVE = "This mission has a Quick Save that is newer than its last full save. The "
+                                            "editor cannot read it without the text "
+                                            "file of the mission. You see the mission as the last full save made it.";
+    /// <summary>Said of a save that would go over what starts another map maker's mission.</summary>
+    constexpr const char* TAKEN_LAUNCH =
+        "%s starts a different mission, by a different map maker. Save this map by a different name.";
     /// <summary>Said of a save whose units' orders would go over a script that somebody wrote.</summary>
     constexpr const char* TAKEN_ORDERS_SCRIPT =
-        "%s.abl is a script that the editor didn't write, and this mission's orders need that name. Give the script "
-        "another name.";
+        "The orders of this mission need the name %s.abl, but a different script has it. Give that script a different "
+        "name.";
     /// <summary>Said of a map that isn't opened, as the map command writes it.</summary>
     constexpr const char* MAP_WRITTEN_BY_ANOTHER =
         "Another program is writing %s. Open it again when that has finished.";
@@ -89,6 +96,7 @@ namespace
     {
         CString name;
         bool match = false;
+        CString script;
     };
 
     /// <summary>The database's missions by their names in lower case.</summary>
@@ -102,7 +110,9 @@ namespace
         {
             CString key = missions.m_MissionName;
             key.MakeLower();
-            rows.try_emplace(key, MissionRow{.name = missions.m_MissionName, .match = missions.m_Multiplayer != FALSE});
+            rows.try_emplace(key, MissionRow{.name = missions.m_MissionName,
+                                             .match = missions.m_Multiplayer != FALSE,
+                                             .script = missions.m_ScriptFileName});
         }
 
         return rows;
@@ -110,13 +120,24 @@ namespace
 
     /// <summary>
     /// The files of the finished mission on the ground <paramref name="ground"/>: room file <paramref name="room"/>'s, or
-    /// with none named the one of the ground's own name; none when there is no such mission.
+    /// with none named the one of the ground's own name; none when there is no such mission. Where a match map and a solo
+    /// mission have the name, it's the one <paramref name="isMatch"/> says.
     /// </summary>
-    std::optional<FinishedMap> finishedMission(const GameFiles& files, const CString& ground, const std::string& room)
+    std::optional<FinishedMap> finishedMission(const GameFiles& files, const CString& ground, const std::string& room,
+                                               bool isMatch)
     {
         const std::string file = room.empty() ? std::string(ground.GetString()) : room;
-        std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
-        return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
+
+        for (const bool kind : {isMatch, !isMatch})
+        {
+            if (std::optional<FinishedMap> finished = finishedMapOfKind(files, file, kind);
+                finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0)
+            {
+                return finished;
+            }
+        }
+
+        return std::nullopt;
     }
 
     /// <summary>
@@ -229,7 +250,7 @@ namespace
             MapListing listing = ground;
             listing.title = mission.Title;
             listing.room = mission.Room;
-            listing.match = true;
+            listing.match = mission.Files.IsMatch;
             maps.push_back(std::move(listing));
         }
     }
@@ -248,19 +269,22 @@ std::vector<MapListing> MapDocument::listMaps()
 {
     const GameFiles files(dataPath);
     const std::map<CString, MissionRow> rows = missionRows(database);
-    // The finished missions of each ground, and the ground of each by its room file.
+    // The finished missions of each ground, and the ground of each by its room file or its save, and its kind.
     std::multimap<std::string, FinishedListing> finished;
-    std::map<std::string, std::string> grounds;
-
-    for (FinishedListing& map : finishedMaps(files))
+    std::map<std::pair<std::string, bool>, std::string> grounds;
+    const auto addMissions = [&finished, &grounds](std::vector<FinishedListing> missions)
     {
-        CString ground = map.Files.Terrain.c_str();
-        ground.MakeLower();
-        grounds.emplace(map.Room, ground.GetString());
-        finished.emplace(ground.GetString(), std::move(map));
-    }
+        for (FinishedListing& mission : missions)
+        {
+            std::string ground = lowerOf(mission.Files.Terrain);
+            grounds.emplace(std::pair(mission.Room, mission.Files.IsMatch), ground);
+            finished.emplace(std::move(ground), std::move(mission));
+        }
+    };
 
-    const std::map<std::string, std::string> campaigns = campaignGrounds(files);
+    addMissions(finishedMaps(files));
+    addMissions(finishedSoloMissions(files));
+
     std::vector<MapListing> maps;
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
@@ -312,11 +336,6 @@ std::vector<MapListing> MapDocument::listMaps()
         }
         else
         {
-            if (const auto campaign = campaigns.find(name); campaign != campaigns.end())
-            {
-                listing.title = campaign->second;
-            }
-
             maps.push_back(std::move(listing));
         }
     }
@@ -326,27 +345,22 @@ std::vector<MapListing> MapDocument::listMaps()
     {
         const std::string& file = added.facts.File;
         const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
-        std::string ground = added.ground;
-
-        // A match map's is the one its mission names, as a .dpk may have another's heights too.
-        if (const auto named = grounds.find(file); isMatch && named != grounds.end())
-        {
-            ground = named->second;
-        }
-        else if (isMatch)
-        {
-            // One that CHOOSE MAP leaves out.
-            const std::optional<FinishedMap> left = finishedMapOf(roomFileOf(file), readerOf(files));
-            ground = left.has_value() ? lowerOf(left->Terrain) : ground;
-        }
+        const auto named = grounds.find(std::pair(file, isMatch));
+        // One that CHOOSE MAP leaves out isn't among them.
+        const std::optional<FinishedMap> left =
+            named == grounds.end() ? finishedMapOfKind(files, file, isMatch) : std::nullopt;
+        // Its mission names the one it is on: a .dpk may have another's heights too.
+        const std::string ground = named != grounds.end() ? named->second
+                                   : left.has_value()     ? lowerOf(left->Terrain)
+                                                          : added.ground;
 
         if (isListed(file) || isListed(ground))
         {
             continue;
         }
 
-        // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
-        const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
+        const bool hasMission =
+            isMatch || files.isAdded(missionTextOf(file)) || named != grounds.end() || left.has_value();
         maps.push_back({.name = ground.c_str(),
                         .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
                         .room = ground == file ? std::string() : file,
@@ -419,9 +433,19 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             text = packedText(files, mission.GetString());
         }
 
-        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one.
-        std::optional<FinishedMap> finished =
-            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
+        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one. So has a
+        // solo mission whose text is gone: its rows don't have its events, its own part, or the units an objective names.
+        const bool isSoloOfRows = hasRow && !row->second.match;
+        std::optional<FinishedMap> finished = text.has_value() || (hasRow && !isSoloOfRows)
+                                                  ? std::nullopt
+                                                  : finishedMission(files, mission, room, isSoloOfRows ? false : match);
+
+        // The match map of the name is another mission.
+        if (isSoloOfRows && finished.has_value() && finished->IsMatch)
+        {
+            finished.reset();
+        }
+
         const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
 
         if (finished.has_value())
@@ -442,7 +466,7 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             match = row->second.match;
         }
 
-        match = match || finished.has_value();
+        match = finished.has_value() ? finished->IsMatch : match;
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
@@ -485,7 +509,15 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         if (!text.has_value() || !putText(reading))
         {
-            result = !hasRow || row->second.match != match || map->loadMission(database, mission);
+            result =
+                finished.has_value() || !hasRow || row->second.match != match || map->loadMission(database, mission);
+
+            // A packed text that names what isn't there has the mission the game plays beside it.
+            if (isPackedText && !hasRow)
+            {
+                finished = finishedMission(files, mission, room, match);
+                missionText = finished.has_value() ? OpenMissionText() : missionText;
+            }
         }
 
         if (finished.has_value())
@@ -495,6 +527,22 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             {
                 readBackNotes = std::move(back->Notes);
                 isScriptLost = back->IsScriptLost;
+
+                if (back->OwnPart.has_value())
+                {
+                    _scriptAsOpened.emplace(back->OwnPart->begin(), back->OwnPart->end());
+
+                    // The file it is in already is the map maker's to change while the map is open.
+                    if (hasFiles)
+                    {
+                        nameDocument(fitPath);
+                    }
+                }
+
+                if (isSoloOfRows && FileStamp::of(QuickOrdersPath(row->second.script)) != FileStamp{})
+                {
+                    readBackNotes->insert(readBackNotes->begin(), LOST_QUICK_SAVE);
+                }
             }
             else
             {
@@ -502,12 +550,17 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             }
         }
 
+        if (finished.has_value())
+        {
+            _openedBy = isAnothers ? CString(room.c_str()) : mission;
+        }
+
         if (finished.has_value() || isPackedText)
         {
             map->finishedDropZones = missionOf(*map).DropZones;
         }
 
-        if (isPackedText && ownPart.isNamed && !isPartThere)
+        if (isPackedText && !finished.has_value() && ownPart.isNamed && !isPartThere)
         {
             // Reading the files back, above, says so of any file of the script's.
             readBackNotes = {noteOfMissing(ownPart.file)};
@@ -749,6 +802,20 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
     question.Format(SCRIPT_OF_REPLACED, static_cast<LPCTSTR>(file));
     return FileStamp::of(dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION) == FileStamp{} ||
            ask(question, MB_OKCANCEL | MB_ICONQUESTION) != IDCANCEL;
+}
+
+bool MapDocument::mayTakeLaunch(const CString& name)
+{
+    if (_openedBy.CompareNoCase(name) == 0 || !isLaunchOfAnother(name, map->isMatchMap()))
+    {
+        return true;
+    }
+
+    const CString path = launchFilesOf(name, map->isMatchMap()).front();
+    CString message;
+    message.Format(TAKEN_LAUNCH, static_cast<LPCTSTR>(path.Mid(path.ReverseFind('\\') + 1)));
+    ask(message, MB_OK | MB_ICONWARNING);
+    return false;
 }
 
 bool MapDocument::mayWriteOrdersScript(const CString& name)

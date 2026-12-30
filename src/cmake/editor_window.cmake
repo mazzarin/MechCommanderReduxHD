@@ -27,11 +27,15 @@ add_dependencies(mc_editor_window mc_editor mc_version)
 file(GLOB MC_EDITOR_UI_FILES CONFIGURE_DEPENDS ${MC_SRC}/res/editor/*.rml ${MC_SRC}/res/editor/*.rcss)
 # The first box's picture is a bitmap of the resource script.
 set(MC_EDITOR_BANNER ${MC_EDITOR_DIR}/res/choose_editor.bmp)
-list(APPEND MC_EDITOR_UI_FILES ${MC_EDITOR_BANNER})
+# The game's names of its maps and missions, which are in its app and not in its folder: a copy, as the game's app has the
+# file in a place of its own.
+set(MC_EDITOR_NAMES ${CMAKE_CURRENT_BINARY_DIR}/editor-names/missions.json)
+configure_file(${MC_SRC}/res/ui/missions.json ${MC_EDITOR_NAMES} COPYONLY)
+list(APPEND MC_EDITOR_UI_FILES ${MC_EDITOR_BANNER} ${MC_EDITOR_NAMES})
 set_source_files_properties(${MC_EDITOR_UI_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/editor)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_editor_ui.stamp
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${MC_SRC}/res/editor ${CMAKE_CURRENT_BINARY_DIR}/editor
-  COMMAND ${CMAKE_COMMAND} -E copy ${MC_EDITOR_BANNER} ${CMAKE_CURRENT_BINARY_DIR}/editor
+  COMMAND ${CMAKE_COMMAND} -E copy ${MC_EDITOR_BANNER} ${MC_EDITOR_NAMES} ${CMAKE_CURRENT_BINARY_DIR}/editor
   COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/mc_editor_ui.stamp
   DEPENDS ${MC_EDITOR_UI_FILES}
   COMMENT "Copying the map editor's documents beside its program"
@@ -51,6 +55,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/SoloReadBackTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp

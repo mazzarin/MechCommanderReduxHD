@@ -1,11 +1,14 @@
 #pragma once
 
+#include <array>
 #include <list>
 #include <optional>
 #include <vector>
 
 #include "EditorObject.h"
+#include "ObjectLibrary.h"
 #include "mission/MCMissionForce.h"
+#include "mission/MCMissionSource.h"
 #include "network/MCMapUnits.h"
 
 class DaoDatabase;
@@ -42,8 +45,7 @@ long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant);
 
 /// <summary>
 /// Port-only (Redux HD): the number the game knows units of <paramref name="type"/> by, a mech's variants all one (its
-/// script's objectTypeId, a mission's ObjectNumber): the Mechs table's for a mech, the type's own for a vehicle; none for
-/// a mech the table hasn't.
+/// script's objectTypeId, a mission's ObjectNumber), as the Mechs and Vehicles tables have it; none for one they haven't.
 /// </summary>
 std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type);
 
@@ -105,12 +107,65 @@ public:
     /// <remarks>0x00478c10.</remarks>
     void resetBrain();
 
+    /// <summary>
+    /// The side the mission lists it on (MCMapSide): its own, or the player's for one that joins them. One that doesn't wait
+    /// asleep would be taken for a place of the player's force, and left out.
+    /// </summary>
+    int32_t sideInMission() const
+    {
+        return joinsPlayer && side == MCMapSide::Team1 && entryTime == MCUnitEntry::Asleep ? MCMapSide::Player : side;
+    }
+
     /// <summary>The orders.</summary>
     UnitBrain* brain = nullptr;
     /// <summary>The force group (MissionAssignments' ForceGroup less one).</summary>
     int32_t forceGroup = 0;
     /// <summary>The role in the force group.</summary>
     int32_t role = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the force group and role it keeps at each save, which scripts of the map maker's own know it
+    /// by; none for the editor's choice. One brought back by an undo keeps it, and one pasted has none (ObjectCopy): two can't
+    /// have one place.
+    /// </summary>
+    std::optional<MCUnitPlace> keptPlace;
+    static constexpr int32_t WHOLE_TURN = 360;
+    /// <summary>The degrees that the frames face nearest to <paramref name="rotation"/>: 45, 135, 225 or 315.</summary>
+    static constexpr int32_t facingOf(int32_t rotation)
+    {
+        constexpr int32_t QuarterTurn = 90;
+        const int32_t turned = rotation % WHOLE_TURN;
+        return (turned < 0 ? turned + WHOLE_TURN : turned) / QuarterTurn * QuarterTurn + QuarterTurn / 2;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): where the game has it from the middle of its cell, while it stands where it did when this was
+    /// set: one moved or turned is in the middle of its cell, and one put back is where it was.
+    /// </summary>
+    MCUnitShift shift() const
+    {
+        return _shiftedAt == std::array{cellCol, cellRow, static_cast<int32_t>(objectIdFrame(id))} ? _shift
+                                                                                                   : MCUnitShift{};
+    }
+
+    void setShift(const MCUnitShift& shift)
+    {
+        _shift = shift;
+        _shiftedAt = {cellCol, cellRow, static_cast<int32_t>(objectIdFrame(id))};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether, on a single-player map, it is the player's: it waits asleep until a script of the map
+    /// maker's own gives it to them. The editor's own sides have it among the allies.
+    /// </summary>
+    bool joinsPlayer = false;
+    /// <summary>
+    /// Port-only (Redux HD): the game's files it has in place of its type's and its pilot's ("PM207360", "PMW00057"): what
+    /// 1998's campaigns have and the editor doesn't offer. The editor shows it as its type. Empty for their own.
+    /// </summary>
+    std::string unitFile;
+    std::string pilotFile;
+    /// <summary>Port-only (Redux HD): the game's type whose body it has in place of its own type's; 0 for its own.</summary>
+    int32_t body = 0;
     /// <summary>The pilot's rank (string IDS_RANK_VEHICLE_CREW + rank names it): a mech starts at its weight class.</summary>
     int32_t rank = 0;
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>
@@ -135,6 +190,11 @@ public:
     /// (mission/MCUnitEquipment.h); none for its variant's. In the mission's text alone: the database has no column for it.
     /// </summary>
     std::optional<std::vector<MCNamedCount>> equipment;
+
+private:
+    MCUnitShift _shift;
+    /// <summary>The cell and the frame it had when <see cref="_shift"/> was set.</summary>
+    std::array<int32_t, 3> _shiftedAt{};
 
 protected:
     /// <summary>

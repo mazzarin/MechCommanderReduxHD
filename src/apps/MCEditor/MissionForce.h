@@ -8,6 +8,7 @@
 
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
+#include "network/MCMapUnits.h"
 
 class EditorMap;
 class MissionStock;
@@ -32,8 +33,11 @@ struct ForceMistake
 /// </summary>
 std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 
-/// <summary>What a save of <paramref name="map"/> says that <see cref="mistakesInForces"/> stop; empty for none.</summary>
-CString forceRefusal(EditorMap& map);
+/// <summary>
+/// The force group and place that a save gives each of <paramref name="map"/>'s units, in their order (MCGroupUnits), as the
+/// mission numbers them; a group of -1 for one that no group has room for.
+/// </summary>
+std::vector<MCUnitPlace> forceGroupsOf(EditorMap& map);
 
 /// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
@@ -52,10 +56,17 @@ struct OwnFile
 };
 
 /// <summary>
-/// What a save that writes <paramref name="files"/> says when one would go over a file made by hand, which hasn't the line
-/// a save puts in its own; empty when none would.
+/// What a save of mission <paramref name="name"/> that writes <paramref name="files"/> says when one would go over a file
+/// made by hand, which hasn't the line a save puts in its own, or is another mission's, whose saves take it away; empty when
+/// none would.
 /// </summary>
-CString ownFilesRefusal(const std::vector<OwnFile>& files);
+CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name);
+
+/// <summary>
+/// What a save of <paramref name="map"/> as the mission <paramref name="name"/> says when it can't be made: what
+/// <see cref="mistakesInForces"/> or a unit without a place stops, then its <see cref="ownFilesRefusal"/>; empty when it can.
+/// </summary>
+CString missionRefusal(EditorMap& map, const CString& name);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles
@@ -63,10 +74,35 @@ struct OwnProfiles
     std::vector<OwnFile> files;
     /// <summary>The profile of each unit that has one of its own, by its name.</summary>
     std::map<const MoverObject*, std::string> ofUnits;
+
+    /// <summary>That of <paramref name="unit"/>; empty for its variant's.</summary>
+    std::string of(const MoverObject* unit) const
+    {
+        const auto found = ofUnits.find(unit);
+        return found != ofUnits.end() ? found->second : std::string();
+    }
 };
 
-/// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>
+/// <summary>
+/// The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s, and the units' and pilots'
+/// files they name that only an added map has: a copy of that map needs them where the map isn't.
+/// </summary>
 OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
+
+/// <summary>
+/// The pilot's file of each unit of <paramref name="map"/> as its mission has them (EditorMap::unitsAsWritten); empty for
+/// its skill's. A 'Mech that joins the player has one of the player's (MissionStock::isPlayersPilot): with none given, one
+/// of its pilot's skill that neither the player's force nor another of those has.
+/// </summary>
+std::vector<std::string> pilotFilesOf(const EditorMap& map);
+/// <summary>The same of the numbers of the game's types whose bodies they have; 0 for their own types'.</summary>
+std::vector<int32_t> bodiesOf(const EditorMap& map);
+
+/// <summary>
+/// The units' and pilots' files that <paramref name="map"/> names and only an added map has, which a copy of its mission's
+/// text needs.
+/// </summary>
+std::vector<OwnFile> addedFilesOf(const EditorMap& map);
 
 /// <summary>A unit as a profile of a mission's own says it.</summary>
 struct UnitOfProfile
@@ -100,9 +136,50 @@ struct SoloStartFiles
 SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop& shop, const CString& name,
                                 std::string_view start, MCShopStart base);
 
+/// <summary>What of a saved game a mission's text has no names for: how many things, and the first's file.</summary>
+struct UnnamedThings
+{
+    int32_t count = 0;
+    std::string first;
+
+    void add(std::string_view file, int32_t copies = 1)
+    {
+        first = count == 0 ? std::string(file) : first;
+        count += copies;
+    }
+};
+
 /// <summary>
-/// The profiles of the mission <paramref name="name"/>'s own, a line each as a FastFile's list names them: a player it's
-/// shared with needs them, and a match compares them.
+/// The units that a saved game has as they were when it was saved, by the names of their blocks ("Vehicle0"): each one's
+/// text is a packet of the save.
+/// </summary>
+using SavedUnits = std::map<std::string, std::string>;
+
+/// <summary>A solo mission's force and shop by the names its text has.</summary>
+struct SoloStart
+{
+    MCMissionForce force;
+    MCMissionShop shop;
+    /// <summary>The technology base, whose shop the mission's is the nearest to.</summary>
+    MCShopStart base = MCShopStart::InnerSphere;
+    UnnamedThings notInForce;
+    /// <summary>The units of the force that were damaged, or a saved game's: they are standard ones of their types here.</summary>
+    UnnamedThings notStandard;
+    UnnamedThings notInShop;
+};
+
+/// <summary>
+/// What a solo mission's saved game starts its player with, <paramref name="start"/>, and what it sells,
+/// <paramref name="purchases"/>: the other way of <see cref="soloStartFilesOf"/>. <paramref name="base"/> is the shop to
+/// start from where another is no nearer. Of the <paramref name="saved"/> units the force has the types.
+/// </summary>
+SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base,
+                      const SavedUnits& saved = {});
+
+/// <summary>
+/// The profiles of the mission <paramref name="name"/>'s own, and the units' and pilots' files its units name that the
+/// game's archives haven't, a line each as a FastFile's list names them: a player it's shared with needs them, and a match
+/// compares them.
 /// </summary>
 CString ownProfilesToPack(const EditorMap& map, const CString& name);
 

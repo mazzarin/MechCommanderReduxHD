@@ -44,15 +44,6 @@ namespace
         return 0;
     }
 
-    /// <summary>The map block of an object's cell: its row, then column (60 cells to a block side).</summary>
-    bool beforeByBlock(const EditorObject* a, const EditorObject* b)
-    {
-        constexpr int32_t BLOCK_CELLS = MAP_CELLS_PER_TILE * MAP_BLOCK_TILES;
-        const int32_t rowA = a->cellRow / BLOCK_CELLS;
-        const int32_t rowB = b->cellRow / BLOCK_CELLS;
-        return rowA < rowB || (rowA == rowB && a->cellCol / BLOCK_CELLS < b->cellCol / BLOCK_CELLS);
-    }
-
     /// <summary>The objects' order on the map: by row, then column.</summary>
     bool beforeByCell(const EditorObject* a, const EditorObject* b)
     {
@@ -140,8 +131,23 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
     // numbers are counted in (structureIndex), and a copy of the list, as the archive can throw. The original leaves an
     // object that was moved in its old place in the list until its first save, and numbers it by the new.
     objects.sort(beforeByCell);
-    std::list<EditorObject*> ordered = objects;
-    ordered.sort(beforeByBlock);
+
+    struct Placed
+    {
+        const EditorObject* object = nullptr;
+        int32_t block = 0;
+        int32_t vertex = 0;
+    };
+
+    std::vector<Placed> ordered;
+
+    for (const EditorObject* const object : objects)
+    {
+        Placed& placed = ordered.emplace_back(Placed{.object = object});
+        blockVertex(*object, &placed.block, &placed.vertex);
+    }
+
+    std::ranges::stable_sort(ordered, {}, &Placed::block);
     numbersInFile = {};
     const GameTileSize gameSize;
     archive << MAP_FILE_SIGNATURE;
@@ -185,13 +191,11 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
             archive.Flush();
             table[slot++] = static_cast<uint32_t>(file.GetPosition());
 
-            for (; next != ordered.end(); ++next)
+            for (; next != ordered.end() && next->block == static_cast<int32_t>(slot) - 1; ++next)
             {
-                const EditorObject& object = **next;
+                const EditorObject& object = *next->object;
                 const int32_t tileCol = object.cellCol / MAP_CELLS_PER_TILE;
                 const int32_t tileRow = object.cellRow / MAP_CELLS_PER_TILE;
-                const int32_t objectBlockCol = tileCol / MAP_BLOCK_TILES;
-                const int32_t objectBlockRow = tileRow / MAP_BLOCK_TILES;
                 // The cell's centre, and its view position on the terrain; the tile's vertex's view position.
                 const auto x = static_cast<int32_t>((X(object.cellCol) * X(cell) + X(halfCell)).truncate());
                 const auto y = static_cast<int32_t>((X(object.cellRow) * X(cell) + X(halfCell)).truncate());
@@ -207,29 +211,21 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                     mapToView(vertexX, vertexY, vertexZ, &vertexViewX, &vertexViewY);
                 }
 
-                if (objectBlockCol != blockCol || objectBlockRow != blockRow)
-                {
-                    break;
-                }
-
                 writeKept(static_cast<int32_t>(slot) - 1, &object);
                 // The record: FIT id, offset from the vertex in the view, the tile in the block, the block, the
                 // look (bit 0, destroyed) and the ground tile.
                 const ObjectFrame& frame = objectLibrary->objectGroups[objectIdGroup(object.id)]
                                                .types[objectIdType(object.id)]
                                                .frames[objectIdFrame(object.id)];
-                const int32_t tileInBlockCol = tileCol - objectBlockCol * MAP_BLOCK_TILES;
-                const int32_t tileInBlockRow = tileRow - objectBlockRow * MAP_BLOCK_TILES;
+                const std::optional<FilePlace> place = filePlaceOf(object);
                 archive << static_cast<uint16_t>(frame.fitId);
-                archive << static_cast<uint16_t>(viewX - vertexViewX);
-                archive << static_cast<uint16_t>(viewY - vertexViewY);
-                archive << static_cast<uint16_t>(tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES);
-                archive << static_cast<uint16_t>(blocks * objectBlockRow + objectBlockCol);
+                archive << static_cast<uint16_t>(place.has_value() ? place->offsetX : viewX - vertexViewX);
+                archive << static_cast<uint16_t>(place.has_value() ? place->offsetY : viewY - vertexViewY);
+                archive << static_cast<uint16_t>(next->vertex);
+                archive << static_cast<uint16_t>(next->block);
                 archive << static_cast<uint8_t>(objectIdSlot(object.id) | object.groundTile
                                                                               << OBJECT_GROUND_TILE_SHIFT);
-                numbersInFile.add(frame.fitId, static_cast<int32_t>(slot) - 1,
-                                  tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES,
-                                  std::pair(object.cellCol, object.cellRow));
+                numbersInFile.add(frame.fitId, next->block, next->vertex, std::pair(object.cellCol, object.cellRow));
             }
 
             writeKept(static_cast<int32_t>(slot) - 1, nullptr);

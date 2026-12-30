@@ -58,13 +58,14 @@ struct MapListing
 
     /// <summary>
     /// The name to show it by: its files', as its map maker chose it, or what the game calls it, with its room file's where
-    /// another is called that.
+    /// another is called that. One on another's ground has its mission's name before the ground's, which 1998's editor made
+    /// a long number.
     /// </summary>
     std::string shown() const
     {
         if (own || title.empty())
         {
-            return isOnAnothers() ? std::string(name.GetString()) + " (" + room + ")" : name.GetString();
+            return isOnAnothers() ? room + " (" + name.GetString() + ")" : name.GetString();
         }
 
         return sharesTitle ? title + " (" + (room.empty() ? std::string(name.GetString()) : room) + ")" : title;
@@ -72,6 +73,12 @@ struct MapListing
 
     /// <summary>Whether its mission is on the ground of another map, whose files the ground's are.</summary>
     bool isOnAnothers() const { return !room.empty() && name.CompareNoCase(room.c_str()) != 0; }
+
+    /// <summary>
+    /// Whether to open its mission as a match's: its own kind, as a match map and a solo mission may have one name. A map
+    /// maker's own says it in its text, and else opens as <paramref name="isAsked"/>.
+    /// </summary>
+    bool opensAsMatch(bool isAsked) const { return own && room.empty() ? isAsked : match.value_or(isAsked); }
 
     /// <summary>The game's own stay, those added to it, and a ground that has another mission.</summary>
     bool mayBeDeleted() const { return own && !isOnAnothers(); }
@@ -312,7 +319,7 @@ public:
     /// making its folder: <see cref="saveMap"/>'s, without the mission.
     /// </summary>
     /// <returns>Whether they were all written; one that wasn't is said.</returns>
-    bool writeMap(const CString& base);
+    bool writeMap(const CString& base, MissionSave save);
     /// <summary>Port-only (Redux HD): writes the movement map as it is now (<see cref="movementNow"/>).</summary>
     /// <returns>Whether it was written; one that wasn't is said.</returns>
     bool writeMovement(const CString& datName);
@@ -524,6 +531,11 @@ protected:
     /// somebody wrote (EditorMap::mayWriteOrdersScript); one it would is said.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
+    /// <summary>
+    /// Whether a save as <paramref name="name"/> may write what starts the mission: not over another map maker's, which is
+    /// said. The mission open may have been opened by it.
+    /// </summary>
+    bool mayTakeLaunch(const CString& name);
     /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
     void noteFiles();
     /// <summary>
@@ -566,6 +578,35 @@ private:
     int32_t _actionInCopy = -1;
     /// <summary>This mission has a recovery copy, which goes when the mission closes, saved or not as was chosen.</summary>
     bool _copyKept = false;
+
+    /// <summary>
+    /// A single-player map's movement map and the routes over it as its files had them (.dat and .gmm); none for one
+    /// without. A save makes the routes again, and its own are not 1998's (EB-208), so the units of a mission would go
+    /// other ways: while the movement map stays the same, so do the routes.
+    /// </summary>
+    struct OpenedRoutes
+    {
+        std::vector<uint8_t> Movement;
+        std::vector<uint8_t> Routes;
+    };
+
+    std::optional<OpenedRoutes> _routesAsOpened;
+    /// <summary>The name of what started the finished mission that is open; empty for none.</summary>
+    CString _openedBy;
+
+    /// <summary>
+    /// Takes the routes that the single-player map <paramref name="name"/>, whose settings are <paramref name="fit"/>, has
+    /// beside its movement map, but for those of another movement map.
+    /// </summary>
+    void takeRoutes(const CString& name, std::string_view fit);
+    /// <summary>Whether the map has the routes it opened with, and still its movement map too.</summary>
+    bool isMovementAsOpened();
+    /// <summary>
+    /// Whether a Quick Save as <paramref name="base"/> writes those routes: there are none yet, and the next full save
+    /// would make others.
+    /// </summary>
+    bool takesRoutesAlong(const CString& base);
+    bool writeRoutes(const CString& gmmName, const std::vector<uint8_t>& routes);
 
     /// <summary>The <see cref="ownScript"/> of a map without files of its own, until a save writes it.</summary>
     std::optional<std::vector<uint8_t>> _scriptAsOpened;

@@ -199,6 +199,8 @@ public:
     int32_t rounds = 0;
     /// <summary>Port-only (Redux HD): how it chooses and follows its enemies (MCMissionOrders), 0 for as without.</summary>
     int32_t chase = 0;
+    /// <summary>Port-only (Redux HD): of an order to destroy a unit, as MCMissionOrders::AnyEnemy has it.</summary>
+    bool anyEnemy = false;
     int32_t leastValue = 0;
     /// <summary>Port-only (Redux HD): the first order's: those the unit has after it, which have none themselves.</summary>
     std::vector<std::unique_ptr<UnitBrain>> then;
@@ -215,6 +217,11 @@ protected:
 /// scripts have it; 0 for a target that isn't set or there no longer.
 /// </summary>
 int32_t targetPart(EditorMap& map, const TargetParameter& target);
+/// <summary>
+/// Port-only (Redux HD): whether an order of <paramref name="brain"/>'s, or one after it, is about a unit that joins the
+/// player. 1998's scripts know a unit by its number alone, which that one's isn't known before the mission starts.
+/// </summary>
+bool isAboutJoiningUnit(EditorMap& map, UnitBrain& brain);
 
 /// <summary>Attack: fights enemies in its engage radius (the default orders).</summary>
 /// <remarks>0x40 bytes, virtual table 0x004fe5d4; constructor 0x0043b1f0.</remarks>

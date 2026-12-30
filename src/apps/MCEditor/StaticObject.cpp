@@ -26,9 +26,11 @@ StaticObject::StaticObject(const EditorObject& other)
     name = other.name;
     isNamedByAuthor = other.isNamedByAuthor;
     salvage = other.salvage;
+    isLeftAlone = other.isLeftAlone;
     label = other.label;
     animation = other.animation;
     formation = other.formation;
+    formedAt = other.formedAt;
     groundTile = other.groundTile;
 }
 

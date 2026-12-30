@@ -17,6 +17,7 @@
 #include "MissionRecordSet.h"
 #include "MissionScriptText.h"
 #include "MultiMap.h"
+#include "Objective.h"
 #include "QuietSave.h"
 
 namespace
@@ -212,6 +213,14 @@ namespace
 
         return folder.files();
     }
+
+    std::expected<WrittenMission, std::string> writeScriptsWith(EditorMap& map, const CString& name,
+                                                                const OwnScript& own)
+    {
+        return writeApart(
+            name, [&](DaoDatabase& rows) { return map.saveRows(rows, name, MissionSave::Full); },
+            [&](FitAbl& writer) { tellWriter(writer, map, own); });
+    }
 }
 
 GameFileReader WrittenMission::reader() const
@@ -245,20 +254,46 @@ std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map)
 void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own)
 {
     writer.objectiveTargets = map.objectiveTargetIds();
+    writer.musicTrack = map.musicTrack;
     writer.events = eventsScriptOf(map);
     writer.ordersTold = map.ordersTold;
+    writer.hasJoiningUnits = map.hasJoiningUnits();
     writer.capturable = partsToCapture(map);
     writer.allowedLater = partsAllowedLater(map);
     writer.takenSides = sidesOfTaken(map);
     writer.buildingLooks = buildingLooksOf(map);
     writer.ownScript = own;
+    writer.scriptedObjectives.clear();
+    int32_t number = 0;
+
+    for (const Objective* const objective : map.objectives)
+    {
+        if (!map.isMatchMap() && (own.passes || own.endsPasses) && objective->isByScript &&
+            objective->type == OBJECTIVE_BY_EVENTS)
+        {
+            writer.scriptedObjectives.insert(number);
+        }
+
+        number++;
+    }
 }
 
 std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const CString& name)
 {
     // Of the game's folder, before the editor works in another.
-    const OwnScript own = ownScriptOf(name);
-    return writeApart(
-        name, [&](DaoDatabase& rows) { return map.saveRows(rows, name, MissionSave::Full); },
-        [&](FitAbl& writer) { tellWriter(writer, map, own); });
+    return writeScriptsWith(map, name, ownScriptOf(name));
+}
+
+std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const std::optional<std::string>& ownPart)
+{
+    std::expected<WrittenMission, std::string> written =
+        writeScriptsWith(map, WrittenMission::NAME, ownPart.has_value() ? ownScriptOfText(*ownPart) : OwnScript());
+
+    if (written.has_value() && ownPart.has_value())
+    {
+        const std::string path = std::string(MISSIONS_FOLDER) + WrittenMission::NAME + OWN_SCRIPT_SUFFIX;
+        written->files[lowerOf(path)].assign(ownPart->begin(), ownPart->end());
+    }
+
+    return written;
 }

@@ -60,6 +60,8 @@ public:
     void CatchUp();
     /// <summary>The inventory's tab shown.</summary>
     MCTab ShownTab() const { return _Inventory.Tab(); }
+    /// <summary>The tab whose labels INVENTORY INFORMATION has.</summary>
+    std::optional<MCTab> InfoTab() const { return _Inventory.InfoTab(); }
     /// <summary>The inventory's rows, and what a side of the table or the other's list shows (a test's look).</summary>
     std::vector<MCClassicInventory::MCRow> Rows() const { return _Inventory.Rows(); }
     size_t Shown(MCList list) const { return Things(list).size(); }

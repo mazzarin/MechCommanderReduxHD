@@ -90,10 +90,15 @@ namespace
         if (kind == MCMissionKind::Solo)
         {
             io.Counts(SalvageKey, building.Salvage, MCCountRange{.Least = 1, .Most = MCMissionLimit::Salvage});
+            io.Flag("left alone", building.IsLeftAlone);
         }
     }
 
     constexpr std::string_view EquipmentKey = "equipment";
+    constexpr std::string_view UnitFileKey = "unit file";
+    constexpr std::string_view PilotFileKey = "pilot file";
+    constexpr std::string_view JoinsPlayerKey = "joins the player";
+    constexpr std::string_view TrainCarsKey = "train cars";
     constexpr std::string_view PartsKey = "parts";
     constexpr std::string_view PilotsKey = "pilots";
     /// <summary>How many of a weapon a unit has: 0 also takes its variant's sensor, ECM or probe off it.</summary>
@@ -144,6 +149,21 @@ namespace
         io.Number("repairs at", unit.RepairsAt, 1, MCMissionLimit::Percent);
         io.Flag("focus fire", unit.FocusFire);
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
+        io.Text(UnitFileKey, unit.UnitFile, MCNeed::May, MCMissionLimit::UnitFile);
+        io.Text(PilotFileKey, unit.PilotFile, MCNeed::May, MCMissionLimit::Name);
+        io.Number("body", unit.Body, 1, MCMissionLimit::GameType);
+
+        // A match numbers its units without gaps, and has no player who gets some.
+        if (kind == MCMissionKind::Solo)
+        {
+            io.Flag(JoinsPlayerKey, unit.JoinsPlayer);
+            io.Number("group", unit.Group, 1, MCMissionLimit::Groups);
+            io.Number("place in group", unit.PlaceInGroup, 1, MCMissionLimit::UnitsInGroup);
+            io.Number("shift x", unit.Shift.X, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+            io.Number("shift y", unit.Shift.Y, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+            io.Number("shift rotation", unit.Shift.Rotation, -MCMissionLimit::Rotation, MCMissionLimit::Rotation);
+        }
+
         // Attack from where it stands is what a unit without orders does, and what a new one has.
         const bool isAlone = unit.Then.empty();
         io.OneOrMore(OrdersKey, unit.Orders, unit.Then, MCMissionLimit::Orders,
@@ -211,6 +231,11 @@ namespace
             io.Flag(WithdrawnKey, objective.WithdrawnCount);
         }
 
+        if (objective.Do == MCObjectiveKind::ByEvents)
+        {
+            io.Flag("own script", objective.IsByScript);
+        }
+
         if (objective.Do == MCObjectiveKind::MoveToArea)
         {
             DescribeArea(io, objective);
@@ -232,6 +257,24 @@ namespace
         io.Word("square", zone.Formation.Square, MCMissionWords::Ways, MCNeed::May);
     };
 
+    constexpr auto DescribeSoloZone = [](auto& io, auto& zone)
+    {
+        DescribeFormation(io, zone);
+        io.Number("units", zone.Formation.Units, 1, MCDropZone::Units, MCDropZone::Units);
+        io.Number("shift x", zone.Formation.First.X, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+        io.Number("shift y", zone.Formation.First.Y, -MCMissionLimit::Shift, MCMissionLimit::Shift);
+        io.Offsets("others", zone.Formation.Rest, MCMissionLimit::FromFirst);
+    };
+
+    constexpr auto DescribeTrainCar = [](auto& io, auto& car)
+    {
+        io.Text("file", car.File, MCNeed::Must, MCMissionLimit::Name);
+        io.Number("train", car.Train, 1, MCMissionLimit::Trains, 1);
+        io.Number("x", car.X, -MCMissionLimit::FromMiddle, MCMissionLimit::FromMiddle);
+        io.Number("y", car.Y, -MCMissionLimit::FromMiddle, MCMissionLimit::FromMiddle);
+        io.Number("rotation", car.Rotation, -MCMissionLimit::Rotation, MCMissionLimit::Rotation);
+    };
+
     constexpr auto DescribeMission = [](auto& io, auto& mission)
     {
         const MCMissionKind kind = mission.Kind;
@@ -250,6 +293,7 @@ namespace
 
         io.Word("time of day", mission.TimeOfDay, MCMissionWords::TimesOfDay, MCNeed::May);
         io.Word("weather", mission.Weather, MCMissionWords::Weathers, MCNeed::May);
+        io.Number("music track", mission.MusicTrack, 1, MCMissionLimit::MusicTracks);
         io.Minutes(TimeLimitKey, mission.TimeLimit, MCMissionLimit::TimeLimitMinutesLeast,
                    MCMissionLimit::TimeLimitMinutes);
 
@@ -287,7 +331,7 @@ namespace
             io.Thing("settings", mission.Teams[0], team);
             io.Thing(ForceKey, mission.Force, DescribeForce);
             io.Thing("shop", mission.Shop, DescribeShop);
-            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeFormation);
+            io.Places("drop zones", mission.DropZones[0], MCMissionLimit::DropZones, DescribeSoloZone);
         }
 
         io.Named(BuildingsKey, mission.Buildings,
@@ -301,6 +345,7 @@ namespace
         }
         else
         {
+            io.List(TrainCarsKey, mission.TrainCars, MCMissionLimit::TrainCars, DescribeTrainCar);
             io.List(ObjectivesKey, mission.Objectives[0], MCMissionLimit::Objectives, DescribeObjective);
         }
 
@@ -314,6 +359,38 @@ namespace
     /// </summary>
     class MCMissionChecks : private MCOrderChecks
     {
+        /// <summary>What the game would stop at as the mission starts.</summary>
+        void TrainCars()
+        {
+            std::set<int32_t> trains;
+
+            for (size_t i = 0; i < _mission.TrainCars.size(); i++)
+            {
+                const MCMissionTrainCar& car = _mission.TrainCars[i];
+                const std::string path = std::format("{}/{}", TrainCarsKey, i + 1);
+                const bool isFirst = trains.insert(car.Train).second;
+
+                if (!MCIsTrainCarFile(car.File))
+                {
+                    Note(path + "/file", std::format("the game has no train car {}: use one of {}", Quoted(car.File),
+                                                     Listed(MCTrainCarFiles)));
+                }
+
+                if (isFirst && !std::ranges::contains(MCTrainWays, car.Rotation))
+                {
+                    Note(path + "/rotation",
+                         std::format("the first car of train {} points along its track: use 45, -45, 135 or -135",
+                                     car.Train));
+                }
+            }
+
+            // Each once and in order, so the last is their count.
+            if (!trains.empty() && *trains.rbegin() != static_cast<int32_t>(trains.size()))
+            {
+                Note(std::string(TrainCarsKey), "number the trains 1, 2, 3 and so on: each one needs a car");
+            }
+        }
+
     public:
         using MCOrderChecks::MCOrderChecks;
 
@@ -355,6 +432,16 @@ namespace
             for (const MCMissionUnitSource& unit : _mission.Units)
             {
                 AllOrders(unit);
+            }
+
+            TrainCars();
+
+            if (const std::optional<std::string> mistake =
+                    MCJoiningMistake(std::ranges::count(_mission.Units, true, &MCMissionUnitSource::JoinsPlayer),
+                                     _mission.DropZones[0].size());
+                mistake.has_value())
+            {
+                Note(UnitsKey, *mistake);
             }
 
             const bool match = _mission.Kind == MCMissionKind::Match;
@@ -403,6 +490,20 @@ namespace
             {
                 Note(std::format("{}/{}/side", UnitsKey, unit.Name),
                      std::format("{}: a unit has a side, not \"neutral\"", unit.Name));
+            }
+
+            if (!unit.UnitFile.empty() && unit.Equipment.has_value())
+            {
+                Note(
+                    std::format("{}/{}/{}", UnitsKey, unit.Name, EquipmentKey),
+                    std::format("{}: a unit with a {} has the equipment of that file", unit.Name, Quoted(UnitFileKey)));
+            }
+
+            if (unit.JoinsPlayer && (unit.Side != MCMapSide::Team1 || unit.Entry != MCUnitEntry::Asleep))
+            {
+                Note(std::format("{}/{}/{}", UnitsKey, unit.Name, JoinsPlayerKey),
+                     std::format("{}: {} is for an \"allied\" unit that \"comes in at\" \"asleep\"", unit.Name,
+                                 Quoted(JoinsPlayerKey)));
             }
 
             std::vector<std::reference_wrapper<const MCMissionOrders>> orders = {unit.Orders};
@@ -608,16 +709,16 @@ namespace
     }
 }
 
+int32_t MCEscortDirection::InTurn(int32_t degrees)
+{
+    return (degrees % WholeTurn + WholeTurn) % WholeTurn;
+}
+
 int32_t MCEscortDirection::Of(int32_t degrees)
 {
     // The game's degrees go on by the unit's left, the names by its right.
     const int32_t byRight = (DegreesASide / 2 - degrees % WholeTurn + WholeTurn) % WholeTurn;
     return byRight / DegreesASide;
-}
-
-int32_t MCEscortDirection::Degrees(int32_t direction)
-{
-    return (WholeTurn - direction * DegreesASide) % WholeTurn;
 }
 
 bool MCMissionOrders::Ends() const
@@ -785,6 +886,29 @@ std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
     }
 
     return MCJsonText::Written(JsonOf(mission));
+}
+
+bool MCIsTrainCarFile(std::string_view file)
+{
+    return std::ranges::contains(MCTrainCarFiles, Lower(file));
+}
+
+std::optional<std::string> MCJoiningMistake(int64_t joining, size_t dropZones)
+{
+    // Each drop zone is for a lance, and those that join are the third.
+    constexpr size_t MostZones = MCPlayersUnitGroup;
+
+    if (joining > MCUnitsForPlayer)
+    {
+        return std::format("at most {} units can join the player: {} do", MCUnitsForPlayer, joining);
+    }
+
+    if (joining > 0 && dropZones > MostZones)
+    {
+        return std::format("units that join the player are the third lance: use at most {} drop zones", MostZones);
+    }
+
+    return std::nullopt;
 }
 
 std::optional<std::string_view> MCNearestWord(std::string_view typed, const std::vector<std::string_view>& words)

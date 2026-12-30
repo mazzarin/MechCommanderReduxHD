@@ -652,8 +652,9 @@ std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
         {
             const MCMissionObjective& objective = mission.Objectives[team][i];
 
-            if (const auto number = static_cast<int32_t>(i) + 1;
-                objective.Do == MCObjectiveKind::ByEvents && !reach.IsDecided(static_cast<int32_t>(team), number))
+            if (const auto number = static_cast<int32_t>(i) + 1; objective.Do == MCObjectiveKind::ByEvents &&
+                                                                 !objective.IsByScript &&
+                                                                 !reach.IsDecided(static_cast<int32_t>(team), number))
             {
                 const std::string whose = mission.Kind == MCMissionKind::Match
                                               ? std::format(" of {}", MCMissionWords::Teams[team])

@@ -5,8 +5,10 @@
 #include "EditorPath.h"
 #include "GameFiles.h"
 #include "MapPack.h"
+#include "MissionForce.h"
 #include "MissionScriptText.h"
 #include "MoverObject.h"
+#include "abl/MCAblIncludes.h"
 #include "logistics/MCAddedMaps.h"
 #include "mission/MCOrdersScript.h"
 
@@ -25,9 +27,11 @@
 
 namespace
 {
+    constexpr std::string_view UNIT_SCRIPTS_FOLDER = "data\\missions\\warriors\\";
+
     std::string unitScriptPath(const std::string& script)
     {
-        return "data\\missions\\warriors\\" + script + ".abl";
+        return std::string(UNIT_SCRIPTS_FOLDER) + script + ".abl";
     }
 
     /// <summary>Whether <paramref name="path"/>, a file of the game's, is loose in its folder.</summary>
@@ -122,16 +126,17 @@ OwnScript ownScriptOf(const CString& name)
 {
     const std::optional<std::vector<uint8_t>> bytes = FileBytes(ownScriptPath(name));
 
-    if (!bytes.has_value())
-    {
-        return {};
-    }
+    return bytes.has_value() ? ownScriptOfText(std::string(bytes->begin(), bytes->end())) : OwnScript();
+}
 
+OwnScript ownScriptOfText(const std::string& script)
+{
     // A function in a comment isn't there for the game: the mission's script can't call it.
-    const std::string text = withoutComments(std::string(bytes->begin(), bytes->end()));
+    const std::string text = withoutComments(script);
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
-            .passes = hasFunction(text, OWN_PASS_FUNCTION)};
+            .passes = hasFunction(text, OWN_PASS_FUNCTION),
+            .endsPasses = hasFunction(text, OWN_LAST_FUNCTION)};
 }
 
 OwnScript ownScriptIn(const CString& name)
@@ -142,7 +147,8 @@ OwnScript ownScriptIn(const CString& name)
     const CString include = "#include_ \"" + name + OWN_SCRIPT_SUFFIX + "\"";
     return {.isThere = hasStatement(text, static_cast<LPCTSTR>(include)),
             .starts = hasStatement(text, OWN_START_FUNCTION),
-            .passes = hasStatement(text, OWN_PASS_FUNCTION)};
+            .passes = hasStatement(text, OWN_PASS_FUNCTION),
+            .endsPasses = hasStatement(text, OWN_LAST_FUNCTION)};
 }
 
 bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CString& name)
@@ -201,6 +207,55 @@ std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& n
     }
 
     return loose;
+}
+
+std::vector<OwnFile> addedScriptsOf(const EditorMap& map)
+{
+    std::vector<std::string> paths;
+    std::ranges::transform(unitScriptsOf(map), std::back_inserter(paths), unitScriptPath);
+    std::vector<OwnFile> added;
+
+    if (paths.empty())
+    {
+        return added;
+    }
+
+    const GameFiles files(EditorDataPath() + "\\");
+
+    for (size_t i = 0; i < paths.size(); i++)
+    {
+        // Copied: more are added on the way.
+        const std::string path = paths[i];
+        const bool isLoose = files.isLoose(path);
+        const std::optional<std::vector<uint8_t>> bytes =
+            isLoose || !files.isArchived(path) ? files.read(path) : std::nullopt;
+
+        // The game's own include only the game's.
+        if (!bytes.has_value())
+        {
+            continue;
+        }
+
+        std::string text(bytes->begin(), bytes->end());
+
+        for (const std::string& included : MCAblIncludes(text, UNIT_SCRIPTS_FOLDER))
+        {
+            std::string file = MCMapPackage::Lowered(included);
+            std::ranges::replace(file, '/', '\\');
+
+            if (!std::ranges::contains(paths, file))
+            {
+                paths.push_back(std::move(file));
+            }
+        }
+
+        if (!isLoose)
+        {
+            added.push_back({.path = EditorDataPath() + "\\" + path.c_str(), .text = std::move(text)});
+        }
+    }
+
+    return added;
 }
 
 bool hasOwnScripts(const EditorMap& map, const CString& name)

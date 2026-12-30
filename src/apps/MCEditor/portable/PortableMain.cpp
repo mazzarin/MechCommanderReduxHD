@@ -70,6 +70,7 @@ int main(int argc, char* argv[])
     const MapCommandLine line = mapCommandLineOf(words);
     const std::filesystem::path folder = gameFolder(line.folder);
     setMapCommandFolder(folder);
+    useProgramsNames();
     // It plays a map for the command and shows one for the window.
 #ifdef __linux__
     const std::filesystem::path game = MCProgramPath().parent_path() / GAME_PROGRAM;

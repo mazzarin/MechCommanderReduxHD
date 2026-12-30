@@ -212,6 +212,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::EventMistake:
         case MCMapProblemKind::UnscriptedUnit:
         case MCMapProblemKind::ScriptMistake:
+        case MCMapProblemKind::MissionRefused:
             return true;
         default:
             return false;
@@ -336,6 +337,15 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
             {MCMapProblemKind::UnmendedUnit,
              std::format("{} goes for repairs, but its side has no {}.", WithArticle(unit.Unit.Name), unit.Bay),
              unit.Unit});
+    }
+
+    for (const MCIdleUnit& unit : map.IdleUnits)
+    {
+        problems.push_back({MCMapProblemKind::IdleUnit,
+                            std::format("{} joins the player, so it does not {}.", WithArticle(unit.Unit.Name),
+                                        unit.Script.empty() ? std::string("follow the orders that you gave it")
+                                                            : std::format("run the script \"{}\"", unit.Script)),
+                            unit.Unit});
     }
 
     if (!map.BlockedDropZones.empty())

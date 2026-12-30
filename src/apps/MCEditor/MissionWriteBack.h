@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -44,3 +45,8 @@ void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own);
 /// units' orders, or why it can't: made as <see cref="writeMissionBack"/> makes a match map's files.
 /// </summary>
 std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const CString& name);
+/// <summary>
+/// The same under <see cref="WrittenMission::NAME"/>, with <paramref name="ownPart"/> as the text of the map maker's own part
+/// of the script; none for a mission without one.
+/// </summary>
+std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const std::optional<std::string>& ownPart);

@@ -6,10 +6,13 @@
 #include <charconv>
 #include <format>
 #include <limits>
+#include <span>
+#include <sstream>
 
 #include "OwnScript.h"
 #include "abl/MCAblIncludes.h"
 #include "network/MCMapPacket.h"
+#include "network/MCMapUnits.h"
 
 namespace
 {
@@ -28,9 +31,9 @@ namespace
     constexpr std::string_view CHECK_START = "if(";
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
-    /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
-    constexpr std::array<std::string_view, 4> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
-                                                                "ownpass"};
+    /// <summary>What calls the functions of the map maker's own part.</summary>
+    constexpr std::array<std::string_view, 3> OWN_CALLS = {"ownstart", "ownpass", "ownlast"};
+    constexpr std::string_view FUNCTION = "function ";
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -45,6 +48,8 @@ namespace
         return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
     }
 
+    constexpr std::string_view LINE_COMMENT = "//";
+
     /// <summary><paramref name="line"/> up to its comment; two strokes in quotes are none.</summary>
     std::string_view withoutComment(std::string_view line)
     {
@@ -54,7 +59,7 @@ namespace
         {
             quoted = quoted != (line[at] == '"');
 
-            if (!quoted && line.substr(at).starts_with("//"))
+            if (!quoted && line.substr(at).starts_with(LINE_COMMENT))
             {
                 return line.substr(0, at);
             }
@@ -128,17 +133,58 @@ namespace
                    ? std::format("setobjectivestatus({},{})", parts->front(), Outcomes[static_cast<size_t>(outcome)])
                    : text;
     }
+
+    /// <summary>
+    /// <paramref name="text"/> with the number of each unit that joins the player in place of what a save's script has it by
+    /// (MCPartInScript): "isdead((joiningunits+1))" is "isdead(537)". Not where the script sets that.
+    /// </summary>
+    std::string withJoiningNumbered(std::string text)
+    {
+        const std::string name = lowerOf(MCJoiningUnitsName);
+        constexpr int32_t First = MCUnitPartId(0, MCPlayersUnitGroup, 0);
+        const auto isOfName = [](char letter)
+        { return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_'; };
+
+        for (size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1))
+        {
+            const size_t after = at + name.size();
+            const bool isWhole =
+                (at == 0 || !isOfName(text[at - 1])) && (after == text.size() || !isOfName(text[after]));
+            const bool isSet = text.compare(after, 1, "=") == 0 && text.compare(after, 2, "==") != 0;
+
+            if (!isWhole || isSet)
+            {
+                continue;
+            }
+
+            const size_t close = text.find(')', after);
+            const std::optional<int32_t> place =
+                at > 0 && text[at - 1] == '(' && text.compare(after, 1, "+") == 0 && close != std::string::npos
+                    ? wholeNumberOf(std::string_view(text).substr(after + 1, close - after - 1))
+                    : std::nullopt;
+
+            if (place.has_value())
+            {
+                text.replace(at - 1, close + 2 - at, std::to_string(First + *place));
+            }
+            else
+            {
+                text.replace(at, name.size(), std::to_string(First));
+            }
+        }
+
+        return text;
+    }
 }
 
 std::string withoutComments(std::string text)
 {
-    constexpr std::string_view Line = "//";
     constexpr std::string_view Start = "/*";
     constexpr std::string_view End = "*/";
 
     for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
     {
-        const bool isLine = text.compare(at, Line.size(), Line) == 0;
+        const bool isLine = text.compare(at, LINE_COMMENT.size(), LINE_COMMENT) == 0;
 
         if (!isLine && text.compare(at, Start.size(), Start) != 0)
         {
@@ -279,6 +325,12 @@ int32_t FitText::whole(std::string_view block, std::string_view key, int32_t oth
     return fits ? static_cast<int32_t>(value) : otherwise;
 }
 
+bool FitText::isTrue(std::string_view block, std::string_view key) const
+{
+    const std::string value = find(block, key).value_or(std::string());
+    return value.starts_with('T') || value.starts_with('t') || whole(block, key) != 0;
+}
+
 std::optional<int32_t> wholeNumberOf(std::string_view text)
 {
     // "-5056.0" is whole too.
@@ -321,6 +373,14 @@ void MissionScript::addFile(const std::string& name, std::string_view extension)
     }
 
     files.push_back(file);
+    std::vector<std::string>& lines = _texts.emplace_back();
+    std::istringstream whole(*text);
+
+    for (std::string line; std::getline(whole, line);)
+    {
+        lines.push_back(line);
+    }
+
     addText(*text, files.size() - 1);
 }
 
@@ -334,7 +394,7 @@ void MissionScript::addText(const std::string& text, size_t file)
     {
         if (!current.text.empty())
         {
-            current.text = withOutcomeNamed(std::move(current.text));
+            current.text = withJoiningNumbered(withOutcomeNamed(std::move(current.text)));
             addLine(std::move(current));
         }
 
@@ -378,6 +438,7 @@ void MissionScript::addText(const std::string& text, size_t file)
                         }
 
                         const std::string lower = lowerOf(word);
+                        current.lastLine = lineNumber;
                         current.text += lower;
                         current.said += word;
                         open += word == "(" ? 1 : word == ")" ? -1 : 0;
@@ -407,7 +468,11 @@ void MissionScript::addLine(ScriptLine line)
     {
         const std::string name = inMissionsFolder(included.front());
 
-        if (name != GAME_NAMES && (name != _ownPart || !gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value()))
+        if (name == _ownPart && gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value())
+        {
+            ownPart = name;
+        }
+        else if (name != GAME_NAMES)
         {
             addFile(name, {});
         }
@@ -415,14 +480,20 @@ void MissionScript::addLine(ScriptLine line)
         return;
     }
 
-    if (std::ranges::contains(OWN_PART_LINES, line.text))
+    if (lines.size() + ownCalls.size() >= MOST_LINES)
     {
+        hasMoreLines = true;
         return;
     }
 
-    if (lines.size() >= MOST_LINES)
+    _hasOwnFunctions =
+        _hasOwnFunctions || (line.text.starts_with(FUNCTION) &&
+                             std::ranges::contains(OWN_CALLS, std::string_view(line.text).substr(FUNCTION.size())));
+
+    if (line.text == OWN_STARTED || line.text == OWN_NOT_STARTED ||
+        (!_hasOwnFunctions && std::ranges::contains(OWN_CALLS, line.text)))
     {
-        hasMoreLines = true;
+        ownCalls.push_back({.line = std::move(line), .before = lines.size()});
         return;
     }
 
@@ -480,6 +551,46 @@ std::string MissionScript::placeOf(const ScriptLine& line) const
     return std::format("{}, line {}", files[line.file], line.line);
 }
 
+std::string MissionScript::textOf(size_t first, size_t last) const
+{
+    const ScriptLine& start = lines[first];
+    const ScriptLine& end = lines[last];
+    const bool isShared =
+        (first > 0 && lines[first - 1].file == start.file && lines[first - 1].lastLine == start.line) ||
+        (last + 1 < lines.size() && lines[last + 1].file == end.file && lines[last + 1].line == end.lastLine);
+    const bool isInOne = std::ranges::all_of(std::span(lines).subspan(first, last + 1 - first),
+                                             [&start](const ScriptLine& line) { return line.file == start.file; });
+    std::string text;
+
+    if (!isShared && isInOne)
+    {
+        const std::vector<std::string>& texts = _texts[start.file];
+        int32_t from = start.line;
+
+        // What the map maker says of it stands right above.
+        while (from > 1 && trimmed(texts[static_cast<size_t>(from) - 2]).starts_with(LINE_COMMENT))
+        {
+            from--;
+        }
+
+        for (int32_t line = from; line <= end.lastLine; line++)
+        {
+            text += texts[static_cast<size_t>(line) - 1] + "\n";
+        }
+
+        return text;
+    }
+
+    for (const ScriptLine& line : std::span(lines).subspan(first, last + 1 - first))
+    {
+        const std::vector<std::string> words = scriptWords(line.text);
+        const bool isOpen = !words.empty() && std::ranges::contains(LAST_WORDS, words.back());
+        text += line.said + (isOpen ? "\n" : ";\n");
+    }
+
+    return text;
+}
+
 std::vector<std::string> scriptWords(std::string_view text)
 {
     std::vector<std::string> words;
@@ -497,6 +608,31 @@ std::vector<std::string> scriptWords(std::string_view text)
     }
 
     return words;
+}
+
+std::string withNamesAfter(const std::string& text, const std::set<std::string>& names, std::string_view before)
+{
+    // As long as the text, with blanks for its comments.
+    const std::string read = lowerOf(withoutComments(text));
+    const std::vector<std::string> words = scriptWords(read);
+    const std::set<std::string_view> taken(words.begin(), words.end());
+    std::string added(before);
+
+    while (std::ranges::any_of(names, [&](const std::string& name) { return taken.contains(lowerOf(added) + name); }))
+    {
+        added += before;
+    }
+
+    std::string renamed;
+
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = wordEnd(read, at);
+        renamed += (names.contains(read.substr(at, end - at)) ? added : std::string()) + text.substr(at, end - at);
+        at = end;
+    }
+
+    return renamed;
 }
 
 std::optional<std::vector<std::string>> partsOf(std::string_view text, std::string_view form)

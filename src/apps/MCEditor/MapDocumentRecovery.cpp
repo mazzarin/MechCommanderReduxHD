@@ -65,7 +65,7 @@ bool MapDocument::keepRecoveryCopy()
         DaoDatabase rows;
         rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
 
-        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name))
+        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name, MissionSave::Quick))
         {
             return false;
         }
@@ -81,8 +81,10 @@ bool MapDocument::keepRecoveryCopy()
         transaction.Commit();
         map->keepOrders(MissionSave::Quick);
 
-        // The script that came with a map and that no save has written yet is nowhere else.
-        if (!writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) ||
+        // The script that came with a map and that no save has written yet is nowhere else, nor are the orders that couldn't
+        // be read, which a save of what opens from this copy writes over.
+        if (!map->keepUnreadOrders(missionName()) ||
+            !writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) ||
             !keepFile(ownScriptPath(copy.name), _scriptAsOpened) || !folder.complete(copy))
         {
             return false;

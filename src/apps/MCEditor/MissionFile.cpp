@@ -395,7 +395,8 @@ namespace
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
                      (!object->name.empty() && (object->isNamedByAuthor || !isMadeName(*object))) ||
-                     !object->salvage.empty() || !object->label.empty() || object->animation != 0))
+                     !object->salvage.empty() || !object->label.empty() || object->animation != 0 ||
+                     object->isLeftAlone))
                 {
                     addBuilding(object);
                 }
@@ -547,6 +548,7 @@ namespace
             _mission.Title = missionTextOf(_map.missionText.title);
             _mission.TimeOfDay = static_cast<int32_t>(_map.timeOfDay);
             _mission.Weather = static_cast<int32_t>(MissionWeatherOf(_map.weather).value);
+            _mission.MusicTrack = _map.musicTrack;
             long timeLimit = 0;
 
             if (_mission.Kind == MCMissionKind::Match)
@@ -573,6 +575,7 @@ namespace
                 const MissionSettings settings = map.settings();
                 _mission.Force = map.force;
                 _mission.Shop = map.shop;
+                _mission.TrainCars = map.trainCars;
                 _mission.Teams[0] = teamOf(settings);
                 _mission.Teams[0].Briefing = briefingOf(_map.missionText);
                 _mission.TechnologyBase = settings.noUller ? 0 : 1;
@@ -610,7 +613,7 @@ namespace
                 if (std::vector<MCMissionDropZone>& zones = _mission.DropZones[team];
                     zones.size() < MCMissionLimit::DropZones)
                 {
-                    zones.push_back({.At = cellOf(*zone), .Formation = zone->formation});
+                    zones.push_back({.At = cellOf(*zone), .Formation = zone->standing()});
                 }
             }
         }
@@ -626,6 +629,7 @@ namespace
             if (_mission.Kind == MCMissionKind::Solo)
             {
                 source.Salvage = building.salvage;
+                source.IsLeftAlone = building.isLeftAlone;
             }
 
             const bool takesItsControls = std::ranges::any_of(
@@ -657,6 +661,7 @@ namespace
                 .Side = unit.side,
                 .Facing = facing,
                 .Entry = unit.entryTime,
+                .JoinsPlayer = unit.sideInMission() == MCMapSide::Player,
                 .Orders = ordersOf(unit, *unit.brain),
             };
 
@@ -679,6 +684,17 @@ namespace
             source.RepairsAt = unit.repairsAt;
             source.FocusFire = unit.focusFire;
             source.Script = MCWindows1252::Utf8Of(unit.script);
+            source.UnitFile = MCWindows1252::Utf8Of(unit.unitFile);
+            source.PilotFile = MCWindows1252::Utf8Of(unit.pilotFile);
+            source.Body = unit.body;
+
+            if (unit.keptPlace.has_value())
+            {
+                source.Group = unit.keptPlace->Group + 1;
+                source.PlaceInGroup = unit.keptPlace->Role + 1;
+            }
+
+            source.Shift = unit.shift();
 
             return source;
         }
@@ -703,6 +719,7 @@ namespace
             orders.Engage = within(brain.engageRadius.value, 0, MCMissionLimit::EngageMost);
             orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
             orders.Chase = brain.chase;
+            orders.AnyEnemy = brain.anyEnemy;
             orders.LeastValue = brain.leastValue;
             orders.Run = brain.run.value;
 
@@ -742,7 +759,7 @@ namespace
             if (orders.Do == MCUnitOrder::Escort)
             {
                 orders.Direction =
-                    MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
+                    MCEscortDirection::InTurn(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
             }
 
             return orders;
@@ -765,6 +782,7 @@ namespace
             source.Type = missionTextOf(objective.unitType);
             source.Force = objective.force;
             source.WithdrawnCount = objective.withdrawnCount && source.Type.empty();
+            source.IsByScript = objective.isByScript && source.Do == MCObjectiveKind::ByEvents;
             source.TimeLimit = objective.timeLimit <= 0
                                    ? 0
                                    : within(objective.timeLimit, MCMissionLimit::ObjectiveMinutesLeast * SecondsAMinute,
@@ -1183,6 +1201,13 @@ namespace
 
             takeCell(path + "/at", unit.Name, unit.At);
 
+            if (const MCMapCell from = _map.cellFrom(unit.At, unit.Shift);
+                _map.isCellInGrid(unit.At.Col, unit.At.Row) && !_map.isCellInGrid(from.Col, from.Row))
+            {
+                note(path + (unit.Shift.X != 0 ? "/shift x" : "/shift y"),
+                     std::format("{}: \"shift x\" and \"shift y\" put it off the map", unit.Name));
+            }
+
             checkOrders(unit.Name, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
 
             for (size_t i = 0; i < unit.Then.size(); i++)
@@ -1382,6 +1407,7 @@ namespace
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
             brain->chase = orders.Chase;
+            brain->anyEnemy = orders.AnyEnemy;
             brain->leastValue = orders.LeastValue;
             brain->run.value = orders.Run;
 
@@ -1417,7 +1443,7 @@ namespace
 
             if (orders.Do == MCUnitOrder::Escort)
             {
-                static_cast<EscortBrain&>(*brain).direction.value = MCEscortDirection::Degrees(orders.Direction);
+                static_cast<EscortBrain&>(*brain).direction.value = orders.Direction;
             }
 
             return brain;
@@ -1561,6 +1587,7 @@ namespace
         {
             _map.timeOfDay = static_cast<MissionTimeOfDay>(_mission.TimeOfDay);
             _map.weather = _mission.Weather;
+            _map.musicTrack = _mission.MusicTrack;
             putBriefing(_map.missionText, _mission.Teams[0].Briefing, _mission.Title);
 
             if (_mission.Kind == MCMissionKind::Match)
@@ -1584,6 +1611,7 @@ namespace
             map.setSettings(settings);
             map.force = _mission.Force;
             map.shop = _mission.Shop;
+            map.trainCars = _mission.TrainCars;
         }
 
         /// <summary>Gives the buildings their names, sides and links: what a control controls has its side.</summary>
@@ -1596,6 +1624,7 @@ namespace
                     object->name = building.Name;
                     object->side = building.Side.value_or(MCMapSide::Neutral);
                     object->salvage = building.Salvage;
+                    object->isLeftAlone = building.IsLeftAlone;
                     object->label = building.Label;
                     object->animation = building.Animation;
                     _named[building.Name] = object;
@@ -1635,7 +1664,7 @@ namespace
                 {
                     auto zone = std::make_unique<StaticObject>(shape << 16 | OBJECT_CLASS_DROPZONE << 1, at.Col, at.Row,
                                                                sideOfTeam(team));
-                    zone->formation = formation;
+                    zone->form(formation);
 
                     if (_map.addObject(zone.get()))
                     {
@@ -1660,12 +1689,23 @@ namespace
                 std::unique_ptr<MoverObject> unit = type->make(source.At, source.Facing, source.Side);
                 unit->name = source.Name;
                 unit->entryTime = source.Entry;
+                unit->joinsPlayer = source.JoinsPlayer;
                 unit->rank = source.Pilot.value_or(unit->rank);
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
                 unit->equipment = source.Equipment;
                 unit->repairsAt = source.RepairsAt;
                 unit->focusFire = source.FocusFire;
                 unit->script = MCWindows1252::BytesOf(source.Script).value_or(source.Script);
+                unit->unitFile = MCWindows1252::BytesOf(source.UnitFile).value_or(source.UnitFile);
+                unit->pilotFile = MCWindows1252::BytesOf(source.PilotFile).value_or(source.PilotFile);
+                unit->body = source.Body;
+
+                if (source.Group > 0 && source.PlaceInGroup > 0)
+                {
+                    unit->keptPlace = {.Group = source.Group - 1, .Role = source.PlaceInGroup - 1};
+                }
+
+                unit->setShift(source.Shift);
 
                 if (_map.addMover(unit.get()))
                 {
@@ -1702,6 +1742,7 @@ namespace
             objective->unitType = boxTextOf(source.Type);
             objective->force = source.Force;
             objective->withdrawnCount = source.WithdrawnCount;
+            objective->isByScript = source.IsByScript;
             objective->timeLimit = source.TimeLimit;
             objective->reward = source.Reward;
             objective->endsWithPrimaries = source.EndsWithPrimaries;

@@ -12,6 +12,7 @@
 #include <vector>
 
 class EditorMap;
+struct OwnFile; // MissionForce.h
 
 // Port-only (Redux HD): the map maker's own scripts, written by hand in the game's script language, which no save writes:
 // their part of a mission's script, Data\Missions\NAME_OWN.abi, which the script includes, and a unit's, a file of
@@ -19,9 +20,13 @@ class EditorMap;
 
 /// <summary>What follows a mission's name in the file.</summary>
 inline constexpr const char* OWN_SCRIPT_SUFFIX = "_OWN.abi";
-/// <summary>The functions of it the script calls, when it has them: as the mission starts, and in each pass.</summary>
+/// <summary>
+/// The functions of it the script calls, when it has them: as the mission starts, in each pass before the script's own
+/// checks, and in each pass after them all.
+/// </summary>
 inline constexpr const char* OWN_START_FUNCTION = "OwnStart";
 inline constexpr const char* OWN_PASS_FUNCTION = "OwnPass";
+inline constexpr const char* OWN_LAST_FUNCTION = "OwnLast";
 
 struct OwnScript
 {
@@ -30,6 +35,7 @@ struct OwnScript
     /// <summary>Whether it has each of the functions the script calls.</summary>
     bool starts = false;
     bool passes = false;
+    bool endsPasses = false;
 
     bool operator==(const OwnScript&) const = default;
 };
@@ -38,6 +44,8 @@ struct OwnScript
 CString ownScriptPath(const CString& name);
 
 OwnScript ownScriptOf(const CString& name);
+/// <summary>The one whose file's text is <paramref name="script"/>.</summary>
+OwnScript ownScriptOfText(const std::string& script);
 /// <summary>
 /// The one the script of mission <paramref name="name"/> was made with at its last full save: what it includes and calls.
 /// </summary>
@@ -82,6 +90,12 @@ private:
 std::vector<OwnScriptFile> ownScriptFiles(const EditorMap& map, const CString& name,
                                           const std::set<std::string>& others);
 
+/// <summary>
+/// The scripts of <paramref name="map"/>'s units, and the files those include, that only a map in the Maps folder has:
+/// whoever gets a copy of the map needs them too.
+/// </summary>
+std::vector<OwnFile> addedScriptsOf(const EditorMap& map);
+
 /// <summary>Whether mission <paramref name="name"/>, <paramref name="map"/>'s, runs a script of the map maker's own.</summary>
 bool hasOwnScripts(const EditorMap& map, const CString& name);
 
@@ -94,6 +108,8 @@ std::expected<CString, std::string> unitScriptsToPack(const EditorMap& map, cons
 
 /// <summary>The script a save writes for the units of mission <paramref name="name"/>, without its ".abl".</summary>
 CString ordersScriptOf(const CString& name);
+/// <summary>What a save adds to the name of an orders' script that it keeps (EditorMap::unreadOrdersScripts).</summary>
+inline constexpr const char* KEPT_ORDERS_SUFFIX = ".bak";
 
 /// <summary>
 /// Whether the unit script <paramref name="brainFile"/> is named as those a save writes, for its mission's units' orders

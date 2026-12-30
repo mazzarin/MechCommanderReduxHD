@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -56,6 +57,11 @@ struct ScriptNumbers
     std::set<size_t> leftOut;
     /// <summary>How many primary objectives the script counts for team 1 and team 2.</summary>
     std::array<int32_t, 2> primaries = {};
+    /// <summary>
+    /// Whether only the player captures buildings, so that whose a captured one is goes without saying: a solo mission's
+    /// where no script captures any.
+    /// </summary>
+    bool isPlayerAlone = false;
 };
 
 /// <summary>Everything a script does, from its constants to its last line.</summary>
@@ -175,3 +181,35 @@ struct ScriptDifferences
 
 /// <summary>What <paramref name="first"/> does that <paramref name="second"/> doesn't, and the other way round.</summary>
 ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second);
+
+/// <summary>
+/// Whether <paramref name="one"/> and <paramref name="other"/> set one thing to two values, so that the one done last
+/// counts: the mission's result, a unit's side, a timer. Not where both turn it between the same values, once each: then the
+/// time counts, as with two alarms that start one sound.
+/// </summary>
+bool undoEachOther(const ScriptDeed& one, const ScriptDeed& other);
+
+/// <summary>
+/// Where in a pass of another script the deeds go that only one has. It has a place for them before its own checks, right
+/// after its clock, and one at the pass's end.
+/// </summary>
+struct ScriptOrder
+{
+    /// <summary>
+    /// Those for the end: before the checks, one that came ahead of them would undo what they do, or they would ask for
+    /// what a check says for this pass alone.
+    /// </summary>
+    std::vector<const ScriptDeed*> last;
+    /// <summary>Those of them that undo there what came after them.</summary>
+    std::vector<const ScriptDeed*> misplaced;
+    /// <summary>False for a script whose functions do more than a script could.</summary>
+    bool isWhole = true;
+};
+
+/// <summary>
+/// The order of the deeds of a pass of <paramref name="first"/> that have one of <paramref name="carried"/>, their lines,
+/// among those of <paramref name="second"/>. <paramref name="isScratch"/>: whether a variable keeps nothing for another
+/// deed.
+/// </summary>
+ScriptOrder orderOfCarried(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second,
+                           const std::set<size_t>& carried, const std::function<bool(std::string_view)>& isScratch);

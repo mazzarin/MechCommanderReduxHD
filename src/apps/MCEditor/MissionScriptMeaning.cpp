@@ -195,11 +195,13 @@ namespace
         deed.key = joined(text, deed.insideKey);
     }
 
+    /// <summary>How a line starts that puts a building or a unit on a side.</summary>
+    constexpr std::string_view SIDE_CHANGE = "objectchangesides(";
+
     /// <summary>What <paramref name="line"/> sets, "#44680.alignment" or "objectchangesides(#44680"; empty for none.</summary>
     std::string_view setBy(std::string_view line)
     {
-        constexpr std::string_view Side = "objectchangesides(";
-        const size_t end = line.starts_with(Side) ? line.find(',') : line.find_first_of("=([ ");
+        const size_t end = line.starts_with(SIDE_CHANGE) ? line.find(',') : line.find_first_of("=([ ");
         const bool isSet = end != std::string_view::npos && (line[end] == '=' || line[end] == ',');
         return isSet ? line.substr(0, end) : std::string_view();
     }
@@ -298,6 +300,149 @@ namespace
                 addTouched(one, touched);
             }
         }
+    }
+
+    /// <summary>The calls besides those that leave one thing as the last of them says.</summary>
+    constexpr std::array<std::string_view, 5> LAST_ONE_COUNTS = {"setobjectivestatus", "setobjectivetype", "settimer",
+                                                                 "setobjectivetimer", "setbuildingname"};
+    /// <summary>What ends the mission as the pass does: nothing sees it in the next.</summary>
+    constexpr std::string_view RESULT = "scenarioresult";
+    /// <summary>The last line of the frame round a save's script that stands before the own part.</summary>
+    constexpr std::string_view FRAME_END = "perimeterbreach=false";
+
+    /// <summary>What a line leaves a thing as: "exittimerset", "true", or "settimer(exit_timer", "2)".</summary>
+    struct Setting
+    {
+        std::string_view what;
+        std::string_view value;
+    };
+
+    std::optional<Setting> settingOf(std::string_view line)
+    {
+        const size_t first = line.find_first_of("=([ ");
+        const size_t sign = first != std::string_view::npos && line[first] == '[' ? line.find("]=", first) : first;
+
+        if (sign == std::string_view::npos || line[first] == ' ')
+        {
+            return std::nullopt;
+        }
+
+        if (line[first] == '(')
+        {
+            const std::string_view call = line.substr(0, first);
+            const size_t comma = line.find(',');
+            const bool isLast = std::ranges::contains(SETTERS, call) || std::ranges::contains(LAST_ONE_COUNTS, call);
+            return isLast && comma != std::string_view::npos
+                       ? std::optional(Setting{.what = line.substr(0, comma), .value = line.substr(comma + 1)})
+                       : std::nullopt;
+        }
+
+        const size_t end = line[first] == '[' ? sign + 1 : sign;
+        const Setting setting{.what = line.substr(0, end), .value = line.substr(end + 1)};
+        // "VictoryLevel = VictoryLevel + 1" adds to what it is.
+        return std::ranges::contains(thingsIn(setting.value), setting.what) ? std::nullopt : std::optional(setting);
+    }
+
+    using Settings = std::map<std::string_view, std::set<std::string_view>>;
+
+    /// <summary>What a deed does and asks, with all that is in it.</summary>
+    struct Effects
+    {
+        Settings sets;
+        /// <summary>Those of them that it sets again in each pass, as long as its checks hold: it changes none of what they ask.</summary>
+        Settings lasting;
+        std::set<std::string_view> asks;
+    };
+
+    void addEffects(const ScriptDeed& deed, bool isOnce, Effects& effects)
+    {
+        const std::vector<std::string_view> things = thingsIn(deed.text);
+
+        if (deed.then.empty() && deed.otherwise.empty())
+        {
+            const std::optional<Setting> setting = settingOf(deed.text);
+
+            for (const std::string_view thing : things)
+            {
+                if (!setting.has_value() || thing.data() >= setting->value.data())
+                {
+                    effects.asks.insert(thing);
+                }
+            }
+
+            if (setting.has_value())
+            {
+                effects.sets[setting->what].insert(setting->value);
+
+                if (!isOnce)
+                {
+                    effects.lasting[setting->what].insert(setting->value);
+                }
+            }
+
+            return;
+        }
+
+        effects.asks.insert(things.begin(), things.end());
+        Touched touched;
+
+        for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+        {
+            std::ranges::for_each(*inside, [&touched](const ScriptDeed& one) { addTouched(one, touched); });
+        }
+
+        const bool changesWhatItAsks = std::ranges::any_of(
+            things, [&touched](std::string_view thing)
+            { return touched.contains({thing, Touch::Changes}) || touched.contains({thing, Touch::Sets}); });
+
+        for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+        {
+            for (const ScriptDeed& one : *inside)
+            {
+                addEffects(one, isOnce || changesWhatItAsks, effects);
+            }
+        }
+    }
+
+    Effects effectsOf(const ScriptDeed& deed)
+    {
+        Effects effects;
+        addEffects(deed, false, effects);
+        return effects;
+    }
+
+    void addSettings(const Settings& settings, Settings& to)
+    {
+        for (const auto& [what, values] : settings)
+        {
+            to[what].insert(values.begin(), values.end());
+        }
+    }
+
+    /// <summary>Whether both have one thing with two values.</summary>
+    bool haveTwoValues(const Settings& one, const Settings& other)
+    {
+        return std::ranges::any_of(one,
+                                   [&other](const auto& setting)
+                                   {
+                                       const auto& [what, values] = setting;
+                                       const auto found = other.find(what);
+                                       return found != other.end() && (values.size() > 1 || values != found->second);
+                                   });
+    }
+
+    bool hasLineOf(const ScriptDeed& deed, const std::set<size_t>& lines)
+    {
+        const auto isIt = [&lines](const ScriptDeed& one) { return hasLineOf(one, lines); };
+        return lines.contains(deed.line) || std::ranges::any_of(deed.then, isIt) ||
+               std::ranges::any_of(deed.otherwise, isIt);
+    }
+
+    /// <summary>The deeds of a script's pass; none without one.</summary>
+    std::span<const ScriptDeed> passOf(const std::vector<ScriptDeed>& parts)
+    {
+        const auto code = std::ranges::find(parts, CODE, &ScriptDeed::text);
+        return code != parts.end() ? std::span<const ScriptDeed>(code->then) : std::span<const ScriptDeed>();
     }
 
     /// <summary>A deed that both scripts have in one place, and where in it the second has it.</summary>
@@ -1118,6 +1263,23 @@ std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, co
         conditions.push_back(std::move(said));
     }
 
+    // "if ((IsCaptured(x) == 1) AND (objectSide(x) == INNER_SPHERE)) then".
+    if (_numbers.isPlayerAlone)
+    {
+        for (const std::string& condition : std::vector(conditions))
+        {
+            constexpr std::string_view Captured = "iscaptured(";
+            constexpr std::string_view Is = ")==1";
+
+            if (condition.starts_with(Captured) && condition.ends_with(Is))
+            {
+                const std::string building =
+                    condition.substr(Captured.size(), condition.size() - Captured.size() - Is.size());
+                std::erase(conditions, std::format("objectside({})==inner_sphere", building));
+            }
+        }
+    }
+
     return conditions;
 }
 
@@ -1133,6 +1295,18 @@ std::string ScriptMeaning::meaningOf(const Words& words, const Values& values, b
         {
             _isWhole = false;
             break;
+        }
+    }
+
+    // A save gives the side of a building without a row by its number (sidesOfTaken), and the maps' scripts by its name.
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> Sides = {
+        {{",-1)", ",clan)"}, {",0)", ",neutral)"}, {",1)", ",inner_sphere)"}}};
+
+    for (const auto& [number, name] : Sides)
+    {
+        if (said.starts_with(SIDE_CHANGE) && said.ends_with(number))
+        {
+            said.replace(said.size() - number.size(), number.size(), name);
         }
     }
 
@@ -1375,4 +1549,165 @@ ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const 
     ScriptDifferences differences;
     compare(first, second, nullptr, nullptr, differences);
     return differences;
+}
+
+bool undoEachOther(const ScriptDeed& one, const ScriptDeed& other)
+{
+    const Effects first = effectsOf(one);
+    const Effects second = effectsOf(other);
+    return std::ranges::any_of(
+        first.sets,
+        [&](const auto& setting)
+        {
+            const auto& [what, values] = setting;
+            const auto found = second.sets.find(what);
+            return found != second.sets.end() &&
+                   (values != found->second ||
+                    (values.size() > 1 && (first.lasting.contains(what) || second.lasting.contains(what))));
+        });
+}
+
+ScriptOrder orderOfCarried(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second,
+                           const std::set<size_t>& carried, const std::function<bool(std::string_view)>& isScratch)
+{
+    const std::span<const ScriptDeed> own = passOf(first);
+    const std::span<const ScriptDeed> saved = passOf(second);
+    const auto end = std::ranges::find(saved.rbegin(), saved.rend(), FRAME_END, &ScriptDeed::text);
+    const auto frame = static_cast<size_t>(saved.rend() - end);
+    // By key, the places of the second's own checks, the first of them last.
+    std::unordered_map<uint64_t, std::vector<size_t>> places;
+
+    for (size_t at = saved.size(); at-- > frame;)
+    {
+        places[saved[at].key].push_back(at);
+    }
+
+    ScriptOrder order;
+    // By name, what each function of the script's does, with those before it that it calls.
+    std::map<std::string_view, Effects> functions;
+    size_t looked = 0;
+    const auto wholeEffectsOf = [&](const ScriptDeed& deed)
+    {
+        Effects effects = effectsOf(deed);
+
+        for (const std::string_view word : std::set(effects.asks))
+        {
+            const auto function = functions.find(word);
+
+            if (function == functions.end())
+            {
+                continue;
+            }
+
+            const Effects& inside = function->second;
+            looked += inside.sets.size() + inside.asks.size();
+            order.isWhole = order.isWhole && looked <= MOST_DEEDS;
+
+            if (order.isWhole)
+            {
+                addSettings(inside.sets, effects.sets);
+                effects.asks.insert(inside.asks.begin(), inside.asks.end());
+            }
+        }
+
+        std::erase_if(effects.sets, [&isScratch](const auto& setting) { return isScratch(setting.first); });
+        return effects;
+    };
+
+    for (const ScriptDeed& part : first)
+    {
+        if (part.text.starts_with(FUNCTION))
+        {
+            // "finish" of "function finish(integer outcome)": what a line calls it by.
+            const std::string_view head = std::string_view(part.text).substr(FUNCTION.size());
+            functions.emplace(head.substr(0, head.find_first_of("(: ")), wholeEffectsOf(part));
+        }
+    }
+
+    std::vector<std::optional<size_t>> placeOf(own.size());
+    std::vector<bool> isPaired(saved.size());
+
+    for (size_t at = 0; at < own.size(); at++)
+    {
+        const auto found = hasLineOf(own[at], carried) ? places.end() : places.find(own[at].key);
+
+        if (found != places.end() && !found->second.empty())
+        {
+            placeOf[at] = found->second.back();
+            isPaired[found->second.back()] = true;
+            found->second.pop_back();
+        }
+    }
+
+    // What a save's checks do that came before the deed looked at, or that the script doesn't have.
+    Settings undoing;
+    std::set<std::string_view> changed;
+    const auto addBefore = [&](const ScriptDeed& deed)
+    {
+        const Effects effects = effectsOf(deed);
+        addSettings(effects.lasting, undoing);
+        std::ranges::copy(effects.sets | std::views::keys, std::inserter(changed, changed.end()));
+    };
+
+    std::set<std::string_view> setEachPass = {RESULT};
+
+    for (size_t at = 0; at < saved.size(); at++)
+    {
+        if (at < frame)
+        {
+            std::ranges::copy(effectsOf(saved[at]).sets | std::views::keys,
+                              std::inserter(setEachPass, setEachPass.end()));
+        }
+        else if (!isPaired[at])
+        {
+            addBefore(saved[at]);
+        }
+    }
+
+    std::vector<size_t> last;
+    Settings setLast;
+
+    for (size_t at = 0; at < own.size(); at++)
+    {
+        if (placeOf[at].has_value())
+        {
+            addBefore(saved[*placeOf[at]]);
+        }
+        else if (hasLineOf(own[at], carried))
+        {
+            const Effects effects = wholeEffectsOf(own[at]);
+            const auto isForPass = [&](std::string_view thing)
+            { return setEachPass.contains(thing) && changed.contains(thing); };
+
+            if (haveTwoValues(effects.sets, undoing) || haveTwoValues(effects.sets, setLast) ||
+                std::ranges::any_of(effects.asks, isForPass))
+            {
+                addSettings(effects.sets, setLast);
+                last.push_back(at);
+                order.last.push_back(&own[at]);
+            }
+        }
+    }
+
+    Settings after;
+
+    for (size_t at = own.size(); at-- > 0;)
+    {
+        if (placeOf[at].has_value())
+        {
+            addSettings(effectsOf(own[at]).lasting, after);
+        }
+        else if (!last.empty() && last.back() == at)
+        {
+            last.pop_back();
+
+            if (haveTwoValues(wholeEffectsOf(own[at]).sets, after))
+            {
+                order.misplaced.push_back(&own[at]);
+            }
+        }
+    }
+
+    std::ranges::reverse(order.misplaced);
+    return order;
 }

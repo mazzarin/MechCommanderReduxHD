@@ -23,6 +23,9 @@ namespace
     constexpr std::string_view VehicleFile = "Filename";
     constexpr std::string_view PartID = "ComponantID";
     constexpr std::string_view Profile = "Profile";
+    /// <summary>A pilot's in a purchase file, and that of one the player can hire (MCPurPilotData::ForHire).</summary>
+    constexpr std::string_view PilotStatus = "Status";
+    constexpr int32_t ForHire = 0;
     /// <summary>A shop's variants, in the order of <see cref="MCShopFile::MCMech"/>.</summary>
     constexpr std::array<char, 3> Variants = {'A', 'W', 'J'};
 
@@ -61,10 +64,55 @@ namespace
     }
 
     /// <summary>The blocks a header counts: no more than a file of 1998's could have.</summary>
-    int32_t BlocksOf(const MCFitText& fit, std::string_view count)
+    int32_t BlocksOf(const MCFitText& fit, std::string_view count, std::string_view header = Header)
     {
         constexpr int32_t Most = 1000;
-        return std::clamp(WholeOf(fit, Header, count), 0, Most);
+        return std::clamp(WholeOf(fit, header, count), 0, Most);
+    }
+
+    /// <summary>
+    /// The units or pilots of a start file, whose blocks start with <paramref name="block"/>: those the player owns, of
+    /// which an entry may have several, then one for each entry of those in the force already, numbered on.
+    /// </summary>
+    std::vector<MCProfileCount> EntriesOf(const MCFitText& fit, std::string_view block, std::string_view header,
+                                          std::string_view assigned)
+    {
+        const int32_t owned = BlocksOf(fit, std::format("Num{}", header), header);
+        const int32_t all = owned + BlocksOf(fit, std::format("Num{}", assigned), assigned);
+        std::vector<MCProfileCount> entries;
+
+        for (int32_t i = 0; i < all; i++)
+        {
+            const std::string name = std::format("{}{}", block, i);
+
+            // The game doesn't start with one that isn't there.
+            if (!fit.HasBlock(name))
+            {
+                break;
+            }
+
+            const bool hasCount = i < owned && fit.Number(name, NumAvailable).has_value();
+            entries.push_back({.Profile = fit.Value(name, Profile).value_or(name),
+                               .Count = hasCount ? WholeOf(fit, name, NumAvailable) : 1});
+        }
+
+        return entries;
+    }
+
+    /// <summary>The number of parts of a file, whose <paramref name="count"/> is in <paramref name="header"/>.</summary>
+    std::vector<MCPartCount> PartsOf(const MCFitText& fit, std::string_view count, std::string_view header = Header)
+    {
+        std::vector<MCPartCount> parts;
+
+        for (int32_t i = 0; i < BlocksOf(fit, count, header); i++)
+        {
+            const std::string block = std::format("Componant{}", i);
+            parts.push_back(
+                {.MasterID = static_cast<uint8_t>(std::clamp<int32_t>(WholeOf(fit, block, PartID), 0, UINT8_MAX)),
+                 .Count = WholeOf(fit, block, NumAvailable)});
+        }
+
+        return parts;
     }
 }
 
@@ -102,6 +150,18 @@ std::string MCStartWithForce(std::string_view start, const MCForceFile& force)
     return fit.Text();
 }
 
+MCForceFile MCForceOf(std::string_view start)
+{
+    const MCFitText fit(start);
+    MCForceFile force{.Mechs = EntriesOf(fit, "Mech", "Mechs", "AssMechs"),
+                      .Vehicles = EntriesOf(fit, "Vehicle", "Vehicles", "AssVehicles"),
+                      .Pilots = {},
+                      .Parts = PartsOf(fit, "NumComponents", "Components")};
+    std::ranges::transform(EntriesOf(fit, "Warrior", "Warriors", "AssWarriors"), std::back_inserter(force.Pilots),
+                           &MCProfileCount::Profile);
+    return force;
+}
+
 MCShopFile MCShopOf(std::string_view purchases)
 {
     const MCFitText fit(purchases);
@@ -136,17 +196,15 @@ MCShopFile MCShopOf(std::string_view purchases)
             {.Profile = fit.Value(block, VehicleFile).value_or(""), .Count = WholeOf(fit, block, NumAvailable)});
     }
 
-    for (int32_t i = 0; i < BlocksOf(fit, NumParts); i++)
-    {
-        const std::string block = std::format("Componant{}", i);
-        shop.Parts.push_back(
-            {.MasterID = static_cast<uint8_t>(std::clamp<int32_t>(WholeOf(fit, block, PartID), 0, UINT8_MAX)),
-             .Count = WholeOf(fit, block, NumAvailable)});
-    }
+    shop.Parts = PartsOf(fit, NumParts);
 
     for (int32_t i = 0; i < BlocksOf(fit, NumPilots); i++)
     {
-        shop.Pilots.push_back(fit.Value(std::format("Warrior{}", i), Profile).value_or(""));
+        // One hired, dead, sold or taken off the shop is in its list too (MCPurPilotData).
+        if (const std::string block = std::format("Warrior{}", i); WholeOf(fit, block, PilotStatus) == ForHire)
+        {
+            shop.Pilots.push_back(fit.Value(block, Profile).value_or(""));
+        }
     }
 
     return shop;
@@ -190,7 +248,7 @@ std::string MCPurchasesOf(const MCShopFile& shop)
                                      vehicle.Profile);
               });
     AddParts(text, parts);
-    AddBlocks(text, "Warrior", std::span(shop.Pilots),
-              [](const std::string& pilot) { return std::format("st {} = \"{}\"\nl Status = 0\n", Profile, pilot); });
+    AddBlocks(text, "Warrior", std::span(shop.Pilots), [](const std::string& pilot)
+              { return std::format("st {} = \"{}\"\nl {} = {}\n", Profile, pilot, PilotStatus, ForHire); });
     return MCFitText(text + "FITend\n").Text();
 }

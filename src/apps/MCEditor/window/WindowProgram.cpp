@@ -4,6 +4,7 @@
 #include "EditorHdArt.h"
 #include "EditorPath.h"
 #include "EditorText.h"
+#include "FinishedMaps.h"
 #include "GameUpdate.h"
 #include "MissionRecordSet.h"
 #include "resource.h"
@@ -11,6 +12,7 @@
 #include "window/MainWindow.h"
 #include "window/WindowNumbers.h"
 #include "window/WindowScript.h"
+#include "window/WindowUi.h"
 
 #include <cerrno>
 #include <format>
@@ -195,6 +197,15 @@ std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::s
 std::filesystem::path windowSettingsIn(const std::filesystem::path& player)
 {
     return player / EditorSettings::FILE_NAME;
+}
+
+void useProgramsNames()
+{
+    constexpr std::string_view Names = "missions.json";
+    // The game's own, beside the program on Linux; the copy with the documents, in the Mac's app.
+    const std::filesystem::path games = MCRmlFiles::AppFolder() / Names;
+    std::error_code error;
+    setNamesTable(std::filesystem::exists(games, error) ? games : WindowUi::folder() / Names);
 }
 
 int runEditorWindow(const WindowOptions& options, std::ostream& out)

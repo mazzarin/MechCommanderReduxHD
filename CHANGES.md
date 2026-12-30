@@ -438,16 +438,32 @@ adds are in the [README](README.md#what-redux-hd-adds).
   `--map check` say the file, the line and the mistake, and a mission isn't saved with one.
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
-  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there:
-  of a `.dpk`'s single-player mission, its map alone.
+  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there.
 - **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** The map editor opens the missions of the campaigns, the solo missions, and solo missions made in the 1998
+  editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. A solo mission's
+  starting force and shop come too, and so do the parts of the scripts that the editor has no settings for. Each unit
+  starts exactly where it did, and takes the same ways until you change the ground. Buildings, trees and drop zones keep
+  their exact places too, and a drop zone takes as many units as it did. Notes say what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
+- **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
+  camps", as on Windows. Before, it had their files' names.
+- **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,
+  and does not show a different slope there.
+- **Redux HD.** In a solo mission that you make in the map editor, an objective to destroy the enemy's Sports Cars or
+  Salvage Rigs, or to guard yours, counts them. Before, it counted another vehicle.
+- **Redux HD.** All groups of a side stay in the mission when a group loses its only unit to another group. Before, the units
+  of the groups after it did not fight as a group.
+- **Redux HD.** When you save or delete a mission in the map editor, a match map or a mission of another person with the same
+  name stays.
 - **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
   in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when
-  the map is saved.
+  the map is saved. The own part can have a third function, `OwnLast`, which runs at the end of each pass.
+- **Redux HD.** When a file that a mission's scripts use is missing, the map editor names it. Before, it did not check the
+  scripts, and did not say so.
 - **Redux HD.** Elementals can be the computer's units in a single-player mission, and 24 civilian vehicles can be placed on
   any map.
 - **Redux HD.** F1 and **Help > Help Topics** open the [map editor's guide](EDITOR.md) in the browser, and Shift+F1 its part
@@ -1218,6 +1234,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Co-op has TRADE, right of the 'MECH BAY: give the other players 'Mechs, vehicles, MechWarriors, parts and RP,
   or offer them for theirs. What's in the force or needed by the mission stays. A gift is theirs at once; an offer waits for
   their ACCEPT, and goes if what's in it does. TRADE shows when every player's game has it.
+- **Redux HD.** In CLASSIC's TRADE, INVENTORY INFORMATION labels what you point at as what it is, whichever tab is open.
+  Before, a 'Mech on the table or in the other player's list had a MechWarrior's labels with the MechWarriors' tab open.
 - **Redux HD.** In TRADE, ComStar lends co-op's players RP at 15% interest a mission won, and leases each a Mad Cat for
   15,000 RP a mission. Both are taken from the player's RP after the mission, and what the RP don't cover is added to what
   they owe. RETURN ends the lease; with the Mad Cat sold or traded, its price, 92,790 RP, is added to what they owe.

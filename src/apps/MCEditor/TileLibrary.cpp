@@ -113,6 +113,16 @@ namespace
     /// <summary>A layout <see cref="TileLibrary::addOverlay"/> doesn't know.</summary>
     inline constexpr int32_t OVERLAY_LAYOUT_NONE = 0xff;
 
+    /// <summary>How many steps above its lowest corner a tile's highest is at most, and a tile's with an overlay.</summary>
+    inline constexpr uint8_t TILE_STEPS = 2;
+    inline constexpr uint8_t OVERLAY_STEPS = 1;
+
+    /// <summary>Whether one of a tile's corners is more than <paramref name="most"/> steps above the lowest.</summary>
+    bool isSteeper(const uint8_t* heights, uint8_t most)
+    {
+        return std::any_of(heights, heights + 4, [most](uint8_t height) { return height > most; });
+    }
+
     /// <summary>Reads the next comma-separated field of <paramref name="p"/> into <paramref name="field"/>.</summary>
     const char* nextField(const char* p, char* field)
     {
@@ -598,6 +608,13 @@ int32_t TileLibrary::pickTile(const uint8_t* textures, const uint8_t* heights, i
     const uint8_t transition = transitionType(textures);
     const int32_t shape = shapeIndex(heights);
 
+    // EB-221 (fixed): no tile has corners more than two steps apart. The original looks for one all the same, past its
+    // lists, or in them, where the number is another slope's: 0, 0, 0, 3 is that of 0, 0, 1, 0.
+    if (isSteeper(heights, TILE_STEPS))
+    {
+        return NO_TILE;
+    }
+
     if (transition == TRANSITION_NONE && sets[first][first] != nullptr)
     {
         const auto* set = static_cast<PureTileSet*>(sets[first][first]);
@@ -659,6 +676,11 @@ bool TileLibrary::hasTile(const uint8_t* textures, const uint8_t* heights) const
         return false;
     }
 
+    if (isSteeper(heights, TILE_STEPS))
+    {
+        return false;
+    }
+
     const int32_t shape = shapeIndex(heights);
 
     if (first == second)
@@ -701,7 +723,9 @@ const int32_t* TileLibrary::findOverlayTile(const int32_t* kinds, const uint8_t*
     {
         std::fill(std::begin(corners), std::end(corners), static_cast<uint8_t>(0));
     }
-    else if (corners[0] == 2 || corners[1] == 2 || corners[2] == 2 || corners[3] == 2)
+
+    // EB-221 (fixed): the original asks for corners exactly two steps up, and looks past its lists for a higher one.
+    else if (isSteeper(heights, OVERLAY_STEPS))
     {
         return nullptr;
     }

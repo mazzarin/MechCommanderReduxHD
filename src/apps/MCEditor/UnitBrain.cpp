@@ -290,6 +290,7 @@ UnitBrain::UnitBrain(const UnitBrain& other)
     , until(other.until)
     , rounds(other.rounds)
     , chase(other.chase)
+    , anyEnemy(other.anyEnemy)
     , leastValue(other.leastValue)
 {
     for (const std::unique_ptr<UnitBrain>& next : other.then)
@@ -320,7 +321,7 @@ bool UnitBrain::equals(const UnitBrain& other) const
     return type == other.type &&
            std::ranges::equal(table, other.table,
                               [](const Parameter* one, const Parameter* another) { return one->equals(*another); }) &&
-           until.equals(other.until) && rounds == other.rounds && chase == other.chase &&
+           until.equals(other.until) && rounds == other.rounds && chase == other.chase && anyEnemy == other.anyEnemy &&
            leastValue == other.leastValue &&
            std::ranges::equal(then, other.then,
                               [](const std::unique_ptr<UnitBrain>& one, const std::unique_ptr<UnitBrain>& another)
@@ -437,8 +438,8 @@ bool UnitBrain::isScripted() const
     // Its scripts take no engage radius past its editor's longest.
     const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
     // Its script to destroy a unit tells the library which in an assert, which the game leaves out: no preference at all.
-    return type == BRAIN_KILL || !then.empty() || until.isSet() || rounds > 0 || chase > 0 || leastValue > 0 ||
-           type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
+    return (type == BRAIN_KILL && !anyEnemy) || !then.empty() || until.isSet() || rounds > 0 || chase > 0 ||
+           leastValue > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
 }
 
 bool UnitBrain::ends() const
@@ -773,15 +774,36 @@ bool KillBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     }
 
     found = listFound && found;
-    unit.cellCol = col;
-    unit.cellRow = row;
     const EditorObject* mover = map.moverAt(col, row);
+
+    // Port-only (Redux HD): a solo mission's can be shown beside the cell it had (MCUnitShift): by its numbers.
+    // Its script is 1998's, which has no preference for the unit (isScripted).
+    if (!map.isMatchMap())
+    {
+        anyEnemy = true;
+        long side = 0;
+        long forceGroup = 0;
+        long role = 0;
+
+        if (readLong(stream, &side, warrior, 1, true) && readLong(stream, &forceGroup, warrior, 2, true) &&
+            readLong(stream, &role, warrior, 3, true))
+        {
+            if (const MoverObject* const numbered = map.moverNumbered(side, forceGroup, role); numbered != nullptr)
+            {
+                mover = numbered;
+                col = numbered->cellCol;
+                row = numbered->cellRow;
+            }
+        }
+    }
 
     if (mover == nullptr)
     {
         return false;
     }
 
+    unit.cellCol = col;
+    unit.cellRow = row;
     unit.objectId = static_cast<int32_t>(mover->id);
     long startTime;
 
@@ -835,17 +857,11 @@ bool EscortBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     found = readLong(stream, &role, warrior, 3, true) && found;
     found = readLong(stream, &direction.value, warrior, 4, true) && found;
 
-    for (const EditorObject* object : map.movers)
+    if (const MoverObject* const mover = map.moverNumbered(alignment, forceGroup, role); mover != nullptr)
     {
-        const auto& mover = static_cast<const MoverObject&>(*object);
-
-        if (mover.side == alignment && mover.forceGroup == forceGroup && mover.role == role)
-        {
-            unit.cellCol = mover.cellCol;
-            unit.cellRow = mover.cellRow;
-            unit.objectId = static_cast<int32_t>(mover.id);
-            break;
-        }
+        unit.cellCol = mover->cellCol;
+        unit.cellRow = mover->cellRow;
+        unit.objectId = static_cast<int32_t>(mover->id);
     }
 
     return found;

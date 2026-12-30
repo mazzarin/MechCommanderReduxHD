@@ -2,10 +2,13 @@
 
 #include <array>
 #include <list>
+#include <map>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "EditorFiles.h"
@@ -204,6 +207,7 @@ public:
 
     /// <summary>The tile at (<paramref name="col"/>, <paramref name="row"/>), or null outside the map.</summary>
     EditorTile* getTile(int32_t col, int32_t row);
+    const EditorTile* getTile(int32_t col, int32_t row) const;
     /// <summary>
     /// Which side of the play area's edges tile (<paramref name="col"/>, <paramref name="row"/>) lies on: inside when
     /// exactly one of two edge tests holds and the tile isn't a corner tile, on the edge when it lies on either line.
@@ -342,6 +346,8 @@ public:
     /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.
     /// </remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
+    /// <summary>Port-only (Redux HD): the rows of the trains after the units', where a mission has any.</summary>
+    virtual void writeTrains(DaoDatabase& /*database*/, long /*missionId*/) {}
     /// <summary>
     /// Port-only (Redux HD): once a save's rows are kept, puts a Quick Save's orders in the last one's place, or deletes
     /// the last one's after a full save, whose orders the mission's warrior FIT has.
@@ -353,6 +359,30 @@ public:
     /// (<see cref="writeUnits"/>) over one that somebody wrote.
     /// </summary>
     bool mayWriteOrdersScript(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): whether a unit has as its own script, in the mission's text, the one a save of the mission
+    /// <paramref name="name"/> writes the orders in.
+    /// </summary>
+    bool isOrdersScriptOfUnit(const CString& name) const;
+    /// <summary>
+    /// Port-only (Redux HD): the scripts of orders, in lower case, that a save made and that couldn't be read back with the
+    /// mission. Those orders are nowhere else.
+    /// </summary>
+    std::set<std::string> unreadOrdersScripts;
+    /// <summary>
+    /// Port-only (Redux HD): keeps the script of orders of the mission <paramref name="name"/> beside
+    /// (<see cref="KEPT_ORDERS_SUFFIX"/>) if it is one of <see cref="unreadOrdersScripts"/>: done before the mission's text
+    /// is written, as a save of what opens from that writes over the script, or takes it away. Whether it is kept, or there
+    /// is none to keep.
+    /// </summary>
+    [[nodiscard]] bool keepUnreadOrders(const CString& name) const;
+    /// <summary>The file it is kept in, where there is one to keep.</summary>
+    std::optional<CString> keptOrdersPath(const CString& name) const;
+    /// <summary>
+    /// Port-only (Redux HD): notes that the script of orders of the mission <paramref name="name"/> is a save's of this
+    /// map: what another had in it is kept beside.
+    /// </summary>
+    void takeOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -366,6 +396,9 @@ public:
     /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
     /// </summary>
     int32_t unitPartId(const MoverObject& mover, int32_t side);
+    /// <summary>Port-only (Redux HD): whether <paramref name="mover"/> joins the player: a match map's never do.</summary>
+    bool isJoiningUnit(const MoverObject& mover) const;
+    bool hasJoiningUnits() const;
     /// <summary>
     /// Port-only (Redux HD): for the script's writer, by the objectives' numbers in the mission as <see cref="saveUnits"/>
     /// gives them, the part ids of the targets it is to count (Objective::targetIds).
@@ -375,7 +408,7 @@ public:
     /// Port-only (Redux HD): where the four units of <paramref name="zone"/> start, the first at the zone's place, as its
     /// mission's file gives them (<see cref="writeDropZones"/>, FitAbl::writeDropZoneOffsets).
     /// </summary>
-    std::array<MCScriptPlace, 1 + MCDropZone::Others> dropZonePlaces(const EditorObject& zone) const;
+    std::vector<MCScriptPlace> dropZonePlaces(const EditorObject& zone) const;
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -519,6 +552,17 @@ public:
     /// <returns>false, placing nothing, when its cell is taken or a mech or vehicle stands one cell down-right.</returns>
     /// <remarks>0x0045c7a0.</remarks>
     bool addMover(MoverObject* mover);
+    /// <summary>
+    /// Port-only (Redux HD): puts <paramref name="mover"/> on its cell or, where the map doesn't take it (a second wave's
+    /// unit starts where one of the first stands), on the nearest that does. false, placing nothing, if none is near.
+    /// </summary>
+    bool addMoverNear(MoverObject& mover);
+    /// <summary>
+    /// Port-only (Redux HD): how far (<paramref name="x"/>, <paramref name="y"/>), in the game's units, is from the middle of
+    /// <paramref name="mover"/>'s cell, and <paramref name="rotation"/> from the way it faces; none for a place off the map
+    /// or past what a mission keeps.
+    /// </summary>
+    MCUnitShift shiftOf(const MoverObject& mover, int32_t x, int32_t y, int32_t rotation) const;
 
     /// <summary>
     /// The object on cell (<paramref name="col"/>, <paramref name="row"/>), or a mech or vehicle on the cell one down
@@ -533,8 +577,18 @@ public:
     /// <remarks>0x0045cfe0.</remarks>
     EditorObject* moverAt(int32_t col, int32_t row);
     /// <summary>
+    /// Port-only (Redux HD): the cell of the place that is <paramref name="shift"/> from the middle of cell
+    /// <paramref name="at"/>, where a unit of the two starts; it may be off the map.
+    /// </summary>
+    MCMapCell cellFrom(const MCMapCell& at, const MCUnitShift& shift) const;
+    /// <summary>
+    /// Port-only (Redux HD): the unit of side <paramref name="side"/> that is number <paramref name="role"/> of its group
+    /// <paramref name="forceGroup"/>, as the last save numbered them; null for none.
+    /// </summary>
+    const MoverObject* moverNumbered(int32_t side, int32_t forceGroup, int32_t role) const;
+    /// <summary>
     /// The map block and the vertex (tile) in it of <paramref name="object"/>'s cell, the way the database numbers
-    /// structures.
+    /// structures; those the map's file has it by, while it has its place there (<see cref="filePlaceOf"/>).
     /// </summary>
     /// <remarks>0x0045c080.</remarks>
     void blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const;
@@ -652,7 +706,7 @@ public:
     /// </summary>
     /// <returns>The elevation; 0x7fffffff off the map.</returns>
     /// <remarks>0x00453160.</remarks>
-    int32_t vertexElevation(int32_t col, int32_t row);
+    int32_t vertexElevation(int32_t col, int32_t row) const;
     /// <summary>
     /// Adds vertex (<paramref name="col"/>, <paramref name="row"/>) to <see cref="selectedVertices"/>, or when it is
     /// there already removes it unless <paramref name="keep"/>.
@@ -915,6 +969,32 @@ public:
     /// written back as they were.
     /// </summary>
     std::vector<KeptObject> keptObjects;
+
+    /// <summary>
+    /// Port-only (Redux HD): where a single-player map's file has an object, which the editor shows in the middle of a cell:
+    /// its block, its vertex there and how far it is from that in the view. 1998's campaigns have objects anywhere, some of
+    /// them by the vertex of a tile beside their own, and a save put each in the middle of its cell.
+    /// </summary>
+    struct FilePlace
+    {
+        int32_t block = 0;
+        int32_t vertex = 0;
+        int16_t offsetX = 0;
+        int16_t offsetY = 0;
+        /// <summary>The ground's heights there when it was read (<see cref="heightsBy"/>).</summary>
+        std::array<int32_t, 5> heights{};
+    };
+
+    /// <summary>The heights of the corners of the tile that a cell is on, and of the vertex (a tile's) in a block.</summary>
+    std::array<int32_t, 5> heightsBy(int32_t cellCol, int32_t cellRow, int32_t block, int32_t vertex) const;
+    /// <summary>The cell of an object, and its group and type in the object library.</summary>
+    using PlacedObject = std::tuple<int32_t, int32_t, int32_t, int32_t>;
+    static PlacedObject placedObject(const EditorObject& object);
+    /// <summary>
+    /// The place of <paramref name="object"/> in the file; none for one that has moved, or that the ground has changed under.
+    /// </summary>
+    std::optional<FilePlace> filePlaceOf(const EditorObject& object) const;
+    std::map<PlacedObject, FilePlace> filePlaces;
     /// <summary>
     /// Port-only (Redux HD): the numbers the objects have in the map's file, as it was last read or written.
     /// </summary>
@@ -1002,6 +1082,8 @@ public:
     /// the original's layout.
     /// </summary>
     MissionTimeOfDay timeOfDay = MissionTimeOfDay::Day;
+    /// <summary>Port-only (Redux HD): the game's music track the mission plays, in the mission's text alone.</summary>
+    int32_t musicTrack = 0;
     /// <summary>
     /// Port-only: the weather the mission is set in (Mission > Weather), its MISSION_WEATHERS value, saved in its
     /// NewMissions row; not in the original's layout.
@@ -1122,6 +1204,12 @@ struct MissionSettings
     bool noUller = true;
 };
 
+/// <summary>
+/// The number of the vehicle whose file is called <paramref name="file"/> (Vehicles' FITFileName), a train's car as well;
+/// none when the editor has none.
+/// </summary>
+std::optional<int32_t> vehicleOfFile(DaoDatabase& database, std::string_view file);
+
 /// <summary>The single-player map.</summary>
 /// <remarks>0x7134 bytes, the virtual table at 0x004fe8d0; the multiplayer one is 0x716c bytes.</remarks>
 class SingleMap : public EditorMap
@@ -1209,4 +1297,12 @@ public:
     /// </summary>
     MCMissionForce force;
     MCMissionShop shop;
+    /// <summary>
+    /// Port-only (Redux HD): the trains 1998's campaigns have, in the mission's text alone: the editor has no pictures of
+    /// them, and keeps them as they are.
+    /// </summary>
+    std::vector<MCMissionTrainCar> trainCars;
+
+protected:
+    void writeTrains(DaoDatabase& database, long missionId) override;
 };

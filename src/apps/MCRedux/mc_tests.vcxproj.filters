@@ -594,6 +594,9 @@
     <ClCompile Include="tests\SmackerTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\SoloReadBackTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\SortTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

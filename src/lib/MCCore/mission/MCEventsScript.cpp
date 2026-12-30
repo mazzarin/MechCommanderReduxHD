@@ -2,6 +2,7 @@
 #include "mission/MCEventsScript.h"
 
 #include "mission/MCOrdersScript.h"
+#include "network/MCMapUnits.h"
 #include "network/MCScriptEvents.h"
 
 #include <algorithm>
@@ -182,7 +183,10 @@ namespace
 
         void Met(std::string_view expression) { _text.Line(2, std::format("Met = ({});", expression)); }
 
-        /// <summary>Counts the ones of <paramref name="parts"/> for which <paramref name="test"/>, of a part, is true.</summary>
+        /// <summary>
+        /// Counts the ones of <paramref name="parts"/> for which <paramref name="test"/>, of a part as a script names it, is
+        /// true.
+        /// </summary>
         template <typename Test> void Count(const std::vector<int32_t>& parts, Test&& test)
         {
             _text.Line(2, "Count = 0;");
@@ -191,7 +195,7 @@ namespace
             {
                 if (part != 0)
                 {
-                    _text.Line(2, std::format("if ({}) then", test(part)));
+                    _text.Line(2, std::format("if ({}) then", test(MCPartInScript(part))));
                     _text.Line(3, "Count = Count + 1;");
                     _text.Line(2, "endif;");
                 }
@@ -257,7 +261,7 @@ namespace
             }
 
             // A unit that withdrew is still where it left the map.
-            Count(ask.Who.Parts, [&ask](int32_t part)
+            Count(ask.Who.Parts, [&ask](const std::string& part)
                   { return std::format("(inArea({0}, Place, {1}.0, 1)) AND (NOT Withdrew({0}))", part, ask.Within); });
             // Of a side without units too, one must be there.
             Met(std::format("Count >= {}", (std::max)(Wanted(ask.Number, ask.Who.Parts), 1)));
@@ -271,7 +275,7 @@ namespace
                 return;
             }
 
-            Count(ask.Who.Parts, [](int32_t part) { return std::format("UnitLeft({})", part); });
+            Count(ask.Who.Parts, [](const std::string& part) { return std::format("UnitLeft({})", part); });
             Met(std::format("Count <= {}", ask.Number));
         }
 
@@ -279,7 +283,7 @@ namespace
         {
             // A unit that is destroyed or withdrew keeps the target it had last.
             Count(ask.Who.Parts,
-                  [](int32_t part)
+                  [](const std::string& part)
                   {
                       return std::format("(getTarget({0}) > 0) AND (NOT isDeadorFled({0})) AND (NOT Withdrew({0}))",
                                          part);
@@ -320,7 +324,7 @@ namespace
                     break;
                 case MCEventAsk::Destroyed:
                 {
-                    Count(ask.Parts, [](int32_t part) { return std::format("isDeadorFled({})", part); });
+                    Count(ask.Parts, [](const std::string& part) { return std::format("isDeadorFled({})", part); });
                     Met(std::format("Count >= {}", Wanted(ask.Number, ask.Parts)));
                     break;
                 }
@@ -610,10 +614,11 @@ namespace
                 case MCEventAct::Wait:
                     break;
                 case MCEventAct::Wake:
-                    Each(act, 4, [](int32_t part) { return std::format("setObjectActive({}, TRUE);", part); });
+                    Each(act, 4,
+                         [](int32_t part) { return std::format("setObjectActive({}, TRUE);", MCPartInScript(part)); });
                     break;
                 case MCEventAct::BringIn:
-                    Each(act, 4, [](int32_t part) { return std::format("objectCreate({});", part); });
+                    Each(act, 4, [](int32_t part) { return std::format("objectCreate({});", MCPartInScript(part)); });
                     break;
                 case MCEventAct::Say:
                     ForTeam(act.Team,

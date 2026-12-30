@@ -405,6 +405,14 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
     CHECK(script.contains("isWithinArea(ALLIED_FORCE"));
     CHECK(!script.contains("PLAYER_FORCE,aPoint"));
 
+    // TedIds.csv has these two by the numbers of other vehicles.
+    for (const auto& [type, number] : {std::pair("Sports Car", 447), std::pair("Salvage Rig", 476)})
+    {
+        const PlayedMission other =
+            GiveMap(With(SoloKinds, "\"type\": \"Mad Cat\"", std::format("\"type\": \"{}\"", type)));
+        CHECK(Written("zzorders.ABL").contains(std::format("NumVehicleType({},CLAN_FORCE,y)", number)));
+    }
+
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cat J\"")),
              "16: destroy enemies: there is no \"Mad Cat J\" here: every variant counts, so \"Mad Cat\"\n");
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cta\"")),
