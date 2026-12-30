@@ -69,35 +69,41 @@ namespace
 
 /// <summary>
 /// The layout presses the original's keys: each is one of a command's as the game starts with them, so a key changed in the
-/// game's table can't leave a Deck's button dead. Shift, Ctrl and Escape alone are no command's: they go with a click,
+/// game's table can't leave a Deck's button dead: whole, so one that needs Shift, Ctrl or Alt too isn't it (Alt alone has
+/// Alt's bit). Shift, Ctrl and Escape alone are no command's: they go with a click,
 /// and with F1 to F4, or are the menus' own.
 /// </summary>
 TEST_CASE("Steam Deck: every key of the layout is one the game listens to")
 {
-    const std::map<std::string, uint32_t, std::less<>> codes = {
-        {"1", 0x02},           {"2", 0x03},           {"3", 0x04},
-        {"4", 0x05},           {"BACKSPACE", 0x0e},   {"TAB", 0x0f},
-        {"E", 0x12},           {"T", 0x14},           {"I", 0x17},
-        {"O", 0x18},           {"A", 0x1e},           {"S", 0x1f},
-        {"F", 0x21},           {"G", 0x22},           {"J", 0x24},
-        {"L", 0x26},           {"X", 0x2d},           {"C", 0x2e},
-        {"V", 0x2f},           {"N", 0x31},           {"M", 0x32},
-        {"LEFT_ALT", 0x38},    {"SPACE", 0x39},       {"F1", 0x3b},
-        {"F2", 0x3c},          {"F3", 0x3d},          {"F4", 0x3e},
-        {"F5", 0x3f},          {"F6", 0x40},          {"KEYPAD_7", 0x47},
-        {"KEYPAD_8", 0x48},    {"KEYPAD_9", 0x49},    {"KEYPAD_4", 0x4b},
-        {"KEYPAD_5", 0x4c},    {"KEYPAD_6", 0x4d},    {"KEYPAD_1", 0x4f},
-        {"KEYPAD_3", 0x51},    {"HOME", 0x147},       {"UP_ARROW", 0x148},
-        {"PAGE_UP", 0x149},    {"LEFT_ARROW", 0x14b}, {"RIGHT_ARROW", 0x14d},
-        {"DOWN_ARROW", 0x150}, {"PAGE_DOWN", 0x151}};
+    const std::map<std::string, uint32_t, std::less<>> codes = {{"1", 0x02},           {"2", 0x03},
+                                                                {"3", 0x04},           {"4", 0x05},
+                                                                {"BACKSPACE", 0x0e},   {"TAB", 0x0f},
+                                                                {"E", 0x12},           {"T", 0x14},
+                                                                {"I", 0x17},           {"O", 0x18},
+                                                                {"A", 0x1e},           {"S", 0x1f},
+                                                                {"F", 0x21},           {"G", 0x22},
+                                                                {"J", 0x24},           {"L", 0x26},
+                                                                {"X", 0x2d},           {"C", 0x2e},
+                                                                {"V", 0x2f},           {"N", 0x31},
+                                                                {"M", 0x32},           {"LEFT_ALT", 0x38 | KeyAlt},
+                                                                {"SPACE", 0x39},       {"F1", 0x3b},
+                                                                {"F2", 0x3c},          {"F3", 0x3d},
+                                                                {"F4", 0x3e},          {"F5", 0x3f},
+                                                                {"F6", 0x40},          {"KEYPAD_7", 0x47},
+                                                                {"KEYPAD_8", 0x48},    {"KEYPAD_9", 0x49},
+                                                                {"KEYPAD_4", 0x4b},    {"KEYPAD_5", 0x4c},
+                                                                {"KEYPAD_6", 0x4d},    {"KEYPAD_1", 0x4f},
+                                                                {"KEYPAD_3", 0x51},    {"HOME", 0x147},
+                                                                {"UP_ARROW", 0x148},   {"PAGE_UP", 0x149},
+                                                                {"LEFT_ARROW", 0x14b}, {"RIGHT_ARROW", 0x14d},
+                                                                {"DOWN_ARROW", 0x150}, {"PAGE_DOWN", 0x151}};
     const std::set<std::string, std::less<>> besides = {"LEFT_SHIFT", "LEFT_CONTROL", "ESCAPE"};
 
     std::set<uint32_t> commands;
 
     for (const uint32_t key : MCKeyBindings::Defaults())
     {
-        // Pressed alone: a command that needs Shift, Ctrl or Alt too isn't the button's.
-        if (key != MCKeyBindings::NoKey && (key & MCKeyBindings::ModifierBits) == 0)
+        if (key != MCKeyBindings::NoKey)
         {
             commands.insert(key);
         }
