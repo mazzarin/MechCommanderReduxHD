@@ -17,10 +17,15 @@ enum class MCSteamDeckControls : int32_t
     NotAsked = -1,
     Off = 0,
     On = 1,
+    /// <summary>On, and Steam hasn't started the game with them yet: until then Steam may put its own back.</summary>
+    JustOn = 2,
 };
 
 /// <summary>The player's answer: whether the game's controls are in Steam.</summary>
 extern MCSteamDeckControls GSteamDeckControls;
+
+/// <summary>Whether the player has them on.</summary>
+bool SteamDeckControlsOn();
 
 namespace MCSteamDeckSetup
 {
@@ -29,6 +34,8 @@ namespace MCSteamDeckSetup
     {
         /// <summary>The game has its controls in Steam, or Steam's own again.</summary>
         Set,
+        /// <summary>It has them, but Steam couldn't be asked to add the game: the player adds it.</summary>
+        NotAdded,
         /// <summary>The player chose a layout in Steam for the game before, which stays.</summary>
         PlayersOwn,
     };
@@ -41,10 +48,12 @@ namespace MCSteamDeckSetup
         /// <summary>Turns them on or off, or says why it couldn't, for the player.</summary>
         std::function<std::expected<MCDone, std::string>(bool on)> Turn;
         /// <summary>
-        /// Once a run, with them on: puts back what an update of the game or of Steam changed. It asks nothing, and only
-        /// the log says how it went.
+        /// Once a run, with them on: puts back what an update of the game or of Steam took away. Steam's own layout gives way
+        /// only while they're <paramref name="justOn"/>: later the player chose it. It asks nothing, and only the log says
+        /// how it went.
         /// </summary>
-        std::function<void()> Renew;
+        /// <returns>Whether Steam started this game, so what it has now is what it keeps.</returns>
+        std::function<bool(bool justOn)> Renew;
     };
 
     /// <summary>The program's side; none (every machine but a Steam Deck): there's nothing to set up.</summary>
@@ -64,6 +73,9 @@ namespace MCSteamDeckSetup
     inline constexpr std::string_view NotNowWord = "Not now";
     inline constexpr std::string_view OnText =
         "The controls are set up. Restart your Steam Deck, then start MechCommander Redux HD in Gaming Mode.";
+    inline constexpr std::string_view NotAddedText =
+        "The controls are set up, but Steam couldn't be asked to add the game. Add it to Steam yourself, name it "
+        "MechCommander Redux HD, then restart your Steam Deck.";
     inline constexpr std::string_view PlayersOwnText =
         "The game keeps the controller layout you chose in Steam. To use the one made for it, open its controller "
         "settings in Steam and choose MechCommander Redux HD under Templates.";

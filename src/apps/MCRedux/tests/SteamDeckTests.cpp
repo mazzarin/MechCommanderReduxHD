@@ -217,9 +217,9 @@ namespace
         }
 
         /// <summary>The setup, asking this for Steam: each address is kept.</summary>
-        std::expected<MCSteamDeck::MCSet, std::string> SetUp()
+        std::expected<MCSteamDeck::MCSet, std::string> SetUp(bool overSteams = true)
         {
-            return MCSteamDeck::SetUp(*Disk, Places,
+            return MCSteamDeck::SetUp(*Disk, Places, overSteams,
                                       [this](const std::string& address) -> std::expected<void, std::string>
                                       {
                                           Asked.push_back(address);
@@ -420,7 +420,7 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
     CHECK(deck.Files() == before);
     CHECK_EQ(deck.Asked.size(), size_t{1});
     MCDeck::Write(deck.Places.Layout, "a newer layout");
-    REQUIRE(MCSteamDeck::SetUp(*deck.Disk, deck.Places, nullptr).has_value());
+    REQUIRE(MCSteamDeck::SetUp(*deck.Disk, deck.Places, false, nullptr).has_value());
     CHECK_EQ(Read(deck.Templates() / LayoutFile), std::string("a newer layout"));
 
     // Out: every list as it was, the player's first copy still there, the game still Steam's to remove.
@@ -434,10 +434,15 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
 TEST_CASE("Steam Deck: a game added by hand gets the layout under the name Steam has it by, and isn't added twice")
 {
     MCDeck deck("by-hand");
-    MCDeck::Write(deck.ShortcutsFile(),
-                  Shortcuts({{"Not it", "\"/usr/bin/other\"", ""},
-                             {"Redux HD.AppImage", std::format("\"{}\"", deck.Places.AppImage.string()), ""},
-                             {"Wrapped", "\"/usr/bin/env\"", std::format("A=1 {}", deck.Places.AppImage.string())}}));
+    MCDeck::Write(
+        deck.ShortcutsFile(),
+        Shortcuts({{"Not it", "\"/usr/bin/other\"", ""},
+                   {"Redux HD.AppImage", std::format("\"{}\"", deck.Places.AppImage.string()), ""},
+                   {"Wrapped", "\"/usr/bin/env\"", std::format("A=/b/c \"{}\" --run", deck.Places.AppImage.string())},
+                   {"Backup", "\"/usr/bin/cp\"", std::format("\"{}\"", deck.Places.AppImage.string())},
+                   {"Older", "\"/usr/bin/env\"", std::format("\"{}.old\"", deck.Places.AppImage.string())},
+                   {"Told of it", "\"/usr/bin/env\"",
+                    std::format("A=1 /usr/bin/other \"{}\"", deck.Places.AppImage.string())}}));
     const auto set = deck.SetUp();
     REQUIRE(set.has_value());
     CHECK(!set->Added);
@@ -447,6 +452,9 @@ TEST_CASE("Steam Deck: a game added by hand gets the layout under the name Steam
     CHECK(chosen.contains("\"wrapped\""));
     CHECK(chosen.contains("\"mechcommander redux hd\""));
     CHECK(!chosen.contains("\"not it\""));
+    CHECK(!chosen.contains("\"backup\""));
+    CHECK(!chosen.contains("\"older\""));
+    CHECK(!chosen.contains("\"told of it\""));
 
     // Started by Steam under a shortcut this can't tell, it's there already.
     MCDeck other("by-steam");
@@ -497,11 +505,112 @@ TEST_CASE("Steam Deck: what can't be set up says why, and leaves Steam's lists a
     // Steam not answering is told of, the layout in all the same for a player who adds the game by hand.
     MCDeck silent("silent");
     const auto set =
-        MCSteamDeck::SetUp(*silent.Disk, silent.Places, [](const std::string&) -> std::expected<void, std::string>
+        MCSteamDeck::SetUp(*silent.Disk, silent.Places, true, [](const std::string&) -> std::expected<void, std::string>
                            { return std::unexpected("no answer"); });
-    REQUIRE(!set.has_value());
-    CHECK_EQ(set.error(), std::string("no answer"));
+    REQUIRE(set.has_value());
+    CHECK(set->NotAdded);
+    CHECK(!set->Added);
     CHECK(std::filesystem::exists(silent.Chosen()));
+}
+
+TEST_CASE("Steam Deck: Steam's own layout, chosen once ours has been used, stays at every start after")
+{
+    MCDeck deck("chosen-later");
+    REQUIRE(deck.SetUp().has_value());
+    const std::string steams = One("\"template\"\t\t\"controller_neptune_wasd.vdf\"");
+    MCDeck::Write(deck.Chosen(), steams);
+    const auto later = deck.SetUp(false);
+    REQUIRE(later.has_value());
+    CHECK(later->PlayersOwn);
+    CHECK_EQ(Read(deck.Chosen()), steams);
+
+    // Just set up, it's what Steam put there as it added the game: ours goes in.
+    REQUIRE(deck.SetUp(true).has_value());
+    CHECK_EQ(Read(deck.Chosen()), MCSteamDeck::WithLayout(steams, Key)->Text);
+
+    // An entry that's gone is put back either way.
+    MCDeck::Write(deck.Chosen(), Two);
+    REQUIRE(deck.SetUp(false).has_value());
+    CHECK_EQ(Read(deck.Chosen()), MCSteamDeck::WithLayout(Two, Key)->Text);
+}
+
+TEST_CASE("Steam Deck: the menus' side sets up, renews and takes out, and asks Steam once a run")
+{
+    MCDeck deck("system");
+    int asked = 0;
+    MCSteamDeckSetup::MCSystem system =
+        MCSteamDeck::MakeSystem(deck.Places,
+                                [&asked](const std::string&) -> std::expected<void, std::string>
+                                {
+                                    asked++;
+                                    return {};
+                                });
+    CHECK(!system.InSteam);
+    CHECK(system.Turn(true).value() == MCSteamDeckSetup::MCDone::Set);
+    CHECK_EQ(asked, 1);
+    CHECK(system.Turn(false).has_value());
+    CHECK(!std::filesystem::exists(deck.Templates() / LayoutFile));
+    CHECK(system.Turn(true).value() == MCSteamDeckSetup::MCDone::Set);
+    CHECK_EQ(asked, 1);
+
+    // Renewed: Steam's own gives way only while they're just on, and only Steam's start of the game ends that.
+    const std::string steams = One("\"template\"\t\t\"controller_neptune_wasd.vdf\"");
+    MCDeck::Write(deck.Chosen(), steams);
+    CHECK(!system.Renew(false));
+    CHECK_EQ(Read(deck.Chosen()), steams);
+    CHECK(!system.Renew(true));
+    CHECK(Read(deck.Chosen()).contains(LayoutFile));
+    CHECK_EQ(asked, 1);
+    deck.Places.StartedBySteam = true;
+    CHECK(MCSteamDeck::MakeSystem(deck.Places, nullptr).Renew(true));
+
+    MCDeck silent("system-silent");
+    const auto refused = [](const std::string&) -> std::expected<void, std::string>
+    { return std::unexpected("no answer"); };
+    CHECK(MCSteamDeck::MakeSystem(silent.Places, refused).Turn(true).value() == MCSteamDeckSetup::MCDone::NotAdded);
+}
+
+TEST_CASE("Steam Deck: taken out, the layout's file stays while another entry names it or may")
+{
+    // The game was set up under a name it no longer has.
+    MCDeck deck("renamed");
+    MCDeck::Write(deck.ShortcutsFile(), Shortcuts({{"Old", deck.Places.AppImage.string(), ""}}));
+    REQUIRE(deck.SetUp().has_value());
+    MCDeck::Write(deck.ShortcutsFile(), Shortcuts({{"New", deck.Places.AppImage.string(), ""}}));
+    REQUIRE(MCSteamDeck::TakeOut(*deck.Disk, deck.Places).has_value());
+    CHECK(Read(deck.Chosen()).contains("\"old\""));
+    CHECK(!Read(deck.Chosen()).contains(std::format("\"{}\"", Key)));
+    CHECK(std::filesystem::exists(deck.Templates() / LayoutFile));
+
+    // One account's list can't be read: the other's is as it was, and the file stays.
+    MCDeck two("one-unreadable", {"1", "2"});
+    MCDeck::Write(two.Chosen("2"), Two);
+    REQUIRE(two.SetUp().has_value());
+    MCDeck::Write(two.Chosen("1"), "\"controller_config\"\n{\n");
+    CHECK(!MCSteamDeck::TakeOut(*two.Disk, two.Places).has_value());
+    CHECK_EQ(Read(two.Chosen("2")), std::string(Two));
+    CHECK_EQ(Read(two.Chosen("1")), std::string("\"controller_config\"\n{\n"));
+    CHECK(std::filesystem::exists(two.Templates() / LayoutFile));
+}
+
+TEST_CASE("Steam Deck: a list that's a link stays one, keeps its mode, and is left alone when it's read-only")
+{
+    MCDeck deck("linked");
+    const std::filesystem::path real = deck.Places.Steam / "synced.vdf";
+    MCDeck::Write(real, Two);
+    std::filesystem::permissions(real, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    std::filesystem::create_symlink(real, deck.Chosen());
+    REQUIRE(deck.SetUp().has_value());
+    CHECK(std::filesystem::is_symlink(deck.Chosen()));
+    CHECK_EQ(Read(real), MCSteamDeck::WithLayout(Two, Key)->Text);
+    CHECK(std::filesystem::status(real).permissions() ==
+          (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
+
+    MCDeck locked("read-only");
+    MCDeck::Write(locked.Chosen(), Two);
+    std::filesystem::permissions(locked.Chosen(), std::filesystem::perms::owner_read);
+    CHECK(!locked.SetUp().has_value());
+    CHECK_EQ(Read(locked.Chosen()), std::string(Two));
 }
 
 TEST_CASE("Steam Deck: Steam is found in the player's data folder or by its own link, and nowhere else")
@@ -563,11 +672,19 @@ namespace
                                                                        Turned.push_back(on);
                                                                        return Answers;
                                                                    },
-                                                                   .Renew = [this] { Renewed++; }});
+                                                                   .Renew =
+                                                                       [this](bool justOn)
+                                                                   {
+                                                                       Renewed.push_back(justOn);
+                                                                       return BySteam;
+                                                                   }});
         }
 
         std::vector<bool> Turned;
-        int Renewed = 0;
+        /// <summary>Each renewal, and whether they were just on.</summary>
+        std::vector<bool> Renewed;
+        /// <summary>Whether Steam starts the game.</summary>
+        bool BySteam = false;
         std::expected<MCDone, std::string> Answers = MCDone::Set;
 
     private:
@@ -653,14 +770,21 @@ TEST_CASE_ISOLATED("main menu: on a Steam Deck the controls are asked about once
     MCTestGuest::PressDialogOk();
     RunFrames();
     CHECK(!MCRmlDialogs::Shown());
-    CHECK_EQ(KeptAnswer(), 1);
-    CHECK_EQ(steam.Renewed, 0);
+    CHECK_EQ(KeptAnswer(), 2);
+    CHECK(steam.Renewed.empty());
 
-    // The next run asks nothing: it puts back what an update changed, once.
+    // The next runs ask nothing: each puts back what an update changed, once. They're just on until Steam starts it.
+    steam.NextRun();
+    RunFrames();
+    CHECK_EQ(KeptAnswer(), 2);
+    steam.BySteam = true;
+    steam.NextRun();
+    RunFrames();
+    CHECK_EQ(KeptAnswer(), 1);
     steam.NextRun();
     RunFrames();
     CHECK(!MCRmlDialogs::Shown());
-    CHECK_EQ(steam.Renewed, 1);
+    CHECK((steam.Renewed == std::vector{true, true, false}));
     CHECK_EQ(steam.Turned.size(), size_t{1});
 }
 
@@ -685,7 +809,7 @@ TEST_CASE_ISOLATED("main menu: NOT NOW leaves Steam as it is, and isn't asked ag
     RunFrames();
     CHECK(!MCRmlDialogs::Shown());
     CHECK(steam.Turned.empty());
-    CHECK_EQ(steam.Renewed, 0);
+    CHECK(steam.Renewed.empty());
 }
 
 TEST_CASE_ISOLATED("main menu: a Steam Deck's controls that couldn't be set up, or gave way to the player's, say so")
@@ -717,7 +841,18 @@ TEST_CASE_ISOLATED("main menu: a Steam Deck's controls that couldn't be set up, 
     CHECK_EQ(MCTestGuest::DialogText(), std::string(MCSteamDeckSetup::PlayersOwnText));
     CheckShown("steam_deck_own");
     MCTestGuest::PressDialogOk();
-    CHECK_EQ(KeptAnswer(), 1);
+    CHECK_EQ(KeptAnswer(), 2);
+
+    GSteamDeckControls = MCSteamDeckControls::NotAsked;
+    steam.Answers = MCDone::NotAdded;
+    steam.NextRun();
+    RunFrames();
+    MCRmlDialogs::Dialog()->PressMain();
+    RunFrames();
+    CHECK_EQ(MCTestGuest::DialogText(), std::string(MCSteamDeckSetup::NotAddedText));
+    CheckShown("steam_deck_not_added");
+    MCTestGuest::PressDialogOk();
+    CHECK_EQ(KeptAnswer(), 2);
 }
 
 TEST_CASE_ISOLATED("game: CONTROLS has a Steam Deck's switch there alone, done by ACCEPT and not by CANCEL")
@@ -756,7 +891,7 @@ TEST_CASE_ISOLATED("game: CONTROLS has a Steam Deck's switch there alone, done b
     CHECK(steam.Turned == std::vector{true});
     CHECK_EQ(MCTestGuest::DialogText(), std::string(MCSteamDeckSetup::OnText));
     MCTestGuest::PressDialogOk();
-    CHECK_EQ(KeptAnswer(), 1);
+    CHECK_EQ(KeptAnswer(), 2);
 
     // Kept with it as it was, nothing is done again; off, Steam's own are back.
     prefs = OpenControls();

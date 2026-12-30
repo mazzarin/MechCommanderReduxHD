@@ -216,8 +216,9 @@ void ReadPreferences(MCFitIniFile& file)
     // Port-only (Redux HD): any number but an answer's is no answer.
     const auto deck = static_cast<MCSteamDeckControls>(
         file.Read<int32_t>("SteamDeckControls").value_or(std::to_underlying(MCPrefsDefaults::SteamDeckControls)));
-    GSteamDeckControls =
-        deck == MCSteamDeckControls::Off || deck == MCSteamDeckControls::On ? deck : MCPrefsDefaults::SteamDeckControls;
+    GSteamDeckControls = deck >= MCSteamDeckControls::NotAsked && deck <= MCSteamDeckControls::JustOn
+                             ? deck
+                             : MCPrefsDefaults::SteamDeckControls;
     // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 

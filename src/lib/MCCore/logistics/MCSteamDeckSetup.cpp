@@ -23,13 +23,34 @@ namespace
     /// <summary>What the last answer did, said once the main menu is free.</summary>
     std::optional<std::string> ToSay;
 
+    /// <summary>What's said once they're turned on or off.</summary>
+    std::string_view TextFor(bool on, MCDone done)
+    {
+        if (!on)
+        {
+            return MCSteamDeckSetup::OffText;
+        }
+
+        switch (done)
+        {
+            case MCDone::PlayersOwn:
+                return MCSteamDeckSetup::PlayersOwnText;
+            case MCDone::NotAdded:
+                return MCSteamDeckSetup::NotAddedText;
+            case MCDone::Set:
+                break;
+        }
+
+        return MCSteamDeckSetup::OnText;
+    }
+
     /// <summary>
     /// The controls turned to <see cref="GSteamDeckControls"/>, and what's to be said of it. When that fails they're as
     /// they were: Preferences tries again.
     /// </summary>
     void Turn()
     {
-        const bool on = GSteamDeckControls == MCSteamDeckControls::On;
+        const bool on = SteamDeckControlsOn();
         const std::expected<MCDone, std::string> done = System->Turn(on);
 
         if (!done)
@@ -39,10 +60,8 @@ namespace
             return;
         }
 
-        ToSay = !on                           ? MCSteamDeckSetup::OffText
-                : *done == MCDone::PlayersOwn ? MCSteamDeckSetup::PlayersOwnText
-                                              : MCSteamDeckSetup::OnText;
-        System->InSteam = System->InSteam || on;
+        GSteamDeckControls = on ? MCSteamDeckControls::JustOn : MCSteamDeckControls::Off;
+        ToSay = TextFor(on, *done);
         // What's in Steam is as it should be: nothing to put back this run.
         Renewed = true;
     }
@@ -59,6 +78,11 @@ namespace
 
         SavePrefs();
     }
+}
+
+bool SteamDeckControlsOn()
+{
+    return GSteamDeckControls == MCSteamDeckControls::On || GSteamDeckControls == MCSteamDeckControls::JustOn;
 }
 
 void MCSteamDeckSetup::SetSystem(std::optional<MCSystem> system)
@@ -88,9 +112,14 @@ void MCSteamDeckSetup::Frame()
         return;
     }
 
-    if (GSteamDeckControls == MCSteamDeckControls::On && !std::exchange(Renewed, true))
+    if (SteamDeckControlsOn() && !std::exchange(Renewed, true))
     {
-        System->Renew();
+        if (const bool justOn = GSteamDeckControls == MCSteamDeckControls::JustOn; System->Renew(justOn) && justOn)
+        {
+            GSteamDeckControls = MCSteamDeckControls::On;
+            SavePrefs();
+        }
+
         return;
     }
 

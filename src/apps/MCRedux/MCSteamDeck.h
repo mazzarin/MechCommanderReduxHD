@@ -67,13 +67,17 @@ namespace MCSteamDeck
 
     /// <summary>
     /// <paramref name="text"/>, a <see cref="ChosenName"/> file's (empty: there's none yet), with the entry of
-    /// <paramref name="key"/> naming our layout: a new entry, or in place of Steam's own (<see cref="SteamsLayoutName"/>).
-    /// Every other byte stays. Or why it can't be read, with nothing to write.
+    /// <paramref name="key"/> naming our layout: a new entry, or in place of Steam's own (<see cref="SteamsLayoutName"/>)
+    /// where <paramref name="overSteams"/>. Every other byte stays. Or why it can't be read, with nothing to write.
     /// </summary>
-    std::expected<MCChosen, std::string> WithLayout(std::string_view text, std::string_view key);
+    std::expected<MCChosen, std::string> WithLayout(std::string_view text, std::string_view key,
+                                                    bool overSteams = true);
 
     /// <summary>The same without the entry of <paramref name="key"/>, where it names our layout: Steam's own is back.</summary>
     std::expected<MCChosen, std::string> WithoutLayout(std::string_view text, std::string_view key);
+
+    /// <summary>Whether any game's entry in <paramref name="text"/> names our layout, or may: it can't be read.</summary>
+    bool MayName(std::string_view text);
 
     /// <summary>A game added to Steam by hand, as its shortcuts.vdf has it.</summary>
     struct MCShortcut
@@ -136,19 +140,22 @@ namespace MCSteamDeck
         bool PlayersOwn = false;
         /// <summary>Steam was asked to add the game.</summary>
         bool Added = false;
+        /// <summary>Steam doesn't have the game, and couldn't be asked to add it.</summary>
+        bool NotAdded = false;
     };
 
     /// <summary>
     /// Puts the layout in Steam and gives it to the game, by the name each account has it under and by <see
-    /// cref="GameName"/>; then, where <paramref name="ask"/> is given and no account has the game, asks Steam to add it.
-    /// Done again it changes nothing, and writes nothing.
+    /// cref="GameName"/>, in place of Steam's own where <paramref name="overSteams"/>; then, where <paramref name="ask"/>
+    /// is given and no account has the game, asks Steam to add it. Done again it changes nothing, and writes nothing.
     /// </summary>
     /// <returns>What it did, or what failed, for the player; the log says more.</returns>
-    std::expected<MCSet, std::string> SetUp(MCUpdateDisk& disk, const MCPlaces& places, const MCAskSteam& ask);
+    std::expected<MCSet, std::string> SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSteams,
+                                            const MCAskSteam& ask);
 
     /// <summary>
-    /// Takes the layout out of Steam again: the game has Steam's own, or the player's. The game stays in Steam, where
-    /// the player removes it.
+    /// Takes the layout out of Steam again: the game has Steam's own, or the player's. Its file stays while another entry
+    /// names it (the game under a name it no longer has). The game stays in Steam, where the player removes it.
     /// </summary>
     std::expected<void, std::string> TakeOut(MCUpdateDisk& disk, const MCPlaces& places);
 

@@ -83,11 +83,6 @@ namespace
     /// </summary>
     std::optional<bool> SteamDeckWasOn;
 
-    bool SteamDeckOn()
-    {
-        return GSteamDeckControls == MCSteamDeckControls::On;
-    }
-
     /// <summary>
     /// Port-only (Redux HD): whether Preferences is open with settings CANCEL puts back (from Save to Keep or Restore),
     /// and whether full screen was switched meanwhile (KeepFullScreen): kept with the screen's answer, so a save of it
@@ -991,7 +986,7 @@ namespace
                           .Name = "Steam Deck controls",
                           .Control = MCControl::Switch,
                           .Choices = Words(OffOn),
-                          .Get = [] { return SteamDeckOn() ? 1 : 0; },
+                          .Get = [] { return SteamDeckControlsOn() ? 1 : 0; },
                           .Set = [](int choice)
                           { GSteamDeckControls = choice != 0 ? MCSteamDeckControls::On : MCSteamDeckControls::Off; },
                           .Line = [] { return std::string(SteamDeckLine); },
@@ -1089,7 +1084,7 @@ int MCSettingsModel::LevelPercent(const MCSetting& setting, int level)
 void MCSettingsModel::Opened(bool inMission)
 {
     ReportsChanged = false;
-    SteamDeckWasOn = SteamDeckOn();
+    SteamDeckWasOn = SteamDeckControlsOn();
 
     if (!inMission)
     {
@@ -1181,7 +1176,7 @@ uint64_t MCSettingsModel::Keep()
         MCTelemetry::Chosen();
     }
 
-    if (std::exchange(SteamDeckWasOn, std::nullopt).value_or(SteamDeckOn()) != SteamDeckOn())
+    if (std::exchange(SteamDeckWasOn, std::nullopt).value_or(SteamDeckControlsOn()) != SteamDeckControlsOn())
     {
         MCSteamDeckSetup::Chosen();
     }
