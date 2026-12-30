@@ -113,12 +113,7 @@ namespace
             else if (!_hasMission)
             {
                 line(_open.own ? std::format("It has no mission yet: {} would be its text.", _open.textName())
-                     : _open.added
-                         ? std::string(
-                               "Its mission isn't shown: it came without its text, and the editor reads the match "
-                               "maps' files alone.")
-                         : std::string("Its mission isn't shown: of the game's own, the editor reads the match maps' "
-                                       "alone."));
+                               : std::string("It is a ground alone: it has no mission."));
             }
 
             if (_isArea)
@@ -409,6 +404,16 @@ namespace
                 {
                     json["script"] = unit.Script;
                     lines += std::format(", script \"{}\"", unit.Script);
+                }
+
+                for (const auto& [key, file] :
+                     {std::pair("unit file", unit.UnitFile), std::pair("pilot file", unit.PilotFile)})
+                {
+                    if (!file.empty())
+                    {
+                        json[key] = file;
+                        lines += std::format(", {} {}", key, file);
+                    }
                 }
 
                 if (const auto* const mover = static_cast<const MoverObject*>(_map.moverAt(unit.At.Col, unit.At.Row));

@@ -18,8 +18,6 @@ namespace
     /// <summary>The file number of the .FIT, and of the .ABL while the script is written.</summary>
     inline constexpr int FIT_FILE = 2;
     inline constexpr int SCRIPT_FILE = 2;
-    /// <summary>The Alignment of 1998's trains' rows, which the editor never writes and a match map doesn't take.</summary>
-    const char* const TRAIN_ALIGNMENT = "aTrain";
     /// <summary>The brain of a unit whose row names none: a single-player mission's computer units' (never "pbrain").</summary>
     const char* const DEFAULT_BRAIN = "attackbrain";
     /// <summary>The Vehicles table's VehicleType of an elemental.</summary>
@@ -66,9 +64,9 @@ namespace
     }
 }
 
-CString FitAbl::profileOf(size_t unit, const CString& variants) const
+CString FitAbl::profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock)
 {
-    return unit < ownProfiles.size() && !ownProfiles[unit].empty() ? CString(ownProfiles[unit].c_str()) : variants;
+    return unit < own.size() && !own[unit].empty() ? CString(own[unit].c_str()) : stock;
 }
 
 bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units)
@@ -89,7 +87,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
     {
         const std::string alignment = textOf(rows["Alignment"]);
 
-        if (alignment == TRAIN_ALIGNMENT)
+        if (alignment == MCUnitAlignment::Train)
         {
             continue;
         }
@@ -123,6 +121,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
             unit.Profile = static_cast<LPCTSTR>(profile);
         }
 
+        unit.Profile = static_cast<LPCTSTR>(profileOf(ownPilots, units.size(), unit.Profile.c_str()));
         const COleVariant brain = rows["BrainFile"];
         unit.Brain = isBlank(brain) ? DEFAULT_BRAIN : textOf(brain);
 
@@ -171,7 +170,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
             return false;
         }
 
-        unit.ObjectProfile = static_cast<LPCTSTR>(profileOf(units.size(), unit.ObjectProfile.c_str()));
+        unit.ObjectProfile = static_cast<LPCTSTR>(profileOf(ownProfiles, units.size(), unit.ObjectProfile.c_str()));
         unit.X = number(rows["XCoordinate"]);
         unit.Y = number(rows["YCoordinate"]);
         unit.Rotation = number(rows["Rotation"]);

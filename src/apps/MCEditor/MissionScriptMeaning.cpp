@@ -1118,6 +1118,23 @@ std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, co
         conditions.push_back(std::move(said));
     }
 
+    // "if ((IsCaptured(x) == 1) AND (objectSide(x) == INNER_SPHERE)) then".
+    if (_numbers.isPlayerAlone)
+    {
+        for (const std::string& condition : std::vector(conditions))
+        {
+            constexpr std::string_view Captured = "iscaptured(";
+            constexpr std::string_view Is = ")==1";
+
+            if (condition.starts_with(Captured) && condition.ends_with(Is))
+            {
+                const std::string building =
+                    condition.substr(Captured.size(), condition.size() - Captured.size() - Is.size());
+                std::erase(conditions, std::format("objectside({})==inner_sphere", building));
+            }
+        }
+    }
+
     return conditions;
 }
 

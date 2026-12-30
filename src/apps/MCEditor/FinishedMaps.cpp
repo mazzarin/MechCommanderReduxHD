@@ -21,6 +21,8 @@ namespace
 {
     constexpr std::string_view ROOM_FOLDER = "data\\savegame";
     constexpr std::string_view ROOM_EXTENSION = ".mpk";
+    /// <summary>A solo mission's save: what the player starts it with.</summary>
+    constexpr std::string_view SAVE_EXTENSION = ".sol";
     /// <summary>The game's tables of match maps, by their room files: the fan maps', then 1998's.</summary>
     constexpr std::string_view FAN_MAPS_TABLE = "data\\savegame\\fan_maps.json";
     constexpr std::string_view NAMES_TABLE = "ui\\missions.json";
@@ -31,8 +33,9 @@ namespace
 
     constexpr std::string_view MISSION_FOLDER = "data\\missions";
     constexpr std::string_view MISSION_EXTENSION = ".fit";
-    /// <summary>How the mission files of the game's campaigns begin: 1998's, and its expansion's.</summary>
-    constexpr std::string_view CAMPAIGN_MISSIONS[] = {"mis", "mcx"};
+    /// <summary>The files that list the missions of the game's campaigns: 1998's, and its expansion's.</summary>
+    constexpr std::string_view CAMPAIGN_FILES[] = {"mechcmdr1", "xmechcmdr1"};
+    constexpr const char* SCENARIOS_BLOCK = "Scenarios";
 
     /// <summary>What a campaign mission's number is after, by how its briefing's file begins; the longest first.</summary>
     struct Campaign
@@ -102,11 +105,83 @@ namespace
         return std::nullopt;
     }
 
-    std::string lowered(std::string text)
+    /// <summary>The names of <paramref name="folder"/>'s files, wherever the game has them.</summary>
+    std::set<std::string> namesOf(const GameFiles& files, std::string_view folder, std::string_view extension)
     {
-        std::ranges::transform(text, text.begin(),
-                               [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
-        return text;
+        std::set<std::string> names;
+
+        for (const std::vector<std::string>& some :
+             {files.looseNames(folder, extension), files.archivedNames(folder, extension),
+              files.addedNames(folder, extension)})
+        {
+            names.insert(some.begin(), some.end());
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// The missions of the game's campaigns, up to each one's last: after it are 1998's trials, and in the archive are more,
+    /// such as mis0403c1_3p.
+    /// </summary>
+    std::set<std::string> campaignMissions(const GameFiles& files)
+    {
+        constexpr int32_t Most = 100;
+        std::set<std::string> missions;
+
+        for (const std::string_view file : CAMPAIGN_FILES)
+        {
+            const std::optional<std::vector<uint8_t>> bytes =
+                files.read(std::format("{}\\{}{}", MISSION_FOLDER, file, MISSION_EXTENSION));
+
+            if (!bytes.has_value())
+            {
+                continue;
+            }
+
+            const FitText campaign(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+            const int32_t last = (std::min)(campaign.whole(SCENARIOS_BLOCK, "LastScenario", -1), Most);
+
+            for (int32_t at = 0; at <= last; at++)
+            {
+                if (std::optional<std::string> mission = campaign.find(SCENARIOS_BLOCK, std::format("Scenario{}", at));
+                    mission.has_value())
+                {
+                    missions.insert(lowerOf(*mission));
+                }
+            }
+        }
+
+        return missions;
+    }
+
+    /// <summary>
+    /// The mission the solo mission's save <paramref name="name"/> starts: the first of its campaign of one, as the game
+    /// has it. 1998's editor gave a mission's files a number for a name ("f19c80e0_7b42_...").
+    /// </summary>
+    std::string missionOfSave(const GameFiles& files, const std::string& name)
+    {
+        const std::optional<std::vector<uint8_t>> bytes =
+            files.read(std::format("{}\\campaign{}{}", MISSION_FOLDER, name, MISSION_EXTENSION));
+
+        if (!bytes.has_value())
+        {
+            return name;
+        }
+
+        const FitText campaign(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+        return campaign.find(SCENARIOS_BLOCK, "Scenario0").value_or(name);
+    }
+
+    std::optional<FinishedMap> finishedSoloCalled(const GameFiles& files, const std::string& name)
+    {
+        if (const std::string save = saveFileOf(name); files.sizeOf(save).has_value())
+        {
+            return finishedSoloOf(missionOfSave(files, name), save, readerOf(files));
+        }
+
+        return campaignMissions(files).contains(lowerOf(name)) ? finishedSoloOf(name, std::string(), readerOf(files))
+                                                               : std::nullopt;
     }
 
     bool isArchivedAs(const GameFiles& files, std::string_view folder, const std::string& name)
@@ -120,13 +195,9 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
     const nlohmann::json fanMaps = tableOf(files, FAN_MAPS_TABLE);
     const nlohmann::json names = tableOf(files, NAMES_TABLE);
     const GameFileReader read = readerOf(files);
-    const std::vector<std::string> loose = files.looseNames(ROOM_FOLDER, ROOM_EXTENSION);
-    std::set<std::string> rooms(loose.begin(), loose.end());
-    std::ranges::copy(files.archivedNames(ROOM_FOLDER, ROOM_EXTENSION), std::inserter(rooms, rooms.end()));
-    std::ranges::copy(files.addedNames(ROOM_FOLDER, ROOM_EXTENSION), std::inserter(rooms, rooms.end()));
     std::vector<FinishedListing> maps;
 
-    for (const std::string& room : rooms)
+    for (const std::string& room : namesOf(files, ROOM_FOLDER, ROOM_EXTENSION))
     {
         const std::string key = room + std::string(ROOM_EXTENSION);
         const nlohmann::json fanMap = fanMaps.value(key, nlohmann::json::object());
@@ -147,38 +218,42 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
     return maps;
 }
 
-std::map<std::string, std::string> campaignGrounds(const GameFiles& files)
+std::vector<FinishedListing> finishedSoloMissions(const GameFiles& files)
 {
     const nlohmann::json names = tableOf(files, NAMES_TABLE, MISSIONS_KEY);
-    std::map<std::string, std::string> grounds;
+    const GameFileReader read = readerOf(files);
+    std::set<std::string> missions = namesOf(files, ROOM_FOLDER, SAVE_EXTENSION);
+    missions.merge(campaignMissions(files));
+    std::vector<FinishedListing> found;
 
-    for (const std::string& mission : files.archivedNames(MISSION_FOLDER, MISSION_EXTENSION))
+    for (const std::string& mission : missions)
     {
-        if (std::ranges::none_of(CAMPAIGN_MISSIONS, [&](std::string_view start) { return mission.starts_with(start); }))
-        {
-            continue;
-        }
-
-        const auto bytes = files.read(std::format("{}\\{}{}", MISSION_FOLDER, mission, MISSION_EXTENSION));
+        std::optional<FinishedMap> finished = finishedSoloCalled(files, mission);
+        const std::optional<std::vector<uint8_t>> bytes =
+            finished.has_value() ? read(std::format("{}\\{}{}", MISSION_FOLDER, finished->Mission, MISSION_EXTENSION))
+                                 : std::nullopt;
 
         if (!bytes.has_value())
         {
             continue;
         }
 
+        // A mission whose briefing isn't numbered as a campaign's, but as nothing the game shows, is known by its files.
         const FitText fit(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
-        const std::string briefing = lowered(fit.find("Campaign", "BriefingFile").value_or(std::string()));
-        const std::string ground = lowered(fit.find("TerrainSystem", "TerrainFileName").value_or(std::string()));
+        const std::string briefing = lowerOf(fit.find("Campaign", "BriefingFile").value_or(std::string()));
         const std::optional<std::string> campaign = campaignOf(briefing);
         const std::optional<std::string> name = textIn(names, briefing);
-
-        if (campaign.has_value() && name.has_value())
-        {
-            grounds.try_emplace(ground, *campaign + *name);
-        }
+        found.push_back({.Files = *std::move(finished),
+                         .Room = mission,
+                         .Title = campaign.has_value() && name.has_value() ? *campaign + *name : std::string()});
     }
 
-    return grounds;
+    return found;
+}
+
+std::optional<FinishedMap> finishedMapCalled(const GameFiles& files, const std::string& name)
+{
+    return finishedMapOf(roomFileOf(name), readerOf(files)).or_else([&] { return finishedSoloCalled(files, name); });
 }
 
 bool isGamesMap(const GameFiles& files, const std::string& name)
@@ -193,21 +268,27 @@ bool isGamesMap(const GameFiles& files, const std::string& name)
         return false;
     }
 
-    const std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(name), readerOf(files));
+    const std::optional<FinishedMap> finished = finishedMapCalled(files, name);
     return isArchivedAs(files, "terrain", name) || isArchivedAs(files, "missions", name) ||
-           files.isArchived(roomFileOf(name)) ||
+           files.isArchived(roomFileOf(name)) || files.isArchived(saveFileOf(name)) ||
            (finished.has_value() && isArchivedAs(files, "missions", finished->Mission)) || isAddedMap(files, name);
 }
 
 bool isAddedMap(const GameFiles& files, const std::string& name)
 {
     return files.isAdded(std::format("data\\terrain\\{}.fit", name)) ||
-           files.isAdded(std::format("data\\missions\\{}.fit", name)) || files.isAdded(roomFileOf(name));
+           files.isAdded(std::format("data\\missions\\{}.fit", name)) || files.isAdded(roomFileOf(name)) ||
+           files.isAdded(saveFileOf(name));
 }
 
 std::string roomFileOf(const std::string& name)
 {
     return std::format("{}\\{}{}", ROOM_FOLDER, name, ROOM_EXTENSION);
+}
+
+std::string saveFileOf(const std::string& name)
+{
+    return std::format("{}\\{}{}", ROOM_FOLDER, name, SAVE_EXTENSION);
 }
 
 GameFileReader readerOf(const GameFiles& files)

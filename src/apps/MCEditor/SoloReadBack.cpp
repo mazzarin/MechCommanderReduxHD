@@ -1,0 +1,799 @@
+#include "stdafx.h"
+
+#include <algorithm>
+#include <expected>
+#include <format>
+#include <memory>
+#include <set>
+
+#include "ControlLink.h"
+#include "EditorMap.h"
+#include "MissionFile.h"
+#include "MissionReader.h"
+#include "MissionWriteBack.h"
+#include "MoverObject.h"
+#include "Objective.h"
+#include "ObjectLibrary.h"
+#include "OwnScript.h"
+#include "Parameter.h"
+#include "ScriptCarry.h"
+#include "ScriptMistake.h"
+#include "ScriptOutline.h"
+#include "platform/MCWindows1252.h"
+
+// Port-only (Redux HD): a campaign's mission, or a solo one of 1998's editor, read back from its files
+// (MissionReadBack.h). Its map maker wrote parts of its script by hand: those the editor has settings for are read as such,
+// and the rest goes word for word into the copy's own part (ScriptCarry.h).
+
+namespace
+{
+    constexpr std::string_view ARTILLERY_BLOCK = "Artillery";
+    constexpr std::string_view BRIEFING_KEY = "BriefingFile";
+    /// <summary>A saved game's packets: what the player starts with, then what the shop sells.</summary>
+    constexpr size_t PLAYER_PACKET = 0;
+    constexpr size_t SHOP_PACKET = 1;
+    /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
+    constexpr std::string_view CLAN_SHOP_SIGN = "Uller";
+
+    /// <summary>Reads a single-player mission.</summary>
+    class SoloReader : public MissionReader
+    {
+    public:
+        SoloReader(SingleMap& map, DaoDatabase& database, const FinishedMap& finished, const GameFileReader& read,
+                   std::string_view fit)
+            : MissionReader(map, database, finished, read, fit)
+        {
+        }
+
+        MissionReadBack run()
+        {
+            putMission(_map, settings());
+            readBriefing(_map.missionText, BRIEFING_KEY, "the player");
+            noteUnreadFiles();
+
+            findNumbersByCell();
+            readBuildings();
+            readLabels();
+            const std::vector<ScriptCheck> checks = _script.checks();
+            readStations(checks);
+            placeBuildings();
+            leaveAlone();
+            readUnits();
+            readObjectives(checks);
+            _result.Mission = missionOf(_map);
+            checkKept();
+            checkWritten(checks);
+            freeGroups();
+
+            _result.IsScriptLost = _result.IsScriptLost || !_script.missing.empty() || _script.hasMoreFiles ||
+                                   _script.hasMoreLines || !_ownBrains.empty();
+
+            if (_notesLeftOut > 0)
+            {
+                _result.Notes.push_back(std::format("There are {} more differences.", _notesLeftOut));
+            }
+
+            return std::move(_result);
+        }
+
+    private:
+        MCMissionTeam teamOf()
+        {
+            const auto strikes = [&](std::string_view key, std::string_view what)
+            {
+                return limited(_fit.whole(ARTILLERY_BLOCK, key), 0, MCMissionLimit::Strikes,
+                               std::format("The number of {}", what));
+            };
+
+            MCMissionTeam read;
+            read.DropWeight = limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight),
+                                      MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight, "The drop weight");
+            read.SmallArtillery = strikes("NumSmallStrikes", "small artillery strikes");
+            read.LargeArtillery = strikes("NumLargeStrikes", "large artillery strikes");
+            read.SensorProbes = strikes("NumSensorStrikes", "sensor probes");
+            read.CameraDrones = strikes("NumCameraStrikes", "camera drones");
+            return read;
+        }
+
+        /// <summary>The mission's settings and drop zones; the rest is put on the map from the script.</summary>
+        MCMissionSource settings()
+        {
+            MCMissionSource mission;
+            mission.Kind = MCMissionKind::Solo;
+            mission.Teams[0] = teamOf();
+            readSave(mission);
+
+            if (const int32_t limit = _fit.whole(OBJECTIVES_BLOCK, "TimeLeft"); limit > 0)
+            {
+                mission.TimeLimit = timeKept(limit, MCMissionLimit::TimeLimitMinutesLeast, "The time limit");
+            }
+
+            readEnvironment(mission);
+
+            readFlags(mission);
+            readDropZones(mission, 1);
+            readTrains(mission);
+            return mission;
+        }
+
+        /// <summary>What the player starts with and what is for sale, which a solo mission has in its saved game.</summary>
+        void readSave(MCMissionSource& mission)
+        {
+            const std::vector<std::string> packets = savePacketsOf(_read, _finished.RoomFile);
+
+            if (packets.size() <= SHOP_PACKET)
+            {
+                note("In the campaign, the player brings 'Mechs, vehicles and resource points to this mission. "
+                     "Your copy has the editor's standard ones. You can set them in Mission > Settings.");
+                return;
+            }
+
+            const FitText player(packets[PLAYER_PACKET]);
+            mission.Teams[0].ResourcePoints =
+                limited(player.whole(POINTS_BLOCK, "numPoints", mission.Teams[0].ResourcePoints), 0,
+                        MCMissionLimit::ResourcePoints, "The number of resource points");
+            mission.TechnologyBase = packets[SHOP_PACKET].contains(CLAN_SHOP_SIGN) ? 1 : 0;
+
+            if (player.whole("Mechs", "NumMechs") + player.whole("Vehicles", "NumVehicles") > 0)
+            {
+                note("The mission gives the player 'Mechs or vehicles to start with. Your copy will not have them.");
+            }
+        }
+
+        /// <summary>Keeps the buildings that the script doesn't use out of the copy's.</summary>
+        void leaveAlone()
+        {
+            const std::vector<EditorObject*> unnamed = buildingsUnnamed();
+
+            for (EditorObject* const object : unnamed)
+            {
+                object->isLeftAlone = true;
+            }
+
+            if (!unnamed.empty())
+            {
+                const bool hasTurrets =
+                    std::ranges::any_of(unnamed, [](const EditorObject* object)
+                                        { return objectIdClass(object->id) == OBJECT_CLASS_TURRET; });
+                note("The script does not use {} on the map, the first a {} at {}. Your copy keeps them the same.{}",
+                     counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
+                     placeName(*unnamed.front()), hasTurrets ? " The turrets fight for the enemy." : "");
+            }
+        }
+
+        /// <summary>The trains, which the editor keeps without a picture of them.</summary>
+        void readTrains(MCMissionSource& mission)
+        {
+            constexpr std::string_view TrainsBlock = "Trains";
+            const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
+
+            for (int32_t train = 0; train < trains; train++)
+            {
+                const std::string block = std::format("Train{}", train);
+                const auto cars =
+                    (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
+
+                for (int32_t car = 0; car < cars; car++)
+                {
+                    const int32_t part = _fit.whole(block, std::format("Car{}", car));
+                    const std::string place = std::format("Part{}", part);
+                    const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
+                    _trainParts.insert(part);
+
+                    if (!vehicleOfFile(_database, file).has_value())
+                    {
+                        note("Car {} of the train has a type that the editor does not have, {}.", car + 1,
+                             inQuotes(file));
+                        continue;
+                    }
+
+                    mission.TrainCars.push_back({.File = file,
+                                                 .Train = train + 1,
+                                                 .X = _fit.whole(place, "PositionX"),
+                                                 .Y = _fit.whole(place, "PositionY"),
+                                                 .Rotation = _fit.whole(place, "Rotation")});
+                }
+            }
+
+            if (!mission.TrainCars.empty())
+            {
+                note("The editor has no pictures of trains. Your copy keeps the {} of the train, but the map does "
+                     "not show them.",
+                     counted(mission.TrainCars.size(), "car", "cars"));
+            }
+        }
+
+        /// <summary>
+        /// Not a place of the player's own force: the game leaves those out, and puts what the player brings there. Of the
+        /// player's, only one that waits asleep for a script is a unit of the mission's. Nor a car of a train.
+        /// </summary>
+        bool isOnMap(int32_t part) const override
+        {
+            if (_trainParts.contains(part))
+            {
+                return false;
+            }
+
+            const std::optional<std::string> isPlayers = _fit.find(std::format("Part{}", part), "PlayerPart");
+            return !isPlayers.has_value() || lowerOf(*isPlayers) != "true" || joinsPlayer(part);
+        }
+
+        bool joinsPlayer(int32_t part) const
+        {
+            const std::string block = std::format("Part{}", part);
+            return _fit.whole(block, "TeamID") == 0 && _fit.whole(block, "Active", 1) == 0 &&
+                   _fit.whole(block, "Exists", 1) != 0;
+        }
+
+        void readMore(MoverObject& unit, int32_t part) override
+        {
+            const MCUnitSlot& slot = _slots[static_cast<size_t>(part) - 1];
+
+            if (joinsPlayer(part) && _joining < MCUnitsForPlayer)
+            {
+                unit.joinsPlayer = true;
+                // As the game puts them in it.
+                unit.keptPlace = {.Group = MCPlayersUnitGroup, .Role = _joining++};
+            }
+            else if (slot.Group >= 0)
+            {
+                unit.keptPlace = {.Group = slot.Group, .Role = slot.Role};
+            }
+        }
+
+        /// <summary>
+        /// A unit's group and place are the editor's to choose again where no script of the map maker's own may name them.
+        /// </summary>
+        void freeGroups()
+        {
+            const auto hasScript = [](const EditorObject* object)
+            { return !static_cast<const MoverObject*>(object)->script.empty(); };
+
+            if (_result.OwnPart.has_value() || std::ranges::any_of(_map.movers, hasScript))
+            {
+                return;
+            }
+
+            for (EditorObject* const object : _map.movers)
+            {
+                static_cast<MoverObject*>(object)->keptPlace.reset();
+            }
+
+            _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="checks"/> do no more than "SetObjectiveStatus(0,SUCCESS); playBetty(...); VictoryLevel =
+        /// VictoryLevel + 1; Objective_0_Decided = TRUE;", with the music that goes with it, or set an action's flag.
+        /// </summary>
+        bool onlyDecide(const MissionScript& script, const std::vector<ScriptCheck>& checks) const override
+        {
+            constexpr std::array<std::string_view, 5> Deciding = {"setobjectivestatus(?,@)", "playbetty(@)",
+                                                                  "objective_?_decided=true",
+                                                                  "obj_?_action_?_success=true", "playdigitalmusic(@)"};
+            return std::ranges::all_of(checks,
+                                       [&](const ScriptCheck& check)
+                                       {
+                                           const std::string& text = script.lines[check.line].text;
+                                           return text == "victorylevel=victorylevel+1" ||
+                                                  std::ranges::any_of(Deciding, [&text](std::string_view form)
+                                                                      { return partsOf(text, form).has_value(); }) ||
+                                                  (partsOf(text, "if(victorylevel<?)then").has_value() &&
+                                                   onlyDecide(script, check.then) && check.otherwise.empty());
+                                       });
+        }
+
+        Outcome outcomeOf(const std::vector<ScriptCheck>& checks, int32_t objective) const override
+        {
+            Outcome outcome = Outcome::Unsaid;
+
+            for (const ScriptCheck& check : checks)
+            {
+                const auto set = partsOf(_script.lines[check.line].text, "setobjectivestatus(?,@)");
+
+                if (!set.has_value() || wholeNumberOf(set->front()) != objective)
+                {
+                    continue;
+                }
+
+                const Outcome said = set->back() == "success"  ? Outcome::Won
+                                     : set->back() == "failed" ? Outcome::Lost
+                                                               : Outcome::Unknown;
+                outcome = outcome == Outcome::Unsaid || outcome == said ? said : Outcome::Unknown;
+            }
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// What the player gets for the objective, and the time the briefing shows for it where the script goes by that too:
+        /// a save's script loses the objective when its time is up.
+        /// </summary>
+        void readMore(Objective& objective, int32_t number, MCOptionalRef<const ScriptCheck> check) override
+        {
+            const std::string block = std::format("Objective{}", number);
+            const std::string what = std::format("Objective {}'s", number + 1);
+            objective.reward =
+                limited(_fit.whole(block, "Points"), 0, MCMissionLimit::ResourcePoints, std::format("{} reward", what));
+            const int32_t time = _fit.whole(block, "TimeLeft");
+
+            if (time <= 0 || objective.timeLimit == time)
+            {
+                return;
+            }
+
+            if (objective.isByScript && check.has_value() && isTimed(check->get(), time))
+            {
+                objective.timeLimit =
+                    timeKept(time, MCMissionLimit::ObjectiveMinutesLeast, std::format("{} time limit", what));
+                return;
+            }
+
+            note("The briefing shows a time limit of {} for objective {}, but the script does not use it. Your copy "
+                 "will not "
+                 "have it.",
+                 MCUnitEntryTimeText(time), number + 1);
+        }
+
+        /// <summary>Whether <paramref name="check"/> asks if <paramref name="time"/>, in seconds, is over.</summary>
+        bool isTimed(const ScriptCheck& check, int32_t time) const
+        {
+            const std::string over = std::format("gametime>{})", time);
+
+            if (_script.lines[check.line].text.contains(over))
+            {
+                return true;
+            }
+
+            const auto inside = [&](const ScriptCheck& one) { return isTimed(one, time); };
+            return std::ranges::any_of(check.then, inside) || std::ranges::any_of(check.otherwise, inside);
+        }
+
+        /// <summary>One the editor has no kind for keeps its text, and the script's own check of it (<see cref="carry"/>).</summary>
+        std::unique_ptr<Objective> unreadObjective(int32_t objective) override
+        {
+            _markers.erase(objective);
+            return byScript();
+        }
+
+        static std::unique_ptr<Objective> byScript()
+        {
+            auto objective = std::make_unique<Objective>(OBJECTIVE_BY_EVENTS);
+            objective->side = MCMapSide::Team1;
+            objective->isByScript = true;
+            return objective;
+        }
+
+        /// <summary>
+        /// Puts the mission on the map again as its text says it, which is all of it that is kept, and has the map editor's own
+        /// writer write that: what the map's script does besides goes into the own part.
+        /// </summary>
+        void checkWritten(const std::vector<ScriptCheck>& checks)
+        {
+            const MCMissionReading reading = MCReadMission(MCMissionText(_result.Mission));
+
+            for (const MCTextMistake& mistake : reading.Mistakes)
+            {
+                note("Your copy will not have all of the mission: {}.", mistake.What);
+            }
+
+            for (const MCTextMistake& mistake : mistakesOnMap(_map, reading))
+            {
+                note("The editor cannot put all of the mission on the map: {}.", mistake.What);
+            }
+
+            const std::map<std::string, long> directions = escortDirections();
+            putMission(_map, reading.Mission);
+            keepDirections(directions);
+
+            // One that isn't there has its note.
+            if (_script.files.empty())
+            {
+                return;
+            }
+
+            // Again where an objective or a building turns out to be the script's own; no more than once for each.
+            for (size_t left = _objectives.size() + _map.objects.size() + 1; left > 0; left--)
+            {
+                const std::expected<WrittenMission, std::string> written = writeScripts(_map, std::nullopt);
+
+                if (!written.has_value())
+                {
+                    note("The editor cannot compare your copy with the original: {}.", written.error());
+                    _result.IsScriptLost = true;
+                    return;
+                }
+
+                const GameFileReader read = written->reader();
+                const MissionScript script(read, WrittenMission::NAME);
+
+                if (!compareScripts(checks, script))
+                {
+                    break;
+                }
+            }
+
+            if (const auto byScript = std::ranges::count_if(_map.objectives, [](const Objective* objective)
+                                                            { return objective->isByScript; });
+                byScript > 0)
+            {
+                note("The script decides {} in its own way. The editor shows {} as Decided by Events. Your copy "
+                     "keeps how the script decides.",
+                     counted(static_cast<size_t>(byScript), "objective", "objectives"), byScript == 1 ? "it" : "them");
+            }
+
+            if (!_scripted.empty())
+            {
+                note("The script controls {} in its own way. The first is a {} at {}. Your copy keeps this in its "
+                     "script file.",
+                     counted(_scripted.size(), "building", "buildings"), objectTypeName(_scripted.front()->id),
+                     placeName(*_scripted.front()));
+            }
+
+            _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// Compares the map's script with <paramref name="written"/>, a save's. Where an objective that was read does something
+        /// else in the two, it becomes one the script decides; else what only the map's does goes into the own part.
+        /// </summary>
+        /// <returns>Whether an objective changed, so that a save writes another script.</returns>
+        bool compareScripts(const std::vector<ScriptCheck>& checks, const MissionScript& written)
+        {
+            ScriptNumbers ownOnes = ownNumbers();
+            ownOnes.isPlayerAlone = true;
+            const ScriptMeaning own(_script, std::move(ownOnes));
+            const ScriptMeaning saved(written, writtenNumbers());
+
+            if (!own.isWhole() || !saved.isWhole())
+            {
+                note("The script is too large to compare with your copy.");
+                _result.IsScriptLost = true;
+                return false;
+            }
+
+            const ScriptDifferences differences = scriptDifferences(own.parts(), saved.parts());
+            const ScriptOutline outline(_script);
+            const ScriptOutline copy(written);
+            ScriptToCarry carry;
+            std::set<size_t> added;
+
+            for (const ScriptDifference& difference : differences.onlyFirst)
+            {
+                addDeedLines(*difference.deed, carry.lines);
+            }
+
+            for (const ScriptDifference& difference : differences.onlySecond)
+            {
+                addDeedLines(*difference.deed, added);
+            }
+
+            for (const ScriptChange& change : differences.changed)
+            {
+                carry.lines.insert(change.first->line);
+                added.insert(change.second->line);
+            }
+
+            if (const std::set<std::string> about = addedThings(differences);
+                leaveToScript(checks, outline, carry.lines, written, copy, added) || leaveBuildings(about) ||
+                leaveTargets(about))
+            {
+                return true;
+            }
+
+            std::erase_if(carry.lines, [&](size_t line) { return isFrame(outline, line); });
+            carry.used = unitScriptsWords();
+            keepOwnPart(outline, copy, carry);
+            return false;
+        }
+
+        /// <summary>
+        /// Leaves the buildings alone that a save's script does something with that the map's doesn't: all that the map's does
+        /// with them goes into the own part.
+        /// </summary>
+        /// <returns>Whether there is one that wasn't.</returns>
+        bool leaveBuildings(const std::set<std::string>& about)
+        {
+            std::set<EditorObject*> found;
+            std::ranges::copy_if(_map.objects, std::inserter(found, found.end()),
+                                 [&](const EditorObject* object) { return about.contains(numberOf(*object)); });
+
+            // One that has a control goes with it.
+            for (const ControlLink* const link : _map.controlLinks)
+            {
+                if (std::ranges::any_of(found, [link](const EditorObject* object) { return link->isLinked(*object); }))
+                {
+                    found.insert(_map.objectAt(link->cellCol, link->cellRow));
+                }
+            }
+
+            std::erase_if(found, [](const EditorObject* object)
+                          { return object == nullptr || object->isLeftAlone || !hasPart(*object); });
+
+            for (EditorObject* const object : found)
+            {
+                object->isLeftAlone = true;
+                _scripted.push_back(object);
+            }
+
+            return !found.empty();
+        }
+
+        /// <summary>Whether a save writes a row for <paramref name="object"/> for what it is.</summary>
+        static bool hasPart(const EditorObject& object)
+        {
+            return isMissionStructure(objectIdClass(object.id)) ||
+                   ControlLink::isControllerClass(objectLibrary->linkClass(object.id));
+        }
+
+        /// <summary>
+        /// Leaves the objectives to the script for whose targets a save's does something that the map's doesn't: it shows the
+        /// player the ground round a building to guard, and puts one to destroy on the enemy's side.
+        /// </summary>
+        /// <returns>Whether there is one.</returns>
+        bool leaveTargets(const std::set<std::string>& about)
+        {
+            bool isAny = false;
+
+            for (Objective*& objective : _map.objectives)
+            {
+                const auto isAbout = [&](Parameter* parameter)
+                {
+                    int32_t x = 0;
+                    int32_t y = 0;
+
+                    if (parameter == nullptr || !parameter->isSet() || !parameter->getPosition(&x, &y, _map))
+                    {
+                        return false;
+                    }
+
+                    const auto& target = static_cast<const TargetParameter&>(*parameter);
+                    const EditorObject* const building = _map.objectCoveringCell(target.cellCol, target.cellRow);
+                    return about.contains(std::format("at[{}]", placeOnGround(x, y))) ||
+                           (building != nullptr && about.contains(numberOf(*building)));
+                };
+
+                if ((objective->type == OBJECTIVE_DESTROY_BUILDINGS || objective->type == OBJECTIVE_GUARD_BUILDINGS) &&
+                    std::ranges::any_of(objective->parameters, isAbout))
+                {
+                    leave(objective);
+                    isAny = true;
+                }
+            }
+
+            return isAny;
+        }
+
+        /// <summary>How a deed names <paramref name="building"/>, "#44680".</summary>
+        std::string numberOf(const EditorObject& building) const
+        {
+            return std::format("#{}", _map.objectPartId(building));
+        }
+
+        /// <summary>The buildings and the places that a save's script does something with that the map's doesn't.</summary>
+        static std::set<std::string> addedThings(const ScriptDifferences& differences)
+        {
+            std::set<std::string> things;
+
+            for (const ScriptDifference& difference : differences.onlySecond)
+            {
+                addThings(*difference.deed, things);
+            }
+
+            for (const ScriptChange& change : differences.changed)
+            {
+                addThings(*change.second, things);
+            }
+
+            return things;
+        }
+
+        /// <summary>Adds what <paramref name="deed"/> names, "#44680" and "at[120,64]".</summary>
+        static void addThings(const ScriptDeed& deed, std::set<std::string>& things)
+        {
+            constexpr std::string_view Place = "at[";
+            const std::string& text = deed.text;
+
+            for (size_t at = text.find('#'); at != std::string::npos; at = text.find('#', at + 1))
+            {
+                things.insert(text.substr(at, text.find_first_not_of("0123456789", at + 1) - at));
+            }
+
+            for (size_t at = text.find(Place); at != std::string::npos; at = text.find(Place, at + 1))
+            {
+                things.insert(text.substr(at, text.find(']', at) + 1 - at));
+            }
+
+            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+            {
+                std::ranges::for_each(*inside, [&things](const ScriptDeed& one) { addThings(one, things); });
+            }
+        }
+
+        static void addDeedLines(const ScriptDeed& deed, std::set<size_t>& lines)
+        {
+            lines.insert(deed.line);
+
+            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+            {
+                std::ranges::for_each(*inside, [&lines](const ScriptDeed& one) { addDeedLines(one, lines); });
+            }
+        }
+
+        /// <summary>The numbers of the script a save writes of the mission.</summary>
+        ScriptNumbers writtenNumbers() const
+        {
+            return {.building = [](int32_t number) { return number; },
+                    .place = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
+                    .objectives = _objectives,
+                    .leftOut = {},
+                    .primaries = _primaries,
+                    .isPlayerAlone = true};
+        }
+
+        /// <summary>
+        /// Leaves the objectives to the script whose check does something in one of the two scripts that it doesn't in the
+        /// other.
+        /// </summary>
+        bool leaveToScript(const std::vector<ScriptCheck>& checks, const ScriptOutline& own,
+                           const std::set<size_t>& ownLines, const MissionScript& written, const ScriptOutline& saved,
+                           const std::set<size_t>& savedLines)
+        {
+            const std::vector<ScriptCheck> savedChecks = written.checks();
+            bool isAny = false;
+            int32_t number = 0;
+
+            for (Objective*& objective : _map.objectives)
+            {
+                const int32_t place = number++;
+
+                if (objective->type == OBJECTIVE_BY_EVENTS ||
+                    (!hasLine(own, checkOf(_script, checks, place), ownLines) &&
+                     !hasLine(saved, checkOf(written, savedChecks, place), savedLines)))
+                {
+                    continue;
+                }
+
+                leave(objective);
+                isAny = true;
+            }
+
+            return isAny;
+        }
+
+        /// <summary>Makes <paramref name="objective"/> one that the script decides.</summary>
+        void leave(Objective*& objective)
+        {
+            std::unique_ptr<Objective> left = byScript();
+            left->name = objective->name;
+            left->primary = objective->primary;
+            left->reward = objective->reward;
+            // The script's own check of it goes by the same time.
+            left->timeLimit = objective->timeLimit;
+            objective->release(_map);
+            delete objective;
+            objective = left.release();
+        }
+
+        /// <summary>Whether the statement of a pass that has <paramref name="check"/> has one of <paramref name="lines"/>.</summary>
+        static bool hasLine(const ScriptOutline& script, const ScriptCheck* check, const std::set<size_t>& lines)
+        {
+            if (check == nullptr)
+            {
+                return false;
+            }
+
+            const MCOptionalRef<const ScriptStatement> statement =
+                ScriptOutline::statementWith(script.passes(), check->line);
+            const auto line = statement.has_value() ? lines.lower_bound(statement->get().first) : lines.end();
+            return line != lines.end() && statement->get().has(*line);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="line"/> is of what every mission's script has around its own parts, which a save's has too.
+        /// </summary>
+        static bool isFrame(const ScriptOutline& script, size_t line)
+        {
+            // How the statements start.
+            constexpr std::array<std::string_view, 4> Frame = {"return", "gametime=gettime",
+                                                               "nextsecond=", "perimeterbreach=false"};
+
+            for (const std::vector<ScriptStatement>* const part : {&script.start(), &script.passes()})
+            {
+                if (const auto statement = ScriptOutline::statementWith(*part, line); statement.has_value())
+                {
+                    const std::string& text = script.script().lines[statement->get().first].text;
+                    return std::ranges::any_of(Frame,
+                                               [&text](std::string_view start) { return text.starts_with(start); });
+                }
+            }
+
+            // A declaration goes with what needs it; a function has things of its own.
+            return !ScriptOutline::statementWith(script.functions(), line).has_value();
+        }
+
+        /// <summary>The words of the units' own scripts, which may be names they share with the mission's.</summary>
+        std::set<std::string> unitScriptsWords() const
+        {
+            std::set<std::string> scripts;
+            std::set<std::string> found;
+
+            for (const EditorObject* const object : _map.movers)
+            {
+                scripts.insert(static_cast<const MoverObject*>(object)->script);
+            }
+
+            for (const std::string& name : scripts)
+            {
+                if (const auto text = gameTextOf(_read, WARRIORS_FOLDER, name, SCRIPT_EXTENSION); text.has_value())
+                {
+                    for (std::string& word : scriptWords(lowerOf(withoutComments(*text))))
+                    {
+                        found.insert(std::move(word));
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// Makes the own part, if the map's script can run with it. Nothing is lost then: the notes say what the editor shows as
+        /// the script's.
+        /// </summary>
+        void keepOwnPart(const ScriptOutline& outline, const ScriptOutline& copy, const ScriptToCarry& carry)
+        {
+            CarriedPart carried =
+                carriedPart(outline, copy, carry,
+                            std::format("From {}{}", _script.files.front(),
+                                        _map.missionText.title.IsEmpty()
+                                            ? std::string()
+                                            : std::format(", {}", _map.missionText.title.GetString())));
+
+            if (!carried.isWhole)
+            {
+                note("A part of the script needs another part that the editor cannot copy. Your copy cannot do all "
+                     "that the "
+                     "original does.");
+                _result.IsScriptLost = true;
+            }
+
+            std::optional<std::string>& part = carried.text;
+
+            if (!part.has_value())
+            {
+                return;
+            }
+
+            const std::expected<WrittenMission, std::string> written = writeScripts(_map, part);
+            const ScriptLook look = written.has_value()
+                                        ? scriptMistakeOf(WrittenMission::NAME, false, written->reader())
+                                        : ScriptLook{.mistake = written.error(), .files = {}};
+
+            if (look.mistake.has_value())
+            {
+                note("The editor cannot keep the parts of the script that it has no settings for: {}", *look.mistake);
+                _result.IsScriptLost = true;
+                return;
+            }
+
+            note("The script does things that the editor has no settings for. Your copy keeps them, word for word, "
+                 "in a script file of its own: the name of your map, and {}.",
+                 OWN_SCRIPT_SUFFIX);
+            _result.OwnPart = std::move(part);
+        }
+
+        /// <summary>The buildings the script does more with than a save's would.</summary>
+        std::vector<EditorObject*> _scripted;
+        /// <summary>The parts that are cars of trains.</summary>
+        std::set<int32_t> _trainParts;
+        /// <summary>How many units join the player so far.</summary>
+        int32_t _joining = 0;
+    };
+}
+
+MissionReadBack readSoloMission(SingleMap& map, DaoDatabase& database, const FinishedMap& finished,
+                                const GameFileReader& read, std::string_view fit)
+{
+    return SoloReader(map, database, finished, read, fit).run();
+}

@@ -771,7 +771,8 @@ TEST_CASE("map editor: a match map's computer units read back and numbered as th
     }
 
     CHECK(read.Units[OrderedWarrior - 1].Orders == std::optional<MCBrainParameters>(orders));
-    constexpr std::array<int32_t, 3> GameSides = {2, 0, 1};
+    // Of MCUnitSidePasses' sides, in its order: the player's own are Team 1's to the game.
+    constexpr std::array<int32_t, MCUnitSidePasses.size()> GameSides = {2, 0, 0, 1};
 
     for (size_t index = 0; index < units.size(); index++)
     {

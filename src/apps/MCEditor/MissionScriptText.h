@@ -99,6 +99,8 @@ struct ScriptLine
     /// <summary>Its file, in <see cref="MissionScript::files"/>, and its line there.</summary>
     size_t file = 0;
     int32_t line = 0;
+    /// <summary>The line it ends on.</summary>
+    int32_t lastLine = 0;
 };
 
 /// <summary>A line of a script with what an "if" does: its lines when it holds, and when it doesn't.</summary>
@@ -126,6 +128,11 @@ public:
     std::vector<ScriptCheck> checks() const;
     /// <summary>"winter.abl, line 12".</summary>
     std::string placeOf(const ScriptLine& line) const;
+    /// <summary>
+    /// The lines from <paramref name="first"/> to <paramref name="last"/> as their file has them, with its blanks and
+    /// comments; made again from what they say where a line of the file is only partly theirs.
+    /// </summary>
+    std::string textOf(size_t first, size_t last) const;
 
     std::vector<std::string> files;
     std::vector<ScriptLine> lines;
@@ -144,6 +151,8 @@ private:
     std::vector<ScriptCheck> checksFrom(size_t& at, int32_t depth) const;
 
     const GameFileReader& _read;
+    /// <summary>The lines of each of <see cref="files"/>.</summary>
+    std::vector<std::vector<std::string>> _texts;
     /// <summary>The map maker's own part's file.</summary>
     std::string _ownPart;
 };

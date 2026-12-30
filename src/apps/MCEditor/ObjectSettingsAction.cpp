@@ -37,8 +37,8 @@ MCOptionalRef<EditorObject> ObjectPlace::findOn(const EditorMap& map) const
 
 SideAction::SideAction(EditorMap& map, const std::vector<EditorObject*>& objects) : EditorAction(SIDE_NAME), _map(map)
 {
-    std::ranges::transform(objects, std::back_inserter(_sides),
-                           [](const EditorObject* object) { return Side{ObjectPlace(*object), object->side}; });
+    std::ranges::transform(objects, std::back_inserter(_sides), [](const EditorObject* object)
+                           { return Side{ObjectPlace(*object), object->side, object->isLeftAlone}; });
 }
 
 bool SideAction::redo()
@@ -48,6 +48,7 @@ bool SideAction::redo()
         if (const MCOptionalRef<EditorObject> object = kept.of.findOn(_map); object.has_value())
         {
             std::swap(object->get().side, kept.side);
+            std::swap(object->get().isLeftAlone, kept.isLeftAlone);
         }
     }
 
@@ -110,7 +111,7 @@ std::unique_ptr<SideAction> giveSide(EditorMap& map, EditorObject& object, int32
         }
     }
 
-    std::erase_if(changed, [side](const EditorObject* one) { return one->side == side; });
+    std::erase_if(changed, [side](const EditorObject* one) { return one->side == side && !one->isLeftAlone; });
 
     if (changed.empty())
     {
@@ -118,6 +119,11 @@ std::unique_ptr<SideAction> giveSide(EditorMap& map, EditorObject& object, int32
     }
 
     auto action = std::make_unique<SideAction>(map, changed);
-    std::ranges::for_each(changed, [side](EditorObject* one) { one->side = side; });
+    std::ranges::for_each(changed,
+                          [side](EditorObject* one)
+                          {
+                              one->side = side;
+                              one->isLeftAlone = false;
+                          });
     return action;
 }

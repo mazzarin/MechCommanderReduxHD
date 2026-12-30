@@ -342,6 +342,8 @@ public:
     /// 0x004598e0. Port: throws <see cref="DaoException"/> when the orders can't be written.
     /// </remarks>
     bool writeUnits(DaoDatabase& database, long missionId, MissionSave save);
+    /// <summary>Port-only (Redux HD): the rows of the trains after the units', where a mission has any.</summary>
+    virtual void writeTrains(DaoDatabase& /*database*/, long /*missionId*/) {}
     /// <summary>
     /// Port-only (Redux HD): once a save's rows are kept, puts a Quick Save's orders in the last one's place, or deletes
     /// the last one's after a full save, whose orders the mission's warrior FIT has.
@@ -1002,6 +1004,8 @@ public:
     /// the original's layout.
     /// </summary>
     MissionTimeOfDay timeOfDay = MissionTimeOfDay::Day;
+    /// <summary>Port-only (Redux HD): the game's music track the mission plays, in the mission's text alone.</summary>
+    int32_t musicTrack = 0;
     /// <summary>
     /// Port-only: the weather the mission is set in (Mission > Weather), its MISSION_WEATHERS value, saved in its
     /// NewMissions row; not in the original's layout.
@@ -1122,6 +1126,12 @@ struct MissionSettings
     bool noUller = true;
 };
 
+/// <summary>
+/// The number of the vehicle whose file is called <paramref name="file"/> (Vehicles' FITFileName), a train's car as well;
+/// none when the editor has none.
+/// </summary>
+std::optional<int32_t> vehicleOfFile(DaoDatabase& database, std::string_view file);
+
 /// <summary>The single-player map.</summary>
 /// <remarks>0x7134 bytes, the virtual table at 0x004fe8d0; the multiplayer one is 0x716c bytes.</remarks>
 class SingleMap : public EditorMap
@@ -1209,4 +1219,12 @@ public:
     /// </summary>
     MCMissionForce force;
     MCMissionShop shop;
+    /// <summary>
+    /// Port-only (Redux HD): the trains 1998's campaigns have, in the mission's text alone: the editor has no pictures of
+    /// them, and keeps them as they are.
+    /// </summary>
+    std::vector<MCMissionTrainCar> trainCars;
+
+protected:
+    void writeTrains(DaoDatabase& database, long missionId) override;
 };

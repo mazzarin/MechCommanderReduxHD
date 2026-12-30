@@ -1665,7 +1665,7 @@ TEST_CASE("Mission read back: a briefing changed by hand loses no line")
                      (briefing.Objectives + briefing.Description + briefing.TacticalWarnings + briefing.TacticalNotices)
                          .contains(Added)),
                  std::format("{}: true", mark));
-        CHECK(LinesOf(back->Notes).contains("has a different layout"));
+        CHECK(!LinesOf(back->Notes).contains("has a different layout"));
     }
 }
 

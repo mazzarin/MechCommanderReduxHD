@@ -195,6 +195,8 @@ public:
     int32_t force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool withdrawnCount = false;
+    /// <summary>Whether the map's own script decides it (OwnScript.h): one the events decide.</summary>
+    bool isByScript = false;
     /// <summary>Its own time limit in seconds, 0 for none (the row's TimeLeft, -1 for none).</summary>
     int32_t timeLimit = 0;
     /// <summary>What it's worth in RP (the row's ResourcePoints).</summary>

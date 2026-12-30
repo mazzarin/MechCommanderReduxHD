@@ -24,6 +24,11 @@ namespace MCMapSide
     inline constexpr int32_t Team1 = 2;
     /// <summary>A match map's third side (SPEC-editor.md, "The third side"); none on a single-player map.</summary>
     inline constexpr int32_t Third = 3;
+    /// <summary>
+    /// The player's own, of the units a single-player mission lists alone: those that wait asleep for a script to give them
+    /// to the player, up to <see cref="MCUnitsForPlayer"/>. To the editor's objects they are Team 1's (MoverObject::joinsPlayer).
+    /// </summary>
+    inline constexpr int32_t Player = 4;
 }
 
 /// <summary>The words a unit's MissionAssignments row names its side by (its Alignment column).</summary>
@@ -35,23 +40,34 @@ namespace MCUnitAlignment
     inline constexpr std::string_view Other = "Other";
     /// <summary>The third side's: after "Other" in the rows' descending order, so its units are written first.</summary>
     inline constexpr std::string_view Third = "Third";
+    /// <summary>
+    /// Those of a single-player map that join the player. Not 1998's "Inner Sphere", which its missions' rows have for the
+    /// places the player's own force takes.
+    /// </summary>
+    inline constexpr std::string_view Player = "Player";
+    /// <summary>The cars of 1998's trains, which are no units to either editor.</summary>
+    inline constexpr std::string_view Train = "aTrain";
 }
 
-/// <summary>The Alignment word of a unit of <paramref name="side"/>: Team 2's "Clan", the third side's "Third", else "Other".</summary>
+/// <summary>
+/// The Alignment word of a unit of <paramref name="side"/>: Team 2's "Clan", the third side's "Third", the player's "Player",
+/// else "Other".
+/// </summary>
 std::string_view MCUnitAlignmentOf(int32_t side);
 
 /// <summary>
 /// The side of a unit whose row's Alignment is <paramref name="alignment"/> (as the database compares it, any case):
-/// "Clan" Team 2, "Third" the third side, any other Team 1 (1998's editor read "Other" so).
+/// "Clan" Team 2, "Third" the third side, "Player" the player's, any other Team 1 (1998's editor read "Other" so).
 /// </summary>
 int32_t MCUnitSideOf(std::string_view alignment);
 
 /// <summary>
-/// The sides in the order their units are written: their Alignment words' descending order (the third side's, Team
-/// 1's, Team 2's), which is how the editor and the mission's writer read the rows back (ORDER BY Alignment DESC), so
-/// the warriors' orders keep their numbers.
+/// The sides in the order their units are written: their Alignment words' descending order (the third side's, the
+/// player's, Team 1's, Team 2's), which is how the editor and the mission's writer read the rows back (ORDER BY Alignment
+/// DESC), so the warriors' orders keep their numbers.
 /// </summary>
-inline constexpr std::array<int32_t, 3> MCUnitSidePasses = {MCMapSide::Third, MCMapSide::Team1, MCMapSide::Team2};
+inline constexpr std::array<int32_t, 4> MCUnitSidePasses = {MCMapSide::Third, MCMapSide::Player, MCMapSide::Team1,
+                                                            MCMapSide::Team2};
 
 /// <summary>The most units a force group holds (MCMoverGroup::MaxMovers).</summary>
 inline constexpr int32_t MCUnitGroupSize = 12;
@@ -60,14 +76,12 @@ inline constexpr int32_t MCUnitGroupSize = 12;
 /// units that fit in those take the same groups.
 /// </summary>
 inline constexpr int32_t MCUnitGroups = 32;
-
-/// <summary>A unit the editor puts in a force group: its side and the objectives that name it.</summary>
-struct MCUnitToGroup
-{
-    int32_t Side = MCMapSide::Team1;
-    /// <summary>The objectives that name it, by their index among the map's objectives, in their order.</summary>
-    std::vector<int32_t> Objectives;
-};
+/// <summary>
+/// The units of a mission that may join the player, and the lance the game puts them in as it starts, the player's third
+/// (MCLogistics::WriteStartFile's Raven system).
+/// </summary>
+inline constexpr int32_t MCUnitsForPlayer = 4;
+inline constexpr int32_t MCPlayersUnitGroup = 2;
 
 /// <summary>A unit's force group (MissionAssignments' ForceGroup less one) and its role in it.</summary>
 struct MCUnitPlace
@@ -79,12 +93,27 @@ struct MCUnitPlace
     bool operator==(const MCUnitPlace&) const = default;
 };
 
+/// <summary>A unit the editor puts in a force group: its side and the objectives that name it.</summary>
+struct MCUnitToGroup
+{
+    int32_t Side = MCMapSide::Team1;
+    /// <summary>The objectives that name it, by their index among the map's objectives, in their order.</summary>
+    std::vector<int32_t> Objectives;
+    /// <summary>
+    /// Port-only (Redux HD): the place it keeps, which scripts of the map maker's own know it by; none for the editor's
+    /// choice.
+    /// </summary>
+    std::optional<MCUnitPlace> Kept;
+};
+
 /// <summary>
 /// The force groups of <paramref name="units"/>, as 1998's editor gave them at save, each side's apart, in
 /// <paramref name="groups"/> groups a side: the units an objective names share its group (the first free one); the
 /// others fill the first group no objective has, up to 12. Original behaviour: a unit several objectives name is put
 /// in each one's group, the last one winning, and counts in every group (so a group may be left with no unit in it or
 /// with gaps in its roles); objectives' groups have no size limit (the mission's writer refuses one past 12).
+/// Port-only (Redux HD): a unit that keeps its place has that, the first of two that keep the same, and the others go in
+/// groups that have none of those.
 /// </summary>
 std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, int32_t groups);
 
@@ -109,8 +138,8 @@ int32_t MCMatchUnitCommander(int32_t side);
 
 /// <summary>
 /// The commander a mission names the units of <paramref name="side"/> under (their parts' CommanderID and their groups'
-/// blocks): 0 Team 1 on a match map, 1 Team 2 (the enemy), 2 the allies of a single-player map and a match map's
-/// third side.
+/// blocks): 0 Team 1 on a match map and the player's own, 1 Team 2 (the enemy), 2 the allies of a single-player map and a
+/// match map's third side.
 /// </summary>
 int32_t MCMissionUnitCommander(int32_t side, bool match);
 

@@ -122,13 +122,13 @@ OwnScript ownScriptOf(const CString& name)
 {
     const std::optional<std::vector<uint8_t>> bytes = FileBytes(ownScriptPath(name));
 
-    if (!bytes.has_value())
-    {
-        return {};
-    }
+    return bytes.has_value() ? ownScriptOfText(std::string(bytes->begin(), bytes->end())) : OwnScript();
+}
 
+OwnScript ownScriptOfText(const std::string& script)
+{
     // A function in a comment isn't there for the game: the mission's script can't call it.
-    const std::string text = withoutComments(std::string(bytes->begin(), bytes->end()));
+    const std::string text = withoutComments(script);
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
             .passes = hasFunction(text, OWN_PASS_FUNCTION)};

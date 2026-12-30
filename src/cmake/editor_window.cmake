@@ -51,6 +51,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/SoloReadBackTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp

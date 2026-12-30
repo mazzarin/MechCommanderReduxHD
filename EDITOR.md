@@ -1300,9 +1300,19 @@ mission. When you save it, the editor asks you for a new name, and the map in `M
 The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
 also shows the names of their files.
 
-The maps of the campaigns have the names of their missions, such as "Campaign 1-1: Liberate work camps". They are "Ground
-only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
-of a new map. When you save it, the editor asks you for a new name.
+The missions of the campaigns have the names that the game shows, such as "Campaign 1-1: Liberate work camps". They open
+with their units and objectives, as do the solo missions of the game. Refer to [Change One of the Maps of the
+Game](#change-one-of-the-maps-of-the-game). When you save one, the editor asks you for a new name.
+
+A map that is "Ground only" has no mission. You get the ground, the buildings, the roads and the trees. Use one as the
+start of a new map.
+
+You can also open a map that a person made in the 1998 editor. Its files are an `.fst` file, and an `.sol` file for a solo
+mission or an `.mpk` file for a match:
+
+1. Put the `.fst` file in the game folder.
+2. Put the `.sol` or `.mpk` file in `Data\Savegame`.
+3. Start the editor. The map is in the list.
 
 **File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
 
@@ -1435,9 +1445,8 @@ the editor. As an alternative, do `--map build NAME`.
 The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
-Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**. A `.dpk`
-file of a match map opens with its mission. A `.dpk` file of a single-player mission opens without its mission: the
-editor opens only its ground.
+Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**, and opens
+them with their missions.
 
 ## Make a Campaign
 
@@ -1603,11 +1612,11 @@ pane](#the-problems-pane) shows that the map has too many objects. A map for Red
 
 ## Change One of the Maps of the Game
 
-You can open a match map of the game with its mission. You then save it with a new name. The map of the game stays as
-it is.
+You can open a match map, a solo mission or a mission of the campaigns with its units and objectives. You then save it with
+a new name. The map of the game stays as it is.
 
 1. Start the editor.
-2. Click **Multiplayer Mission Editor**.
+2. Click **Multiplayer Mission Editor** for a match map, or **Solo Mission Editor** for the others.
 3. Click **Edit Mission**.
 4. Select the map. Then click **Open**.
 5. Read the notes in the [Problems pane](#the-problems-pane).
@@ -1623,8 +1632,21 @@ the editor cannot read all of the script, a message tells you when you open the 
 > **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.
 
-For a solo mission or a mission of a campaign, you can open only the ground and the buildings. Then add your units, drop
-zones and objectives.
+### A Solo Mission or a Mission of a Campaign
+
+A person wrote parts of the script of most of these missions. Your copy keeps these parts, word for word, in the file
+`Data\Missions\NAME_OWN.abi`. NAME is the name of your map. You can change this file in a text editor. Refer to [Your Part
+of the Script of a Mission](#your-part-of-the-script-of-a-mission).
+
+- The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
+  list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
+- The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these
+  numbers can change. If you remove a unit, the script does not find it. Then examine the file.
+- Trains stay in your copy, but the map does not show them.
+- In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
+  change them, click **Mission > Settings**.
+
+To use only the ground, clear **Open its mission too** in the **Open Map** box.
 
 ## The Text File of a Mission
 
@@ -1769,6 +1791,7 @@ or a drop zone is in it:
 | `"time of day"` | `"day"`, `"dusk"` or `"night"` | `"day"` |
 | `"weather"` | `"clear"`, `"rain"`, `"downpour"`, `"light snow"`, `"snow"` or `"blizzard"` | `"clear"` |
 | `"time limit"` | The minutes, from 3 to 999, or minutes and seconds such as `"12:30"`. 0 is no limit. | `0` |
+| `"music track"` | The number of the music, from 1 to 5. Only a solo mission has it. | `0`, the first music |
 | `"teams"` | The supplies and the briefing of `"team 1"` and `"team 2"`. Only a match map has it. | Refer to the table below. |
 | `"third side"` | The `"name"`, and what it `"fights"`: `"both teams"`, `"alongside team 1"` or `"alongside team 2"`. Only a match map has it. | `"Renegades"`, `"both teams"` |
 | `"match options"` | The [options](#match-options) that the map sets. Only a match map has it. | The host selects them. |
@@ -1777,6 +1800,7 @@ or a drop zone is in it:
 | `"units"` | Refer to [Units in the File](#units-in-the-file). | None |
 | `"objectives"` | For a match map, a list for `"team 1"` and a list for `"team 2"`. For a solo mission, one list. Refer to [Objectives in the File](#objectives-in-the-file). | None |
 | `"markers"` | A list of the positions of each **Extraction Marker** that no objective uses | None |
+| `"train cars"` | The cars of a train, for a copy of a mission of the game. Each has its `"file"`, its `"train"` from 1 to 4, `"x"` and `"y"` from the middle of the map, and its `"rotation"` in degrees. Only a solo mission has it. | None |
 
 A solo mission also has the parts in [Solo Missions in the File](#solo-missions-in-the-file).
 
@@ -1831,6 +1855,7 @@ The other buildings stay on the map, but the file does not have them.
 | `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. A building can have only one control. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
+| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
 You can set `"salvage"` only in this file. No box of the editor shows it. [Building Settings](#building-settings) has the
@@ -1872,6 +1897,9 @@ name of the type.
 | `"comes in at"` | The time when the unit comes in, such as `"3:00"`, with a maximum of `"99:59"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
 | `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
 | `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
+| `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it. | `false` |
+| `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
+| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, such as `"PM207350"`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
@@ -1948,6 +1976,7 @@ For example, a unit with a **Least Enemy Value** of 200 attacks 'Mechs, but no s
 | `"force"` | For `"guard force"`: `"own"`, `"allies"` or `"enemies"` | `"own"` |
 | `"type"` | For `"destroy enemies"` and `"guard force"` in a solo mission, a type of unit without its variant, such as `"Mad Cat"` | All types |
 | `"withdrawn count"` | `true` or `false`. A `"type"` cannot have it. | `false` |
+| `"own script"` | `true` or `false`. For `"decided by events"`: [your part of the script](#your-part-of-the-script-of-a-mission) decides the objective, not an event. | `false` |
 | `"time limit"` | 1 to 999 minutes, or a text such as `"10:30"` | None |
 | `"reward"` | 0 to 9,999,999 resource points in a solo mission | `0` |
 | `"primary"` | `true` or `false` | `true` |
@@ -2637,6 +2666,8 @@ endfunction;
 - To keep a value from one pass to the next, write `static` before the variable: `static integer Count;`.
 - `Flag1` to `Flag10` are for you. The scripts of the units can read them and set them.
 - `gametime` is the time in seconds from the start of the mission.
+- `setObjectiveStatus(0, SUCCESS);` makes the first objective a success. `FAILED` makes it a failure. Select **Decided by
+  Events** for the objective, and write `"own script": true` for it in the text file of the mission.
 - To find the number of a unit or a building, use the command [`show NAME`](#the-map-command). If you add or remove a
   unit or a building, these numbers can change. Then examine them again.
 - In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after

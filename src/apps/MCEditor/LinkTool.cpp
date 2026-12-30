@@ -71,7 +71,7 @@ void LinkAction::recordSide(const EditorObject& structure)
 
     if (std::ranges::none_of(sides, isKept))
     {
-        sides.push_back({{structure.cellCol, structure.cellRow}, structure.side});
+        sides.push_back({{structure.cellCol, structure.cellRow}, structure.side, structure.isLeftAlone});
     }
 }
 
@@ -83,6 +83,7 @@ bool LinkAction::undo()
         if (EditorObject* structure = map->objectCoveringCell(entry.cell.x, entry.cell.y); structure != nullptr)
         {
             std::swap(structure->side, entry.side);
+            std::swap(structure->isLeftAlone, entry.isLeftAlone);
         }
     }
 
@@ -382,15 +383,26 @@ void LinkTool::takeControl(EditorMap& map, const EditorObject& target)
     }
 }
 
+void LinkTool::takeOver(EditorObject& structure)
+{
+    if (structure.isLeftAlone)
+    {
+        linkAction->recordSide(structure);
+        structure.isLeftAlone = false;
+    }
+}
+
 bool LinkTool::linkToTaken(EditorMap& map, EditorObject& target)
 {
-    const EditorObject* controller = taken(map);
+    EditorObject* const controller = taken(map);
 
     if (controller == nullptr)
     {
         return false;
     }
 
+    takeOver(*controller);
+    takeOver(target);
     ControlLink* links = map.controlLinkFor(*controller);
     // EB-087: the original keeps a set it couldn't add allocated; the port frees it at the end.
     std::unique_ptr<ControlLink> unadded;
@@ -457,7 +469,7 @@ void LinkTool::removeLinks(EditorMap& map, const EditorObject& structure)
 
 bool LinkTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
 {
-    const EditorObject* target = structureAt(map, x, y);
+    EditorObject* const target = structureAt(map, x, y);
 
     if (target == nullptr)
     {
@@ -470,6 +482,7 @@ bool LinkTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]]
     }
 
     isWorkedOn = true;
+    takeOver(*target);
 
     if (ControlLink* links = map.controlLinkFor(*target); links != nullptr)
     {

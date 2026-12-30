@@ -90,10 +90,14 @@ namespace
         if (kind == MCMissionKind::Solo)
         {
             io.Counts(SalvageKey, building.Salvage, MCCountRange{.Least = 1, .Most = MCMissionLimit::Salvage});
+            io.Flag("left alone", building.IsLeftAlone);
         }
     }
 
     constexpr std::string_view EquipmentKey = "equipment";
+    constexpr std::string_view UnitFileKey = "unit file";
+    constexpr std::string_view PilotFileKey = "pilot file";
+    constexpr std::string_view JoinsPlayerKey = "joins the player";
     constexpr std::string_view PartsKey = "parts";
     constexpr std::string_view PilotsKey = "pilots";
     /// <summary>How many of a weapon a unit has: 0 also takes its variant's sensor, ECM or probe off it.</summary>
@@ -144,6 +148,17 @@ namespace
         io.Number("repairs at", unit.RepairsAt, 1, MCMissionLimit::Percent);
         io.Flag("focus fire", unit.FocusFire);
         io.Text("script", unit.Script, MCNeed::May, MCMissionLimit::Name);
+        io.Text(UnitFileKey, unit.UnitFile, MCNeed::May, MCMissionLimit::Name);
+        io.Text(PilotFileKey, unit.PilotFile, MCNeed::May, MCMissionLimit::Name);
+
+        // A match numbers its units without gaps, and has no player who gets some.
+        if (kind == MCMissionKind::Solo)
+        {
+            io.Flag(JoinsPlayerKey, unit.JoinsPlayer);
+            io.Number("group", unit.Group, 1, MCMissionLimit::Groups);
+            io.Number("place in group", unit.PlaceInGroup, 1, MCMissionLimit::UnitsInGroup);
+        }
+
         // Attack from where it stands is what a unit without orders does, and what a new one has.
         const bool isAlone = unit.Then.empty();
         io.OneOrMore(OrdersKey, unit.Orders, unit.Then, MCMissionLimit::Orders,
@@ -211,6 +226,11 @@ namespace
             io.Flag(WithdrawnKey, objective.WithdrawnCount);
         }
 
+        if (objective.Do == MCObjectiveKind::ByEvents)
+        {
+            io.Flag("own script", objective.IsByScript);
+        }
+
         if (objective.Do == MCObjectiveKind::MoveToArea)
         {
             DescribeArea(io, objective);
@@ -232,6 +252,15 @@ namespace
         io.Word("square", zone.Formation.Square, MCMissionWords::Ways, MCNeed::May);
     };
 
+    constexpr auto DescribeTrainCar = [](auto& io, auto& car)
+    {
+        io.Text("file", car.File, MCNeed::Must, MCMissionLimit::Name);
+        io.Number("train", car.Train, 1, MCMissionLimit::Trains, 1);
+        io.Number("x", car.X, -MCMissionLimit::FromMiddle, MCMissionLimit::FromMiddle);
+        io.Number("y", car.Y, -MCMissionLimit::FromMiddle, MCMissionLimit::FromMiddle);
+        io.Number("rotation", car.Rotation, -MCMissionLimit::Rotation, MCMissionLimit::Rotation);
+    };
+
     constexpr auto DescribeMission = [](auto& io, auto& mission)
     {
         const MCMissionKind kind = mission.Kind;
@@ -250,6 +279,7 @@ namespace
 
         io.Word("time of day", mission.TimeOfDay, MCMissionWords::TimesOfDay, MCNeed::May);
         io.Word("weather", mission.Weather, MCMissionWords::Weathers, MCNeed::May);
+        io.Number("music track", mission.MusicTrack, 1, MCMissionLimit::MusicTracks);
         io.Minutes(TimeLimitKey, mission.TimeLimit, MCMissionLimit::TimeLimitMinutesLeast,
                    MCMissionLimit::TimeLimitMinutes);
 
@@ -301,6 +331,7 @@ namespace
         }
         else
         {
+            io.List("train cars", mission.TrainCars, MCMissionLimit::TrainCars, DescribeTrainCar);
             io.List(ObjectivesKey, mission.Objectives[0], MCMissionLimit::Objectives, DescribeObjective);
         }
 
@@ -357,6 +388,13 @@ namespace
                 AllOrders(unit);
             }
 
+            if (const auto joining = std::ranges::count(_mission.Units, true, &MCMissionUnitSource::JoinsPlayer);
+                joining > MCUnitsForPlayer)
+            {
+                Note(UnitsKey, std::format("{} is for at most {} units: {} have it", Quoted(JoinsPlayerKey),
+                                           MCUnitsForPlayer, joining));
+            }
+
             const bool match = _mission.Kind == MCMissionKind::Match;
 
             if (match && _mission.Teams[0].Briefing.Title.has_value())
@@ -403,6 +441,20 @@ namespace
             {
                 Note(std::format("{}/{}/side", UnitsKey, unit.Name),
                      std::format("{}: a unit has a side, not \"neutral\"", unit.Name));
+            }
+
+            if (!unit.UnitFile.empty() && unit.Equipment.has_value())
+            {
+                Note(
+                    std::format("{}/{}/{}", UnitsKey, unit.Name, EquipmentKey),
+                    std::format("{}: a unit with a {} has the equipment of that file", unit.Name, Quoted(UnitFileKey)));
+            }
+
+            if (unit.JoinsPlayer && (unit.Side != MCMapSide::Team1 || unit.Entry != MCUnitEntry::Asleep))
+            {
+                Note(std::format("{}/{}/{}", UnitsKey, unit.Name, JoinsPlayerKey),
+                     std::format("{}: {} is for an \"allied\" unit that \"comes in at\" \"asleep\"", unit.Name,
+                                 Quoted(JoinsPlayerKey)));
             }
 
             std::vector<std::reference_wrapper<const MCMissionOrders>> orders = {unit.Orders};

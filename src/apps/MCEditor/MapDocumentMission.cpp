@@ -115,7 +115,7 @@ namespace
     std::optional<FinishedMap> finishedMission(const GameFiles& files, const CString& ground, const std::string& room)
     {
         const std::string file = room.empty() ? std::string(ground.GetString()) : room;
-        std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
+        std::optional<FinishedMap> finished = finishedMapCalled(files, file);
         return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
     }
 
@@ -229,7 +229,7 @@ namespace
             MapListing listing = ground;
             listing.title = mission.Title;
             listing.room = mission.Room;
-            listing.match = true;
+            listing.match = mission.Files.IsMatch;
             maps.push_back(std::move(listing));
         }
     }
@@ -260,7 +260,11 @@ std::vector<MapListing> MapDocument::listMaps()
         finished.emplace(ground.GetString(), std::move(map));
     }
 
-    const std::map<std::string, std::string> campaigns = campaignGrounds(files);
+    for (FinishedListing& mission : finishedSoloMissions(files))
+    {
+        finished.emplace(lowerOf(mission.Files.Terrain), std::move(mission));
+    }
+
     std::vector<MapListing> maps;
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
@@ -312,11 +316,6 @@ std::vector<MapListing> MapDocument::listMaps()
         }
         else
         {
-            if (const auto campaign = campaigns.find(name); campaign != campaigns.end())
-            {
-                listing.title = campaign->second;
-            }
-
             maps.push_back(std::move(listing));
         }
     }
@@ -345,8 +344,8 @@ std::vector<MapListing> MapDocument::listMaps()
             continue;
         }
 
-        // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
-        const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
+        const bool hasMission =
+            isMatch || files.isAdded(missionTextOf(file)) || finishedMapCalled(files, file).has_value();
         maps.push_back({.name = ground.c_str(),
                         .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
                         .room = ground == file ? std::string() : file,
@@ -442,7 +441,7 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             match = row->second.match;
         }
 
-        match = match || finished.has_value();
+        match = finished.has_value() ? finished->IsMatch : match;
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
@@ -495,6 +494,11 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             {
                 readBackNotes = std::move(back->Notes);
                 isScriptLost = back->IsScriptLost;
+
+                if (back->OwnPart.has_value())
+                {
+                    _scriptAsOpened.emplace(back->OwnPart->begin(), back->OwnPart->end());
+                }
             }
             else
             {

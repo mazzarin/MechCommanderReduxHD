@@ -99,6 +99,10 @@ public:
     /// written: the database doesn't have them (MissionForce.h).
     /// </summary>
     std::vector<std::string> ownProfiles;
+    /// <summary>Port-only (Redux HD): the mission's music track.</summary>
+    int32_t musicTrack = 0;
+    /// <summary>Port-only (Redux HD): the same of the files of its units' pilots.</summary>
+    std::vector<std::string> ownPilots;
     /// <summary>
     /// Port-only (Redux HD): what plays the mission's events, for before the script is written: the database doesn't have
     /// them (MissionEvents.h).
@@ -137,7 +141,7 @@ public:
 
 private:
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
-    CString profileOf(size_t unit, const CString& variants) const;
+    static CString profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock);
     /// <summary>
     /// Opens the database <paramref name="name"/> (".MDB" added when it has no .mdb) in <paramref name="path"/>.
     /// </summary>

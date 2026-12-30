@@ -444,6 +444,9 @@ std::optional<UnitSettingsEdit::Refusal> UnitSettingsEdit::accept()
                           .repairsAt = typedNumber(repairsAt, MCMissionLimit::Percent),
                           .focusFire = focusFire,
                           .script = std::string(typed.GetString()),
+                          // Another pilot in the box is that one's own.
+                          .pilotFile = _pilot == _mover.rank && _paintScheme == _mover.paintScheme ? _mover.pilotFile
+                                                                                                   : std::string(),
                           .orders = std::move(_orders.front().order)};
     std::ranges::transform(_orders.begin() + 1, _orders.end(), std::back_inserter(settings.orders->then),
                            [](ListedOrder& listed) { return std::move(listed.order); });

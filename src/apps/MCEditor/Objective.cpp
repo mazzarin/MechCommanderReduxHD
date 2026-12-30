@@ -177,6 +177,7 @@ void Objective::copySettings(const Objective& other)
     unitType = other.unitType;
     force = other.force;
     withdrawnCount = other.withdrawnCount;
+    isByScript = other.isByScript;
     timeLimit = other.timeLimit;
     reward = other.reward;
     endsWithPrimaries = other.endsWithPrimaries;
@@ -197,8 +198,9 @@ bool Objective::equals(const Objective& other) const
     return type == other.type && (afterLastAction != 0) == (other.afterLastAction != 0) &&
            hasMarker == other.hasMarker && name == other.name && side == other.side && primary == other.primary &&
            count == other.count && unitType == other.unitType && force == other.force &&
-           withdrawnCount == other.withdrawnCount && timeLimit == other.timeLimit && reward == other.reward &&
-           endsWithPrimaries == other.endsWithPrimaries && std::ranges::equal(parameters, other.parameters, isSame);
+           withdrawnCount == other.withdrawnCount && isByScript == other.isByScript && timeLimit == other.timeLimit &&
+           reward == other.reward && endsWithPrimaries == other.endsWithPrimaries &&
+           std::ranges::equal(parameters, other.parameters, isSame);
 }
 
 Objective::~Objective()

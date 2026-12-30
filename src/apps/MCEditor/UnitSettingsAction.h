@@ -25,6 +25,7 @@ struct UnitSettings
     int32_t repairsAt = 0;
     bool focusFire = false;
     std::string script;
+    std::string pilotFile;
     std::unique_ptr<UnitBrain> orders;
 };
 
