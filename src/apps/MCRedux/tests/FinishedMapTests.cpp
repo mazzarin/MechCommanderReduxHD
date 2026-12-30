@@ -16,6 +16,7 @@
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapDocumentFiles.h"
 #include "../../MCEditor/MissionFile.h"
+#include "../../MCEditor/MissionForce.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/VertexTool.h"
@@ -862,6 +863,187 @@ TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission,
     }
 }
 
+/// <summary>
+/// A match map and a solo mission can have one name, as those of two map makers. Each opens as what it is, and the solo
+/// mission is the one of its campaign that its save starts.
+/// </summary>
+TEST_CASE("Finished map: a match map and a solo mission of one name are told apart")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Room = "river";
+    constexpr const char* Campaigns = "mis0101";
+    const MCEditorTestGame game("finished-twins");
+    TakeMissions(game);
+    const std::filesystem::path rooms = game.SavesFolder();
+    std::optional<FinishedMap> arena;
+    std::optional<FinishedMap> campaigns;
+
+    {
+        const GameFiles files(EditorDataPath() + "\\");
+        arena = finishedMapCalled(files, std::string(WholeRoom));
+        campaigns = finishedMapCalled(files, Campaigns);
+        REQUIRE(arena.has_value() && campaigns.has_value());
+        std::filesystem::copy_file(MCEditorTestGame::Found(rooms / "arena.mpk"), rooms / "river.mpk");
+        WriteBytes(game.DataFolder() / "Missions" / "campaignriver.fit",
+                   std::format("FITini\r\n[Scenarios]\r\nul numScenarios = 2\r\nul LastScenario = 1\r\nst Scenario0 = "
+                               "\"{}\"\r\nst Scenario1 = \"{}\"\r\nFITend\r\n",
+                               arena->Mission, campaigns->Mission));
+    }
+
+    // The first is on the match map's ground, and the second isn't.
+    for (const int32_t number : {0, 1})
+    {
+        const std::string ground = number == 0 ? arena->Terrain : campaigns->Terrain;
+        WriteBytes(rooms / "river.sol", MCEditorTestFiles::SaveOf({std::format(
+                                            "FITini\r\n[General]\r\nl MissionNumber = {}\r\nFITend\r\n", number)}));
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> maps = document.listMaps();
+
+        for (const bool isMatch : {true, false})
+        {
+            const auto map = std::ranges::find_if(maps, [Room, isMatch](const MapListing& one)
+                                                  { return one.room == Room && one.match == std::optional(isMatch); });
+            REQUIRE(map != maps.end());
+            CHECK_EQ(map->name.CompareNoCase((isMatch ? arena->Terrain : ground).c_str()), 0);
+            REQUIRE(document.openMission(map->name, isMatch, map->room));
+            CHECK_EQ(document.map->isMatchMap(), isMatch);
+            CHECK(document.readBackNotes.has_value());
+        }
+    }
+
+    const std::string both = Run({"show", Room}).Text;
+    CHECK(both.starts_with("river has 2 missions: river.mpk ("));
+    CHECK(both.ends_with("), river.sol. Name one of them.\n"));
+    CHECK(Run({"show", "river.mpk"}).Text.contains("a match map"));
+    CHECK(Run({"show", "river.sol"}).Text.contains("a single-player map"));
+    const Ran copied = Run({"new", "mycopy", "--from", "river.sol"});
+    CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+    CHECK(MCReadMission(Bytes(game.TextPath("mycopy"))).Mission.Kind == MCMissionKind::Solo);
+}
+
+/// <summary>
+/// A map's package can bring a unit's file and a pilot's that nobody else has. The map opens with its mission, whether its
+/// text came or not, and a copy of it has the two files, so it plays without the package. A text that names one that is
+/// nowhere leaves the mission to the finished files.
+/// </summary>
+TEST_CASE("Finished map: a copy of an added map has the files of its units and pilots that only the package had")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view TextEnd = ".mission.json";
+    // The mission's own, by the blanks a part of the whole starts with; a team's briefing has another.
+    constexpr std::string_view Objectives = "\n  \"objectives\"";
+    constexpr std::string_view Unit = "\n  \"units\": { \"ace\": { \"type\": \"Mad Cat A\", \"at\": [178, 178], "
+                                      "\"side\": \"third side\", \"unit file\": \"ziggy\", \"pilot file\": "
+                                      "\"rookie\" } },\n  \"objectives\"";
+    std::string packed;
+    std::string profile;
+    std::string pilot;
+
+    {
+        const MCEditorTestGame game("finished-units");
+        TakeMissions(game);
+        const GameFiles files(EditorDataPath() + "\\");
+        const auto textOf = [&files](std::string_view path)
+        {
+            const std::optional<std::vector<uint8_t>> bytes = files.read(path);
+            REQUIRE(bytes.has_value());
+            return std::string(bytes->begin(), bytes->end());
+        };
+
+        profile = textOf("data\\missions\\profiles\\PM207350.fit");
+        pilot = textOf("data\\missions\\warriors\\PMW00057.fit");
+        WriteBytes(game.DataFolder() / "Missions" / "Profiles" / "ziggy.fit", profile);
+        WriteBytes(game.DataFolder() / "Missions" / "Warriors" / "rookie.fit", pilot);
+        static_cast<void>(MakeOwnMap(game));
+        std::string text = Bytes(game.TextPath(OwnMap));
+        REQUIRE(text.contains(Objectives));
+        text.replace(text.find(Objectives), Objectives.size(), Unit);
+        WriteBytes(game.TextPath(OwnMap), text);
+        const Ran built = Run({"build", OwnMap});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
+        const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        packed = Bytes(package);
+    }
+
+    enum class Text : uint8_t
+    {
+        Whole,
+        Mistaken,
+        Without
+    };
+
+    for (const Text state : {Text::Whole, Text::Mistaken, Text::Without})
+    {
+        const std::string name = std::format("finished-units-{}", static_cast<int32_t>(state));
+        MCTest::Scope named(name.c_str());
+        MCMapPackage::MCResult<MCMapPackage::MCPackage> sent =
+            MCMapPackage::FromBytes(std::vector<uint8_t>(packed.begin(), packed.end()));
+        REQUIRE(sent.has_value());
+        const auto text = std::ranges::find_if(sent->Files, [](const MCMapPackage::MCMapFile& file)
+                                               { return file.Path.ends_with(TextEnd); });
+        REQUIRE(text != sent->Files.end());
+
+        if (state == Text::Mistaken)
+        {
+            std::string words(text->Bytes.begin(), text->Bytes.end());
+            constexpr std::string_view There = "\"rookie\"";
+            REQUIRE(words.contains(There));
+            words.replace(words.find(There), There.size(), "\"nobody\"");
+            text->Bytes.assign(words.begin(), words.end());
+        }
+        else if (state == Text::Without)
+        {
+            sent->Files.erase(text);
+        }
+
+        const MCMapPackage::MCResult<std::vector<uint8_t>> made =
+            MCMapPackage::Zip(sent->List.Facts, std::move(sent->Files));
+        REQUIRE(made.has_value());
+        const MCEditorTestGame game(name);
+        game.TakeUnitArchive();
+        const std::filesystem::path package = game.DataFolder().parent_path() / "Maps" / "sent.mcgmap";
+        WriteBytes(package, std::string(made->begin(), made->end()));
+        const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+        CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+        const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
+        CHECK(is.Mistakes.empty());
+        REQUIRE_EQ(is.Mission.Units.size(), 1);
+        CHECK_EQ(is.Mission.Units[0].UnitFile, "ziggy");
+        CHECK_EQ(is.Mission.Units[0].PilotFile, "rookie");
+        CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "Profiles" / "ziggy.fit"), profile);
+        CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "Warriors" / "rookie.fit"), pilot);
+
+        // Without the package the copy is whole, and so is what is made of it for others.
+        std::filesystem::remove(package);
+        CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+        const std::filesystem::path others = game.DataFolder().parent_path() / "mine.mcgmap";
+        CHECK_EQ(Run({"pack", "mycopy", "--author", "Wren", "--out", others.string()}).Code, Done);
+        const std::string bytes = Bytes(others);
+        const MCMapPackage::MCResult<MCMapPackage::MCPackage> mine =
+            MCMapPackage::FromBytes(std::vector<uint8_t>(bytes.begin(), bytes.end()));
+        REQUIRE(mine.has_value());
+        CHECK(std::ranges::contains(mine->Files, "data/missions/profiles/ziggy.fit", &MCMapPackage::MCMapFile::Path));
+        CHECK(std::ranges::contains(mine->Files, "data/missions/warriors/rookie.fit", &MCMapPackage::MCMapFile::Path));
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission("mycopy", true));
+        const std::string listed(ownProfilesToPack(*document.map, "mycopy").GetString());
+        CHECK(listed.contains("Data\\Missions\\Profiles\\ziggy.fit\n"));
+        CHECK(listed.contains("Data\\Missions\\Warriors\\rookie.fit\n"));
+    }
+}
+
 /// 1998's .dpk gives its map's ground a name of its own, and the list took it for the map's: the map was there to open, and
 /// opening it failed ("Couldn't open the ...\\Data\\Terrain\\mybase.fit file.").
 TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's name, whatever its ground is called")
@@ -1010,6 +1192,8 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MCEditorTestGame other("finished-dpk-solo");
     other.TakeUnitArchive();
     packed.push_back({.Name = std::format("data\\missions\\campaign{}.fit", OwnMap), .Data = {'[', ']'}});
+    // With other heights too, as the match map has above.
+    packed.push_back({.Name = std::format("data\\terrain\\{}.elv", OwnMap), .Data = {'x'}});
     WriteBytes(other.DataFolder().parent_path() / "Maps" / "sent.dpk",
                dpk({.Name = std::format("data\\savegame\\{}.sol", OwnMap), .Data = {'x'}}));
     MapDocument document;
@@ -1019,6 +1203,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     REQUIRE(map != nullptr);
     CHECK(map->added);
     CHECK(map->match == std::optional(false));
+    CHECK_EQ(map->name, CString(std::string(GroundName).c_str()));
     CHECK(document.openMapAlone(map->name, true));
     const Ran shown = Run({"show", OwnMap});
     CHECK_EQ(shown.Code, Done);

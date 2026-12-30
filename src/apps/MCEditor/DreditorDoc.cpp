@@ -337,8 +337,8 @@ bool DreditorDoc::openChosen(const MapListing& chosen, bool multiplayer, bool wi
         SplashDialog::ShowSplashScreen(nullptr);
     }
 
-    const bool opened =
-        withMission ? openMission(chosen.name, multiplayer, chosen.room) : openMapAlone(chosen.name, multiplayer);
+    const bool opened = withMission ? openMission(chosen.name, chosen.opensAsMatch(multiplayer), chosen.room)
+                                    : openMapAlone(chosen.name, multiplayer);
     SplashDialog::HideSplashScreen();
 
     if (opened)

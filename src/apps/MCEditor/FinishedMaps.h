@@ -48,6 +48,11 @@ std::vector<FinishedListing> finishedSoloMissions(const GameFiles& files);
 /// The finished map called <paramref name="name"/>: the match map with that room file, or else the single-player mission.
 /// </summary>
 std::optional<FinishedMap> finishedMapCalled(const GameFiles& files, const std::string& name);
+/// <summary>
+/// The match map with the room file <paramref name="name"/>, or the single-player mission called that: one may have the
+/// name of the other, as those of two map makers.
+/// </summary>
+std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::string& name, bool isMatch);
 
 /// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,

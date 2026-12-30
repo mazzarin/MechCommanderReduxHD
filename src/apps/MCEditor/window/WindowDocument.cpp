@@ -43,8 +43,8 @@ bool WindowDocument::makeNew(bool isMatch, const NewMapSettings& settings)
 
 bool WindowDocument::openChosen(const MapListing& chosen, bool withMission, bool isMatch)
 {
-    const bool opened =
-        withMission ? openMission(chosen.name, isMatch, chosen.room) : openMapAlone(chosen.name, isMatch);
+    const bool opened = withMission ? openMission(chosen.name, chosen.opensAsMatch(isMatch), chosen.room)
+                                    : openMapAlone(chosen.name, isMatch);
 
     if (opened)
     {
