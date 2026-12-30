@@ -717,6 +717,8 @@ protected:
     /// <summary>The brains that aren't the map editor's, and how many units have each.</summary>
     std::map<std::string, size_t> _ownBrains;
     size_t _unitsMoved = 0;
+    /// <summary>How many have a place or a direction that isn't a whole number.</summary>
+    size_t _unitsWithDecimals = 0;
 
     /// <summary>A unit put beside its place in the map's files.</summary>
     struct PutBeside

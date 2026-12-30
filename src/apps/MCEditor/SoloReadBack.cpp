@@ -326,7 +326,7 @@ namespace
                         continue;
                     }
 
-                    if (car == 0 && _fit.whole(place, "Velocity") != 0)
+                    if (car == 0 && _fit.number(place, "Velocity").value_or(0.0) != 0.0)
                     {
                         note("The train moves from the start. In your copy it stands still until the script moves it.");
                     }

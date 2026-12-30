@@ -619,6 +619,12 @@ void MissionReader::readUnits()
             note("The map shows {} at the nearest cell and direction. {}", units, STAYS);
         }
     }
+
+    if (_unitsWithDecimals > 0 && !_map.isMatchMap())
+    {
+        note("The position or direction of {} has decimals. Your copy has whole numbers.",
+             counted(_unitsWithDecimals, "unit", "units"));
+    }
 }
 
 void MissionReader::noteShownAsOthers()
@@ -993,6 +999,18 @@ std::unique_ptr<MoverObject> MissionReader::unitOf(const std::string& profile, c
         _fit.whole(block, "PositionY") != y)
     {
         _unitsMoved++;
+    }
+
+    // The game takes parts of a unit of the world and of a degree; no mission of 1998's has any.
+    const auto hasDecimals = [this, &block](std::string_view key)
+    {
+        const double value = _fit.number(block, key).value_or(0.0);
+        return value != std::trunc(value);
+    };
+
+    if (std::ranges::any_of(std::array<std::string_view, 3>{"PositionX", "PositionY", "Rotation"}, hasDecimals))
+    {
+        _unitsWithDecimals++;
     }
 
     const int32_t side = sideOfTeam(_fit.whole(block, "TeamID"));
