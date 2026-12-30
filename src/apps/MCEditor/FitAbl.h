@@ -140,6 +140,19 @@ public:
     std::vector<std::vector<int32_t>> objectiveTargets;
 
 private:
+    /// <summary>The order of the units' pilots, by which their orders are numbered (MCUnitSidePasses).</summary>
+    static constexpr const char* PILOT_ORDER = " ORDER BY [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC";
+    /// <summary>
+    /// Port-only (Redux HD): the order of a single-player mission's parts, as 1998's missions have them: the trains' cars
+    /// first, and the units that join the player last (its editor had the parts in the pilots' order, and the cars last). As
+    /// the mission starts, the game takes the player's out of its parts, which numbers those after them again. But in the
+    /// trains' lists of their cars, in the elementals' of their carriers and past the fifth unit of a group, it leaves the
+    /// numbers as they were (MCLogistics::WriteStartFile).
+    /// </summary>
+    static constexpr const char* PART_ORDER =
+        " ORDER BY [ALIGNMENT] = 'aTrain' DESC, [ALIGNMENT] IN ('Player', 'Inner Sphere') ASC, [ALIGNMENT] DESC, "
+        "[FORCEGROUP] ASC, [Role] ASC";
+
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
     static CString profileOf(const std::vector<std::string>& own, size_t unit, const CString& stock);
     /// <summary>

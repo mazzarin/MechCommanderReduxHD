@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 #include "OwnScript.h"
@@ -83,9 +84,12 @@ namespace
                 takeName(name);
             }
 
-            while (takeNeeds())
+            do
             {
-            }
+                while (takeNeeds())
+                {
+                }
+            } while (takeWaiting());
         }
 
         /// <summary>
@@ -114,7 +118,7 @@ namespace
 
             const auto codeCalls = [&](const ScriptStatement& function)
             { return calls({.first = codeOf(function), .last = function.last}); };
-            return _isSure && !left.contains(MESSAGES) && std::ranges::none_of(_original.start(), calls) &&
+            return _waiting.empty() && !left.contains(MESSAGES) && std::ranges::none_of(_original.start(), calls) &&
                    std::ranges::none_of(_original.passes(), calls) && std::ranges::none_of(functions, codeCalls);
         }
 
@@ -171,6 +175,13 @@ namespace
         {
             bool isStart = false;
             size_t at = 0;
+        };
+
+        /// <summary>A name whose value at a statement comes from one that isn't taken.</summary>
+        struct Waiting
+        {
+            Place place;
+            std::string name;
         };
 
         const Statements& partOf(bool isStart) const { return isStart ? _original.start() : _original.passes(); }
@@ -364,6 +375,20 @@ namespace
             }
         }
 
+        bool isTaken(const Place& place) const { return (place.isStart ? _start : _passes).contains(place.at); }
+
+        /// <summary>Looks again for the values that wait for a statement: it may have been taken since.</summary>
+        /// <returns>Whether that took any.</returns>
+        bool takeWaiting()
+        {
+            for (const Waiting& one : std::exchange(_waiting, {}))
+            {
+                takeValue(one.place, one.name);
+            }
+
+            return !_newStatements.empty();
+        }
+
         /// <summary>Declares <paramref name="name"/> if a save's script doesn't.</summary>
         void takeName(const std::string& name)
         {
@@ -446,7 +471,8 @@ namespace
         /// <summary>
         /// Takes the lines before <paramref name="place"/> that give <paramref name="name"/> the value it has there: the last
         /// one, or for a place, "aPoint[0] = 128;", the last of each of its parts. A check that does no more than give values,
-        /// "if ... x = 1; endif;", is taken with those before it; one that does something else can't be: a save's has that.
+        /// "if ... x = 1; endif;", is taken with those before it. One that does something else has to be taken for its own
+        /// sake, as a save's may have it: until it is, the name waits.
         /// </summary>
         void takeValue(const Place& place, const std::string& name)
         {
@@ -473,9 +499,9 @@ namespace
 
                 if (statement.first != statement.last)
                 {
-                    if (!onlyGivesValues(statement))
+                    if (!isTaken(before) && !onlyGivesValues(statement))
                     {
-                        _isSure = false;
+                        _waiting.push_back({.place = place, .name = name});
                         return;
                     }
 
@@ -557,8 +583,8 @@ namespace
         /// <summary>Those of the functions they call.</summary>
         std::set<size_t> _functions;
         std::set<std::string> _names;
-        /// <summary>Whether all that is taken has the values it had.</summary>
-        bool _isSure = true;
+        /// <summary>Those whose values aren't taken: in the end, they are of statements that can't be.</summary>
+        std::vector<Waiting> _waiting;
         /// <summary>Those whose needs aren't taken yet.</summary>
         std::vector<Place> _newStatements;
         std::vector<size_t> _newFunctions;

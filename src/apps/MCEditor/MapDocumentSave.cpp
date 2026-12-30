@@ -557,7 +557,17 @@ std::optional<std::string> MapDocument::scriptMistake()
     {
         findWaysOut();
         const CString name = m_strPathName.IsEmpty() ? CString(WrittenMission::NAME) : missionName();
-        _scriptLook = hasOwnScripts(*map, name) ? scriptMistakeIn(*map, name) : ScriptLook();
+
+        if (_scriptAsOpened.has_value())
+        {
+            // A save has still to write it: a copy's units may have names of it in their scripts.
+            _scriptLook = scriptMistakeWith(*map, std::string(_scriptAsOpened->begin(), _scriptAsOpened->end()));
+        }
+        else
+        {
+            _scriptLook = hasOwnScripts(*map, name) ? scriptMistakeIn(*map, name) : ScriptLook();
+        }
+
         // The files it read count from here on, those that a script includes among them.
         _scriptsLookedAt = problemsState();
     }

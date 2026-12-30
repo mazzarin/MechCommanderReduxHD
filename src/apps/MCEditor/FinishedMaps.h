@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,6 +25,12 @@ struct FinishedListing
     /// </summary>
     std::string Title;
 };
+
+/// <summary>
+/// Has the names of the game's maps and missions read from <paramref name="file"/> where the game's folder hasn't its table
+/// of them (ui\missions.json): it is beside the program on Windows, and in the app on a Mac and on Linux.
+/// </summary>
+void setNamesTable(std::filesystem::path file);
 
 /// <summary>
 /// The finished match maps in <paramref name="files"/>, in the order of their room files' names. One CHOOSE MAP leaves

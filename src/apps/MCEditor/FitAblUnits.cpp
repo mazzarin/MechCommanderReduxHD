@@ -73,8 +73,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
 {
     const CString missionText = Vb::CStr(missionId);
     FitAblRecordset rows(database);
-    rows.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionText +
-                     " ORDER BY [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC");
+    rows.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionText + PILOT_ORDER);
     FitAblRecordset mechTable(database);
     mechTable.OpenDynaset("Mechs");
     FitAblRecordset vehicleTable(database);

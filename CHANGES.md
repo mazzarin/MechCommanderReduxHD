@@ -447,6 +447,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. The parts of
   their scripts that it has no settings for stay in the copy, word for word. See the
   [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
+- **Redux HD.** In a solo mission with units that join the player, an enemy group of more than five units stays whole. Its
+  sixth unit and those after it left their group, and did not get its orders. Save a mission made before again to correct it.
+- **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
+  camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
   in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when

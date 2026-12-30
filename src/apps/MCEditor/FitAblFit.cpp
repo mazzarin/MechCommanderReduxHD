@@ -222,12 +222,7 @@ bool FitAbl::writeFitFile(short missionId)
 
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(false)))
     {
-        // Port-only (Redux HD): the trains' cars before the units, as 1998's missions have them (its editor's order put them
-        // last). The game takes the units that join the player out of the mission's parts, which numbers those after them
-        // again, but not the trains' list of their cars.
-        assignments.OpenDynaset(
-            "SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber +
-            " ORDER BY [ALIGNMENT] = 'aTrain' DESC, [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC");
+        assignments.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber + PART_ORDER);
         assignments.FindFirst(missionFilter(missionId));
 
         if (assignments.noMatch)
@@ -273,6 +268,9 @@ bool FitAbl::writeFitFile(short missionId)
         Vb::MsgBox("Incorrect number of drop zones (must be 6).", Vb::MSGBOX_CRITICAL, ERROR_TITLE);
         return false;
     }
+
+    /// Port-only (Redux HD): the pilot's number of each part that isn't a train's car, in the parts' order.
+    std::vector<int> pilots;
 
     // The single-player assignments: every warrior and unit must exist; count the warriors (trains have none, and
     // so are counted apart) and the parts.
@@ -761,19 +759,23 @@ bool FitAbl::writeFitFile(short missionId)
                           Vb::String(quote)));
         fit.Line();
         const CString warriorFilter = missionFilter(missionId) + " AND [Alignment] <> 'aTrain'";
-        assignments.FindFirst(warriorFilter);
+        FitAblRecordset crews(database);
+        crews.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber + PILOT_ORDER);
+        crews.FindFirst(warriorFilter);
+        std::vector<int> joining;
 
         for (counter = Vb::Integer(1); Vb::Le(counter, warriorCount); counter = Vb::Add(counter, Vb::Integer(1)))
         {
             line = Vb::CStr(Vb::Cat(Vb::Cat(literal("[Warrior"), counter), literal("]")));
             fit.Line(line);
-            warriors->FindFirst(join("[MWID] = ", assignments["MWID"]));
+            (isPlayers(crews["Alignment"]) ? joining : pilots).push_back(Vb::CInt(counter));
+            warriors->FindFirst(join("[MWID] = ", crews["MWID"]));
             const COleVariant fitFile = (*warriors)["FITFileName"];
 
             if (Vb::IsNull(fitFile) || Vb::Eq(Vb::Trim(fitFile), literal("")))
             {
                 // The profile's name: "PMW" and the warrior's id in five digits.
-                const COleVariant id = assignments["MWID"];
+                const COleVariant id = crews["MWID"];
                 const char* padding = "";
 
                 if (Vb::Lt(id, Vb::Integer(10000)))
@@ -793,17 +795,17 @@ bool FitAbl::writeFitFile(short missionId)
 
             line = profileOf(ownPilots, static_cast<size_t>(Vb::CInt(counter) - 1), line);
             fit.Line("st Profile = " + quote + line + quote);
-            const COleVariant brain = assignments["BrainFile"];
+            const COleVariant brain = crews["BrainFile"];
 
             if (Vb::IsNull(brain) || Vb::Eq(brain, literal("")))
             {
-                line = Vb::Eq(assignments["Alignment"], literal("Clan"))    ? "attackbrain"
-                       : Vb::Eq(assignments["Alignment"], literal("Other")) ? "attackbrain"
-                                                                            : "pbrain";
+                line = Vb::Eq(crews["Alignment"], literal("Clan"))    ? "attackbrain"
+                       : Vb::Eq(crews["Alignment"], literal("Other")) ? "attackbrain"
+                                                                      : "pbrain";
             }
             else
             {
-                line = Vb::CStr(assignments["BrainFile"]);
+                line = Vb::CStr(crews["BrainFile"]);
             }
 
             fit.Line("st Brain = " + quote + line + quote);
@@ -811,9 +813,11 @@ bool FitAbl::writeFitFile(short missionId)
 
             if (Vb::Lt(counter, warriorCount))
             {
-                assignments.FindNext(warriorFilter);
+                crews.FindNext(warriorFilter);
             }
         }
+
+        pilots.insert(pilots.end(), joining.begin(), joining.end());
     }
 
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(false)))
@@ -908,17 +912,20 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr(unit["FITFileName"]);
             }
 
-            // The units are numbered without the trains' cars, which come before them.
-            if (const int unit = Vb::CInt(counter) - 1 - trainCount; unit >= 0)
+            // The trains' cars, which come before the units, have no pilots.
+            const int crew = Vb::CInt(counter) - 1 - trainCount;
+            const int pilot = crew >= 0 ? pilots.at(static_cast<size_t>(crew)) : 0;
+
+            if (pilot > 0)
             {
-                line = profileOf(ownProfiles, static_cast<size_t>(unit), line);
+                line = profileOf(ownProfiles, static_cast<size_t>(pilot) - 1, line);
             }
 
             fit.Line("st ObjectProfile        = " + quote + line + quote + "        // " + text);
 
-            if (Vb::Ne(assignments["Alignment"], Vb::String("aTrain")))
+            if (pilot > 0)
             {
-                fit.Text("ul Pilot                =").Value(Vb::Sub(counter, Vb::Integer(trainCount))).EndLine();
+                fit.Text("ul Pilot                =").Value(Vb::Integer(static_cast<short>(pilot))).EndLine();
             }
             else
             {

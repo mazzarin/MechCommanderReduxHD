@@ -134,8 +134,10 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
     constexpr auto Capture = MCObjectiveKind::CaptureBuildings;
     constexpr auto ByScript = MCObjectiveKind::ByEvents;
     const std::vector<Wanted> missions = {
+        {.Room = "mis0101", .LeftAlone = 5, .Objectives = {Destroy, Destroy, ByScript}},
         {.Room = "mis0103", .Joining = 1, .Objectives = {ByScript, ByScript}},
         {.Room = "mis0205", .Cars = 11, .Objectives = {ByScript}},
+        {.Room = "mis0305", .Joining = 3, .LeftAlone = 10, .Objectives = {ByScript, ByScript, ByScript, ByScript}},
         {.Room = "mis0206", .Objectives = {Capture, ByScript}, .FirstLimit = 360},
         {.Room = "mis0401", .Cars = 13, .Joining = 2, .Objectives = {ByScript, Destroy}},
         {.Room = "mis0406", .LeftAlone = 16, .Objectives = {Destroy, Destroy, Destroy}},
@@ -165,6 +167,8 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         CHECK_EQ(std::format("{}: {}", room, map->match == std::optional(false)), std::format("{}: true", room));
         REQUIRE(document.openMission(map->name, false, map->room));
         CHECK(!document.isScriptLost);
+        // Before the first save too, which writes the own part that some units' scripts have names of (mis0101's Uller).
+        CHECK_EQ(document.scriptMistake().value_or("none"), "none");
 
         const MCMissionSource mission = missionOf(*document.map);
         CHECK(mission.Kind == MCMissionKind::Solo);
@@ -199,7 +203,31 @@ TEST_CASE("Solo read back: a campaign's mission opens whole, and a copy of it pl
         const std::string copy = TextOf(files, std::format("data\\missions\\{}.fit", CopyName));
         CHECK_EQ(LinesOf(PartsOf(copy)), LinesOf(PartsOf(original)));
 
-        // The cars are the first parts, before those that join the player, whose places the game takes out.
+        // Those that join the player are the last parts: the game takes them out, and leaves some lists of the parts' numbers
+        // as they were (1998's: past a group's fifth unit). The cars are the first.
+        // Each has the pilot it had.
+        const FitText parts(copy);
+        const FitText originals(original);
+        const int32_t last = parts.whole("Parts", "NumParts");
+        const int32_t before = originals.whole("Parts", "NumParts") - last;
+        const auto pilotOf = [](const FitText& fit, int32_t part)
+        {
+            const int32_t pilot = fit.whole(std::format("Part{}", part), "Pilot");
+            return Lowered(fit.find(std::format("Warrior{}", pilot), "Profile").value_or("none"));
+        };
+
+        for (int32_t i = 1; i <= last; i++)
+        {
+            const bool isPlayers = Lowered(parts.find(std::format("Part{}", i), "PlayerPart").value_or("")) == "true";
+            CHECK_EQ(std::format("{}: part {}, {}", room, i, isPlayers),
+                     std::format("{}: part {}, {}", room, i, i > last - static_cast<int32_t>(wanted.Joining)));
+
+            if (isPlayers)
+            {
+                CHECK_EQ(pilotOf(parts, i), pilotOf(originals, i + before));
+            }
+        }
+
         for (size_t car = 1; car <= wanted.Cars; car++)
         {
             const std::string part = std::format("Part{}", car);
@@ -284,7 +312,8 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has all that
 
 /// <summary>
 /// A name that keeps no value has the one a line before gives it: of a function that hands it one, before a part of it is set
-/// again, and of a check that does no more than that. A check that does more isn't taken, and that is said.
+/// again, and of a check that does no more than that. A check that does more isn't taken for it, and that is said, unless it
+/// is taken for something else.
 /// </summary>
 TEST_CASE("Solo read back: the part of a script that a copy carries has the values its lines had")
 {
@@ -304,7 +333,7 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has the valu
     const GameFileReader readCopy = reads(names + starts + "endmodule.\n");
     const MissionScript copy(readCopy, "mission");
     const ScriptOutline saved(copy);
-    const auto carriedOf = [&](const std::string& before)
+    const auto carriedOf = [&](const std::string& before, std::set<std::string> used = {})
     {
         const GameFileReader read = reads(names + "  static integer Kept;\n  real[3] spot;\n" + starts + before +
                                           "\nMark(x, aPoint, spot);\nendmodule.\n");
@@ -313,7 +342,8 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has the valu
             std::ranges::find_if(original.lines, [](const ScriptLine& line) { return line.text.starts_with("mark("); });
         REQUIRE(mark != original.lines.end());
         return carriedPart(ScriptOutline(original), saved,
-                           {.lines = {static_cast<size_t>(mark - original.lines.begin())}, .used = {}}, "Test");
+                           {.lines = {static_cast<size_t>(mark - original.lines.begin())}, .used = std::move(used)},
+                           "Test");
     };
 
     const CarriedPart given = carriedOf("x = 1;\nx = 5;\ngetObjectPosition(x, aPoint);\naPoint[2] = 0.0;\n"
@@ -333,7 +363,13 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has the valu
     CHECK(checked.text->contains("x = 3;"));
     CHECK(checked.text->contains("x = 4;"));
 
-    CHECK(!carriedOf("if (Kept == 2) then\n  x = 3;\n  Kept = 3;\nendif;\n").isWhole);
+    const std::string doesMore = "x = 1;\nif (Kept == 2) then\n  x = 3;\n  Kept = 3;\nendif;\n";
+    CHECK(!carriedOf(doesMore).isWhole);
+    const CarriedPart both = carriedOf(doesMore, {"kept"});
+    CHECK(both.isWhole);
+    REQUIRE(both.text.has_value());
+    CHECK(both.text->contains("x = 1;"));
+    CHECK(both.text->contains("Kept = 3;"));
 }
 
 /// <summary>A file's name can have anything in it that a stranger's mission writes.</summary>

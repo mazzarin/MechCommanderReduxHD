@@ -173,6 +173,38 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     CHECK_EQ(ground("m0203"), "m0203 (mis0203), 180, mission");
 }
 
+/// <summary>A Mac's app and Linux's have the table of names, and not the game's folder.</summary>
+TEST_CASE("Finished map: the campaigns' missions have the program's names where the game's folder has no table")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("finished-names");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const auto shown = [&document]
+    {
+        const std::vector<MapListing> maps = document.listMaps();
+        const auto map = std::ranges::find(maps, std::string_view("m0101"),
+                                           [](const MapListing& one) { return one.name.GetString(); });
+        return map == maps.end() ? std::string("not listed") : map->shown();
+    };
+
+    const std::filesystem::path program = game.DataFolder().parent_path() / "program.json";
+    WriteBytes(program, R"({"missions": {"brf0101.txt": "Liberate work camps"}})");
+    CHECK_EQ(shown(), "m0101 (mis0101)");
+    setNamesTable(program);
+    CHECK_EQ(shown(), "Campaign 1-1: Liberate work camps");
+    // The game's own comes first.
+    WriteBytes(game.DataFolder().parent_path() / "ui" / "missions.json",
+               R"({"missions": {"brf0101.txt": "The camps"}})");
+    CHECK_EQ(shown(), "Campaign 1-1: The camps");
+    setNamesTable({});
+}
+
 TEST_CASE("Finished map: a match map of the game opens with its mission, and a copy of it keeps that")
 {
     if (!MCEditorTestGame::HasEditor())
