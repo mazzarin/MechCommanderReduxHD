@@ -110,7 +110,7 @@ struct MCMissionOrders
     std::string Target;
     /// <summary>
     /// For an order to destroy a unit: whether it goes to its target but has no preference for it, as 1998's script plays
-    /// the order. For one alone only: the editor's own script, which plays the others, always prefers the target.
+    /// the order.
     /// </summary>
     bool AnyEnemy = false;
     std::optional<MCMapCell> Wall;

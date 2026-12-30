@@ -1692,6 +1692,10 @@ and the trees. The file gives a name and a function to a building, but the build
 The game does not read this file. After each change, save the map in the editor. As an alternative, use the
 [command](#the-map-command) **build**.
 
+Keep this file. The files that the game reads do not have all of its contents, such as the orders that the editor writes
+in `NAMEOrders.abl`. If you open and save a mission without its text file, the editor keeps that script as
+`NAMEOrders.abl.bak`.
+
 ### Change the File
 
 1. Save the map in the editor.
@@ -1936,7 +1940,7 @@ name of the type.
 | `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. If a unit has these settings, the editor puts no other units in its group. Of the units that join the player, put the 'Mechs before the vehicles. | The editor selects them. |
 | `"shift x"`, `"shift y"`, `"shift rotation"` | The distance of the unit from the center of its cell, and its turn from `"facing"` in degrees. A cell is approximately 43 of these units. X increases to the east and Y to the north, to a maximum of 400. The units of a solo mission that you copy can have these. | 0 |
 | `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. The name in `"pilot file"` then has a maximum of 11 characters. A unit with a `"unit file"` cannot have `"equipment"`. | None |
-| `"body"` | The number of a type of the game, 1 to 9999. The unit then looks and moves as that type. It must be a 'Mech for a 'Mech, and a vehicle for a vehicle. Some units of the missions that you copy have it. | The body of its type |
+| `"body"` | The number of a type of the game, 1 to 9999. The unit then looks and moves as that type. It must be a 'Mech for a 'Mech, and a vehicle for a vehicle. An Elemental Carrier and a unit that joins the player cannot have it. Some units of the missions that you copy have it. | The body of its type |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
@@ -1958,7 +1962,7 @@ not write a different one. To remove one of them, give it the number 0.
 | `"do"` | `"attack"`, `"sentry"`, `"guard"`, `"go to"`, `"patrol loop"`, `"patrol linear"`, `"destroy structure"`, `"destroy unit"`, `"ambush"`, `"escort"`, `"none"`, `"withdraw"` or `"start over"`. Refer to [Orders](#orders). | You must write it. |
 | `"path"` | A list of 1 to 16 positions. `"go to"`, `"patrol loop"` and `"patrol linear"` must have it. | None |
 | `"target"` | The name of a building for `"guard"` and `"destroy structure"`. The name of a unit for `"destroy unit"` and `"escort"`. | None |
-| `"any enemy"` | For `"destroy unit"`, `true` or `false`. With `true`, the unit goes to its target, but attacks each enemy that it meets. This has an effect only if the unit has one order and that order has no `"until"`, `"chase"` or `"least value"`. | `false` |
+| `"any enemy"` | For `"destroy unit"`, `true` or `false`. With `true`, the unit goes to its target, but attacks each enemy that it meets. | `false` |
 | `"wall"` | For `"destroy structure"`, the position of a wall or a bridge. Do not write a `"target"` with it. | None |
 | `"direction"` | For `"escort"`: `"ahead"`, `"ahead right"`, `"right"`, `"behind right"`, `"behind"`, `"behind left"`, `"left"` or `"ahead left"`. As an alternative, use a number of degrees from 0 to 359, from the front of the unit to its left | `"ahead"` |
 | `"rounds"` | For the two patrols, 0 to 999. 0 has no end. | `0` |
