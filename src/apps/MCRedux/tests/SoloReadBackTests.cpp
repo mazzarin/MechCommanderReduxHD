@@ -1219,6 +1219,83 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK_EQ(more.own, Theirs);
     CHECK(more.isLost);
     CHECK(more.notes.contains(both + "_own.abi. Your copy keeps that file"));
+    constexpr std::string_view Differently = "The original calls it in its own way";
+    constexpr std::string_view Never = "The original does not call it";
+    CHECK(!more.notes.contains(Differently));
+    CHECK(!more.notes.contains(Never));
+
+    // One whose functions the script calls in its own way, or not at all: a copy calls each in every pass.
+    constexpr std::string_view Three = "function OwnStart;\r\ncode\r\n    Flag1 = FALSE;\r\nendfunction;\r\n"
+                                       "function OwnPass;\r\nvar\r\n    eternal boolean bombsdropped;\r\ncode\r\n"
+                                       "    Flag1 = TRUE;\r\nendfunction;\r\n"
+                                       "function OwnLast;\r\ncode\r\n    Flag2 = TRUE;\r\nendfunction;\r\n";
+    constexpr std::string_view Starts =
+        "            if (NOT OwnStarted) then\r\n                  OwnStarted = TRUE;\r\n"
+        "                  OwnStart;\r\n            endif;\r\n";
+    constexpr std::string_view Passes = "            OwnPass;\r\n";
+    constexpr std::string_view Lasts = "            OwnLast;\r\n";
+    constexpr std::string_view Guard = "            if (gametime > 300.0) then\r\n";
+    constexpr std::string_view GuardEnd = "            endif;\r\n";
+    const auto noteOf = [&](std::string_view room, const std::string& first, const std::string& atEnd)
+    {
+        const std::string number = std::format("{}{}", room, NumberSuffix);
+        PutSolo(
+            game, room, AceHunt, AceHuntScript,
+            [&](std::string&, std::string& script)
+            {
+                Put(script, "static integer      ScenarioResult;", "static boolean OwnStarted;\r\n            ");
+                Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", number));
+                Put(script, "            //---------------------------------------\r\n            // Structure", first);
+                Put(script, Returning, atEnd);
+            },
+            {{number + "_own.abi", std::string(Three)}});
+        MapDocument opened;
+        OpenSolo(opened, room);
+        const std::string notes = NotesOf(opened);
+        std::string said;
+
+        for (const std::string_view function : {"OwnStart", "OwnPass", "OwnLast"})
+        {
+            const std::string about = std::format("To have {} as in the original", function);
+            const size_t at = notes.find(about);
+            const std::string note = at != std::string::npos ? notes.substr(at, notes.find('\n', at) - at) : "";
+            said += note.contains(Differently) ? "differently " : note.contains(Never) ? "never " : "same ";
+        }
+
+        CHECK((opened.isScriptLost || said == "same same same "));
+        return said;
+    };
+
+    const auto joined = [](std::initializer_list<std::string_view> parts)
+    {
+        std::string text;
+        std::ranges::for_each(parts, [&text](std::string_view part) { text += part; });
+        return text;
+    };
+
+    CHECK_EQ(noteOf("whole", joined({Starts, Passes}), joined({Lasts})), "same same same ");
+    CHECK_EQ(noteOf("guarded", joined({Starts, Guard, Passes, GuardEnd}), joined({Guard, Lasts, GuardEnd})),
+             "same differently differently ");
+    CHECK_EQ(noteOf("moved", joined({Lasts}), joined({"            OwnStart;\r\n", Passes})),
+             "differently differently differently ");
+    CHECK_EQ(noteOf("twice", joined({Passes, Passes}), ""), "never differently never ");
+    CHECK_EQ(noteOf("early", joined({Passes, Starts}), joined({Lasts})), "same differently same ");
+    // OwnStart in each pass: nothing says that it was called, or that is forgotten.
+    CHECK_EQ(noteOf("unsaid",
+                    joined({"            if (NOT OwnStarted) then\r\n", "                  OwnStart;\r\n", GuardEnd,
+                            Passes}),
+                    joined({Lasts})),
+             "differently same same ");
+    CHECK_EQ(noteOf("forgets", joined({Starts, Passes}), joined({Lasts, "            OwnStarted = FALSE;\r\n"})),
+             "differently same same ");
+    // The copy calls all three, as it says.
+    const SoloCopy every = CopyOf(game, "twice");
+    CHECK(every.script.contains(joined({Starts, Passes})));
+    CHECK(every.script.contains(Lasts));
+    MapDocument everyDocument;
+    OpenFinished(everyDocument, game, "copyoftwice");
+    CHECK_EQ(everyDocument.isScriptLost ? NotesOf(everyDocument) : "", "");
+    CHECK(!NotesOf(everyDocument).contains(Never));
 }
 
 /// <summary>

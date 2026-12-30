@@ -563,6 +563,7 @@ namespace
                 return;
             }
 
+            noteOwnCalls();
             leaveToEvents(checks);
             _unitsWords = unitScriptsWords();
             _isPlayerAlone = isPlayerAlone();

@@ -31,9 +31,9 @@ namespace
     constexpr std::string_view CHECK_START = "if(";
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
-    /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
-    constexpr std::array<std::string_view, 5> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
-                                                                "ownpass", "ownlast"};
+    /// <summary>What calls the functions of the map maker's own part.</summary>
+    constexpr std::array<std::string_view, 3> OWN_CALLS = {"ownstart", "ownpass", "ownlast"};
+    constexpr std::string_view FUNCTION = "function ";
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -480,14 +480,20 @@ void MissionScript::addLine(ScriptLine line)
         return;
     }
 
-    if (std::ranges::contains(OWN_PART_LINES, line.text))
+    if (lines.size() + ownCalls.size() >= MOST_LINES)
     {
+        hasMoreLines = true;
         return;
     }
 
-    if (lines.size() >= MOST_LINES)
+    _hasOwnFunctions =
+        _hasOwnFunctions || (line.text.starts_with(FUNCTION) &&
+                             std::ranges::contains(OWN_CALLS, std::string_view(line.text).substr(FUNCTION.size())));
+
+    if (line.text == OWN_STARTED || line.text == OWN_NOT_STARTED ||
+        (!_hasOwnFunctions && std::ranges::contains(OWN_CALLS, line.text)))
     {
-        hasMoreLines = true;
+        ownCalls.push_back({.line = std::move(line), .before = lines.size()});
         return;
     }
 

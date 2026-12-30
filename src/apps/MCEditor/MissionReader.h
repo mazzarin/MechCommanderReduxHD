@@ -634,6 +634,12 @@ protected:
     /// <summary>Says which lines a save writes in another order.</summary>
     void noteMoved(const std::vector<ScriptDifference>& moved);
 
+    /// <summary>
+    /// Says which functions of the map maker's own part the script doesn't call as a save's script does: that calls each one
+    /// the part has.
+    /// </summary>
+    void noteOwnCalls();
+
     /// <summary>Whether <paramref name="difference"/> is in a note of its own (<see cref="_noted"/>).</summary>
     bool isNoted(const ScriptDifference& difference) const;
 
