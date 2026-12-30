@@ -29,6 +29,15 @@ namespace
         return map.Map[map.Width * row + col];
     }
 
+    /// <summary>
+    /// Whether the tile at (<paramref name="row"/>, <paramref name="col"/>) and those after it, whose corners make its
+    /// faces, are on <paramref name="map"/>: not so for the last row and column.
+    /// </summary>
+    bool FacesOnMap(const MCScenarioMap& map, int32_t row, int32_t col)
+    {
+        return map.OnMap(row, col) && map.OnMap(row + 1, col + 1);
+    }
+
     /// <summary>The elevation level of a tile (bits 7-12 of its cells word).</summary>
     uint32_t TileElevation(uint32_t cells)
     {
@@ -59,9 +68,10 @@ namespace
 
     /// <summary>
     /// The two edge vectors of the face (triangle) of the tile under <paramref name="pos"/>, from its top-left
-    /// corner, and that corner's height. Shared by the angle and the normal (the binary repeats it).
+    /// corner, and that corner's height: false, and none set, where the map has no such face. Shared by the angle and
+    /// the normal (the binary repeats it).
     /// </summary>
-    void FaceVectors(const MCVector3D& pos, MCVector3D& edge1, MCVector3D& edge2, float& cornerZ)
+    bool FaceVectors(const MCVector3D& pos, MCVector3D& edge1, MCVector3D& edge2, float& cornerZ)
     {
         const float mpv = MCTerrain::MetersPerVertex;
         const float oneOver = MCTerrain::OneOvermetersPerVertex;
@@ -74,6 +84,12 @@ namespace
         const int32_t row = half - static_cast<int32_t>(std::floor(static_cast<double>(gridY)));
 
         MCScenarioMap& map = GameMap();
+
+        if (!FacesOnMap(map, row, col))
+        {
+            return false;
+        }
+
         const uint32_t tileA = MapTileAt(map, row, col).Cells;
         const uint32_t tileB = MapTileAt(map, row, col + 1).Cells;
         const uint32_t tileC = MapTileAt(map, row + 1, col + 1).Cells;
@@ -112,6 +128,7 @@ namespace
 
         NormalizeX87(edge1);
         NormalizeX87(edge2);
+        return true;
     }
 }
 
@@ -415,7 +432,14 @@ auto TerrainNormalAt(const MCVector3D& pos) -> MCVector3D
     MCVector3D edge1;
     MCVector3D edge2;
     float cornerZ = 0.0f;
-    FaceVectors(pos, edge1, edge2, cornerZ);
+
+    // OB-325 (fixed): the original read tiles outside the map's memory for a unit at its edge (a vehicle on a co-op
+    // guest, walking on while the host's game is silent). The ground is level there, as its elevation is 0.
+    if (!FaceVectors(pos, edge1, edge2, cornerZ))
+    {
+        return MCVector3D(0.0f, 0.0f, 1.0f);
+    }
+
     MCVector3D faceNormal = CrossX87(edge2, edge1);
 
     if (!(faceNormal.Z >= 0.0f))
@@ -447,12 +471,7 @@ auto TerrainElevationOnMap(const MCVector3D& pos) -> std::optional<float>
 
     MCScenarioMap& map = GameMap();
 
-    if (row < 0 || row >= map.Height || col < 0 || col >= map.Width)
-    {
-        return std::nullopt;
-    }
-
-    if (row + 1 < 0 || row + 1 >= map.Height || col + 1 < 0 || col + 1 >= map.Width)
+    if (!FacesOnMap(map, row, col))
     {
         return std::nullopt;
     }
