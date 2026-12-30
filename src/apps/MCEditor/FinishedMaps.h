@@ -55,6 +55,12 @@ std::optional<FinishedMap> finishedMapCalled(const GameFiles& files, const std::
 std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::string& name, bool isMatch);
 
 /// <summary>
+/// The mission that the room file, or the save, called <paramref name="name"/> starts, there or not: it may be another
+/// one's. <paramref name="name"/> where nothing says which.
+/// </summary>
+std::string missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch);
+
+/// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,
 /// or one that a map in the game's archives, or in its Maps folder (<see cref="isAddedMap"/>), has as its ground's, its
 /// mission's or its room file's. A map maker's own map of that name stays theirs.

@@ -2,6 +2,8 @@
 #include "MissionKind.h"
 #include "MapName.h"
 #include "EditorFiles.h"
+#include "FinishedMaps.h"
+#include "GameFiles.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
 
@@ -120,6 +122,23 @@ std::vector<CString> launchFilesOf(const CString& name, bool isMatch)
     return {folder + SAVES_FOLDER + name + ".sol", folder + MISSIONS_FOLDER + CAMPAIGN_FILE_START + name + ".fit"};
 }
 
+std::vector<CString> ownLaunchFilesOf(const CString& name, bool isMatch)
+{
+    std::vector<CString> files = launchFilesOf(name, isMatch);
+
+    // EB-223 fixed: a save or a delete took these away by their names alone, and with them the start of another map maker's
+    // match map or mission that has the same name.
+    if (isThere(files.front()) &&
+        name.CompareNoCase(
+            missionStartedBy(GameFiles(EditorDataPath() + "\\"), static_cast<LPCTSTR>(name), isMatch).c_str()) != 0)
+    {
+        return {};
+    }
+
+    std::erase_if(files, [](const CString& path) { return !isThere(path); });
+    return files;
+}
+
 std::optional<BriefingOwner> briefingOfAnother(DaoDatabase& database, const CString& name, bool isMatch)
 {
     for (const CString& file : briefingFilesOf(name, isMatch))
@@ -150,10 +169,10 @@ std::vector<CString> ownBriefingsOf(DaoDatabase& database, const CString& name, 
 
 std::vector<CString> filesOfOtherKind(DaoDatabase& database, const CString& name, bool isMatch)
 {
-    const std::vector<CString> starts = launchFilesOf(name, !isMatch);
+    const std::vector<CString> starts = ownLaunchFilesOf(name, !isMatch);
 
     // Its campaign alone can be another's: one called the same.
-    if (!isThere(starts.front()))
+    if (starts.empty() || starts.front().CompareNoCase(launchFilesOf(name, !isMatch).front()) != 0)
     {
         return {};
     }

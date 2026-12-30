@@ -291,7 +291,7 @@ namespace
             {
                 return std::unexpected(std::format("{} has {}, so its mission can't be copied: check {} lists them.",
                                                    (*copied)->textName(), counted(mistakes, "mistake", "mistakes"),
-                                                   (*copied)->name));
+                                                   (*copied)->called));
             }
 
             if (const std::optional<std::string> why = (*copied)->whyMissionStays(); why.has_value())
@@ -452,7 +452,7 @@ bool CommandMap::hasMission()
 std::string CommandMap::whyMissionIsnt(std::string_view shown) const
 {
     return std::format("{} has {}, so its mission isn't {}: check {} lists them.", textName(),
-                       counted(mistakes(), "mistake", "mistakes"), shown, name);
+                       counted(mistakes(), "mistake", "mistakes"), shown, called);
 }
 
 std::optional<std::string> CommandMap::whyMissionStays() const
@@ -463,7 +463,7 @@ std::optional<std::string> CommandMap::whyMissionStays() const
         return std::format(
             "{}'s mission is only in its finished files. --map read {} writes its text, which can then be "
             "changed.",
-            name, name);
+            name, called);
     }
 
     const int32_t unknown = map().unlistedUnits;
@@ -544,9 +544,16 @@ std::vector<std::string> CommandDocument::finishPictures()
             notes.push_back(utf8(news.failure.c_str()));
         }
 
-        for (const std::string& mark : news.leftOut)
+        if (!news.leftOut.empty())
         {
-            notes.push_back(std::format("The new briefing map leaves out {}", utf8(mark.c_str())));
+            std::string note = "The new briefing map cannot have marks that overlap or go past its edge.";
+
+            for (const std::string& mark : news.leftOut)
+            {
+                note += " " + utf8(mark.c_str());
+            }
+
+            notes.push_back(std::move(note));
         }
     }
 

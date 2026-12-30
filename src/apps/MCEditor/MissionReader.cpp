@@ -564,7 +564,7 @@ void MissionReader::noteShownAsOthers()
     if (!_shownAsOthers.empty())
     {
         note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows another type "
-             "in its place: for {}, a {}.",
+             "in its place: for {}, the {}.",
              counted(_shownAsOthers.size(), "unit", "units"), _shownAsOthers.front().unit, _shownAsOthers.front().type);
     }
 }

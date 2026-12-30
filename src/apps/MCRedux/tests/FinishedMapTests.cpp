@@ -17,6 +17,7 @@
 #include "../../MCEditor/MapDocumentFiles.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForce.h"
+#include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/VertexTool.h"
@@ -107,6 +108,16 @@ namespace
         }
 
         return files;
+    }
+
+    /// <summary>Puts a solo mission of another map maker's in the game's folder: a campaign's, called <paramref name="name"/>.</summary>
+    void PutOthersSolo(const MCEditorTestGame& game, std::string_view name)
+    {
+        WriteBytes(
+            game.DataFolder() / "Missions" / std::format("campaign{}.fit", name),
+            "FITini\r\n[Scenarios]\r\nul numScenarios = 1\r\nul LastScenario = 0\r\nst Scenario0 = \"mis0101\"\r\n"
+            "FITend\r\n");
+        WriteBytes(game.SavesFolder() / std::format("{}.sol", name), SaveOf({"FITini\r\nFITend\r\n"}));
     }
 }
 
@@ -501,6 +512,21 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(is.Mission.Title, was.Mission.Title);
     CHECK_EQ(Run({"read", OwnMap}).Text, "mybase's mission has its text already: Data/Missions/mybase.mission.json.\n");
     CHECK_EQ(Run({"build", OwnMap}).Code, Done);
+
+    // Beside a solo mission of the same name: what it says to do names the one of the two.
+    const MCEditorTestGame both("finished-command-both");
+    TakeMissions(both);
+
+    for (const auto& [file, bytes] : files)
+    {
+        WriteBytes(both.DataFolder() / file, bytes);
+    }
+
+    PutOthersSolo(both, OwnMap);
+    CHECK_EQ(Run({"build", "mybase.mpk"}).Text,
+             "mybase's mission is only in its finished files. --map read mybase.mpk writes its text, which can "
+             "then be changed.\n");
+    CHECK_EQ(Run({"read", "mybase.mpk"}).Code, Done);
 }
 
 /// The mission of a finished map may use its maker's script by another map's name: 1998's maps were often copied so.
@@ -925,6 +951,59 @@ TEST_CASE("Finished map: a match map and a solo mission of one name are told apa
     const Ran copied = Run({"new", "mycopy", "--from", "river.sol"});
     CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
     CHECK(MCReadMission(Bytes(game.TextPath("mycopy"))).Mission.Kind == MCMissionKind::Solo);
+}
+
+/// <summary>
+/// Another map maker's match map or mission can have the name of the player's own mission. A save of that, or a delete, takes
+/// away what starts it alone.
+/// </summary>
+TEST_CASE("Finished map: a save and a delete leave another's map of the same name, of the other kind")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "river";
+
+    for (const bool isMatch : {false, true})
+    {
+        MCTest::Scope named(isMatch ? "a match map" : "a solo mission");
+        const MCEditorTestGame game(isMatch ? "finished-same-name-match" : "finished-same-name-solo");
+        TakeMissions(game);
+        const std::filesystem::path room = game.SavesFolder() / "river.mpk";
+        const std::filesystem::path save = game.SavesFolder() / "river.sol";
+        const std::filesystem::path campaign = game.DataFolder() / "Missions" / "campaignriver.fit";
+        const Ran made = Run({"new", Name, "--from", isMatch ? std::string(WholeRoom) : "mis0101"});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        const Ran built = Run({"build", Name});
+        REQUIRE_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        CHECK_EQ(std::filesystem::exists(room), isMatch);
+        CHECK_EQ(std::filesystem::exists(save), !isMatch);
+
+        if (isMatch)
+        {
+            PutOthersSolo(game, Name);
+        }
+        else
+        {
+            std::filesystem::copy_file(MCEditorTestGame::Found(game.SavesFolder() / "arena.mpk"), room);
+        }
+
+        const Ran again = Run({"build", Name});
+        CHECK_EQ(std::format("{}: {}", again.Code, again.Code == Done ? "" : again.Text), "0: ");
+        CHECK(std::filesystem::exists(room));
+        CHECK(std::filesystem::exists(save));
+        CHECK(std::filesystem::exists(campaign));
+
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        CHECK(deleteMap(document.database, Name));
+        CHECK_EQ(std::filesystem::exists(room), !isMatch);
+        CHECK_EQ(std::filesystem::exists(save), isMatch);
+        CHECK_EQ(std::filesystem::exists(campaign), isMatch);
+        CHECK(!std::filesystem::exists(game.TextPath(Name)));
+    }
 }
 
 /// <summary>

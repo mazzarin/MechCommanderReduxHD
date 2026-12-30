@@ -1636,7 +1636,9 @@ A person wrote lines in the script of some maps:
   part](#a-solo-mission-or-a-mission-of-a-campaign).
 
 An added map can have a unit or a pilot with a file that only its package contains. A save puts a copy of this file in the
-game folder. Your copy of the map then operates without the package.
+game folder. Your copy of the map then operates without the package. The file stays when you delete your map. If a new
+version of the added map has a different file with the same name, the game does not use the new version. The command
+`--map list` then shows the name of the file. Delete this file from the game folder.
 
 > **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.

@@ -644,7 +644,7 @@ void MissionReader::noteUnnamed()
 
     if (!unnamed.empty())
     {
-        note("The script does not use {} on the map, the first a {} at {}. Your copy adds each to the script.",
+        note("The script does not use {} on the map. The first is the {} at {}. Your copy adds each to the script.",
              counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
              placeName(*unnamed.front()));
     }

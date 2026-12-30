@@ -453,6 +453,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and does not show a different slope there.
 - **Redux HD.** All groups of a side stay in the mission when a group loses its only unit to another group. Before, the units
   of the groups after it did not fight as a group.
+- **Redux HD.** When you save or delete a mission in the map editor, a match map or a mission of another person with the same
+  name stays.
 - **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
   in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when

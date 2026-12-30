@@ -28,6 +28,12 @@ std::vector<CString> briefingFilesOf(const CString& name, bool isMatch);
 /// </summary>
 std::vector<CString> launchFilesOf(const CString& name, bool isMatch);
 
+/// <summary>
+/// Those of <see cref="launchFilesOf"/> that are there and aren't another map maker's: none when the first of them starts a
+/// mission called something else.
+/// </summary>
+std::vector<CString> ownLaunchFilesOf(const CString& name, bool isMatch);
+
 /// <summary>A briefing and the mission it's of.</summary>
 struct BriefingOwner
 {
@@ -48,6 +54,6 @@ std::vector<CString> ownBriefingsOf(DaoDatabase& database, const CString& name, 
 /// The files there are of mission <paramref name="name"/> as it was, which one of the other kind, a match map's with
 /// <paramref name="isMatch"/>, hasn't when it's saved over it: the game would go on listing its start. They're found by
 /// its room file or save game, whatever the mission's text says now: its kind may have been changed there. None without
-/// one.
+/// one, or if it starts another mission.
 /// </summary>
 std::vector<CString> filesOfOtherKind(DaoDatabase& database, const CString& name, bool isMatch);

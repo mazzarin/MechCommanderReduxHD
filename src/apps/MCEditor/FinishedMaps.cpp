@@ -294,6 +294,17 @@ std::optional<FinishedMap> finishedMapOfKind(const GameFiles& files, const std::
     return isMatch ? finishedMapOf(roomFileOf(name), readerOf(files)) : finishedSoloCalled(files, name);
 }
 
+std::string missionStartedBy(const GameFiles& files, const std::string& name, bool isMatch)
+{
+    if (!isMatch)
+    {
+        return missionOfSave(files, name);
+    }
+
+    const std::vector<std::string> packets = savePacketsOf(readerOf(files), roomFileOf(name));
+    return packets.empty() ? name : FitText(packets.front()).find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(name);
+}
+
 bool isGamesMap(const GameFiles& files, const std::string& name)
 {
     if (isGameMapName(name.c_str()))

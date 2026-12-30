@@ -251,7 +251,8 @@ namespace
                 const bool hasTurrets =
                     std::ranges::any_of(unnamed, [](const EditorObject* object)
                                         { return objectIdClass(object->id) == OBJECT_CLASS_TURRET; });
-                note("The script does not use {} on the map, the first a {} at {}. Your copy keeps them the same.{}",
+                note("The script does not use {} on the map. The first is the {} at {}. Your copy keeps them the "
+                     "same.{}",
                      counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
                      placeName(*unnamed.front()), hasTurrets ? " The turrets fight for the enemy." : "");
             }
