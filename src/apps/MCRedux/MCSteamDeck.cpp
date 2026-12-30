@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -43,6 +45,12 @@ namespace
     constexpr std::string_view AccountsFolder = "userdata";
     constexpr std::string_view AccountsOwn = "config";
     constexpr std::string_view ShortcutsName = "shortcuts.vdf";
+    constexpr std::string_view ShortcutsBlock = "shortcuts";
+    /// <summary>Who has signed in, by their Steam number, and the word by the one who's signed in now.</summary>
+    constexpr std::string_view SignedInFile = "config/loginusers.vdf";
+    constexpr std::string_view SignedInBlock = "users";
+    constexpr std::string_view NowWord = "MostRecent";
+    constexpr std::string_view YesWord = "1";
 
     /// <summary>Where the packed game keeps the layout and its picture, from the folder its programs are in.</summary>
     constexpr std::string_view PackedLayouts = "../share/MCRedux";
@@ -102,7 +110,7 @@ namespace
     public:
         explicit MCTokens(std::string_view text) : _Text(text) {}
 
-        /// <summary>The next part; none for a word with no end.</summary>
+        /// <summary>The next part; none for a word with no end, or in a form not known.</summary>
         std::optional<MCToken> Next()
         {
             SkipBetween();
@@ -126,6 +134,12 @@ namespace
 
             if (first != '"')
             {
+                // A condition ([$X360]) on what's before it, which Steam's lists have none of.
+                if (first == '[')
+                {
+                    return std::nullopt;
+                }
+
                 const size_t end = std::min(_Text.find_first_of(" \t\r\n{}\"", _At), _Text.size());
                 token.Word = _Text.substr(_At, end - _At);
                 token.End = _At = end;
@@ -140,9 +154,13 @@ namespace
                     return token;
                 }
 
-                if (_Text[_At] == '\\' && _At + 1 < _Text.size())
+                if (_Text[_At] == '\\')
                 {
-                    _At++;
+                    // Of the signs Steam writes so, the two that stand for themselves: a name with another isn't read.
+                    if (++_At >= _Text.size() || !std::string_view("\\\"").contains(_Text[_At]))
+                    {
+                        return std::nullopt;
+                    }
                 }
 
                 token.Word += _Text[_At];
@@ -253,15 +271,18 @@ namespace
         return true;
     }
 
-    /// <summary>The games <paramref name="text"/> has; none when it isn't ChosenName's form, whole.</summary>
-    std::optional<MCGames> ReadGames(std::string_view text)
+    /// <summary>
+    /// The entries in <paramref name="text"/>'s one block, <paramref name="block"/> (ChosenName's games); none when it isn't
+    /// of that form, whole.
+    /// </summary>
+    std::optional<MCGames> ReadGames(std::string_view text, std::string_view block = ChosenBlock)
     {
         MCTokens tokens(text);
         const std::optional<MCToken> name = tokens.Next();
         const std::optional<MCToken> open = tokens.Next();
 
         if (!name.has_value() || !open.has_value() || name->Kind != MCToken::MCKind::Word ||
-            !SameWord(name->Word, ChosenBlock) || open->Kind != MCToken::MCKind::Open)
+            !SameWord(name->Word, block) || open->Kind != MCToken::MCKind::Open)
         {
             return std::nullopt;
         }
@@ -335,6 +356,8 @@ namespace
     }
 
     constexpr std::string_view UnknownForm = "Steam's list of controller layouts isn't in a form Redux HD knows";
+    constexpr const char* UnchangedLayouts = "Steam's list of controller layouts can't be changed";
+    constexpr const char* UnreadShortcuts = "Steam's list of games added by hand can't be read";
 
     /// <summary>Steam's binary form, read from a file's bytes.</summary>
     class MCBinary
@@ -519,6 +542,7 @@ namespace
     /// <summary>An account's folders in Steam: both are named by its number.</summary>
     struct MCAccount
     {
+        std::string Number;
         std::filesystem::path Layouts;
         std::filesystem::path Own;
     };
@@ -561,8 +585,9 @@ namespace
         {
             if (std::filesystem::path layouts = places.Steam / LayoutsFolder / number / AccountsOwn; IsFolder(layouts))
             {
-                accounts.push_back(
-                    {.Layouts = std::move(layouts), .Own = places.Steam / AccountsFolder / number / AccountsOwn});
+                accounts.push_back({.Number = ToUtf8(number),
+                                    .Layouts = std::move(layouts),
+                                    .Own = places.Steam / AccountsFolder / number / AccountsOwn});
             }
         }
 
@@ -583,11 +608,37 @@ namespace
     }
 
     /// <summary>
-    /// The names the game has in the shortcuts of the account whose folder is <paramref name="own"/>; none when it isn't
-    /// there, or they can't be read.
+    /// The number of the account signed in to Steam now, as its folders are named: the low half of its Steam number. Empty
+    /// when Steam's file doesn't say.
     /// </summary>
-    std::vector<std::string> NamesInSteam(MCUpdateDisk& disk, const std::filesystem::path& own,
-                                          const std::filesystem::path& appImage)
+    std::string AccountNow(MCUpdateDisk& disk, const MCPlaces& places)
+    {
+        const std::expected<std::string, std::string> text = TextOf(disk, places.Steam / SignedInFile);
+        const std::optional<MCGames> users = text ? ReadGames(*text, SignedInBlock) : std::nullopt;
+
+        for (const MCGame& user : users.value_or(MCGames()).Games)
+        {
+            const bool now = std::ranges::any_of(user.Says, [](const auto& said)
+                                                 { return SameWord(said.first, NowWord) && said.second == YesWord; });
+            uint64_t number = 0;
+            const char* const end = user.Key.data() + user.Key.size();
+
+            if (now && std::from_chars(user.Key.data(), end, number) == std::from_chars_result{end, std::errc()})
+            {
+                return std::to_string(static_cast<uint32_t>(number));
+            }
+        }
+
+        return {};
+    }
+
+    /// <summary>
+    /// The names the game has in the shortcuts of the account whose folder is <paramref name="own"/>, none when it isn't
+    /// there; or why they can't be read.
+    /// </summary>
+    std::expected<std::vector<std::string>, std::string> NamesInSteam(MCUpdateDisk& disk,
+                                                                      const std::filesystem::path& own,
+                                                                      const std::filesystem::path& appImage)
     {
         const std::filesystem::path file = own / ShortcutsName;
         const std::expected<std::string, std::string> bytes = TextOf(disk, file);
@@ -597,7 +648,7 @@ namespace
         if (!shortcuts)
         {
             SDL_Log("Steam Deck: %s: %s", ToUtf8(file).c_str(), shortcuts.error().c_str());
-            return {};
+            return std::unexpected(UnreadShortcuts);
         }
 
         std::vector<std::string> names;
@@ -692,10 +743,21 @@ namespace
         std::filesystem::path kept = file;
         kept += MCSteamDeck::KeptEnd;
 
-        if ((!before->empty() && !disk.Stat(kept).Exists && !PutBytesDurably(disk, kept, *before)) ||
-            !Replace(disk, file, text))
+        if (!before->empty() && !disk.Stat(kept).Exists && !PutBytesDurably(disk, kept, *before))
         {
-            return std::unexpected("Steam's list of controller layouts can't be changed");
+            return std::unexpected(UnchangedLayouts);
+        }
+
+        // Steam may have written its own meanwhile, another game's layout in it: that stays, and this is for another time.
+        if (TextOf(disk, file) != before)
+        {
+            SDL_Log("Steam Deck: %s was changed by another program just now", ToUtf8(file).c_str());
+            return std::unexpected("Steam is changing its list of controller layouts");
+        }
+
+        if (!Replace(disk, file, text))
+        {
+            return std::unexpected(UnchangedLayouts);
         }
 
         SDL_Log("Steam Deck: %s changed", ToUtf8(file).c_str());
@@ -831,9 +893,15 @@ auto MCSteamDeck::WithLayout(std::string_view text, std::string_view key, bool o
         return std::unexpected(std::string(UnknownForm));
     }
 
-    const auto found =
-        std::ranges::find_if(games->Games, [key](const MCGame& game) { return SameWord(game.Key, key); });
+    const auto named = [key](const MCGame& game) { return SameWord(game.Key, key); };
+    const auto found = std::ranges::find_if(games->Games, named);
     std::string changed(text);
+
+    // The game twice: which one Steam goes by isn't known.
+    if (std::ranges::count_if(games->Games, named) > 1)
+    {
+        return std::unexpected(std::string(UnknownForm));
+    }
 
     if (found == games->Games.end())
     {
@@ -886,18 +954,6 @@ auto MCSteamDeck::WithoutLayout(std::string_view text, std::string_view key) -> 
     return MCChosen{.Text = std::move(changed)};
 }
 
-bool MCSteamDeck::MayName(std::string_view text)
-{
-    if (IsBlank(text))
-    {
-        return false;
-    }
-
-    const std::optional<MCGames> games = ReadGames(text);
-    return !games.has_value() ||
-           std::ranges::any_of(games->Games, [](const MCGame& game) { return game.Names(LayoutName); });
-}
-
 auto MCSteamDeck::ReadShortcuts(std::string_view bytes) -> std::expected<std::vector<MCShortcut>, std::string>
 {
     std::vector<MCShortcut> shortcuts;
@@ -937,7 +993,11 @@ auto MCSteamDeck::ReadShortcuts(std::string_view bytes) -> std::expected<std::ve
     };
 
     // The file is one block, "shortcuts", with a block for each.
-    if (binary.Byte() != MCBinary::Block || !binary.Words().has_value() || !binary.Fields(readShortcut))
+    const bool whole = binary.Byte() == MCBinary::Block &&
+                       SameWord(binary.Words().value_or(std::string()), ShortcutsBlock) && binary.Fields(readShortcut);
+
+    // The file itself ends as a block does, which not every program that writes one adds.
+    if (!whole || (!binary.AtEnd() && (binary.Byte() != MCBinary::BlockEnd || !binary.AtEnd())))
     {
         return std::unexpected("Steam's list of games added by hand isn't in a form Redux HD knows");
     }
@@ -1026,7 +1086,8 @@ std::string MCSteamDeck::AddAddress(const std::filesystem::path& entry)
 
 std::expected<void, std::string> MCSteamDeck::AskSteam(const std::string& address)
 {
-    const int mark = open(AddMark, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, AddMarkMode);
+    // Never waited for, whatever another program has put there.
+    const int mark = open(AddMark, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, AddMarkMode);
 
     if (mark < 0)
     {
@@ -1055,16 +1116,31 @@ std::expected<void, std::string> MCSteamDeck::AskSteam(const std::string& addres
     return {};
 }
 
-bool MCSteamDeck::InSteam(MCUpdateDisk& disk, const MCPlaces& places)
+std::optional<bool> MCSteamDeck::InSteam(MCUpdateDisk& disk, const MCPlaces& places)
 {
-    return places.StartedBySteam ||
-           std::ranges::any_of(FoldersIn(places.Steam / AccountsFolder),
-                               [&](const std::filesystem::path& number)
-                               {
-                                   return !NamesInSteam(disk, places.Steam / AccountsFolder / number / AccountsOwn,
-                                                        places.AppImage)
-                                               .empty();
-                               });
+    if (places.StartedBySteam)
+    {
+        return true;
+    }
+
+    // Steam adds a game for who's signed in: another's shortcut doesn't give them one.
+    const std::string now = AccountNow(disk, places);
+    bool unread = false;
+
+    for (const std::filesystem::path& number :
+         now.empty() ? FoldersIn(places.Steam / AccountsFolder) : std::vector{FromUtf8(now)})
+    {
+        const auto names = NamesInSteam(disk, places.Steam / AccountsFolder / number / AccountsOwn, places.AppImage);
+
+        if (names && !names->empty())
+        {
+            return true;
+        }
+
+        unread = unread || !names;
+    }
+
+    return unread ? std::nullopt : std::optional(false);
 }
 
 auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSteams, const MCAskSteam& ask)
@@ -1093,17 +1169,31 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
         return std::unexpected("Steam's folder can't be written to");
     }
 
+    // What's told is of the account signed in now, where Steam says which and it keeps layouts here.
+    const std::string now = AccountNow(disk, places);
+    const bool known = std::ranges::contains(accounts, now, &MCAccount::Number);
     std::string failed;
     bool given = false;
     bool own = false;
 
     for (const MCAccount& account : accounts)
     {
-        const std::vector<std::string> names = NamesInSteam(disk, account.Own, places.AppImage);
-        // The game's own name comes last: it's the game's only where Steam has it under no other.
+        // The game's own name is the one it's added under: the game's only where Steam has it under no other.
+        std::vector<std::string> names = NamesInSteam(disk, account.Own, places.AppImage).value_or({});
+
+        if (names.empty())
+        {
+            names.emplace_back(GameName);
+        }
+
         const std::expected<std::vector<MCEntry>, std::string> entries =
-            Change(disk, account, WithGameName(names), [overSteams](std::string_view text, std::string_view key)
+            Change(disk, account, names, [overSteams](std::string_view text, std::string_view key)
                    { return WithLayout(text, key, overSteams); });
+
+        if (known && account.Number != now)
+        {
+            continue;
+        }
 
         if (!entries)
         {
@@ -1111,9 +1201,8 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
             continue;
         }
 
-        const auto played = *entries | std::views::take(std::max<size_t>(names.size(), 1));
-        given = given || std::ranges::contains(played, MCEntry::Done);
-        own = own || std::ranges::contains(played, MCEntry::PlayersOwn);
+        given = given || std::ranges::contains(*entries, MCEntry::Done);
+        own = own || std::ranges::contains(*entries, MCEntry::PlayersOwn);
     }
 
     // One account's own layout says nothing of another whose list couldn't be changed.
@@ -1124,7 +1213,12 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
 
     MCSet set{.PlayersOwn = !given};
 
-    if (ask && !InSteam(disk, places))
+    if (const std::optional<bool> there = ask ? InSteam(disk, places) : true; !there.has_value())
+    {
+        // Added again, it could be there twice: the player looks.
+        set.NotAdded = true;
+    }
+    else if (!*there)
     {
         const std::expected<void, std::string> added = Add(disk, places, ask);
         set.Added = added.has_value();
@@ -1145,19 +1239,16 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
 std::expected<void, std::string> MCSteamDeck::TakeOut(MCUpdateDisk& disk, const MCPlaces& places)
 {
     std::string failed;
-    bool named = false;
 
     for (const MCAccount& account : Accounts(places))
     {
-        if (const auto entries =
-                Change(disk, account, WithGameName(NamesInSteam(disk, account.Own, places.AppImage)), WithoutLayout);
-            !entries)
-        {
-            failed = entries.error();
-        }
+        const auto names = NamesInSteam(disk, account.Own, places.AppImage);
+        const auto entries = Change(disk, account, WithGameName(names.value_or({})), WithoutLayout);
 
-        const std::expected<std::string, std::string> left = TextOf(disk, account.Layouts / ChosenName);
-        named = named || !left || MayName(*left);
+        if (!names || !entries)
+        {
+            failed = !names ? names.error() : entries.error();
+        }
     }
 
     if (!failed.empty())
@@ -1165,24 +1256,16 @@ std::expected<void, std::string> MCSteamDeck::TakeOut(MCUpdateDisk& disk, const 
         return std::unexpected(failed);
     }
 
-    if (const std::filesystem::path ours = places.Steam / TemplatesFolder / LayoutName; named)
-    {
-        SDL_Log("Steam Deck: %s stays: another entry in Steam names it", ToUtf8(ours).c_str());
-    }
-    else if (disk.Stat(ours).Exists && !disk.Remove(ours))
-    {
-        SDL_Log("Steam Deck: %s can't be deleted", ToUtf8(ours).c_str());
-        return std::unexpected("Steam's folder can't be written to");
-    }
-
-    SDL_Log("Steam Deck: the game's layout is out of Steam");
+    // The layout's file stays, as one a player may choose: an entry of theirs that names it always has it.
+    SDL_Log("Steam Deck: the game no longer has its layout in Steam");
     return {};
 }
 
 MCSteamDeckSetup::MCSystem MCSteamDeck::MakeSystem(MCPlaces places, MCAskSteam ask)
 {
     using MCSteamDeckSetup::MCDone;
-    const bool inSteam = InSteam(*MakeDisk(), places);
+    // Said to be added only where it's known not to be there.
+    const bool inSteam = InSteam(*MakeDisk(), places).value_or(true);
     return {.InSteam = inSteam,
             .Turn = [places, ask = std::move(ask), asked = false](bool on) mutable -> std::expected<MCDone, std::string>
             {

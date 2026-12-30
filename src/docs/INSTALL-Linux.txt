@@ -54,12 +54,14 @@ On a Steam Deck
 
 3. Restart the Steam Deck. In Gaming Mode, start MechCommander Redux HD from your library.
 
-Aim with the right trackpad and click with R2. Hold L1 to run or L4 to jump, then click
-where to go. Hold L2 for the rest. Steam shows every button in the game's controller
-settings.
+Aim with the right trackpad and click with R2. To run, hold L1, click where to go with R2,
+then let go of L1. L4 jumps the same way. For an aimed shot, press and hold the left
+trackpad, then click the target. Hold L2 for the rest. Steam shows every button in the
+game's controller settings.
 
-The game keeps a controller layout you chose for it in Steam. To use the one made for it,
-open its controller settings in Steam and choose MechCommander Redux HD under Templates.
+The game keeps a controller layout of your own, or a community one, that you chose for it in
+Steam. To use the one made for it, open its controller settings in Steam and choose
+MechCommander Redux HD under Templates.
 
 To turn the controls off or on later, open PREFERENCES on the main menu and choose Controls.
 They use the game's DEFAULTS keys, not LAPTOP or keys you changed.

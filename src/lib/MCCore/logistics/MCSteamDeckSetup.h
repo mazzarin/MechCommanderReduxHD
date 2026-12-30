@@ -24,8 +24,8 @@ enum class MCSteamDeckControls : int32_t
 /// <summary>The player's answer: whether the game's controls are in Steam.</summary>
 extern MCSteamDeckControls GSteamDeckControls;
 
-/// <summary>Whether the player has them on.</summary>
-bool SteamDeckControlsOn();
+/// <summary>Whether <paramref name="controls"/>, the player's answer, has them on.</summary>
+bool SteamDeckControlsOn(MCSteamDeckControls controls = GSteamDeckControls);
 
 namespace MCSteamDeckSetup
 {
@@ -89,6 +89,9 @@ namespace MCSteamDeckSetup
     /// </summary>
     void Frame();
 
-    /// <summary>Turned on or off in Preferences, and kept (ACCEPT): done now, and said once the screen has closed.</summary>
-    void Chosen();
+    /// <summary>
+    /// Turned on or off in Preferences, and kept (ACCEPT): done now, and said once the screen has closed. Where it can't be,
+    /// they're as <paramref name="before"/>.
+    /// </summary>
+    void Chosen(MCSteamDeckControls before);
 }

@@ -35,6 +35,8 @@
 #ifndef _WIN32
 #include "../MCSteamDeck.h"
 #include "MCTestVariable.h"
+
+#include <unistd.h>
 #endif
 
 namespace
@@ -94,9 +96,10 @@ TEST_CASE("Steam Deck: every key of the layout is one the game listens to")
 
     for (const uint32_t key : MCKeyBindings::Defaults())
     {
-        if (key != MCKeyBindings::NoKey)
+        // Pressed alone: a command that needs Shift, Ctrl or Alt too isn't the button's.
+        if (key != MCKeyBindings::NoKey && (key & MCKeyBindings::ModifierBits) == 0)
         {
-            commands.insert(key & ~MCKeyBindings::ModifierBits);
+            commands.insert(key);
         }
     }
 
@@ -227,16 +230,17 @@ namespace
                                       });
         }
 
-        /// <summary>Every file under the scratch folder and what's in it.</summary>
-        std::map<std::string, std::string> Files() const
+        /// <summary>Every file under the scratch folder, what's in it and when it was written.</summary>
+        std::map<std::string, std::pair<std::string, std::filesystem::file_time_type>> Files() const
         {
-            std::map<std::string, std::string> files;
+            std::map<std::string, std::pair<std::string, std::filesystem::file_time_type>> files;
 
             for (const auto& entry : std::filesystem::recursive_directory_iterator(_Folder.Path()))
             {
                 if (entry.is_regular_file())
                 {
-                    files[entry.path().lexically_relative(_Folder.Path()).string()] = Read(entry.path());
+                    files[entry.path().lexically_relative(_Folder.Path()).string()] = {Read(entry.path()),
+                                                                                       entry.last_write_time()};
                 }
             }
 
@@ -336,12 +340,20 @@ TEST_CASE("Steam Deck: a list of layouts in no form known is left alone")
          {"\"controller_config\"\n{\n", "\"controller_config\"", "\"other\"\n{\n}\n", "{\n}\n", "\"controller_config",
           "\"controller_config\"\n{\n\t\"a\"\n}\n", "\"controller_config\"\n{\n}\n}\n",
           "\"controller_config\"\n{\n\t{\n\t}\n}\n", "\"controller_config\"\n{\n}\n\"more\"\n{\n}\n",
+          "\"controller_config\"\n{\n\t\"a\\c\"\n\t{\n\t}\n}\n",
+          "\"controller_config\"\n{\n\t\"a\"\n\t{\n\t}\n\t[$DECK]\n}\n",
           "\"controller_config\"\n{\n\t\"a\"\n\t{\n\t\t\"template\"\n\t}\n}\n"})
     {
         MCTest::Scope scope(text);
         CHECK(!MCSteamDeck::WithLayout(text, Key).has_value());
         CHECK(!MCSteamDeck::WithoutLayout(text, Key).has_value());
     }
+
+    // The game twice: neither is changed.
+    CHECK(!MCSteamDeck::WithLayout("\"controller_config\"\n{\n\t\"MechCommander Redux HD\"\n\t{\n\t}\n\t"
+                                   "\"mechcommander redux hd\"\n\t{\n\t}\n}\n",
+                                   Key)
+               .has_value());
 
     // Blocks in blocks past any Steam writes end the reading, not the game.
     std::string deep = "\"controller_config\"\n{\n\"a\" {";
@@ -395,7 +407,7 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
 {
     MCDeck deck("once");
     MCDeck::Write(deck.Chosen(), Two);
-    CHECK(!MCSteamDeck::InSteam(*deck.Disk, deck.Places));
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == false);
     const auto set = deck.SetUp();
     REQUIRE(set.has_value());
     CHECK(set->Added);
@@ -414,7 +426,7 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
     // Steam has it now: a new version's layout goes in, and nothing else is written or asked.
     MCDeck::Write(deck.ShortcutsFile(),
                   Shortcuts({{MCSteamDeck::GameName, std::format("\"{}\"", deck.Places.AppImage.string()), ""}}));
-    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places));
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == true);
     const auto before = deck.Files();
     REQUIRE(deck.SetUp().has_value());
     CHECK(deck.Files() == before);
@@ -423,10 +435,11 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
     REQUIRE(MCSteamDeck::SetUp(*deck.Disk, deck.Places, false, nullptr).has_value());
     CHECK_EQ(Read(deck.Templates() / LayoutFile), std::string("a newer layout"));
 
-    // Out: every list as it was, the player's first copy still there, the game still Steam's to remove.
+    // Out: every list as it was, the player's first copy still there, the layout still one to choose and the game still
+    // Steam's to remove.
     REQUIRE(MCSteamDeck::TakeOut(*deck.Disk, deck.Places).has_value());
     CHECK_EQ(Read(deck.Chosen()), std::string(Two));
-    CHECK(!std::filesystem::exists(deck.Templates() / LayoutFile));
+    CHECK(std::filesystem::exists(deck.Templates() / LayoutFile));
     CHECK(std::filesystem::exists(entry));
     REQUIRE(MCSteamDeck::TakeOut(*deck.Disk, deck.Places).has_value());
 }
@@ -450,7 +463,8 @@ TEST_CASE("Steam Deck: a game added by hand gets the layout under the name Steam
     const std::string chosen = Read(deck.Chosen());
     CHECK(chosen.contains("\"redux hdappimage\""));
     CHECK(chosen.contains("\"wrapped\""));
-    CHECK(chosen.contains("\"mechcommander redux hd\""));
+    // The name it's added under isn't its own here: a game that has it keeps what it has.
+    CHECK(!chosen.contains(std::format("\"{}\"", Key)));
     CHECK(!chosen.contains("\"not it\""));
     CHECK(!chosen.contains("\"backup\""));
     CHECK(!chosen.contains("\"older\""));
@@ -549,7 +563,7 @@ TEST_CASE("Steam Deck: the menus' side sets up, renews and takes out, and asks S
     CHECK(system.Turn(true).value() == MCSteamDeckSetup::MCDone::Set);
     CHECK_EQ(asked, 1);
     CHECK(system.Turn(false).has_value());
-    CHECK(!std::filesystem::exists(deck.Templates() / LayoutFile));
+    CHECK(!Read(deck.Chosen()).contains(LayoutFile));
     CHECK(system.Turn(true).value() == MCSteamDeckSetup::MCDone::Set);
     CHECK_EQ(asked, 1);
 
@@ -570,19 +584,9 @@ TEST_CASE("Steam Deck: the menus' side sets up, renews and takes out, and asks S
     CHECK(MCSteamDeck::MakeSystem(silent.Places, refused).Turn(true).value() == MCSteamDeckSetup::MCDone::NotAdded);
 }
 
-TEST_CASE("Steam Deck: taken out, the layout's file stays while another entry names it or may")
+TEST_CASE("Steam Deck: taken out, what can't be changed is told of and the rest is as it was")
 {
-    // The game was set up under a name it no longer has.
-    MCDeck deck("renamed");
-    MCDeck::Write(deck.ShortcutsFile(), Shortcuts({{"Old", deck.Places.AppImage.string(), ""}}));
-    REQUIRE(deck.SetUp().has_value());
-    MCDeck::Write(deck.ShortcutsFile(), Shortcuts({{"New", deck.Places.AppImage.string(), ""}}));
-    REQUIRE(MCSteamDeck::TakeOut(*deck.Disk, deck.Places).has_value());
-    CHECK(Read(deck.Chosen()).contains("\"old\""));
-    CHECK(!Read(deck.Chosen()).contains(std::format("\"{}\"", Key)));
-    CHECK(std::filesystem::exists(deck.Templates() / LayoutFile));
-
-    // One account's list can't be read: the other's is as it was, and the file stays.
+    // One account's list can't be read: the other's is as it was, and the layout is there for the one that may name it.
     MCDeck two("one-unreadable", {"1", "2"});
     MCDeck::Write(two.Chosen("2"), Two);
     REQUIRE(two.SetUp().has_value());
@@ -591,6 +595,58 @@ TEST_CASE("Steam Deck: taken out, the layout's file stays while another entry na
     CHECK_EQ(Read(two.Chosen("2")), std::string(Two));
     CHECK_EQ(Read(two.Chosen("1")), std::string("\"controller_config\"\n{\n"));
     CHECK(std::filesystem::exists(two.Templates() / LayoutFile));
+
+    // The names it has in Steam can't be read, so one may still have it.
+    MCDeck unread("shortcuts-unread");
+    REQUIRE(unread.SetUp().has_value());
+    MCDeck::Write(unread.ShortcutsFile(), "not Steam's");
+    CHECK(!MCSteamDeck::TakeOut(*unread.Disk, unread.Places).has_value());
+}
+
+TEST_CASE("Steam Deck: with shortcuts that can't be read, Steam isn't asked to add the game again")
+{
+    MCDeck deck("shortcuts-cut");
+    const std::string bytes = Shortcuts({{"Mine", deck.Places.AppImage.string(), ""}});
+    MCDeck::Write(deck.ShortcutsFile(), std::string_view(bytes).substr(0, bytes.size() / 2));
+    CHECK(!MCSteamDeck::InSteam(*deck.Disk, deck.Places).has_value());
+    const auto set = deck.SetUp();
+    REQUIRE(set.has_value());
+    CHECK(set->NotAdded);
+    CHECK(deck.Asked.empty());
+
+    // Another file of the same form isn't Steam's list, nor is one with more after its end.
+    std::string other = bytes;
+    other.replace(1, std::string_view("shortcuts").size(), "otherwise");
+    CHECK(!MCSteamDeck::ReadShortcuts(other).has_value());
+    CHECK(!MCSteamDeck::ReadShortcuts(bytes + "more").has_value());
+}
+
+TEST_CASE("Steam Deck: with two accounts, the one signed in is added to and told of")
+{
+    // 76561197960265728 and the account's number are its Steam number.
+    constexpr std::string_view SignedIn = "\"users\"\n{\n\t\"76561197960265729\"\n\t{\n\t\t\"AccountName\"\t\t\"a\"\n"
+                                          "\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561197960265730\"\n\t{\n"
+                                          "\t\t\"AccountName\"\t\t\"b\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n";
+    MCDeck deck("two-accounts", {"1", "2"});
+    MCDeck::Write(deck.Places.Steam / "config/loginusers.vdf", SignedIn);
+    MCDeck::Write(deck.ShortcutsFile("1"), Shortcuts({{"Mine", deck.Places.AppImage.string(), ""}}));
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == false);
+    const auto set = deck.SetUp();
+    REQUIRE(set.has_value());
+    CHECK(set->Added);
+    CHECK_EQ(deck.Asked.size(), size_t{1});
+    CHECK(Read(deck.Chosen("1")).contains("\"mine\""));
+    CHECK(Read(deck.Chosen("2")).contains(std::format("\"{}\"", Key)));
+
+    // The first's layout can't stand for the second's own, nor for a list of the second's that can't be read.
+    MCDeck::Write(deck.Chosen("2"), One("\"autosave\"\t\t\"1\""));
+    CHECK(deck.SetUp().value().PlayersOwn);
+    MCDeck::Write(deck.Chosen("2"), "\"controller_config\"\n{\n");
+    CHECK(!deck.SetUp().has_value());
+
+    // Steam's file not saying who, any account's shortcut is the game's.
+    MCDeck::Write(deck.Places.Steam / "config/loginusers.vdf", "\"users\"\n{\n}\n");
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == true);
 }
 
 TEST_CASE("Steam Deck: a list that's a link stays one, keeps its mode, and is left alone when it's read-only")
@@ -605,6 +661,12 @@ TEST_CASE("Steam Deck: a list that's a link stays one, keeps its mode, and is le
     CHECK_EQ(Read(real), MCSteamDeck::WithLayout(Two, Key)->Text);
     CHECK(std::filesystem::status(real).permissions() ==
           (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write));
+
+    // Root may write it all the same.
+    if (geteuid() == 0)
+    {
+        return;
+    }
 
     MCDeck locked("read-only");
     MCDeck::Write(locked.Chosen(), Two);
@@ -902,6 +964,20 @@ TEST_CASE_ISOLATED("game: CONTROLS has a Steam Deck's switch there alone, done b
     RunFrames();
     CHECK_EQ(steam.Turned.size(), size_t{1});
     CHECK(!MCRmlDialogs::Shown());
+    CHECK_EQ(KeptAnswer(), 2);
+
+    // Off, and Steam's files can't be changed: they're as they were.
+    steam.Answers = std::unexpected("Steam's folder can't be written to");
+    prefs = OpenControls();
+    REQUIRE(MCRemadeTest::ClickChoice(*prefs, RowId, OffChoice));
+    REQUIRE(MCRemadeTest::Press(*prefs, "accept"));
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    RunFrames();
+    CHECK(MCRmlDialogs::Shown());
+    MCTestGuest::PressDialogOk();
+    CHECK_EQ(KeptAnswer(), 2);
+    steam.Turned.pop_back();
+    steam.Answers = MCDone::Set;
     prefs = OpenControls();
     REQUIRE(MCRemadeTest::ClickChoice(*prefs, RowId, OffChoice));
     REQUIRE(MCRemadeTest::Press(*prefs, "accept"));

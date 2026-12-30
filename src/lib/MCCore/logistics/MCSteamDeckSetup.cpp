@@ -46,16 +46,16 @@ namespace
 
     /// <summary>
     /// The controls turned to <see cref="GSteamDeckControls"/>, and what's to be said of it. When that fails they're as
-    /// they were: Preferences tries again.
+    /// <paramref name="before"/>: Preferences tries again.
     /// </summary>
-    void Turn()
+    void Turn(MCSteamDeckControls before)
     {
         const bool on = SteamDeckControlsOn();
         const std::expected<MCDone, std::string> done = System->Turn(on);
 
         if (!done)
         {
-            GSteamDeckControls = on ? MCSteamDeckControls::Off : MCSteamDeckControls::On;
+            GSteamDeckControls = before;
             ToSay = std::format(MCSteamDeckSetup::FailedFormat, done.error());
             return;
         }
@@ -73,16 +73,16 @@ namespace
         // NOT NOW leaves Steam as it is, with nothing to say.
         if (answer == MCSteamDeckControls::On)
         {
-            Turn();
+            Turn(MCSteamDeckControls::Off);
         }
 
         SavePrefs();
     }
 }
 
-bool SteamDeckControlsOn()
+bool SteamDeckControlsOn(MCSteamDeckControls controls)
 {
-    return GSteamDeckControls == MCSteamDeckControls::On || GSteamDeckControls == MCSteamDeckControls::JustOn;
+    return controls == MCSteamDeckControls::On || controls == MCSteamDeckControls::JustOn;
 }
 
 void MCSteamDeckSetup::SetSystem(std::optional<MCSystem> system)
@@ -139,10 +139,10 @@ void MCSteamDeckSetup::Frame()
                         .UntilAnswered = true});
 }
 
-void MCSteamDeckSetup::Chosen()
+void MCSteamDeckSetup::Chosen(MCSteamDeckControls before)
 {
     if (Available())
     {
-        Turn();
+        Turn(before);
     }
 }

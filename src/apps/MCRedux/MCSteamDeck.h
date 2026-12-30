@@ -76,9 +76,6 @@ namespace MCSteamDeck
     /// <summary>The same without the entry of <paramref name="key"/>, where it names our layout: Steam's own is back.</summary>
     std::expected<MCChosen, std::string> WithoutLayout(std::string_view text, std::string_view key);
 
-    /// <summary>Whether any game's entry in <paramref name="text"/> names our layout, or may: it can't be read.</summary>
-    bool MayName(std::string_view text);
-
     /// <summary>A game added to Steam by hand, as its shortcuts.vdf has it.</summary>
     struct MCShortcut
     {
@@ -130,8 +127,11 @@ namespace MCSteamDeck
     /// <summary>Asks Steam as steamos-add-to-steam does: its mark that the address is this machine's own, then steam itself.</summary>
     std::expected<void, std::string> AskSteam(const std::string& address);
 
-    /// <summary>Whether Steam has the game: an account's shortcut starts its file, or started this copy.</summary>
-    bool InSteam(MCUpdateDisk& disk, const MCPlaces& places);
+    /// <summary>
+    /// Whether Steam has the game for who's signed in (or for anyone, where Steam doesn't say who): a shortcut starts its
+    /// file, or started this copy. None when their shortcuts can't be read.
+    /// </summary>
+    std::optional<bool> InSteam(MCUpdateDisk& disk, const MCPlaces& places);
 
     /// <summary>What a setup did.</summary>
     struct MCSet
@@ -154,8 +154,8 @@ namespace MCSteamDeck
                                             const MCAskSteam& ask);
 
     /// <summary>
-    /// Takes the layout out of Steam again: the game has Steam's own, or the player's. Its file stays while another entry
-    /// names it (the game under a name it no longer has). The game stays in Steam, where the player removes it.
+    /// Takes the layout out of Steam again: the game has Steam's own, or the player's. Its file stays among Steam's
+    /// templates, where a player may choose it, and the game stays in Steam: the player removes it there.
     /// </summary>
     std::expected<void, std::string> TakeOut(MCUpdateDisk& disk, const MCPlaces& places);
 

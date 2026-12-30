@@ -78,10 +78,10 @@ namespace
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
     /// <summary>
-    /// Port-only (Redux HD): whether STEAM DECK CONTROLS were on as it opened: Steam's files change when it's kept with
-    /// them otherwise.
+    /// Port-only (Redux HD): STEAM DECK CONTROLS as it opened: Steam's files change when it's kept with them turned on or
+    /// off since.
     /// </summary>
-    std::optional<bool> SteamDeckWasOn;
+    std::optional<MCSteamDeckControls> SteamDeckWas;
 
     /// <summary>
     /// Port-only (Redux HD): whether Preferences is open with settings CANCEL puts back (from Save to Keep or Restore),
@@ -1084,7 +1084,7 @@ int MCSettingsModel::LevelPercent(const MCSetting& setting, int level)
 void MCSettingsModel::Opened(bool inMission)
 {
     ReportsChanged = false;
-    SteamDeckWasOn = SteamDeckControlsOn();
+    SteamDeckWas = GSteamDeckControls;
 
     if (!inMission)
     {
@@ -1147,7 +1147,7 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GSteamDeckControls = saved.SteamDeck;
     MCHdSettings::Restore(saved.Hd);
     ReportsChanged = false;
-    SteamDeckWasOn.reset();
+    SteamDeckWas.reset();
     PutBackOpen = false;
 
     // Full screen switched meanwhile stays as it is, kept now with the settings as they were.
@@ -1176,9 +1176,15 @@ uint64_t MCSettingsModel::Keep()
         MCTelemetry::Chosen();
     }
 
-    if (std::exchange(SteamDeckWasOn, std::nullopt).value_or(SteamDeckControlsOn()) != SteamDeckControlsOn())
+    if (const std::optional<MCSteamDeckControls> was = std::exchange(SteamDeckWas, std::nullopt); was.has_value())
     {
-        MCSteamDeckSetup::Chosen();
+        // Off and on again is no change: they're as they were, JustOn too.
+        if (const MCSteamDeckControls now = std::exchange(GSteamDeckControls, *was);
+            SteamDeckControlsOn(now) != SteamDeckControlsOn(*was))
+        {
+            GSteamDeckControls = now;
+            MCSteamDeckSetup::Chosen(*was);
+        }
     }
 
     PutBackOpen = false;
