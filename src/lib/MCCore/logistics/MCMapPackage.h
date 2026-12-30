@@ -9,6 +9,7 @@
 // mc_tests tests it on every platform.
 
 #include "lib/MCSha256.h"
+#include "logistics/MCPackedFiles.h"
 #include "mission/MCCampaignSource.h"
 
 #include <cstdint>
@@ -111,11 +112,7 @@ namespace MCMapPackage
         bool operator==(const MCList&) const = default;
     };
 
-    struct MCMapFile
-    {
-        std::string Path;
-        std::vector<uint8_t> Bytes;
-    };
+    using MCMapFile = MCPackedFiles::MCPackedFile;
 
     /// <summary>A package, whole and checked: every file is as its list says.</summary>
     struct MCPackage

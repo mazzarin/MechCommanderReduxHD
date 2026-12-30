@@ -1080,7 +1080,7 @@ int main(int argc, char** argv)
     const std::vector<std::string_view> arguments(utf8Arguments.begin(), utf8Arguments.end());
 
     // Wherever it stands: --data may come before it.
-    if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
+    if (std::ranges::contains(arguments, MAP_COMMAND_OPTION) || std::ranges::contains(arguments, MOD_COMMAND_OPTION))
     {
         return RunMapCommand();
     }

@@ -232,6 +232,7 @@
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MissionWriteBack.cpp" />
+    <ClCompile Include="ModCommand.cpp" />
     <ClCompile Include="MoverObject.cpp" />
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
@@ -1271,6 +1272,15 @@
     <ClCompile Include="$(MCLibDir)MCCore\logistics\MCMapPackage.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCModChanges.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCModPackage.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCPackedFiles.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\platform\MCSafePath.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1282,6 +1292,9 @@
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCCampaignFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCModChanges.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCModPackage.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCPackedFiles.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCSafePath.h" />
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCSha256.h" />
   </ItemGroup>

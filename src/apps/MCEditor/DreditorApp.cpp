@@ -208,14 +208,15 @@ std::optional<int> DreditorApp::runCommandLine()
 {
     const std::vector<std::string> words = commandLineWords();
 
-    if (!std::ranges::contains(words, MAP_COMMAND_OPTION))
+    const std::vector<std::string_view> views(words.begin(), words.end());
+
+    if (!isEditorCommand(views))
     {
         return std::nullopt;
     }
 
     attachOutput();
     collectEditorMessages();
-    const std::vector<std::string_view> views(words.begin(), words.end());
 
     try
     {

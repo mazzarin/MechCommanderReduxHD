@@ -195,7 +195,9 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCo
                    ${MC_ABL_COMPILER} ${MC_SRC}/lib/MCCore/mission/MCMissionScripts.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCCampaignFiles.cpp
-                   ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCModChanges.cpp ${MC_SRC}/lib/MCCore/logistics/MCModPackage.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCPackedFiles.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCBuildingLabels.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp

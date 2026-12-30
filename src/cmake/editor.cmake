@@ -26,7 +26,7 @@ foreach(name BrushTool BuildingLooks BuildingSettingsEdit CampaignCheck Campaign
              MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MarkedMatch MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
              OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
-             MissionStock MissionText MissionTextFile MissionWriteBack
+             MissionStock MissionText MissionTextFile MissionWriteBack ModCommand
              MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary ObjectSettingsAction Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName ScriptMistake SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape TakenReferences Thumbnail TileLibrary

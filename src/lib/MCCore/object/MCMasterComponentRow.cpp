@@ -244,8 +244,6 @@ auto MCMasterComponent::InitExcel(std::string_view dataLine, float weaponRangeFa
 
 std::vector<MCMasterComponent> MCMasterComponentsOf(std::string_view table)
 {
-    // The header line, the four special ids, a line skipped and the column titles, as InitMasterComponentListExcel's.
-    constexpr size_t LinesBeforeRows = 7;
     std::vector<MCMasterComponent> components(static_cast<size_t>(MaxMasterComponentRows));
     size_t row = 0;
 
@@ -257,7 +255,7 @@ std::vector<MCMasterComponent> MCMasterComponentsOf(std::string_view table)
         text.remove_suffix(text.ends_with('\r') ? 1 : 0);
 
         // A row InitExcel doesn't know the form of is as far as it was read, as the game has it.
-        if (line >= LinesBeforeRows)
+        if (line >= ComponentRowsStart)
         {
             components[row++].InitExcel(text, 1.0f, 1.0f);
         }

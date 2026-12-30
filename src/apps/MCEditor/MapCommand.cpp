@@ -388,6 +388,11 @@ std::string_view mapCommandUsage()
     return USAGE;
 }
 
+bool isEditorCommand(std::span<const std::string_view> words)
+{
+    return std::ranges::contains(words, MAP_COMMAND_OPTION) || std::ranges::contains(words, MOD_COMMAND_OPTION);
+}
+
 MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
 {
     MapCommandLine line;
@@ -419,7 +424,8 @@ void setMapCommandFolder(const std::filesystem::path& folder)
 int runMapCommand(std::span<const std::string> arguments, std::ostream& out)
 {
     const bool json = std::ranges::contains(arguments, "--json");
-    const CommandReport report = run(arguments);
+    const CommandReport report =
+        std::ranges::contains(arguments, MOD_COMMAND_OPTION) ? modCommand(arguments) : run(arguments);
 
     if (json)
     {

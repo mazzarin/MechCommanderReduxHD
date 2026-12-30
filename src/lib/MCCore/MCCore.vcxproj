@@ -309,7 +309,19 @@
     <ClCompile Include="logistics\MCMenuScreens.cpp" />
     <ClCompile Include="logistics\MCMissionLogisticsBridge.cpp" />
     <ClCompile Include="logistics\MCMissionNames.cpp" />
+    <ClCompile Include="logistics\MCModChanges.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="logistics\MCModPackage.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCOperationVideo.cpp" />
+    <ClCompile Include="logistics\MCPackedFiles.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCPauseScreen.cpp" />
     <ClCompile Include="logistics\MCPlanningActions.cpp" />
     <ClCompile Include="logistics\MCPrefsScreen.cpp" />
@@ -1110,8 +1122,11 @@
     <ClInclude Include="logistics\MCMenuScreens.h" />
     <ClInclude Include="logistics\MCMissionLogisticsBridge.h" />
     <ClInclude Include="logistics\MCMissionNames.h" />
+    <ClInclude Include="logistics\MCModChanges.h" />
+    <ClInclude Include="logistics\MCModPackage.h" />
     <ClInclude Include="logistics\MCOperationVideo.h" />
     <ClInclude Include="logistics\MCOptionRow.h" />
+    <ClInclude Include="logistics\MCPackedFiles.h" />
     <ClInclude Include="logistics\MCPauseScreen.h" />
     <ClInclude Include="logistics\MCPlanningActions.h" />
     <ClInclude Include="logistics\MCPrefsScreen.h" />
