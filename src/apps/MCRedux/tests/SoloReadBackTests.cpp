@@ -280,18 +280,26 @@ namespace
         size_t keptPlaces = 0;
     };
 
-    /// <summary>Copies <paramref name="document"/>'s mission, the one of <paramref name="room"/>.</summary>
-    SoloCopy CopyOf(const MCEditorTestGame& game, std::string_view room, MapDocument& document)
+    std::string NotesOf(const MapDocument& document)
     {
-        SoloCopy copy{.script = {}, .own = {}, .notes = {}, .isLost = document.isScriptLost, .mistake = {}};
-        copy.keptPlaces = static_cast<size_t>(
-            std::ranges::count_if(document.map->movers, [](const EditorObject* unit)
-                                  { return static_cast<const MoverObject*>(unit)->keptPlace.has_value(); }));
+        std::string notes;
 
         for (const std::string& note : document.readBackNotes.value_or(std::vector<std::string>()))
         {
-            copy.notes += note + "\n";
+            notes += note + "\n";
         }
+
+        return notes;
+    }
+
+    /// <summary>Copies <paramref name="document"/>'s mission, the one of <paramref name="room"/>.</summary>
+    SoloCopy CopyOf(const MCEditorTestGame& game, std::string_view room, MapDocument& document)
+    {
+        SoloCopy copy{
+            .script = {}, .own = {}, .notes = NotesOf(document), .isLost = document.isScriptLost, .mistake = {}};
+        copy.keptPlaces = static_cast<size_t>(
+            std::ranges::count_if(document.map->movers, [](const EditorObject* unit)
+                                  { return static_cast<const MoverObject*>(unit)->keptPlace.has_value(); }));
 
         const std::string name = std::format("copyof{}", room.substr(0, room.find(' ')));
         const bool saved = document.saveAll(game.MapPath(name), true);
@@ -549,7 +557,7 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has all that
 /// </summary>
 TEST_CASE("Solo read back: the part of a script that a copy carries has the values its lines had")
 {
-    const std::string names = "module mission : integer;\nvar\n  integer x;\n  real[3] aPoint;\n";
+    const std::string names = "module mission : integer;\nvar\n  integer x, y, EndScore;\n  real[3] aPoint;\n";
     const std::string starts = "function init;\ncode\nendfunction;\ncode\n";
     // What a save's script has of those names isn't what its lines had.
     const GameFileReader readCopy = ReaderOf(names + starts + "endmodule.\n");
@@ -592,6 +600,30 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has the valu
     REQUIRE(both.text.has_value());
     CHECK(both.text->contains("x = 1;"));
     CHECK(both.text->contains("Kept = 3;"));
+
+    // A name that starts as the end of a check does.
+    const CarriedPart scored = carriedOf("y = 5;\nEndScore = y;\nx = EndScore;\n");
+    CHECK(scored.isWhole);
+    REQUIRE(scored.text.has_value());
+    CHECK(scored.text->contains("EndScore = y;"));
+    CHECK(scored.text->contains("y = 5;"));
+
+    // One that ends the pass gives nothing in the own part, whose functions can't.
+    const CarriedPart ended = carriedOf("x = 1;\nif (x == 9) then\n  Kept = 3;\n  return (2);\nendif;\n", {"kept"});
+    CHECK(!ended.isWhole);
+    REQUIRE(ended.text.has_value());
+    CHECK(!ended.text->contains("return"));
+
+    // More that give one and ask for it than are looked at.
+    constexpr size_t Pairs = 2'000;
+    std::string pairs;
+
+    for (size_t i = 0; i < Pairs; i++)
+    {
+        pairs += "if (Flag1) then\n  x = 1;\nendif;\nKept = x;\n";
+    }
+
+    CHECK(!carriedOf(pairs, {"kept"}).isWhole);
 }
 
 /// <summary>
@@ -941,13 +973,16 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK(called > worse.script.find("// END SCENARIO"));
     CHECK(called < worse.script.find("return (ScenarioResult);"));
 
-    // A pass that ends in two other ways.
+    // A pass that ends in two other ways, one of which gives a name its value and decides an objective.
     PutSolo(game, "early", AceHunt, AceHuntScript,
             [](std::string&, std::string& script)
             {
+                Put(script, "static integer      ScenarioResult;", "static boolean Late;\r\n            ");
                 Put(script, Returning,
-                    "            if (gametime > 900.0) then\r\n                  return (PLAYER_WIN_SMALL);\r\n"
-                    "            endif;\r\n            if (Flag9) then\r\n                  Flag8 = TRUE;\r\n"
+                    "            if (gametime > 900.0) then\r\n                  Late = TRUE;\r\n"
+                    "                  setObjectiveStatus(0,SUCCESS);\r\n"
+                    "                  return (PLAYER_WIN_SMALL);\r\n"
+                    "            endif;\r\n            if (Late) then\r\n                  Flag8 = TRUE;\r\n"
                     "            endif;\r\n\r\n");
                 Drop(script, "return (ScenarioResult);");
                 Put(script, "endmodule.", "            return (PLAYER_WIN_BIG);\r\n");
@@ -960,6 +995,8 @@ TEST_CASE("Solo read back: a solo mission's copy says what of its script it does
     CHECK(!early.own.contains("return"));
     // The rest goes along.
     CHECK(early.own.contains("Flag8 = TRUE;"));
+    CHECK(early.notes.contains("Your copy keeps how the script decides, but not the checks that end the pass."));
+    CHECK(!early.notes.contains("Your copy keeps how the script decides.\n"));
 
     // One that leaves an objective open where the player's force is lost.
     PutSolo(game, "open", AceHunt, AceHuntScript,
@@ -1049,6 +1086,25 @@ TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too
     CHECK(!copy.isLost);
     CHECK(copy.own.contains("eternal integer Signal;"));
     CHECK_EQ(copy.mistake, "none");
+
+    // Another map maker's: the script has the name, and its own part, which stays as it is, hasn't.
+    constexpr std::string_view Declared = "eternal integer Signal;";
+    std::string own = copy.own;
+    std::string script = copy.script;
+    Drop(own, Declared);
+    Put(script, "static integer      ScenarioResult;", std::string(Declared) + "\r\n            ");
+    WriteBytes(game.DataFolder() / "Missions" / std::format("copyofsignal{}", OWN_SCRIPT_SUFFIX), own);
+    WriteBytes(game.DataFolder() / "Missions" / "copyofsignal.abl", script);
+    MapDocument document;
+    OpenFinished(document, game, "copyofsignal");
+    const std::string notes = NotesOf(document);
+    CHECK(document.isScriptLost);
+    CHECK_EQ(notes.contains("The scripts of the units use 1 variable that this file does not have. The first is "
+                            "\"eternal integer Signal\". Declare it in that file, and open the mission again.")
+                 ? ""
+                 : notes,
+             "");
+    CHECK(!notes.contains("more line"));
 }
 
 /// <summary>

@@ -28,6 +28,11 @@ namespace
     constexpr std::array<std::string_view, 3> DOERS = {"objectchangesides", "objectcreate", "objectsuicide"};
     /// <summary>The most names of functions looked at for the lines that call them: far past any script's.</summary>
     constexpr size_t MOST_NEEDS = 1'000'000;
+    /// <summary>
+    /// The most lines looked at for one that gives a name its value, for all of the names: as far past any script's.
+    /// Those that give one and those that ask for it are kept in pairs, so this bounds them too.
+    /// </summary>
+    constexpr size_t MOST_GIVERS = 1'000'000;
     /// <summary>How a variable is kept that all functions have.</summary>
     constexpr std::string_view SHARED = "eternal";
 
@@ -53,7 +58,7 @@ namespace
     /// <summary>How a line starts that has others in it, and how those that end one do.</summary>
     constexpr std::string_view LOOP = "for";
     constexpr std::array<std::string_view, 6> BLOCKS = {"if", LOOP, "while", "repeat", "switch", "case"};
-    constexpr std::string_view BLOCK_END = "end";
+    constexpr std::array<std::string_view, 5> BLOCK_ENDS = {CHECK_END, "endfor", "endwhile", "endswitch", "endcase"};
     constexpr std::string_view UNTIL = "until";
 
     constexpr std::string_view WHOLE_NUMBER = "integer";
@@ -633,12 +638,25 @@ namespace
             }
         }
 
+        /// <summary>
+        /// Takes the statement at <paramref name="place"/>, but for one that ends the pass, which only the script itself can:
+        /// what it gives isn't in the own part then.
+        /// </summary>
         void takeStatement(const Place& place)
         {
-            if ((place.isStart ? _start : _passes).insert(place.at).second)
+            if (isTaken(place))
             {
-                _newStatements.push_back(place);
+                return;
             }
+
+            if (_original.returnIn(statementAt(place)).has_value())
+            {
+                _isWhole = false;
+                return;
+            }
+
+            (place.isStart ? _start : _passes).insert(place.at);
+            _newStatements.push_back(place);
         }
 
         /// <summary>Takes the statement at <paramref name="giver"/>, which gives one that <paramref name="taker"/> asks for.</summary>
@@ -646,7 +664,7 @@ namespace
         {
             takeStatement(giver);
 
-            if (!giver.isStart)
+            if (!giver.isStart && isTaken(giver))
             {
                 _giversOf[taker.at].insert(giver.at);
                 _takersOf[giver.at].insert(taker.at);
@@ -776,7 +794,8 @@ namespace
                     continue;
                 }
 
-                if (words.front().starts_with(BLOCK_END))
+                // A name can start so too: "EndScore = x;".
+                if (std::ranges::contains(BLOCK_ENDS, words.front()))
                 {
                     given.close();
                     continue;
@@ -915,6 +934,13 @@ namespace
             {
                 const Place& before = *--after;
                 const ScriptStatement& statement = statementAt(before);
+                _giversLooked += isTaken(before) ? 1 : statement.last + 1 - statement.first;
+
+                if (_giversLooked > MOST_GIVERS)
+                {
+                    _isWhole = false;
+                    return;
+                }
 
                 if (before.isStart != place.isStart)
                 {
@@ -1134,6 +1160,7 @@ namespace
         /// <summary>By function, the values it needs from before it is called: those before it have theirs as it is looked at.</summary>
         std::vector<std::set<std::string>> _neededIn;
         size_t _needsLooked = 0;
+        size_t _giversLooked = 0;
         bool _isWhole = true;
         /// <summary>Those whose values aren't taken: in the end, they are of statements that can't be.</summary>
         std::vector<Waiting> _waiting;

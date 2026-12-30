@@ -168,6 +168,21 @@ bool ScriptOutline::sets(const ScriptStatement& statement, std::string_view name
                                });
 }
 
+std::optional<size_t> ScriptOutline::returnIn(const ScriptStatement& statement) const
+{
+    constexpr std::string_view Return = "return";
+
+    for (size_t line = statement.first; line <= statement.last; line++)
+    {
+        if (firstWordOf(_script.lines[line]) == Return)
+        {
+            return line;
+        }
+    }
+
+    return std::nullopt;
+}
+
 void ScriptOutline::addNames(size_t line, bool isConstant)
 {
     const std::vector<std::string> words = scriptWords(_script.lines[line].said);
