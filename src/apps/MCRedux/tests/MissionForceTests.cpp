@@ -1322,11 +1322,13 @@ TEST_CASE("Mission force: a solo mission read back from its files has its force 
     // The game has a second file of Siren, by whose name a copy has that one. A saved game's unit is a packet of the save,
     // the first of them number 0: the copy has its type.
     const std::string second =
-        "FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n\r\n[Mechs]\r\nul NumMechs = 1\r\n\r\n"
+        "FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n\r\n[Mechs]\r\nul NumMechs = 2\r\n\r\n"
         "[Vehicles]\r\nul NumVehicles = 2\r\n\r\n[Mech0]\r\nul PacketNum=1\r\n\r\n"
+        "[Mech1]\r\nst Profile = \"PM108101\"\r\n\r\n"
         "[Warrior0]\r\nst Profile = \"PMW00086\"\r\n\r\n[Warrior1]\r\nst Profile = \"PMW00053\"\r\n\r\n"
         "[Vehicle0]\r\nul PacketNum=0\r\n\r\n[Vehicle1]\r\nul PacketNum=2\r\n\r\nFITend\r\n";
-    // Both have a body that others have too: the Light Transport, and the Commando's other two variants.
+    // The game has a damaged Awesome in a file of its own: the copy has a standard one. The other two have a body that others
+    // have too: the Light Transport, and the Commando's other two variants.
     const std::string commando = "FITini\r\n[General]\r\nst Name=\"COM-W\"\r\nl NameVariant=1\r\n"
                                  "ul Chassis=44\r\nFITend\r\n";
     const std::string armored = "FITini\r\n[Header]\r\nst FileType=\"GroundVehicleProfile\"\r\n[General]\r\n"
@@ -1337,11 +1339,12 @@ TEST_CASE("Mission force: a solo mission read back from its files has its force 
                                   MCEditorTestFiles::SaveOf({second, armored, commando, selling}));
     REQUIRE(document.openMission(RaidMap, false, RaidMap));
     const MCMissionSource sirens = missionOf(*document.map);
-    CHECK((sirens.Force.Units ==
-           std::vector<MCStartingUnit>{{.Type = "Commando W", .Number = 1}, {.Type = "Armored Car", .Number = 1}}));
+    CHECK((sirens.Force.Units == std::vector<MCStartingUnit>{{.Type = "Commando W", .Number = 1},
+                                                             {.Type = "Awesome A", .Number = 1},
+                                                             {.Type = "Armored Car", .Number = 1}}));
     CHECK((sirens.Force.Pilots == std::vector<std::string>{"PMW00086", "SIREN"}));
     CHECK((sirens.Shop.Pilots == std::vector<MCNamedCount>{{"PMW00102", 1}}));
-    CHECK_EQ(told("The player starts with 2 units from a saved game."), 1);
+    CHECK_EQ(told("The player starts with 3 units that are not standard. The first is \"Mech0\"."), 1);
     // The second one's packet is the shop's.
     CHECK_EQ(told("The player starts with 1 thing that your copy cannot have. The first is \"Vehicle1\"."), 1);
     CHECK_EQ(told("The shop sells"), 0);

@@ -832,29 +832,46 @@ namespace
             return name.has_value() && MCPartNamed(parts, *name) == id ? std::move(name) : std::nullopt;
         }
 
-        /// <summary>
-        /// The unit of a starting force that has <paramref name="profile"/>: its type's, its equipment's own, or the type
-        /// alone of a saved game's.
-        /// </summary>
-        std::optional<MCStartingUnit> unitOf(const std::string& profile) const
+        /// <summary>A unit of a starting force.</summary>
+        struct Unit
         {
-            if (const auto saved = _saved.find(profile); saved != _saved.end())
-            {
-                std::optional<std::string> type = savedTypeOf(saved->second);
-                return type.has_value() ? std::optional(MCStartingUnit{.Type = *std::move(type)}) : std::nullopt;
-            }
+            MCStartingUnit unit;
+            /// <summary>Only the type is of the one it was: that one was damaged, or is a saved game's.</summary>
+            bool isTypeAlone = false;
+        };
 
+        /// <summary>
+        /// The unit of a starting force that has <paramref name="profile"/>: its type's, its equipment's own, or for
+        /// another file of a type, and for a saved game's unit, the type alone.
+        /// </summary>
+        std::optional<Unit> unitOf(const std::string& profile) const
+        {
             if (std::optional<std::string> type = typeOf(profile); type.has_value())
             {
-                return MCStartingUnit{.Type = *std::move(type)};
+                return Unit{.unit = {.Type = *std::move(type)}};
             }
 
-            const std::optional<std::string> text = isFileName(profile) ? _stock.profile(profile) : std::nullopt;
-            std::optional<UnitOfProfile> own = text.has_value() ? unitOfProfile(_stock, *text) : std::nullopt;
-            const std::optional<std::string> type = own.has_value() ? typeOf(own->stock) : std::nullopt;
-            return type.has_value()
-                       ? std::optional(MCStartingUnit{.Type = *type, .Equipment = std::move(own->equipment)})
-                       : std::nullopt;
+            const auto saved = _saved.find(profile);
+            const std::optional<std::string> text = saved != _saved.end() ? std::optional(saved->second)
+                                                    : isFileName(profile) ? _stock.profile(profile)
+                                                                          : std::nullopt;
+
+            if (!text.has_value())
+            {
+                return std::nullopt;
+            }
+
+            if (std::optional<UnitOfProfile> own = unitOfProfile(_stock, *text); own.has_value())
+            {
+                if (std::optional<std::string> type = typeOf(own->stock); type.has_value())
+                {
+                    return Unit{.unit = {.Type = *std::move(type), .Equipment = std::move(own->equipment)}};
+                }
+            }
+
+            std::optional<std::string> type = nearestTypeOf(*text);
+            return type.has_value() ? std::optional(Unit{.unit = {.Type = *std::move(type)}, .isTypeAlone = true})
+                                    : std::nullopt;
         }
 
     private:
@@ -865,15 +882,15 @@ namespace
         }
 
         /// <summary>
-        /// The type of the unit of a saved game whose text is <paramref name="saved"/>. A 'Mech's three variants have one
-        /// body, and so do some vehicles, such as the Light Transport and the Armored Car.
+        /// The type of the unit whose text is <paramref name="profile"/>. A 'Mech's three variants have one body, and so do
+        /// some vehicles, such as the Light Transport and the Armored Car.
         /// </summary>
-        std::optional<std::string> savedTypeOf(const std::string& saved) const
+        std::optional<std::string> nearestTypeOf(const std::string& profile) const
         {
             constexpr std::string_view Block = "General";
             constexpr std::string_view Body = "Chassis";
             constexpr std::string_view Variant = "NameVariant";
-            const FitText unit(saved);
+            const FitText unit(profile);
             const std::optional<double> body = unit.number(Block, Body);
             std::optional<std::string> nearest;
             int32_t most = 0;
@@ -909,12 +926,13 @@ namespace
     };
 
     /// <summary>
-    /// The force of <paramref name="file"/> by its names; the rest, and what is more than a player may have, goes to
-    /// <paramref name="unnamed"/>.
+    /// The force of <paramref name="file"/> by its names, into <paramref name="start"/>; the rest, and what is more than a
+    /// player may have, goes to its notInForce.
     /// </summary>
-    MCMissionForce forceOf(const MCForceFile& file, const StockNames& names, UnnamedThings& unnamed)
+    void readForce(const MCForceFile& file, const StockNames& names, SoloStart& start)
     {
-        MCMissionForce force;
+        MCMissionForce& force = start.force;
+        UnnamedThings& unnamed = start.notInForce;
 
         for (const std::string& profile : file.Pilots)
         {
@@ -936,8 +954,8 @@ namespace
             for (const MCProfileCount& entry : entries)
             {
                 const int32_t copies = std::clamp(entry.Count, 0, MCForceLimit::Copies);
-                std::optional<MCStartingUnit> unit = copies > 0 ? names.unitOf(entry.Profile) : std::nullopt;
-                const int32_t kept = unit.has_value() ? (std::min)(copies, MCForceLimit::Owned - owned) : 0;
+                std::optional<StockNames::Unit> found = copies > 0 ? names.unitOf(entry.Profile) : std::nullopt;
+                const int32_t kept = found.has_value() ? (std::min)(copies, MCForceLimit::Owned - owned) : 0;
 
                 if (kept < copies)
                 {
@@ -946,9 +964,14 @@ namespace
 
                 if (kept > 0)
                 {
-                    unit->Number = kept;
+                    found->unit.Number = kept;
                     owned += kept;
-                    force.Units.push_back(*std::move(unit));
+                    force.Units.push_back(std::move(found->unit));
+
+                    if (found->isTypeAlone)
+                    {
+                        start.notStandard.add(entry.Profile, kept);
+                    }
                 }
             }
         }
@@ -975,8 +998,6 @@ namespace
                     .Count;
             count = (std::min)(count + copies, MCForceLimit::Copies);
         }
-
-        return force;
     }
 
     /// <summary>A thing in a shop.</summary>
@@ -1443,7 +1464,7 @@ SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_v
 {
     const StockNames names(stock, saved);
     SoloStart read{.base = base};
-    read.force = forceOf(MCForceOf(start), names, read.notInForce);
+    readForce(MCForceOf(start), names, read);
     const std::vector<ShopThing> sold = thingsIn(MCShopOf(purchases), names);
     std::optional<ShopChanges> nearest;
 

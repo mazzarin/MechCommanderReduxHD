@@ -163,13 +163,15 @@ struct SoloStart
     /// <summary>The technology base, whose shop the mission's is the nearest to.</summary>
     MCShopStart base = MCShopStart::InnerSphere;
     UnnamedThings notInForce;
+    /// <summary>The units of the force that were damaged, or a saved game's: they are standard ones of their types here.</summary>
+    UnnamedThings notStandard;
     UnnamedThings notInShop;
 };
 
 /// <summary>
 /// What a solo mission's saved game starts its player with, <paramref name="start"/>, and what it sells,
 /// <paramref name="purchases"/>: the other way of <see cref="soloStartFilesOf"/>. <paramref name="base"/> is the shop to
-/// start from where another is no nearer. Of <paramref name="saved"/> units the player gets the types.
+/// start from where another is no nearer. Of the <paramref name="saved"/> units the force has the types.
 /// </summary>
 SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base,
                       const SavedUnits& saved = {});

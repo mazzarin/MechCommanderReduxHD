@@ -230,12 +230,13 @@ namespace
             mission.Force = std::move(start.force);
             mission.Shop = std::move(start.shop);
 
-            if (!saved.empty())
+            if (const UnnamedThings& special = start.notStandard; special.count > 0)
             {
                 note(
-                    "The player starts with {} from a saved game. In your copy, each has the standard equipment of its "
-                    "type.",
-                    counted(saved.size(), "unit", "units"));
+                    "The player starts with {} that {} not standard. The first is {}. In your copy, each is a standard "
+                    "unit of its type.",
+                    counted(static_cast<size_t>(special.count), "unit", "units"), special.count == 1 ? "is" : "are",
+                    inQuotes(special.first));
             }
 
             noteUnnamed("The player starts with", start.notInForce);

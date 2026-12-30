@@ -1676,8 +1676,9 @@ map](#play-without-a-player).
   target, set `"any enemy"` to `false` in the text file.
 - In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
   change them, click **Mission > Settings**.
-- Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). If the editor does not know a pilot
-  or a part, your copy does not have it, and a note tells you.
+- Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). A unit that is
+  damaged at the start is not damaged in your copy. If the editor does not know a pilot or a part, your copy does not
+  have it. A note tells you of each of these.
 
 To use only the ground, clear **Open its mission too** in the **Open Map** box.
 
