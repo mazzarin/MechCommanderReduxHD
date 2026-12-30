@@ -1416,6 +1416,57 @@ TEST_CASE("Solo read back: a unit's script and the mission's have the same varia
 }
 
 /// <summary>
+/// A unit's own script starts with the values its file gives it. A save writes the unit's number alone, so any other is
+/// said to be lost, but for a cell of its memory that the script's own start sets again.
+/// </summary>
+TEST_CASE("Solo read back: a value that a unit's script starts with is said to be lost")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-values");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto isSaid = [&game](std::string_view room, std::string_view starts, std::string_view values)
+    {
+        const std::string guard = std::format("module zzguard : integer;\r\nvar\r\n    static integer TargetID;\r\n"
+                                              "    static integer UnitNumber;\r\nfunction Init;\r\ncode\r\n{}"
+                                              "endfunction;\r\ncode\r\n    return (1);\r\nendmodule.\r\n",
+                                              starts);
+        PutSolo(game, room, AceHunt, AceHuntScript,
+                [](std::string& mission, std::string&)
+                {
+                    constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                    const size_t at = mission.find(Brain);
+                    REQUIRE(at != std::string::npos);
+                    mission.replace(at, Brain.size(), "\"zzguard\"");
+                },
+                {{"warriors\\zzguard.abl", guard},
+                 {std::format("warriors\\{}{}.fit", room, NumberSuffix),
+                  std::format("FITini\r\n[Warrior5]\r\n{}FITend\r\n", values)}});
+        MapDocument document;
+        OpenSolo(document, room);
+        const bool said = NotesOf(document).contains("starts with values from the file of the units' orders");
+        CHECK_EQ(std::format("{}: {}", room, document.isScriptLost), std::format("{}: {}", room, said));
+        return said;
+    };
+
+    constexpr std::string_view Static = "l NumCells = 0\r\nl NumStaticVars = 1\r\n\r\n[Warrior5Static0]\r\n"
+                                        "l Type = 0\r\nst Name = \"{}\"\r\nl Value = {}\r\n";
+    constexpr std::string_view Cell = "l NumCells = 1\r\nl NumStaticVars = 0\r\n\r\n[Warrior5Cell0]\r\n"
+                                      "l Cell = {}\r\nl MemType = 0\r\nl Value = 3\r\n";
+    constexpr std::string_view Library = "    #include_ \"ubinit.abi\"\r\n";
+    CHECK(!isSaid("number", "", std::format(Static, "UnitNumber", 5)));
+    CHECK(isSaid("another", "", std::format(Static, "UnitNumber", 7)));
+    CHECK(isSaid("target", "", std::format(Static, "TargetID", 896)));
+    CHECK(isSaid("cell", "", std::format(Cell, 2)));
+    CHECK(!isSaid("again", Library, std::format(Cell, 2)));
+    CHECK(isSaid("spare", Library, std::format(Cell, 45)));
+}
+
+/// <summary>
 /// Whose a captured building is goes without saying only where no script captures one: else what the original asks is kept.
 /// </summary>
 TEST_CASE("Solo read back: an objective to capture is the script's where that captures buildings itself")

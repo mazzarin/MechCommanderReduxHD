@@ -1051,16 +1051,29 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
     {
         unit.script = brain;
 
-        // Those that a save writes for one: its number alone. What the script's own start sets again (the orders' library
-        // does in defaultBrain, which ubinit.abi calls) never mattered.
-        constexpr int32_t SavedValues = 1;
+        // A save writes the unit's own number for one, and nothing else (WriteScriptedWarrior). What the script's own start
+        // sets again (the orders' library does in defaultBrain, which ubinit.abi calls) never mattered.
         const FitText values(text);
         const std::string block = std::format("Warrior{}", warrior);
+        const std::string variable = block + "Static0";
+        constexpr int32_t WholeNumber = 0;
+        const int32_t variables = values.whole(block, "NumStaticVars");
+        const bool isItsNumber =
+            variables == 1 && values.whole(variable, "Type", -1) == WholeNumber &&
+            lowerOf(values.find(variable, "Name").value_or(std::string())) == lowerOf(MCOrdersScriptUnit) &&
+            values.whole(variable, "Value") == warrior;
         const std::string script = lowerOf(
             withoutComments(gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).value_or(std::string())));
         const bool setsCells = script.contains("ubinit.abi") || script.contains("defaultbrain");
+        // Its library sets those before this one, and leaves the others to the map maker's scripts.
+        constexpr int32_t FirstSpareCell = 40;
+        // How many a unit has (MCMechWarrior::NumMemoryCells).
+        constexpr int32_t MostCells = 50;
+        const auto isLost = [&](int32_t cell)
+        { return !setsCells || values.whole(std::format("{}Cell{}", block, cell), "Cell") >= FirstSpareCell; };
+        const auto cells = std::views::iota(0, std::clamp(values.whole(block, "NumCells"), 0, MostCells));
 
-        if ((values.whole(block, "NumCells") > 0 && !setsCells) || values.whole(block, "NumStaticVars") > SavedValues)
+        if (std::ranges::any_of(cells, isLost) || (variables > 0 && !isItsNumber))
         {
             note("The script of unit {}, {}, starts with values from the file of the units' orders. Your copy does not "
                  "have them: put them in the script.",
