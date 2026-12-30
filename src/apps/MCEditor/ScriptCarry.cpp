@@ -188,6 +188,16 @@ namespace
 
         void take()
         {
+            for (const ScriptStatement& statement : _original.passes())
+            {
+                if (hasOneOf(statement, _carry.lines))
+                {
+                    const auto isFlag = [](const std::string& word) { return isLookoutFlag(word); };
+                    std::ranges::copy_if(_original.wordsOf(statement), std::inserter(_lookouts, _lookouts.end()),
+                                         isFlag);
+                }
+            }
+
             for (const bool isStart : {true, false})
             {
                 for (size_t at = 0; at < partOf(isStart).size(); at++)
@@ -635,13 +645,13 @@ namespace
         bool isOwn(const std::string& name) const
         {
             const MCOptionalRef<const ScriptName> own = _original.nameOf(name);
-            return own.has_value() && (isLookoutFlag(name) || !_copy.declaresSame(*own) ||
+            return own.has_value() && (_lookouts.contains(name) || !_copy.declaresSame(*own) ||
                                        (_copy.hides(*own) && _carry.used.contains(name)));
         }
 
         /// <summary>
-        /// Whether <paramref name="name"/> is a look-out's flag, "lop0": a save counts its own from the first, whichever
-        /// the script's were.
+        /// Whether <paramref name="name"/> is a look-out's flag, "lop0". A save counts its own from the first, whichever the
+        /// script's were: that of a look-out taken over is another.
         /// </summary>
         static bool isLookoutFlag(std::string_view name)
         {
@@ -817,7 +827,7 @@ namespace
                     const auto isSaves = [this, &name](const Place& place)
                     {
                         const ScriptStatement& statement = statementAt(place);
-                        return _copy.declares(name) && !isLookoutFlag(name) && statement.first != statement.last &&
+                        return _copy.declares(name) && !_lookouts.contains(name) && statement.first != statement.last &&
                                !hasOneOf(statement, _carry.lines);
                     };
 
@@ -1247,6 +1257,8 @@ namespace
         /// <summary>Those of the functions they call.</summary>
         std::set<size_t> _functions;
         std::set<std::string> _names;
+        /// <summary>The flags of the look-outs taken over.</summary>
+        std::set<std::string> _lookouts;
         /// <summary>Those that several of the own part's functions have.</summary>
         std::set<std::string> _shared;
         /// <summary>By function, the values it needs from before it is called: those before it have theirs as it is looked at.</summary>

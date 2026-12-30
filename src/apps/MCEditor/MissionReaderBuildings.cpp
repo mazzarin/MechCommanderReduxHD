@@ -147,10 +147,22 @@ void MissionReader::readBuildings()
 {
     // The control named last, whose buildings the lines after it are about.
     std::string control;
+    size_t checks = 0;
 
     for (const ScriptLine& line : linesOfInit())
     {
-        if (!readName(line, control) && !readSide(line, control) && !readLook(line) && !readSalvage(line))
+        if (line.text.starts_with("if("))
+        {
+            checks++;
+        }
+        else if (line.text == "endif" && checks > 0)
+        {
+            checks--;
+        }
+
+        // A marker that a check moves may not be there.
+        else if (!readName(line, control) && !readSide(line, control) && !readLook(line) && !readSalvage(line) &&
+                 checks == 0)
         {
             readMarker(line);
         }

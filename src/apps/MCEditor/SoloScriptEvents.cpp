@@ -526,12 +526,26 @@ namespace
             return std::nullopt;
         }
 
-        /// <summary>Whether more than one statement gives a value to <paramref name="name"/>.</summary>
+        /// <summary>Whether more than one line gives a value to <paramref name="name"/>.</summary>
         bool isSetAgain(const std::string& name) const
         {
             const auto naming = _naming.find(name);
-            return naming != _naming.end() && std::ranges::count_if(naming->second, [&](const ScriptStatement* one)
-                                                                    { return _script.sets(*one, name); }) > 1;
+            size_t lines = 0;
+
+            if (naming == _naming.end())
+            {
+                return false;
+            }
+
+            for (const ScriptStatement* const one : naming->second)
+            {
+                for (size_t line = one->first; line <= one->last; line++)
+                {
+                    lines += _script.sets({.first = line, .last = line}, name) ? 1 : 0;
+                }
+            }
+
+            return lines > 1;
         }
 
         std::optional<ScriptedUnit> unitOf(std::string_view said) const

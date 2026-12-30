@@ -961,6 +961,15 @@ endmodule.
     CHECK_EQ(PlayedPasses(looking, {}), "4 5 1 1 1 1 ");
     CHECK_EQ(PlayedPasses(withOwnPart(guarding, ownScriptOfText(*lookout.text)), *lookout.text), "4 5 1 1 1 1 ");
 
+    // One that the script starts without stays off where the save has it as its own.
+    std::string dark = guarding;
+    constexpr std::string_view On = "  LOP0 = TRUE;\n";
+    dark.replace(dark.find(On), On.size(), "  LOP0 = FALSE;\n");
+    const CarriedPart off = CarriedOf(dark, guarding);
+    CHECK(off.isWhole);
+    REQUIRE(off.text.has_value());
+    CHECK_EQ(PlayedPasses(withOwnPart(guarding, ownScriptOfText(*off.text)), *off.text), PlayedPasses(dark, {}));
+
     // A function can have neither that one nor a list that starts each pass anew.
     CHECK(!CarriedOf(WithAfter(WithAfter(kept, Functions, "function Count;\ncode\n  y = y + 1;\nendfunction;\n"),
                                Before, "  Count;\n"),
