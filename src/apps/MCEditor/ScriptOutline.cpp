@@ -5,6 +5,8 @@
 #include <array>
 #include <span>
 
+#include "OwnScript.h"
+
 namespace
 {
     constexpr std::string_view CONSTANTS = "const";
@@ -99,6 +101,12 @@ bool ScriptOutline::declaresSame(const ScriptName& name) const
            own->get().isKept == name.isKept;
 }
 
+bool ScriptOutline::hides(const ScriptName& name) const
+{
+    const MCOptionalRef<const ScriptName> own = nameOf(name.name);
+    return name.isEveryones && own.has_value() && !own->get().isEveryones;
+}
+
 bool ScriptOutline::isScratch(std::string_view name) const
 {
     const MCOptionalRef<const ScriptName> own = nameOf(name);
@@ -181,6 +189,57 @@ std::optional<size_t> ScriptOutline::returnIn(const ScriptStatement& statement) 
     }
 
     return std::nullopt;
+}
+
+bool ScriptOutline::isSavesCall(const OwnCall& call) const
+{
+    constexpr std::string_view Once = "if(not ownstarted)then";
+    // The first of the checks that every save writes after the two.
+    constexpr std::string_view Forces = "if(isdeadorfled(player_force))then";
+    const auto textOf = [this](const ScriptStatement& one) -> const std::string&
+    { return _script.lines[one.first].text; };
+
+    if (_passes.empty() || call.before < _passes.front().first)
+    {
+        return false;
+    }
+
+    // The statement of the line before it, when it goes on after it.
+    const MCOptionalRef<const ScriptStatement> before = statementWith(_passes, call.before - 1);
+    const bool isInside = before.has_value() && before->get().last >= call.before;
+
+    if (call.line.text == lowerOf(OWN_LAST_FUNCTION))
+    {
+        // But for the result, which the pass ends with.
+        return !isInside && call.before >= _passes.back().first;
+    }
+
+    const auto forces = std::ranges::find(_passes, Forces, textOf);
+    const bool isBeforeChecks = forces == _passes.end() || call.before <= forces->first;
+
+    const auto areAll = [this](std::string_view text, const auto& isPlace)
+    {
+        return std::ranges::all_of(_script.ownCalls,
+                                   [&](const OwnCall& one) { return one.line.text != text || isPlace(one.before); });
+    };
+
+    if (call.line.text != lowerOf(OWN_START_FUNCTION))
+    {
+        return !isInside && isBeforeChecks &&
+               areAll(lowerOf(OWN_START_FUNCTION), [&call](size_t at) { return at <= call.before; });
+    }
+
+    // It is said there alone that it was called, and that it wasn't as the mission starts alone.
+    const auto isHere = [&call](size_t at) { return at == call.before; };
+    const auto isAtStart = [this](size_t at)
+    { return !_start.empty() && at >= _start.front().first && at <= _start.back().last + 1; };
+    const bool isOnce = std::ranges::contains(_script.ownCalls, OWN_STARTED,
+                                              [](const OwnCall& one) -> const std::string& { return one.line.text; }) &&
+                        areAll(OWN_STARTED, isHere) && areAll(OWN_NOT_STARTED, isAtStart);
+
+    // "if (NOT OwnStarted) then", "endif;".
+    return isInside && isBeforeChecks && isOnce && textOf(before->get()) == Once &&
+           before->get().last == before->get().first + 1;
 }
 
 void ScriptOutline::addNames(size_t line, bool isConstant)

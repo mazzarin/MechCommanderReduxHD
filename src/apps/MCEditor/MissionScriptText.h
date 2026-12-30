@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -105,6 +106,20 @@ struct ScriptLine
     int32_t lastLine = 0;
 };
 
+/// <summary>How a save's script keeps, in small letters, that it has called OwnStart, and that it hasn't yet.</summary>
+inline constexpr std::string_view OWN_STARTED = "ownstarted=true";
+inline constexpr std::string_view OWN_NOT_STARTED = "ownstarted=false";
+
+/// <summary>
+/// A line of a script that calls a function of the map maker's own part (OwnScript.h), or that keeps whether it has.
+/// </summary>
+struct OwnCall
+{
+    ScriptLine line;
+    /// <summary>The place in <see cref="MissionScript::lines"/> of the line after it.</summary>
+    size_t before = 0;
+};
+
 /// <summary>A line of a script with what an "if" does: its lines when it holds, and when it doesn't.</summary>
 struct ScriptCheck
 {
@@ -122,7 +137,7 @@ class MissionScript
 public:
     /// <summary>
     /// The script <paramref name="name"/> ("data\missions\NAME.abl"), without the map maker's own part of it
-    /// (OwnScript.h), which every copy keeps as it is.
+    /// (OwnScript.h), which every copy keeps as it is, and without the lines that call that (<see cref="ownCalls"/>).
     /// </summary>
     MissionScript(const GameFileReader& read, const std::string& name);
 
@@ -142,6 +157,11 @@ public:
     std::vector<std::string> missing;
     /// <summary>The map maker's own part's file, which it includes and this leaves out; empty without one.</summary>
     std::string ownPart;
+    /// <summary>
+    /// The calls of that part's functions, and what keeps whether the first was called, in their order. A save writes its
+    /// own of each function the part has, whatever these are (ScriptOutline::isSavesCall).
+    /// </summary>
+    std::vector<OwnCall> ownCalls;
     /// <summary>Whether it names more files, or has more lines, than are read.</summary>
     bool hasMoreFiles = false;
     bool hasMoreLines = false;
@@ -159,6 +179,8 @@ private:
     std::vector<std::vector<std::string>> _texts;
     /// <summary>What the file of a map maker's own part would be called.</summary>
     std::string _ownPart;
+    /// <summary>Whether the script has functions of its own by the names of that part's: it calls those.</summary>
+    bool _hasOwnFunctions = false;
 };
 
 /// <summary>
@@ -166,6 +188,12 @@ private:
 /// each.
 /// </summary>
 std::vector<std::string> scriptWords(std::string_view text);
+
+/// <summary>
+/// <paramref name="text"/>, a script's, with <paramref name="before"/> in front of each of <paramref name="names"/>, in
+/// small letters, wherever it stands; more than once where a name of the text's is that already.
+/// </summary>
+std::string withNamesAfter(const std::string& text, const std::set<std::string>& names, std::string_view before);
 
 /// <summary>
 /// What <paramref name="text"/> has where <paramref name="form"/> has a ?, any number, or an @, any name; none when it

@@ -35,6 +35,8 @@ namespace
     constexpr size_t MOST_GIVERS = 1'000'000;
     /// <summary>How a variable is kept that all functions have.</summary>
     constexpr std::string_view SHARED = "eternal";
+    /// <summary>What comes before the name of one that a unit's script has another for.</summary>
+    constexpr std::string_view RENAMED = "Carried";
 
     /// <summary>Where the statements stand: in the first pass's block, and in the function itself.</summary>
     constexpr size_t START_INDENT = 15;
@@ -208,12 +210,18 @@ namespace
                 }
             } while (takeWaiting());
 
-            _isWhole = _isWhole && std::ranges::all_of(_passes,
-                                                       [this](size_t at)
-                                                       {
-                                                           const ScriptStatement& statement = _original.passes()[at];
-                                                           return !isClock(statement) || hasAllOfClock(statement);
-                                                       });
+            for (const bool isStart : {true, false})
+            {
+                for (const size_t at : isStart ? _start : _passes)
+                {
+                    if (const Place place{.isStart = isStart, .at = at}; isClock(statementAt(place)))
+                    {
+                        takeFromClock(place);
+                        _isWhole = _isWhole && hasAllOfClock(statementAt(place));
+                    }
+                }
+            }
+
             putLast();
             shareNames();
         }
@@ -279,7 +287,15 @@ namespace
                 text += passText(declared, lastNames);
             }
 
-            return _last.empty() ? text : text + "\n" + lastText(declared, lastNames);
+            text += _last.empty() ? std::string() : "\n" + lastText(declared, lastNames);
+            // Those of the script that it shares with no unit: here, they are for all.
+            std::set<std::string> renamed;
+            std::ranges::set_intersection(_shared, _carry.taken, std::inserter(renamed, renamed.end()));
+            return renamed.empty()
+                       ? text
+                       : std::format("// The units' scripts have names of these too: here, those start with {}.\n",
+                                     RENAMED) +
+                             withNamesAfter(text, renamed, RENAMED);
         }
 
     private:
@@ -433,10 +449,9 @@ namespace
             return words.size() > 1 ? words[1] : std::string();
         }
 
-        /// <summary>Notes the names that the statement at <paramref name="place"/> gives a value.</summary>
-        void addGiver(const Place& place)
+        /// <summary>The names that <paramref name="statement"/> gives a value.</summary>
+        std::set<std::string> givenBy(const ScriptStatement& statement) const
         {
-            const ScriptStatement& statement = statementAt(place);
             std::set<std::string> given;
 
             for (size_t line = statement.first; line <= statement.last; line++)
@@ -452,7 +467,13 @@ namespace
                 }
             }
 
-            for (const std::string& name : given)
+            return given;
+        }
+
+        /// <summary>Notes the names that the statement at <paramref name="place"/> gives a value.</summary>
+        void addGiver(const Place& place)
+        {
+            for (const std::string& name : givenBy(statementAt(place)))
             {
                 _givers[name].push_back(place);
             }
@@ -466,9 +487,11 @@ namespace
 
             for (const size_t at : taken)
             {
+                // One in another's is a check as any other: that has just wound it.
                 const std::string statement =
-                    isClock(part[at]) ? clockText(part[at], indent)
-                                      : indented(_original.script().textOf(part[at].first, part[at].last), indent);
+                    _ownInClock.contains(part[at].first)
+                        ? clockText(part[at], indent)
+                        : indented(_original.script().textOf(part[at].first, part[at].last), indent);
                 const bool isLine = std::ranges::count(statement, '\n') == 1;
                 text += isLine && isAfterLine ? statement : "\n" + statement;
                 isAfterLine = isLine;
@@ -483,21 +506,44 @@ namespace
                    lineAt(statement.first + 1) == CLOCK[1];
         }
 
-        /// <summary>The places of the statements in the clock, <paramref name="inside"/>, that have lines to carry.</summary>
-        std::set<size_t> ownInClock(const Statements& inside) const
+        /// <summary>
+        /// Finds the statements in the clock at <paramref name="place"/> that the own part has: those that have lines to carry,
+        /// and those before them that give a value which they, or a statement after the clock, ask for.
+        /// </summary>
+        void takeFromClock(const Place& place)
         {
-            std::set<size_t> own;
+            const Statements inside = _original.statementsIn(statementAt(place));
+            std::set<size_t>& own = _ownInClock[statementAt(place).first];
+            std::set<std::string> asked = place.isStart ? std::set<std::string>() : _askedOf[place.at];
 
-            // Not the one that winds it, which the save's script does.
-            for (size_t at = 1; at < inside.size(); at++)
+            // Not the first, which winds it: the save's script does.
+            for (size_t at = inside.size(); at-- > 1;)
             {
-                if (hasOneOf(inside[at], _carry.lines))
-                {
-                    own.insert(at);
-                }
-            }
+                const ScriptStatement& statement = inside[at];
+                const bool isLine = statement.first == statement.last;
+                const bool isToCarry = hasOneOf(statement, _carry.lines);
+                std::set<std::string> given = givenBy(statement);
+                std::erase_if(given, [&asked](const std::string& name) { return !asked.contains(name); });
 
-            return own;
+                if (!isToCarry && given.empty())
+                {
+                    continue;
+                }
+
+                // One that a save's script has too would do the rest of it twice.
+                _isWhole = _isWhole && (isToCarry || isLine || onlyGivesValues(statement));
+                own.insert(at);
+
+                // A check may not give it, and "aPoint[0] = 128;" gives a part.
+                std::erase_if(given,
+                              [&](const std::string& name)
+                              {
+                                  const std::string& text = lineAt(statement.first);
+                                  return !isLine || !(isGiven(statement, name) || text.starts_with(name + "="));
+                              });
+                std::ranges::for_each(given, [&asked](const std::string& name) { asked.erase(name); });
+                asked.merge(valuesNeededBy(statement, {}));
+            }
         }
 
         /// <summary>What the clock does each second that a save's doesn't: that one has just asked it, and set the next.</summary>
@@ -506,14 +552,15 @@ namespace
             const Statements inside = _original.statementsIn(clock);
             const std::string margin(indent, ' ');
             return std::format("{}{}\n{}{}endif;\n", margin, CLOCK_TICKED,
-                               textOf(inside, ownInClock(inside), indent + START_INDENT - PASS_INDENT), margin);
+                               textOf(inside, _ownInClock.at(clock.first), indent + START_INDENT - PASS_INDENT),
+                               margin);
         }
 
         /// <summary>Whether <see cref="clockText"/> has all the lines to carry of <paramref name="clock"/>.</summary>
         bool hasAllOfClock(const ScriptStatement& clock) const
         {
             const Statements inside = _original.statementsIn(clock);
-            const std::set<size_t> own = ownInClock(inside);
+            const std::set<size_t>& own = _ownInClock.at(clock.first);
             const auto isIn = [&](size_t line)
             { return !clock.has(line) || std::ranges::any_of(own, [&](size_t at) { return inside[at].has(line); }); };
             return std::ranges::all_of(_carry.lines, isIn);
@@ -564,11 +611,14 @@ namespace
             return line;
         }
 
-        /// <summary>Whether <paramref name="name"/> is one of the script's that a save's doesn't have, or has for something else.</summary>
+        /// <summary>
+        /// Whether <paramref name="name"/> is one of the script's that a save's doesn't have, or has for something else: for
+        /// itself alone too, where the units' scripts ask for it.
+        /// </summary>
         bool isOwn(const std::string& name) const
         {
             const MCOptionalRef<const ScriptName> own = _original.nameOf(name);
-            return own.has_value() && !_copy.declaresSame(*own);
+            return own.has_value() && (!_copy.declaresSame(*own) || (_copy.hides(*own) && _carry.used.contains(name)));
         }
 
         /// <summary>The names of the mission's script that only <paramref name="function"/>'s code has to declare here.</summary>
@@ -659,8 +709,11 @@ namespace
             _newStatements.push_back(place);
         }
 
-        /// <summary>Takes the statement at <paramref name="giver"/>, which gives one that <paramref name="taker"/> asks for.</summary>
-        void takeGiver(const Place& giver, const Place& taker)
+        /// <summary>
+        /// Takes the statement at <paramref name="giver"/>, which gives <paramref name="name"/> the value that
+        /// <paramref name="taker"/> asks for.
+        /// </summary>
+        void takeGiver(const Place& giver, const Place& taker, const std::string& name)
         {
             takeStatement(giver);
 
@@ -668,6 +721,7 @@ namespace
             {
                 _giversOf[taker.at].insert(giver.at);
                 _takersOf[giver.at].insert(taker.at);
+                _askedOf[giver.at].insert(name);
             }
         }
 
@@ -723,7 +777,12 @@ namespace
                 const std::string name = last(_newNames);
                 std::ranges::for_each(declaredWith(name), [this](const std::string& word) { takeName(word); });
 
-                if (const auto givers = _givers.find(name); givers != _givers.end())
+                // The own part declares it for the units' scripts, and its lines have the save's script's.
+                if (_copy.hides(*_original.nameOf(name)))
+                {
+                    _isWhole = false;
+                }
+                else if (const auto givers = _givers.find(name); givers != _givers.end())
                 {
                     // A save's script does that of a name it has for something else too, but for a line that only gives it.
                     const auto isSaves = [this, &name](const Place& place)
@@ -955,13 +1014,13 @@ namespace
                         return;
                     }
 
-                    takeGiver(before, place);
+                    takeGiver(before, place, name);
                     continue;
                 }
 
                 if (isGiven(statement, name))
                 {
-                    takeGiver(before, place);
+                    takeGiver(before, place, name);
                     return;
                 }
 
@@ -974,7 +1033,7 @@ namespace
                     return;
                 }
 
-                takeGiver(before, place);
+                takeGiver(before, place, name);
 
                 if (to == name)
                 {
@@ -1152,6 +1211,10 @@ namespace
         /// <summary>By a statement of the passes, those that give it values, and those that it gives them to.</summary>
         std::map<size_t, std::set<size_t>> _giversOf;
         std::map<size_t, std::set<size_t>> _takersOf;
+        /// <summary>By the same, the names they are the values of.</summary>
+        std::map<size_t, std::set<std::string>> _askedOf;
+        /// <summary>By the first line of a clock that is taken, the places in it of what the own part has.</summary>
+        std::map<size_t, std::set<size_t>> _ownInClock;
         /// <summary>Those of the functions they call.</summary>
         std::set<size_t> _functions;
         std::set<std::string> _names;

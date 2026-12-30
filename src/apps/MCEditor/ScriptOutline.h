@@ -60,6 +60,11 @@ public:
     /// that is, or not.
     /// </summary>
     bool declaresSame(const ScriptName& name) const;
+    /// <summary>
+    /// Whether the script has a name as <paramref name="name"/>, another's for all, and keeps it to itself: the units'
+    /// scripts don't have it, and no line of this one can reach theirs.
+    /// </summary>
+    bool hides(const ScriptName& name) const;
     /// <summary>The places in <see cref="names"/> of those of <paramref name="names"/> it declares, in the script's order.</summary>
     std::set<size_t> placesOf(const std::set<std::string>& names) const;
     /// <summary>Whether <paramref name="name"/> is a variable that has no value until the pass gives it one.</summary>
@@ -85,6 +90,12 @@ public:
     bool sets(const ScriptStatement& statement, std::string_view name) const;
     /// <summary>The line of <paramref name="statement"/> that ends the pass, "return (x);"; none when it goes on.</summary>
     std::optional<size_t> returnIn(const ScriptStatement& statement) const;
+    /// <summary>
+    /// Whether <paramref name="call"/>, the only one of its function in <see cref="MissionScript::ownCalls"/>, stands where a
+    /// save writes it: OwnStart once, alone in its check, then OwnPass in each pass, both before the script's own checks;
+    /// OwnLast after them all.
+    /// </summary>
+    bool isSavesCall(const OwnCall& call) const;
 
 private:
     void addNames(size_t line, bool isConstant);

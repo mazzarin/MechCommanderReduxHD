@@ -1618,7 +1618,9 @@ ScriptOrder orderOfCarried(const std::vector<ScriptDeed>& first, const std::vect
     {
         if (part.text.starts_with(FUNCTION))
         {
-            functions.emplace(std::string_view(part.text).substr(FUNCTION.size()), wholeEffectsOf(part));
+            // "finish" of "function finish(integer outcome)": what a line calls it by.
+            const std::string_view head = std::string_view(part.text).substr(FUNCTION.size());
+            functions.emplace(head.substr(0, head.find_first_of("(: ")), wholeEffectsOf(part));
         }
     }
 

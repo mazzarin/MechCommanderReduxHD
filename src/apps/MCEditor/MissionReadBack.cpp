@@ -397,6 +397,7 @@ namespace
                 return;
             }
 
+            noteOwnCalls();
             const ScriptMeaning own(_script, withLeftOut(ownNumbers(), _script));
             const ScriptMeaning saved(written, withLeftOut(writtenNumbers(isWithout), written));
 
