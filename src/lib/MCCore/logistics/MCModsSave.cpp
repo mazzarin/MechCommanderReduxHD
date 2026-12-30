@@ -41,6 +41,10 @@ namespace
     /// <summary>Where a new campaign starts: 1998's, and the expansion's.</summary>
     constexpr std::string_view StartPath = "data/savegame/start0.pkk";
     constexpr std::string_view ExpansionStartPath = "data/savegame/xstart0.pkk";
+    /// <summary>What a campaign with its tech base ALL sells beside its start's, as MCLogistics::AddOtherTechToShop reads them.</summary>
+    constexpr std::array<std::string_view, 2> TechBaseLists = {"data/missions/ispur.fit", "data/missions/clanpur.fit"};
+    /// <summary>MCLogistics::AllTechEntry.</summary>
+    constexpr std::string_view AllTechEntry = "AllTech";
     constexpr uint64_t MostStartBytes = 16ull << 20;
 
     constexpr std::string_view HeaderBlock = "Header";
@@ -246,7 +250,8 @@ namespace
 
     constexpr std::string_view PartBlock = "Componant";
     constexpr MCRun ShopParts = {PartBlock, HeaderBlock, "NumComponants", CountType, PartIdEntry};
-    constexpr std::array<MCRun, 4> ShopRuns = {{{"Mech", HeaderBlock, "NumMechs", CountType, "TypeAFile"},
+    constexpr MCRun ShopMechs = {"Mech", HeaderBlock, "NumMechs", CountType, "TypeAFile"};
+    constexpr std::array<MCRun, 4> ShopRuns = {{ShopMechs,
                                                 {"Vehicle", HeaderBlock, "NumVehicles", CountType, "Filename"},
                                                 ShopParts,
                                                 {"Warrior", HeaderBlock, "NumWarriors", CountType, "Profile"}}};
@@ -333,6 +338,7 @@ namespace
             FindGone(changed);
             FindProfiles(changed);
             MCFitText settings(TextOf(packets.front()));
+            _IsAllTech = settings.Number(GeneralBlock, AllTechEntry).value_or(0) != 0;
 
             // The set of mods is no unit, though it has units' texts in it.
             const double set = settings.Number(MCModsSave::RecordBlock, MCModsSave::RecordPacket).value_or(0);
@@ -349,7 +355,9 @@ namespace
 
             if (const std::string_view start =
                     settings.Number("Planet", "Setting").value_or(0) == 0 ? StartPath : ExpansionStartPath;
-                std::ranges::contains(changed, start))
+                std::ranges::contains(changed, start) ||
+                (_IsAllTech && std::ranges::any_of(TechBaseLists, [changed](std::string_view list)
+                                                   { return std::ranges::contains(changed, list); })))
             {
                 FitShop(packets.back(), start);
             }
@@ -787,6 +795,47 @@ namespace
                                                             : std::nullopt;
         }
 
+        /// <summary>
+        /// What a campaign started on <paramref name="data"/> sells of <paramref name="run"/>: its start's, and with its tech
+        /// base ALL each list's 'Mechs and parts too, but a list's whose 'Mechs it sells already
+        /// (MCLogistics::AddOtherTechToShop).
+        /// </summary>
+        std::vector<MCThing> SoldAt(const MCModBase& data, const MCFitText& shop, const MCRun& run) const
+        {
+            std::vector<MCThing> things = ThingsIn(shop, run);
+
+            if (!_IsAllTech || (run.Block != ShopMechs.Block && run.Block != ShopParts.Block))
+            {
+                return things;
+            }
+
+            const auto isIn = [](const std::vector<MCThing>& in, const MCThing& thing)
+            { return std::ranges::contains(in, thing.Key, &MCThing::Key); };
+            const std::vector<MCThing> mechs = ThingsIn(shop, ShopMechs);
+
+            for (const std::string_view path : TechBaseLists)
+            {
+                const std::optional<std::vector<uint8_t>> file = data.Read(path);
+                const MCFitText list(file.has_value() ? TextOf(*file) : std::string());
+
+                if (std::ranges::any_of(ThingsIn(list, ShopMechs),
+                                        [&](const MCThing& mech) { return isIn(mechs, mech); }))
+                {
+                    continue;
+                }
+
+                for (MCThing& thing : ThingsIn(list, run))
+                {
+                    if (!isIn(things, thing))
+                    {
+                        things.push_back(std::move(thing));
+                    }
+                }
+            }
+
+            return things;
+        }
+
         void FitShop(std::vector<uint8_t>& packet, std::string_view start)
         {
             const std::optional<MCFitText> was = ShopAt(_From, start);
@@ -802,8 +851,8 @@ namespace
 
             for (const MCRun& run : ShopRuns)
             {
-                const std::vector<MCThing> sold = ThingsIn(*was, run);
-                const std::vector<MCThing> sells = ThingsIn(*now, run);
+                const std::vector<MCThing> sold = SoldAt(_From, *was, run);
+                const std::vector<MCThing> sells = SoldAt(_To, *now, run);
                 std::vector<MCThing> things = ThingsIn(shop, run);
                 const auto isIn = [](const std::vector<MCThing>& in, const std::string& key)
                 { return std::ranges::contains(in, key, &MCThing::Key); };
@@ -851,6 +900,7 @@ namespace
         std::set<int32_t> _Gone;
         std::vector<MCProfile> _Profiles;
         bool _SettingsChanged = false;
+        bool _IsAllTech = false;
         MCModsSave::MCFitted _Fitted;
     };
 }

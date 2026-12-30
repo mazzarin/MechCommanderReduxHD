@@ -225,6 +225,9 @@ auto MCLogistics::ReadGameSystemValues() -> void
                                         " Couldn't find SkillMax variable in Warrior block of gamesys.fit ");
     MinPilotSkill = ReadRequired<float>(gameSystemFile, "SkillMin",
                                         " Couldn't find SkillMin variable in Warrior block of gamesys.fit ");
+    // Port-only (Redux HD): the game's own file has none, so a mod's must not outlast it.
+    constexpr float EvenWeight = 1.0f;
+    std::ranges::fill(SkillWeightings, EvenWeight);
     static_cast<void>(gameSystemFile.ReadArray("SkillWeightings", std::span<float>(SkillWeightings)));
     Assert(gameSystemFile.ReadArray("WarriorRankScale", std::span<float>(WarriorRankScale)).has_value(), 0,
            " Couldn't find WarriorRankScale variable in Warrior block of gamesys.fit ");

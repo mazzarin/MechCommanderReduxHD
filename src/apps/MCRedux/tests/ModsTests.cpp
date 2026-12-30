@@ -220,6 +220,25 @@ TEST_CASE("mods: a save's mods are read as they were written, and damaged ones r
     CHECK(!TextOf(MCModChanges::JoinChecked(std::span(&counted, 1), Game()).Files["data/missions/ispur.fit"])
                .contains("100000"));
 
+    // New values stand in the mod's order however often they're read: the game finds the first whose name starts alike.
+    MCModRead ordered = ReadOf({{"data/missions/gamesys.fit", [&]
+                                 {
+                                     MCFitText system(GameText("data/missions/gamesys.fit"));
+                                     system.Set("Warrior", "f[4]", "SkillWeightings", "0 0 0 1");
+                                     system.Set("Warrior", "f[4]", "SkillWeightingsOld", "1 0 0 0");
+                                     return BytesOf(system.Text());
+                                 }()}});
+    REQUIRE_EQ(ordered.Changes.size(), size_t{2});
+    const std::string once =
+        TextOf(MCModChanges::Join(std::span(&ordered, 1), Game()).Files.at("data/missions/gamesys.fit"));
+    CHECK(once.find("SkillWeightingsOld") < once.find("SkillWeightings "));
+    CHECK_EQ(TextOf(MCModChanges::JoinChecked(std::span(&ordered, 1), Game()).Files.at("data/missions/gamesys.fit")),
+             once);
+
+    // A block whose name ends early would never be found again.
+    ordered.Changes.front().Item = "War]rior";
+    CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&ordered, 1))).has_value());
+
     // But not a second entry behind the first.
     plain.Changes.back().Now = "1 1 1 1\n[Other]\nl Number = 5";
     CHECK(!MCModsSave::Unpacked(MCModsSave::Packed(std::span(&plain, 1))).has_value());
@@ -302,6 +321,27 @@ TEST_CASE("mods: a campaign's shop gets what a mod sells the first time it's pla
     // Opened with it again, nothing more comes: what's between the two data is nothing.
     CHECK_EQ(sells(MCModsSave::FitTo(with.Packets, modded, modded, PathsOf(mod)).Packets), 1);
     CHECK_EQ(sells(MCModsSave::FitTo(with.Packets, modded, Game(), PathsOf(mod)).Packets), 0);
+}
+
+TEST_CASE("mods: a campaign on ALL gets back what a mod left out of the other side's list")
+{
+    constexpr std::string_view Clan = "data/missions/clanpur.fit";
+    MCFitText list(GameText(Clan));
+    list.Set("Header", "l", "NumComponants", "0");
+    const MCModRead mod = ReadOf({{std::string(Clan), BytesOf(list.Text())}});
+    const MCModBase modded = With(mod);
+    const auto parts = [](const Packets& packets)
+    { return MCFitText(TextOf(packets.back())).Number("Header", "NumComponants").value_or(0); };
+    Packets save = SaveWith(GameText(Carrier));
+    const double own = parts(save);
+    CHECK_EQ(parts(MCModsSave::FitTo(save, modded, Game(), PathsOf(mod)).Packets), own);
+
+    MCFitText settings(TextOf(save.front()));
+    settings.Set("General", "l", "AllTech", "1");
+    save.front() = BytesOf(settings.Text());
+    const MCModsSave::MCFitted back = MCModsSave::FitTo(save, modded, Game(), PathsOf(mod));
+    CHECK(parts(back.Packets) > own);
+    CHECK_EQ(parts(MCModsSave::FitTo(back.Packets, Game(), modded, PathsOf(mod)).Packets), own);
 }
 
 TEST_CASE("mods: a part only a mod has is taken out without it and paid back")

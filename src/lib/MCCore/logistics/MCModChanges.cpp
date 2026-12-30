@@ -1564,13 +1564,43 @@ namespace
                     fit.RemoveBlocks(IsCarried);
                     fit.Add(BlocksOf(carried));
                 }
-                else if (change.Kind == MCModKind::Entry)
+            }
+
+            SetEntries(fit);
+            return fit.Text();
+        }
+
+        /// <summary>
+        /// Sets the values changed. A new one goes to the head of its block, so each block's last is set first: they stand
+        /// in the mod's order, which some of the game's reading goes by, and stay in it when what's made is read again.
+        /// </summary>
+        void SetEntries(MCFitText& fit) const
+        {
+            std::vector<std::string_view> blocks;
+            std::map<std::string_view, std::vector<std::reference_wrapper<const MCModChange>>> entries;
+
+            for (const MCModChange& change : _Changes)
+            {
+                if (change.Kind == MCModKind::Entry)
                 {
-                    fit.Set(change.Item, change.Type, change.Name, *change.Now);
+                    std::vector<std::reference_wrapper<const MCModChange>>& block = entries[change.Item];
+
+                    if (block.empty())
+                    {
+                        blocks.push_back(change.Item);
+                    }
+
+                    block.emplace_back(change);
                 }
             }
 
-            return fit.Text();
+            for (const std::string_view block : blocks)
+            {
+                for (const MCModChange& change : entries[block] | std::views::reverse)
+                {
+                    fit.Set(block, change.Type, change.Name, *change.Now);
+                }
+            }
         }
 
         std::vector<uint8_t> MadeStart(std::span<const uint8_t> own, std::span<const uint8_t> company) const
@@ -1604,11 +1634,9 @@ namespace
                 {
                     state.Set(PointsBlock, "ul", PointsEntry, *change.Now);
                 }
-                else if (change.Kind == MCModKind::Entry)
-                {
-                    state.Set(change.Item, change.Type, change.Name, *change.Now);
-                }
             }
+
+            SetEntries(state);
 
             packets->front() = BytesOf(state.Text());
             packets->back() = BytesOf(shop.Text());
@@ -1891,7 +1919,7 @@ bool MCModChanges::IsWhole(const MCModChange& change)
             return form == (change.Kind == MCModKind::Order ? MCForm::Order : MCForm::Pictures) &&
                    isPlace(change.Item) && isNumber(*change.Now);
         case MCModKind::Entry:
-            return isFit && (isLine(*change.Now) || isList(change));
+            return isFit && !change.Item.contains(']') && (isLine(*change.Now) || isList(change));
         case MCModKind::Equipment:
             return isFit && !isStart;
         case MCModKind::Sold:
