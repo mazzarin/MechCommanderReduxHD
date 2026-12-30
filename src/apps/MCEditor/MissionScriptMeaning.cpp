@@ -1207,8 +1207,8 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
 }
 
 /// <summary>
-/// The conditions of a check that must all hold, without those that always do. The match's end asks for each objective of a
-/// team, and is said without those that aren't read.
+/// What <paramref name="condition"/> asks of a lance of the enemy's in the words that a save has for it: that all of it is
+/// dead as so many of it, and that one is captured, dead or gone.
 /// </summary>
 std::string ScriptMeaning::groupAsked(std::string condition) const
 {
@@ -1226,6 +1226,10 @@ std::string ScriptMeaning::groupAsked(std::string condition) const
                : condition;
 }
 
+/// <summary>
+/// The conditions of a check that must all hold, without those that always do. The match's end asks for each objective of a
+/// team, and is said without those that aren't read.
+/// </summary>
 std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, const Values& values, bool& isPartial)
 {
     const Words words = scriptWords(text);

@@ -1914,7 +1914,7 @@ The other buildings stay on the map, but the file does not have them.
 | `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. A building can have only one control. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
-| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. If you change the side, the links or the parts at capture of the building in the editor, the editor removes `"left alone"`. |
+| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. If you change the side or the links of the building in the editor, or give it other parts at capture, the editor removes `"left alone"`. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
 [Building Settings](#building-settings) has the salvage, the label and the animation.

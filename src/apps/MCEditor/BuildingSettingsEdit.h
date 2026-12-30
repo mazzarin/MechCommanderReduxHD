@@ -11,8 +11,8 @@ class EditorObject;
 
 /// <summary>
 /// Port-only (Redux HD): what a building shows from the start of the battle (BuildingLooks.h), as its settings box has it:
-/// the name that a player reads, and the animation; and what a solo mission's player gets for capturing it. The boxes on Windows (BuildingSettingsDialog.h) and in the window of
-/// the other systems (window/BuildingBoxes.h) are each this edit's.
+/// the name that a player reads, and the animation; and what a solo mission's player gets for capturing it. The boxes on
+/// Windows (BuildingSettingsDialog.h) and in the window of the other systems (window/BuildingBoxes.h) are each this edit's.
 /// </summary>
 class BuildingSettingsEdit
 {

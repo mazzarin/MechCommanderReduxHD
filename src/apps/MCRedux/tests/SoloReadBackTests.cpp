@@ -1461,17 +1461,27 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(!plainOwn.contains("setRevealed"));
     CHECK(!plainOwn.contains("LOP"));
 
-    // Another statement looks at the second's flag, and the third sets one of its own.
+    // Another statement looks at the second's flag, and the third sets one of its own. What comes after so many seconds is an
+    // event all the same, and takes nothing of theirs along.
     const auto [some, someOwn] =
         copied("some",
                [](std::string&, std::string& script)
                {
                    Inline(script, AceHuntLookouts);
                    Put(script, Returning,
+                       "            if ((gametime > 29) and (gametime < 40)) then\r\n"
+                       "                  if (gametime > 33) then\r\n                        aPoint[0] = -4828;\r\n"
+                       "                        aPoint[1] = -2097;\r\n                        aPoint[2] = 0.0;\r\n"
+                       "                        setRevealed(1,150.0,aPoint);\r\n                  endif;\r\n"
+                       "            endif;\r\n\r\n");
+                   Put(script, Returning,
                        "            if (LOP1) then\r\n                  Flag8 = TRUE;\r\n            endif;\r\n\r\n");
                    Put(script, "LOP2 = FALSE;", "Flag9 = TRUE;\r\n                  ");
                });
-    CHECK_EQ(some, First);
+    CHECK_EQ(some, std::string(First) + "Look-out 2\n  The mission has run for 0:33\n"
+                                        "  - Show the player the map within 150 m of the place at [66, 229]\n");
+    CHECK(someOwn.contains("LOP1 = TRUE;"));
+    CHECK(someOwn.contains("LOP2 = TRUE;"));
     CHECK(!someOwn.contains("LOP0"));
     CHECK(someOwn.contains("LOP1 = FALSE;"));
     CHECK(someOwn.contains("LOP2 = FALSE;"));

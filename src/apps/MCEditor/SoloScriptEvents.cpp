@@ -22,8 +22,8 @@
 #include "SoloScriptEvents.h"
 #include "network/MCMapUnits.h"
 
-// Port-only (Redux HD): 1998's look-outs, arrivals, wake-ups and trains as events (SoloScriptEvents.h). A statement is taken only
-// where the events do the same at the same moment: anything else about it leaves it in the script.
+// Port-only (Redux HD): 1998's look-outs, arrivals, wake-ups and trains as events (SoloScriptEvents.h). A statement is taken
+// only where the events do the same at the same moment: anything else about it leaves it in the script.
 
 namespace
 {
@@ -173,20 +173,18 @@ namespace
         {
             for (const ScriptStatement& statement : _script.passes())
             {
-                std::vector<Deed> deeds = windowOf(statement);
-
-                if (deeds.empty())
+                if (const std::vector<Deed> deeds = windowOf(statement); !deeds.empty())
                 {
-                    if (std::optional<Deed> once = onceOf(statement);
-                        once.has_value() && isOnlyFlagOf(once->flag, once->isFlagTrue, statement))
-                    {
-                        deeds.push_back(std::move(*once));
-                    }
+                    put(deeds, statement, {});
                 }
-
-                if (!deeds.empty())
+                else if (std::optional<Deed> once = onceOf(statement); once.has_value())
                 {
-                    put(deeds, statement);
+                    if (const std::optional<std::set<size_t>> starts =
+                            startsOfFlag(once->flag, once->isFlagTrue, statement);
+                        starts.has_value())
+                    {
+                        put({std::move(*once)}, statement, *starts);
+                    }
                 }
             }
 
@@ -448,10 +446,23 @@ namespace
                 }
 
                 deed.arrivals.emplace_back(unit->unit, *time);
-                return *time > 0 && *time <= MCUnitEntry::Latest;
+                return *time > 0 && *time <= MCUnitEntry::Latest && !isBroughtIn(unit->unit->name);
             }
 
             return false;
+        }
+
+        /// <summary>Whether an event brings in the unit <paramref name="name"/>, which then has no time to come in at.</summary>
+        bool isBroughtIn(const std::string& name) const
+        {
+            const auto brings = [&name](const MCMissionEvent& event)
+            {
+                return std::ranges::any_of(
+                    event.Do, [&name](const MCEventAction& act)
+                    { return act.Act == MCEventAct::BringIn && std::ranges::contains(act.Units, name); });
+            };
+
+            return std::ranges::any_of(_map.events, brings) || std::ranges::any_of(_events, brings);
         }
 
         static bool addUnit(Deed& deed, MCEventAct act, const MoverObject& unit)
@@ -613,18 +624,19 @@ namespace
         }
 
         /// <summary>
-        /// Whether nothing but <paramref name="statement"/>, and what starts it as <paramref name="isTrue"/>, has to do with
-        /// <paramref name="flag"/>: no other statement, no function, and no unit's script. What starts it is taken with it.
+        /// The lines that start <paramref name="flag"/> as <paramref name="isTrue"/>, when nothing but those and
+        /// <paramref name="statement"/> has to do with it; none when another statement, a function or a unit's script does.
         /// </summary>
-        bool isOnlyFlagOf(const std::string& flag, bool isTrue, const ScriptStatement& statement)
+        std::optional<std::set<size_t>> startsOfFlag(const std::string& flag, bool isTrue,
+                                                     const ScriptStatement& statement) const
         {
             const std::string name = flag.substr(0, flag.find('['));
             const std::string starts = std::format("{}={}", flag, isTrue ? "true" : "false");
-            _started.clear();
+            std::set<size_t> started;
 
             if (_things.unitsWords.contains(name))
             {
-                return false;
+                return std::nullopt;
             }
 
             for (const std::vector<ScriptStatement>* const part :
@@ -641,17 +653,17 @@ namespace
 
                     if (isStart && one.first == one.last && textAt(one.first) == starts)
                     {
-                        _started.insert(one.first);
+                        started.insert(one.first);
                     }
                     else if (hasFlag(one, flag, name))
                     {
-                        return false;
+                        return std::nullopt;
                     }
                 }
             }
 
             // One that nothing starts is false.
-            return !isTrue || !_started.empty();
+            return !isTrue || !started.empty() ? std::optional(std::move(started)) : std::nullopt;
         }
 
         /// <summary>
@@ -684,8 +696,11 @@ namespace
             return false;
         }
 
-        /// <summary>Makes the events of <paramref name="deeds"/>, all or none, and takes the statement's lines.</summary>
-        void put(const std::vector<Deed>& deeds, const ScriptStatement& statement)
+        /// <summary>
+        /// Makes the events of <paramref name="deeds"/>, all or none, and takes the statement's lines with those that start
+        /// its flag, <paramref name="starts"/>.
+        /// </summary>
+        void put(const std::vector<Deed>& deeds, const ScriptStatement& statement, const std::set<size_t>& starts)
         {
             std::vector<MCMissionEvent> before = _events;
 
@@ -711,8 +726,7 @@ namespace
                 _taken.insert(line);
             }
 
-            _taken.insert(_started.begin(), _started.end());
-            _started.clear();
+            _taken.insert(starts.begin(), starts.end());
         }
 
         /// <summary>Adds an event for <paramref name="deed"/>, or its actions to the one at the same second.</summary>
@@ -784,8 +798,6 @@ namespace
         const ScriptedThings& _things;
         std::vector<MCMissionEvent> _events;
         std::set<size_t> _taken;
-        /// <summary>The lines that start the flag looked at last.</summary>
-        std::set<size_t> _started;
     };
 }
 
