@@ -29,6 +29,7 @@
 #include "logistics/MCAddedMaps.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCDriverNotice.h"
+#include "logistics/MCMods.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
@@ -1080,7 +1081,7 @@ int main(int argc, char** argv)
     const std::vector<std::string_view> arguments(utf8Arguments.begin(), utf8Arguments.end());
 
     // Wherever it stands: --data may come before it.
-    if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
+    if (std::ranges::contains(arguments, MAP_COMMAND_OPTION) || std::ranges::contains(arguments, MOD_COMMAND_OPTION))
     {
         return RunMapCommand();
     }
@@ -1395,6 +1396,8 @@ int main(int argc, char** argv)
     MCFanCampaign::Play(std::move(campaign));
     // Its campaign the one held (the main menu changes the data back to it after MULTIPLAYER and SOLO MISSIONS).
     MCFanCampaign::Hold();
+    // The player's mods (SPEC-mods.md): those on are read off the game's thread, for the first start or load with them.
+    MCMods::Game().Start();
 
     // The game folder's own settings and saves show through the user folder; what the original wrote into it from
     // Program Files went to Windows' VirtualStore, so the first start copies that into the user folder.
@@ -1537,6 +1540,7 @@ int main(int argc, char** argv)
     // ended.
     MCUpdater::Quit();
     MCTelemetry::Quit();
+    MCMods::LoadEnds();
     MCTelemetry::SetBackend(nullptr);
     MCMemoryRoom::SetSystem(nullptr);
 

@@ -5,6 +5,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCComStar.h"
+#include "logistics/MCMods.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCPurVehicleList.h"
@@ -1805,6 +1806,12 @@ namespace MCMissionLogisticsBridge
                                                        : std::string_view());
         }
 
+        // Port-only (Redux HD; the workspace's SPEC-mods.md): the mods in play, named here, their changes in a packet of
+        // their own before the shop's, which stays the last. Older games look for neither.
+        const auto numProfiles =
+            static_cast<int32_t>(numVehicles + numWarriors + numAssWarriors + numMechs + numAssMechs + numAssVehicles);
+        MCMods::WriteSaveRecord(file, MCFanCampaign::InPlayData().Mods, numProfiles + 1);
+
         if (const int32_t result = CloseWritten(file); result != 0)
         {
             return std::unexpected(result);
@@ -1816,9 +1823,6 @@ namespace MCMissionLogisticsBridge
         {
             return std::unexpected(result);
         }
-
-        const auto numProfiles =
-            static_cast<int32_t>(numVehicles + numWarriors + numAssWarriors + numMechs + numAssMechs + numAssVehicles);
 
         // The packets in the order PackGame packs a mission start's: the campaign file, each profile, the shop.
         std::vector<std::string> order{fitName};
@@ -1841,6 +1845,11 @@ namespace MCMissionLogisticsBridge
             }
 
             parts.Packets.push_back(std::move(*bytes));
+        }
+
+        if (const std::vector<uint8_t>* const mods = MCMods::PacketToSave(); mods != nullptr)
+        {
+            parts.Packets.insert(parts.Packets.end() - 1, *mods);
         }
 
         return parts;

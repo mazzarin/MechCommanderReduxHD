@@ -4,6 +4,7 @@
 #include "lib/MCOptionalRef.h"
 
 class MCFitIniFile;
+struct MCModSet;
 struct MCFoundFile;
 
 #include <cstdint>
@@ -116,6 +117,25 @@ namespace MCFanCampaign
                                    std::string_view id);
 
     /// <summary>
+    /// What the game's data is: a package's, or the game's own, with the player's mods (SPEC-mods.md) or without. A fan
+    /// campaign plays without mods. The id alone, or none, is without.
+    /// </summary>
+    struct MCData
+    {
+        std::optional<std::string> Package;
+        std::shared_ptr<const MCModSet> Mods;
+
+        MCData() = default;
+        MCData(std::nullopt_t /*own*/) {}
+        MCData(std::string id) : Package(std::move(id)) {}
+        MCData(std::optional<std::string> id) : Package(std::move(id)) {}
+        explicit MCData(std::shared_ptr<const MCModSet> mods) : Mods(std::move(mods)) {}
+
+        /// <summary>The same package, and mods that play the same.</summary>
+        bool operator==(const MCData& other) const;
+    };
+
+    /// <summary>
     /// Plays <paramref name="played"/>, laid over the game's data (MCFileSystem::SetCampaignRoots), or the game's own data
     /// for none. Before the game opens its data (SystemInit); after, <see cref="Change"/> changes it.
     /// </summary>
@@ -127,9 +147,12 @@ namespace MCFanCampaign
     /// <summary>The id of the package in play (<see cref="InPlay"/>); none: the game's own.</summary>
     std::optional<std::string> InPlayId();
 
+    /// <summary>The data in play: the package and the mods.</summary>
+    const MCData& InPlayData();
+
     /// <summary>
-    /// Port-only (SPEC-campaigns.md, "One at a time, changed in place"): the game's data changed to package
-    /// <paramref name="id"/>'s laid over the game's own (none: the game's own), with no restart. What reads the game's
+    /// Port-only (SPEC-campaigns.md, "One at a time, changed in place"): the game's data changed to
+    /// <paramref name="data"/>: a package's laid over the game's own (none: the game's own), with no restart. What reads the game's
     /// files off the game's thread is stopped or waited for (the files and music read ahead, the match maps' look, the
     /// saves' look, the menus' readers, the operation's video opened ahead); the archives are let go of with what was kept
     /// from them (the descriptions, the data hashes, logistics' pictures), the package laid over the data and the
@@ -139,24 +162,24 @@ namespace MCFanCampaign
     /// already. The game's thread's, between screens: a change of screen's first piece (<see cref="ChangePiece"/>), or a
     /// swap in place over the painting (MULTIPLAYER's, SOLO MISSIONS').
     /// </summary>
-    /// <returns>Whether the data is <paramref name="id"/>'s now: false for a package the game folder hasn't (removed),
+    /// <returns>Whether the data is <paramref name="data"/>'s now: false for a package the game folder hasn't (removed),
     /// or whose files the updater is changing (a GET or REMOVE under way, or a REMOVE chosen: MCUpdater's change of sets
     /// checks the campaign in play as it begins, so one started after could have its files moved out under it), the log
     /// saying why, the data as it was; or for one whose saves' folder can't be made, the game's own data then. Port-only
     /// (the Astra review's a3-2): <paramref name="why"/>, given, is set to a sentence saying why for the player ("Darkest
     /// Hours is downloading.").</returns>
-    bool Change(const std::optional<std::string>& id, MCOptionalRef<std::string> why = std::nullopt);
+    bool Change(const MCData& data, MCOptionalRef<std::string> why = std::nullopt);
 
     /// <summary>
-    /// The change to <paramref name="id"/>'s data (<see cref="Change"/>) as a change of screen's first piece, the rest of
-    /// its job, <paramref name="then"/>, run after it once the data is <paramref name="id"/>'s; refused, the data as it
+    /// The change to <paramref name="data"/>'s data (<see cref="Change"/>) as a change of screen's first piece, the rest of
+    /// its job, <paramref name="then"/>, run after it once the data is <paramref name="data"/>'s; refused, the data as it
     /// was, <paramref name="refused"/> runs in their place (a load or start left undone, never run in the wrong data),
     /// given the sentence saying why (<see cref="Change"/>'s).
     /// Port-only (the Astra review's a3-6): a change of the data waits for the screen to be dark, so the screen shown
     /// fades out live rather than stopping for it (every archive closed and opened again, 10-15 ms warm on this Mac, more
-    /// on a cold disk); with the data <paramref name="id"/>'s already, <paramref name="then"/> runs at once.
+    /// on a cold disk); with the data <paramref name="data"/>'s already, <paramref name="then"/> runs at once.
     /// </summary>
-    MCScreenChange::MCPiece ChangePiece(std::optional<std::string> id, std::vector<MCScreenChange::MCPiece> then,
+    MCScreenChange::MCPiece ChangePiece(MCData data, std::vector<MCScreenChange::MCPiece> then,
                                         std::function<void(const std::string&)> refused);
 
     /// <summary>
@@ -171,6 +194,9 @@ namespace MCFanCampaign
     /// main menu comes back; none: the game's own.
     /// </summary>
     const std::optional<std::string>& Held();
+
+    /// <summary>The same with its mods: what the campaign held was started or loaded with.</summary>
+    const MCData& HeldData();
 
     /// <summary>A campaign started or a save loaded: the package in play is the one held (<see cref="Held"/>).</summary>
     void Hold();

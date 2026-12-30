@@ -30,6 +30,10 @@ public:
         std::function<void()> OnMain;
         std::function<void()> OnOther;
         /// <summary>
+        /// Port-only (SPEC-mods.md): both its buttons are answers ("Which mods?"): Escape closes it with neither.
+        /// </summary>
+        bool GoesBack = false;
+        /// <summary>
         /// Port-only (SPEC-menus.md's stage 8): its answer leaves (a match): it opens on its way back, as the spec's
         /// windows that delete or leave do.
         /// </summary>

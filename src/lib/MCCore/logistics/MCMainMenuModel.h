@@ -299,7 +299,7 @@ namespace MCMainMenuModel
     /// The load of save <paramref name="name"/> into its briefing (CONTINUE, a campaign's CONTINUE, PLAY) begun, for its
     /// change's job; <see cref="Played"/> ends it once the screen is dark.
     /// </summary>
-    MCSavedGameLoad Play(const std::string& name, bool campaign);
+    MCSavedGameLoad Play(const std::string& name, bool campaign, std::shared_ptr<const MCModsOpening> opening);
 
     /// <summary>
     /// The load of save <paramref name="name"/> ended with <paramref name="result"/>, the screen dark: false refused. Port-only

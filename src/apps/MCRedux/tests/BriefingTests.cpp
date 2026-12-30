@@ -29,6 +29,7 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCMods.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
@@ -2887,6 +2888,7 @@ namespace
 /// each briefing file the list names (a path a line) as the remade BRIEFING does (MCBriefingText::Read) and prints a line
 /// each: its objectives and their time limits, the mission's time limit, the fire support, how many orders' paragraphs
 /// and its warnings. A corrected briefing's line is compared with its original's: the words may change, the parts not.
+/// <c>--mods-on 1</c> plays the game's own campaign with every mod in its Mods folder (SPEC-mods.md).
 /// </summary>
 TEST_CASE("tool: --briefing-parts prints the parts the remade BRIEFING reads from each briefing file listed")
 {
@@ -3123,6 +3125,34 @@ namespace
         std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
         PrintGpuFill(label, "at play's start");
     }
+
+    /// <summary>Every mod in the game's Mods folder turned on, as in MODS, and read (<c>--mods-on 1</c>).</summary>
+    void TurnModsOn()
+    {
+        MCMods& mods = MCMods::Game();
+        mods.Look();
+        const auto looked = [&mods]
+        {
+            mods.Update();
+            return !mods.Looking();
+        };
+
+        REQUIRE(MCTestGuest::SettleUntil(looked));
+        std::vector<std::string> keys;
+        std::ranges::transform(mods.Rows(), std::back_inserter(keys), &MCMods::MCRow::Key);
+
+        for (const std::string& key : keys)
+        {
+            mods.SetOn(key, true);
+        }
+
+        REQUIRE(MCTestGuest::SettleUntil(looked));
+
+        for (const MCMods::MCRow& row : mods.Rows())
+        {
+            std::cout << std::format("  mod on: {}: {}\n", row.Name(), row.Line);
+        }
+    }
 }
 
 /// <summary>
@@ -3187,6 +3217,11 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     }
     else
     {
+        if (MCTest::Option("mods-on").has_value())
+        {
+            TurnModsOn();
+        }
+
         MCMainMenuModel::NewCampaign(campaign);
     }
 

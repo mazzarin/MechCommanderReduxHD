@@ -4,7 +4,7 @@
 #include "logistics/MCMapPackage.h"
 
 #include "lib/MCJsonText.h"
-#include "lib/MCLz.h"
+#include "logistics/MCPackedFiles.h"
 #include "main/MCGamePaths.h"
 #include "mission/MCMissionSource.h"
 #include "network/MCMatchFeatures.h"
@@ -31,6 +31,10 @@
 #include <utility>
 
 using namespace MCMapPackage;
+using MCPackedFiles::Damaged;
+using MCPackedFiles::MCRoom;
+using MCPackedFiles::MCZipIn;
+using MCPackedFiles::Shown;
 
 namespace
 {
@@ -130,31 +134,9 @@ namespace
     constexpr std::string_view NotAPackage = "It isn't a map package.";
     constexpr std::string_view TooLarge = "It holds more than a map can.";
     constexpr std::string_view TooLargeCampaign = "It holds more than a campaign can.";
-    constexpr std::string_view Damaged = "It's damaged.";
+    constexpr MCPackedFiles::MCWords PackedWords{.NotOne = NotAPackage, .TooLarge = TooLarge};
 
-#pragma pack(push, 1)
-    /// <summary>An entry of the directory a .dpk starts with, after the number of them, as 1998's archives' (.fst).</summary>
-    struct MCOldEntry
-    {
-        int32_t Offset;
-        /// <summary>The bytes stored, and unpacked: the same when they aren't packed.</summary>
-        int32_t Stored;
-        int32_t Unpacked;
-        std::array<char, 250> Name;
-    };
-#pragma pack(pop)
-
-    static_assert(sizeof(MCOldEntry) == 0x106);
     constexpr std::string_view OldArchiveExtension = ".fst";
-
-    /// <summary>A stranger's path as a message shows it: nothing in it but printable ASCII, and not too much.</summary>
-    std::string Shown(std::string_view path)
-    {
-        constexpr size_t Longest = 80;
-        std::string shown(path.substr(0, Longest));
-        std::ranges::replace_if(shown, [](char c) { return c < ' ' || c > '~'; }, '?');
-        return path.size() > Longest ? shown + "..." : shown;
-    }
 
     /// <summary>The folder of <see cref="MapFolders"/> <paramref name="path"/> is in, by its place there.</summary>
     std::optional<size_t> FolderOf(std::string_view path)
@@ -579,113 +561,6 @@ namespace
         return package;
     }
 
-    /// <summary>A zip in memory, being read.</summary>
-    class MCZipIn
-    {
-    public:
-        explicit MCZipIn(std::span<const uint8_t> bytes)
-            : _Open(mz_zip_reader_init_mem(&_Zip, bytes.data(), bytes.size(), 0) != MZ_FALSE)
-        {
-        }
-
-        ~MCZipIn()
-        {
-            if (_Open)
-            {
-                mz_zip_reader_end(&_Zip);
-            }
-        }
-
-        MCZipIn(const MCZipIn&) = delete;
-        MCZipIn& operator=(const MCZipIn&) = delete;
-
-        /// <summary>Finds its files, by their names; or what's wrong with one of them.</summary>
-        std::optional<std::string> Look()
-        {
-            const uint32_t count = _Open ? mz_zip_reader_get_num_files(&_Zip) : 0;
-
-            if (count == 0 || count > MostEntries)
-            {
-                return std::string(count == 0 ? NotAPackage : TooLarge);
-            }
-
-            for (uint32_t index = 0; index < count; index++)
-            {
-                mz_zip_archive_file_stat entry{};
-
-                if (mz_zip_reader_file_stat(&_Zip, index, &entry) == MZ_FALSE)
-                {
-                    return std::string(Damaged);
-                }
-
-                // The name's length with its end: one with a 0 in it, or cut short, isn't what it shows.
-                std::string_view name = entry.m_filename;
-                const bool isCut = mz_zip_reader_get_filename(&_Zip, index, nullptr, 0) != name.size() + 1;
-
-                if (entry.m_is_directory != MZ_FALSE && name.ends_with(Separator))
-                {
-                    name.remove_suffix(1);
-                }
-
-                if (const std::string problem = isCut ? "isn't whole" : MCSafePath::Problem(name); !problem.empty())
-                {
-                    return std::format("One of its files' names, \"{}\", {}.", Shown(name), problem);
-                }
-
-                if (entry.m_is_encrypted != MZ_FALSE || entry.m_is_supported == MZ_FALSE)
-                {
-                    return std::format("Its {} is packed in a way the game can't read.", name);
-                }
-
-                if (entry.m_is_directory != MZ_FALSE)
-                {
-                    continue;
-                }
-
-                if (!_Folded.insert(MCSafePath::Folded(name)).second)
-                {
-                    return std::format("It has two files called {}.", name);
-                }
-
-                _Files.emplace(name, MCEntry{.Index = index, .Bytes = entry.m_uncomp_size});
-            }
-
-            return std::nullopt;
-        }
-
-        bool Has(std::string_view name) const { return _Files.contains(name); }
-        auto Names() const { return std::views::keys(_Files); }
-
-        /// <summary>File <paramref name="name"/>, unpacked; none when it's over <paramref name="most"/> or damaged.</summary>
-        std::optional<std::vector<uint8_t>> Unpack(std::string_view name, uint64_t most)
-        {
-            const auto found = _Files.find(name);
-
-            if (found == _Files.end() || found->second.Bytes > most)
-            {
-                return std::nullopt;
-            }
-
-            // miniz fills this and no more, and fails on an entry that holds more or less than it claims.
-            std::vector<uint8_t> bytes(static_cast<size_t>(found->second.Bytes));
-            return mz_zip_reader_extract_to_mem(&_Zip, found->second.Index, bytes.data(), bytes.size(), 0) != MZ_FALSE
-                       ? std::optional(std::move(bytes))
-                       : std::nullopt;
-        }
-
-    private:
-        struct MCEntry
-        {
-            uint32_t Index = 0;
-            uint64_t Bytes = 0;
-        };
-
-        mz_zip_archive _Zip{};
-        bool _Open;
-        std::map<std::string, MCEntry, std::less<>> _Files;
-        std::set<std::string> _Folded;
-    };
-
     std::string_view TextOfBytes(const std::vector<uint8_t>& bytes)
     {
         return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -734,112 +609,9 @@ namespace
                       [&folder](const MCListedFile& listed) { return PlainFileIn(folder, listed.Path, listed.Bytes); });
     }
 
-    /// <summary>
-    /// The directory <paramref name="start"/> starts with, in an archive of <paramref name="whole"/> bytes; none when it
-    /// isn't one.
-    /// </summary>
-    std::optional<std::vector<MCOldEntry>> DirectoryIn(std::span<const uint8_t> start, uint64_t whole)
-    {
-        int32_t count = 0;
-
-        if (start.size() < sizeof(count))
-        {
-            return std::nullopt;
-        }
-
-        std::memcpy(&count, start.data(), sizeof(count));
-
-        if (count <= 0 || static_cast<uint64_t>(count) > (whole - sizeof(count)) / sizeof(MCOldEntry) ||
-            static_cast<uint64_t>(count) > (start.size() - sizeof(count)) / sizeof(MCOldEntry))
-        {
-            return std::nullopt;
-        }
-
-        std::vector<MCOldEntry> entries(static_cast<size_t>(count));
-        std::memcpy(entries.data(), start.data() + sizeof(count), entries.size() * sizeof(MCOldEntry));
-        return entries;
-    }
-
-    /// <summary>An archived file's path as a map's list has them.</summary>
-    std::string PathOf(const MCOldEntry& entry)
-    {
-        std::string path = Lowered({entry.Name.begin(), std::ranges::find(entry.Name, '\0')});
-        std::ranges::replace(path, '\\', Separator);
-        return path;
-    }
-
-    /// <summary>What a .dpk may still hold, unpacked: its own files, its archives and the files in them are counted together.</summary>
-    struct MCOldRoom
-    {
-        size_t Files = MostFiles;
-        uint64_t Bytes = MostBytes;
-    };
-
-    /// <summary>The files of a .dpk, or of an archive in it, unpacked, and taken from <paramref name="room"/>.</summary>
-    MCResult<std::vector<MCMapFile>> OldFilesOf(std::span<const uint8_t> archive, MCOldRoom& room)
-    {
-        const std::optional<std::vector<MCOldEntry>> entries = DirectoryIn(archive, archive.size());
-
-        if (!entries.has_value())
-        {
-            return std::unexpected(std::string(NotAPackage));
-        }
-
-        if (entries->size() > room.Files)
-        {
-            return std::unexpected(std::string(TooLarge));
-        }
-
-        room.Files -= entries->size();
-        std::vector<MCMapFile> files;
-        const uint64_t directoryEnd = sizeof(int32_t) + entries->size() * sizeof(MCOldEntry);
-        // Files that share their bytes would unpack a small archive again and again: together they're no more than it has.
-        uint64_t stillStored = archive.size() - directoryEnd;
-
-        for (const MCOldEntry& entry : *entries)
-        {
-            const bool isInside =
-                entry.Offset >= 0 && entry.Stored >= 0 && entry.Unpacked >= 0 &&
-                static_cast<uint64_t>(entry.Stored) <= stillStored &&
-                (entry.Stored == 0 || static_cast<uint64_t>(entry.Offset) >= directoryEnd) &&
-                static_cast<uint64_t>(entry.Offset) + static_cast<uint64_t>(entry.Stored) <= archive.size();
-
-            if (!isInside)
-            {
-                return std::unexpected(std::string(Damaged));
-            }
-
-            stillStored -= static_cast<uint64_t>(entry.Stored);
-
-            if (static_cast<uint64_t>(entry.Unpacked) > room.Bytes)
-            {
-                return std::unexpected(std::string(TooLarge));
-            }
-
-            room.Bytes -= static_cast<uint64_t>(entry.Unpacked);
-
-            const std::span<const uint8_t> stored =
-                archive.subspan(static_cast<size_t>(entry.Offset), static_cast<size_t>(entry.Stored));
-            MCMapFile file{.Path = PathOf(entry), .Bytes = std::vector<uint8_t>(static_cast<size_t>(entry.Unpacked))};
-
-            if (entry.Stored == entry.Unpacked)
-            {
-                std::ranges::copy(stored, file.Bytes.begin());
-            }
-            else if (LZDecomp(file.Bytes, stored) != entry.Unpacked)
-            {
-                return std::unexpected(std::string(Damaged));
-            }
-
-            files.push_back(std::move(file));
-        }
-
-        return files;
-    }
-
     MCResult<MCPackage> FromZip(std::span<const uint8_t> zip)
     {
-        MCZipIn in(zip);
+        MCZipIn in(zip, MostEntries, PackedWords);
 
         if (std::optional<std::string> mistake = in.Look(); mistake.has_value())
         {
@@ -890,8 +662,9 @@ namespace
 
     MCResult<MCPackage> FromOld(std::span<const uint8_t> dpk)
     {
-        MCOldRoom room;
-        MCResult<std::vector<MCMapFile>> outer = OldFilesOf(dpk, room);
+        // Its own files, its archives and the files in them are counted together.
+        MCRoom room{.Files = MostFiles, .Bytes = MostBytes};
+        MCResult<std::vector<MCMapFile>> outer = MCPackedFiles::FilesIn(dpk, room, PackedWords);
 
         if (!outer.has_value())
         {
@@ -909,7 +682,7 @@ namespace
                 continue;
             }
 
-            MCResult<std::vector<MCMapFile>> inner = OldFilesOf(file.Bytes, room);
+            MCResult<std::vector<MCMapFile>> inner = MCPackedFiles::FilesIn(file.Bytes, room, PackedWords);
 
             if (!inner.has_value())
             {
@@ -994,27 +767,11 @@ std::optional<std::vector<uint8_t>> MCMapPackage::BytesOf(const std::filesystem:
 
 std::vector<std::string> MCMapPackage::ArchivedIn(const std::filesystem::path& archive)
 {
-    std::ifstream file(archive, std::ios::binary);
-    std::error_code error;
-    const uintmax_t whole = std::filesystem::file_size(archive, error);
-    int32_t count = 0;
-
-    if (error || !file.read(reinterpret_cast<char*>(&count), sizeof(count)) || count <= 0 ||
-        static_cast<uintmax_t>(count) > whole / sizeof(MCOldEntry))
-    {
-        return {};
-    }
-
-    std::vector<uint8_t> start(sizeof(count) + static_cast<size_t>(count) * sizeof(MCOldEntry));
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(start.data()), static_cast<std::streamsize>(start.size()));
     std::vector<std::string> paths;
 
-    if (const std::optional<std::vector<MCOldEntry>> entries =
-            file ? DirectoryIn(start, whole) : std::optional<std::vector<MCOldEntry>>();
-        entries.has_value())
+    if (const std::optional<MCPackedFiles::MCArchive> open = MCPackedFiles::MCArchive::Open(archive); open.has_value())
     {
-        std::ranges::transform(*entries, std::back_inserter(paths), PathOf);
+        std::ranges::copy(std::views::keys(open->Files()), std::back_inserter(paths));
     }
 
     return paths;

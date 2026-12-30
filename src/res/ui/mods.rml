@@ -1,0 +1,95 @@
+<rml>
+<head>
+    <title>Mods</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="saves.rcss"/>
+    <link type="text/rcss" href="campaigns.rcss"/>
+    <link type="text/rcss" href="mods.rcss"/>
+</head>
+<!-- Port-only (the workspace's SPEC-mods.md, "MODS, the screen"; the approved frames' direction A): MODS
+     (logistics/MCModsMenu), a screen of its own in CAMPAIGNS' place: the mods in the player's order, each dragged to
+     another place, its ON or OFF turning it; the picked one's page beside them; its actions along the foot. -->
+<body class="stone painting" data-model="mods">
+    <div class="stage16">
+        <div id="frame" class="content">
+            <div id="campaigns" class="panel glass">
+                <div class="titlebar row bottom">
+                    <div class="grow">
+                        <div class="eyebrow">Main menu</div>
+                        <div class="title caps">Mods</div>
+                    </div>
+                    <div class="data grey caps nowrap" id="count">{{count}}</div>
+                </div>
+                <div class="empty" data-if="empty">
+                    <div>Put each mod in Mods, in its own folder or zip.</div>
+                    <div class="button" id="empty-folder" data-first="" data-hint="Open folder">Open folder</div>
+                </div>
+                <div class="row gap12 grow" id="body" data-if="!empty">
+                    <div id="list">
+                        <div class="scroll-box grow" id="list-box">
+                            <div class="scroller" id="rows">
+                                <div class="list-row camp-row mod-row" data-for="row, i : rows" data-class-picked="i == picked"
+                                     data-class-drags="row.drags" data-class-above="row.above" data-class-under="row.under"
+                                     data-event-click="pick(i)" data-event-focus="pick(i)" data-event-dragstart="lift(i)"
+                                     data-event-dragover="over(i)" data-event-dragdrop="drop(i)" data-event-dragend="let_go(i)">
+                                    <div class="row">
+                                        <div class="camp-name grow">{{row.name}}</div>
+                                        <div class="onoff" data-if="row.word != ''" data-class-cream="row.on" data-event-click="toggle(i)">{{row.word}}</div>
+                                    </div>
+                                    <div class="camp-line">{{row.line}}</div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
+                    <div id="page">
+                        <div class="scroll-box grow" id="page-box">
+                            <div class="scroller reading" id="page-words">
+                                <div class="heading caps" id="page-name">{{pageName}}</div>
+                                <div class="data grey caps" id="page-by" data-if="pageBy != ''">{{pageBy}}</div>
+                                <div class="line" data-for="say : says">{{say}}</div>
+                                <div class="note" data-for="clash, c : clashes">
+                                    <div class="grow">
+                                        <div class="eyebrow">{{clash.with}}</div>
+                                        <div>{{clash.text}}</div>
+                                    </div>
+                                    <div class="button small" data-if="clash.usable" data-event-click="use(c)" data-hint="Use this mod's">Use this mod's</div>
+                                </div>
+                                <div class="left-out" data-if="leftOut.size > 0">
+                                    <div class="eyebrow red">Left out</div>
+                                    <div class="line" data-for="left : leftOut"><span class="white">{{left.what}}.</span> <span class="grey why">{{left.why}}</span></div>
+                                </div>
+                                <div data-for="row : page">
+                                    <div class="eyebrow part" data-if="row.group != ''">{{row.group}}<div class="v-was" data-if="row.columns">The game</div><div class="v-now" data-if="row.columns">This mod</div></div>
+                                    <div class="line" data-if="row.text != ''">{{row.text}}</div>
+                                    <div class="value" data-if="row.item != '' || row.what != ''">
+                                        <div class="v-item">{{row.item}}</div>
+                                        <div class="v-what grey">{{row.what}}</div>
+                                        <div class="v-was grey">{{row.was}}</div>
+                                        <div class="v-now">{{row.now}}</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
+                </div>
+                <div id="foot" class="row gap8">
+                    <div class="button" id="back" data-hint="Back">Back</div>
+                    <div class="button" id="folder" data-if="!empty" data-hint="Open folder">Open folder</div>
+                    <div class="grow"></div>
+                    <div class="button" id="remove" data-if="removable" data-hint="Remove">Remove</div>
+                    <div class="button main" id="main" data-if="usable" data-attr-data-hint="mainWord">{{mainWord}}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="hintbar" class="bar glass">
+        <div class="stage16">
+            <div class="content">
+                <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

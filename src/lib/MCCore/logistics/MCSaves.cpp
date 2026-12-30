@@ -438,6 +438,19 @@ namespace
         return true;
     }
 
+    /// <summary>Port-only (SPEC-mods.md): the same from the save's bytes <paramref name="image"/>.</summary>
+    bool OpenSettingsIn(std::string_view name, std::span<const uint8_t> image, MCPacketFile& packets,
+                        MCFitIniFile& settings)
+    {
+        if (packets.OpenImage(name, {image.begin(), image.end()}) != 0)
+        {
+            return false;
+        }
+
+        packets.SetMostUnpacked(MostSavePacket);
+        return packets.SeekPacket(0) == 0 && OpenPacket(packets, settings, true) == 0;
+    }
+
     /// <summary>How many units a save's force has under <paramref name="block"/>'s <paramref name="count"/> (0 for none).</summary>
     int32_t ForceCount(MCFitIniFile& settings, std::string_view block, std::string_view count)
     {
@@ -538,7 +551,8 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
                       .Record = MCFanCampaign::ReadSaveRecord(settings),
                       .AllTech = ReadIn<int32_t>(settings, "General", MCLogistics::AllTechEntry).value_or(0) != 0,
                       .GamesOwn = ReadIn<int32_t>(settings, "General", GamesOwnEntry).value_or(0) != 0,
-                      .InMission = InMissionOf(settings)};
+                      .InMission = InMissionOf(settings),
+                      .Mods = MCMods::ReadSaveRecord(settings)};
 }
 
 bool MCSaves::MCSave::IsQuick() const
@@ -1157,6 +1171,7 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings, const MCLookedC
     save.ResourcePoints = settings.ResourcePoints;
     save.AllTech = settings.AllTech;
     save.InMission = settings.InMission;
+    save.Mods = settings.Mods;
     int32_t missionNumber = settings.MissionNumber;
 
     // Port-only (SPEC-campaigns.md): the mission a fan campaign's save names, where its campaign's installed version has
@@ -2238,12 +2253,13 @@ SDL_Time MCSaves::Now() const
     return now;
 }
 
-MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign)
+MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign,
+                                            std::shared_ptr<const MCModsOpening> opening)
 {
     MCSavedGameLoad load{.Result = std::make_shared<int32_t>(NotLoaded), .Why = std::make_shared<std::string>()};
     load.Job.push_back(
         {.Part = "saves.check",
-         .Run = [name = std::string(name), campaign, result = load.Result, why = load.Why]
+         .Run = [name = std::string(name), campaign, result = load.Result, why = load.Why, opening = std::move(opening)]
          {
              const std::string_view extension = campaign ? SaveExtension : SoloExtension;
              const std::string gamePath = GamePath(SavePath, name, extension);
@@ -2257,7 +2273,10 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
              // campaign kept, RETURN TO GAME back to it.
              MCTelemetry::MCRefusedLoad refused{.Kind = std::string(extension.substr(1)), .Player = true};
 
-             if (!OpenSettings(gamePath, packets, settings))
+             const std::shared_ptr<const std::vector<uint8_t>> image = opening != nullptr ? opening->Image : nullptr;
+
+             if (image != nullptr ? !OpenSettingsIn(gamePath, *image, packets, settings)
+                                  : !OpenSettings(gamePath, packets, settings))
              {
                  refused.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
                                                        : MCTelemetry::MCLoadRefusal::Unopened;
@@ -2279,7 +2298,7 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
                                                                       Solo = !campaign;
                                                                       LastLogisticsMissionState = 0;
                                                                   }}};
-                     std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
+                     std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result, image),
                                        std::back_inserter(pieces));
                      MCScreenChange::RunNext(std::move(pieces));
                      return;
@@ -2305,14 +2324,7 @@ int32_t MCSaves::RefusalAhead(std::string_view name, bool solo, std::span<const 
     MCPacketFile packets;
     MCFitIniFile settings;
 
-    if (packets.OpenImage(name, {image.begin(), image.end()}) != 0)
-    {
-        return READ_ERR;
-    }
-
-    packets.SetMostUnpacked(MostSavePacket);
-
-    if (packets.SeekPacket(0) != 0 || OpenPacket(packets, settings, true) != 0)
+    if (!OpenSettingsIn(name, image, packets, settings))
     {
         return READ_ERR;
     }

@@ -6,6 +6,8 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMods.h"
+#include "logistics/MCModsAsk.h"
 #include "logistics/MCPauseScreen.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
@@ -141,6 +143,8 @@ namespace
             MCFanCampaign::WriteSaveRecord(file, header.Scenario);
         }
 
+        // Port-only (SPEC-mods.md): for LOAD GAME's page; its campaign has them whole.
+        MCMods::WriteSaveRecord(file, launch.Mods, 0);
         const std::vector<uint8_t> bytes = file.CloseToImage();
         return {bytes.begin(), bytes.end()};
     }
@@ -290,7 +294,7 @@ namespace
         }
 
         std::expected<MCMissionSave::MCChecked, MCMissionSave::MCRefused> battle =
-            MCMissionSave::Check(MCMissionSave::Take());
+            MCMissionSave::Check(MCMissionSave::Take(), true);
         return battle.has_value() ? std::make_shared<const MCMissionSave::MCChecked>(std::move(*battle)) : nullptr;
     }
 
@@ -420,7 +424,7 @@ namespace
 
             if (refused->has_value())
             {
-                if (MCFanCampaign::Change(MCFanCampaign::Held()))
+                if (MCFanCampaign::Change(MCFanCampaign::HeldData()))
                 {
                     MCFanCampaign::Shown();
                 }
@@ -510,14 +514,15 @@ namespace
                                *outgoing = Outgoing();
                            }
                        }},
-                      MCFanCampaign::ChangePiece(save->Launch.Package, {{.Part = "change.saved mission", .Run = ready}},
-                                                 [refused, save](const std::string& why)
-                                                 {
-                                                     *refused = Of(Refuse(MCMissionSave::MCRefusal::Unreadable,
-                                                                          MCLoadRefusal::NeedsPackage, why),
-                                                                   *save)
-                                                                    .error();
-                                                 })},
+                      MCFanCampaign::ChangePiece(
+                          save->Launch.PlayedData(), {{.Part = "change.saved mission", .Run = ready}},
+                          [refused, save](const std::string& why)
+                          {
+                              *refused =
+                                  Of(Refuse(MCMissionSave::MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why),
+                                     *save)
+                                      .error();
+                          })},
              .Then = [save, briefing, refused, left, enter, pauses, back, tell]
              {
                  if (refused->has_value())
@@ -544,6 +549,10 @@ namespace
                          std::make_shared<std::expected<MCSaveKeys, MCSaveFailure>>(std::unexpected(MCSaveFailure{}));
                      MCMission::IntoTheBattle([save, keys] { *keys = Mission()->LoadSaved(*save->Battle); },
                                               [enter, keys] { enter(*keys); }, tell);
+                 }
+                 else if (save->Arrived)
+                 {
+                     save->Arrived();
                  }
              }});
     }
@@ -700,7 +709,7 @@ auto MCMissionSave::ReadHeader(MCFitIniFile& fit) -> std::optional<MCHeader>
     return header.Format > 0 && !header.Scenario.empty() ? std::optional(std::move(header)) : std::nullopt;
 }
 
-auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChecked, MCRefused>
+auto MCMissionSave::Check(const MCMissionSaveFile& file, bool isUp) -> std::expected<MCChecked, MCRefused>
 {
     std::optional<MCHeader> header = ReadHeader(file);
 
@@ -728,6 +737,35 @@ auto MCMissionSave::Check(const MCMissionSaveFile& file) -> std::expected<MCChec
             std::format(NeedsPackageFormat, header->PackageTitle.empty() ? *launch->Package : header->PackageTitle);
         refused.Detail = MadeBy(*header);
         return std::unexpected(std::move(refused));
+    }
+
+    // Port-only (SPEC-mods.md): a battle goes on with the mods it was fought with, and no others: the one up with what it
+    // has, though a picture of theirs is gone; one from disk looks for it again.
+    if (const std::optional<MCModsRecord> record =
+            launch->Package.has_value() ? std::nullopt : MCMods::RecordIn(launch->Campaign);
+        record.has_value())
+    {
+        if (const std::shared_ptr<const MCModSet>& played = MCFanCampaign::InPlayData().Mods;
+            played != nullptr && played->Print == record->Print && (isUp || !played->Lacks))
+        {
+            launch->Mods = played;
+        }
+        else
+        {
+            const std::shared_ptr<MCModsOpening> opening = MCMods::Open(launch->Campaign, false);
+            opening->Finish();
+
+            if (!opening->Refused.empty())
+            {
+                MCRefused refused =
+                    Refuse(MCRefusal::NeedsPackage, MCLoadRefusal::NeedsPackage, opening->Refused).error();
+                refused.Says = opening->Refused;
+                refused.Detail = MadeBy(*header);
+                return std::unexpected(std::move(refused));
+            }
+
+            launch->Mods = opening->Set;
+        }
     }
 
     // A battle goes with the settings and the map its header names: with the header damaged, it isn't known whose.
@@ -776,8 +814,7 @@ auto MCMissionSave::Load(const MCMissionSaveFile& file) -> std::expected<void, M
         return std::unexpected(save.error());
     }
 
-    if (std::string why;
-        save->Launch.Package != MCFanCampaign::InPlayId() && !MCFanCampaign::Change(save->Launch.Package, why))
+    if (std::string why; !MCFanCampaign::Change(save->Launch.PlayedData(), why))
     {
         return Of(Refuse(MCRefusal::Unreadable, MCLoadRefusal::NeedsPackage, why), *save);
     }
@@ -836,7 +873,7 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
     const auto save = std::make_shared<const MCChecked>(std::move(*checked));
 
     // Its data in play (a battle's own quick slot, a campaign's own saves): refused with nothing changed.
-    if (save->Launch.Package == MCFanCampaign::InPlayId())
+    if (save->Launch.PlayedData() == MCFanCampaign::InPlayData())
     {
         if (const std::optional<MCRefused> refused = Refusal(*save); refused.has_value())
         {
@@ -848,7 +885,8 @@ auto MCMissionSave::Play(std::string_view name, const std::optional<std::string>
     StartOrAsk(save, comesIn == MCComesIn::PlayingOn ? MCWay::IntoTheBattlePlayingOn : MCWay::IntoTheBattle);
 }
 
-auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<std::string>& package) -> void
+auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<std::string>& package,
+                                     const std::shared_ptr<MCModsOpening>& opening) -> void
 {
     if (MCScreenChange::Running())
     {
@@ -868,7 +906,28 @@ auto MCMissionSave::LeaveForCampaign(std::string_view name, const std::optional<
     save->Launch.Package = package;
     save->Launch.Campaign = std::move(*bytes);
 
-    if (package == MCFanCampaign::InPlayId())
+    if (!package.has_value())
+    {
+        opening->Finish();
+
+        if (!opening->Refused.empty())
+        {
+            MCRefused refused = Refuse(MCRefusal::NeedsPackage, MCLoadRefusal::NeedsPackage, opening->Refused).error();
+            refused.Says = opening->Refused;
+            Tell(refused, nullptr, CampaignSaveKind);
+            return;
+        }
+
+        save->Launch.Mods = opening->Set;
+        save->Arrived = [opening] { MCModsAsk::SayTakenOut(opening); };
+
+        if (opening->Image != nullptr)
+        {
+            save->Launch.Campaign = *opening->Image;
+        }
+    }
+
+    if (save->Launch.PlayedData() == MCFanCampaign::InPlayData())
     {
         if (const std::optional<MCRefused> refused = CampaignRefusal(*save); refused.has_value())
         {

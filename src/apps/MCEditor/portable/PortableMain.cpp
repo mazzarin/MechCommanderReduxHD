@@ -88,7 +88,7 @@ int main(int argc, char* argv[])
         setMapCommandPlayer(*player);
     }
 
-    if (std::ranges::contains(words, MAP_COMMAND_OPTION))
+    if (isEditorCommand(words))
     {
         return runMapCommand(line.arguments, std::cout);
     }

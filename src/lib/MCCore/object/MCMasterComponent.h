@@ -138,6 +138,8 @@ extern std::vector<MCMasterComponent> MasterComponentList;
 inline constexpr int32_t MaxMasterComponentRows = 256;
 /// <summary>The rows the game reads of its component file, and the map editor with it: ids 0 to 254.</summary>
 inline constexpr int32_t GameComponentRows = 255;
+/// <summary>The lines before its rows: the header, the four special ids, one skipped and the column titles.</summary>
+inline constexpr size_t ComponentRowsStart = 7;
 /// <summary>The rows the component file filled (the count the game asked for).</summary>
 extern int32_t MasterComponentRows;
 /// <summary>The arm actuator's master id (from the file's header).</summary>

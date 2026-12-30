@@ -14,6 +14,12 @@
 /// <summary>What starts the command on the game's own command line.</summary>
 inline constexpr std::string_view MAP_COMMAND_OPTION = "--map";
 
+/// <summary>What starts the mod command (the workspace's SPEC-mods.md), run as the map command is.</summary>
+inline constexpr std::string_view MOD_COMMAND_OPTION = "--mod";
+
+/// <summary>Whether <paramref name="words"/>, a command line in UTF-8, ask for the map command or the mod command.</summary>
+bool isEditorCommand(std::span<const std::string_view> words);
+
 /// <summary>The exit code of a command that couldn't run.</summary>
 inline constexpr int MAP_COMMAND_NOT_RUN = 2;
 

@@ -1,0 +1,53 @@
+/* Port-only (the workspace's SPEC-mods.md, "MODS, the screen"): MODS' places over CAMPAIGNS' (campaigns.rcss), as the
+   approved frames have them: a narrower list, each mod's ON or OFF at its row's right, and a wider page, whose values
+   stand beside the game's own. */
+
+#list { flex: 0 0 264dp; }
+#page { flex: 1 1 0; }
+#page > .grow { flex: 1 1 0; }
+#page-name { margin-bottom: 6dp /* place */; }
+#page-by { margin: 0 0 6dp 0 /* place */; }
+
+.mod-row > .row { align-items: flex-start; }
+.mod-row .camp-name { flex: 1 1 0; overflow: hidden; white-space: nowrap; }
+.mod-row .camp-line { overflow: hidden; white-space: nowrap; }
+.onoff { flex: 0 0 auto; padding-left: var(--s-8); font-size: var(--font-data); line-height: var(--leading-text); font-weight: var(--weight-caps);
+         text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-grey); }
+.onoff.cream { color: var(--c-cream); }
+.mod-row.picked .onoff { color: var(--c-white); }
+.mod-row.picked .onoff.cream { color: var(--c-cream); }
+.onoff:hover, .mod-row.picked .onoff:hover { color: var(--c-cyan); }
+/* A mod dragged: its copy under the pointer as wide as the list, and a line where it goes. */
+.mod-row { height: 34dp; position: relative; border-top: var(--line) transparent; border-bottom: var(--line) transparent; }
+.mod-row.drags { drag: clone; }
+.mod-row:drag { width: 264dp; }
+.mod-row.above { border-top-color: var(--c-cyan); }
+.mod-row.under { border-bottom-color: var(--c-cyan); }
+
+.line { font-size: var(--font-text); line-height: var(--leading-text); margin-bottom: 2dp /* place */; }
+.note { display: flex; flex-direction: row; align-items: flex-end; margin: 6dp 0 8dp 0 /* place */; font-size: var(--font-text); line-height: var(--leading-text); }
+.note > .grow { flex: 1 1 0; }
+.note > .button { flex: 0 0 auto; margin-left: var(--s-12); }
+.left-out { margin: 6dp 0 8dp 0 /* place */; }
+.left-out .why { margin-left: 4dp /* place */; }
+.eyebrow.red { color: var(--c-red); }
+
+.part { position: relative; margin-top: 6dp /* place */; }
+.part > .v-was { position: absolute; left: 208dp; top: 0; }
+.part > .v-now { position: absolute; left: 292dp; top: 0; }
+.value { display: flex; flex-direction: row; height: 16dp; font-size: var(--font-text); line-height: var(--leading-prose); white-space: nowrap; }
+.value > * { overflow: hidden; }
+.value > .v-item { flex: 0 0 116dp; }
+.value > .v-what { flex: 0 0 92dp; }
+.value > .v-was { flex: 0 0 84dp; }
+.value > .v-now { flex: 1 1 0; }
+
+@media (max-aspect-ratio: 3/2) {
+    #list { flex: 0 0 204dp; }
+    .mod-row:drag { width: 204dp; }
+    .part > .v-was { left: 174dp; }
+    .part > .v-now { left: 252dp; }
+    .value > .v-item { flex: 0 0 100dp; }
+    .value > .v-what { flex: 0 0 74dp; }
+    .value > .v-was { flex: 0 0 78dp; }
+}

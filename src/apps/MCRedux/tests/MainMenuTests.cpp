@@ -727,13 +727,13 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(Words(MCMainPanel::Main, "version"),
              std::format("Redux HD {}", ReleaseOf(MCTestUpdater::FakeRunningVersion)));
     CHECK_EQ(Words(MCMainPanel::Main, "update"), std::format("Update to {}", ReleaseOf(NewVersion)));
-    CheckFrames(*display, "main_menu", {0x1e842c17, 0x7ebf314b, 0x23b71f35});
+    CheckFrames(*display, "main_menu", {0xf41cdccf, 0x298e2975, 0xa69d2f53});
 
     // A save: CONTINUE, naming where it opens.
     SaveFirstMission();
     CHECK_EQ(Panel(MCMainPanel::Main).ContinueLine(), "Original campaign · Operation 1, Mission 1");
     CHECK(Visible(MCMainPanel::Main, "continue"));
-    CheckFrames(*display, "main_menu_continue", {0xfdc9f185, 0xa8425327, 0xfca570f9});
+    CheckFrames(*display, "main_menu_continue", {0x00ca5f0a, 0x01e23fbd, 0x206f7224});
 
     // Between missions (from the briefing): RETURN TO GAME leads, naming the mission; SAVE GAME after LOAD GAME.
     NewCampaign();
@@ -743,7 +743,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(Visible(MCMainPanel::Main, "return"));
     CHECK(Visible(MCMainPanel::Main, "save"));
     CHECK(!Visible(MCMainPanel::Main, "continue"));
-    CheckFrames(*display, "main_menu_between", {0xd1b3099c, 0x6a8a6369, 0xcd137d9a});
+    CheckFrames(*display, "main_menu_between", {0xbb69664a, 0x888447d1, 0x59870a01});
     GlobalLog()->CurrentMission = -1;
     Panel(MCMainPanel::Main).Refresh();
     SettleWindow();
@@ -945,7 +945,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     // QUIT's question over the main menu.
     Click(MCMainPanel::Main, "quit");
     REQUIRE(QuitQuestion() != nullptr);
-    CheckFrames(*display, "main_menu_quit", {0x5767b3a7, 0x4858f0d2, 0xeff3e13d});
+    CheckFrames(*display, "main_menu_quit", {0x96b757f5, 0xb66d208c, 0x15520621});
     Press(SDL_SCANCODE_ESCAPE);
     CHECK(QuitQuestion() == nullptr);
     CHECK(OnMainMenu());

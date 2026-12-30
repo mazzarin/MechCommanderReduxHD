@@ -195,7 +195,11 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCo
                    ${MC_ABL_COMPILER} ${MC_SRC}/lib/MCCore/mission/MCMissionScripts.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCCampaignFiles.cpp
-                   ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCModChanges.cpp ${MC_SRC}/lib/MCCore/logistics/MCModPackage.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCModsFolder.cpp ${MC_SRC}/lib/MCCore/logistics/MCModsSave.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCModsWords.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCPackedFiles.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCBuildingLabels.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
@@ -203,7 +207,8 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCo
                    ${MC_SRC}/lib/MCCore/mission/MCEventsScript.cpp ${MC_SRC}/lib/MCCore/mission/MCScriptPlace.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/object/MCMasterComponentRow.cpp
                    ${MC_SRC}/lib/MCCore/main/MCTrialReport.cpp ${MC_SRC}/lib/MCCore/platform/MCGameCopy.cpp
-                   ${MC_SRC}/lib/MCCore/platform/MCSafePath.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCSafePath.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCTrash.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp

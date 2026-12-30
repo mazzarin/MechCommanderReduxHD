@@ -309,7 +309,34 @@
     <ClCompile Include="logistics\MCMenuScreens.cpp" />
     <ClCompile Include="logistics\MCMissionLogisticsBridge.cpp" />
     <ClCompile Include="logistics\MCMissionNames.cpp" />
+    <ClCompile Include="logistics\MCModChanges.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="logistics\MCModPackage.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="logistics\MCMods.cpp" />
+    <ClCompile Include="logistics\MCModsAsk.cpp" />
+    <ClCompile Include="logistics\MCModsFolder.cpp">
+      <!-- Plain C++, without the precompiled header, as the mods' other files. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="logistics\MCModsMenu.cpp" />
+    <ClCompile Include="logistics\MCModsSave.cpp">
+      <!-- Plain C++, without the precompiled header, as the mods' other files. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="logistics\MCModsWords.cpp">
+      <!-- Plain C++, without the precompiled header, as the mods' other files. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCOperationVideo.cpp" />
+    <ClCompile Include="logistics\MCPackedFiles.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCPauseScreen.cpp" />
     <ClCompile Include="logistics\MCPlanningActions.cpp" />
     <ClCompile Include="logistics\MCPrefsScreen.cpp" />
@@ -708,6 +735,9 @@
     </ClCompile>
     <ClCompile Include="platform\MCTlsLink.cpp" />
     <ClCompile Include="platform\MCTlsThreading.cpp" />
+    <ClCompile Include="platform\MCTrash.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
     <ClCompile Include="platform\MCUiPainter.cpp" />
@@ -1110,8 +1140,17 @@
     <ClInclude Include="logistics\MCMenuScreens.h" />
     <ClInclude Include="logistics\MCMissionLogisticsBridge.h" />
     <ClInclude Include="logistics\MCMissionNames.h" />
+    <ClInclude Include="logistics\MCModChanges.h" />
+    <ClInclude Include="logistics\MCModPackage.h" />
+    <ClInclude Include="logistics\MCMods.h" />
+    <ClInclude Include="logistics\MCModsAsk.h" />
+    <ClInclude Include="logistics\MCModsFolder.h" />
+    <ClInclude Include="logistics\MCModsMenu.h" />
+    <ClInclude Include="logistics\MCModsSave.h" />
+    <ClInclude Include="logistics\MCModsWords.h" />
     <ClInclude Include="logistics\MCOperationVideo.h" />
     <ClInclude Include="logistics\MCOptionRow.h" />
+    <ClInclude Include="logistics\MCPackedFiles.h" />
     <ClInclude Include="logistics\MCPauseScreen.h" />
     <ClInclude Include="logistics\MCPlanningActions.h" />
     <ClInclude Include="logistics\MCPrefsScreen.h" />
@@ -1426,6 +1465,7 @@
     <ClInclude Include="platform\MCThreadPriority.h" />
     <ClInclude Include="platform\MCTlsLink.h" />
     <ClInclude Include="platform\MCTlsThreading.h" />
+    <ClInclude Include="platform\MCTrash.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />
     <ClInclude Include="platform\MCUiPainter.h" />

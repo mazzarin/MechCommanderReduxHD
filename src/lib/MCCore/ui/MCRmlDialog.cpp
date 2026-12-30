@@ -12,6 +12,8 @@ namespace
     constexpr const char* DialogDocument = "dialog.rml";
     constexpr const char* EnterKey = "ENTER";
     constexpr const char* EscapeKey = "ESC";
+    /// <summary>Escape's word where neither button is the way back.</summary>
+    constexpr std::string_view CancelWord = "Cancel";
     /// <summary>The look's class for a titlebar with no title (the eyebrow over the sentence alone).</summary>
     constexpr const char* BareClass = "bare";
     constexpr const char* NoDisplay = "none";
@@ -73,7 +75,11 @@ MCRmlDialog::MCRmlDialog()
     Back = [this]
     {
         // Escape: the way back, or the answer when it's the only button; nothing during a wait no one can call off.
-        if (!_Say.Other.empty())
+        if (_Say.GoesBack)
+        {
+            End();
+        }
+        else if (!_Say.Other.empty())
         {
             PressOther();
         }
@@ -172,7 +178,7 @@ void MCRmlDialog::Fill()
 
     if (!_Say.Other.empty())
     {
-        Keys.push_back({EscapeKey, _Say.Other});
+        Keys.push_back({EscapeKey, _Say.GoesBack ? std::string(CancelWord) : _Say.Other});
     }
 }
 

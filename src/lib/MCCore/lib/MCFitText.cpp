@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <set>
 
 namespace
 {
@@ -62,6 +64,52 @@ namespace
         }
 
         return Trimmed(value.substr(0, value.find(Comment)));
+    }
+
+    /// <summary>What a line has of a value: all of it but a comment after it.</summary>
+    std::string_view WrittenIn(std::string_view text)
+    {
+        constexpr char Quote = '"';
+        const std::string_view value = Trimmed(text);
+
+        if (value.starts_with(Quote))
+        {
+            const size_t end = value.find(Quote, 1);
+            return value.substr(0, end == std::string_view::npos ? end : end + 1);
+        }
+
+        return Trimmed(value.substr(0, value.find(Comment)));
+    }
+
+    /// <summary>How many values a list has by its type ("uc[256]"); 0 for an entry of one value.</summary>
+    size_t ListedIn(std::string_view line)
+    {
+        const std::string_view type = Trimmed(line).substr(0, Trimmed(line).find_first_of(Blanks));
+        const size_t start = type.find('[');
+        size_t count = 0;
+
+        if (start != std::string_view::npos)
+        {
+            // What isn't a number leaves 0.
+            std::from_chars(type.data() + start + 1, type.data() + type.size(), count);
+        }
+
+        return count;
+    }
+
+    /// <summary>How many values <paramref name="written"/> has: what blanks and commas part, as the game reads a list.</summary>
+    size_t ValuesIn(std::string_view written)
+    {
+        constexpr std::string_view Between = " \t,";
+        size_t count = 0;
+
+        for (size_t at = written.find_first_not_of(Between); at != std::string_view::npos;
+             at = written.find_first_not_of(Between, std::min(written.find_first_of(Between, at), written.size())))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     std::vector<std::string> LinesOf(std::string_view text)
@@ -125,24 +173,134 @@ std::optional<double> MCFitText::Number(std::string_view block, std::string_view
     return end != value.c_str() && std::isfinite(number) ? std::optional(number) : std::nullopt;
 }
 
+std::vector<std::string> MCFitText::Blocks() const
+{
+    std::vector<std::string> blocks;
+
+    for (const std::string& line : _Lines)
+    {
+        if (const std::optional<std::string_view> block = BlockOf(line);
+            block.has_value() && !std::ranges::contains(blocks, *block))
+        {
+            blocks.emplace_back(*block);
+        }
+    }
+
+    return blocks;
+}
+
+size_t MCFitText::EndOf(size_t line) const
+{
+    const std::string_view first = _Lines[line];
+    const size_t listed = ListedIn(first);
+    size_t read = ValuesIn(WrittenIn(first.substr(first.find('=') + 1)));
+    size_t end = line + 1;
+
+    // Only a list has further lines: the game reads on until it has them all.
+    for (size_t next = end; read < listed && next < _Lines.size() && NameOf(_Lines[next]).empty() &&
+                            !BlockOf(_Lines[next]).has_value() && !SameWord(Trimmed(_Lines[next]), FitEnd);
+         next++)
+    {
+        if (const size_t more = ValuesIn(WrittenIn(_Lines[next])); more > 0)
+        {
+            read += more;
+            end = next + 1;
+        }
+    }
+
+    return end;
+}
+
+std::vector<MCFitEntry> MCFitText::Entries() const
+{
+    std::vector<MCFitEntry> entries;
+    std::set<std::string, std::less<>> blocks;
+    std::set<std::string, std::less<>> names;
+    std::string block;
+    // The game finds nothing in a second block of a name, nor before the first.
+    bool isFound = false;
+
+    for (size_t i = 0; i < _Lines.size(); i++)
+    {
+        const std::string_view line = _Lines[i];
+
+        if (const std::optional<std::string_view> started = BlockOf(line); started.has_value())
+        {
+            block = *started;
+            isFound = blocks.insert(block).second;
+            names.clear();
+            continue;
+        }
+
+        const std::string_view name = NameOf(line);
+        std::string folded(name);
+        std::ranges::transform(folded, folded.begin(), [](char letter)
+                               { return static_cast<char>(std::tolower(static_cast<unsigned char>(letter))); });
+
+        if (name.empty() || !isFound || !names.insert(std::move(folded)).second)
+        {
+            continue;
+        }
+
+        const std::string_view text = Trimmed(line);
+        MCFitEntry entry{.Block = block,
+                         .Type = std::string(text.substr(0, text.find_first_of(Blanks))),
+                         .Name = std::string(name),
+                         .Value = std::string(WrittenIn(line.substr(line.find('=') + 1)))};
+
+        for (const size_t end = EndOf(i); i + 1 < end; i++)
+        {
+            entry.Value += '\n';
+            entry.Value += WrittenIn(_Lines[i + 1]);
+        }
+
+        entries.push_back(std::move(entry));
+    }
+
+    return entries;
+}
+
 void MCFitText::Set(std::string_view block, std::string_view type, std::string_view name, std::string_view value)
 {
+    std::vector<std::string> lines = LinesOf(value);
+    const std::string first = lines.empty() ? std::string() : lines.front();
+
     if (const std::optional<size_t> line = Find(block, name); line.has_value())
     {
+        _Lines.erase(_Lines.begin() + static_cast<ptrdiff_t>(*line + 1),
+                     _Lines.begin() + static_cast<ptrdiff_t>(EndOf(*line)));
         std::string& text = _Lines[*line];
         text.erase(text.find('=') + 1);
         text += ' ';
-        text += value;
-        return;
+        text += first;
     }
-
-    if (!HasBlock(block))
+    else
     {
-        Add(std::format("[{}]\n\n", block));
+        if (!HasBlock(block))
+        {
+            Add(std::format("[{}]\n\n", block));
+        }
+
+        const auto start =
+            std::ranges::find_if(_Lines, [block](std::string_view line) { return BlockOf(line) == block; });
+        _Lines.insert(std::next(start), std::format("{} {} = {}", type, name, first));
     }
 
-    const auto start = std::ranges::find_if(_Lines, [block](std::string_view line) { return BlockOf(line) == block; });
-    _Lines.insert(std::next(start), std::format("{} {} = {}", type, name, value));
+    if (lines.size() > 1)
+    {
+        const std::optional<size_t> at = Find(block, name);
+        _Lines.insert(_Lines.begin() + static_cast<ptrdiff_t>(at.value_or(0) + 1), std::next(lines.begin()),
+                      lines.end());
+    }
+}
+
+void MCFitText::Remove(std::string_view block, std::string_view name)
+{
+    if (const std::optional<size_t> line = Find(block, name); line.has_value())
+    {
+        _Lines.erase(_Lines.begin() + static_cast<ptrdiff_t>(*line),
+                     _Lines.begin() + static_cast<ptrdiff_t>(EndOf(*line)));
+    }
 }
 
 void MCFitText::RemoveBlocks(const std::function<bool(std::string_view)>& goes)

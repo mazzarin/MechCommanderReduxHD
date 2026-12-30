@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -328,3 +329,6 @@ CommandReport packCommand(const CommandOptions& options);
 CommandReport addCommand(const CommandOptions& options);
 CommandReport removeCommand(const CommandOptions& options);
 CommandReport listCommand(const CommandOptions& options);
+
+/// <summary>The mod command, all of whose words are <paramref name="arguments"/>.</summary>
+CommandReport modCommand(std::span<const std::string> arguments);

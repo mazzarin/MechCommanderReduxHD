@@ -26,6 +26,7 @@
 #include "logistics/MCIdleCheck.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "logistics/MCMissionLogisticsBridge.h"
+#include "logistics/MCMods.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
@@ -1312,6 +1313,12 @@ auto MCMission::LoadScenario(std::string_view name) -> void
         MCTelemetry::PlayLoading(scenarioName, MultiPlayer() != nullptr);
     }
 
+    // Port-only (SPEC-mods.md): a mission's load with mods is noted, for the next start to ask should the game close in it.
+    if (const std::shared_ptr<const MCModSet>& mods = MCFanCampaign::InPlayData().Mods; mods != nullptr)
+    {
+        MCMods::LoadBegins(*mods);
+    }
+
     SoundSystem()->PlayBettySample(0x13);
     EndScenarioRequested = 0;
     _Ending.Start();
@@ -1423,6 +1430,11 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     ScenarioResult = 0;
     // Port (personal): the load's end for the reports (main/MCTelemetry.h), before a passage's fade into the battle.
     MCTelemetry::PlayLoaded();
+
+    if (MCFanCampaign::InPlayData().Mods != nullptr)
+    {
+        MCMods::LoadEnds();
+    }
 }
 
 auto MCMission::EnterScenario() -> void
