@@ -379,7 +379,10 @@ struct MCMissionObjective
     int32_t Force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool WithdrawnCount = false;
-    /// <summary>Whether the map's own script decides one that events decide, so none of them has to.</summary>
+    /// <summary>
+    /// Whether the map's own script decides one that events decide, so none of them has to. A solo mission's then does all
+    /// of it, also its failure when the time ends, and the mission's end when it fails.
+    /// </summary>
     bool IsByScript = false;
     /// <summary>The area to move to, its radius in metres, and who must be in it (MCMissionWords::Movers).</summary>
     std::optional<MCMapCell> At;

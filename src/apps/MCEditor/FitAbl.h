@@ -11,6 +11,7 @@
 #include "network/MCScriptEvents.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -138,6 +139,11 @@ public:
     /// mission; empty for one whose rows say what it is about. The database has no room for them.
     /// </summary>
     std::vector<std::vector<int32_t>> objectiveTargets;
+    /// <summary>
+    /// Port-only (Redux HD): the objectives of a single-player mission that the map maker's own part of the script decides,
+    /// by their numbers in it (Objective::isByScript): that has the whole check of each, and what a failed one does.
+    /// </summary>
+    std::set<int32_t> scriptedObjectives;
 
 private:
     /// <summary>The order of the units' pilots, by which their orders are numbered (MCUnitSidePasses).</summary>

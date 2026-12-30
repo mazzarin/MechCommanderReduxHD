@@ -1152,6 +1152,13 @@ bool FitAbl::writeScript(short missionId)
             script.Text(events->GiveWaiting(Vb::CInt(objective), eventMessages).c_str());
         }
 
+        // Port-only (Redux HD): of one that the map maker's own part decides, this has no check of its own to add.
+        if (scriptedObjectives.contains(Vb::CInt(objective)))
+        {
+            objectives->MoveNext();
+            continue;
+        }
+
         if (!Vb::Eq((*objectives)["DelayDetermination"], Vb::Boolean(false)))
         {
             if (Vb::Gt(objective, Vb::Integer(0)))
