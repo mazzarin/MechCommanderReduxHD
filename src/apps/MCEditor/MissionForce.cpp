@@ -887,40 +887,55 @@ namespace
         /// </summary>
         std::optional<std::string> nearestTypeOf(const std::string& profile) const
         {
-            constexpr std::string_view Block = "General";
-            constexpr std::string_view Body = "Chassis";
-            constexpr std::string_view Variant = "NameVariant";
-            const FitText unit(profile);
-            const std::optional<double> body = unit.number(Block, Body);
+            if (_bodies.empty())
+            {
+                for (const NamedUnitType& type : namedUnitTypes())
+                {
+                    _bodies.emplace_back(type.name, Body(_stock.profile(type.profiles.own).value_or(std::string())));
+                }
+            }
+
+            const Body body(profile);
             std::optional<std::string> nearest;
             int32_t most = 0;
 
-            for (const NamedUnitType& type : namedUnitTypes())
+            for (const auto& [type, its] : _bodies)
             {
-                const std::optional<std::string> text =
-                    body.has_value() ? _stock.profile(type.profiles.own) : std::nullopt;
-                const FitText own(text.value_or(std::string()));
-
-                if (!text.has_value() || own.number(Block, Body) != body)
-                {
-                    continue;
-                }
-
-                const int32_t alike = 1 + (own.number(Block, Variant) == unit.number(Block, Variant) ? 1 : 0) +
-                                      (own.find(Block, "Name") == unit.find(Block, "Name") ? 1 : 0);
+                const int32_t alike = !body.number.has_value() || its.number != body.number
+                                          ? 0
+                                          : 1 + (its.variant == body.variant ? 1 : 0) + (its.name == body.name ? 1 : 0);
 
                 if (alike > most)
                 {
                     most = alike;
-                    nearest = type.name;
+                    nearest = type;
                 }
             }
 
             return nearest;
         }
 
+        /// <summary>What the text of a unit says of its body.</summary>
+        struct Body
+        {
+            explicit Body(const std::string& profile)
+            {
+                constexpr std::string_view Block = "General";
+                const FitText unit(profile);
+                number = unit.number(Block, "Chassis");
+                variant = unit.number(Block, "NameVariant");
+                name = unit.find(Block, "Name");
+            }
+
+            std::optional<double> number;
+            std::optional<double> variant;
+            std::optional<std::string> name;
+        };
+
         MissionStock& _stock;
         SavedUnits _saved;
+        /// <summary>The types' bodies, once one is asked for.</summary>
+        mutable std::vector<std::pair<std::string, Body>> _bodies;
         std::map<std::string, std::string> _types;
         std::map<std::string, std::string> _pilots;
     };

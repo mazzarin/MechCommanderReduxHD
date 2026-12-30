@@ -182,7 +182,7 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     CHECK_EQ(ground("m0506"), "m0506, 240");
     CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport, 180, mission");
     CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120, mission");
-    CHECK_EQ(ground("m0203"), "m0203 (mis0203), 180, mission");
+    CHECK_EQ(ground("m0203"), "mis0203 (m0203), 180, mission");
 }
 
 /// <summary>
@@ -285,7 +285,7 @@ TEST_CASE("Finished map: the campaigns' missions have the program's names where 
 
     const std::filesystem::path program = game.DataFolder().parent_path() / "program.json";
     WriteBytes(program, R"({"missions": {"brf0101.txt": "Liberate work camps"}})");
-    CHECK_EQ(shown(), "m0101 (mis0101)");
+    CHECK_EQ(shown(), "mis0101 (m0101)");
     setNamesTable(program);
     CHECK_EQ(shown(), "Campaign 1-1: Liberate work camps");
     // The game's own comes first.
@@ -1753,7 +1753,7 @@ TEST_CASE("Finished map: a mission on another map's ground is never saved as tha
     const std::vector<MapListing> maps = document.listMaps();
     const auto other = std::ranges::find(maps, "other", &MapListing::room);
     REQUIRE(other != maps.end());
-    CHECK_EQ(other->shown(), "mybase (other)");
+    CHECK_EQ(other->shown(), "other (mybase)");
     // Its ground is the other's too.
     CHECK(!other->mayBeDeleted());
     CHECK(std::ranges::find(maps, OwnMap, &MapListing::room)->mayBeDeleted());
