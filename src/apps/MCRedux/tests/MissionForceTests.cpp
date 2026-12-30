@@ -12,6 +12,7 @@
 #include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapProblems.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForce.h"
 #include "../../MCEditor/MissionForceAction.h"
@@ -814,6 +815,65 @@ TEST_CASE("Mission force: orders that end with a unit that joins the player ask 
     CHECK(found != std::string::npos);
     CHECK(allowed != std::string::npos);
     CHECK(found < allowed);
+}
+
+/// <summary>
+/// The game gives a unit that joins the player a pilot of the player's, who waits for orders: what the map maker had it do
+/// never runs, and the list of the map's problems says so.
+/// </summary>
+TEST_CASE("Mission force: a unit that joins the player and has orders is among the map's problems")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-orders");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+
+    const auto problemsWith = [&document](std::string_view more, std::string_view events = "")
+    {
+        std::string text = RaidWithJoining(JoiningUnit("van", "Harasser", 110, more));
+
+        if (!events.empty())
+        {
+            text = Replaced(text, R"("objectives": )", std::format("\"events\": {},\n  \"objectives\": ", events));
+        }
+
+        const MCMissionReading reading = MCReadMission(text);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        putMission(*document.map, reading.Mission);
+        std::string said;
+
+        for (const MCMapProblem& problem : MCMapProblemsOf(mapFactsOf(*document.map, nullptr)))
+        {
+            if (problem.Sentence.contains("joins the player"))
+            {
+                said += problem.Sentence + "\n";
+            }
+        }
+
+        return said;
+    };
+
+    CHECK_EQ(problemsWith(""), "");
+    CHECK_EQ(problemsWith(R"(, "orders": { "do": "none" })"), "");
+    // The player's own, which a copy of a campaign's mission has.
+    CHECK_EQ(problemsWith(R"(, "script": "pbrain")"), "");
+    constexpr std::string_view Orders =
+        "A Harasser joins the player, so it does not follow the orders that you gave it.\n";
+    CHECK_EQ(problemsWith(R"(, "orders": { "do": "go to", "path": [[120, 130]] })"), Orders);
+    CHECK_EQ(problemsWith(R"(, "repairs at": 40)"), Orders);
+    CHECK_EQ(
+        problemsWith(
+            "", R"({ "go": { "when": { "time": "1:00" }, "do": { "orders": { "do": "attack" }, "for": ["van"] } } })"),
+        Orders);
+    CHECK_EQ(problemsWith(R"(, "script": "myvan")"),
+             "A Harasser joins the player, so it does not run the script \"myvan\".\n");
 }
 
 /// <summary>

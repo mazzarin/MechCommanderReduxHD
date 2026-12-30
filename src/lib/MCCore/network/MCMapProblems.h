@@ -75,6 +75,17 @@ struct MCUnscriptedUnit
     bool IsMisnamed = false;
 };
 
+/// <summary>
+/// A unit that joins the player and was given something to do: the game gives it a pilot of the player's, who waits for the
+/// player's orders.
+/// </summary>
+struct MCIdleUnit
+{
+    MCMapPiece Unit;
+    /// <summary>The script of its own that doesn't run; empty for orders.</summary>
+    std::string Script;
+};
+
 /// <summary>A drop zone with a unit of its four on ground that units can't go to, or off the map.</summary>
 struct MCBlockedDropZone
 {
@@ -145,6 +156,7 @@ struct MCMapFacts
     /// <summary>A match map's units that only a solo mission can have.</summary>
     std::vector<MCMapPiece> SoloUnits;
     std::vector<MCUnscriptedUnit> UnscriptedUnits;
+    std::vector<MCIdleUnit> IdleUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
     std::vector<MCBlockedPoint> BlockedPoints;
     /// <summary>What stops its events from being played, a sentence each.</summary>
@@ -198,6 +210,7 @@ enum class MCMapProblemKind
     // Pieces that do nothing where they are.
     StuckUnit,
     UnmendedUnit,
+    IdleUnit,
     BlockedDropZone,
     BlockedPoint,
     MovementNotChecked,
