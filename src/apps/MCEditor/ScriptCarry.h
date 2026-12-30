@@ -29,6 +29,8 @@ struct ScriptToCarry
     std::set<std::string> taken;
     /// <summary>All the names of the units' own scripts, in small letters: what those of "taken" are called is none.</summary>
     std::set<std::string> units;
+    /// <summary>The lines of whole statements that the copy has events for: the own part has none of them.</summary>
+    std::set<size_t> given;
 };
 
 /// <summary>The own part's file, and what of the script it couldn't take.</summary>

@@ -635,7 +635,19 @@ namespace
         bool isOwn(const std::string& name) const
         {
             const MCOptionalRef<const ScriptName> own = _original.nameOf(name);
-            return own.has_value() && (!_copy.declaresSame(*own) || (_copy.hides(*own) && _carry.used.contains(name)));
+            return own.has_value() && (isLookoutFlag(name) || !_copy.declaresSame(*own) ||
+                                       (_copy.hides(*own) && _carry.used.contains(name)));
+        }
+
+        /// <summary>
+        /// Whether <paramref name="name"/> is a look-out's flag, "lop0": a save counts its own from the first, whichever
+        /// the script's were.
+        /// </summary>
+        static bool isLookoutFlag(std::string_view name)
+        {
+            constexpr std::string_view Lookout = "lop";
+            return name.size() > Lookout.size() && name.starts_with(Lookout) &&
+                   name.find_first_not_of("0123456789", Lookout.size()) == std::string_view::npos;
         }
 
         /// <summary>The names of the mission's script that only <paramref name="function"/>'s code has to declare here.</summary>
@@ -805,7 +817,7 @@ namespace
                     const auto isSaves = [this, &name](const Place& place)
                     {
                         const ScriptStatement& statement = statementAt(place);
-                        return _copy.declares(name) && statement.first != statement.last &&
+                        return _copy.declares(name) && !isLookoutFlag(name) && statement.first != statement.last &&
                                !hasOneOf(statement, _carry.lines);
                     };
 
@@ -813,7 +825,7 @@ namespace
                     std::ranges::for_each(givers->second,
                                           [&](const Place& place)
                                           {
-                                              if (!isSaves(place))
+                                              if (!isSaves(place) && !_carry.given.contains(statementAt(place).first))
                                               {
                                                   takeStatement(place);
                                               }

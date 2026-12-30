@@ -601,12 +601,17 @@ std::unique_ptr<Objective> MissionReader::objectiveOf(const std::vector<FoundAct
         // The 1998 editor put it on the cell before a building's.
         if (std::abs(asked.Col - target.Col) > 1 || std::abs(asked.Row - target.Row) > 1)
         {
-            note("Objective {}'s marker is at {}. Your copy has it on the first target, at {}.", number + 1,
-                 placeName(asked), placeName(target));
+            moveMarker(number, asked, target);
         }
     }
 
     return objective;
+}
+
+void MissionReader::moveMarker(int32_t number, const MCMapCell& asked, const MCMapCell& target)
+{
+    note("Objective {}'s marker is at {}. Your copy has it on the first target, at {}.", number + 1, placeName(asked),
+         placeName(target));
 }
 
 ScriptNumbers MissionReader::withLeftOut(ScriptNumbers numbers, const MissionScript& script) const

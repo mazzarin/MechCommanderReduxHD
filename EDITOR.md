@@ -1673,8 +1673,9 @@ map](#play-without-a-player).
 
 - If the mission has its own file `_OWN.abi`, your copy keeps that file as it is.
 - The script can show a place, wake a unit, bring in a unit or start a train. In your copy, these are [events](#events),
-  such as "Look-out 1", "Wake-up 1", "Arrival 1" and "Train 1". If a unit comes in at a set time, **Comes in at** in the settings of the unit has the
-  time. If the script does more at the same moment, it stays in the file.
+  such as "Look-out 1", "Wake-up 1", "Arrival 1" and "Train 1". If a unit comes in at a set time, **Comes in at** in the
+  settings of the unit has the time. If the script does more at the same moment, it stays in the file.
+- The marker of an objective can be away from its first target. In your copy, the event "Markers" moves it there.
 - The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
 - The script finds a unit by its group, and a building by its number. If you add or remove a building, some of these

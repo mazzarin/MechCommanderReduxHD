@@ -566,6 +566,12 @@ protected:
     virtual void readMore(Objective& /*objective*/, int32_t /*number*/, MCOptionalRef<const ScriptCheck> /*check*/) {}
 
     /// <summary>
+    /// Says that the marker of objective <paramref name="number"/> is at <paramref name="asked"/>, where a save has it at
+    /// <paramref name="target"/>, its first.
+    /// </summary>
+    virtual void moveMarker(int32_t number, const MCMapCell& asked, const MCMapCell& target);
+
+    /// <summary>
     /// The objective <paramref name="check"/> resolves; null when it does something else, which
     /// <see cref="_notUnderstood"/> then says.
     /// </summary>

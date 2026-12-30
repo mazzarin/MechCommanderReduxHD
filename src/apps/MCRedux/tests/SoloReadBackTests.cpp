@@ -458,10 +458,10 @@ namespace
     constexpr std::string_view IsAwake = "l Active                =  1";
     constexpr std::string_view IsAsleep = "l Active                =  0";
 
-    /// <summary>Has <paramref name="by"/> for the first <paramref name="replaced"/>.</summary>
-    void Replace(std::string& text, std::string_view replaced, std::string_view by)
+    /// <summary>Has <paramref name="by"/> for the first <paramref name="replaced"/> after <paramref name="mark"/>.</summary>
+    void Replace(std::string& text, std::string_view replaced, std::string_view by, std::string_view mark = {})
     {
-        const size_t at = text.find(replaced);
+        const size_t at = text.find(replaced, text.find(mark));
         REQUIRE(at != std::string::npos);
         text.replace(at, replaced.size(), by);
     }
@@ -941,6 +941,25 @@ endmodule.
     REQUIRE(carried.text.has_value());
     CHECK_EQ(PlayedPasses(counting, {}), "0 6 1 1 1 1 ");
     CHECK_EQ(PlayedPasses(withOwnPart(saved, ownScriptOfText(*carried.text)), *carried.text), "0 6 1 1 1 1 ");
+
+    // A save counts its own look-outs from the first: the script's first is another, and has its own flag.
+    const auto withLookout = [&](std::string script, int32_t flag, int32_t pass, int32_t result)
+    {
+        script = WithAfter(std::move(script), Variables, std::format("  static boolean LOP{};\n", flag));
+        script = WithAfter(std::move(script), Start, std::format("  LOP{} = TRUE;\n", flag));
+        return WithAfter(std::move(script), Before,
+                         std::format("  if (LOP{0}) then\n    if (Passes == {1}) then\n      ScenarioResult = {2};\n"
+                                     "      LOP{0} = FALSE;\n    endif;\n  endif;\n",
+                                     flag, pass, result));
+    };
+
+    const std::string looking = withLookout(withLookout(saved, 1, 0, 4), 0, 1, 5);
+    const std::string guarding = withLookout(saved, 0, 0, 4);
+    const CarriedPart lookout = CarriedOf(looking, guarding);
+    CHECK(lookout.isWhole);
+    REQUIRE(lookout.text.has_value());
+    CHECK_EQ(PlayedPasses(looking, {}), "4 5 1 1 1 1 ");
+    CHECK_EQ(PlayedPasses(withOwnPart(guarding, ownScriptOfText(*lookout.text)), *lookout.text), "4 5 1 1 1 1 ");
 
     // A function can have neither that one nor a list that starts each pass anew.
     CHECK(!CarriedOf(WithAfter(WithAfter(kept, Functions, "function Count;\ncode\n  y = y + 1;\nendfunction;\n"),
@@ -1513,6 +1532,8 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
         {
             Replace(fit, IsAwake, IsAsleep);
             Replace(fit, IsAwake, IsAsleep);
+            Replace(fit, IsAwake, IsAsleep, "[Part8]");
+            Replace(fit, "l Exists                =  1", "l Exists                =  0", "[Part5]");
             const auto once = [&script](int32_t flag, std::string_view asked, std::string_view does)
             {
                 Put(script, Returning,
@@ -1542,20 +1563,52 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
                 "                  if (gametime > 33) then\r\n"
                 "                        setRevealed(1,107.0,aPoint);\r\n                  endif;\r\n"
                 "            endif;\r\n\r\n");
+            // One that comes in is in, whatever comes after.
+            Put(script, Returning,
+                "            if ((gametime > 49) and (gametime < 60)) then\r\n"
+                "                  if (gametime > 53) then\r\n                        objectCreate(920);\r\n"
+                "                  endif;\r\n"
+                "                  if (gametime > 56) then\r\n                        objectCreate(920);\r\n"
+                "                  endif;\r\n            endif;\r\n\r\n");
+            // One is awake from the start, and another building may have had this name there.
+            Put(script, "RBBoomBoom = getTerrainObjectPartId(26,40);", "setObjectActive(944,TRUE);\r\n     ");
+            Put(script, "TCBoomBoom = getTerrainObjectPartId(26,100);",
+                "RBBoomBoom = getTerrainObjectPartId(26,40);\r\n     ");
+            once(7, "distanceToObject(PLAYER_FORCE,944) < 160.0", "setRevealed(1,109.0,aPoint)");
+            once(10, "isCaptured(RBBoomBoom) == 1", "setRevealed(1,110.0,aPoint)");
+            // The first of a list becomes an event, and the second stays.
+            Put(script, "static integer      ScenarioResult;", "static boolean[2] Fired;\r\n            ");
+
+            for (const auto& [place, radius] : {std::pair(0, "111.0"), std::pair(1, "112")})
+            {
+                Put(script, Returning,
+                    std::format(
+                        "            if (not Fired[{0}]) then\r\n                  if (gametime >= 7{0}.0) then\r\n"
+                        "                        aPoint[0] = -4828;\r\n                        aPoint[1] = -2097;\r\n"
+                        "                        setRevealed(1,{1},aPoint);\r\n"
+                        "                        Fired[{0}] = TRUE;\r\n                  endif;\r\n"
+                        "            endif;\r\n\r\n",
+                        place, radius));
+            }
+
             once(8, "distanceToPosition(ALLIED_FORCE, aPoint) < 90.0", "setRevealed(1,108.0,aPoint)");
             once(9, "gametime >= 25.0", "setObjectActive(896,TRUE)");
         });
-    CHECK_EQ(other, plain + "Look-out 4\n  One of the allies' units is within 90 m of the place at [66, 229]\n"
+    CHECK_EQ(other, plain + "Look-out 4\n  The mission has run for 1:10\n"
+                            "  - Show the player the map within 111 m of the place at [66, 229]\n"
+                            "Look-out 5\n  One of the allies' units is within 90 m of the place at [66, 229]\n"
                             "  - Show the player the map within 108 m of the place at [66, 229]\n"
                             "Wake-up 1\n  The mission has run for 0:25\n  - Wake Mad Cat J 1\n");
 
     for (const std::string_view kept :
-         {"101.0", "(1,102,", "103.0", "104.0", "setObjectActive(908,TRUE)", "setObjectActive(908,FALSE)", "107.0"})
+         {"101.0", "(1,102,", "103.0", "104.0", "setObjectActive(908,TRUE)", "setObjectActive(908,FALSE)", "107.0",
+          "objectCreate(920)", "109.0", "110.0", "(1,112,"})
     {
         CHECK_EQ(std::format("{}: {}", kept, otherOwn.contains(kept)), std::format("{}: true", kept));
     }
 
     CHECK(!otherOwn.contains("108.0"));
+    CHECK(!otherOwn.contains("111.0"));
 
     // Units that come in after so many seconds have those as a setting.
     MapDocument document;
@@ -1580,6 +1633,16 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
              "380 9 ");
     CHECK(!arrivingCopy.own.contains("objectCreate"));
 
+    // A marker that isn't on its objective's first target is moved there as the mission starts.
+    const auto [marked, markedCopy] = copyOfCampaign("mis0406");
+    CHECK(eventsOf(document).contains("Markers\n  The mission begins\n"));
+    CHECK(!markedCopy.notes.contains("marker is at"));
+    const auto markers = std::ranges::find(marked.Events, std::string("Markers"), &MCMissionEvent::Name);
+    REQUIRE(markers != marked.Events.end());
+    REQUIRE(markers->Do.size() == 1);
+    CHECK_EQ(markers->Do.front().Number, 2);
+    CHECK(markers->Do.front().At == MCMapCell(243, 245));
+
     // A look-out past the map's edge is worth a warning only where nobody's area reaches over it.
     CHECK(isPastEdge(*document.map, 0, 0));
     CHECK(isPastEdge(*document.map, 0, 0, 100.0));
@@ -1590,12 +1653,12 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(eventsOf(document).contains("Train 1\n  The mission has run for 0:17\n  - Run train 1 at 8 m/s\n"));
     CHECK(!trainCopy.own.contains("SetTrainSpeed"));
 
-    // Another line of the script that has its speed comes after every event: the two stay together.
+    // Another line of the script that has its speed, by another car, comes after every event: the two stay together.
     PutSolo(game, "halted", "mis0205", "mis0205",
             [](std::string&, std::string& script)
             {
                 Put(script, Returning,
-                    "            if (gametime > 600.0) then\r\n                  SetTrainSpeed(512000,0.0);\r\n"
+                    "            if (gametime > 600.0) then\r\n                  SetTrainSpeed(512001,0.0);\r\n"
                     "            endif;\r\n\r\n");
             });
     MapDocument halted;
@@ -1603,7 +1666,7 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(!eventsOf(halted).contains("Run train"));
     const std::string haltedOwn = CopyOf(game, "halted", halted).own;
     CHECK(haltedOwn.contains("SetTrainSpeed(512000,8.0)"));
-    CHECK(haltedOwn.contains("SetTrainSpeed(512000,0.0)"));
+    CHECK(haltedOwn.contains("SetTrainSpeed(512001,0.0)"));
 
     const auto [stocked, stockedCopy] = copyOfCampaign("mis0202");
     std::string salvage;

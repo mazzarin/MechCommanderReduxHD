@@ -639,6 +639,12 @@ namespace
             return byScript();
         }
 
+        /// <summary>An event puts it there (putMarkers).</summary>
+        void moveMarker(int32_t number, const MCMapCell& asked, const MCMapCell& /*target*/) override
+        {
+            _movedMarkers.emplace(number, asked);
+        }
+
         static std::unique_ptr<Objective> byScript()
         {
             auto objective = std::make_unique<Objective>(OBJECTIVE_BY_EVENTS);
@@ -820,14 +826,44 @@ namespace
         }
 
         /// <summary>
+        /// Gives the map an event for the markers that aren't on their objectives' first targets, as the mission starts. The
+        /// script's own objectives have theirs in the own part.
+        /// </summary>
+        /// <returns>Whether there is any.</returns>
+        bool putMarkers()
+        {
+            MCMissionEvent event{.Name = "Markers", .When = {{.Ask = MCEventAsk::Time, .Seconds = 0}}};
+            int32_t place = 0;
+
+            for (const Objective* const objective : _map.objectives)
+            {
+                const auto moved = _movedMarkers.find(place++);
+
+                if (moved != _movedMarkers.end() && !objective->isByScript)
+                {
+                    event.Do.push_back({.Act = MCEventAct::Marker, .Team = 0, .Number = place, .At = moved->second});
+                }
+            }
+
+            if (event.Do.empty())
+            {
+                return false;
+            }
+
+            _map.events.push_back(std::move(event));
+            return true;
+        }
+
+        /// <summary>
         /// Gives the map events for what they can do of <paramref name="carry"/> (SoloScriptEvents.h), and makes the own part
         /// of the rest, for the script that a save writes with those: it has more names then than <paramref name="copy"/>.
         /// </summary>
         void keepRest(const ScriptOutline& outline, const ScriptOutline& copy, ScriptToCarry& carry)
         {
+            const bool hasMarkers = putMarkers();
             const std::set<size_t> asEvents = readScriptEvents(_map, outline, carry.lines, scriptedThings());
 
-            if (asEvents.empty())
+            if (asEvents.empty() && !hasMarkers)
             {
                 keepOwnPart(outline, copy, carry);
                 return;
@@ -837,6 +873,8 @@ namespace
             {
                 std::erase_if(*lines, [&asEvents](size_t line) { return asEvents.contains(line); });
             }
+
+            carry.given = asEvents;
 
             const std::expected<WrittenMission, std::string> written = writeScripts(_map, std::string(EMPTY_PART));
 
@@ -1474,10 +1512,12 @@ namespace
         std::set<int32_t> _trainParts;
         /// <summary>How many units join the player so far.</summary>
         std::vector<int32_t> _joining;
-        /// <summary>Where the mission's Extraction Markers are.</summary>
-        std::vector<MCMapCell> _flags;
         /// The one of them whose place each stands in.
         std::vector<size_t> _joiningPlaces;
+        /// <summary>Where the mission's Extraction Markers are.</summary>
+        std::vector<MCMapCell> _flags;
+        /// <summary>By their objectives' numbers, from 0, the markers that a save would have elsewhere.</summary>
+        std::map<int32_t, MCMapCell> _movedMarkers;
     };
 }
 

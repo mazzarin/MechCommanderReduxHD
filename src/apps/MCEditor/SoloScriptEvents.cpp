@@ -90,11 +90,11 @@ namespace
         bool isWaking = false;
     };
 
-    /// <summary>A train's speed that a statement sets; of one that can't be told, any train's.</summary>
+    /// <summary>A train's speed that a statement sets, by any of its cars; of one that can't be told, any train's.</summary>
     struct SpeedSet
     {
         const ScriptStatement* statement = nullptr;
-        std::optional<int32_t> car;
+        std::optional<int32_t> train;
     };
 
     constexpr std::string_view SETS_ACTIVE = "setobjectactive(";
@@ -212,10 +212,11 @@ namespace
         {
             for (const ScriptStatement& statement : script.start())
             {
-                addStart(statement);
+                addCapturable(statement);
             }
 
-            for (const std::vector<ScriptStatement>* const part : {&script.passes(), &script.functions()})
+            for (const std::vector<ScriptStatement>* const part :
+                 {&script.start(), &script.passes(), &script.functions()})
             {
                 for (const ScriptStatement& statement : *part)
                 {
@@ -251,10 +252,9 @@ namespace
     private:
         const std::string& textAt(size_t line) const { return _script.script().lines[line].text; }
 
-        /// <summary>Notes what a statement of the start has to do with: its words, and a building it lets be captured.</summary>
-        void addStart(const ScriptStatement& statement)
+        /// <summary>Notes a building that a statement of the start lets be captured.</summary>
+        void addCapturable(const ScriptStatement& statement)
         {
-            addWords(statement);
             const std::optional<Setting> lets = statement.first == statement.last
                                                     ? settingIn(textAt(statement.first), "setcaptureable(")
                                                     : std::nullopt;
@@ -275,10 +275,13 @@ namespace
             }
         }
 
-        /// <summary>Notes a pass' or a function's: its words, the units it wakes or puts to sleep, a train's speed.</summary>
+        /// <summary>Notes a statement's words, the units it wakes or puts to sleep, and a train's speed.</summary>
         void addStatement(const ScriptStatement& statement)
         {
-            addWords(statement);
+            for (const std::string& word : _script.wordsOf(statement))
+            {
+                _naming[word].push_back(&statement);
+            }
 
             for (size_t line = statement.first; line <= statement.last; line++)
             {
@@ -287,8 +290,11 @@ namespace
                 if (text.starts_with(SETS_SPEED))
                 {
                     const auto parts = partsOf(text, "settrainspeed(?,?)");
+                    const std::optional<int32_t> car = parts.has_value() ? wholeNumberOf(parts->front()) : std::nullopt;
+                    const bool isCar = car.has_value() && *car >= MCFirstTrainPartId;
                     _speeds.push_back({.statement = &statement,
-                                       .car = parts.has_value() ? wholeNumberOf(parts->front()) : std::nullopt});
+                                       .train = isCar ? std::optional((*car - MCFirstTrainPartId) / MCTrainPartIds + 1)
+                                                      : std::nullopt});
                 }
 
                 if (const std::optional<Setting> sets = settingIn(text, SETS_ACTIVE);
@@ -300,14 +306,6 @@ namespace
                          .unit = unit.has_value() ? MCOptionalRef<const MoverObject>(*unit->unit) : std::nullopt,
                          .isWaking = sets->isTrue});
                 }
-            }
-        }
-
-        void addWords(const ScriptStatement& statement)
-        {
-            for (const std::string& word : _script.wordsOf(statement))
-            {
-                _naming[word].push_back(&statement);
             }
         }
 
@@ -345,8 +343,7 @@ namespace
                                            [&](const SpeedSet& other)
                                            {
                                                return other.statement != &statement &&
-                                                      (!other.car.has_value() ||
-                                                       other.car == MCTrainPartId(act.Train - 1, 0));
+                                                      (!other.train.has_value() || other.train == act.Train);
                                            });
             };
 
@@ -515,8 +512,10 @@ namespace
             {
                 EditorObject* const building = _things.building(parts->front());
 
-                // An event that waits for it lets it be captured from the start.
-                if (building != nullptr && objectLibrary->isCapturable(building->id) && _capturable.contains(building))
+                // An event that waits for it lets it be captured from the start. A name that is another's first may have been
+                // the other's there.
+                if (building != nullptr && objectLibrary->isCapturable(building->id) &&
+                    _capturable.contains(building) && !isSetAgain(parts->front()))
                 {
                     return MCEventCondition{
                         .Ask = MCEventAsk::Captured,
@@ -525,6 +524,14 @@ namespace
             }
 
             return std::nullopt;
+        }
+
+        /// <summary>Whether more than one statement gives a value to <paramref name="name"/>.</summary>
+        bool isSetAgain(const std::string& name) const
+        {
+            const auto naming = _naming.find(name);
+            return naming != _naming.end() && std::ranges::count_if(naming->second, [&](const ScriptStatement* one)
+                                                                    { return _script.sets(*one, name); }) > 1;
         }
 
         std::optional<ScriptedUnit> unitOf(std::string_view said) const
@@ -652,6 +659,7 @@ namespace
             }
 
             std::vector<Deed> deeds;
+            std::set<const MoverObject*> arrived;
             Point point;
             size_t line = statement.first + 1;
 
@@ -686,7 +694,12 @@ namespace
                 const auto isOfUnits = [](const MCEventAction& act)
                 { return act.Act == MCEventAct::Wake || act.Act == MCEventAct::BringIn; };
 
-                if (!std::ranges::all_of(deed.does, isOfUnits) || !isAlone(deed, statement))
+                // One that comes in again was in since the first.
+                const auto isNew = [&arrived](const std::pair<MoverObject*, int32_t>& arrival)
+                { return arrived.insert(arrival.first).second; };
+
+                if (!std::ranges::all_of(deed.does, isOfUnits) || !std::ranges::all_of(deed.arrivals, isNew) ||
+                    !isAlone(deed, statement))
                 {
                     return {};
                 }
