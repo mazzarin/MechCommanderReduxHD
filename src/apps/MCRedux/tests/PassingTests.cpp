@@ -572,6 +572,95 @@ TEST_CASE_ISOLATED("passing: a unit sent to the cell just past a door is there o
 
 namespace
 {
+    /// <summary>MCMechWarrior::CalcMovePath's flag to plan the next leg, as a unit asks for one.</summary>
+    constexpr uint32_t NextLeg = 1;
+
+    /// <summary>Mission 1's faster 'Mech on a route of legs; its orders.</summary>
+    auto OnARoute() -> std::shared_ptr<MCMover>
+    {
+        const std::shared_ptr<MCMover> unit = StartLance()[1];
+        MCTestGame::SendUnit(*unit, Along(unit->GetPosition(), RunMetres), true, unit->SelectionIndex);
+
+        for (int32_t frame = 0; frame < SettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        REQUIRE_EQ(static_cast<int32_t>(unit->GetPilot()->MoveOrders.PathType), RoutePath);
+        return unit;
+    }
+
+    auto RunsThere(MCMover& unit, const MCVector3D& goal) -> bool
+    {
+        for (int32_t frame = 0; frame < MostFrames && Metres(unit.GetPosition(), goal) >= ThereMetres; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / FramesPerSecond);
+        }
+
+        return Metres(unit.GetPosition(), goal) < ThereMetres;
+    }
+}
+
+/// <summary>OB-327. Red before: the second ask planned a leg from what an older route left past the end.</summary>
+TEST_CASE_ISOLATED("route: a next leg asked for past a route's end, again and again, is none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Asks = 200;
+    const std::shared_ptr<MCMover> unit = OnARoute();
+    MCMechWarrior& pilot = *unit->GetPilot();
+    MCMoveOrders& orders = pilot.MoveOrders;
+    orders.CurGlobalStep = static_cast<int8_t>(orders.NumGlobalSteps - 1);
+    orders.GlobalPath[static_cast<size_t>(orders.NumGlobalSteps)].GoalCell[0] = 1;
+    orders.GlobalPath[static_cast<size_t>(orders.NumGlobalSteps)].GoalCell[1] = 1;
+
+    for (int32_t ask = 0; ask < Asks; ask++)
+    {
+        REQUIRE_EQ(pilot.CalcMovePath(unit->SelectionIndex, NextLeg, 0), 0);
+        REQUIRE_EQ(static_cast<int32_t>(orders.CurGlobalStep), static_cast<int32_t>(orders.NumGlobalSteps));
+    }
+}
+
+/// <summary>
+/// OB-327: a route's one leg found no way, and the unit has slid out of its goal's sector as it's asked for again. Red
+/// before: the game stopped.
+/// </summary>
+TEST_CASE_ISOLATED("route: a leg asked for again from outside its sector has the whole way planned again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCMover> unit = OnARoute();
+    MCMechWarrior& pilot = *unit->GetPilot();
+    MCMoveOrders& orders = pilot.MoveOrders;
+    const MCVector3D goal = Along(unit->GetPosition(), RunMetres);
+    MCTestGame::SendUnit(*unit, goal, true, unit->SelectionIndex);
+
+    for (int32_t frame = 0; frame < SettleFrames; frame++)
+    {
+        MCTestGame::RunFrame(1.0f / FramesPerSecond);
+    }
+
+    REQUIRE(orders.NumGlobalSteps > 1);
+
+    // As its one leg leaves it when it finds no way (MCMechWarrior::CalcMovePath).
+    PathManager().Remove(pilot);
+    orders.Path[0]->Clear();
+    orders.Path[1]->Clear();
+    orders.NumGlobalSteps = 1;
+    orders.CurGlobalStep = -1;
+    CHECK_EQ(pilot.CalcMovePath(unit->SelectionIndex, NextLeg, 0), 0);
+    CHECK(pilot.MovePathRequest.lock() != nullptr);
+    CHECK(RunsThere(*unit, goal));
+}
+
+namespace
+{
     /// <summary>The nearest cell to <paramref name="at"/> that <paramref name="unit"/> can't stand on, with one beside it
     /// that it can.</summary>
     auto BlockedCellNear(MCMover& unit, const MCVector3D& at) -> MCRouteCell

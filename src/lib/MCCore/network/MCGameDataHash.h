@@ -176,10 +176,23 @@ std::vector<std::string> MCMissionDataFiles(std::string_view missionFile,
 /// </summary>
 struct MCScenarioDataHashes
 {
+    /// <summary>A file of its map's: its kind and what it holds, for a report of which changed.</summary>
+    struct MCMapFile
+    {
+        /// <summary>The kind the game reads or 1998's editor left ("elv"), "other" for any else: never a name.</summary>
+        std::string Kind;
+        /// <summary>Its length and XXH3-64 as text; "none" for one that couldn't be read.</summary>
+        std::string Digest;
+
+        auto operator<=>(const MCMapFile&) const = default;
+    };
+
     /// <summary>The mission file, its script with what it includes, its pilots and its computer units' profiles.</summary>
     uint64_t Mission = 0;
     /// <summary>Its map's files, which the battle's cells are of.</summary>
     uint64_t Map = 0;
+    /// <summary>The same files, each by itself; none in a save of 0.9.7's or before.</summary>
+    std::vector<MCMapFile> MapFiles;
 
     bool operator==(const MCScenarioDataHashes&) const = default;
 };

@@ -343,6 +343,24 @@ auto MCMechWarrior::RequestMovePath(int32_t selectionIndex, uint32_t moveParams,
     PathManager().Request(*this, selectionIndex, moveParams, 255.0f, source);
 }
 
+namespace
+{
+    /// <summary>A sector of the route map: its row and column.</summary>
+    using MCSector = std::array<int32_t, 2>;
+
+    auto SectorAt(const MCVector3D& place) -> MCSector
+    {
+        const std::array<int32_t, 2> cell = MCScenarioMap::MapCellAt(place);
+        const int32_t sectorCells = GlobalMoveMap().SectorDim * MapCellDim;
+        return {cell[0] / sectorCells, cell[1] / sectorCells};
+    }
+
+    auto SectorOf(const MCGlobalMapArea& area) -> MCSector
+    {
+        return {area.SectorR, area.SectorC};
+    }
+}
+
 auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, int32_t source) -> int32_t
 {
     const auto mover = std::static_pointer_cast<MCMover>(LockObject(Vehicle));
@@ -477,6 +495,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
     };
 
     Next next;
+    bool plannedNow = false;
 
     if (MoveOrders.PathType != 0)
     {
@@ -753,6 +772,7 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             MoveOrders.PathType = 2;
             MoveOrders.NumGlobalSteps = static_cast<int8_t>(numGlobalSteps);
             MoveOrders.CurGlobalStep = 0;
+            plannedNow = true;
             next = Next::GlobalLeg;
         }
     }
@@ -780,8 +800,12 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             const int32_t step = MoveOrders.CurGlobalStep;
 
             // (A save's step can be anywhere on the route: past the route's room there is no leg either.)
-            if (step == MoveOrders.NumGlobalSteps || step >= MCGlobalMap::MaxPathSteps)
+            // OB-327 (fixed): an Elemental at its route's end with a move queued asks for a next leg each update. The
+            // original turned down the first ask alone: the next planned a leg past the end, from what an older route had
+            // left there, and stopped the game (" Bad Move Goal ").
+            if (step >= MoveOrders.NumGlobalSteps || step >= MCGlobalMap::MaxPathSteps)
             {
+                MoveOrders.CurGlobalStep = std::min(MoveOrders.CurGlobalStep, MoveOrders.NumGlobalSteps);
                 LastMoveCalcErr = 0;
                 return 0;
             }
@@ -814,15 +838,41 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
             }
 
             MCGlobalPathStep& curStep = MoveOrders.GlobalPath[step];
+            const auto planAgain = [&]
+            {
+                ClearMoveWayPath();
+                MoveOrders.TimeOfLastStep = ScenarioTime;
+                SetMoveGlobalPath({});
+                PathManager().Request(*this, selectionIndex, 0x201, 255.0f, source);
+            };
+
+            // OB-327 (fixed): a leg is looked for in its own sector alone, from the unit's place for a route's first. A
+            // first leg that found no way (others stand in it) is asked for again, and by then a unit still slowing down
+            // can be out of that sector: the original looked from outside it, and stopped the game where the goal was
+            // there (" Bad Move Goal "). The whole way is planned again, from where it is now.
+            if (SectorAt(start) != (step < lastStep
+                                        ? SectorOf(MCOpenedGround::LegArea(GlobalMoveMap(), curStep.ThruArea))
+                                        : SectorAt(MoveOrders.OriginalGlobalGoal[1])))
+            {
+                if (!plannedNow)
+                {
+                    planAgain();
+                    LastMoveCalcErr = 0;
+                    return 0;
+                }
+
+                // (Just planned from here, it would only come out the same again: there's no way.)
+                ClearMoveOrders();
+                LastMoveCalcErr = -7;
+                TriggerAlarm(MCPilotAlarmType::NoMovePath, static_cast<uint32_t>(LastMoveCalcErr));
+                return LastMoveCalcErr;
+            }
 
             if (step < lastStep && MCOpenedGround::LegDoor(GlobalMoveMap(), GameMap(), curStep.GoalDoor).Open == 0)
             {
                 // The door out is shut: plan again from the start.
                 LastMoveCalcErr = -11;
-                ClearMoveWayPath();
-                MoveOrders.TimeOfLastStep = ScenarioTime;
-                SetMoveGlobalPath({});
-                PathManager().Request(*this, selectionIndex, 0x201, 255.0f, source);
+                planAgain();
                 TriggerAlarm(MCPilotAlarmType::NoMovePath, static_cast<uint32_t>(LastMoveCalcErr));
                 return LastMoveCalcErr;
             }

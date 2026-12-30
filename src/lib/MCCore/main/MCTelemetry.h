@@ -318,7 +318,8 @@ namespace MCTelemetry
         /// <summary>
         /// What part of its battle didn't read (BattleUnread): the kind (save/MCSaveText.h's MCSaveFaultName), and the
         /// section and field in the save format's own names, held to the form the reports take (MCSaveReportSection,
-        /// MCSaveReportField); all empty for another refusal.
+        /// MCSaveReportField); or how its map differs (BattleMap: MCMissionSave::MapChangeOf) and, as the field, which
+        /// kinds of the map's files. All empty for another refusal.
         /// </summary>
         std::string Fault;
         std::string Section;
