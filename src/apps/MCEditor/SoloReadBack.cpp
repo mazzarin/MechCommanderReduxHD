@@ -258,21 +258,46 @@ namespace
             }
         }
 
+        /// <summary>
+        /// Whether a car of the file <paramref name="file"/> that points <paramref name="rotation"/> degrees can be the first
+        /// of train <paramref name="train"/> of a copy, which has a note if not.
+        /// </summary>
+        bool canLead(int32_t train, const std::string& file, int32_t rotation)
+        {
+            const bool isOfGame = MCIsTrainCarFile(file);
+
+            if (!isOfGame)
+            {
+                note("The first car of train {} has a type that the editor does not have, {}. Your copy does not have "
+                     "this "
+                     "train.",
+                     train, inQuotes(file));
+            }
+            else if (!std::ranges::contains(MCTrainWays, rotation))
+            {
+                note("The first car of train {} does not point along its track. Your copy does not have this train.",
+                     train);
+            }
+
+            return isOfGame && std::ranges::contains(MCTrainWays, rotation);
+        }
+
         /// <summary>The trains, which the editor keeps without a picture of them.</summary>
         void readTrains(MCMissionSource& mission)
         {
             constexpr std::string_view TrainsBlock = "Trains";
             const int32_t trains = (std::min)(_fit.whole(TrainsBlock, "NumTrains"), MCMissionLimit::Trains);
 
-            // A train without a car the editor has is left out, and those after it take its number.
+            // A train without its first car is left out, and those after it take its number: the game stops as a mission
+            // starts at one whose first car isn't along the track, as another car of it may not be.
             int32_t kept = 0;
 
             for (int32_t train = 0; train < trains; train++)
             {
-                const size_t before = mission.TrainCars.size();
                 const std::string block = std::format("Train{}", train);
                 const auto cars =
                     (std::min)(_fit.whole(block, "Numcars"), static_cast<int32_t>(MCMissionLimit::TrainCars));
+                bool isKept = false;
 
                 for (int32_t car = 0; car < cars; car++)
                 {
@@ -280,6 +305,16 @@ namespace
                     const std::string place = std::format("Part{}", part);
                     const std::string file = _fit.find(place, "ObjectProfile").value_or(std::string());
                     _trainParts.insert(part);
+
+                    if (car == 0)
+                    {
+                        isKept = canLead(train + 1, file, _fit.whole(place, "Rotation"));
+                    }
+
+                    if (!isKept)
+                    {
+                        continue;
+                    }
 
                     if (car == 0 && _fit.whole(place, "Velocity") != 0)
                     {
@@ -300,7 +335,7 @@ namespace
                                                  .Rotation = _fit.whole(place, "Rotation")});
                 }
 
-                kept += mission.TrainCars.size() > before ? 1 : 0;
+                kept += isKept ? 1 : 0;
             }
 
             if (!mission.TrainCars.empty())
