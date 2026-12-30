@@ -517,6 +517,9 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
 
     constexpr const char* Room = "destroy aces";
     constexpr const char* Number = "0a1b2c3d_7b42_11d3";
+    // The same with counts that no mission has: it opens too, and soon.
+    constexpr const char* Damaged = "more aces";
+    constexpr const char* DamagedNumber = "1a1b2c3d_7b42_11d3";
     constexpr std::string_view Function = "function Shout;\r\ncode\r\n    Shouts = Shouts + 1;\r\nendfunction;\r\n\r\n";
     constexpr std::string_view Call =
         "        if ((gametime > 60.0) AND (Shouts < 3)) then\r\n            Shout;\r\n        endif;\r\n\r\n";
@@ -542,19 +545,30 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
         put(script, "static integer      ScenarioResult;", "static integer Shouts;\r\n            ");
         put(script, "function init", Function);
         put(script, "            //---------------------------------------\r\n            // RETURN RESULT", Call);
+        std::string damaged = mission;
+        const size_t count = damaged.find('=', damaged.find("NumParts")) + 1;
+        damaged.replace(count, damaged.find_first_of("\r\n", count) - count, " 2147483647");
+        put(damaged, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
         const auto entry = [](const std::string& file, const std::string& text)
         {
             return FastEntry{.Name = "data\\missions\\" + file, .Data = std::vector<uint8_t>(text.begin(), text.end())};
         };
 
-        const std::vector<uint8_t> archive =
-            BuildFastFile({entry(std::format("{}.fit", Number), mission), entry(std::format("{}.abl", Number), script),
-                           entry(std::format("campaign{}.fit", Room),
-                                 std::format("FITini\r\n[Scenarios]\r\nul numScenarios = 1\r\nul LastScenario = 0\r\n"
-                                             "st Scenario0 = \"{}\"\t// its files\r\nFITend\r\n",
-                                             Number))});
-        WriteBytes(game.DataFolder().parent_path() / "aces.fst", std::string(archive.begin(), archive.end()));
-        WriteBytes(game.SavesFolder() / std::format("{}.sol", Room), "FITini\r\nFITend\r\n");
+        const auto solo = [&](const char* room, const char* number, const std::string& fit)
+        {
+            const std::vector<uint8_t> archive = BuildFastFile(
+                {entry(std::format("{}.fit", number), fit), entry(std::format("{}.abl", number), script),
+                 entry(std::format("campaign{}.fit", room),
+                       std::format("FITini\r\n[Scenarios]\r\nul numScenarios = 1\r\nul LastScenario = 0\r\n"
+                                   "st Scenario0 = \"{}\"\t// its files\r\nFITend\r\n",
+                                   number))});
+            WriteBytes(game.DataFolder().parent_path() / std::format("{}.fst", room),
+                       std::string(archive.begin(), archive.end()));
+            WriteBytes(game.SavesFolder() / std::format("{}.sol", room), "FITini\r\nFITend\r\n");
+        };
+
+        solo(Room, Number, mission);
+        solo(Damaged, DamagedNumber, damaged);
     }
 
     MapDocument document;
@@ -580,6 +594,11 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK(declared < own.find("function OwnPass;"));
     CHECK_EQ(own.find("integer Shouts;", declared + sizeof("eternal integer Shouts;")), std::string::npos);
     CHECK_EQ(scriptMistakeOf(CopyName, false, readerOf(files)).mistake.value_or("none"), "none");
+
+    const MapListing* const damaged = ByRoom(maps, Damaged);
+    REQUIRE(damaged != nullptr);
+    REQUIRE(document.openMission(damaged->name, false, damaged->room));
+    CHECK_EQ(document.map->movers.size(), 8);
 }
 
 #endif

@@ -19,6 +19,7 @@
 #include "ScriptCarry.h"
 #include "ScriptMistake.h"
 #include "ScriptOutline.h"
+#include "UnitBrain.h"
 #include "platform/MCWindows1252.h"
 
 // Port-only (Redux HD): a campaign's mission, or a solo one of 1998's editor, read back from its files
@@ -60,6 +61,7 @@ namespace
             leaveAlone();
             readUnits();
             noteAsleepOnArrival();
+            noteHunters();
             readObjectives(checks);
             _result.Mission = missionOf(_map);
             checkKept();
@@ -117,7 +119,7 @@ namespace
             findJoining();
 
             // The editor puts no unit in another.
-            const int32_t carriers = _fit.whole("Elemental Carriers", "Carriers");
+            const int32_t carriers = (std::min)(_fit.whole("Elemental Carriers", "Carriers"), MOST_UNITS);
 
             for (int32_t carrier = 0; carrier < carriers; carrier++)
             {
@@ -138,7 +140,7 @@ namespace
         /// </summary>
         void findJoining()
         {
-            const int32_t parts = _fit.whole("Parts", "NumParts");
+            const int32_t parts = (std::min)(_fit.whole("Parts", "NumParts"), MOST_UNITS);
 
             for (int32_t part = 1; part <= parts; part++)
             {
@@ -351,6 +353,29 @@ namespace
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// 1998's script for an order to destroy a unit never tells its library which (UnitBrain::isScripted); the editor's
+        /// own does.
+        /// </summary>
+        void noteHunters()
+        {
+            const auto hunters =
+                static_cast<size_t>(std::ranges::count_if(_map.movers,
+                                                          [](const EditorObject* object)
+                                                          {
+                                                              const UnitBrain* const brain =
+                                                                  static_cast<const MoverObject*>(object)->brain;
+                                                              return brain != nullptr && brain->type == BRAIN_KILL;
+                                                          }));
+
+            if (hunters > 0)
+            {
+                note("In the mission, {} the order Destroy Unit but attack any enemy. In your copy, they prefer their "
+                     "target.",
+                     counted(hunters, "unit has", "units have"));
+            }
         }
 
         /// <summary>A unit that a script brings in comes awake from the editor, whatever the mission has.</summary>
