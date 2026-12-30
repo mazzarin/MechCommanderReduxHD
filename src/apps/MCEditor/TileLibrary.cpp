@@ -598,6 +598,12 @@ int32_t TileLibrary::pickTile(const uint8_t* textures, const uint8_t* heights, i
     const uint8_t transition = transitionType(textures);
     const int32_t shape = shapeIndex(heights);
 
+    // EB-221 (fixed): the original looks past its lists for corners more than two steps apart, which no tile has.
+    if (shape >= TILE_SHAPES)
+    {
+        return NO_TILE;
+    }
+
     if (transition == TRANSITION_NONE && sets[first][first] != nullptr)
     {
         const auto* set = static_cast<PureTileSet*>(sets[first][first]);
@@ -660,6 +666,11 @@ bool TileLibrary::hasTile(const uint8_t* textures, const uint8_t* heights) const
     }
 
     const int32_t shape = shapeIndex(heights);
+
+    if (shape >= TILE_SHAPES)
+    {
+        return false;
+    }
 
     if (first == second)
     {
