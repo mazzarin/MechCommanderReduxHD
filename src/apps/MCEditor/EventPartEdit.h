@@ -223,6 +223,8 @@ private:
     EventSetting objectiveSetting() const;
     EventSetting stateSetting(std::string caption, std::vector<std::string> choices) const;
     EventSetting teamSetting() const;
+    /// <summary>To whom a solo mission shows a place.</summary>
+    EventSetting shownSetting() const;
     void addPlace(std::vector<EventSetting>& settings, std::string caption) const;
     void addHowMany(std::vector<EventSetting>& settings, size_t named) const;
     std::vector<EventSetting> conditionSettings() const;

@@ -290,7 +290,16 @@ namespace
         MCScriptPlace placeOf(const std::vector<MCEventThing>& things) const
         {
             const std::optional<MCMapCell> at = things.empty() ? std::nullopt : cellOf(things.front());
-            return at.has_value() ? placeAt(*at) : MCScriptPlace{};
+
+            if (!at.has_value())
+            {
+                return {};
+            }
+
+            MCScriptPlace place = placeAt(*at);
+            place.X += things.front().ShiftX;
+            place.Y += things.front().ShiftY;
+            return place;
         }
 
         /// <summary>The part numbers of the units <paramref name="wanted"/> says yes to; 0 for one in no force group.</summary>
@@ -719,19 +728,24 @@ std::vector<std::string> eventWarnings(EditorMap& map)
     const MCMissionSource mission = missionOf(map);
     std::vector<std::string> warnings = MCEventWarnings(mission);
 
-    // A place past the map's edge, which no player sees.
+    // A place past the map's edge, which no player sees. 1998's scripts show the enemy such, and the player some whose area
+    // reaches over the edge.
     for (const MCMissionEvent& event : mission.Events)
     {
         for (const MCEventAction& act : event.Do)
         {
-            if (act.Act != MCEventAct::Reveal && !MCIsDisaster(act.Act))
+            const bool isShown = act.Act == MCEventAct::Reveal;
+
+            if ((!isShown && !MCIsDisaster(act.Act)) ||
+                (isShown && !map.isMatchMap() && act.Team == MCEventForce::Second))
             {
                 continue;
             }
 
             for (const MCEventThing& thing : act.Things)
             {
-                if (thing.Cell.has_value() && isPastEdge(map, thing.Cell->Col, thing.Cell->Row))
+                if (thing.Cell.has_value() &&
+                    isPastEdge(map, thing.Cell->Col, thing.Cell->Row, isShown ? act.Within : 0))
                 {
                     warnings.push_back(std::format("{}: {} at [{}, {}] is past the map's edge, where no player sees it",
                                                    MCMissionFields::Quoted(event.Name),

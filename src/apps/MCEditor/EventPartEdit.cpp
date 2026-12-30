@@ -596,6 +596,14 @@ EventSetting EventPartEdit::teamSetting() const
     return setting;
 }
 
+EventSetting EventPartEdit::shownSetting() const
+{
+    return {.id = EventSettingId::Team,
+            .caption = "To",
+            .choices = {"The player", "The enemy"},
+            .value = act().Team == std::optional(MCEventForce::Second) ? 1 : 0};
+}
+
 void EventPartEdit::addPlace(std::vector<EventSetting>& settings, std::string caption) const
 {
     settings.push_back(placeSetting(std::move(caption)));
@@ -807,7 +815,7 @@ std::vector<EventSetting> EventPartEdit::actionSettings() const
         {
             addPlace(settings, "Place");
             settings.push_back(withinSetting());
-            addTeam();
+            settings.push_back(isMatch() ? teamSetting() : shownSetting());
             break;
         }
         case MCEventAct::Marker:
@@ -922,7 +930,8 @@ void EventPartEdit::setValue(EventSettingId id, std::optional<int32_t> value)
             break;
         }
         case EventSettingId::Team:
-            act().Team = chosen > 0 ? std::optional(chosen - 1) : std::nullopt;
+            // A solo mission's has no line for both: its first is the player, whom it is for without one.
+            act().Team = chosen > 0 ? std::optional(isMatch() ? chosen - 1 : chosen) : std::nullopt;
             break;
         default:
             break;

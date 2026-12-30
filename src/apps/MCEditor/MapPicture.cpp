@@ -6,6 +6,7 @@
 #include "ObjectLibrary.h"
 #include "PictureCanvas.h"
 #include "TileLibrary.h"
+#include "WaysOut.h"
 
 #include <cmath>
 #include <format>
@@ -40,8 +41,6 @@ namespace
     /// <summary>What stands on the map with no part in the mission.</summary>
     constexpr MCRgb SCENERY_COLOR = {150, 142, 128};
 
-    /// <summary>The game's metres in a cell: 128 world units a tile's third, 5.01 a metre.</summary>
-    constexpr double METRES_PER_CELL = 128.0 / 3.0 / 5.01;
     /// <summary>The sizes of the marks, in cells, and at least in pixels.</summary>
     constexpr double UNIT_RADIUS = 0.9;
     constexpr double UNIT_RADIUS_LEAST = 5.0;

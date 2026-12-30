@@ -680,7 +680,10 @@ namespace MCMissionFields
             }
         }
 
-        /// <summary>Buildings' names, and the cells of what has none: one, or a list of them.</summary>
+        /// <summary>
+        /// Buildings' names, and the cells of what has none: one, or a list of them. A cell can have its shift too, for a
+        /// place: [120, 140, 12, -5].
+        /// </summary>
         void Things(std::string_view key, std::vector<MCEventThing>& things, size_t most)
         {
             const MCNodeRef node = Member(key, MCNeed::Must);
@@ -787,7 +790,7 @@ namespace MCMissionFields
         {
             if (!node.Value.is_string())
             {
-                return {.Cell = CellOf(node, key)};
+                return PlaceOf(node, key);
             }
 
             const auto name = node.Value.get<std::string>();
@@ -798,6 +801,41 @@ namespace MCMissionFields
             }
 
             return {.Name = name};
+        }
+
+        /// <summary>A cell, and how far from its middle: [120, 140] or [120, 140, 12, -5].</summary>
+        MCEventThing PlaceOf(const MCJsonNode& node, std::string_view key) const
+        {
+            constexpr size_t Shifted = 4;
+            const MCOrderedJson& given = node.Value;
+
+            if (!given.is_array() || given.size() != Shifted)
+            {
+                return {.Cell = CellOf(node, key)};
+            }
+
+            const auto fits = [&given](size_t place, int64_t least, int64_t most)
+            {
+                return given[place].is_number_integer() && given[place].get<int64_t>() >= least &&
+                       given[place].get<int64_t>() <= most;
+            };
+
+            constexpr int32_t Last = MCMissionLimit::Cells - 1;
+            constexpr int32_t Shift = MCEventLimit::Shift;
+
+            if (!fits(0, 0, Last) || !fits(1, 0, Last) || !fits(2, -Shift, Shift) || !fits(3, -Shift, Shift))
+            {
+                Mistake(node.Start,
+                        std::format(
+                            "a place in {} must be [column, row, shift x, shift y]: the first two from 0 to {}, the "
+                            "others from {} to {}",
+                            Quoted(key), Last, -Shift, Shift));
+                return {};
+            }
+
+            return {.Cell = MCMapCell{.Col = given[0].get<int32_t>(), .Row = given[1].get<int32_t>()},
+                    .ShiftX = given[2].get<int32_t>(),
+                    .ShiftY = given[3].get<int32_t>()};
         }
 
         /// <summary>The first character of <paramref name="text"/> the game's fonts don't have.</summary>
@@ -1184,7 +1222,7 @@ namespace MCMissionFields
         {
             MCOrderedJson list = MCOrderedJson::array();
             std::ranges::transform(things, std::back_inserter(list), [](const MCEventThing& thing)
-                                   { return thing.Cell.has_value() ? Json(*thing.Cell) : MCOrderedJson(thing.Name); });
+                                   { return thing.Cell.has_value() ? PlaceJson(thing) : MCOrderedJson(thing.Name); });
             Put(key, list.size() == 1 ? MCOrderedJson(list[0]) : std::move(list), true);
         }
 
@@ -1244,6 +1282,20 @@ namespace MCMissionFields
 
     private:
         static MCOrderedJson Json(const MCMapCell& cell) { return MCOrderedJson::array({cell.Col, cell.Row}); }
+
+        /// <summary>A place's cell, with its shift where it has one.</summary>
+        static MCOrderedJson PlaceJson(const MCEventThing& place)
+        {
+            MCOrderedJson cell = Json(*place.Cell);
+
+            if (place.ShiftX != 0 || place.ShiftY != 0)
+            {
+                cell.push_back(place.ShiftX);
+                cell.push_back(place.ShiftY);
+            }
+
+            return cell;
+        }
 
         static MCOrderedJson CountsJson(const std::vector<MCNamedCount>& counts, const MCCountRange& range)
         {

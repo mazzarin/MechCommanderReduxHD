@@ -90,6 +90,8 @@ namespace MCEventWords
     inline constexpr std::array<std::string_view, 3> Gates = {"open", "closed", "free"};
     inline constexpr std::array<std::string_view, 3> MatchForces = {"team 1", "team 2", "third side"};
     inline constexpr std::array<std::string_view, 3> SoloForces = {"player", "enemy", "allied"};
+    /// <summary>To whom a solo mission shows a place.</summary>
+    inline constexpr std::array<std::string_view, 2> SoloShown = {"player", "enemy"};
     // Two words each: what is so, and what isn't.
     inline constexpr std::array<std::string_view, 2> Done = {"done", "failed"};
     inline constexpr std::array<std::string_view, 2> OnOff = {"on", "off"};
@@ -117,16 +119,23 @@ namespace MCEventLimit
     inline constexpr int32_t Within = 2000;
     inline constexpr int32_t WithinStart = 100;
     inline constexpr int32_t QuakeWithinStart = 500;
+    /// <summary>How far a place can be from the middle of its cell, in the map's units: anywhere in it.</summary>
+    inline constexpr int32_t Shift = 30;
     /// <summary>An earthquake's strength, in percent.</summary>
     inline constexpr int32_t Strength = 100;
     inline constexpr int32_t Units = 384;
 }
 
-/// <summary>A building by its name, or a wall or bridge by its cell.</summary>
+/// <summary>
+/// A building by its name, or a wall or bridge by its cell. A place is either: a building's, or a cell's, so far from its
+/// middle, in the map's units.
+/// </summary>
 struct MCEventThing
 {
     std::string Name;
     std::optional<MCMapCell> Cell;
+    int32_t ShiftX = 0;
+    int32_t ShiftY = 0;
 
     bool operator==(const MCEventThing&) const = default;
 };
@@ -171,7 +180,10 @@ struct MCEventAction
     /// <summary>What the units are to do from then on, in place of the orders they have.</summary>
     std::vector<MCMissionOrders> Orders;
     std::string Line;
-    /// <summary>The team it's for (none for everyone), or whose objective or strike it is.</summary>
+    /// <summary>
+    /// The team it's for (none for everyone), or whose objective or strike it is. A place that a solo mission shows is for
+    /// the player, or for the enemy: MCEventForce::Second.
+    /// </summary>
     std::optional<int32_t> Team;
     /// <summary>
     /// The line's place among the voices, the damage or an earthquake's strength in percent, or the objective's number,

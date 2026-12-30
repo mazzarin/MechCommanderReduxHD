@@ -1036,6 +1036,15 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"earthquake\": [100, 100], \"strength\": 101", text),
              "33: events, last, do: \"strength\" must be a whole number from 1 to 100");
 
+    // A place can be anywhere in its cell, and a match shows one to a team.
+    CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"reveal\": [100, 100, 12, -5], \"to\": \"team 2\"", text),
+             "");
+    CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"reveal\": [100, 100], \"to\": \"enemy\"", text),
+             "33: events, last, do: \"to\" must be \"team 1\" or \"team 2\"");
+    CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"earthquake\": [100, 100, 12, -31]", text),
+             "33: events, last, do: a place in \"earthquake\" must be [column, row, shift x, shift y]: the first two "
+             "from 0 to 719, the others from -30 to 30");
+
     CHECK_EQ(MistakesWith("\"say\": \"Taken.\"", "\"say\": \"Tower #2 is ours.\"", text),
              "29: taken: \"say\" can't have #, // or /* in it");
     CHECK_EQ(MistakesWith("\"captured\": \"tower\"", "\"captured\": \"towre\"", text),

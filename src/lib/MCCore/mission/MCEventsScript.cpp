@@ -699,10 +699,18 @@ namespace
                     _text.Line(4, std::format("Place[1] = {}.0;", act.At.Y));
                     _text.Line(4, "Place[2] = 0.0;");
 
+                    if (!_facts.IsMatch)
+                    {
+                        // A side by its number, the player's or the enemy's.
+                        const int32_t side = act.Team == MCEventForce::Second ? -1 : 1;
+                        _text.Line(4, std::format("setRevealed({}, {}.0, Place);", side, act.Within));
+                        break;
+                    }
+
                     for (const int32_t team : {0, 1})
                     {
-                        // Its teams count from 1; a solo mission's only player is the first.
-                        if (_facts.IsMatch ? act.Team == MCEveryTeam || act.Team == team : team == 0)
+                        // Its teams count from 1.
+                        if (act.Team == MCEveryTeam || act.Team == team)
                         {
                             _text.Line(4, std::format("setRevealed({}, {}.0, Place);", team + 1, act.Within));
                         }

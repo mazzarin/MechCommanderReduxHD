@@ -742,6 +742,30 @@ TEST_CASE("Events box: an action's settings are the map's own things, and say wh
     CHECK_EQ(Said(act, mission), "Wait 1:30");
 }
 
+/// <summary>A solo mission shows a place to the player, or to the enemy.</summary>
+TEST_CASE("Events box: a solo mission's place is shown to one side")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("events-edit-shown");
+    const Map map(SoloText);
+    const EventsEdit edit(map.Get());
+    const MCMissionSource& mission = edit.mission();
+    EventPartEdit act = edit.editLine(0, EventList::Do, std::nullopt);
+    act.setKind(KindNamed(act, "Show a place on the map"));
+    CHECK_EQ(Listed(SettingOf(act, EventSettingId::Team).choices), "The player\nThe enemy\n");
+    CHECK_EQ(SettingOf(act, EventSettingId::Team).value.value_or(-1), 0);
+    CHECK_EQ(Said(act, mission), "Show the player the map within 100 m of the depot");
+    act.setValue(EventSettingId::Team, 1);
+    CHECK_EQ(SettingOf(act, EventSettingId::Team).value.value_or(-1), 1);
+    CHECK_EQ(Said(act, mission), "Show the enemy the map within 100 m of the depot");
+    act.setValue(EventSettingId::Team, 0);
+    CHECK_EQ(Said(act, mission), "Show the player the map within 100 m of the depot");
+}
+
 TEST_CASE("Events box: a thing without a name is never given one that an event has for a thing that is gone")
 {
     if (!MCEditorTestGame::HasEditor())

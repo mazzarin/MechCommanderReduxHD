@@ -228,13 +228,14 @@ TEST_CASE("Event sentences: a solo mission has its player, its enemy and its all
              "Objective 1 (Destroy the enemy) is done\n");
     CHECK_EQ(Done(SoloHead, R"([
         { "say": "They come." }, { "voice": "artillery available" }, { "side": "depot", "is": "allied" }, { "side": "depot", "is": "enemy" },
-        { "objective": 1, "is": "done" }, { "reveal": "depot" }, { "strike": [5, 6] }, { "strike": "depot", "with": "small artillery" } ])"),
+        { "objective": 1, "is": "done" }, { "reveal": "depot" }, { "reveal": [5, 6, 12, -5], "to": "enemy" }, { "strike": [5, 6] }, { "strike": "depot", "with": "small artillery" } ])"),
              "Say: They come.\n"
              "The computer's voice: Artillery available\n"
              "Give the depot to the player and the allies\n"
              "Give the depot to the enemy\n"
              "Mark objective 1 (Destroy the enemy) as done\n"
              "Show the player the map within 100 m of the depot\n"
+             "Show the enemy the map within 100 m of the place at [5, 6]\n"
              "Call a large artillery strike on the place at [5, 6]\n"
              "Call a small artillery strike on the depot\n");
 }

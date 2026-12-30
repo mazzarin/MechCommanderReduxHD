@@ -250,7 +250,7 @@ namespace MCMissionFields
             {
                 io.Things(key, act.Things, 1);
                 io.Number(WithinKey, act.Within, 1, MCEventLimit::Within, MCEventLimit::WithinStart);
-                team(ToKey);
+                io.Word(ToKey, act.Team, match ? MCWords(MCMissionWords::Teams) : MCWords(MCEventWords::SoloShown));
                 break;
             }
             case MCEventAct::Marker:

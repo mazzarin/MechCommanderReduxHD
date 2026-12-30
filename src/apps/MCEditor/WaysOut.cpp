@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <numbers>
 
 namespace
 {
@@ -121,10 +122,12 @@ bool withdraws(const EditorMap& map, const MoverObject& unit)
                                { return std::ranges::any_of(event.Do, isTold); });
 }
 
-bool isPastEdge(const EditorMap& map, int32_t col, int32_t row)
+bool isPastEdge(const EditorMap& map, int32_t col, int32_t row, double metres)
 {
     const int32_t middle = map.maxCol * MAP_CELLS_PER_TILE / 2;
-    return std::abs(col - middle) + std::abs(row - middle) > cellsToEdge(map);
+    // The edge goes from corner to corner of the cells.
+    const double cells = metres / METRES_PER_CELL * std::numbers::sqrt2;
+    return std::abs(col - middle) + std::abs(row - middle) - cells > cellsToEdge(map);
 }
 
 std::vector<MCScriptPlace> waysOutOf(const EditorMap& map, const ScenarioMap& movement)

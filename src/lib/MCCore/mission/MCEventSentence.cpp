@@ -180,8 +180,9 @@ namespace
                     return std::format("mark {} as {}", MCObjectiveName(_mission, act.Number, act.Team.value_or(0)),
                                        act.IsFirst ? "done" : "failed");
                 case MCEventAct::Reveal:
-                    return std::format("show {} the map within {} m of {}", Told(act.Team), act.Within,
-                                       PlaceOf(act.Things));
+                    return std::format("show {} the map within {} m of {}",
+                                       _isMatch ? Told(act.Team) : Force(act.Team.value_or(MCEventForce::First)),
+                                       act.Within, PlaceOf(act.Things));
                 case MCEventAct::Marker:
                     return std::format("move the marker of {} to {}",
                                        MCObjectiveName(_mission, act.Number, act.Team.value_or(0)),
