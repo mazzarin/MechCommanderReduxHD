@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -82,6 +83,8 @@ public:
     /// Whether <paramref name="statement"/> gives a value to <paramref name="name"/>, in a line of it: "x=5", "list[0]=1".
     /// </summary>
     bool sets(const ScriptStatement& statement, std::string_view name) const;
+    /// <summary>The line of <paramref name="statement"/> that ends the pass, "return (x);"; none when it goes on.</summary>
+    std::optional<size_t> returnIn(const ScriptStatement& statement) const;
 
 private:
     void addNames(size_t line, bool isConstant);

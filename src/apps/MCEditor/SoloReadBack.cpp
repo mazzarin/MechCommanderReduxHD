@@ -594,8 +594,9 @@ namespace
             {
                 note("The script decides {} in its own way. The editor shows {} as Decided by Events. {}",
                      counted(static_cast<size_t>(byScript), "objective", "objectives"), byScript == 1 ? "it" : "them",
-                     _isPartLeftOut ? "Your copy cannot decide them: make events that do."
-                                    : "Your copy keeps how the script decides.");
+                     whatIsKept("Your copy cannot decide them: make events that do.",
+                                "Your copy keeps how the script decides, but not the checks that end the pass.",
+                                "Your copy keeps how the script decides."));
             }
 
             if (!_scripted.empty())
@@ -603,10 +604,22 @@ namespace
                 note("The script controls {} in its own way. The first is a {} at {}. {}",
                      counted(_scripted.size(), "building", "buildings"), objectTypeName(_scripted.front()->id),
                      placeName(*_scripted.front()),
-                     _isPartLeftOut ? "Your copy does not do this." : "Your copy keeps this in its script file.");
+                     whatIsKept("Your copy does not do this.",
+                                "Your copy keeps this in its script file, but not the checks that end the pass.",
+                                "Your copy keeps this in its script file."));
             }
 
             _result.Mission = missionOf(_map);
+        }
+
+        /// <summary>
+        /// The one that is so of what the script does in its own way: the copy has <paramref name="none"/> of it, all but the
+        /// checks that end the pass (leaveReturns), or <paramref name="all"/>.
+        /// </summary>
+        std::string_view whatIsKept(std::string_view none, std::string_view some, std::string_view all) const
+        {
+            const bool isNone = _isPartLeftOut || (_isReturnLeftOut && !_result.OwnPart.has_value());
+            return isNone ? none : _isReturnLeftOut ? some : all;
         }
 
         /// <summary>
@@ -695,7 +708,6 @@ namespace
         /// </summary>
         void leaveReturns(const ScriptOutline& script, std::set<size_t>& lines)
         {
-            constexpr std::string_view Return = "return";
             std::vector<size_t> left;
 
             for (const std::vector<ScriptStatement>* const part : {&script.start(), &script.passes()})
@@ -710,21 +722,16 @@ namespace
                         continue;
                     }
 
-                    for (size_t line = statement.first; line <= statement.last; line++)
+                    if (const std::optional<size_t> line = script.returnIn(statement); line.has_value())
                     {
-                        const std::vector<std::string> words = scriptWords(script.script().lines[line].text);
-
-                        if (!words.empty() && words.front() == Return)
-                        {
-                            left.push_back(line);
-                            lines.erase(first, end);
-                            break;
-                        }
+                        left.push_back(*line);
+                        lines.erase(first, end);
                     }
                 }
             }
 
-            _result.IsScriptLost = _result.IsScriptLost || !left.empty();
+            _isReturnLeftOut = !left.empty();
+            _result.IsScriptLost = _result.IsScriptLost || _isReturnLeftOut;
 
             for (const size_t line : left | std::views::take(LINES_QUOTED))
             {
@@ -1158,9 +1165,32 @@ namespace
 
             if (theirs.has_value())
             {
-                if (carried.text.has_value())
+                const bool hasMore = carried.text.has_value() && !carry.lines.empty();
+                const std::vector<std::string> theirWords = scriptWords(lowerOf(*part));
+                std::vector<std::string> undeclared;
+
+                for (const std::string& name : carry.used)
                 {
-                    const ScriptLine& first = _script.lines[carry.lines.empty() ? 0 : *carry.lines.begin()];
+                    if (const ScriptName& own = *outline.nameOf(name);
+                        !copy.declaresSame(own) && !std::ranges::contains(theirWords, name))
+                    {
+                        undeclared.push_back(own.said);
+                    }
+                }
+
+                if (!undeclared.empty())
+                {
+                    const std::string_view them = undeclared.size() == 1 ? "it" : "them";
+                    note("The script has a file of its map maker's, {}. Your copy keeps that file as it is. "
+                         "The scripts of the units use {} that this file does not have. The first is {}. "
+                         "Declare {} in that file, and open the mission again.",
+                         _script.ownPart, counted(undeclared.size(), "variable", "variables"),
+                         inQuotes(undeclared.front()), them);
+                }
+
+                if (hasMore)
+                {
+                    const ScriptLine& first = _script.lines[*carry.lines.begin()];
                     note(
                         "The script has a file of its map maker's, {}. Your copy keeps that file, so the editor cannot "
                         "put {} of the script in it. Your copy will not have them. The first is {}: {}.",
@@ -1173,8 +1203,9 @@ namespace
                     note("The file {} does not work with the script of your copy: {}", _script.ownPart, *look.mistake);
                 }
 
-                _isPartLeftOut = carried.text.has_value();
-                _result.IsScriptLost = _result.IsScriptLost || _isPartLeftOut || look.mistake.has_value();
+                _isPartLeftOut = hasMore;
+                _result.IsScriptLost =
+                    _result.IsScriptLost || hasMore || !undeclared.empty() || look.mistake.has_value();
                 _result.OwnPart = std::move(part);
                 return;
             }
@@ -1199,6 +1230,8 @@ namespace
         bool _isPlayerAlone = true;
         /// <summary>Whether the copy can't have what the script does that the editor has no settings for.</summary>
         bool _isPartLeftOut = false;
+        /// <summary>Whether the copy doesn't have a check of the script that ends the pass.</summary>
+        bool _isReturnLeftOut = false;
         /// <summary>The buildings the script does more with than a save's would.</summary>
         std::vector<EditorObject*> _scripted;
         /// <summary>The parts that are cars of trains.</summary>
