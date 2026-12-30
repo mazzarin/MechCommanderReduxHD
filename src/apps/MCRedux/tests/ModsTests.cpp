@@ -344,6 +344,32 @@ TEST_CASE("mods: a campaign on ALL gets back what a mod left out of the other si
     CHECK_EQ(parts(MCModsSave::FitTo(back.Packets, Game(), modded, PathsOf(mod)).Packets), own);
 }
 
+TEST_CASE("mods: what a mod sold is off sale once its file is gone, and nothing of the game's own")
+{
+    // Nothing changed: each of the game's shops keeps all it sells.
+    for (const std::string_view start : {Start, std::string_view("data/savegame/xstart0.pkk")})
+    {
+        const Packets own = MCPackedFiles::PacketsIn(*Game().Read(start), MostBytes).value_or(Packets());
+        CHECK(MCModsSave::FitTo(own, Game(), Game(), {}).Packets == own);
+    }
+
+    Packets save = SaveWith(GameText(Carrier));
+    MCFitText shop(TextOf(save.back()));
+    const auto mechs = static_cast<int32_t>(shop.Number("Header", "NumMechs").value_or(0));
+    REQUIRE(mechs > 0);
+    shop.Set("Mech0", "st", "TypeWFile", "\"modw\"");
+    shop.Set("Mech0", "l", "TypeWAvailable", "1");
+    shop.Set("Header", "l", "NumMechs", std::format("{}", mechs + 1));
+    shop.Add(std::format("\n[Mech{}]\nst TypeAFile=\"moda\"\nl TypeAAvailable=1\n", mechs));
+    save.back() = BytesOf(shop.Text());
+    const std::array<std::string, 2> gone = {"data/missions/profiles/moda.fit", "data/missions/profiles/modw.fit"};
+    const MCFitText fitted(TextOf(MCModsSave::FitTo(save, Game(), Game(), gone).Packets.back()));
+    CHECK_EQ(fitted.Number("Header", "NumMechs").value_or(0), static_cast<double>(mechs));
+    CHECK(!fitted.Text().contains("moda"));
+    CHECK(!fitted.Text().contains("modw"));
+    CHECK_EQ(fitted.Number("Mech0", "TypeWAvailable").value_or(1), 0.0);
+}
+
 TEST_CASE("mods: a part only a mod has is taken out without it and paid back")
 {
     constexpr size_t NewPart = 162;

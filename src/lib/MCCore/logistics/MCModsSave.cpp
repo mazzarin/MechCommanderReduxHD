@@ -255,6 +255,9 @@ namespace
                                                 {"Vehicle", HeaderBlock, "NumVehicles", CountType, "Filename"},
                                                 ShopParts,
                                                 {"Warrior", HeaderBlock, "NumWarriors", CountType, "Profile"}}};
+    /// <summary>A 'Mech row's other two variants: each one's file and how many there are.</summary>
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 2> MechVariants = {
+        {{"TypeJFile", "TypeJAvailable"}, {"TypeWFile", "TypeWAvailable"}}};
     constexpr MCRun SpareParts = {PartBlock, "Components", "NumComponents", "ul", PartIdEntry};
 
     struct MCThing
@@ -361,6 +364,8 @@ namespace
             {
                 FitShop(packets.back(), start);
             }
+
+            TakeOffMissing(packets.back());
 
             if (!_Gone.empty())
             {
@@ -876,6 +881,84 @@ namespace
             }
 
             if (isFitted)
+            {
+                packet = BytesOf(shop.Text());
+            }
+        }
+
+        /// <summary>
+        /// Whether a profile was the mods' and is there no more. Only theirs: the game also plays files loose in its folder,
+        /// which aren't in this data.
+        /// </summary>
+        bool IsLost(std::string_view folder, std::string_view name) const
+        {
+            const std::string path = std::format("{}{}.fit", folder, Lowered(name));
+            return std::ranges::contains(_Changed, path) && !_To.Has(path);
+        }
+
+        /// <summary>
+        /// Takes off sale what has no file any more, however its mod came to sell it: the game stops as it's bought. A
+        /// 'Mech's variant without one is its first, sold out: the game reads a variant the row leaves out from another row.
+        /// </summary>
+        void TakeOffMissing(std::vector<uint8_t>& packet) const
+        {
+            const auto withoutQuotes = [](std::string_view value)
+            {
+                constexpr std::string_view Quote = "\"";
+                const size_t start = (std::min)(value.find_first_not_of(Quote), value.size());
+                return value.substr(start, value.find_first_of(Quote, start) - start);
+            };
+
+            MCFitText shop(TextOf(packet));
+            bool isOther = false;
+
+            for (const MCRun& run : ShopRuns)
+            {
+                if (run.Block == ShopParts.Block)
+                {
+                    continue;
+                }
+
+                const std::string_view folder = run.Block == "Warrior" ? WarriorFolder : ProfileFolder;
+                std::vector<MCThing> things = ThingsIn(shop, run);
+                bool isRunOther =
+                    std::erase_if(things, [&](const MCThing& thing) { return IsLost(folder, thing.Key); }) != 0;
+
+                for (MCThing& thing : things)
+                {
+                    for (const auto& [file, available] : MechVariants)
+                    {
+                        const auto entryOf = [&thing](std::string_view name)
+                        {
+                            return std::ranges::find_if(thing.Entries, [name](const MCFitEntry& entry)
+                                                        { return Lowered(entry.Name) == Lowered(name); });
+                        };
+
+                        const auto named = run.Block == ShopMechs.Block ? entryOf(file) : thing.Entries.end();
+
+                        if (named == thing.Entries.end() || !IsLost(folder, withoutQuotes(named->Value)))
+                        {
+                            continue;
+                        }
+
+                        named->Value = entryOf(run.Key)->Value;
+                        isRunOther = true;
+
+                        if (const auto count = entryOf(available); count != thing.Entries.end())
+                        {
+                            count->Value = "0";
+                        }
+                    }
+                }
+
+                if (isRunOther)
+                {
+                    SetThings(shop, run, things);
+                    isOther = true;
+                }
+            }
+
+            if (isOther)
             {
                 packet = BytesOf(shop.Text());
             }
