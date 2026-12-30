@@ -17,11 +17,10 @@
                 <div class="set-control"><input type="text" class="field" id="code" maxlength="4" data-enter="join" data-first/></div>
             </div>
             <div class="foot row">
-                <div class="button" id="cancel" data-hint="Cancel">Cancel</div>
+                <div class="button" id="cancel">Cancel</div>
                 <div class="grow"></div>
-                <div class="button main off" id="join" data-hint="Join">Join game</div>
+                <div class="button main off" id="join">Join game</div>
             </div>
-            <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
         </div>
     </div>
 </body>

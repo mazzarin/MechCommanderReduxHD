@@ -61,7 +61,6 @@ namespace
     constexpr const char* DontSendId = "no";
     constexpr const char* Display = "display";
     constexpr const char* NoDisplay = "none";
-    constexpr const char* EscapeKey = "Esc";
 
     /// <summary>What the remade dialog says: its title, its two sentences, its answer's word.</summary>
     struct MCReportsWords
@@ -113,7 +112,6 @@ namespace
         {
             SetDocument(ReportsDocument);
             Modal = true;
-            Keys = {{EscapeKey, _Asks ? "Don't send" : "OK"}};
             _Words = !_Asks ? (prompt == MCPrompt::NoticeWithId ? NoticeWithIdWords : NoticeWords) : QuestionWords;
         }
 

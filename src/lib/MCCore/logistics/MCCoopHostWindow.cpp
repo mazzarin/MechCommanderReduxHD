@@ -43,12 +43,6 @@ namespace
     constexpr int LanChoice = 1;
     constexpr int PublicChoice = 0;
     constexpr int PrivateChoice = 1;
-    /// <summary>The hint line's keys.</summary>
-    constexpr std::string_view EnterKey = "ENTER";
-    constexpr std::string_view EscapeKey = "ESC";
-    constexpr std::string_view DeleteKey = "DEL";
-    constexpr std::string_view HostWord = "Host game";
-    constexpr std::string_view CancelWord = "Cancel";
     constexpr std::string_view OkWord = "OK";
     /// <summary>The change of screen HOST GAME runs in (the frame log's and the tests' name).</summary>
     constexpr const char* HostChange = "co-op host";
@@ -115,7 +109,6 @@ MCCoopHostWindow::MCCoopHostWindow()
 {
     SetDocument(WindowDocument);
     Modal = true;
-    Keys = {{std::string(EnterKey), std::string(HostWord)}, {std::string(EscapeKey), std::string(CancelWord)}};
     Back = [this] { PressCancel(); };
     // An internet game where this build plays them, as INTERNET leads MULTIPLAYER; LAN where it doesn't.
     _Last.Where = HasInternetGames() ? MCGamesWhere::Internet : MCGamesWhere::Lan;
@@ -311,19 +304,6 @@ void MCCoopHostWindow::ShowDelete()
 {
     _CanDelete = _Picked >= 0 && static_cast<size_t>(_Picked) < _Rows.size() &&
                  _Rows[static_cast<size_t>(_Picked)].Id.has_value();
-    Keys = {{std::string(EnterKey), std::string(HostWord)}};
-
-    if (_CanDelete)
-    {
-        Keys.push_back({std::string(DeleteKey), std::string(MCCoopHostMenu::DeleteWord)});
-    }
-
-    Keys.push_back({std::string(EscapeKey), std::string(CancelWord)});
-
-    if (Document().has_value())
-    {
-        ShowKeys();
-    }
 }
 
 void MCCoopHostWindow::ShowHost()

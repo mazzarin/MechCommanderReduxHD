@@ -56,14 +56,9 @@ protected:
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
 
 private:
-    /// <summary>The hint line's keys: Enter's answer while it has the focus, and a question's Escape.</summary>
-    void SetKeys();
-
     std::unique_ptr<MCRmlModel> _Model;
     MCSay _Say;
     double _ShownAt = 0;
-    /// <summary>Whether Enter presses the answer now (the focus on it), as the hint line says.</summary>
-    bool _EnterAnswers = false;
 };
 
 /// <summary>LOAD GAME and SAVE GAME.</summary>
