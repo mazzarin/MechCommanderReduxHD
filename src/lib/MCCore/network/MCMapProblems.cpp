@@ -212,6 +212,7 @@ bool MCStopsSave(MCMapProblemKind kind)
         case MCMapProblemKind::EventMistake:
         case MCMapProblemKind::UnscriptedUnit:
         case MCMapProblemKind::ScriptMistake:
+        case MCMapProblemKind::MissionRefused:
             return true;
         default:
             return false;

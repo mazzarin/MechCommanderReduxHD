@@ -1496,6 +1496,14 @@ TEST_CASE("Map command: a mission with a 'Mech that joins the player after a veh
 }
 )";
     WriteBytes(game.TextPath(OwnMap), std::string(Text));
+    // The check says what the build does.
+    const Ran checked = Run({"check", std::string(OwnMap)});
+    CHECK_EQ(
+        checked.Text.contains(": 1 problem, which stops a save.\n  A 'Mech cannot join the player after a vehicle.")
+            ? ""
+            : checked.Text,
+        "");
+    CHECK(checked.Code != Done);
     const Ran built = Run({"build", std::string(OwnMap)});
     // Built, it is played: the game must take what a build does.
     const Ran ran = built.Code == Done ? Run({"play", std::string(OwnMap), "--minutes", "1"}) : built;

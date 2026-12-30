@@ -33,9 +33,6 @@ struct ForceMistake
 /// </summary>
 std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 
-/// <summary>What a save of <paramref name="map"/> says that <see cref="mistakesInForces"/> stop; empty for none.</summary>
-CString forceRefusal(EditorMap& map);
-
 /// <summary>
 /// The force group and place that a save gives each of <paramref name="map"/>'s units, in their order (MCGroupUnits), as the
 /// mission numbers them; a group of -1 for one that no group has room for.
@@ -64,6 +61,12 @@ struct OwnFile
 /// none would.
 /// </summary>
 CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name);
+
+/// <summary>
+/// What a save of <paramref name="map"/> as the mission <paramref name="name"/> says when it can't be made: what
+/// <see cref="mistakesInForces"/> or a unit without a place stops, then its <see cref="ownFilesRefusal"/>; empty when it can.
+/// </summary>
+CString missionRefusal(EditorMap& map, const CString& name);
 
 /// <summary>Profiles of a mission's own, each once however many units have it.</summary>
 struct OwnProfiles

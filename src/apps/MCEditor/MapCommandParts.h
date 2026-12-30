@@ -170,7 +170,10 @@ struct CommandMap
     /// <summary>Takes the turn to write the map called so, waiting a little for a command that has it.</summary>
     CommandResult<void> takeTurn(std::string_view mapName);
     EditorMap& map() const { return *document.map; }
-    /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
+    /// <summary>
+    /// What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet. If none of it stops a
+    /// save, also what the save itself says no to (missionRefusal).
+    /// </summary>
     std::vector<MCMapProblem> problems();
     bool hasMission();
     /// <summary>Why a save leaves its mission as it is, a sentence; nothing when it doesn't.</summary>

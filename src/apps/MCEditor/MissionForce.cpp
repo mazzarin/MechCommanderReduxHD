@@ -1116,49 +1116,61 @@ CString ownFilesRefusal(const std::vector<OwnFile>& files, const CString& name)
     return message;
 }
 
-CString forceRefusal(EditorMap& map)
+namespace
 {
-    // One the player pastes or sets in the window: the text has its own check.
-    const auto joining = std::ranges::count_if(map.movers, [&map](const EditorObject* object)
-                                               { return map.isJoiningUnit(static_cast<const MoverObject&>(*object)); });
-
-    if (const std::optional<std::string> mistake = MCJoiningMistake(joining, map.dropZones.size()); mistake.has_value())
+    /// <summary>What a save of <paramref name="map"/> says that <see cref="mistakesInForces"/> stop; empty for none.</summary>
+    CString forceRefusal(EditorMap& map)
     {
-        return mistake->c_str();
+        // One the player pastes or sets in the window: the text has its own check.
+        const auto joining =
+            std::ranges::count_if(map.movers, [&map](const EditorObject* object)
+                                  { return map.isJoiningUnit(static_cast<const MoverObject&>(*object)); });
+
+        if (const std::optional<std::string> mistake = MCJoiningMistake(joining, map.dropZones.size());
+            mistake.has_value())
+        {
+            return mistake->c_str();
+        }
+
+        if (const CString refusal = placesRefusal(map); !refusal.IsEmpty())
+        {
+            return refusal;
+        }
+
+        const bool hasEquipment = std::ranges::any_of(map.movers,
+                                                      [](const EditorObject* object)
+                                                      {
+                                                          const auto& unit = static_cast<const MoverObject&>(*object);
+                                                          return unit.equipment.has_value() || !unit.unitFile.empty() ||
+                                                                 !unit.pilotFile.empty() || unit.body != 0;
+                                                      });
+        const bool hasStart = !map.isMatchMap() && (static_cast<SingleMap&>(map).force != MCMissionForce{} ||
+                                                    static_cast<SingleMap&>(map).shop != MCMissionShop{} ||
+                                                    !static_cast<SingleMap&>(map).trainCars.empty());
+
+        // The mission as its text names the objects on the map: not for one with nothing to check.
+        if (!hasEquipment && !hasStart)
+        {
+            return "";
+        }
+
+        CString message;
+        const std::vector<ForceMistake> mistakes = mistakesInForces(missionOf(map));
+
+        for (const ForceMistake& mistake : mistakes | std::views::take(MISTAKES_SAID))
+        {
+            message += message.IsEmpty() ? "" : "\n";
+            message += MCWindows1252::BytesOf(mistake.what).value_or(mistake.what).c_str();
+        }
+
+        return message;
     }
+}
 
-    if (const CString refusal = placesRefusal(map); !refusal.IsEmpty())
-    {
-        return refusal;
-    }
-
-    const bool hasEquipment = std::ranges::any_of(map.movers,
-                                                  [](const EditorObject* object)
-                                                  {
-                                                      const auto& unit = static_cast<const MoverObject&>(*object);
-                                                      return unit.equipment.has_value() || !unit.unitFile.empty() ||
-                                                             !unit.pilotFile.empty() || unit.body != 0;
-                                                  });
-    const bool hasStart = !map.isMatchMap() && (static_cast<SingleMap&>(map).force != MCMissionForce{} ||
-                                                static_cast<SingleMap&>(map).shop != MCMissionShop{} ||
-                                                !static_cast<SingleMap&>(map).trainCars.empty());
-
-    // The mission as its text names the objects on the map: not for one with nothing to check.
-    if (!hasEquipment && !hasStart)
-    {
-        return "";
-    }
-
-    CString message;
-    const std::vector<ForceMistake> mistakes = mistakesInForces(missionOf(map));
-
-    for (const ForceMistake& mistake : mistakes | std::views::take(MISTAKES_SAID))
-    {
-        message += message.IsEmpty() ? "" : "\n";
-        message += MCWindows1252::BytesOf(mistake.what).value_or(mistake.what).c_str();
-    }
-
-    return message;
+CString missionRefusal(EditorMap& map, const CString& name)
+{
+    const CString refusal = forceRefusal(map);
+    return refusal.IsEmpty() ? ownFilesRefusal(map.ownFiles(name), name) : refusal;
 }
 
 std::optional<MCEquippedUnit> equipUnit(MissionStock& stock, std::string_view type,

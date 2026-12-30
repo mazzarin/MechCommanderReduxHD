@@ -1336,12 +1336,7 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CStri
 
     // Port-only (Redux HD): what its units carry and its player starts with, which a change since the text was read may
     // have made impossible.
-    if (const CString refusal = forceRefusal(*this); !refusal.IsEmpty())
-    {
-        return refuseMission(refusal);
-    }
-
-    if (const CString refusal = ownFilesRefusal(ownFiles(name), name); !refusal.IsEmpty())
+    if (const CString refusal = missionRefusal(*this, name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
     }

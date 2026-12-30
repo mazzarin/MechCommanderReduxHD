@@ -11,6 +11,7 @@
 #include "MapName.h"
 #include "MapProblems.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
 #include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
@@ -441,7 +442,19 @@ std::string whyMapStays(const CommandMap& open)
 
 std::vector<MCMapProblem> CommandMap::problems()
 {
-    return document.findProblems().list;
+    std::vector<MCMapProblem> problems = document.findProblems().list;
+
+    // What only a save asks of a mission. One that isn't the map maker's own isn't saved.
+    if (own && hasMission() && std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind))
+    {
+        if (const CString refusal = missionRefusal(map(), name.c_str()); !refusal.IsEmpty())
+        {
+            problems.push_back(
+                {.Kind = MCMapProblemKind::MissionRefused, .Sentence = refusal.GetString(), .Piece = {}});
+        }
+    }
+
+    return problems;
 }
 
 bool CommandMap::hasMission()

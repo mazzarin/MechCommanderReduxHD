@@ -194,6 +194,8 @@ enum class MCMapProblemKind
     UnscriptedUnit,
     // A script of the map maker's own ends the game as the mission loads (mission/MCMissionScripts.h).
     ScriptMistake,
+    // What a save says of the mission's units, their places, pilots and files, and of the files it would write.
+    MissionRefused,
     // Nothing here tells whether they do: a file they need isn't there.
     ScriptNotChecked,
     // An event can't happen, or none decides an objective that waits for one.
