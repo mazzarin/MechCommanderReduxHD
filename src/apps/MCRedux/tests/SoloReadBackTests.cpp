@@ -454,6 +454,18 @@ namespace
         Drop(script, Including(file));
     }
 
+    /// <summary>Whether a unit of the original's is awake as the mission starts.</summary>
+    constexpr std::string_view IsAwake = "l Active                =  1";
+    constexpr std::string_view IsAsleep = "l Active                =  0";
+
+    /// <summary>Has <paramref name="by"/> for the first <paramref name="replaced"/>.</summary>
+    void Replace(std::string& text, std::string_view replaced, std::string_view by)
+    {
+        const size_t at = text.find(replaced);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, replaced.size(), by);
+    }
+
     /// <summary>What is to be so of a campaign's mission.</summary>
     struct Wanted
     {
@@ -1461,25 +1473,24 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     CHECK(!plainOwn.contains("setRevealed"));
     CHECK(!plainOwn.contains("LOP"));
 
-    // Another statement looks at the second's flag, and the third sets one of its own. What comes after so many seconds is an
-    // event all the same, and takes nothing of theirs along.
+    // Another statement looks at the second's flag, and the third sets one of its own. The unit that wakes up after so many
+    // seconds has an event all the same, which takes nothing of theirs along.
     const auto [some, someOwn] =
         copied("some",
-               [](std::string&, std::string& script)
+               [](std::string& fit, std::string& script)
                {
+                   Replace(fit, IsAwake, IsAsleep);
                    Inline(script, AceHuntLookouts);
                    Put(script, Returning,
                        "            if ((gametime > 29) and (gametime < 40)) then\r\n"
-                       "                  if (gametime > 33) then\r\n                        aPoint[0] = -4828;\r\n"
-                       "                        aPoint[1] = -2097;\r\n                        aPoint[2] = 0.0;\r\n"
-                       "                        setRevealed(1,150.0,aPoint);\r\n                  endif;\r\n"
+                       "                  if (gametime > 33) then\r\n"
+                       "                        setObjectActive(896,TRUE);\r\n                  endif;\r\n"
                        "            endif;\r\n\r\n");
                    Put(script, Returning,
                        "            if (LOP1) then\r\n                  Flag8 = TRUE;\r\n            endif;\r\n\r\n");
                    Put(script, "LOP2 = FALSE;", "Flag9 = TRUE;\r\n                  ");
                });
-    CHECK_EQ(some, std::string(First) + "Look-out 2\n  The mission has run for 0:33\n"
-                                        "  - Show the player the map within 150 m of the place at [66, 229]\n");
+    CHECK_EQ(some, std::string(First) + "Wake-up 1\n  The mission has run for 0:33\n  - Wake Mad Cat J 1\n");
     CHECK(someOwn.contains("LOP1 = TRUE;"));
     CHECK(someOwn.contains("LOP2 = TRUE;"));
     CHECK(!someOwn.contains("LOP0"));
@@ -1494,6 +1505,57 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
                                               Drop(script, "LOP0 = TRUE;");
                                           });
     CHECK(!never.contains("500 m"));
+
+    // An event would do each of these at another time than the script, or something else, but for the last two.
+    const auto [other, otherOwn] = copied(
+        "other",
+        [](std::string& fit, std::string& script)
+        {
+            Replace(fit, IsAwake, IsAsleep);
+            Replace(fit, IsAwake, IsAsleep);
+            const auto once = [&script](int32_t flag, std::string_view asked, std::string_view does)
+            {
+                Put(script, Returning,
+                    std::format("            if (not Flag{0}) then\r\n                  aPoint[0] = -4828;\r\n"
+                                "                  aPoint[1] = -2097;\r\n                  aPoint[2] = 0.0;\r\n"
+                                "                  if ({1}) then\r\n                        {2};\r\n"
+                                "                        Flag{0} = TRUE;\r\n                  endif;\r\n"
+                                "            endif;\r\n\r\n",
+                                flag, asked, does));
+            };
+
+            // None of the allies' units is there, and the game takes a radius without its point for next to nothing.
+            once(1, "distanceToPosition(ALLIED_FORCE, aPoint) < 100000.0", "setRevealed(1,101.0,aPoint)");
+            once(2, "gametime >= 5.0", "setRevealed(1,102,aPoint)");
+            // The control is to be captured once the script says so.
+            Inline(script, "4_1MXIN.ABI");
+            Drop(script, "setCaptureable(TCBoomBoom, TRUE);");
+            once(3, "isCaptured(TCBoomBoom) == 1", "setRevealed(1,103.0,aPoint)");
+            // One unit wakes up elsewhere, the next is put to sleep again.
+            once(4, "distanceToObject(PLAYER_FORCE,896) < 150.0", "setRevealed(1,104.0,aPoint)");
+            once(5, "gametime >= 20.0", "setObjectActive(908,TRUE)");
+            once(6, "isdead(CLAN_FORCE)", "setObjectActive(908,FALSE)");
+            // This is shown for as long as the time lasts.
+            Put(script, Returning,
+                "            if ((gametime > 29) and (gametime < 40)) then\r\n                  aPoint[0] = -4828;\r\n"
+                "                  aPoint[1] = -2097;\r\n                  aPoint[2] = 0.0;\r\n"
+                "                  if (gametime > 33) then\r\n"
+                "                        setRevealed(1,107.0,aPoint);\r\n                  endif;\r\n"
+                "            endif;\r\n\r\n");
+            once(8, "distanceToPosition(ALLIED_FORCE, aPoint) < 90.0", "setRevealed(1,108.0,aPoint)");
+            once(9, "gametime >= 25.0", "setObjectActive(896,TRUE)");
+        });
+    CHECK_EQ(other, plain + "Look-out 4\n  One of the allies' units is within 90 m of the place at [66, 229]\n"
+                            "  - Show the player the map within 108 m of the place at [66, 229]\n"
+                            "Wake-up 1\n  The mission has run for 0:25\n  - Wake Mad Cat J 1\n");
+
+    for (const std::string_view kept :
+         {"101.0", "(1,102,", "103.0", "104.0", "setObjectActive(908,TRUE)", "setObjectActive(908,FALSE)", "107.0"})
+    {
+        CHECK_EQ(std::format("{}: {}", kept, otherOwn.contains(kept)), std::format("{}: true", kept));
+    }
+
+    CHECK(!otherOwn.contains("108.0"));
 
     // Units that come in after so many seconds have those as a setting.
     MapDocument document;
@@ -1527,6 +1589,21 @@ TEST_CASE("Solo read back: a script's look-outs, arrivals and salvage are the ma
     const auto [train, trainCopy] = copyOfCampaign("mis0205");
     CHECK(eventsOf(document).contains("Train 1\n  The mission has run for 0:17\n  - Run train 1 at 8 m/s\n"));
     CHECK(!trainCopy.own.contains("SetTrainSpeed"));
+
+    // Another line of the script that has its speed comes after every event: the two stay together.
+    PutSolo(game, "halted", "mis0205", "mis0205",
+            [](std::string&, std::string& script)
+            {
+                Put(script, Returning,
+                    "            if (gametime > 600.0) then\r\n                  SetTrainSpeed(512000,0.0);\r\n"
+                    "            endif;\r\n\r\n");
+            });
+    MapDocument halted;
+    OpenSolo(halted, "halted");
+    CHECK(!eventsOf(halted).contains("Run train"));
+    const std::string haltedOwn = CopyOf(game, "halted", halted).own;
+    CHECK(haltedOwn.contains("SetTrainSpeed(512000,8.0)"));
+    CHECK(haltedOwn.contains("SetTrainSpeed(512000,0.0)"));
 
     const auto [stocked, stockedCopy] = copyOfCampaign("mis0202");
     std::string salvage;

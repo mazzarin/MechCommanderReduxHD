@@ -119,6 +119,7 @@ private:
     void addDeed(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
     bool addMessage(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
     void addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& check, Values& values, int32_t depth);
+    static void leaveOutControlLeft(std::vector<std::string>& conditions, const std::vector<ScriptDeed>& does);
     void addSwitch(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
     bool isNaming(const std::string& text) const;
     bool setValue(const std::string& text, Values& values);

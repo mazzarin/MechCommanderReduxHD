@@ -434,14 +434,22 @@ TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script
     constexpr int32_t Saves = 3;
     const PlayedMission given = GiveMap(SoloKinds, Saves);
     const std::string script = Written("zzorders_INIT.ABI");
-    constexpr std::string_view Lasers = "setSalvage(Building_020133000,143,4);";
+    constexpr std::string_view Lasers = "setSalvage(Mech_Bay_020133000,143,4);";
     const size_t lasers = script.find(Lasers);
     REQUIRE(lasers != std::string::npos);
     CHECK_EQ(script.find(Lasers, lasers + 1), std::string::npos);
-    CHECK(script.contains("setSalvage(Building_020133000,105,2);"));
-    CHECK(script.contains("setCaptureable(Building_020133000, TRUE);"));
-    // It is no bay for the enemy's 'Mechs to go to.
-    CHECK(!script.contains("MechBays[0]"));
+    CHECK(script.contains("setSalvage(Mech_Bay_020133000,105,2);"));
+    CHECK(script.contains("setCaptureable(Mech_Bay_020133000, TRUE);"));
+
+    // One of the enemy's is no bay for its 'Mechs to go to (EB-224).
+    constexpr std::string_view Bay = "MechBays[0]";
+    CHECK(!script.contains(Bay));
+    const PlayedMission enemys = GiveMap(
+        With(SoloKinds, "\"at\": [160, 200], \"salvage\"", "\"at\": [160, 200], \"side\": \"enemy\", \"salvage\""));
+    const std::string enemysScript = Written("zzorders_INIT.ABI");
+    CHECK(enemysScript.contains("setSalvage(Building_020133000,105,2);"));
+    CHECK(enemysScript.contains("setCaptureable(Building_020133000, TRUE);"));
+    CHECK(!enemysScript.contains(Bay));
 
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"side\": \"enemy\"", "\"salvage\": { \"Laser\": 1 }")),
              "8: gun: a \"Laser Turret\" can't be captured, so it gives nothing\n");
@@ -853,6 +861,9 @@ TEST_CASE_ISOLATED("Editor: solo objectives that name the same unit each ask for
              "if (NumDead(ClanStar(0)) >= 1); if (NumDead(ClanStar(1)) >= 1); if (NumDead(ClanStar(1)) >= 1); ");
     // Either of them.
     CHECK_EQ(checksOf(R"("do": "destroy units", "targets": ["mech", "truck"], "number": 1)"),
+             "if (x >= 1); if (NumDead(ClanStar(1)) >= 1); ");
+    // The enemy's lances alone have a check of their own: an ally's number is another's there.
+    CHECK_EQ(checksOf(R"("do": "destroy units", "targets": ["friend"], "number": 1)"),
              "if (x >= 1); if (NumDead(ClanStar(1)) >= 1); ");
 }
 #endif

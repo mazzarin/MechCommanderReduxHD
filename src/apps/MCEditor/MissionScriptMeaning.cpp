@@ -1054,6 +1054,41 @@ bool ScriptMeaning::addMessage(std::vector<ScriptDeed>& deeds, const Lines& line
     return true;
 }
 
+/// <summary>
+/// Leaves out that a control isn't destroyed yet: "if ((IsCaptured(x) == 1) AND (objectSide(x) <> xAlignment) AND
+/// (xAlignment <> -2)) then", as a save and 1998's later maps have it, and its earlier ones without the last. The turrets of
+/// one destroyed since are off already, and without it they only change sides again, unless <paramref name="does"/> turns
+/// them on.
+/// </summary>
+void ScriptMeaning::leaveOutControlLeft(std::vector<std::string>& conditions, const std::vector<ScriptDeed>& does)
+{
+    constexpr std::string_view SideOf = "objectside(";
+    constexpr std::string_view IsNot = ")<>";
+    const auto turnsOn = [](const ScriptDeed& deed)
+    { return deed.text.starts_with("setobjectactive(") && deed.text.ends_with(",true)"); };
+
+    if (std::ranges::any_of(does, turnsOn))
+    {
+        return;
+    }
+
+    for (const std::string& condition : std::vector(conditions))
+    {
+        const size_t at = condition.find(IsNot);
+
+        if (!condition.starts_with(SideOf) || at == std::string::npos)
+        {
+            continue;
+        }
+
+        if (std::ranges::contains(
+                conditions, std::format("iscaptured({})==1", condition.substr(SideOf.size(), at - SideOf.size()))))
+        {
+            std::erase(conditions, condition.substr(at + IsNot.size()) + "<>-2");
+        }
+    }
+}
+
 void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& check, Values& values, int32_t depth)
 {
     if (_numbers.leftOut.contains(check.line))
@@ -1074,6 +1109,7 @@ void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& 
     Values fails = holds;
     ScriptDeed deed{.text = {}, .line = check.line, .then = {}, .otherwise = {}, .isPartial = isPartial};
     deed.then = deedsOf({.list = &check.then, .first = 0, .last = check.then.size()}, holds, depth + 1);
+    leaveOutControlLeft(conditions, deed.then);
 
     // One that always holds.
     if (conditions.empty())
@@ -1281,20 +1317,6 @@ std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, co
         }
 
         conditions.push_back(groupAsked(std::move(said)));
-    }
-
-    // "if ((IsCaptured(x) == 1) AND (objectSide(x) <> xAlignment) AND (xAlignment <> -2)) then", as a save and 1998's later
-    // maps have it, and its earlier ones without the last. That is for a control destroyed since, whose turrets are off
-    // already: they only change sides again.
-    for (const std::string& condition : std::vector(conditions))
-    {
-        constexpr std::string_view SideOf = "objectside(";
-        constexpr std::string_view IsNot = ")<>";
-
-        if (const size_t at = condition.find(IsNot); condition.starts_with(SideOf) && at != std::string::npos)
-        {
-            std::erase(conditions, condition.substr(at + IsNot.size()) + "<>-2");
-        }
     }
 
     // "if ((IsCaptured(x) == 1) AND (objectSide(x) == INNER_SPHERE)) then".

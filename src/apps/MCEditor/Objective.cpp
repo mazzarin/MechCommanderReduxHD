@@ -356,6 +356,12 @@ std::vector<const MoverObject*> Objective::wholeLances(EditorMap& map) const
 
     for (const MoverObject* unit : named)
     {
+        // The row has a lance's number alone, and a solo mission's script asks for the enemy's.
+        if (!map.isMatchMap() && unit->side != MCMapSide::Team2)
+        {
+            return {};
+        }
+
         if (!isWithAny(firsts, unit))
         {
             firsts.push_back(unit);

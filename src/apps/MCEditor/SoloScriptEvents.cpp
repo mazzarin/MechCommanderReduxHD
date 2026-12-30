@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -57,7 +59,7 @@ namespace
                                               {.name = "allied_force",
                                                .group = "allied_lance",
                                                .commander = 2,
-                                               .side = MCMapSide::Third,
+                                               .side = MCMapSide::Team1,
                                                .event = MCEventForce::Third}}};
 
     struct Point
@@ -76,7 +78,48 @@ namespace
         std::string flag;
         /// <summary>What that has to be for it to be done.</summary>
         bool isFlagTrue = false;
+        /// <summary>The unit asleep whose place it waits at, which has to stay there.</summary>
+        MCOptionalRef<const MoverObject> beside;
     };
+
+    /// <summary>What a statement does to a unit, or to one that can't be told, besides showing a place.</summary>
+    struct Touch
+    {
+        const ScriptStatement* statement = nullptr;
+        MCOptionalRef<const MoverObject> unit;
+        bool isWaking = false;
+    };
+
+    /// <summary>A train's speed that a statement sets; of one that can't be told, any train's.</summary>
+    struct SpeedSet
+    {
+        const ScriptStatement* statement = nullptr;
+        std::optional<int32_t> car;
+    };
+
+    constexpr std::string_view SETS_ACTIVE = "setobjectactive(";
+    constexpr std::string_view SETS_SPEED = "settrainspeed(";
+
+    /// <summary>"setobjectactive(x,true)": of what, and whether it is so.</summary>
+    struct Setting
+    {
+        std::string of;
+        bool isTrue = false;
+    };
+
+    /// <summary>What <paramref name="text"/> sets by <paramref name="call"/>, "setobjectactive("; none for another line.</summary>
+    std::optional<Setting> settingIn(std::string_view text, std::string_view call)
+    {
+        const size_t comma = text.rfind(',');
+
+        if (!text.starts_with(call) || comma == std::string_view::npos || comma < call.size())
+        {
+            return std::nullopt;
+        }
+
+        return Setting{.of = std::string(text.substr(call.size(), comma - call.size())),
+                       .isTrue = text.substr(comma) == ",true)"};
+    }
 
     std::optional<double> numberOf(std::string_view text)
     {
@@ -167,6 +210,18 @@ namespace
                           const ScriptedThings& things)
             : _map(map), _script(script), _lines(lines), _things(things)
         {
+            for (const ScriptStatement& statement : script.start())
+            {
+                addStart(statement);
+            }
+
+            for (const std::vector<ScriptStatement>* const part : {&script.passes(), &script.functions()})
+            {
+                for (const ScriptStatement& statement : *part)
+                {
+                    addStatement(statement);
+                }
+            }
         }
 
         std::set<size_t> read()
@@ -195,6 +250,108 @@ namespace
 
     private:
         const std::string& textAt(size_t line) const { return _script.script().lines[line].text; }
+
+        /// <summary>Notes what a statement of the start has to do with: its words, and a building it lets be captured.</summary>
+        void addStart(const ScriptStatement& statement)
+        {
+            addWords(statement);
+            const std::optional<Setting> lets = statement.first == statement.last
+                                                    ? settingIn(textAt(statement.first), "setcaptureable(")
+                                                    : std::nullopt;
+            EditorObject* const building = lets.has_value() ? _things.building(lets->of) : nullptr;
+
+            if (building == nullptr)
+            {
+                return;
+            }
+
+            if (lets->isTrue)
+            {
+                _capturable.insert(building);
+            }
+            else
+            {
+                _capturable.erase(building);
+            }
+        }
+
+        /// <summary>Notes a pass' or a function's: its words, the units it wakes or puts to sleep, a train's speed.</summary>
+        void addStatement(const ScriptStatement& statement)
+        {
+            addWords(statement);
+
+            for (size_t line = statement.first; line <= statement.last; line++)
+            {
+                const std::string_view text = textAt(line);
+
+                if (text.starts_with(SETS_SPEED))
+                {
+                    const auto parts = partsOf(text, "settrainspeed(?,?)");
+                    _speeds.push_back({.statement = &statement,
+                                       .car = parts.has_value() ? wholeNumberOf(parts->front()) : std::nullopt});
+                }
+
+                if (const std::optional<Setting> sets = settingIn(text, SETS_ACTIVE);
+                    sets.has_value() && _things.building(sets->of) == nullptr)
+                {
+                    const std::optional<ScriptedUnit> unit = unitOf(sets->of);
+                    _touches.push_back(
+                        {.statement = &statement,
+                         .unit = unit.has_value() ? MCOptionalRef<const MoverObject>(*unit->unit) : std::nullopt,
+                         .isWaking = sets->isTrue});
+                }
+            }
+        }
+
+        void addWords(const ScriptStatement& statement)
+        {
+            for (const std::string& word : _script.wordsOf(statement))
+            {
+                _naming[word].push_back(&statement);
+            }
+        }
+
+        /// <summary>
+        /// Whether what <paramref name="deed"/> does stands however late the statements that stay in the script come: the
+        /// events are before them in each pass. No other sets that train's speed or puts that unit to sleep, and none but
+        /// this moves the sleeping unit it waits at.
+        /// </summary>
+        bool isAlone(const Deed& deed, const ScriptStatement& statement) const
+        {
+            const auto isOf = [](const MCOptionalRef<const MoverObject>& unit, const MoverObject& one)
+            { return !unit.has_value() || &unit->get() == &one; };
+
+            for (const Touch& touch : _touches)
+            {
+                const bool isWaked = std::ranges::any_of(
+                    deed.does,
+                    [&touch](const MCEventAction& act)
+                    {
+                        return act.Act == MCEventAct::Wake &&
+                               (!touch.unit.has_value() || std::ranges::contains(act.Units, touch.unit->get().name));
+                    });
+
+                if ((isWaked && !touch.isWaking) ||
+                    (deed.beside.has_value() && touch.statement != &statement && isOf(touch.unit, deed.beside->get())))
+                {
+                    return false;
+                }
+            }
+
+            const auto setsAnother = [&](const MCEventAction& act)
+            {
+                return act.Act == MCEventAct::TrainSpeed &&
+                       std::ranges::any_of(_speeds,
+                                           [&](const SpeedSet& other)
+                                           {
+                                               return other.statement != &statement &&
+                                                      (!other.car.has_value() ||
+                                                       other.car == MCTrainPartId(act.Train - 1, 0));
+                                           });
+            };
+
+            return std::ranges::none_of(deed.does, setsAnother);
+        }
 
         /// <summary>
         /// Whether <paramref name="line"/>, which does something, is one that a save's script doesn't have: some of a
@@ -255,8 +412,8 @@ namespace
 
         /// <summary>
         /// The condition that one of <paramref name="force"/>'s units is less than <paramref name="radius"/> meters from a
-        /// place. The game says so at once where none of them is there and awake, and 1998's map makers gave a radius past
-        /// the end of the map for the same.
+        /// place. 1998's map makers gave a radius past the end of the map for "at once"; where none of the units is there and
+        /// awake, that has to wait for one, which an event can't.
         /// </summary>
         std::optional<MCEventCondition> nearOf(std::string_view force, std::optional<double> radius, double x,
                                                double y) const
@@ -268,21 +425,17 @@ namespace
                 return std::nullopt;
             }
 
-            const MCEventCondition atOnce{.Ask = MCEventAsk::Time, .Seconds = 0};
             const auto awake = [&](const EditorObject* object)
             {
                 const auto& unit = static_cast<const MoverObject&>(*object);
                 return unit.side == who->get().side && unit.entryTime == MCUnitEntry::InPlay && !unit.joinsPlayer;
             };
 
-            if (who->get().event != MCEventForce::First && std::ranges::none_of(_map.movers, awake))
-            {
-                return _things.trains.empty() ? std::optional(atOnce) : std::nullopt;
-            }
-
             if (isPastEveryCorner(*radius, x, y))
             {
-                return atOnce;
+                return who->get().event == MCEventForce::First || std::ranges::any_of(_map.movers, awake)
+                           ? std::optional(MCEventCondition{.Ask = MCEventAsk::Time, .Seconds = 0})
+                           : std::nullopt;
             }
 
             const std::optional<MCEventThing> place = thingAt(x, y);
@@ -318,8 +471,10 @@ namespace
                                        });
         }
 
-        /// <summary>What a check of a statement waits for; none for what an event has no words for.</summary>
-        std::optional<MCEventCondition> waitsFor(std::string_view asked, const Point& point) const
+        /// <summary>
+        /// What a check of <paramref name="deed"/>'s statement waits for; none for what an event has no words for.
+        /// </summary>
+        std::optional<MCEventCondition> waitsFor(std::string_view asked, const Point& point, Deed& deed) const
         {
             if (const auto parts = partsOf(asked, "distancetoposition(@,apoint)<?"); parts.has_value())
             {
@@ -336,11 +491,13 @@ namespace
             {
                 const std::optional<ScriptedUnit> unit = unitOf(asked.substr(comma + 1, less - comma - 1));
 
-                // It stays where it is for as long as it sleeps.
+                // It stays where it is for as long as it sleeps (isAlone).
                 if (!unit.has_value() || unit->unit->entryTime != MCUnitEntry::Asleep)
                 {
                     return std::nullopt;
                 }
+
+                deed.beside = *unit->unit;
 
                 return nearOf(asked.substr(FromUnit.size(), comma - FromUnit.size()),
                               numberOf(asked.substr(less + Less.size())), unit->x, unit->y);
@@ -358,7 +515,8 @@ namespace
             {
                 EditorObject* const building = _things.building(parts->front());
 
-                if (building != nullptr && objectLibrary->isCapturable(building->id))
+                // An event that waits for it lets it be captured from the start.
+                if (building != nullptr && objectLibrary->isCapturable(building->id) && _capturable.contains(building))
                 {
                     return MCEventCondition{
                         .Ask = MCEventAsk::Captured,
@@ -384,8 +542,10 @@ namespace
         {
             if (const auto parts = partsOf(text, "setrevealed(?,?,apoint)"); parts.has_value())
             {
+                // The game takes a radius without its point for next to nothing.
                 const std::optional<int32_t> side = wholeNumberOf(parts->front());
-                const std::optional<int32_t> radius = wholeNumberOf(parts->back());
+                const std::optional<int32_t> radius =
+                    parts->back().contains('.') ? wholeNumberOf(parts->back()) : std::nullopt;
                 const std::optional<MCEventThing> place = thingAt(point);
 
                 if (!place.has_value() || (side != 1 && side != -1) || !radius.has_value() || *radius < 1 ||
@@ -404,7 +564,8 @@ namespace
             if (const auto parts = partsOf(text, "settrainspeed(?,?)"); parts.has_value())
             {
                 const std::optional<int32_t> car = wholeNumberOf(parts->front());
-                const std::optional<int32_t> speed = wholeNumberOf(parts->back());
+                const std::optional<int32_t> speed =
+                    parts->back().contains('.') ? wholeNumberOf(parts->back()) : std::nullopt;
                 const auto train = std::ranges::find_if(_things.trains, [&](int32_t number)
                                                         { return car == MCTrainPartId(number - 1, 0); });
 
@@ -418,14 +579,11 @@ namespace
                 return true;
             }
 
-            constexpr std::string_view Wakes = "setobjectactive(";
-            constexpr std::string_view Awake = ",true)";
             constexpr std::string_view Creates = "objectcreate(";
 
-            if (text.starts_with(Wakes) && text.ends_with(Awake))
+            if (const std::optional<Setting> sets = settingIn(text, SETS_ACTIVE); sets.has_value() && sets->isTrue)
             {
-                const std::optional<ScriptedUnit> unit =
-                    unitOf(text.substr(Wakes.size(), text.size() - Wakes.size() - Awake.size()));
+                const std::optional<ScriptedUnit> unit = unitOf(sets->of);
                 return unit.has_value() && unit->unit->entryTime == MCUnitEntry::Asleep &&
                        addUnit(deed, MCEventAct::Wake, *unit->unit);
             }
@@ -479,7 +637,8 @@ namespace
 
         /// <summary>
         /// "if ((gametime > 29) AND (gametime < 40)) then", and in it checks "if (gametime > 33) then" of the units that come
-        /// in or wake up after so many seconds; a deed for each. None when it does something else too.
+        /// in or wake up after so many seconds; a deed for each. None when it does something else too: it does it in every
+        /// pass until the window's end, which is once for these alone.
         /// </summary>
         std::vector<Deed> windowOf(const ScriptStatement& statement) const
         {
@@ -522,6 +681,14 @@ namespace
                     {
                         return {};
                     }
+                }
+
+                const auto isOfUnits = [](const MCEventAction& act)
+                { return act.Act == MCEventAct::Wake || act.Act == MCEventAct::BringIn; };
+
+                if (!std::ranges::all_of(deed.does, isOfUnits) || !isAlone(deed, statement))
+                {
+                    return {};
                 }
 
                 line++;
@@ -578,7 +745,7 @@ namespace
                     }
 
                     const std::optional<MCEventCondition> when =
-                        !deed.when.has_value() ? waitsFor(*asked, point) : std::nullopt;
+                        !deed.when.has_value() ? waitsFor(*asked, point, deed) : std::nullopt;
 
                     if (!when.has_value())
                     {
@@ -604,7 +771,8 @@ namespace
                 }
             }
 
-            return isDone && !deed.does.empty() ? std::optional(std::move(deed)) : std::nullopt;
+            return isDone && !deed.does.empty() && isAlone(deed, statement) ? std::optional(std::move(deed))
+                                                                            : std::nullopt;
         }
 
         /// <summary>
@@ -639,31 +807,30 @@ namespace
                 return std::nullopt;
             }
 
-            for (const std::vector<ScriptStatement>* const part :
-                 {&_script.start(), &_script.passes(), &_script.functions()})
+            for (const ScriptStatement* const one : _naming.at(name))
             {
-                for (const ScriptStatement& one : *part)
+                if (one->first == statement.first)
                 {
-                    if (one.first == statement.first || !_script.wordsOf(one).contains(name))
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    const bool isStart = part == &_script.start();
-
-                    if (isStart && one.first == one.last && textAt(one.first) == starts)
-                    {
-                        started.insert(one.first);
-                    }
-                    else if (hasFlag(one, flag, name))
-                    {
-                        return std::nullopt;
-                    }
+                if (one->first == one->last && textAt(one->first) == starts && isOfStart(*one))
+                {
+                    started.insert(one->first);
+                }
+                else if (hasFlag(*one, flag, name))
+                {
+                    return std::nullopt;
                 }
             }
 
             // One that nothing starts is false.
             return !isTrue || !started.empty() ? std::optional(std::move(started)) : std::nullopt;
+        }
+
+        bool isOfStart(const ScriptStatement& statement) const
+        {
+            return ScriptOutline::statementWith(_script.start(), statement.first).has_value();
         }
 
         /// <summary>
@@ -798,6 +965,12 @@ namespace
         const ScriptedThings& _things;
         std::vector<MCMissionEvent> _events;
         std::set<size_t> _taken;
+        /// <summary>The statements that have a word.</summary>
+        std::map<std::string, std::vector<const ScriptStatement*>> _naming;
+        std::vector<Touch> _touches;
+        std::vector<SpeedSet> _speeds;
+        /// <summary>The buildings that the script's start lets be captured.</summary>
+        std::set<const EditorObject*> _capturable;
     };
 }
 
