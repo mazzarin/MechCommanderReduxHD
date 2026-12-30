@@ -493,6 +493,15 @@ void ShopEdit::readStart()
         line.forSale = change != changes.end() ? change->Count : line.starts;
         _lines.push_back(std::move(line));
     }
+
+    // One that goes by the name of its file, as a copied mission's can.
+    for (const MCNamedCount& pilot : _shop.Pilots)
+    {
+        if (std::ranges::none_of(_lines, [&pilot](const Line& line) { return MCIsSameName(line.name, pilot.Name); }))
+        {
+            _lines.push_back({.name = pilot.Name, .kind = ForceKind::Pilot, .forSale = pilot.Count});
+        }
+    }
 }
 
 void ShopEdit::setForSale(size_t line, int32_t count)

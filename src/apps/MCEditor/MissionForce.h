@@ -149,6 +149,12 @@ struct UnnamedThings
     }
 };
 
+/// <summary>
+/// The units that a saved game has as they were when it was saved, by the names of their blocks ("Vehicle0"): each one's
+/// text is a packet of the save.
+/// </summary>
+using SavedUnits = std::map<std::string, std::string>;
+
 /// <summary>A solo mission's force and shop by the names its text has.</summary>
 struct SoloStart
 {
@@ -163,9 +169,10 @@ struct SoloStart
 /// <summary>
 /// What a solo mission's saved game starts its player with, <paramref name="start"/>, and what it sells,
 /// <paramref name="purchases"/>: the other way of <see cref="soloStartFilesOf"/>. <paramref name="base"/> is the shop to
-/// start from where another is no nearer.
+/// start from where another is no nearer. Of <paramref name="saved"/> units the player gets the types.
 /// </summary>
-SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base);
+SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base,
+                      const SavedUnits& saved = {});
 
 /// <summary>
 /// The profiles of the mission <paramref name="name"/>'s own, and the units' and pilots' files its units name that the

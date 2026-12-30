@@ -45,6 +45,8 @@ namespace
     constexpr size_t LEAST_PACKETS = 2;
     /// <summary>The most a force or a shop has, for a file from anywhere: the longest known has 14 KB.</summary>
     constexpr size_t MOST_OF_SAVE = 128 * 1024;
+    /// <summary>The most 'Mechs, or vehicles, looked for in a saved game: more than a player can own.</summary>
+    constexpr int32_t MOST_SAVED_UNITS = 100;
     /// <summary>What only the Clans' shop sells, by which 1998's editor told the two apart (SingleMap::loadMission).</summary>
     constexpr std::string_view CLAN_SHOP_SIGN = "Uller";
     /// <summary>What a save asks for an objective that events decide, in its check of it (FitAblScript.cpp).</summary>
@@ -220,11 +222,22 @@ namespace
                 return;
             }
 
-            SoloStart start = soloStartOf(_stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], sold,
-                                          sold.contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere);
+            const SavedUnits saved = savedUnitsOf(player, packets);
+            SoloStart start =
+                soloStartOf(_stock.has_value() ? *_stock : _stock.emplace(), packets[PLAYER_PACKET], sold,
+                            sold.contains(CLAN_SHOP_SIGN) ? MCShopStart::Clan : MCShopStart::InnerSphere, saved);
             mission.TechnologyBase = static_cast<int32_t>(start.base);
             mission.Force = std::move(start.force);
             mission.Shop = std::move(start.shop);
+
+            if (!saved.empty())
+            {
+                note(
+                    "The player starts with {} from a saved game. In your copy, each has the standard equipment of its "
+                    "type.",
+                    counted(saved.size(), "unit", "units"));
+            }
+
             noteUnnamed("The player starts with", start.notInForce);
             noteUnnamed("The shop sells", start.notInShop);
 
@@ -234,6 +247,31 @@ namespace
                      "Force.",
                      counted(static_cast<size_t>(gifts), "free thing", "free things"), gifts == 1 ? "it" : "them");
             }
+        }
+
+        /// <summary>The units of <paramref name="player"/> that are packets of its save.</summary>
+        static SavedUnits savedUnitsOf(const FitText& player, const std::vector<std::string>& packets)
+        {
+            constexpr int32_t None = -1;
+            SavedUnits units;
+
+            for (const std::string_view kind : {"Mech", "Vehicle"})
+            {
+                for (int32_t i = 0; i < MOST_SAVED_UNITS; i++)
+                {
+                    std::string block = std::format("{}{}", kind, i);
+                    const int32_t number = player.whole(block, "PacketNum", None);
+                    // They are after the player's own packet, and before the shop's.
+                    const size_t packet = PLAYER_PACKET + 1 + static_cast<size_t>((std::max)(number, 0));
+
+                    if (number >= 0 && packet + 1 < packets.size() && packets[packet].size() <= MOST_OF_SAVE)
+                    {
+                        units.emplace(std::move(block), packets[packet]);
+                    }
+                }
+            }
+
+            return units;
         }
 
         /// <summary>Tells of what <paramref name="has"/> that a copy won't, as the editor has no name for it.</summary>
@@ -759,7 +797,7 @@ namespace
             leaveReturns(outline, carry.lines);
             putInOrder(own, saved, outline, carry);
 
-            carry.units.insert_range(_unitsWords);
+            carry.units.insert(_unitsWords.begin(), _unitsWords.end());
 
             for (const std::string& word : _unitsWords)
             {

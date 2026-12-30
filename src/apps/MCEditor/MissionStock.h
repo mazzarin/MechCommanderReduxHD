@@ -60,7 +60,10 @@ public:
     /// which have no names of their own.
     /// </summary>
     const std::vector<Pilot>& pilots();
-    /// <summary>The profile of the pilot <paramref name="callsign"/>, in any case; else what's wrong with the name.</summary>
+    /// <summary>
+    /// The profile of the pilot <paramref name="callsign"/>, in any case, or of one of the player's that the game's
+    /// archives have in the file of that name, "PMW00086"; else what's wrong with the name.
+    /// </summary>
     std::expected<std::string, std::string> pilotNamed(std::string_view callsign);
     /// <summary>The shop a mission's own starts from; an empty one for <see cref="MCShopStart::Nothing"/>.</summary>
     MCShopFile shop(MCShopStart start) const;

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -434,12 +435,12 @@ namespace
 
             for (const size_t at : places)
             {
-                left.append_range(_original.wordsOf(_original.passes()[at]));
+                std::ranges::copy(_original.wordsOf(_original.passes()[at]), std::back_inserter(left));
             }
 
             for (const size_t at : hasStart ? _start : std::set<size_t>())
             {
-                left.append_range(_original.wordsOf(_original.start()[at]));
+                std::ranges::copy(_original.wordsOf(_original.start()[at]), std::back_inserter(left));
             }
 
             std::set<std::string> names;
@@ -451,7 +452,7 @@ namespace
 
                 if (_names.contains(name) && names.insert(name).second)
                 {
-                    left.append_range(declaredWith(name));
+                    std::ranges::copy(declaredWith(name), std::back_inserter(left));
                 }
             }
 
@@ -652,7 +653,7 @@ namespace
 
                 if (!own.contains(name) && isOwn(name) && missing.insert(name).second)
                 {
-                    left.append_range(declaredWith(name));
+                    std::ranges::copy(declaredWith(name), std::back_inserter(left));
                 }
             }
 
@@ -666,7 +667,7 @@ namespace
 
             for (const size_t place : _original.placesOf({name}))
             {
-                words.append_range(scriptWords(lowerOf(_original.names()[place].said)));
+                std::ranges::copy(scriptWords(lowerOf(_original.names()[place].said)), std::back_inserter(words));
             }
 
             return words;
@@ -1078,7 +1079,7 @@ namespace
             {
                 if (const auto found = places.find(at); found != places.end())
                 {
-                    to.append_range(found->second);
+                    std::ranges::copy(found->second, std::back_inserter(to));
                 }
             };
 

@@ -426,6 +426,9 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
     CHECK_EQ(mistakesWith("\"Machine Gun\": 2", "\"Machine Gum\": 2"),
              "10: force, Commando A: there is no weapon or sensor \"Machine Gum\"; did you mean \"Machine Gun\"?\n");
     CHECK_EQ(mistakesWith("[\"Hawk\"", "[\"Hawx\""), "13: force: there is no pilot \"Hawx\"; did you mean \"HAWK\"?\n");
+    // By the name of a file: the second one of a pilot of the player's, but none of the computer's.
+    CHECK_EQ(mistakesWith("[\"Hawk\"", "[\"pmw00086\""), "");
+    CHECK(mistakesWith("[\"Hawk\"", "[\"PMW00114\"").starts_with("13: force: there is no pilot \"PMW00114\""));
     CHECK_EQ(mistakesWith("[\"Hawk\"", "[\"siren\""), "13: force: \"Siren\" is given twice\n");
     CHECK_EQ(mistakesWith("\"Laser\": 4", "\"Lasers\": 4"),
              "14: force: there is no weapon or sensor \"Lasers\"; did you mean \"Laser\"?\n");
@@ -501,7 +504,7 @@ TEST_CASE("Mission force: a unit's, a pilot's and a train car's own file is one 
     const auto withBody = [&mistakesOf](const char* type, int32_t body, bool joins = false)
     {
         MCMissionSource mission;
-        mission.Units.push_back({.Name = "first", .Type = type, .Body = body, .JoinsPlayer = joins});
+        mission.Units.push_back({.Name = "first", .Type = type, .JoinsPlayer = joins, .Body = body});
         return mistakesOf(mission);
     };
 
@@ -1313,6 +1316,38 @@ TEST_CASE("Mission force: a solo mission read back from its files has its force 
     CHECK((last.Shop.Pilots == std::vector<MCNamedCount>{{"MANTIS", 1}}));
     CHECK_EQ(told("The shop sells"), 0);
     CHECK_EQ(told("The shop gives the player 2 free things. Your copy does not have them."), 1);
+
+    // The game has a second file of Siren, by whose name a copy has that one. A saved game's unit is a packet of the save,
+    // the first of them number 0: the copy has its type.
+    const std::string second =
+        "FITini\r\n[Warriors]\r\nul NumWarriors = 2\r\n\r\n[Vehicles]\r\nul NumVehicles = 2\r\n\r\n"
+        "[Warrior0]\r\nst Profile = \"PMW00086\"\r\n\r\n[Warrior1]\r\nst Profile = \"PMW00053\"\r\n\r\n"
+        "[Vehicle0]\r\nul PacketNum=0\r\n\r\n[Vehicle1]\r\nul PacketNum=1\r\n\r\nFITend\r\n";
+    const std::string carrier = "FITini\r\n[Header]\r\nst FileType=\"GroundVehicleProfile\"\r\n[General]\r\n"
+                                "st Name=\"Elem. Carrier\"\r\nul Chassis=419\r\nFITend\r\n";
+    const std::string selling = "FITini\r\n[Header]\r\nl NumMechs = 0\r\nl NumVehicles = 0\r\nl NumComponants = 0\r\n"
+                                "l NumWarriors = 1\r\n\r\n[Warrior0]\r\nst Profile = \"pmw00102\"\r\n\r\nFITend\r\n";
+    MCEditorTestFiles::WriteBytes(MCEditorTestGame::Found(game.SavesFolder() / std::format("{}.sol", RaidMap)),
+                                  MCEditorTestFiles::SaveOf({second, carrier, selling}));
+    REQUIRE(document.openMission(RaidMap, false, RaidMap));
+    const MCMissionSource sirens = missionOf(*document.map);
+    CHECK((sirens.Force.Units == std::vector<MCStartingUnit>{{.Type = "Elemental Carrier", .Number = 1}}));
+    CHECK((sirens.Force.Pilots == std::vector<std::string>{"PMW00086", "SIREN"}));
+    CHECK((sirens.Shop.Pilots == std::vector<MCNamedCount>{{"PMW00102", 1}}));
+    CHECK_EQ(told("The player starts with 1 unit from a saved game."), 1);
+    // The second one's packet is the shop's.
+    CHECK_EQ(told("The player starts with 1 thing that your copy cannot have. The first is \"Vehicle1\"."), 1);
+    CHECK_EQ(told("The shop sells"), 0);
+    MissionStock stock;
+    const ShopEdit edit(stock, sirens.Shop, MCShopStart::InnerSphere);
+    CHECK_EQ(std::ranges::count(edit.lines(), "PMW00102", &ShopEdit::Line::name), 1);
+    REQUIRE(document.saveAll(game.MapPath("mysirens"), true));
+    const std::vector<std::string> kept = packetsOf("mysirens");
+    REQUIRE_EQ(kept.size(), 2);
+    CHECK_EQ(MCFitText(kept[0]).Value("Warrior0", "Profile").value_or(""), "PMW00086");
+    CHECK_EQ(MCFitText(kept[0]).Value("Warrior1", "Profile").value_or(""), "PMW00053");
+    CHECK_EQ(MCFitText(kept[0]).Value("Vehicle0", "Profile").value_or(""), "PV20400");
+    CHECK_EQ(MCFitText(kept[1]).Value("Warrior0", "Profile").value_or(""), "PMW00102");
 }
 
 TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and says what's too heavy")

@@ -1675,8 +1675,8 @@ map](#play-without-a-player).
   target, set `"any enemy"` to `false` in the text file.
 - In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
   change them, click **Mission > Settings**.
-- Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). The editor does not know the names of
-  some pilots and parts. Your copy does not have these, and a note tells you.
+- Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). If the editor does not know a pilot
+  or a part, your copy does not have it, and a note tells you.
 
 To use only the ground, clear **Open its mission too** in the **Open Map** box.
 
@@ -2226,14 +2226,15 @@ This is the full text of a solo mission:
 In `"force"`:
 
 - Each unit has a `"type"`. It can also have a `"number"` from 1 to 50, and `"equipment"`.
-- `"pilots"` is a list of names.
+- `"pilots"` is a list of names. For some pilots, the game has a second file, with different skills. To use it, give the
+  name of the file, such as `"PMW00086"` for the second Siren.
 - `"parts"` gives the number of each part, from 1 to 1,000.
 
 In `"shop"`:
 
 - `"starts with"` is `"inner sphere"`, `"clan"` or `"nothing"`.
 - `"units"` and `"parts"` give `"none"`, `"no limit"` or a number from 1 to 1,000 to each name.
-- `"pilots"` gives `"for sale"` or `"none"` to each name.
+- `"pilots"` gives `"for sale"` or `"none"` to each name, or to the name of a second file.
 
 ### Names in the File
 

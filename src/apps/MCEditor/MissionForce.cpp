@@ -795,7 +795,7 @@ namespace
     class StockNames
     {
     public:
-        explicit StockNames(MissionStock& stock) : _stock(stock)
+        explicit StockNames(MissionStock& stock, const SavedUnits& saved = {}) : _stock(stock), _saved(saved)
         {
             for (const NamedUnitType& type : namedUnitTypes())
             {
@@ -809,7 +809,20 @@ namespace
         }
 
         std::optional<std::string> typeOf(std::string_view profile) const { return in(_types, profile); }
-        std::optional<std::string> pilotOf(std::string_view profile) const { return in(_pilots, profile); }
+
+        /// <summary>A pilot's callsign; the name of its file for another file of the same pilot, or for one with no line.</summary>
+        std::optional<std::string> pilotOf(std::string_view profile) const
+        {
+            std::optional<std::string> callsign = in(_pilots, profile);
+
+            if (callsign.has_value())
+            {
+                return callsign;
+            }
+
+            std::expected<std::string, std::string> file = _stock.pilotNamed(profile);
+            return file.has_value() ? std::optional(*std::move(file)) : std::nullopt;
+        }
 
         std::optional<std::string> partOf(uint8_t id) const
         {
@@ -819,9 +832,18 @@ namespace
             return name.has_value() && MCPartNamed(parts, *name) == id ? std::move(name) : std::nullopt;
         }
 
-        /// <summary>The unit of a starting force that has <paramref name="profile"/>: its type's, or its equipment's own.</summary>
+        /// <summary>
+        /// The unit of a starting force that has <paramref name="profile"/>: its type's, its equipment's own, or the type
+        /// alone of a saved game's.
+        /// </summary>
         std::optional<MCStartingUnit> unitOf(const std::string& profile) const
         {
+            if (const auto saved = _saved.find(profile); saved != _saved.end())
+            {
+                std::optional<std::string> type = typeWithBodyOf(saved->second);
+                return type.has_value() ? std::optional(MCStartingUnit{.Type = *std::move(type)}) : std::nullopt;
+            }
+
             if (std::optional<std::string> type = typeOf(profile); type.has_value())
             {
                 return MCStartingUnit{.Type = *std::move(type)};
@@ -842,7 +864,32 @@ namespace
             return found != names.end() ? std::optional(found->second) : std::nullopt;
         }
 
+        /// <summary>The type that has the body of <paramref name="saved"/>, the text of a unit.</summary>
+        std::optional<std::string> typeWithBodyOf(const std::string& saved) const
+        {
+            const std::optional<double> body = bodyIn(saved);
+
+            for (const NamedUnitType& type : namedUnitTypes())
+            {
+                const std::optional<std::string> text =
+                    body.has_value() ? _stock.profile(type.profiles.own) : std::nullopt;
+
+                if (text.has_value() && bodyIn(*text) == body)
+                {
+                    return type.name;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        static std::optional<double> bodyIn(const std::string& unit)
+        {
+            return FitText(unit).number("General", "Chassis");
+        }
+
         MissionStock& _stock;
+        SavedUnits _saved;
         std::map<std::string, std::string> _types;
         std::map<std::string, std::string> _pilots;
     };
@@ -1377,9 +1424,10 @@ SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop
     return files;
 }
 
-SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base)
+SoloStart soloStartOf(MissionStock& stock, std::string_view start, std::string_view purchases, MCShopStart base,
+                      const SavedUnits& saved)
 {
-    const StockNames names(stock);
+    const StockNames names(stock, saved);
     SoloStart read{.base = base};
     read.force = forceOf(MCForceOf(start), names, read.notInForce);
     const std::vector<ShopThing> sold = thingsIn(MCShopOf(purchases), names);

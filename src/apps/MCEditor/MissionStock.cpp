@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <format>
 
 namespace
@@ -183,13 +184,22 @@ std::expected<std::string, std::string> MissionStock::pilotNamed(std::string_vie
 
     for (const Pilot& pilot : pilots())
     {
-        if (_strnicmp(pilot.callsign.c_str(), callsign.data(), callsign.size()) == 0 &&
-            pilot.callsign.size() == callsign.size())
+        if (MCIsSameName(pilot.callsign, callsign) || MCIsSameName(pilot.profile, callsign))
         {
             return pilot.profile;
         }
 
         names.push_back(pilot.callsign);
+    }
+
+    // The game has another file of some of them, with other skills. One that's not in an archive would have to go with a
+    // copy of the mission.
+    if (isFileName(callsign) && _files.isArchived(pilotPathOf(callsign)) && isPlayersPilot(callsign))
+    {
+        std::string profile(callsign);
+        std::ranges::transform(profile, profile.begin(),
+                               [](unsigned char letter) { return static_cast<char>(std::toupper(letter)); });
+        return profile;
     }
 
     const std::optional<std::string_view> nearest = MCNearestWord(callsign, names);
