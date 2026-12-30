@@ -1163,6 +1163,13 @@ bool FitAbl::writeScript(short missionId)
             script.Text(events->GiveWaiting(Vb::CInt(objective), eventMessages).c_str());
         }
 
+        // Port-only (Redux HD): of one that the map maker's own part decides, this has no check of its own to add.
+        if (scriptedObjectives.contains(Vb::CInt(objective)))
+        {
+            objectives->MoveNext();
+            continue;
+        }
+
         if (!Vb::Eq((*objectives)["DelayDetermination"], Vb::Boolean(false)))
         {
             if (Vb::Gt(objective, Vb::Integer(0)))
@@ -1446,6 +1453,16 @@ bool FitAbl::writeScript(short missionId)
         script.Line("         //*********************");
         script.Line("         //  End of Server Code");
         script.Line("         //*********************");
+    }
+
+    // Port-only (Redux HD): what goes by all that a pass has done, in every game of a match too.
+    if (ownScript.endsPasses)
+    {
+        script.Line("            //---------------------------------------");
+        script.Line("            // The map maker's own part, at the end");
+        script.Line("            //---------------------------------------");
+        script.Line(CString("            ") + OWN_LAST_FUNCTION + ";");
+        script.Line();
     }
 
     script.Line("            //---------------------------------------");

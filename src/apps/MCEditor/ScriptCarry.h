@@ -10,13 +10,16 @@
 
 // Port-only (Redux HD): the lines of a single-player mission's script that the map editor has no setting for, word for word,
 // as the map maker's own part (OwnScript.h) of the script a save writes. That part runs in each pass, right after the
-// script's clock: what the mission's script does once as it starts is done in the first pass.
+// script's clock: what the mission's script does once as it starts is done in the first pass. What another line of the
+// script would undo there runs at the pass's end.
 
 /// <summary>What the own part takes over.</summary>
 struct ScriptToCarry
 {
     /// <summary>The lines of the mission's script that a save's doesn't have, by their places in its lines.</summary>
     std::set<size_t> lines;
+    /// <summary>Those of them in statements to do at the end of a pass (ScriptOrder).</summary>
+    std::set<size_t> last;
     /// <summary>The names the units' own scripts use, in small letters: those the mission's script shares with them.</summary>
     std::set<std::string> used;
 };
@@ -27,8 +30,8 @@ struct CarriedPart
     /// <summary>None when there is nothing to carry.</summary>
     std::optional<std::string> text;
     /// <summary>
-    /// False when a function does one of the things to carry and nothing the own part has calls it, or when a value may come
-    /// from a check that does more than give it.
+    /// False when a function does one of the things to carry and nothing the own part has calls it, when a value may come
+    /// from a check that does more than give it, or when two of its functions can't share a variable as the script's do.
     /// </summary>
     bool isWhole = true;
 };

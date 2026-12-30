@@ -2648,7 +2648,7 @@ NAME is the name of the map.
 ### Your Part of the Script of a Mission
 
 1. Make the file `Data\Missions\NAME_OWN.abi`.
-2. Write one or two of these functions in it. You can also write other functions there, before these two.
+2. Write one or more of these functions in it. You can also write other functions there, before these.
 3. Save the map. The script of the mission then includes your file.
 4. [Play the map](#play-without-a-player).
 
@@ -2663,6 +2663,7 @@ editor and the [map command](#the-map-command) give its name in a note. Put the 
 |---|---|
 | `OwnStart` | One time, at the start of the mission |
 | `OwnPass` | Again and again, until the mission ends |
+| `OwnLast` | At the end of each pass, after the script examines the objectives |
 
 This example sets `Flag1` after 2 minutes, when a unit of the enemy is dead:
 
@@ -2686,8 +2687,8 @@ endfunction;
 - The number of a unit that joins the player changes with the number of lances that the player brings. Write
   `JoiningUnits` for the first of these units, `JoiningUnits + 1` for the second, and so on. The 'Mechs are first, then
   the vehicles. `show NAME` gives you the words for each unit.
-- In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after
-  `if (isServer) then`.
+- In a match, each game does `OwnStart`, `OwnPass` and `OwnLast`. If only the game of the host must do a part, write it
+  after `if (isServer) then`.
 
 Your part of the script can decide an objective:
 

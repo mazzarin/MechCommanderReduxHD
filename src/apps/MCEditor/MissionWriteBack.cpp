@@ -17,6 +17,7 @@
 #include "MissionRecordSet.h"
 #include "MissionScriptText.h"
 #include "MultiMap.h"
+#include "Objective.h"
 #include "QuietSave.h"
 
 namespace
@@ -262,6 +263,19 @@ void tellWriter(FitAbl& writer, EditorMap& map, const OwnScript& own)
     writer.takenSides = sidesOfTaken(map);
     writer.buildingLooks = buildingLooksOf(map);
     writer.ownScript = own;
+    writer.scriptedObjectives.clear();
+    int32_t number = 0;
+
+    for (const Objective* const objective : map.objectives)
+    {
+        if (!map.isMatchMap() && (own.passes || own.endsPasses) && objective->isByScript &&
+            objective->type == OBJECTIVE_BY_EVENTS)
+        {
+            writer.scriptedObjectives.insert(number);
+        }
+
+        number++;
+    }
 }
 
 std::expected<WrittenMission, std::string> writeScripts(EditorMap& map, const CString& name)

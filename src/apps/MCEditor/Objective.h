@@ -197,7 +197,10 @@ public:
     int32_t force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool withdrawnCount = false;
-    /// <summary>Whether the map's own script decides it (OwnScript.h): one the events decide.</summary>
+    /// <summary>
+    /// Whether the map's own script decides it (OwnScript.h): one the events decide. A save writes no check of a solo
+    /// mission's (FitAbl::scriptedObjectives).
+    /// </summary>
     bool isByScript = false;
     /// <summary>Its own time limit in seconds, 0 for none (the row's TimeLeft, -1 for none).</summary>
     int32_t timeLimit = 0;

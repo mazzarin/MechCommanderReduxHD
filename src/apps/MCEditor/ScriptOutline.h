@@ -31,9 +31,15 @@ struct ScriptName
     std::string name;
     /// <summary>What declares it alone: "static integer[12] TeamList", "RAVEN = 3".</summary>
     std::string said;
+    /// <summary>
+    /// The same in small letters, without its name and how it is kept: "integer[12]", and "=3" of a constant.
+    /// </summary>
+    std::string kind;
     bool isConstant = false;
     /// <summary>Whether it keeps its value from one pass to the next ("static"), and for all of the mission's scripts ("eternal").</summary>
     bool isKept = false;
+    /// <summary>Whether it is "eternal": the units' scripts have it too.</summary>
+    bool isEveryones = false;
 };
 
 class ScriptOutline
@@ -46,6 +52,13 @@ public:
     const std::vector<ScriptName>& names() const { return _names; }
     /// <summary>Whether the script declares <paramref name="name"/>, in small letters.</summary>
     bool declares(std::string_view name) const { return _declared.contains(name); }
+    /// <summary>What it declares by <paramref name="name"/>, in small letters.</summary>
+    MCOptionalRef<const ScriptName> nameOf(std::string_view name) const;
+    /// <summary>
+    /// Whether the script has a name for the same thing as <paramref name="name"/>, another's: of the same type, and kept as
+    /// that is, or not.
+    /// </summary>
+    bool declaresSame(const ScriptName& name) const;
     /// <summary>The places in <see cref="names"/> of those of <paramref name="names"/> it declares, in the script's order.</summary>
     std::set<size_t> placesOf(const std::set<std::string>& names) const;
     /// <summary>Whether <paramref name="name"/> is a variable that has no value until the pass gives it one.</summary>
@@ -59,6 +72,9 @@ public:
 
     /// <summary>The one of <paramref name="part"/>, which are in the script's order, that has <paramref name="line"/>.</summary>
     static MCOptionalRef<const ScriptStatement> statementWith(const std::vector<ScriptStatement>& part, size_t line);
+
+    /// <summary>The statements in <paramref name="statement"/>, a check, up to its "else" or its end.</summary>
+    std::vector<ScriptStatement> statementsIn(const ScriptStatement& statement) const;
 
     /// <summary>The words of <paramref name="statement"/> that can be names, in small letters.</summary>
     std::set<std::string> wordsOf(const ScriptStatement& statement) const;

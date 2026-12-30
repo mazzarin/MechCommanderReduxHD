@@ -15,11 +15,16 @@
 #include "../../MCEditor/MissionEvents.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/MissionScriptMeaning.h"
 #include "../../MCEditor/MissionScriptText.h"
+#include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/ScriptCarry.h"
 #include "../../MCEditor/ScriptMistake.h"
 
+#include "abl/MCAblRuntime.h"
+#include "fakes/MCMemoryFileSource.h"
+#include "main/MCGameContext.h"
 #include "mission/MCMissionSource.h"
 
 #include <algorithm>
@@ -27,12 +32,15 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -164,6 +172,224 @@ namespace
 
         return lines;
     }
+
+    constexpr std::string_view ScriptPath = "data\\missions\\mission.abl";
+
+    /// <summary>Reads the script "mission", <paramref name="script"/>, and no other file.</summary>
+    GameFileReader ReaderOf(std::string script)
+    {
+        return [script = std::move(script)](std::string_view path)
+        {
+            return path == ScriptPath ? std::optional(std::vector<uint8_t>(script.begin(), script.end()))
+                                      : std::nullopt;
+        };
+    }
+
+    void AddDeedLines(const ScriptDeed& deed, std::set<size_t>& lines)
+    {
+        lines.insert(deed.line);
+        std::ranges::for_each(deed.then, [&lines](const ScriptDeed& one) { AddDeedLines(one, lines); });
+        std::ranges::for_each(deed.otherwise, [&lines](const ScriptDeed& one) { AddDeedLines(one, lines); });
+    }
+
+    /// <summary>The own part that a save's script, <paramref name="saved"/>, gets for what only <paramref name="original"/> does.</summary>
+    CarriedPart CarriedOf(const std::string& original, const std::string& saved)
+    {
+        const GameFileReader readOriginal = ReaderOf(original);
+        const GameFileReader readSaved = ReaderOf(saved);
+        const MissionScript script(readOriginal, "mission");
+        const MissionScript copy(readSaved, "mission");
+        const auto numbers = []
+        {
+            return ScriptNumbers{.building = [](int32_t number) { return number; },
+                                 .place = [](int32_t x, int32_t y) { return std::format("{},{}", x, y); },
+                                 .objectives = {},
+                                 .leftOut = {}};
+        };
+
+        const ScriptMeaning own(script, numbers());
+        const ScriptMeaning other(copy, numbers());
+        const ScriptOutline outline(script);
+        ScriptToCarry carry;
+
+        for (const ScriptDifference& difference : scriptDifferences(own.parts(), other.parts()).onlyFirst)
+        {
+            AddDeedLines(*difference.deed, carry.lines);
+        }
+
+        for (const ScriptDeed* const deed :
+             orderOfCarried(own.parts(), other.parts(), carry.lines,
+                            [&outline](std::string_view name) { return outline.isScratch(name); })
+                 .last)
+        {
+            AddDeedLines(*deed, carry.last);
+        }
+
+        return carriedPart(outline, ScriptOutline(copy), carry, "Test");
+    }
+
+    /// <summary>What the script "mission" returns in each of its first passes, run as the game does, "0 0 1".</summary>
+    std::string PlayedPasses(const std::string& script, const std::string& ownPart)
+    {
+        constexpr int32_t Passes = 6;
+        MCTestContextScope scope;
+        MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+        files.AddFile(ScriptPath, script);
+        files.AddFile("data\\missions\\mission_own.abi", ownPart);
+        AblInit({});
+        std::string returned;
+
+        if (const int32_t handle = AblPreProcess(std::string(ScriptPath)); handle >= 0)
+        {
+            const std::shared_ptr<MCAblModule> module = MCAblModule::Create(handle);
+
+            for (int32_t pass = 0; pass < Passes; pass++)
+            {
+                const auto ran = module->Run({});
+                returned += ran.has_value() ? std::format("{} ", module->ReturnValue()) : ran.error().Message();
+            }
+        }
+
+        AblClose();
+        return returned;
+    }
+
+    /// <summary><paramref name="text"/> with <paramref name="added"/> after the first <paramref name="mark"/>, a line.</summary>
+    std::string WithAfter(std::string text, std::string_view mark, std::string_view added)
+    {
+        const size_t at = text.find(mark);
+        REQUIRE(at != std::string::npos);
+        return text.insert(at + mark.size(), added);
+    }
+
+    /// <summary>Changes a mission's file and its script.</summary>
+    using Change = std::function<void(std::string& mission, std::string& script)>;
+
+    /// <summary>What follows a solo mission's name in its files' own, which 1998's editor gives a number.</summary>
+    constexpr std::string_view NumberSuffix = "_7b42_11d3";
+
+    /// <summary>The file that says which mission's files a solo mission's save is for.</summary>
+    std::string CampaignOf(std::string_view mission)
+    {
+        return std::format("FITini\r\n[Scenarios]\r\nul numScenarios = 1\r\nul LastScenario = 0\r\n"
+                           "st Scenario0 = \"{}\"\t// its files\r\nFITend\r\n",
+                           mission);
+    }
+
+    void PutSave(const MCEditorTestGame& game, std::string_view room)
+    {
+        WriteBytes(game.SavesFolder() / std::format("{}.sol", room), "FITini\r\nFITend\r\n");
+    }
+
+    /// <summary>
+    /// Puts a solo mission, <paramref name="room"/>, in the game's folder: the game's <paramref name="mission"/> with the
+    /// script <paramref name="script"/>, both with <paramref name="change"/>, and <paramref name="others"/> by their paths in
+    /// the missions' folder.
+    /// </summary>
+    void PutSolo(const MCEditorTestGame& game, std::string_view room, std::string_view mission, std::string_view script,
+                 const Change& change, const std::map<std::string, std::string>& others = {})
+    {
+        const std::string number = std::format("{}{}", room.substr(0, room.find(' ')), NumberSuffix);
+        const GameFiles files(EditorDataPath() + "\\");
+        std::string fit = TextOf(files, std::format("data\\missions\\{}.fit", mission));
+        std::string text = TextOf(files, std::format("data\\missions\\{}.abl", script));
+        constexpr std::string_view Named = "st ScenarioScript = \"";
+        const size_t name = fit.find(Named);
+        REQUIRE(name != std::string::npos);
+        REQUIRE(!text.empty());
+        fit.replace(name + Named.size(), script.size(), number);
+        change(fit, text);
+        const auto entry = [](const std::string& file, const std::string& bytes)
+        {
+            return FastEntry{.Name = "data\\missions\\" + file,
+                             .Data = std::vector<uint8_t>(bytes.begin(), bytes.end())};
+        };
+
+        std::vector<FastEntry> entries = {entry(number + ".fit", fit), entry(number + ".abl", text),
+                                          entry(std::format("campaign{}.fit", room), CampaignOf(number))};
+
+        for (const auto& [file, bytes] : others)
+        {
+            entries.push_back(entry(file, bytes));
+        }
+
+        const std::vector<uint8_t> archive = BuildFastFile(entries);
+        WriteBytes(game.DataFolder().parent_path() / std::format("{}.fst", number),
+                   std::string(archive.begin(), archive.end()));
+        PutSave(game, room);
+    }
+
+    void OpenSolo(MapDocument& document, std::string_view room)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> maps = document.listMaps();
+        const MapListing* const map = ByRoom(maps, room);
+        REQUIRE(map != nullptr);
+        CHECK(map->match == std::optional(false));
+        REQUIRE(document.openMission(map->name, false, map->room));
+    }
+
+    /// <summary>What a copy of a solo mission has: its script with what that includes, its own part, and what is said of it.</summary>
+    struct SoloCopy
+    {
+        std::string script;
+        std::string own;
+        std::string notes;
+        bool isLost = false;
+        std::string mistake;
+        size_t keptPlaces = 0;
+    };
+
+    /// <summary>Copies <paramref name="document"/>'s mission, the one of <paramref name="room"/>.</summary>
+    SoloCopy CopyOf(const MCEditorTestGame& game, std::string_view room, MapDocument& document)
+    {
+        SoloCopy copy{.script = {}, .own = {}, .notes = {}, .isLost = document.isScriptLost, .mistake = {}};
+        copy.keptPlaces = static_cast<size_t>(
+            std::ranges::count_if(document.map->movers, [](const EditorObject* unit)
+                                  { return static_cast<const MoverObject*>(unit)->keptPlace.has_value(); }));
+
+        for (const std::string& note : document.readBackNotes.value_or(std::vector<std::string>()))
+        {
+            copy.notes += note + "\n";
+        }
+
+        const std::string name = std::format("copyof{}", room.substr(0, room.find(' ')));
+        const bool saved = document.saveAll(game.MapPath(name), true);
+        CHECK_EQ(std::format("{}: {}", room, saved ? "saved" : MCEditorTestGame::Said()),
+                 std::format("{}: saved", room));
+        const GameFiles files(EditorDataPath() + "\\");
+        copy.script = TextOf(files, std::format("data\\missions\\{}.abl", name));
+        copy.own = TextOf(files, std::format("data\\missions\\{}{}", name, OWN_SCRIPT_SUFFIX));
+        copy.mistake = scriptMistakeOf(CString(name.c_str()), false, readerOf(files)).mistake.value_or("none");
+        return copy;
+    }
+
+    SoloCopy CopyOf(const MCEditorTestGame& game, std::string_view room)
+    {
+        MapDocument document;
+        OpenSolo(document, room);
+        return CopyOf(game, room, document);
+    }
+
+    void Put(std::string& text, std::string_view before, std::string_view added)
+    {
+        const size_t at = text.find(before);
+        REQUIRE(at != std::string::npos);
+        text.insert(at, added);
+    }
+
+    void Drop(std::string& text, std::string_view dropped)
+    {
+        const size_t at = text.find(dropped);
+        REQUIRE(at != std::string::npos);
+        text.erase(at, dropped.size());
+    }
+
+    /// <summary>A solo mission of 1998's, and where its script returns its result.</summary>
+    constexpr std::string_view AceHunt = "acehunt";
+    constexpr std::string_view AceHuntScript = "mcxs0401";
+    constexpr std::string_view Returning =
+        "            //---------------------------------------\r\n            // RETURN RESULT";
 
     /// <summary>What is to be so of a campaign's mission.</summary>
     struct Wanted
@@ -356,19 +582,9 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has all that
                              "function handleMessage;\ncode\n  Report;\nendfunction;\n"
                              "function init;\ncode\n  Guards[0] = 7;\nendfunction;\ncode\n" +
                              values + "Report;\nendmodule.\n";
-    const auto reads = [](std::string script) -> GameFileReader
-    {
-        return [script = std::move(script)](std::string_view path)
-        {
-            return path == "data\\missions\\mission.abl"
-                       ? std::optional(std::vector<uint8_t>(script.begin(), script.end()))
-                       : std::nullopt;
-        };
-    };
-
-    const GameFileReader readOriginal = reads(text);
+    const GameFileReader readOriginal = ReaderOf(text);
     const GameFileReader readCopy =
-        reads("module mission : integer;\nfunction init;\ncode\nendfunction;\ncode\nendmodule.\n");
+        ReaderOf("module mission : integer;\nfunction init;\ncode\nendfunction;\ncode\nendmodule.\n");
     const MissionScript original(readOriginal, "mission");
     const MissionScript copy(readCopy, "mission");
     const auto calls = [&original](size_t from)
@@ -405,26 +621,16 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has all that
 /// </summary>
 TEST_CASE("Solo read back: the part of a script that a copy carries has the values its lines had")
 {
-    const auto reads = [](std::string script) -> GameFileReader
-    {
-        return [script = std::move(script)](std::string_view path)
-        {
-            return path == "data\\missions\\mission.abl"
-                       ? std::optional(std::vector<uint8_t>(script.begin(), script.end()))
-                       : std::nullopt;
-        };
-    };
-
     const std::string names = "module mission : integer;\nvar\n  integer x;\n  real[3] aPoint;\n";
     const std::string starts = "function init;\ncode\nendfunction;\ncode\n";
     // What a save's script has of those names isn't what its lines had.
-    const GameFileReader readCopy = reads(names + starts + "endmodule.\n");
+    const GameFileReader readCopy = ReaderOf(names + starts + "endmodule.\n");
     const MissionScript copy(readCopy, "mission");
     const ScriptOutline saved(copy);
     const auto carriedOf = [&](const std::string& before, std::set<std::string> used = {})
     {
-        const GameFileReader read = reads(names + "  static integer Kept;\n  real[3] spot;\n" + starts + before +
-                                          "\nMark(x, aPoint, spot);\nendmodule.\n");
+        const GameFileReader read = ReaderOf(names + "  static integer Kept;\n  real[3] spot;\n" + starts + before +
+                                             "\nMark(x, aPoint, spot);\nendmodule.\n");
         const MissionScript original(read, "mission");
         const auto mark =
             std::ranges::find_if(original.lines, [](const ScriptLine& line) { return line.text.starts_with("mark("); });
@@ -458,6 +664,231 @@ TEST_CASE("Solo read back: the part of a script that a copy carries has the valu
     REQUIRE(both.text.has_value());
     CHECK(both.text->contains("x = 1;"));
     CHECK(both.text->contains("Kept = 3;"));
+}
+
+/// <summary>
+/// A copy's script with the own part returns in each pass what the original does: its lines have the values they had, in
+/// the order that counts, and its variables are kept, or not, as they were.
+/// </summary>
+TEST_CASE("Solo read back: the part of a script that a copy carries plays as it did")
+{
+    // A save's script in little: its clock, its checks, and what it returns.
+    const std::string saved = R"(module mission : integer;
+var
+  static integer ScenarioResult;
+  static integer Passes;
+  static real gametime;
+  static real nextsecond;
+  static boolean PerimeterBreach;
+  integer x;
+  integer y;
+function init;
+code
+  ScenarioResult = 0;
+  Passes = 0;
+  gametime = 0.0;
+  nextsecond = 1.0;
+endfunction;
+code
+  gametime = gametime + 0.5;
+
+  if (gametime >= nextsecond) then
+    nextsecond = gametime + 1;
+  endif;
+  PerimeterBreach = FALSE;
+  Passes = Passes + 1;
+  x = Passes * 100;
+
+  if (Passes == 3) then
+    ScenarioResult = 1;
+    PerimeterBreach = TRUE;
+  endif;
+  return (ScenarioResult);
+endmodule.
+)";
+    constexpr std::string_view Variables = "  integer y;\n";
+    constexpr std::string_view Start = "  nextsecond = 1.0;\n";
+    constexpr std::string_view Functions = "endfunction;\n";
+    constexpr std::string_view Tick = "    nextsecond = gametime + 1;\n";
+    constexpr std::string_view Before = "  PerimeterBreach = FALSE;\n";
+    constexpr std::string_view After = "  PerimeterBreach = TRUE;\n  endif;\n";
+
+    struct Written
+    {
+        std::string_view what;
+        std::vector<std::pair<std::string_view, std::string_view>> added;
+        std::string_view returned;
+    };
+
+    // Each written by hand into the original, by the place it stands at.
+    const std::vector<Written> scripts = {
+        {.what = "a function counts in a variable that starts each pass at none",
+         .added = {{Variables, "  integer Visits;\n"},
+                   {Functions, "function Visit;\ncode\n  Visits = Visits + 1;\nendfunction;\n"},
+                   {Before, "  Visit;\n  if (Visits == 2) then\n    ScenarioResult = 5;\n  endif;\n"}},
+         .returned = "0 0 1 1 1 1 "},
+        {.what = "a number is counted from itself",
+         .added = {{Before, "  x = 4;\n  x = x + 1;\n  ScenarioResult = x;\n"}},
+         .returned = "5 5 1 5 5 5 "},
+        {.what = "a check may give a number before the line that asks for it",
+         .added = {{Before, "  x = 7;\n  if (Passes < 9) then\n    if (Passes == 1) then\n      x = 3;\n    endif;\n"
+                            "    ScenarioResult = x;\n  endif;\n"}},
+         .returned = "7 3 1 7 7 7 "},
+        {.what = "a function asks for a number that is given before it is called",
+         .added = {{Functions, "function Show;\ncode\n  ScenarioResult = x;\nendfunction;\n"},
+                   {Before, "  x = 6;\n  Show;\n"}},
+         .returned = "6 6 1 6 6 6 "},
+        {.what = "the clock counts seconds",
+         .added = {{Variables, "  static integer Seconds;\n"},
+                   {Tick, "    Seconds = Seconds + 1;\n    ScenarioResult = 10 + Seconds;\n"}},
+         .returned = "0 11 1 12 12 13 "},
+        {.what = "the end of a pass changes the result",
+         .added = {{After, "  if (ScenarioResult == 1) then\n    ScenarioResult = 2;\n  endif;\n"}},
+         .returned = "0 0 2 2 2 2 "},
+        {.what = "the end of a pass asks for what was so in it alone",
+         .added = {{After, "  if (PerimeterBreach) then\n    ScenarioResult = 8;\n  endif;\n"}},
+         .returned = "0 0 8 8 8 8 "},
+        {.what = "the end of a pass has numbers of its own, and shares one that is kept",
+         .added = {{Variables, "  static integer Wins;\n"},
+                   {Start, "  Wins = 3;\n"},
+                   {Before, "  x = 1;\n  Wins = Wins + x;\n"},
+                   {After, "  x = 20;\n  if (ScenarioResult == 1) then\n    ScenarioResult = Wins + x;\n  endif;\n"}},
+         .returned = "0 0 26 26 26 26 "}};
+
+    // What the script a save writes has round its own part.
+    const auto withOwnPart = [&](std::string script, const OwnScript& own)
+    {
+        script = WithAfter(std::move(script), Functions, "#include_ \"mission_own.abi\"\n");
+        script = own.endsPasses ? WithAfter(std::move(script), After, "  OwnLast;\n") : std::move(script);
+        return own.passes ? WithAfter(std::move(script), Before, "  OwnPass;\n") : std::move(script);
+    };
+
+    for (const Written& written : scripts)
+    {
+        std::string original = saved;
+
+        for (const auto& [mark, added] : written.added)
+        {
+            original = WithAfter(std::move(original), mark, added);
+        }
+
+        const CarriedPart carried = CarriedOf(original, saved);
+        REQUIRE(carried.text.has_value());
+        CHECK_EQ(std::format("{}: {}", written.what, carried.isWhole), std::format("{}: true", written.what));
+        CHECK_EQ(std::format("{}: {}", written.what, PlayedPasses(original, {})),
+                 std::format("{}: {}", written.what, written.returned));
+        CHECK_EQ(std::format("{}: {}", written.what,
+                             PlayedPasses(withOwnPart(saved, ownScriptOfText(*carried.text)), *carried.text)),
+                 std::format("{}: {}", written.what, written.returned));
+    }
+
+    // One of the save's own names, kept from pass to pass here alone.
+    const size_t plain = saved.find(Variables);
+    REQUIRE(plain != std::string::npos);
+    std::string kept = saved;
+    kept.replace(plain, Variables.size(), "  static integer y;\n");
+    const std::string counting =
+        WithAfter(kept, Before, "  y = y + 1;\n  if (y == 2) then\n    ScenarioResult = 6;\n  endif;\n");
+    const CarriedPart carried = CarriedOf(counting, saved);
+    CHECK(carried.isWhole);
+    REQUIRE(carried.text.has_value());
+    CHECK_EQ(PlayedPasses(counting, {}), "0 6 1 1 1 1 ");
+    CHECK_EQ(PlayedPasses(withOwnPart(saved, ownScriptOfText(*carried.text)), *carried.text), "0 6 1 1 1 1 ");
+
+    // A function can have neither that one nor a list that starts each pass anew.
+    CHECK(!CarriedOf(WithAfter(WithAfter(kept, Functions, "function Count;\ncode\n  y = y + 1;\nendfunction;\n"),
+                               Before, "  Count;\n"),
+                     saved)
+               .isWhole);
+    CHECK(!CarriedOf(WithAfter(WithAfter(WithAfter(saved, Variables, "  integer[2] Seen;\n"), Functions,
+                                         "function See;\ncode\n  Seen[0] = 1;\nendfunction;\n"),
+                               Before, "  See;\n"),
+                     saved)
+               .isWhole);
+
+    // A name alone is one that a unit's script has from the mission's.
+    const GameFileReader readOriginal = ReaderOf(WithAfter(saved, Variables, "  eternal integer Signal;\n"));
+    const GameFileReader readSaved = ReaderOf(saved);
+    const MissionScript script(readOriginal, "mission");
+    const MissionScript copy(readSaved, "mission");
+    const CarriedPart named =
+        carriedPart(ScriptOutline(script), ScriptOutline(copy), {.lines = {}, .last = {}, .used = {"signal"}}, "Test");
+    REQUIRE(named.text.has_value());
+    CHECK(named.text->contains("eternal integer Signal;"));
+}
+
+/// <summary>
+/// A deed goes to the end of a pass where a check before it would undo it, and has no place where one after it undoes that.
+/// </summary>
+TEST_CASE("Solo read back: what a script does last in a pass is told from what it does first")
+{
+    constexpr std::string_view Script = "module mission : integer;\nvar\n  static integer ScenarioResult;\n"
+                                        "  static integer Passes;\n  integer x;\ncode\n  PerimeterBreach = FALSE;\n{}"
+                                        "  if (Passes == 3) then\n    ScenarioResult = 1;\n  endif;\n{}"
+                                        "  if (Passes > 3) then\n    ScenarioResult = 3;\n  endif;\n{}endmodule.\n";
+    constexpr std::string_view Own = "  if (Passes > 2) then\n    ScenarioResult = 2;\n  endif;\n";
+    const auto ordered = [&](std::string_view first, std::string_view between, std::string_view last)
+    {
+        const GameFileReader readOriginal = ReaderOf(std::vformat(Script, std::make_format_args(first, between, last)));
+        const std::string_view none;
+        const GameFileReader readSaved = ReaderOf(std::vformat(Script, std::make_format_args(none, none, none)));
+        const MissionScript script(readOriginal, "mission");
+        const MissionScript copy(readSaved, "mission");
+        const auto numbers = []
+        {
+            return ScriptNumbers{.building = [](int32_t number) { return number; },
+                                 .place = [](int32_t, int32_t) { return std::string(); },
+                                 .objectives = {},
+                                 .leftOut = {}};
+        };
+
+        const ScriptMeaning own(script, numbers());
+        const ScriptMeaning saved(copy, numbers());
+        std::set<size_t> lines;
+
+        for (const ScriptDifference& difference : scriptDifferences(own.parts(), saved.parts()).onlyFirst)
+        {
+            AddDeedLines(*difference.deed, lines);
+        }
+
+        const ScriptOrder order =
+            orderOfCarried(own.parts(), saved.parts(), lines, [](std::string_view name) { return name == "x"; });
+        return std::format("{} last, {} misplaced", order.last.size(), order.misplaced.size());
+    };
+
+    CHECK_EQ(ordered(Own, "", ""), "0 last, 0 misplaced");
+    CHECK_EQ(ordered("", "", Own), "1 last, 0 misplaced");
+    CHECK_EQ(ordered("", Own, ""), "1 last, 1 misplaced");
+    // One that asks for what is kept has it in the next pass, and one that changes what it asks for does so once.
+    CHECK_EQ(ordered("", "", "  if (Passes == 5) then\n    Passes = 7;\n    x = 4;\n  endif;\n"),
+             "0 last, 0 misplaced");
+
+    // Of two that a save writes in another order, the order counts where the last one does.
+    const auto areUndone = [](std::string_view one, std::string_view other)
+    {
+        const GameFileReader read =
+            ReaderOf(std::format("module mission : integer;\ncode\n{}{}endmodule.\n", one, other));
+        const MissionScript script(read, "mission");
+        const ScriptMeaning meaning(script, ScriptNumbers{.building = [](int32_t number) { return number; },
+                                                          .place = [](int32_t, int32_t) { return std::string(); },
+                                                          .objectives = {},
+                                                          .leftOut = {}});
+        const auto code = std::ranges::find(meaning.parts(), "code", &ScriptDeed::text);
+        REQUIRE(code != meaning.parts().end());
+        const std::vector<ScriptDeed>& deeds = code->then;
+        REQUIRE_EQ(deeds.size(), 2);
+        return undoEachOther(deeds.front(), deeds.back());
+    };
+
+    constexpr std::string_view Alarm =
+        "  if (inHotSpot(PLAYER_FORCE,{},0,100)) then\n    if (NOT Loud) then\n      Loud = TRUE;\n"
+        "      Soft = FALSE;\n    endif;\n    if (NOT Soft) then\n      Soft = TRUE;\n"
+        "    endif;\n  endif;\n";
+    constexpr std::string_view Side = "  if (isDead({})) then\n    Winner = 1;\n  else\n    Winner = 2;\n  endif;\n";
+    CHECK(!areUndone(std::format(Alarm, 1), std::format(Alarm, 2)));
+    CHECK(areUndone(std::format(Side, 1), std::format(Side, 2)));
+    CHECK(areUndone("  setTimer(1,2.0);\n", "  setTimer(1,5.0);\n"));
+    CHECK(!areUndone("  setTimer(1,2.0);\n", "  setTimer(2,5.0);\n"));
 }
 
 /// <summary>A file's name can have anything in it that a stranger's mission writes.</summary>
@@ -516,69 +947,31 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     }
 
     constexpr const char* Room = "destroy aces";
-    constexpr const char* Number = "0a1b2c3d_7b42_11d3";
-    // The same with counts that no mission has: it opens too, and soon.
     constexpr const char* Damaged = "more aces";
-    constexpr const char* DamagedNumber = "1a1b2c3d_7b42_11d3";
     constexpr std::string_view Function = "function Shout;\r\ncode\r\n    Shouts = Shouts + 1;\r\nendfunction;\r\n\r\n";
     constexpr std::string_view Call =
         "        if ((gametime > 60.0) AND (Shouts < 3)) then\r\n            Shout;\r\n        endif;\r\n\r\n";
     const MCEditorTestGame game("solo-numbered");
     game.TakeMapArchive();
     game.TakeUnitArchive();
-
-    const auto put = [](std::string& text, std::string_view before, std::string_view added)
-    {
-        const size_t at = text.find(before);
-        REQUIRE(at != std::string::npos);
-        text.insert(at, added);
-    };
-
-    {
-        const GameFiles files(EditorDataPath() + "\\");
-        std::string mission = TextOf(files, "data\\missions\\acehunt.fit");
-        std::string script = TextOf(files, "data\\missions\\mcxs0401.abl");
-        REQUIRE(!mission.empty());
-        REQUIRE(!script.empty());
-        constexpr std::string_view Named = "MCXS0401";
-        mission.replace(mission.find(Named), Named.size(), Number);
-        put(script, "static integer      ScenarioResult;", "static integer Shouts;\r\n            ");
-        put(script, "function init", Function);
-        put(script, "            //---------------------------------------\r\n            // RETURN RESULT", Call);
-        std::string damaged = mission;
-        const size_t count = damaged.find('=', damaged.find("NumParts")) + 1;
-        damaged.replace(count, damaged.find_first_of("\r\n", count) - count, " 2147483647");
-        put(damaged, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
-        const auto entry = [](const std::string& file, const std::string& text)
-        {
-            return FastEntry{.Name = "data\\missions\\" + file, .Data = std::vector<uint8_t>(text.begin(), text.end())};
-        };
-
-        const auto solo = [&](const char* room, const char* number, const std::string& fit)
-        {
-            const std::vector<uint8_t> archive = BuildFastFile(
-                {entry(std::format("{}.fit", number), fit), entry(std::format("{}.abl", number), script),
-                 entry(std::format("campaign{}.fit", room),
-                       std::format("FITini\r\n[Scenarios]\r\nul numScenarios = 1\r\nul LastScenario = 0\r\n"
-                                   "st Scenario0 = \"{}\"\t// its files\r\nFITend\r\n",
-                                   number))});
-            WriteBytes(game.DataFolder().parent_path() / std::format("{}.fst", room),
-                       std::string(archive.begin(), archive.end()));
-            WriteBytes(game.SavesFolder() / std::format("{}.sol", room), "FITini\r\nFITend\r\n");
-        };
-
-        solo(Room, Number, mission);
-        solo(Damaged, DamagedNumber, damaged);
-    }
-
+    PutSolo(game, Room, AceHunt, AceHuntScript,
+            [&](std::string&, std::string& script)
+            {
+                Put(script, "static integer      ScenarioResult;", "static integer Shouts;\r\n            ");
+                Put(script, "function init", Function);
+                Put(script, Returning, Call);
+            });
+    // The same with counts that no mission has: it opens too, and soon.
+    PutSolo(game, Damaged, AceHunt, AceHuntScript,
+            [](std::string& mission, std::string&)
+            {
+                const size_t count = mission.find('=', mission.find("NumParts")) + 1;
+                mission.replace(count, mission.find_first_of("\r\n", count) - count, " 2147483647");
+                Put(mission, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
+            });
     MapDocument document;
-    REQUIRE(document.openMissions() != nullptr);
-    const std::vector<MapListing> maps = document.listMaps();
-    const MapListing* const map = ByRoom(maps, Room);
-    REQUIRE(map != nullptr);
-    CHECK(map->match == std::optional(false));
+    OpenSolo(document, Room);
     CHECK(isGamesMap(GameFiles(EditorDataPath() + "\\"), Room));
-    REQUIRE(document.openMission(map->name, false, map->room));
     CHECK(!document.isScriptLost);
     CHECK_EQ(document.map->movers.size(), 8);
     REQUIRE(document.saveAll(game.MapPath(CopyName), true));
@@ -595,10 +988,238 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
     CHECK_EQ(own.find("integer Shouts;", declared + sizeof("eternal integer Shouts;")), std::string::npos);
     CHECK_EQ(scriptMistakeOf(CopyName, false, readerOf(files)).mistake.value_or("none"), "none");
 
-    const MapListing* const damaged = ByRoom(maps, Damaged);
-    REQUIRE(damaged != nullptr);
-    REQUIRE(document.openMission(damaged->name, false, damaged->room));
+    OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);
+}
+
+/// <summary>
+/// What a solo mission's script does by hand is in the copy where it was, and what can't be is said: the end of a pass, one
+/// that ends early, an own part it has already, and what a save's script does that it doesn't.
+/// </summary>
+TEST_CASE("Solo read back: a solo mission's copy says what of its script it does otherwise")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-otherwise");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+
+    // A result that goes by the one the script has just come to.
+    PutSolo(game, "worse", AceHunt, AceHuntScript,
+            [](std::string&, std::string& script)
+            {
+                Put(script, Returning,
+                    "            if (ScenarioResult == PLAYER_WIN_BIG) then\r\n"
+                    "                  ScenarioResult = PLAYER_LOST_BIG;\r\n            endif;\r\n\r\n");
+            });
+    const SoloCopy worse = CopyOf(game, "worse");
+    CHECK(!worse.isLost);
+    CHECK_EQ(worse.mistake, "none");
+    const size_t last = worse.own.find("function OwnLast;");
+    REQUIRE(last != std::string::npos);
+    CHECK(worse.own.find("ScenarioResult = PLAYER_LOST_BIG;") > last);
+    const size_t called = worse.script.find("            OwnLast;");
+    CHECK(called > worse.script.find("// END SCENARIO"));
+    CHECK(called < worse.script.find("return (ScenarioResult);"));
+
+    // A pass that ends in two other ways.
+    PutSolo(game, "early", AceHunt, AceHuntScript,
+            [](std::string&, std::string& script)
+            {
+                Put(script, Returning,
+                    "            if (gametime > 900.0) then\r\n                  return (PLAYER_WIN_SMALL);\r\n"
+                    "            endif;\r\n            if (Flag9) then\r\n                  Flag8 = TRUE;\r\n"
+                    "            endif;\r\n\r\n");
+                Drop(script, "return (ScenarioResult);");
+                Put(script, "endmodule.", "            return (PLAYER_WIN_BIG);\r\n");
+            });
+    const SoloCopy early = CopyOf(game, "early");
+    CHECK(early.isLost);
+    CHECK(early.notes.contains("the script ends its pass in its own way: \"return (PLAYER_WIN_SMALL)\""));
+    CHECK(early.notes.contains("the script ends its pass in its own way: \"return (PLAYER_WIN_BIG)\""));
+    CHECK_EQ(early.mistake, "none");
+    CHECK(!early.own.contains("return"));
+    // The rest goes along.
+    CHECK(early.own.contains("Flag8 = TRUE;"));
+
+    // One that leaves an objective open where the player's force is lost.
+    PutSolo(game, "open", AceHunt, AceHuntScript,
+            [](std::string&, std::string& script)
+            {
+                Drop(script, "                  if (checkObjectiveStatus(4) == INCOMPLETE) then\r\n"
+                             "                        setObjectiveStatus(4, FAILED);\r\n                  endif;\r\n");
+                Drop(script, "            if (isDeadorFled(ALLIED_FORCE)) then\r\n"
+                             "                  AlliedForceDead = TRUE;\r\n            endif;\r\n");
+            });
+    const SoloCopy open = CopyOf(game, "open");
+    CHECK(!open.isLost);
+    CHECK(open.notes.contains(
+        "When the player's force is lost, your copy fails 1 objective that the original does not."));
+    CHECK(open.notes.contains("Your copy adds \"if (isDeadorFled(ALLIED_FORCE)) then\" to the script."));
+
+    // The first copy, read from its files as another player's: its own part is kept as it is, and nothing is added to it.
+    std::filesystem::remove(game.TextPath("copyofworse"));
+    WriteBytes(game.DataFolder() / "Missions" / "campaignagain.fit", CampaignOf("copyofworse"));
+    PutSave(game, "again");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission("copyofworse", false, "again"));
+    const SoloCopy again = CopyOf(game, "again", document);
+    CHECK_EQ(again.isLost ? again.notes : "", "");
+    CHECK_EQ(again.own, worse.own);
+    CHECK(again.script.contains("            OwnLast;"));
+    CHECK_EQ(again.mistake, "none");
+    // It can name a unit by its place.
+    CHECK_EQ(again.keptPlaces, 8);
+
+    // An own part with a name of the mission's that a unit's script has, and more in the script than it has.
+    constexpr std::string_view Theirs =
+        "// Mine.\r\nfunction OwnPass;\r\nvar\r\n    eternal boolean bombsdropped;\r\ncode\r\n"
+        "    Flag1 = TRUE;\r\nendfunction;\r\n";
+    const std::string both = std::format("both{}", NumberSuffix);
+    PutSolo(game, "both", AceHunt, AceHuntScript,
+            [&](std::string&, std::string& script)
+            {
+                Put(script, "      code\r\n\r\n            //---", std::format("#include_ \"{}_OWN.abi\"\r\n", both));
+                Put(script, "            //---------------------------------------\r\n            // Structure",
+                    "            OwnPass;\r\n");
+            },
+            {{both + "_own.abi", std::string(Theirs)}});
+    const SoloCopy more = CopyOf(game, "both");
+    CHECK_EQ(more.own, Theirs);
+    CHECK(more.isLost);
+    CHECK(more.notes.contains(both + "_own.abi. Your copy keeps that file"));
+}
+
+/// <summary>
+/// The names that a file of a unit's script has from the mission's are in the copy's, though nothing in the mission's own
+/// does anything with them.
+/// </summary>
+TEST_CASE("Solo read back: a unit's script has the mission's names in a copy too")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-names");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const std::string guard =
+        "module zzguard : integer;\r\nvar\r\n    integer Seen;\r\nfunction Init;\r\ncode\r\n"
+        "endfunction;\r\ncode\r\n    #include_ \"zzguard.abi\"\r\n    return (1);\r\nendmodule.\r\n";
+    PutSolo(game, "signal", AceHunt, AceHuntScript,
+            [](std::string& mission, std::string& script)
+            {
+                constexpr std::string_view Brain = "\"MX0401Jumper\"";
+                const size_t at = mission.find(Brain);
+                REQUIRE(at != std::string::npos);
+                mission.replace(at, Brain.size(), "\"zzguard\"");
+                Put(script, "static integer      ScenarioResult;", "eternal integer Signal;\r\n            ");
+            },
+            {{"warriors\\zzguard.abl", guard}, {"warriors\\zzguard.abi", "    Seen = Signal;\r\n"}});
+    const SoloCopy copy = CopyOf(game, "signal");
+    CHECK(!copy.isLost);
+    CHECK(copy.own.contains("eternal integer Signal;"));
+    CHECK_EQ(copy.mistake, "none");
+}
+
+/// <summary>
+/// Whose a captured building is goes without saying only where no script captures one: else what the original asks is kept.
+/// </summary>
+TEST_CASE("Solo read back: an objective to capture is the script's where that captures buildings itself")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-captured");
+    game.TakeMapArchive();
+    game.TakeUnitArchive();
+    const auto kindOfFirst = [&game](std::string_view room, const Change& change)
+    {
+        PutSolo(game, room, "mis0206", "mis0206", change);
+        MapDocument document;
+        OpenSolo(document, room);
+        CHECK(!document.isScriptLost);
+        const MCMissionSource mission = missionOf(*document.map);
+        REQUIRE(!mission.Objectives[0].empty());
+        const std::string copy = std::format("copyof{}", room);
+        const auto savesCheck = [&]
+        {
+            CHECK(document.saveAll(game.MapPath(copy), true));
+            document.nameDocument(game.MapPath(copy));
+            return TextOf(GameFiles(EditorDataPath() + "\\"), std::format("data\\missions\\{}.abl", copy))
+                .contains("if (FALSE) then");
+        };
+
+        // Of one that is the script's own a save adds no check, which would fail it when the time ends: it does where the
+        // own part does nothing.
+        CHECK(!savesCheck());
+        const std::filesystem::path own = filePath(ownScriptPath(copy.c_str()));
+        std::string part = Bytes(own);
+        constexpr std::string_view Pass = "function OwnPass;";
+        REQUIRE(part.contains(Pass));
+        WriteBytes(own, part.replace(part.find(Pass), Pass.size(), "function Unused;"));
+        CHECK(savesCheck());
+        return static_cast<int32_t>(mission.Objectives[0].front().Do);
+    };
+
+    CHECK_EQ(kindOfFirst("taken", [](std::string&, std::string&) {}),
+             static_cast<int32_t>(MCObjectiveKind::CaptureBuildings));
+    CHECK_EQ(kindOfFirst("given",
+                         [](std::string&, std::string& script)
+                         {
+                             Put(script, Returning,
+                                 "            if (gametime > 600.0) then\r\n                  setCaptured(193888);\r\n"
+                                 "            endif;\r\n\r\n");
+                         }),
+             static_cast<int32_t>(MCObjectiveKind::ByEvents));
+}
+
+/// <summary>A script that couldn't be looked through isn't one without a mistake: which file isn't there is said.</summary>
+TEST_CASE("Solo read back: a script that cannot be checked is said to be so")
+{
+    const auto read = [](std::string_view path)
+    {
+        constexpr std::string_view Mission = "FITini\r\n[ABLibraries]\r\nul numlibs = 1\r\nst Library0 = \"zznone\"\r\n"
+                                             "[Script]\r\nst ScenarioScript = \"x\"\r\nFITend\r\n";
+        return path.ends_with("zz.fit") ? std::optional(std::vector<uint8_t>(Mission.begin(), Mission.end()))
+                                        : std::nullopt;
+    };
+
+    const ScriptLook without = scriptMistakeOf("zz", false, read);
+    CHECK(!without.mistake.has_value());
+    CHECK(without.unchecked.value_or("none").contains("zznone.abx"));
+    CHECK(scriptMistakeOf("zznot", false, read).unchecked.value_or("none").contains("zznot.fit"));
+
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("solo-unchecked");
+    game.TakeMapArchive();
+    // The game's archive of the missions, without a library of their scripts.
+    constexpr std::string_view Archive = "MISSION.FST";
+    constexpr std::string_view Library = "miscfunc.abx";
+    std::string archive = Bytes(MCEditorTestGame::Found(MCFileSystem::GameRoot() / Archive));
+    const size_t name = Lowered(archive).find(Library);
+    REQUIRE(name != std::string::npos);
+    archive.replace(name, Library.size(), "miscfunc.not");
+    WriteBytes(game.DataFolder().parent_path() / Archive, archive);
+    PutSolo(game, "blind", AceHunt, AceHuntScript, [](std::string&, std::string&) {});
+    MapDocument document;
+    OpenSolo(document, "blind");
+    CHECK(!document.isScriptLost);
+    const MapProblems problems = document.findProblems();
+    CHECK_EQ(std::ranges::count_if(problems.list, [](const MCMapProblem& problem)
+                                   { return problem.Sentence.starts_with("The editor cannot check the scripts"); }),
+             1);
 }
 
 #endif

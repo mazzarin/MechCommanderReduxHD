@@ -131,7 +131,8 @@ OwnScript ownScriptOfText(const std::string& script)
     const std::string text = withoutComments(script);
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
-            .passes = hasFunction(text, OWN_PASS_FUNCTION)};
+            .passes = hasFunction(text, OWN_PASS_FUNCTION),
+            .endsPasses = hasFunction(text, OWN_LAST_FUNCTION)};
 }
 
 OwnScript ownScriptIn(const CString& name)
@@ -142,7 +143,8 @@ OwnScript ownScriptIn(const CString& name)
     const CString include = "#include_ \"" + name + OWN_SCRIPT_SUFFIX + "\"";
     return {.isThere = hasStatement(text, static_cast<LPCTSTR>(include)),
             .starts = hasStatement(text, OWN_START_FUNCTION),
-            .passes = hasStatement(text, OWN_PASS_FUNCTION)};
+            .passes = hasStatement(text, OWN_PASS_FUNCTION),
+            .endsPasses = hasStatement(text, OWN_LAST_FUNCTION)};
 }
 
 bool copyOwnScript(const std::optional<std::vector<uint8_t>>& script, const CString& name)

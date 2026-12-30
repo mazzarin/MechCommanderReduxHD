@@ -45,20 +45,21 @@ EscortBrain* MissionReader::escortOf(const EditorObject& unit)
     return brain != nullptr && brain->type == BRAIN_ESCORT ? static_cast<EscortBrain*>(brain) : nullptr;
 }
 
-std::string MissionReader::explained(const std::string& deed)
+std::string MissionReader::explained(const std::string& deed) const
 {
     struct Meaning
     {
         std::string_view form;
         std::string_view says;
+        std::string_view saysAlone;
     };
 
-    static constexpr auto Meanings =
-        std::to_array<Meaning>({{"setobjectivestatus(?,success)", ", which meets team {}'s objective {}"},
-                                {"setobjectivestatus(?,failed)", ", which fails team {}'s objective {}"},
-                                {"objectcreate(?)", ", which brings a unit in"}});
+    static constexpr auto Meanings = std::to_array<Meaning>(
+        {{"setobjectivestatus(?,success)", ", which meets team {}'s objective {}", ", which meets objective {1}"},
+         {"setobjectivestatus(?,failed)", ", which fails team {}'s objective {}", ", which fails objective {1}"},
+         {"objectcreate(?)", ", which brings a unit in", ", which brings a unit in"}});
 
-    for (const auto& [form, says] : Meanings)
+    for (const auto& [form, saysOfTeam, saysAlone] : Meanings)
     {
         if (const auto parts = partsOf(deed, form); parts.has_value())
         {
@@ -66,7 +67,8 @@ std::string MissionReader::explained(const std::string& deed)
             const size_t point = number.find('.');
             const std::string team = number.substr(0, point);
             const std::string place = point != std::string::npos ? number.substr(point + 1) : std::string();
-            return std::vformat(says, std::make_format_args(team, place));
+            return std::vformat(_result.Mission.Kind == MCMissionKind::Solo ? saysAlone : saysOfTeam,
+                                std::make_format_args(team, place));
         }
     }
 
@@ -182,7 +184,7 @@ bool MissionReader::isNoted(const ScriptDifference& difference) const
     return _noted.contains({in, deed}) || _noted.contains({in, deed.substr(0, deed.find('='))});
 }
 
-void MissionReader::addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain)
+void MissionReader::addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain) const
 {
     for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
     {
@@ -223,7 +225,7 @@ void MissionReader::noteAdded(std::vector<ScriptDifference> differences, const M
 
     differences.insert(differences.end(), deciding.begin(), deciding.end());
     _result.IsScriptLost =
-        _result.IsScriptLost || std::ranges::any_of(differences, [](const ScriptDifference& difference)
+        _result.IsScriptLost || std::ranges::any_of(differences, [this](const ScriptDifference& difference)
                                                     { return !explained(difference.deed->text).empty(); });
     // The same line for several buildings is said for the first.
     struct Added
@@ -249,7 +251,7 @@ void MissionReader::noteAdded(std::vector<ScriptDifference> differences, const M
         added[place->second].count++;
     }
 
-    const auto quoted = [&written](const ScriptDifference& difference)
+    const auto quoted = [this, &written](const ScriptDifference& difference)
     {
         return std::format("{}{}{}", inQuotes(written.lines[difference.deed->line].said),
                            explained(difference.deed->text), whereOf(difference, written));
@@ -258,7 +260,7 @@ void MissionReader::noteAdded(std::vector<ScriptDifference> differences, const M
     // Of many, those that meet or fail an objective or bring a unit in are each said, and the rest together.
     if (!isQuotedWhole)
     {
-        const auto isPlain = [](const Added& one) { return explained(one.first->deed->text).empty(); };
+        const auto isPlain = [this](const Added& one) { return explained(one.first->deed->text).empty(); };
         const auto plain = std::ranges::stable_partition(added, std::not_fn(isPlain));
 
         if (plain.size() > 1)

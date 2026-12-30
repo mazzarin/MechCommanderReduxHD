@@ -15,8 +15,10 @@ namespace
     constexpr std::string_view START_FUNCTION = "function init";
     constexpr std::string_view FUNCTION_END = "endfunction";
     constexpr std::string_view MODULE_END = "endmodule";
+    constexpr std::string_view OTHERWISE = "else";
     /// <summary>What comes before the type of a variable that keeps its value.</summary>
-    constexpr std::array<std::string_view, 2> STORAGES = {"eternal", "static"};
+    constexpr std::string_view EVERYONES = "eternal";
+    constexpr std::array<std::string_view, 2> STORAGES = {EVERYONES, "static"};
 
     /// <summary>How a statement that has others in it starts, and how the line that ends it does.</summary>
     constexpr std::array<std::string_view, 5> OPENINGS = {"if", "for", "while", "repeat", "switch"};
@@ -84,10 +86,31 @@ ScriptOutline::ScriptOutline(const MissionScript& script) : _script(script)
     }
 }
 
-bool ScriptOutline::isScratch(std::string_view name) const
+MCOptionalRef<const ScriptName> ScriptOutline::nameOf(std::string_view name) const
 {
     const auto found = _declared.find(name);
-    return found != _declared.end() && !_names[found->second].isConstant && !_names[found->second].isKept;
+    return found != _declared.end() ? MCOptionalRef<const ScriptName>(_names[found->second]) : std::nullopt;
+}
+
+bool ScriptOutline::declaresSame(const ScriptName& name) const
+{
+    const MCOptionalRef<const ScriptName> own = nameOf(name.name);
+    return own.has_value() && own->get().kind == name.kind && own->get().isConstant == name.isConstant &&
+           own->get().isKept == name.isKept;
+}
+
+bool ScriptOutline::isScratch(std::string_view name) const
+{
+    const MCOptionalRef<const ScriptName> own = nameOf(name);
+    return own.has_value() && !own->get().isConstant && !own->get().isKept;
+}
+
+std::vector<ScriptStatement> ScriptOutline::statementsIn(const ScriptStatement& statement) const
+{
+    std::vector<ScriptStatement> inside = statementsOf(statement.first + 1, statement.last);
+    const auto isElse = [this](const ScriptStatement& one) { return _script.lines[one.first].text == OTHERWISE; };
+    inside.erase(std::ranges::find_if(inside, isElse), inside.end());
+    return inside;
 }
 
 std::set<size_t> ScriptOutline::placesOf(const std::set<std::string>& names) const
@@ -156,8 +179,12 @@ void ScriptOutline::addNames(size_t line, bool isConstant)
 
     if (isConstant)
     {
-        _declared.try_emplace(lowerOf(words.front()), _names.size());
-        _names.push_back({.name = lowerOf(words.front()), .said = _script.lines[line].said, .isConstant = true});
+        const std::string name = lowerOf(words.front());
+        _declared.try_emplace(name, _names.size());
+        _names.push_back({.name = name,
+                          .said = _script.lines[line].said,
+                          .kind = _script.lines[line].text.substr(name.size()),
+                          .isConstant = true});
         return;
     }
 
@@ -170,20 +197,33 @@ void ScriptOutline::addNames(size_t line, bool isConstant)
         at = static_cast<size_t>(std::ranges::find(words, "]") - words.begin()) + 1;
     }
 
-    std::string type;
-
-    for (size_t word = 0; word < (std::min)(at, words.size()); word++)
+    const auto typeFrom = [&words, at](size_t first)
     {
-        const bool isSign = !isNameStart(words[word].front());
-        type += (type.empty() || isSign || type.ends_with('[') ? "" : " ") + words[word];
-    }
+        std::string type;
+
+        for (size_t word = first; word < (std::min)(at, words.size()); word++)
+        {
+            const bool isSign = !isNameStart(words[word].front());
+            type += (type.empty() || isSign || type.ends_with('[') ? "" : " ") + words[word];
+        }
+
+        return type;
+    };
+
+    const std::string type = typeFrom(0);
+    const std::string kind = lowerOf(typeFrom(hasStorage ? 1 : 0));
+    const bool isEveryones = lowerOf(words.front()) == EVERYONES;
 
     for (; at < words.size(); at++)
     {
         if (isNameStart(words[at].front()))
         {
             _declared.try_emplace(lowerOf(words[at]), _names.size());
-            _names.push_back({.name = lowerOf(words[at]), .said = type + " " + words[at], .isKept = hasStorage});
+            _names.push_back({.name = lowerOf(words[at]),
+                              .said = type + " " + words[at],
+                              .kind = kind,
+                              .isKept = hasStorage,
+                              .isEveryones = isEveryones});
         }
     }
 }

@@ -32,8 +32,8 @@ namespace
     constexpr std::string_view OTHERWISE = "else";
     constexpr std::string_view CHECK_END = "endif";
     /// <summary>What a save writes to call the map maker's own part, in a check that has nothing else in it.</summary>
-    constexpr std::array<std::string_view, 4> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
-                                                                "ownpass"};
+    constexpr std::array<std::string_view, 5> OWN_PART_LINES = {"ownstarted=false", "ownstarted=true", "ownstart",
+                                                                "ownpass", "ownlast"};
     /// <summary>The words that end a line without a semicolon.</summary>
     constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
 
@@ -468,7 +468,11 @@ void MissionScript::addLine(ScriptLine line)
     {
         const std::string name = inMissionsFolder(included.front());
 
-        if (name != GAME_NAMES && (name != _ownPart || !gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value()))
+        if (name == _ownPart && gameTextOf(_read, MISSIONS_FOLDER, name, {}).has_value())
+        {
+            ownPart = name;
+        }
+        else if (name != GAME_NAMES)
         {
             addFile(name, {});
         }
