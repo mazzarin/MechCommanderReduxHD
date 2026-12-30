@@ -56,6 +56,8 @@
 .divider { height: 1dp; margin: var(--s-8) var(--s-12); background-color: var(--c-rule); }
 /* Between missions, RETURN TO GAME and SAVE GAME above: closer, so QUIT stays in the panel. */
 .divider.tight { margin: var(--stack-gap) var(--s-12); }
+.choice.close { height: 25dp; line-height: 25dp /* place */; }
+.choice.two.close { height: 38dp; padding-top: 3dp /* place */; line-height: var(--leading-heading); }
 
 /* A submenu's name, as a screen's: what it belongs to in cyan above it. */
 .subhead { padding: 0 var(--s-12) var(--name-gap) var(--s-12); margin: 0 0 var(--s-8) 0; border-bottom: var(--line) var(--c-rule); }

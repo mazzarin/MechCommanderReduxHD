@@ -1,5 +1,7 @@
 #pragma once
 
+class MCModsOpening;
+
 #include "main/MCFanCampaign.h"
 #include "main/MCTelemetry.h"
 #include "network/MCGameDataHash.h"
@@ -7,6 +9,8 @@
 #include "save/MCMissionSaveFile.h"
 #include "save/MCPlayedSettings.h"
 #include "terrain/MCTacticalMapLayout.h"
+
+#include <functional>
 
 class MCFitIniFile;
 
@@ -110,13 +114,15 @@ namespace MCMissionSave
         MCMissionLaunch Launch;
         /// <summary>The battle's part; none when it's damaged.</summary>
         std::optional<std::string> Battle;
+        /// <summary>What's done once its briefing is up; may be none.</summary>
+        std::function<void()> Arrived;
     };
 
     /// <summary>
     /// <paramref name="file"/> checked as far as it can be without its campaign's data in play; nothing changes. One
     /// whose launch reads but whose battle isn't one to go on with has no battle: <see cref="Refusal"/> says so.
     /// </summary>
-    std::expected<MCChecked, MCRefused> Check(const MCMissionSaveFile& file);
+    std::expected<MCChecked, MCRefused> Check(const MCMissionSaveFile& file, bool isUp = false);
 
     /// <summary>
     /// Why <paramref name="save"/> isn't one to play, its campaign's data in play: its campaign wouldn't load, its battle
@@ -153,7 +159,8 @@ namespace MCMissionSave
 
     /// <summary>
     /// A battle's LOAD of a campaign's save, one made between missions: the battle left, its campaign at the briefing it
-    /// opens on; one that isn't to be loaded changes nothing and says why.
+    /// opens on; one that isn't to be loaded changes nothing and says why. <paramref name="opening"/> has its mods.
     /// </summary>
-    void LeaveForCampaign(std::string_view name, const std::optional<std::string>& package);
+    void LeaveForCampaign(std::string_view name, const std::optional<std::string>& package,
+                          const std::shared_ptr<MCModsOpening>& opening);
 }

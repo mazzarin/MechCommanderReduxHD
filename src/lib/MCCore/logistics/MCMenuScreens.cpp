@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCModsMenu.h"
 #include "gui/MCScreenChange.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
@@ -86,6 +87,7 @@ namespace
     {
         MCScreenId Main = MCScreenFlow::NoScreen;
         MCScreenId Campaigns = MCScreenFlow::NoScreen;
+        MCScreenId Mods = MCScreenFlow::NoScreen;
         MCScreenId Multiplayer = MCScreenFlow::NoScreen;
         MCScreenId Lan = MCScreenFlow::NoScreen;
         MCScreenId Internet = MCScreenFlow::NoScreen;
@@ -140,6 +142,7 @@ auto MCMenuScreens::Register() -> void
     Ids.Main = MCScreenFlow::Register(std::move(main));
     // Port-only (you, 5 Dec): CAMPAIGNS, a screen of its own in LOAD GAME's place (logistics/MCCampaignsMenu).
     Ids.Campaigns = MCScreenFlow::Register(MCCampaignsMenu::Kind());
+    Ids.Mods = MCScreenFlow::Register(MCModsMenu::Kind());
     // The main menu's submenus, swapped in its place from it with no fade; reached from another screen (INTERNET's
     // BACK, a landing), they fade as any change. MULTIPLAYER is 1998's MULTIPLAYER ACCESS, whose mpscreen.fit, modem
     // and serial screens aren't made.
@@ -225,6 +228,11 @@ auto MCMenuScreens::Main() -> MCScreenId
 auto MCMenuScreens::Campaigns() -> MCScreenId
 {
     return TheIds().Campaigns;
+}
+
+auto MCMenuScreens::Mods() -> MCScreenId
+{
+    return TheIds().Mods;
 }
 
 auto MCMenuScreens::Multiplayer() -> MCScreenId

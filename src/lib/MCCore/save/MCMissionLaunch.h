@@ -1,6 +1,7 @@
 #pragma once
 
 #include "logistics/MCDeploy.h"
+#include "main/MCFanCampaign.h"
 #include "network/MCGameDataHash.h"
 
 struct MCMissionSaveFile;
@@ -23,6 +24,8 @@ struct MCMissionLaunch
     std::optional<std::string> SoloFile;
     /// <summary>The fan campaign's package in play; none: the game's own data.</summary>
     std::optional<std::string> Package;
+    /// <summary>Port-only (SPEC-mods.md): the mods in play; none for none. Its campaign's save has them.</summary>
+    std::shared_ptr<const MCModSet> Mods;
     /// <summary>Its operation and its number in it (0 for a single mission), and its name.</summary>
     int32_t Operation = 0;
     int32_t Number = 0;
@@ -50,6 +53,9 @@ struct MCMissionLaunch
     /// </summary>
     /// <returns>None when the campaign's save can't be made (logged): the mission plays, and can't be saved.</returns>
     static std::optional<MCMissionLaunch> Begin(std::string_view scenario);
+
+    /// <summary>The game's data it was made with.</summary>
+    MCFanCampaign::MCData PlayedData() const;
 
     /// <summary>What the launch wrote, kept: false (logged) with one unread, and the mission can't be saved.</summary>
     bool TakeFiles();

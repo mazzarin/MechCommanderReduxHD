@@ -803,9 +803,10 @@ auto MCMainMenuModel::SetPackagesForTests(std::optional<std::vector<MCUpdater::M
     PackagesForTests = std::move(packages);
 }
 
-auto MCMainMenuModel::Play(const std::string& name, bool campaign) -> MCSavedGameLoad
+auto MCMainMenuModel::Play(const std::string& name, bool campaign, std::shared_ptr<const MCModsOpening> opening)
+    -> MCSavedGameLoad
 {
-    return MCSaves::LoadSavedGameAhead(name, campaign);
+    return MCSaves::LoadSavedGameAhead(name, campaign, std::move(opening));
 }
 
 auto MCMainMenuModel::Played(const std::string& name, int32_t result) -> bool
@@ -821,7 +822,7 @@ auto MCMainMenuModel::Played(const std::string& name, int32_t result) -> bool
     SDL_Log("Menus: the save %s couldn't be loaded", name.c_str());
 
     // Port-only (SPEC-campaigns.md): the campaign held kept, in its own data.
-    if (MCFanCampaign::Change(MCFanCampaign::Held()))
+    if (MCFanCampaign::Change(MCFanCampaign::HeldData()))
     {
         MCFanCampaign::Shown();
     }
@@ -927,7 +928,7 @@ namespace
         {
             StartRefused = false;
 
-            if (MCFanCampaign::Change(MCFanCampaign::Held()))
+            if (MCFanCampaign::Change(MCFanCampaign::HeldData()))
             {
                 MCFanCampaign::Shown();
             }
@@ -938,7 +939,7 @@ namespace
 
         if (std::exchange(StartRefused, false))
         {
-            if (MCFanCampaign::Change(MCFanCampaign::Held()))
+            if (MCFanCampaign::Change(MCFanCampaign::HeldData()))
             {
                 MCFanCampaign::Shown();
             }
@@ -973,12 +974,13 @@ namespace
         std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
         std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet, allTech),
                           std::back_inserter(then));
-        std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package), std::move(then),
-                                                                            [](const std::string& why)
-                                                                            {
-                                                                                StartRefused = true;
-                                                                                DataRefusal = why;
-                                                                            })};
+        std::vector<MCScreenChange::MCPiece> job{MCMods::ChangePiece(std::move(package), MCMods::Open(),
+                                                                     std::move(then),
+                                                                     [](const std::string& why)
+                                                                     {
+                                                                         StartRefused = true;
+                                                                         DataRefusal = why;
+                                                                     })};
         MCScreenFlow::Change(
             "new campaign",
             []

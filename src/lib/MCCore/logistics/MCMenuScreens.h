@@ -16,6 +16,8 @@ namespace MCMenuScreens
     MCScreenFlow::MCScreenId Main();
     /// <summary>Port-only: CAMPAIGNS, a screen of its own (logistics/MCCampaignsMenu.h).</summary>
     MCScreenFlow::MCScreenId Campaigns();
+    /// <summary>Port-only (SPEC-mods.md): MODS (logistics/MCModsMenu.h).</summary>
+    MCScreenFlow::MCScreenId Mods();
     /// <summary>Port-only (stage 7): the main menu's submenus (logistics/MCMainMenuScreen.h).</summary>
     MCScreenFlow::MCScreenId Multiplayer();
     MCScreenFlow::MCScreenId Lan();

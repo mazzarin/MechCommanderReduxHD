@@ -6,6 +6,7 @@
 #include "lib/MCReleaseData.h"
 #include "logistics/MCLogPort.h"
 #include "logistics/MCMatchMaps.h"
+#include "logistics/MCMods.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSoloMissions.h"
@@ -124,13 +125,49 @@ namespace
     struct MCState
     {
         std::optional<MCFanCampaign::MCPlayed> InPlay;
-        std::optional<std::string> Held;
+        MCFanCampaign::MCData Data;
+        MCFanCampaign::MCData Held;
+        /// <summary>The files the player's maps add to the game's, while the mods' lie with them.</summary>
+        MCAddedFiles MapsFiles;
+        /// <summary>A change to data with mods is under way, noted for the next start (MCMods::LoadBegins).</summary>
+        bool Loading = false;
     };
 
     MCState& State()
     {
         static MCState state;
         return state;
+    }
+
+    /// <summary>
+    /// The mods <paramref name="mods"/> laid over the game's own data, or those before taken off it. A map's own file goes
+    /// before a mod's of its name: the map was made with it.
+    /// </summary>
+    void LayMods(const std::shared_ptr<const MCModSet>& mods)
+    {
+        MCState& state = State();
+
+        if (state.Data.Mods == nullptr && mods == nullptr)
+        {
+            return;
+        }
+
+        if (state.Data.Mods == nullptr)
+        {
+            state.MapsFiles = MCFileSystem::AddedFiles();
+        }
+
+        MCAddedFiles files = state.MapsFiles;
+
+        if (mods != nullptr)
+        {
+            files.insert(mods->Files.begin(), mods->Files.end());
+            MCMods::LoadBegins(*mods);
+            state.Loading = true;
+        }
+
+        MCFileSystem::SetAddedFiles(files);
+        state.Data.Mods = mods;
     }
 
     /// <summary>What the updater is doing to a package's files, as the end of a sentence naming it.</summary>
@@ -837,6 +874,8 @@ void MCFanCampaign::Play(std::optional<MCPlayed> played)
     }
 
     State().InPlay = played;
+    State().Data.Package = InPlayId();
+    LayMods(nullptr);
 
     if (!played.has_value())
     {
@@ -868,12 +907,29 @@ std::optional<std::string> MCFanCampaign::InPlayId()
     return played.has_value() ? std::optional(played->Id) : std::nullopt;
 }
 
-bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<std::string> why)
+bool MCFanCampaign::MCData::operator==(const MCData& other) const
 {
-    if (InPlayId() == id)
+    // The files too: a save's own mods, one of them gone from Mods, make fewer.
+    return Package == other.Package &&
+           (Mods == other.Mods || (Mods != nullptr && other.Mods != nullptr && Mods->Print == other.Mods->Print &&
+                                   Mods->Files == other.Mods->Files));
+}
+
+auto MCFanCampaign::InPlayData() -> const MCData&
+{
+    return State().Data;
+}
+
+bool MCFanCampaign::Change(const MCData& data, MCOptionalRef<std::string> why)
+{
+    if (InPlayData() == data)
     {
         return true;
     }
+
+    const std::optional<std::string>& id = data.Package;
+    // Its own for as long as this runs: the data in play may be the only one that holds them.
+    const std::shared_ptr<const MCModSet> mods = id.has_value() ? nullptr : data.Mods;
 
     // Port-only (the Astra review's a3-2): a refusal's sentence for the player, when asked for.
     const auto say = [&why](std::string sentence)
@@ -944,6 +1000,7 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<s
     ClearLogArt();
 
     Play(std::move(played));
+    LayMods(mods);
     OpenGameFastFiles();
     // The copy opened again is read again when a match is on (closed, it no longer was, and the rest of the room read
     // the game folder, mods and all): the game's own data's alone, as a fan campaign's isn't the release's.
@@ -958,8 +1015,9 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<s
     MCRmlArt::GameDataChanged();
 
     const bool changed = InPlayId() == id;
-    SDL_Log("Campaign: the game's data changed to %s in %.1f ms",
-            InPlay().has_value() ? InPlay()->Name.c_str() : "the game's own",
+    SDL_Log("Campaign: the game's data changed to %s%s%s in %.1f ms",
+            InPlay().has_value() ? InPlay()->Name.c_str() : "the game's own", mods != nullptr ? " with " : "",
+            mods != nullptr ? MCMods::NamesText(mods->Names).c_str() : "",
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 
     // Its saves' folder couldn't be made (Play's log says why): the game's own data plays.
@@ -971,30 +1029,29 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id, MCOptionalRef<s
     return changed;
 }
 
-MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id,
-                                                   std::vector<MCScreenChange::MCPiece> then,
+MCScreenChange::MCPiece MCFanCampaign::ChangePiece(MCData data, std::vector<MCScreenChange::MCPiece> then,
                                                    std::function<void(const std::string&)> refused)
 {
-    const auto change = [id, then, refused]
+    const auto change = [data, then, refused]
     {
         std::string why;
 
-        if (Change(id, why))
+        if (Change(data, why))
         {
             MCScreenChange::RunNext(then);
             return;
         }
 
         SDL_Log("Campaign: the change to %s refused; its load or start left undone",
-                id.has_value() ? id->c_str() : "the game's own data");
+                data.Package.has_value() ? data.Package->c_str() : "the game's own data");
         refused(why);
     };
 
     return {.Part = ChangePart,
-            .Run = [id = std::move(id), then = std::move(then), change]
+            .Run = [data = std::move(data), then = std::move(then), change]
             {
                 // Its data in play already: the rest at once, the screen shown still fading out live.
-                if (InPlayId() == id)
+                if (InPlayData() == data)
                 {
                     MCScreenChange::RunNext(then);
                     return;
@@ -1011,6 +1068,11 @@ MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id
 void MCFanCampaign::Shown()
 {
     MCRmlArt::ReleaseChangedArt();
+
+    if (std::exchange(State().Loading, false))
+    {
+        MCMods::LoadEnds();
+    }
 }
 
 auto MCFanCampaign::PlayedScenarios(std::span<const std::string> scenarios, std::optional<uint32_t> last)
@@ -1101,12 +1163,17 @@ auto MCFanCampaign::MissionNow(std::span<const std::string> scenarios, int32_t n
 
 auto MCFanCampaign::Held() -> const std::optional<std::string>&
 {
+    return State().Held.Package;
+}
+
+auto MCFanCampaign::HeldData() -> const MCData&
+{
     return State().Held;
 }
 
 void MCFanCampaign::Hold()
 {
-    State().Held = InPlayId();
+    State().Held = InPlayData();
 }
 
 auto MCFanCampaign::Installed(const std::filesystem::path& gameFolder) -> std::vector<MCPackage>

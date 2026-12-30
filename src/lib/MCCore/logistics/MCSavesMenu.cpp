@@ -4,6 +4,7 @@
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCModsAsk.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCFanCampaign.h"
@@ -428,6 +429,7 @@ void MCSavesScreen::MakeModels(Rml::Context& context)
     model.Value("pickSaved", _PickSaved);
     model.Value("pickPoints", _PickPoints);
     model.Value("pickDate", _PickDate);
+    model.Value("pickMods", _PickMods);
     model.Value("forceShown", _ForceShown);
     model.Value("pickRemoved", _PickRemoved);
     model.Value("chosen", _Chosen);
@@ -931,6 +933,12 @@ void MCSavesScreen::ShowPick()
     }
 
     _PickShown = shown.has_value();
+    // SAVE GAME's "This save" has those the campaign plays with.
+    const std::shared_ptr<const MCModSet> held = _PickEyebrow.empty() ? nullptr : MCFanCampaign::HeldData().Mods;
+    _PickMods = !shown.has_value()        ? std::string()
+                : held != nullptr         ? MCMods::NamesText(held->Names)
+                : shown->Mods.has_value() ? MCMods::NamesText(shown->Mods->Names)
+                                          : std::string();
     // Its campaign named as CAMPAIGNS names it (SAVE GAME's "This save": the one played, of the data in play).
     const std::optional<std::string> shownPackage = !shown.has_value()     ? std::nullopt
                                                     : _PickEyebrow.empty() ? shown->Package
@@ -1337,9 +1345,24 @@ void MCSavesScreen::LeaveAndLoad(const std::string& name, const std::optional<st
         .Answered =
             [name, package]
         {
-            MCSaves::Game().MadeInMission(name, package)
-                ? MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused)
-                : MCMissionSave::LeaveForCampaign(name, package);
+            if (MCSaves::Game().MadeInMission(name, package))
+            {
+                MCMissionSave::Play(name, package, MCMissionSave::MCComesIn::Paused);
+                return;
+            }
+
+            const auto leave = [name, package](const std::shared_ptr<MCModsOpening>& opening)
+            { MCMissionSave::LeaveForCampaign(name, package, opening); };
+
+            if (const MCOptionalRef<const MCSaves::MCSave> picked = MCSaves::Game().Find(name, package);
+                picked.has_value())
+            {
+                MCModsAsk::BeforeLoad(picked->get(), false, leave, MCRmlFlow::MCOn::Mission);
+            }
+            else
+            {
+                leave(MCMods::Open());
+            }
         },
     });
 }
@@ -1360,17 +1383,39 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
     }
 
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
+    const auto load = [self, name, package](const std::shared_ptr<MCModsOpening>& opening)
+    {
+        if (const std::shared_ptr<MCRmlScreen> screen = self.lock(); screen != nullptr)
+        {
+            static_cast<MCSavesScreen&>(*screen).LoadWith(name, package, opening);
+        }
+    };
+
+    if (const MCOptionalRef<const MCSaves::MCSave> save = MCSaves::Game().Find(name, package); save.has_value())
+    {
+        MCModsAsk::BeforeLoad(save->get(), false, load);
+    }
+    else
+    {
+        load(MCMods::Open());
+    }
+}
+
+void MCSavesScreen::LoadWith(const std::string& name, const std::optional<std::string>& package,
+                             const std::shared_ptr<MCModsOpening>& opening)
+{
+    const std::weak_ptr<MCRmlScreen> self = weak_from_this();
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
     // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.
-    MCSavedGameLoad load = MCSaves::LoadSavedGameAhead(name, true);
+    MCSavedGameLoad load = MCSaves::LoadSavedGameAhead(name, true, opening);
     // Refused, the load's result stays "not loaded": LOAD GAME again, saying so.
     std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
     std::ranges::move(load.Job, std::back_inserter(then));
-    std::vector<MCScreenChange::MCPiece> job{
-        MCFanCampaign::ChangePiece(package, std::move(then), [](const std::string&) {})};
+    std::vector<MCScreenChange::MCPiece> job{MCMods::ChangePiece(
+        package, opening, std::move(then), [why = load.Why](const std::string& refused) { *why = refused; })};
     MCScreenFlow::Change(
         "load game",
-        [self, name, result = std::move(load.Result), why = std::move(load.Why)]
+        [self, name, opening, result = std::move(load.Result), why = std::move(load.Why)]
         {
             const std::shared_ptr<MCRmlScreen> screen = self.lock();
 
@@ -1384,6 +1429,7 @@ void MCSavesScreen::Load(const std::string& name, const std::optional<std::strin
 
             if (MCMainMenuModel::Played(name, *result))
             {
+                MCModsAsk::SayTakenOut(opening);
                 return;
             }
 

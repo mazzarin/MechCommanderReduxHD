@@ -51,6 +51,8 @@ namespace MCModPackage
 {
     /// <summary>What an author may say of a mod, in its folder.</summary>
     inline constexpr std::string_view FactsName = "mod.json";
+    /// <summary>The release's own copy of the game's files, in the game's folder.</summary>
+    inline constexpr std::string_view ReleaseFolder = "Redux/Release";
 
     /// <summary>The most files a mod has, those in its archives with them, and bytes unpacked.</summary>
     inline constexpr size_t MostFiles = 5000;

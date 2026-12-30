@@ -486,6 +486,12 @@
     <ClCompile Include="tests\ModPackageTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\ModsMenuTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\ModsTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MoverTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

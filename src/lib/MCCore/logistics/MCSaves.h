@@ -17,6 +17,7 @@ namespace MCMissionLogisticsBridge
 }
 
 #include "lib/MCOptionalRef.h"
+#include "logistics/MCMods.h"
 #include "main/MCFanCampaign.h"
 #include "mission/MCMissionScripts.h"
 #include "terrain/MCTacticalMapLayout.h"
@@ -50,9 +51,11 @@ public:
     /// Port-only (stage 9, step 2): the load of save <paramref name="name"/> (a campaign's .sav, or a single mission's
     /// .sol) begun (LOAD GAME's, the main menu's CONTINUE and PLAY, 1998's LOAD). Its first piece checks the save; one
     /// that can't be read, or that the load would refuse once begun (MCLogistics::RefusalAhead), is refused there, the
-    /// campaign playing kept.
+    /// campaign playing kept. Port-only (SPEC-mods.md): <paramref name="opening"/>, given and done before the job runs, may
+    /// have the save's bytes in place of its file's.
     /// </summary>
-    static MCSavedGameLoad LoadSavedGameAhead(std::string_view name, bool campaign);
+    static MCSavedGameLoad LoadSavedGameAhead(std::string_view name, bool campaign,
+                                              std::shared_ptr<const MCModsOpening> opening = {});
 
     /// <summary>
     /// Port-only (SPEC-mission-save.md): why the campaign save <paramref name="image"/> (its file's bytes), made as
@@ -172,6 +175,8 @@ public:
         bool AllTech = false;
         /// <summary>Port-only (SPEC-mission-save.md): the battle it was made in (<see cref="MCWhen::InMission"/>); none for a campaign's save.</summary>
         std::optional<MCInMission> InMission;
+        /// <summary>Port-only (SPEC-mods.md): the mods it was last played with; none for none.</summary>
+        std::optional<MCModsRecord> Mods;
 
         /// <summary>Port-only (the same): whether it's its campaign's (or single mission's) quick slot.</summary>
         bool IsQuick() const;
@@ -340,6 +345,8 @@ public:
         bool GamesOwn = false;
         /// <summary>Port-only (SPEC-mission-save.md): the battle it was made in; none for a campaign's save.</summary>
         std::optional<MCInMission> InMission;
+        /// <summary>Port-only (SPEC-mods.md): the mods it was last played with; none for none.</summary>
+        std::optional<MCModsRecord> Mods;
 
         bool operator==(const MCSettings&) const = default;
     };

@@ -33,7 +33,6 @@ namespace
     /// <summary>The kinds of loose file the release's own copy has all of: another in the game's folder is a player's.</summary>
     constexpr std::array<std::string_view, 6> ReleasedKinds = {".fit", ".csv", ".abl", ".abi", ".rsp", ".sol"};
     /// <summary>The release's own copy of its data (update/MCReleaseCopy.h), which nothing a player does changes.</summary>
-    constexpr std::string_view ReleaseFolder = "Redux/Release";
 
     /// <summary>The format of <see cref="FactsName"/> there is so far.</summary>
     constexpr uint64_t Format = 1;
@@ -478,7 +477,7 @@ std::expected<MCModBase, std::string> MCModBase::Open(const std::filesystem::pat
 {
     MCModBase base;
     std::error_code error;
-    const std::filesystem::path release = game / ReleaseFolder;
+    const std::filesystem::path release = game / MCModPackage::ReleaseFolder;
     // The release's own copy first: a mod put in the game's folder the old way isn't the game's.
     const std::array<std::filesystem::path, 2> folders = {release, game};
     std::map<std::string, std::filesystem::path> archives;

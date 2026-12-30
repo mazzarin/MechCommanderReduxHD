@@ -144,6 +144,7 @@ auto MCMissionLaunch::Begin(std::string_view scenario) -> std::optional<MCMissio
     launch.Mission = GlobalLog()->CurrentMission;
     launch.SoloFile = Solo ? std::optional(MCSaves::SoloOf(MissionName)) : std::nullopt;
     launch.Package = MCFanCampaign::InPlayId();
+    launch.Mods = MCFanCampaign::InPlayData().Mods;
     launch.Operation = mission.Operation;
     launch.Number = mission.Mission;
     launch.Title = mission.Title;
@@ -154,6 +155,11 @@ auto MCMissionLaunch::Begin(std::string_view scenario) -> std::optional<MCMissio
     launch.Campaign = std::move(*campaign);
     launch.Drop = *MCDeploy::KeptDrop();
     return launch;
+}
+
+auto MCMissionLaunch::PlayedData() const -> MCFanCampaign::MCData
+{
+    return Package.has_value() ? MCFanCampaign::MCData(Package) : MCFanCampaign::MCData(Mods);
 }
 
 auto MCMissionLaunch::TakeFiles() -> bool
@@ -268,7 +274,7 @@ auto MCMissionLaunch::From(const MCMissionSaveFile& file) -> std::expected<MCMis
 
 auto MCMissionLaunch::PutBackCampaign() const -> std::expected<void, std::string>
 {
-    if (std::string why; Package != MCFanCampaign::InPlayId() && !MCFanCampaign::Change(Package, why))
+    if (std::string why; !MCFanCampaign::Change(PlayedData(), why))
     {
         return std::unexpected(why);
     }

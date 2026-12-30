@@ -479,6 +479,8 @@ struct MCLogistics::MCCampaignReading
     std::string Results;
     /// <summary>Port-only (Redux HD): the save's bytes, its caller's while it reads; none for a save read from its file.</summary>
     std::span<const uint8_t> Image;
+    /// <summary>The same when the reading keeps them itself, over the frames it takes.</summary>
+    std::shared_ptr<const std::vector<uint8_t>> Held;
     MCTelemetry::MCRefusedLoad Read;
     MCPacketFile PacketFile;
     MCFitIniFile File;
@@ -576,10 +578,18 @@ auto MCLogistics::LoadCampaign(std::string_view saveName, std::string_view exten
 }
 
 auto MCLogistics::LoadCampaignPieces(std::string_view saveName, std::string_view extension, bool newCampaign,
-                                     bool loadForce, const std::shared_ptr<int32_t>& result)
+                                     bool loadForce, const std::shared_ptr<int32_t>& result,
+                                     std::shared_ptr<const std::vector<uint8_t>> image)
     -> std::vector<MCScreenChange::MCPiece>
 {
     const auto reading = std::make_shared<MCCampaignReading>(*this, saveName, extension, newCampaign, loadForce);
+
+    if (image != nullptr)
+    {
+        reading->Image = *image;
+        reading->Held = std::move(image);
+    }
+
     std::vector<MCScreenChange::MCPiece> pieces;
 
     // Each step a wait, done once its reading leaves nothing more: a step with more (the shop's mechs) goes on in the

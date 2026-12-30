@@ -193,6 +193,9 @@ public:
 
     bool OnKey(int key, int modifiers) override;
     void OnDestroy() override;
+    /// <summary>A press of LOAD on <paramref name="name"/>, once it's known which mods it plays with (SPEC-mods.md).</summary>
+    void LoadWith(const std::string& name, const std::optional<std::string>& package,
+                  const std::shared_ptr<MCModsOpening>& opening);
     void OnFrame() override;
 
     /// <summary>Port-only (Redux HD): whether SAVE's write runs (its result shows once it's done).</summary>
@@ -324,6 +327,8 @@ private:
     std::string _PickSaved;
     std::string _PickPoints;
     std::string _PickDate;
+    /// <summary>Port-only (SPEC-mods.md): the mods the save was last played with, by name; empty without any.</summary>
+    std::string _PickMods;
 };
 
 namespace MCSavesMenu

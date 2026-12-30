@@ -486,11 +486,13 @@ public:
     /// reading (the palette, the save, the force, the components, the mission, the shop, the inventory), for the job of
     /// a change from its press, so no frame holds the whole load. After the last, <paramref name="result"/> holds
     /// LoadCampaign's result; a refusal skips the steps after it. Dropped before the end (the change called off), it
-    /// leaves no campaign, as a refusal does.
+    /// leaves no campaign, as a refusal does. Port-only (SPEC-mods.md): read from <paramref name="image"/>, given: the
+    /// save's bytes made ready for other mods, not its file.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> LoadCampaignPieces(std::string_view saveName, std::string_view extension,
                                                             bool newCampaign, bool loadForce,
-                                                            const std::shared_ptr<int32_t>& result);
+                                                            const std::shared_ptr<int32_t>& result,
+                                                            std::shared_ptr<const std::vector<uint8_t>> image = {});
 
     /// <summary>
     /// Port-only (Redux HD): what the load of save <paramref name="saveName"/> (its settings, the first packet, in

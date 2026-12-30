@@ -844,7 +844,7 @@ auto MCLogistics::LeaveMatchAtMainMenu() -> void
         MCChatView::SetUnread(false);
 
         // Port-only (SPEC-campaigns.md): the campaign held's data under the main menu again (MCMainMenuScreen::OnShow).
-        if (MCFanCampaign::Change(MCFanCampaign::Held()))
+        if (MCFanCampaign::Change(MCFanCampaign::HeldData()))
         {
             MCFanCampaign::Shown();
         }

@@ -2701,7 +2701,7 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
     // Port-only (stage 7): over the remade main menu, at the recorded frames' windows.
     MCScreenInput::RealMove(0, 0);
     MCMenusPictures::CheckWindowFrames(*MCInput::Display(), "main_menu_reports_notice",
-                                       {0xed0dcb25, 0x80b1bf2f, 0xac0e0c35}, SettleMenusWindow);
+                                       {0x2766a7a3, 0xd9e6ad4b, 0x6f57768a}, SettleMenusWindow);
     REQUIRE(MCRemadeTest::Press(*notice, "yes"));
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCMainMenuScreens::MainOnTop());
@@ -2964,7 +2964,7 @@ TEST_CASE_ISOLATED("game: where the law wants consent the main menu asks, and CA
     // Port-only (stage 7): over the remade main menu, at the recorded frames' windows.
     MCScreenInput::RealMove(0, 0);
     MCMenusPictures::CheckWindowFrames(*MCInput::Display(), "main_menu_reports_question",
-                                       {0x8d3c4435, 0x2161bc58, 0x276d6caf}, SettleMenusWindow);
+                                       {0xcda41240, 0xde18752d, 0xb3878e7f}, SettleMenusWindow);
     REQUIRE(MCRemadeTest::Press(*question, "no"));
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCRemadeTest::OnTop<MCRmlScreen>() != question);

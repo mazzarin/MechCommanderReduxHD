@@ -1409,7 +1409,15 @@ namespace
                     continue;
                 }
 
-                const std::vector<MCModParts::MCColumn> columns = MCModParts::ColumnsOf(parts.Fields(part)[FormField]);
+                const std::vector<std::string> fields = parts.Fields(part);
+
+                // A save's change may be to a part that this release's list no longer has.
+                if (fields.size() <= FormField)
+                {
+                    continue;
+                }
+
+                const std::vector<MCModParts::MCColumn> columns = MCModParts::ColumnsOf(fields[FormField]);
                 const auto column = std::ranges::find(columns, change.Name, &MCModParts::MCColumn::Name);
 
                 if (column != columns.end())

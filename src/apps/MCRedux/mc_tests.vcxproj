@@ -962,6 +962,12 @@
     <CopyFileToFolders Include="..\..\res\ui\first_start.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\mods.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\mods.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\MCInstaller\MCSetupPlace.cpp">
@@ -1218,6 +1224,8 @@
     <ClCompile Include="tests\MissionSourceTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\ModPackageTests.cpp" />
+    <ClCompile Include="tests\ModsMenuTests.cpp" />
+    <ClCompile Include="tests\ModsTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />
     <ClCompile Include="tests\NameFilterTests.cpp" />

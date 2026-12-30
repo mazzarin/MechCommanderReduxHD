@@ -125,6 +125,9 @@ namespace MCMainMenuScreens
     /// </summary>
     void Play(MCRmlScreen& from, std::string name, bool campaign, std::string change,
               std::optional<std::string> package);
+    /// <summary>The same with its mods known (SPEC-mods.md): <paramref name="opening"/> made ready first.</summary>
+    void PlayWith(MCRmlScreen& from, std::string name, bool campaign, std::string change,
+                  std::optional<std::string> package, const std::shared_ptr<MCModsOpening>& opening);
 
     /// <summary>
     /// The panel's preparation, a piece a frame (made first, if it isn't): a change's job that shows it next (the

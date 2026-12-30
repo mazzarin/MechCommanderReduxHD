@@ -5,6 +5,8 @@
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCModsAsk.h"
+#include "logistics/MCModsMenu.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCSoloMenu.h"
@@ -55,6 +57,7 @@ namespace
     constexpr const char* SaveId = "save";
     constexpr const char* SoloId = "solo";
     constexpr const char* MultiplayerId = "multiplayer";
+    constexpr const char* ModsId = "mods";
     constexpr const char* PreferencesId = "preferences";
     constexpr const char* CinemaId = "cinema";
     constexpr const char* QuitId = "quit";
@@ -225,6 +228,7 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
             // Port-only (you, 6 Dec): SOLO MISSIONS, a screen of its own (logistics/MCSoloMenu), as CAMPAIGNS.
             OnClick(SoloId, [] { MCSoloMenu::Open(); });
             OnClick(MultiplayerId, [] { MCMainMenuScreens::SwapTo(MCMainPanel::Multiplayer); });
+            OnClick(ModsId, [] { MCModsMenu::Open(); });
             OnClick(PreferencesId, [] { MCScreenFlow::Open(MCMenuScreens::Preferences()); });
             OnClick(CinemaId, [this] { Cinema(); });
             OnClick(QuitId, [] { MCMainMenuScreens::AskQuit(); });
@@ -250,7 +254,7 @@ void MCMainMenuScreen::OnShow()
     // for good changes them as it lets that game go (MCLogistics::LeaveMatchAtMainMenu).
     if (_Panel != MCMainPanel::Main || MultiPlayer() == nullptr)
     {
-        if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::Held() : std::nullopt))
+        if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::HeldData() : MCFanCampaign::MCData()))
         {
             MCFanCampaign::Shown();
         }
@@ -411,6 +415,7 @@ void MCMainMenuScreen::OnFrame()
     // A look at the saves finished (Refresh's): shown again where it found a change.
     if (_Panel == MCMainPanel::Main)
     {
+        MCModsAsk::AfterClosing();
         MCSaves& saves = MCSaves::Game();
         saves.Update();
 
@@ -575,18 +580,48 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
         return;
     }
 
+    if (!campaign)
+    {
+        PlayWith(from, std::move(name), campaign, std::move(change), std::move(package), MCMods::Open());
+        return;
+    }
+
+    const MCOptionalRef<const MCSaves::MCSave> save = MCSaves::Game().Find(name, package);
+    const std::weak_ptr<MCRmlScreen> self = from.weak_from_this();
+    const auto play = [self, name, change, package](const std::shared_ptr<MCModsOpening>& opening)
+    {
+        if (const std::shared_ptr<MCRmlScreen> screen = self.lock(); screen != nullptr)
+        {
+            PlayWith(*screen, name, true, change, package, opening);
+        }
+    };
+
+    if (save.has_value())
+    {
+        MCModsAsk::BeforeLoad(save->get(), true, play);
+    }
+    else
+    {
+        play(MCMods::Open());
+    }
+}
+
+void MCMainMenuScreens::PlayWith(MCRmlScreen& from, std::string name, bool campaign, std::string change,
+                                 std::optional<std::string> package, const std::shared_ptr<MCModsOpening>& opening)
+{
     const std::weak_ptr<MCRmlScreen> self = from.weak_from_this();
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
     // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.
-    MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign);
+    MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign, opening);
     // Refused, the load's result stays "not loaded": the screen again, saying so.
     std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
     std::ranges::move(load.Job, std::back_inserter(then));
-    std::vector<MCScreenChange::MCPiece> job{
-        MCFanCampaign::ChangePiece(std::move(package), std::move(then), [](const std::string&) {})};
+    std::vector<MCScreenChange::MCPiece> job{MCMods::ChangePiece(std::move(package), opening, std::move(then),
+                                                                 [why = load.Why](const std::string& refused)
+                                                                 { *why = refused; })};
     MCScreenFlow::Change(
         std::move(change),
-        [self, name = std::move(name), result = std::move(load.Result), why = std::move(load.Why)]
+        [self, opening, name = std::move(name), result = std::move(load.Result), why = std::move(load.Why)]
         {
             const std::shared_ptr<MCRmlScreen> screen = self.lock();
 
@@ -599,6 +634,7 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
 
             if (MCMainMenuModel::Played(name, *result))
             {
+                MCModsAsk::SayTakenOut(opening);
                 return;
             }
 
