@@ -198,8 +198,8 @@ auto MCVfxAppearance::FrameDrawing(std::span<const uint8_t> frames) const -> MCF
     // OB-326 (fixed): a gas tower no script has turned on or off stood with the ground showing through it. At rest its one
     // frame is its animation's first shape, which leaves out all that moves; the original drew that shape alone. It's drawn
     // with the animation's first change, whole and unlit, as the tower turned off is. (Runway lights are made so too.)
-    const bool restsOnAnimation = CurrentState == MCActorState::Normal && CurrentSubState == NoSubState &&
-                                  !type.SubStates.empty() && VfxShapeCount(frames) > 1;
+    const bool restsOnAnimation = type.Scaled && CurrentState == MCActorState::Normal &&
+                                  CurrentSubState == NoSubState && !type.SubStates.empty() && VfxShapeCount(frames) > 1;
 
     if (!type.Delta || (numFrames < 2 && !restsOnAnimation))
     {
@@ -264,12 +264,12 @@ auto MCVfxAppearance::Render(int32_t depthFixup) -> int32_t
             ElementList().OpenGroup(depth, true);
             MCDeltaElement& element =
                 ElementList().Make<MCDeltaElement>(shape->FrameList(), static_cast<int32_t>(ScreenPos.X),
-                                                   static_cast<int32_t>(ScreenPos.Y), CurrentFrame, hazeTable);
+                                                   static_cast<int32_t>(ScreenPos.Y), DeltaFrame(), hazeTable);
             element.Glow = Glow;
             ElementList().Add(element);
 
-            // Port-only (sun shadows): a terrain-placed object (a swaying tree) casts its animation's first shape, its
-            // whole outline (the delta frames only change it), as its own shadow at dusk.
+            // Port-only (sun shadows): a terrain-placed object casts its animation's first shape as its own shadow at
+            // dusk: a swaying tree's whole outline (the delta frames only change it), a gas tower's without what moves.
             if (placed)
             {
                 const MCSceneLights::MCSunShadowPart part{shape->FrameList(), ScreenPos.X, ScreenPos.Y, 0};

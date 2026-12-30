@@ -634,7 +634,8 @@ TEST_CASE_ISOLATED("game: a knocked-over tree starts its fall as under the origi
 /// <summary>
 /// OB-326: a gas tower no script has turned on or off is drawn whole. Its one frame at rest is its animation's first
 /// shape, which leaves out all that moves: it's drawn with the animation's first change over it, as the tower's first
-/// frame of starting up is. Destroyed, its frame is whole and drawn alone.
+/// frame of starting up is. Destroyed, its frame is whole and drawn alone. At the view's edge, where it's drawn without
+/// an update, it's whole from the start of a state too. A type that isn't scaled rests as before.
 /// </summary>
 TEST_CASE_ISOLATED("game: a gas tower no script has turned on is drawn whole (OB-326)")
 {
@@ -675,16 +676,15 @@ TEST_CASE_ISOLATED("game: a gas tower no script has turned on is drawn whole (OB
         const uint8_t* Shapes = nullptr;
     };
 
-    const auto drawnIn = [&](MCActorState state, uint8_t subState)
+    // Of the draws made from the given one on.
+    const auto drawnFrom = [&](size_t first)
     {
-        tower->Appearance->SetTypeId(state, subState);
-        MCTestGame::RunFrame(FrameSeconds);
         const std::shared_ptr<MCShape> shape = tower->Appearance->CurrentShape.lock();
         REQUIRE(shape != nullptr);
         TowerDraws draws;
         draws.Shapes = shape->FrameList().data();
 
-        for (size_t i = 0; i < ElementList().MadeCount(); ++i)
+        for (size_t i = first; i < ElementList().MadeCount(); ++i)
         {
             const MCElement& element = ElementList().Made(i);
 
@@ -703,6 +703,21 @@ TEST_CASE_ISOLATED("game: a gas tower no script has turned on is drawn whole (OB
         return draws;
     };
 
+    const auto drawnIn = [&](MCActorState state, uint8_t subState)
+    {
+        tower->Appearance->SetTypeId(state, subState);
+        MCTestGame::RunFrame(FrameSeconds);
+        return drawnFrom(0);
+    };
+
+    const auto drawnAtEdgeIn = [&](MCActorState state, uint8_t subState)
+    {
+        tower->Appearance->SetTypeId(state, subState);
+        const size_t made = ElementList().MadeCount();
+        tower->RenderAtEdge();
+        return drawnFrom(made);
+    };
+
     const std::vector<int32_t> firstChange = {0};
     const TowerDraws atRest = drawnIn(MCActorState::Normal, NoSubState);
     CHECK(atRest.Changes == firstChange);
@@ -711,6 +726,17 @@ TEST_CASE_ISOLATED("game: a gas tower no script has turned on is drawn whole (OB
     const TowerDraws starting = drawnIn(MCActorState::Normal, StartingUp);
     CHECK(starting.Changes == firstChange);
     CHECK_EQ(starting.Shapes, atRest.Shapes);
+
+    CHECK(drawnAtEdgeIn(MCActorState::Normal, NoSubState).Changes == firstChange);
+    CHECK(drawnAtEdgeIn(MCActorState::Normal, StartingUp).Changes == firstChange);
+
+    bool& scaled = tower->Appearance->AppearType->Scaled;
+    REQUIRE(scaled);
+    scaled = false;
+    const TowerDraws unscaled = drawnIn(MCActorState::Normal, NoSubState);
+    scaled = true;
+    CHECK(unscaled.Changes.empty());
+    CHECK_EQ(unscaled.Alone, 1u);
 
     const TowerDraws destroyed = drawnIn(MCActorState::Destroyed, NoSubState);
     CHECK(destroyed.Changes.empty());

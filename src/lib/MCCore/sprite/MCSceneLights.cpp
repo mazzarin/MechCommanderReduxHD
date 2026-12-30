@@ -529,7 +529,7 @@ namespace
 
         const int32_t last = VfxShapeCount(table) - 1;
         const int32_t frame = drawing == MCVfxAppearance::MCFrameDrawing::Delta
-                                  ? std::min(appearance.CurrentFrame + 1, last)
+                                  ? std::min(appearance.DeltaFrame() + 1, last)
                                   : std::min(appearance.CurrentFrame, last);
         return DrawnShape{std::move(shape), table, frame};
     }
