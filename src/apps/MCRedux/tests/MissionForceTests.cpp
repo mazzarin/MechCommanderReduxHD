@@ -1184,6 +1184,22 @@ TEST_CASE("Mission force: a solo mission read back from its files has its force 
     CHECK_EQ(strangers.Shop.Units.size(), 1);
     CHECK_EQ(told("The player starts with 2 things that your copy cannot have. The first is \"Ghost\"."), 1);
     CHECK_EQ(told("The shop sells 2 things that your copy cannot have. The first is \"PMW02000\"."), 1);
+    CHECK_EQ(told("The shop gives"), 0);
+
+    // The game takes the last of a save's packets for the shop, and offers only the pilots there who are for hire.
+    const std::string hiring =
+        "FITini\r\n[Header]\r\nl NumGifts = 2\r\nl NumMechs = 0\r\nl NumVehicles = 0\r\nl NumComponants = 0\r\n"
+        "l NumWarriors = 3\r\n\r\n[Warrior0]\r\nst Profile = \"PMW00057\"\r\nl Status = 1\r\n\r\n"
+        "[Warrior1]\r\nst Profile = \"PMW00074\"\r\nl Status = 0\r\n\r\n[Warrior2]\r\nst Profile = \"PMW02001\"\r\n"
+        "l Status = -1\r\n\r\nFITend\r\n";
+    MCEditorTestFiles::WriteBytes(MCEditorTestGame::Found(game.SavesFolder() / std::format("{}.sol", RaidMap)),
+                                  MCEditorTestFiles::SaveOf({start, shop, "FITini\r\nFITend\r\n", hiring}));
+    REQUIRE(document.openMission(RaidMap, false, RaidMap));
+    const MCMissionSource last = missionOf(*document.map);
+    CHECK_EQ(last.Shop.Units.size(), 0);
+    CHECK((last.Shop.Pilots == std::vector<MCNamedCount>{{"MANTIS", 1}}));
+    CHECK_EQ(told("The shop sells"), 0);
+    CHECK_EQ(told("The shop gives the player 2 free things. Your copy does not have them."), 1);
 }
 
 TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and says what's too heavy")
