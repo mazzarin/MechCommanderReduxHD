@@ -513,18 +513,23 @@ namespace
     std::optional<DrawnShape> FrameDrawn(const MCVfxAppearance& appearance)
     {
         std::shared_ptr<MCShape> shape = appearance.CurrentShape.lock();
-        const MCVfxAppearance::MCFrameDrawing drawing = appearance.FrameDrawing();
 
-        if (shape == nullptr || !VfxIsShapeTable(shape->FrameList()) ||
-            drawing == MCVfxAppearance::MCFrameDrawing::Nothing)
+        if (shape == nullptr || !VfxIsShapeTable(shape->FrameList()))
         {
             return std::nullopt;
         }
 
         const std::span<const uint8_t> table = shape->FrameList();
+        const MCVfxAppearance::MCFrameDrawing drawing = appearance.FrameDrawing(table);
+
+        if (drawing == MCVfxAppearance::MCFrameDrawing::Nothing)
+        {
+            return std::nullopt;
+        }
+
         const int32_t last = VfxShapeCount(table) - 1;
         const int32_t frame = drawing == MCVfxAppearance::MCFrameDrawing::Delta
-                                  ? std::min(appearance.CurrentFrame + 1, last)
+                                  ? std::min(appearance.DeltaFrame() + 1, last)
                                   : std::min(appearance.CurrentFrame, last);
         return DrawnShape{std::move(shape), table, frame};
     }
