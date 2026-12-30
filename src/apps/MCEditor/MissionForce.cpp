@@ -471,6 +471,57 @@ namespace
         std::vector<ForceMistake> _mistakes;
     };
 
+    /// <summary>
+    /// What a save says of the units' places in their groups: one that no group has room for, whose number would be another
+    /// unit's, or a 'Mech that joins the player after a vehicle. The game finds that 'Mech's pilot by its place among all
+    /// that join, and stops as the mission starts. Empty when it takes them all.
+    /// </summary>
+    CString placesRefusal(EditorMap& map)
+    {
+        // By group, then by place in it, as the mission lists them.
+        std::optional<std::pair<int32_t, int32_t>> firstVehicle;
+        std::optional<std::pair<int32_t, int32_t>> lastMech;
+        const std::vector<MCUnitPlace> places = forceGroupsOf(map);
+        auto place = places.begin();
+
+        for (const EditorObject* const object : map.movers)
+        {
+            const auto& unit = static_cast<const MoverObject&>(*object);
+            const std::pair at(place->Group, place->Role);
+            ++place;
+
+            if (at.first < 0)
+            {
+                CString message;
+                message.Format(
+                    "No group has room for %s. A group with a unit that keeps its place takes no others. In the "
+                    "text of the mission, remove \"group\" and \"place in group\" from units of its side.",
+                    unit.name.empty() ? objectLibrary->moverName(unit.id) : unit.name.c_str());
+                return message;
+            }
+
+            if (!map.isJoiningUnit(unit))
+            {
+                continue;
+            }
+
+            if (objectIdClass(unit.id) == OBJECT_CLASS_MECH)
+            {
+                lastMech = (std::max)(lastMech, std::optional(at));
+            }
+            else
+            {
+                firstVehicle = (std::min)(firstVehicle.value_or(at), at);
+            }
+        }
+
+        return firstVehicle.has_value() && firstVehicle < lastMech
+                   ? "A 'Mech cannot join the player after a vehicle. In the text of the mission, remove \"group\" and "
+                     "\"place in group\" from the units that join. Then examine the numbers of these units in your "
+                     "script."
+                   : "";
+    }
+
     bool isSameFile(std::string_view a, std::string_view b)
     {
         return lower(a) == lower(b);
@@ -946,35 +997,9 @@ CString forceRefusal(EditorMap& map)
         return mistake->c_str();
     }
 
-    // The game finds the pilot of a 'Mech that joins by its place among all that join: the 'Mechs are the first. Only
-    // vehicles that keep their places are before one (MCGroupUnits).
-    int32_t firstVehicle = MCUnitGroupSize;
-    int32_t lastMech = -1;
-
-    for (const EditorObject* const object : map.movers)
+    if (const CString refusal = placesRefusal(map); !refusal.IsEmpty())
     {
-        const auto& unit = static_cast<const MoverObject&>(*object);
-
-        if (!map.isJoiningUnit(unit))
-        {
-            continue;
-        }
-
-        if (objectIdClass(unit.id) == OBJECT_CLASS_MECH)
-        {
-            lastMech = (std::max)(lastMech, unit.keptPlace.has_value() ? unit.keptPlace->Role : MCUnitGroupSize);
-        }
-        else if (unit.keptPlace.has_value())
-        {
-            firstVehicle = (std::min)(firstVehicle, unit.keptPlace->Role);
-        }
-    }
-
-    if (firstVehicle < lastMech)
-    {
-        return "A 'Mech cannot join the player after a vehicle. In the text of the mission, remove \"group\" and "
-               "\"place in group\" from the vehicles that join. Then examine the numbers of these units in your "
-               "script.";
+        return refusal;
     }
 
     const bool hasEquipment =

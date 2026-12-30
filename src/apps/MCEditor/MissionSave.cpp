@@ -836,18 +836,24 @@ bool EditorMap::isMatchMap() const
     return dynamic_cast<const MultiMap*>(this) != nullptr;
 }
 
-void EditorMap::assignForceGroups()
+std::vector<MCUnitPlace> forceGroupsOf(EditorMap& map)
 {
-    const std::vector<MCUnitToGroup> units = unitsToGroup(*this);
+    const std::vector<MCUnitToGroup> units = unitsToGroup(map);
     std::vector<MCUnitPlace> places = MCGroupUnits(units, MCUnitGroups);
 
     // A match map's mission numbers them without the gaps this leaves, and an order that names a unit by its group and
     // role is read by the mission's numbers. A single-player mission has them as they are.
-    if (isMatchMap())
+    if (map.isMatchMap())
     {
         places = MCMatchUnitPlaces(slotsOf(units, places));
     }
 
+    return places;
+}
+
+void EditorMap::assignForceGroups()
+{
+    const std::vector<MCUnitPlace> places = forceGroupsOf(*this);
     auto place = places.begin();
 
     for (EditorObject* object : movers)

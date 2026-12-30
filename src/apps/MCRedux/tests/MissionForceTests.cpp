@@ -653,6 +653,58 @@ TEST_CASE("Mission force: a save says so if a 'Mech would join the player after 
     CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 2)") +
                        JoiningUnit("friend", "Commando A", 114, R"(, "group": 1, "place in group": 1)")),
              "saved\n");
+
+    // The group is before the place in it, and those with no place of their own are in the third.
+    constexpr std::string_view Refused = "not saved\nA 'Mech cannot join the player after a vehicle.";
+    CHECK(savedWith(JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 2)") +
+                    JoiningUnit("friend", "Commando A", 114, R"(, "group": 2, "place in group": 1)"))
+              .starts_with(Refused));
+    CHECK(savedWith(JoiningUnit("van", "Harasser", 110) +
+                    JoiningUnit("friend", "Commando A", 114, R"(, "group": 5, "place in group": 1)"))
+              .starts_with(Refused));
+    CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110, R"(, "group": 2, "place in group": 1)") +
+                       JoiningUnit("friend", "Commando A", 114, R"(, "group": 1, "place in group": 2)")),
+             "saved\n");
+}
+
+/// <summary>
+/// A side has 32 groups, and one with a unit that keeps its place takes no others: a unit that none has room for would be
+/// in the mission at another's place.
+/// </summary>
+TEST_CASE("Mission force: a save says so if a unit has no group to go in")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-no-group");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+
+    const auto savedWith = [&](int32_t groups)
+    {
+        constexpr int32_t Row = 8;
+        MCMissionSource mission = MCReadMission(Raid).Mission;
+
+        for (int32_t group = 1; group <= groups; group++)
+        {
+            mission.Units.push_back({.Name = std::format("keeper {}", group),
+                                     .Type = "Harasser",
+                                     .At = {.Col = 100 + (group - 1) % Row * 3, .Row = 130 + (group - 1) / Row * 3},
+                                     .Group = group,
+                                     .PlaceInGroup = 1});
+        }
+
+        putMission(*document.map, mission);
+        return Saved(document, game, "crowd");
+    };
+
+    CHECK(savedWith(MCUnitGroups - 1).starts_with("saved\n"));
+    CHECK(savedWith(MCUnitGroups).starts_with("not saved\nNo group has room for fourth."));
 }
 
 /// <summary>

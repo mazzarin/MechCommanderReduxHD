@@ -8,6 +8,7 @@
 
 #include "mission/MCMissionSource.h"
 #include "mission/MCUnitEquipment.h"
+#include "network/MCMapUnits.h"
 
 class EditorMap;
 class MissionStock;
@@ -34,6 +35,12 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 
 /// <summary>What a save of <paramref name="map"/> says that <see cref="mistakesInForces"/> stop; empty for none.</summary>
 CString forceRefusal(EditorMap& map);
+
+/// <summary>
+/// The force group and place that a save gives each of <paramref name="map"/>'s units, in their order (MCGroupUnits), as the
+/// mission numbers them; a group of -1 for one that no group has room for.
+/// </summary>
+std::vector<MCUnitPlace> forceGroupsOf(EditorMap& map);
 
 /// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
