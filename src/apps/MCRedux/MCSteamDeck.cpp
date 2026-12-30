@@ -1179,7 +1179,8 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
     for (const MCAccount& account : accounts)
     {
         // The game's own name is the one it's added under: the game's only where Steam has it under no other.
-        std::vector<std::string> names = NamesInSteam(disk, account.Own, places.AppImage).value_or({});
+        std::vector<std::string> names =
+            NamesInSteam(disk, account.Own, places.AppImage).value_or(std::vector<std::string>());
 
         if (names.empty())
         {
@@ -1243,7 +1244,8 @@ std::expected<void, std::string> MCSteamDeck::TakeOut(MCUpdateDisk& disk, const 
     for (const MCAccount& account : Accounts(places))
     {
         const auto names = NamesInSteam(disk, account.Own, places.AppImage);
-        const auto entries = Change(disk, account, WithGameName(names.value_or({})), WithoutLayout);
+        const auto entries =
+            Change(disk, account, WithGameName(names.value_or(std::vector<std::string>())), WithoutLayout);
 
         if (!names || !entries)
         {
