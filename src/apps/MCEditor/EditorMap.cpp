@@ -38,6 +38,16 @@
 
 namespace
 {
+    /// <summary>Where a unit of the mission's rows stands, and its place in its group.</summary>
+    struct RowPlace
+    {
+        int32_t col = 0;
+        int32_t row = 0;
+        int32_t rotation = 0;
+        int32_t forceGroup = 0;
+        int32_t role = 0;
+    };
+
     /// <summary>The view projection (0x005287f4): the rows give view x, view y and depth.</summary>
     inline constexpr float VIEW_MATRIX[3][3] = {{0.707107008f, -0.707107008f, 0.0f},
                                                 {0.405580014f, 0.405580014f, -0.819151998f},
@@ -1808,6 +1818,38 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
     {
         unit.Open(dbOpenDynaset, sql, 0);
         unit.MoveFirst();
+        // Port-only (Redux HD): where each row's unit stands. One that joins the player is in the row of the place that the
+        // game puts it in (writeUnits), and stands in the one that has its own.
+        std::vector<RowPlace> standing;
+        std::vector<size_t> joining;
+        std::vector<bool> areVehicles;
+
+        while (!unit.IsEOF())
+        {
+            RowPlace& place = standing.emplace_back();
+            unitCell(&place.col, &place.row);
+            place.rotation = static_cast<int32_t>(unit.m_Rotation);
+            place.forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
+            place.role = static_cast<int32_t>(unit.m_Role);
+
+            if (MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment)) == MCMapSide::Player)
+            {
+                joining.push_back(standing.size() - 1);
+                areVehicles.push_back(unit.IsFieldNull(&unit.m_MechID) != FALSE);
+            }
+
+            unit.MoveNext();
+        }
+
+        const std::vector<RowPlace> written = standing;
+        const std::vector<size_t> places = MCJoiningPlaces(areVehicles);
+
+        for (size_t i = 0; i < joining.size(); i++)
+        {
+            standing[joining[i]] = written[joining[places[i]]];
+        }
+
+        unit.MoveFirst();
         // The variant of the last mech read, for a mech whose id doesn't give one.
         int32_t variant = 1;
         // Port: the unit each row made, null for none, as the orders are read in a second pass. The original looks for it on
@@ -1816,15 +1858,13 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
         while (!unit.IsEOF())
         {
-            int32_t col;
-            int32_t row;
-            unitCell(&col, &row);
+            const RowPlace& place = standing[made.size()];
             // Port-only (Redux HD): "Third" is a match map's third side.
             const int32_t listed = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
             const int32_t side = listed == MCMapSide::Player ? MCMapSide::Team1 : listed;
             const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
             const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
-            const uint32_t frame = objectLibrary->findMoverFrame(type, static_cast<int32_t>(unit.m_Rotation));
+            const uint32_t frame = objectLibrary->findMoverFrame(type, place.rotation);
 
             // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
             // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
@@ -1858,15 +1898,15 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
                     variant = 1;
                 }
 
-                mover = new MechObject(frame, col, row, side, variant);
+                mover = new MechObject(frame, place.col, place.row, side, variant);
             }
             else
             {
-                mover = new VehicleObject(frame, col, row, side);
+                mover = new VehicleObject(frame, place.col, place.row, side);
             }
 
-            mover->forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
-            mover->role = static_cast<int32_t>(unit.m_Role);
+            mover->forceGroup = place.forceGroup;
+            mover->role = place.role;
             // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
             // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
             // the time it comes in at, if the editor's script brings it in.

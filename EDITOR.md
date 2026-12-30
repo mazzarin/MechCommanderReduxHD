@@ -1914,7 +1914,7 @@ name of the type.
 | `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
 | `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it, and the mission can then have a maximum of 2 drop zones. If it is a 'Mech, its `"pilot file"` must be a pilot of the player. Without one, the editor selects a pilot of the player that has the nearest skill. | `false` |
 | `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
-| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. A unit with a `"unit file"` cannot have `"equipment"`. | None |
+| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. If the unit joins the player, the game reads its kind from this name: a vehicle must have a `V` in the name, and a 'Mech must have no `V`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
@@ -2684,8 +2684,8 @@ endfunction;
 - To find the number of a unit or a building, use the command [`show NAME`](#the-map-command). If you add or remove a
   unit or a building, these numbers can change. Then examine them again.
 - The number of a unit that joins the player changes with the number of lances that the player brings. Write
-  `JoiningUnits` for the first of these units, `JoiningUnits + 1` for the second, and so on. `show NAME` gives you the
-  words for each unit.
+  `JoiningUnits` for the first of these units, `JoiningUnits + 1` for the second, and so on. The 'Mechs are first, then
+  the vehicles. `show NAME` gives you the words for each unit.
 - In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after
   `if (isServer) then`.
 

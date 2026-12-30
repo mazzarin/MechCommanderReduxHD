@@ -535,6 +535,170 @@ TEST_CASE("Mission force: a 'Mech that joins the player has one of the player's 
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// <see cref="Raid"/> with <paramref name="units"/> too, and the two drop zones that leave a lance for those that join.
+    /// </summary>
+    std::string RaidWithJoining(std::string_view units)
+    {
+        return Replaced(Replaced(Raid, "[[100, 100], [103, 100], [106, 100]]", "[[100, 100], [103, 100]]"),
+                        R"("first": {)", std::format("{}\n    \"first\": {{", units));
+    }
+
+    /// <summary>A line of a mission's units: one of <paramref name="type"/> that joins the player.</summary>
+    std::string JoiningUnit(std::string_view name, std::string_view type, int32_t col, std::string_view more = "")
+    {
+        return std::format(R"("{}": {{ "type": "{}", "at": [{}, 124], "side": "allied", "comes in at": "asleep", )"
+                           R"("joins the player": true{} }},)",
+                           name, type, col, more);
+    }
+}
+
+/// <summary>
+/// The game knows a vehicle that joins the player from a 'Mech by the V in the name of its file
+/// (MCLogistics::WriteStartFile), the name of one a save makes too.
+/// </summary>
+TEST_CASE("Mission force: the file made for a unit that joins the player says which it is, a 'Mech or a vehicle")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    // A name with no V by chance is one in five for a vehicle's, and one with a V is one in five for a 'Mech's.
+    constexpr int32_t Tries = 10;
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-files");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    std::set<std::string> made;
+
+    for (int32_t number = 1; number <= Tries; number++)
+    {
+        // The parts a unit starts with are in its file, so each number of them makes another.
+        const std::string units =
+            JoiningUnit("friend", "Commando A", 110, std::format(R"(, "equipment": {{ "Machine Gun": {} }})", number)) +
+            JoiningUnit("van", "Harasser", 114, std::format(R"(, "equipment": {{ "Machine Gun": {} }})", number));
+        const MCMissionReading reading = MCReadMission(RaidWithJoining(units));
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        putMission(*document.map, reading.Mission);
+        REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+        const MCFitText fit(MissionFiles(game).at(std::format("{}.fit", Name)));
+
+        for (int32_t part = 1; fit.HasBlock(std::format("Part{}", part)); part++)
+        {
+            const std::string block = std::format("Part{}", part);
+            const std::string profile = Lower(fit.Value(block, "ObjectProfile").value_or(""));
+
+            if (Lower(fit.Value(block, "PlayerPart").value_or("")) != "true" || !profile.starts_with(OwnLetter))
+            {
+                continue;
+            }
+
+            made.insert(profile);
+            const bool isVehicle =
+                !MCFitText(MissionFiles(game).at(std::format("profiles/{}.fit", profile))).HasBlock("Head");
+            CHECK_EQ(std::format("{}: {}", profile, profile.contains('v')), std::format("{}: {}", profile, isVehicle));
+        }
+    }
+
+    CHECK(made.size() >= Tries);
+
+    // One the text names is to be as the game takes it.
+    const auto withFile = [](std::string_view type, std::string_view file)
+    {
+        MCMissionSource mission = MCReadMission(RaidWithJoining(JoiningUnit("friend", type, 110))).Mission;
+        UnitNamed(mission, "friend").UnitFile = file;
+        const std::vector<ForceMistake> mistakes = mistakesInForces(mission);
+        return mistakes.empty() ? std::string() : mistakes.front().what;
+    };
+
+    CHECK(withFile("Harasser", "PM101100").contains("is the wrong kind"));
+    CHECK(!withFile("Commando A", "PM101100").contains("is the wrong kind"));
+}
+
+/// <summary>
+/// The game finds a joining 'Mech's pilot by its place among all that join, so none may be after a vehicle. Those that keep
+/// their places, as a copy's with a script of its own do, may leave no room before them.
+/// </summary>
+TEST_CASE("Mission force: a save says so if a 'Mech would join the player after a vehicle that keeps its place")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-order");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    const std::string kept = JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 1)");
+    const std::string mech = JoiningUnit("friend", "Commando A", 114);
+    Put(document, game, RaidMap, RaidWithJoining(kept + mech));
+    CHECK(Saved(document, game, Name).starts_with("not saved\nA 'Mech cannot join the player after a vehicle."));
+
+    const auto savedWith = [&](const std::string& units)
+    {
+        putMission(*document.map, MCReadMission(RaidWithJoining(units)).Mission);
+        return Saved(document, game, Name);
+    };
+
+    CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110) + mech), "saved\n");
+    CHECK_EQ(savedWith(JoiningUnit("van", "Harasser", 110, R"(, "group": 1, "place in group": 2)") +
+                       JoiningUnit("friend", "Commando A", 114, R"(, "group": 1, "place in group": 1)")),
+             "saved\n");
+}
+
+/// <summary>
+/// The first and the last of a kind that join trade places as the game starts, so a save writes each in the other's row. A
+/// mission whose text can't be read opens from the rows, with each where it was.
+/// </summary>
+TEST_CASE("Mission force: units that join the player are where they were when a mission opens without its text")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "helpers";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-rows");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap,
+        RaidWithJoining(JoiningUnit("van", "Harasser", 110) + JoiningUnit("tank", "Bulldog", 114) +
+                        JoiningUnit("friend", "Commando A", 118) + JoiningUnit("other", "Commando W", 122)));
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+
+    const auto joining = [&document]
+    {
+        std::map<int32_t, std::string> units;
+
+        for (const MCMissionUnitSource& unit : missionOf(*document.map).Units)
+        {
+            if (unit.JoinsPlayer)
+            {
+                units[unit.At.Col] = unit.Type;
+            }
+        }
+
+        return units;
+    };
+
+    const std::map<int32_t, std::string> before = joining();
+    REQUIRE_EQ(before.size(), 4);
+    REQUIRE(std::filesystem::remove(game.TextPath(Name)));
+    REQUIRE(document.openMission(Name, false));
+    CHECK(joining() == before);
+}
+
 /// <summary>
 /// A unit's file may be one that a save made for a unit's equipment, and which the next save of its mission takes away. The
 /// text is to have the equipment instead; one that isn't equipment's stays as long as a unit names it.

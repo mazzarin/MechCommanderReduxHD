@@ -45,8 +45,25 @@ namespace
         return result;
     }
 
-    std::string ownNameOf(std::string_view text)
+    /// <summary>
+    /// What a file's name has for the game to take a unit that joins the player for a vehicle; without one, it's a 'Mech
+    /// (MCLogistics::WriteStartFile).
+    /// </summary>
+    constexpr char VEHICLE_LETTER = 'v';
+
+    bool isVehiclesName(std::string_view file)
     {
+        return lower(file).contains(VEHICLE_LETTER);
+    }
+
+    /// <summary>
+    /// The name of the profile <paramref name="text"/>. Of a unit that joins the player, it says which it is
+    /// (<paramref name="isVehicle"/>).
+    /// </summary>
+    std::string ownNameOf(std::string_view text, std::optional<bool> isVehicle)
+    {
+        // Not one of the digits.
+        constexpr char NoVehicleLetter = '_';
         uint64_t hash = MCFnvHash::Basis;
 
         for (const char letter : text)
@@ -60,6 +77,15 @@ namespace
         {
             name += OWN_DIGITS[hash % OWN_DIGITS.size()];
             hash /= OWN_DIGITS.size();
+        }
+
+        if (isVehicle == std::optional(true) && !isVehiclesName(name))
+        {
+            name.back() = VEHICLE_LETTER;
+        }
+        else if (isVehicle == std::optional(false))
+        {
+            std::ranges::replace(name, VEHICLE_LETTER, NoVehicleLetter);
         }
 
         return name;
@@ -116,9 +142,11 @@ namespace
 
         /// <summary>
         /// The name of the profile of a unit with <paramref name="equipment"/>, whose variant's is
-        /// <paramref name="stock"/>: that one where it has the same, or can't have what's asked.
+        /// <paramref name="stock"/>: that one where it has the same, or can't have what's asked. For one that joins the
+        /// player, <paramref name="isVehicle"/> as <see cref="ownNameOf"/> has it.
         /// </summary>
-        std::string make(const std::string& stock, const std::vector<MCNamedCount>& equipment)
+        std::string make(const std::string& stock, const std::vector<MCNamedCount>& equipment,
+                         std::optional<bool> isVehicle = std::nullopt)
         {
             const std::optional<std::string> text = _stock.profile(stock);
             std::optional<std::string> own =
@@ -131,7 +159,7 @@ namespace
 
             // The mark has a line of its own after the file's first, which its reader wants as it is.
             own->insert(own->find('\n') + 1, _mark + "\r\n");
-            std::string name = ownNameOf(*own);
+            std::string name = ownNameOf(*own, isVehicle);
 
             if (const CString path = profilePathOf(name); !std::ranges::contains(_files, path, &OwnFile::path))
             {
@@ -255,6 +283,17 @@ namespace
 
                 const std::string unitFile = std::format("units/{}/unit file", unit.Name);
                 checkFile(unitFile, unit.Name, unit.UnitFile, &MissionStock::hasProfile);
+
+                if (type.has_value() && unit.JoinsPlayer && !unit.UnitFile.empty() &&
+                    isVehiclesName(unit.UnitFile) == type->own.starts_with(MechFile))
+                {
+                    note(
+                        unitFile, unit.Name,
+                        std::format("the game takes a unit that joins the player for a vehicle if the name of its file "
+                                    "has a V, and for a 'Mech if not: \"{}\" is the wrong kind",
+                                    unit.UnitFile));
+                }
+
                 checkSaves(unitFile, unit.Name, unit.UnitFile);
                 checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
                           &MissionStock::hasPilot);
@@ -907,6 +946,37 @@ CString forceRefusal(EditorMap& map)
         return mistake->c_str();
     }
 
+    // The game finds the pilot of a 'Mech that joins by its place among all that join: the 'Mechs are the first. Only
+    // vehicles that keep their places are before one (MCGroupUnits).
+    int32_t firstVehicle = MCUnitGroupSize;
+    int32_t lastMech = -1;
+
+    for (const EditorObject* const object : map.movers)
+    {
+        const auto& unit = static_cast<const MoverObject&>(*object);
+
+        if (!map.isJoiningUnit(unit))
+        {
+            continue;
+        }
+
+        if (objectIdClass(unit.id) == OBJECT_CLASS_MECH)
+        {
+            lastMech = (std::max)(lastMech, unit.keptPlace.has_value() ? unit.keptPlace->Role : MCUnitGroupSize);
+        }
+        else if (unit.keptPlace.has_value())
+        {
+            firstVehicle = (std::min)(firstVehicle, unit.keptPlace->Role);
+        }
+    }
+
+    if (firstVehicle < lastMech)
+    {
+        return "A 'Mech cannot join the player after a vehicle. In the text of the mission, remove \"group\" and "
+               "\"place in group\" from the vehicles that join. Then examine the numbers of these units in your "
+               "script.";
+    }
+
     const bool hasEquipment =
         std::ranges::any_of(map.movers,
                             [](const EditorObject* object)
@@ -973,8 +1043,10 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
         }
 
         const std::string stock = unitProfileOf(unit);
+        const std::optional<bool> isVehicle =
+            map.isJoiningUnit(unit) ? std::optional(objectIdClass(unit.id) != OBJECT_CLASS_MECH) : std::nullopt;
 
-        if (std::string profile = making().make(stock, *unit.equipment); profile != stock)
+        if (std::string profile = making().make(stock, *unit.equipment, isVehicle); profile != stock)
         {
             own.ofUnits[&unit] = std::move(profile);
         }
