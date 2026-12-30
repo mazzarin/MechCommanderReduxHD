@@ -610,8 +610,11 @@ protected:
 
     static EscortBrain* escortOf(const EditorObject& unit);
 
-    /// <summary>What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it.</summary>
-    static std::string explained(const std::string& deed);
+    /// <summary>
+    /// What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it. A solo
+    /// mission has no teams.
+    /// </summary>
+    std::string explained(const std::string& deed) const;
 
     /// <summary>The check a line is in, ", under "if (isdead(x)) then""; empty for one in none.</summary>
     static std::string whereOf(const ScriptDifference& difference, const MissionScript& script);
@@ -639,7 +642,7 @@ protected:
     /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
     /// brings a unit in, and counts the rest in <paramref name="plain"/>.
     /// </summary>
-    static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain);
+    void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain) const;
 
     /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
     void noteAdded(std::vector<ScriptDifference> differences, const MissionScript& written);
