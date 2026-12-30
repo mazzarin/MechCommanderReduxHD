@@ -1376,6 +1376,9 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
         const bool unknown = id == NO_OBJECT_ID;
+        // A block or a vertex that no map has, which a damaged file can hold, isn't kept: a save goes by the blocks.
+        const bool isPlaced = block >= 0 && block < blocksPerRow * blocksPerRow && vertex >= 0 &&
+                              vertex < MAP_BLOCK_TILES * MAP_BLOCK_TILES;
         // One off the map, which a damaged file can hold, stopped the save at its block: the objects after it were lost.
         const bool onMap = cellCol >= 0 && cellCol < (maxRow + 1) * MAP_CELLS_PER_TILE && cellRow >= 0 &&
                            cellRow < (maxCol + 1) * MAP_CELLS_PER_TILE;
@@ -1390,7 +1393,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
 
             if (addObject(object.get(), true))
             {
-                if (!isMatchMap())
+                if (!isMatchMap() && isPlaced)
                 {
                     filePlaces.insert_or_assign(placedObject(*object),
                                                 FilePlace{.block = block,
@@ -1412,8 +1415,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         // objects of the match map Starbase).
         result = result && !unknown;
 
-        if (block >= 0 && block < blocksPerRow * blocksPerRow && vertex >= 0 &&
-            vertex < MAP_BLOCK_TILES * MAP_BLOCK_TILES)
+        if (isPlaced)
         {
             keptObjects.push_back({.fitId = objectNum,
                                    .offsetX = offsetX,

@@ -363,6 +363,20 @@ TEST_CASE("Finished map: a copy has the original's buildings and trees where the
     REQUIRE(document.openMap(game.MapPath(OwnMap), false));
     CHECK(saved() == original);
 
+    // A damaged file: one thing is in a block that no map has, and one is at a vertex that no block has. The rest stay.
+    const std::filesystem::path objects = game.TerrainFolder() / (std::string(OwnMap) + ".obj");
+    const std::string whole = Bytes(objects);
+    std::string damaged = whole;
+    PutInObject(damaged, 0, ObjectBlock, -1);
+    PutInObject(damaged, Many, ObjectVertex, 30000);
+    WriteBytes(objects, damaged);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    std::vector<std::string> lost;
+    std::ranges::set_difference(original, saved(), std::back_inserter(lost));
+    CHECK_EQ(lost.size(), 2);
+    WriteBytes(objects, whole);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+
     EditorTile* const tile = document.map->getTile(document.map->objects.front()->cellCol / MAP_CELLS_PER_TILE,
                                                    document.map->objects.front()->cellRow / MAP_CELLS_PER_TILE);
     REQUIRE(tile != nullptr);

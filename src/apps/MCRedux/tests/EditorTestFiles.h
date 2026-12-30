@@ -131,31 +131,47 @@ namespace MCEditorTestFiles
     /// <summary>What <see cref="ObjectPlaces"/>'s lines of an objective's flag start with: its number in the game.</summary>
     inline constexpr std::string_view ObjectiveFlag = "654:";
 
+    /// <summary>An object file's (.obj) records: where the first one's place in the file is, and a record's size.</summary>
+    inline constexpr size_t ObjectsStartAt = 4;
+    inline constexpr size_t ObjectSize = 11;
+    /// <summary>Which of a record's numbers its vertex and its block are.</summary>
+    inline constexpr size_t ObjectVertex = 3;
+    inline constexpr size_t ObjectBlock = 4;
+
+    /// <summary>
+    /// Writes <paramref name="value"/> for one of the numbers of the <paramref name="object"/>th record of the object file
+    /// <paramref name="bytes"/>.
+    /// </summary>
+    inline void PutInObject(std::string& bytes, size_t object, size_t number, int16_t value)
+    {
+        uint32_t first = 0;
+        std::memcpy(&first, bytes.data() + ObjectsStartAt, sizeof(first));
+        std::memcpy(bytes.data() + first + object * ObjectSize + number * sizeof(value), &value, sizeof(value));
+    }
+
     /// <summary>
     /// The buildings and trees of the object file (.obj) <paramref name="bytes"/> in order: each one's number in the game, its
     /// block, its vertex there and how far it is from that in the view.
     /// </summary>
     inline std::vector<std::string> ObjectPlaces(const std::string& bytes)
     {
-        constexpr size_t FirstRecordAt = 4;
-        constexpr size_t RecordSize = 11;
         std::vector<std::string> places;
         uint32_t first = 0;
 
-        if (bytes.size() < FirstRecordAt + sizeof(first))
+        if (bytes.size() < ObjectsStartAt + sizeof(first))
         {
             return places;
         }
 
-        std::memcpy(&first, bytes.data() + FirstRecordAt, sizeof(first));
+        std::memcpy(&first, bytes.data() + ObjectsStartAt, sizeof(first));
 
-        for (size_t at = first; at + RecordSize <= bytes.size(); at += RecordSize)
+        for (size_t at = first; at + ObjectSize <= bytes.size(); at += ObjectSize)
         {
             // Its number, the two offsets, the vertex and the block; the last byte is its look.
             std::array<int16_t, 5> record{};
             std::memcpy(record.data(), bytes.data() + at, sizeof(record));
-            places.push_back(
-                std::format("{}: block {}, vertex {}, {}, {}", record[0], record[4], record[3], record[1], record[2]));
+            places.push_back(std::format("{}: block {}, vertex {}, {}, {}", record[0], record[ObjectBlock],
+                                         record[ObjectVertex], record[1], record[2]));
         }
 
         std::ranges::sort(places);

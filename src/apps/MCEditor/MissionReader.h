@@ -242,9 +242,10 @@ protected:
 
     /// <summary>
     /// How the units of a solo mission's drop zone <paramref name="block"/>, on <paramref name="cell"/>, stand and how many
-    /// it takes, as they are; notes in <paramref name="hasDirections"/> ways the editor has none for.
+    /// it takes, as they are; notes in <paramref name="hasDirections"/> ways the editor has none for, and in
+    /// <paramref name="areNear"/> places further away than the text of a mission takes.
     /// </summary>
-    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections);
+    MCDropZoneFormation soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections, bool& areNear);
 
     /// <summary>
     /// The way <paramref name="block"/>'s units face, the first's; notes in <paramref name="isExact"/> units that face

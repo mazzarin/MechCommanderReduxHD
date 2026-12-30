@@ -1116,10 +1116,12 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
                 Put(script, "function init", Function);
                 Put(script, Returning, Call);
             });
-    // The same with counts that no mission has: it opens too, and soon.
+    // The same with counts that no mission has, and units that drop far off the map: it opens too, and soon.
     PutSolo(game, Damaged, AceHunt, AceHuntScript,
             [](std::string& mission, std::string&)
             {
+                Put(mission, "0\r\nf OffsetY0", "214748364");
+                Put(mission, "0\r\nf Rotation2", "-90000000");
                 const size_t count = mission.find('=', mission.find("NumParts")) + 1;
                 mission.replace(count, mission.find_first_of("\r\n", count) - count, " 2147483647");
                 Put(mission, "[Parts]", "[Elemental Carriers]\r\nl Carriers = 2147483647\r\n\r\n");
@@ -1150,6 +1152,12 @@ TEST_CASE("Solo read back: a solo mission opens by its save's name, and keeps th
 
     OpenSolo(document, Damaged);
     CHECK_EQ(document.map->movers.size(), 8);
+    CHECK(NotesOf(document).contains("Some units start too far from their drop zones."));
+    // Its text is one that the editor reads.
+    REQUIRE(document.saveAll(game.MapPath(CopyName), true));
+    REQUIRE(document.openMission(CopyName, false));
+    CHECK_EQ(document.missionText.mistakes.size(), 0);
+    CHECK_EQ(document.map->dropZones.size(), 2);
 }
 
 /// <summary>

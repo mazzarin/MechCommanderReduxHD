@@ -90,6 +90,7 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
     const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
     bool hasPlaces = true;
     bool hasDirections = true;
+    bool areNear = true;
 
     for (int32_t zone = 0; zone < limited(count, 0, mostZones, "The number of drop zones"); zone++)
     {
@@ -105,7 +106,7 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
         const MCDropZoneFormation formation =
             _map.isMatchMap()
                 ? MCDropZoneFormation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, hasPlaces)}
-                : soloZoneIn(block, *cell, hasDirections);
+                : soloZoneIn(block, *cell, hasDirections, areNear);
         mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
             {.At = *cell, .Formation = formation});
     }
@@ -118,6 +119,11 @@ void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
     if (!hasDirections)
     {
         note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
+    }
+
+    if (!areNear)
+    {
+        note("Some units start too far from their drop zones. Your copy puts them nearer.");
     }
 
     mission.MusicTrack =
@@ -306,7 +312,8 @@ int32_t MissionReader::squareIn(const std::string& block, bool& isExact)
     return 0;
 }
 
-MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections)
+MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MCMapCell& cell, bool& hasDirections,
+                                              bool& areNear)
 {
     bool isSquare = true;
     MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections), .Square = squareIn(block, isSquare)};
@@ -314,11 +321,19 @@ MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MC
                               "The number of units at a drop zone");
     MCScriptPlace middle;
     _map.cellToWorld(cell.Col, cell.Row, &middle.X, &middle.Y);
-    const auto whole = [](double place) { return static_cast<int32_t>(std::lround(place)); };
+    // How far a place is from another, as far as the text of a mission takes it.
+    const auto away = [&areNear](double place, double from, int32_t most)
+    {
+        const double near = (std::clamp)(place, from - most, from + most);
+        areNear = areNear && near == place;
+        return static_cast<int32_t>(std::lround(near) - std::lround(from));
+    };
+
     const double firstX = numberIn(block, "OffsetX", 0, 0.0);
     const double firstY = numberIn(block, "OffsetY", 0, 0.0);
-    formation.First = {.X = whole(_fit.number(block, "PositionX").value_or(middle.X) + firstX) - middle.X,
-                       .Y = whole(_fit.number(block, "PositionY").value_or(middle.Y) + firstY) - middle.Y};
+    constexpr int32_t Shift = MCMissionLimit::Shift;
+    formation.First = {.X = away(_fit.number(block, "PositionX").value_or(middle.X) + firstX, middle.X, Shift),
+                       .Y = away(_fit.number(block, "PositionY").value_or(middle.Y) + firstY, middle.Y, Shift)};
     // The file has no places for the units that the zone doesn't take.
     const MCDropZone::Square& square = MCDropZone::Squares[static_cast<size_t>(formation.Square)];
     MCDropZone::Square places = square;
@@ -330,7 +345,8 @@ MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MC
 
         if (x.has_value() && y.has_value())
         {
-            places[i] = {.X = whole(*x - firstX), .Y = whole(*y - firstY)};
+            places[i] = {.X = away(*x - firstX, 0.0, MCMissionLimit::FromFirst),
+                         .Y = away(*y - firstY, 0.0, MCMissionLimit::FromFirst)};
         }
     }
 
