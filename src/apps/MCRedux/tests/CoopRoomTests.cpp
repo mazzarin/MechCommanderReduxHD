@@ -9997,6 +9997,9 @@ namespace
     constexpr std::pair<int32_t, int32_t> TradeButton = {100, 97};
     constexpr std::pair<int32_t, int32_t> TradeMechsTab = {201, 126};
     constexpr std::pair<int32_t, int32_t> TradePilotsTab = {201, 195};
+    /// <summary>The inventory's tabs: 'Mechs, MechWarriors, components, vehicles.</summary>
+    constexpr std::array<std::pair<int32_t, int32_t>, MCClassicInventory::Tabs> TradeTabs = {
+        {TradeMechsTab, TradePilotsTab, {201, 281}, {201, 350}}};
     constexpr std::pair<int32_t, int32_t> TradeOwnRow = {100, 145};
     constexpr std::pair<int32_t, int32_t> TradeGiveSlot = {300, 80};
     constexpr std::pair<int32_t, int32_t> TradeGetSlot = {500, 80};
@@ -10012,6 +10015,20 @@ namespace
     constexpr std::pair<int32_t, int32_t> TradePayBack = {494, 104};
     constexpr std::pair<int32_t, int32_t> TradeBorrow = {583, 104};
     constexpr std::pair<int32_t, int32_t> TradeLease = {575, 160};
+
+    /// <summary>A spare vehicle, component and MechWarrior bought, beside the 'Mechs there are.</summary>
+    void BuyEachKind()
+    {
+        MCLogistics& logistics = *GlobalLog();
+        const std::shared_ptr<MCLogInventoryItem> part = MCStore::ListedParts().front();
+        std::shared_ptr<MCLogInventoryItem> spare;
+        REQUIRE(MCPlanningActions::BuyParts(*part, 1, MasterComponentList[part->MasterID].ResourcePoints, spare)
+                    .has_value());
+        MCStore::BuyVehicles(*logistics.PurVehicleList->Vehicles.front(), 1, 0);
+        REQUIRE(!logistics.WarriorList->Warriors.empty());
+        ResourcePoints = PlentyOfPoints;
+        Settle();
+    }
 
     void ClassicMove(std::pair<int32_t, int32_t> at)
     {
@@ -10110,6 +10127,35 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     ClassicClick(TradeMechsTab);
     ClassicMove(TradeOwnRow);
     CHECK((page.InfoTab() == MCClassicInventory::MCTab::Mechs));
+
+    // So have things of the other kinds: each on the table, pointed at with each tab open.
+    ClassicClick(TradeClear);
+    BuyEachKind();
+    REQUIRE_EQ(things(MCSide::Give) + things(MCSide::Get), size_t{0});
+
+    for (size_t kind = 0; kind < TradeTabs.size(); kind++)
+    {
+        ClassicClick(TradeTabs[kind]);
+        REQUIRE_EQ(static_cast<size_t>(page.ShownTab()), kind);
+        ClassicDrag(TradeOwnRow, TradeGiveSlot);
+        REQUIRE_EQ(things(MCSide::Give), size_t{1});
+
+        for (size_t open = 0; open < TradeTabs.size(); open++)
+        {
+            ClassicClick(TradeTabs[open]);
+            REQUIRE_EQ(static_cast<size_t>(page.ShownTab()), open);
+            ClassicMove(TradeGiveSlot);
+            CHECK_EQ(page.InfoTab().transform([](auto tab) { return static_cast<size_t>(tab); }), std::optional(kind));
+        }
+
+        TradeShot(std::format("labels-{}", kind), true);
+        ClassicClick(TradeClear);
+    }
+
+    ClassicClick(TradeMechsTab);
+    ClassicDrag(TradeOwnRow, TradeGiveSlot);
+    ClassicDrag(TradeTheirRow, TradeGiveSlot);
+    ClassicClick(TradeGiveUp);
 
     // TRADE offers it; CANCEL takes it back; CLEAR empties the table.
     ClassicClick(TradeMain);
