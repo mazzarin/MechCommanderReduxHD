@@ -326,10 +326,10 @@ MCDropZoneFormation MissionReader::soloZoneIn(const std::string& block, const MC
     // How far a place is from another, as far as the text of a mission takes it.
     const auto away = [&like](double place, double from, int32_t most)
     {
-        const double near = (std::clamp)(place, from - most, from + most);
-        like.areNear = like.areNear && near == place;
+        const double taken = (std::clamp)(place, from - most, from + most);
+        like.areNear = like.areNear && taken == place;
         like.areWhole = like.areWhole && place == std::trunc(place);
-        return static_cast<int32_t>(std::lround(near) - std::lround(from));
+        return static_cast<int32_t>(std::lround(taken) - std::lround(from));
     };
 
     const double zoneX = _fit.number(block, "PositionX").value_or(middle.X);
