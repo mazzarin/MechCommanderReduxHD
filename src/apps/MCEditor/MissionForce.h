@@ -63,6 +63,13 @@ struct OwnProfiles
     std::vector<OwnFile> files;
     /// <summary>The profile of each unit that has one of its own, by its name.</summary>
     std::map<const MoverObject*, std::string> ofUnits;
+
+    /// <summary>That of <paramref name="unit"/>; empty for its variant's.</summary>
+    std::string of(const MoverObject* unit) const
+    {
+        const auto found = ofUnits.find(unit);
+        return found != ofUnits.end() ? found->second : std::string();
+    }
 };
 
 /// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>

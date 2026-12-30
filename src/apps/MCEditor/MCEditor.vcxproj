@@ -224,6 +224,7 @@
     <ClCompile Include="MissionReadBack.cpp" />
     <ClCompile Include="MissionReader.cpp" />
     <ClCompile Include="MissionReaderBuildings.cpp" />
+    <ClCompile Include="MissionReaderCompare.cpp" />
     <ClCompile Include="MissionReaderObjectives.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
@@ -329,7 +330,9 @@
     <ClCompile Include="SaveBackup.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SaveName.cpp" />
+    <ClCompile Include="ScriptCarry.cpp" />
     <ClCompile Include="ScriptMistake.cpp" />
+    <ClCompile Include="ScriptOutline.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
@@ -337,6 +340,7 @@
     <ClCompile Include="SettingsPlayerDialog.cpp" />
     <ClCompile Include="ShopDialog.cpp" />
     <ClCompile Include="SingleView.cpp" />
+    <ClCompile Include="SoloReadBack.cpp" />
     <ClCompile Include="SplashDialog.cpp" />
     <ClCompile Include="SprayTreesTool.cpp" />
     <ClCompile Include="StartingForceDialog.cpp" />
@@ -710,7 +714,9 @@
     <ClInclude Include="SaveBackup.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SaveName.h" />
+    <ClInclude Include="ScriptCarry.h" />
     <ClInclude Include="ScriptMistake.h" />
+    <ClInclude Include="ScriptOutline.h" />
     <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />

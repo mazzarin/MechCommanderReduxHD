@@ -1822,7 +1822,8 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             int32_t row;
             unitCell(&col, &row);
             // Port-only (Redux HD): "Third" is a match map's third side.
-            const int32_t side = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
+            const int32_t listed = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
+            const int32_t side = listed == MCMapSide::Player ? MCMapSide::Team1 : listed;
             const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
             const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
             const uint32_t frame = objectLibrary->findMoverFrame(type, static_cast<int32_t>(unit.m_Rotation));
@@ -1872,6 +1873,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
             // the time it comes in at, if the editor's script brings it in.
             mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_Active != FALSE, unit.m_EntryTime);
+            mover->joinsPlayer = listed == MCMapSide::Player;
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.

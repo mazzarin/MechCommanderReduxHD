@@ -93,43 +93,31 @@ namespace
         return packets;
     }
 
-    std::vector<std::string> roomPacketsOf(const GameFileReader& read, std::string_view roomFile)
+    /// <summary>What the .fit of the mission <paramref name="name"/> says of its files; none without one that reads.</summary>
+    std::optional<FinishedMap> finishedMission(const std::string& name, const GameFileReader& read)
     {
-        const std::optional<std::vector<uint8_t>> bytes = roomFile.empty() ? std::nullopt : read(roomFile);
-        return bytes.has_value() ? packetsOf(*bytes) : std::vector<std::string>();
-    }
+        const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, name, FIT_EXTENSION);
 
-    /// <summary>A text in memory as the file MissionText::read takes.</summary>
-    class TextInMemory : public CStdioFile
-    {
-    public:
-        explicit TextInMemory(std::string_view text) : _text(text) {}
-
-        LPTSTR ReadString(LPTSTR line, UINT size) override
+        if (!fit.has_value())
         {
-            UINT length = 0;
-
-            while (length + 1 < size && _at < _text.size())
-            {
-                line[length++] = _text[_at];
-
-                if (_text[_at++] == '\n')
-                {
-                    break;
-                }
-            }
-
-            line[length] = '\0';
-            return length > 0 ? line : nullptr;
+            return std::nullopt;
         }
 
-        ULONGLONG GetPosition() const override { return _at; }
-        ULONGLONG GetLength() const override { return _text.size(); }
+        const FitText settings(*fit);
+        FinishedMap finished{.RoomFile = {},
+                             .Mission = name,
+                             .Terrain = settings.find("TerrainSystem", "TerrainFileName").value_or(name),
+                             .Title = {},
+                             .Script = scriptOf(settings, name)};
 
-    private:
-        std::string_view _text;
-        size_t _at = 0;
-    };
+        // The mission is read without a script that has no file's name, which is said then.
+        if (!isFileName(finished.Script))
+        {
+            finished.Script = name;
+        }
+
+        return isFileName(finished.Terrain) ? std::optional(std::move(finished)) : std::nullopt;
+    }
 
     /// <summary>Reads a finished match map's mission.</summary>
     class MatchReader : public MissionReader
@@ -204,7 +192,7 @@ namespace
         MCMissionSource settings()
         {
             MCMissionSource mission;
-            const std::vector<std::string> packets = roomPacketsOf(_read, _finished.RoomFile);
+            const std::vector<std::string> packets = savePacketsOf(_read, _finished.RoomFile);
             const std::string roomText = packets.empty() ? std::string() : packets.front();
             const FitText room(roomText);
 
@@ -248,16 +236,8 @@ namespace
                     cut(std::move(description), MCMissionLimit::Description, "The map's description"));
             }
 
-            // The areas' flags too: with its area read, a flag isn't a marker of the mission's own (missionOf).
-            for (const EditorObject* object : _map.objects)
-            {
-                if (isAreaFlag(object->id))
-                {
-                    mission.Markers.push_back({.Col = object->cellCol, .Row = object->cellRow});
-                }
-            }
-
-            readDropZones(mission);
+            readFlags(mission);
+            readDropZones(mission, TEAMS);
             return mission;
         }
 
@@ -278,86 +258,11 @@ namespace
             }
         }
 
-        /// <summary>The first half of the drop zones are team 1's, the rest team 2's: three each.</summary>
-        void readDropZones(MCMissionSource& mission)
-        {
-            constexpr int32_t MostZones = static_cast<int32_t>(TEAMS * MCMissionLimit::DropZones);
-            const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
-            bool hasPlaces = true;
-            bool hasDirections = true;
-
-            for (int32_t zone = 0; zone < limited(count, 0, MostZones, "The number of drop zones"); zone++)
-            {
-                const std::string block = std::format("DropZone{}", zone);
-                const std::optional<MCMapCell> cell = placeIn(block);
-
-                if (!cell.has_value())
-                {
-                    note("Drop zone {} is not on the map.", zone + 1);
-                    continue;
-                }
-
-                const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
-                                                    .Square = squareIn(block, hasPlaces)};
-                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
-                    {.At = *cell, .Formation = formation});
-            }
-
-            if (!hasPlaces)
-            {
-                note(
-                    "The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.");
-            }
-
-            if (!hasDirections)
-            {
-                note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
-            }
-
-            if (const int32_t tune = _fit.whole(MUSIC_BLOCK, "scenarioTuneNum"); tune != 0)
-            {
-                note("The mission plays music track {}. Your copy plays track 0.", tune);
-            }
-        }
-
         /// <summary>The briefings, straight onto the map.</summary>
         void readTexts()
         {
-            readBriefing(_match.missionText, TEAM_WORDS[0]);
-            readBriefing(_match.clanText, TEAM_WORDS[1]);
-        }
-
-        void readBriefing(MissionText& text, const TeamWords& words)
-        {
-            const std::string name = _fit.find(CAMPAIGN_BLOCK, words.briefingKey).value_or(std::string());
-            const std::optional<std::string> file = gameTextOf(_read, MISSIONS_FOLDER, name, {});
-            text = MissionText();
-
-            if (!file.has_value())
-            {
-                note("{}'s briefing file {} is missing.", sideName(words.side), inQuotes(name));
-                return;
-            }
-
-            if (isEditorsBriefing(*file))
-            {
-                TextInMemory lines(*file);
-                text.read(lines);
-            }
-            else
-            {
-                note("{}'s briefing {} has a different layout. The editor put all the text after the title in the "
-                     "dispatch.",
-                     sideName(words.side), inQuotes(name));
-                readPlainBriefing(text, plainText(*file));
-            }
-
-            const std::string whose = std::format("{}'s briefing", sideName(words.side));
-            cut(text.title, MCMissionLimit::Title, whose + "'s title");
-            cut(text.dispatch, MCMissionLimit::Briefing, whose);
-            cut(text.fireSupport, MCMissionLimit::Briefing, whose + "'s fire support");
-            cut(text.tacticalNotice, MCMissionLimit::Briefing, whose + "'s tactical warning");
-            cut(text.closing, MCMissionLimit::Briefing, whose + "'s tactical notice");
+            readBriefing(_match.missionText, TEAM_WORDS[0].briefingKey, sideName(TEAM_WORDS[0].side));
+            readBriefing(_match.clanText, TEAM_WORDS[1].briefingKey, sideName(TEAM_WORDS[1].side));
         }
 
         /// <summary>Whether <paramref name="checks"/> only send a message: "sendMessage(3,0); handleMessage;".</summary>
@@ -442,46 +347,6 @@ namespace
             const GameFileReader read = written->reader();
             const MissionScript script(read, WrittenMission::NAME);
             compareScripts(script, isWithout);
-        }
-
-        /// <summary>
-        /// The directions of the units that escort another, by the units' names. The 1998 editor's are its list's places, 0 to
-        /// 7, where the game takes degrees: a mission's text says all of those "ahead", and the map keeps the number.
-        /// </summary>
-        std::map<std::string, long> escortDirections() const
-        {
-            std::map<std::string, long> directions;
-
-            for (const EditorObject* const unit : _map.movers)
-            {
-                if (const auto* const escort = escortOf(*unit); escort != nullptr)
-                {
-                    directions[unit->name] = escort->direction.value;
-                }
-            }
-
-            return directions;
-        }
-
-        void keepDirections(const std::map<std::string, long>& directions)
-        {
-            for (const EditorObject* const unit : _map.movers)
-            {
-                const auto kept = directions.find(unit->name);
-                EscortBrain* const escort = kept != directions.end() ? escortOf(*unit) : nullptr;
-
-                if (escort != nullptr && MCEscortDirection::Of(static_cast<int32_t>(kept->second)) ==
-                                             MCEscortDirection::Of(static_cast<int32_t>(escort->direction.value)))
-                {
-                    escort->direction.value = kept->second;
-                }
-            }
-        }
-
-        static EscortBrain* escortOf(const EditorObject& unit)
-        {
-            UnitBrain* const brain = static_cast<const MoverObject&>(unit).brain;
-            return brain != nullptr && brain->type == BRAIN_ESCORT ? static_cast<EscortBrain*>(brain) : nullptr;
         }
 
         /// <summary>
@@ -586,285 +451,6 @@ namespace
             return numbers;
         }
 
-        /// <summary>What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it.</summary>
-        static std::string explained(const std::string& deed)
-        {
-            struct Meaning
-            {
-                std::string_view form;
-                std::string_view says;
-            };
-
-            static constexpr auto Meanings =
-                std::to_array<Meaning>({{"setobjectivestatus(?,success)", ", which meets team {}'s objective {}"},
-                                        {"setobjectivestatus(?,failed)", ", which fails team {}'s objective {}"},
-                                        {"objectcreate(?)", ", which brings a unit in"}});
-
-            for (const auto& [form, says] : Meanings)
-            {
-                if (const auto parts = partsOf(deed, form); parts.has_value())
-                {
-                    const std::string& number = parts->front();
-                    const size_t point = number.find('.');
-                    const std::string team = number.substr(0, point);
-                    const std::string place = point != std::string::npos ? number.substr(point + 1) : std::string();
-                    return std::vformat(says, std::make_format_args(team, place));
-                }
-            }
-
-            return {};
-        }
-
-        /// <summary>The check a line is in, ", under "if (isdead(x)) then""; empty for one in none.</summary>
-        static std::string whereOf(const ScriptDifference& difference, const MissionScript& script)
-        {
-            return difference.in != nullptr && difference.in->text.starts_with("if ") &&
-                           difference.in->text != "if isserver"
-                       ? std::format(", under {}", inQuotes(script.lines[difference.in->line].said))
-                       : std::string();
-        }
-
-        /// <summary>Adds the lines of <paramref name="deed"/> and what is in it, each once.</summary>
-        static void addLines(const ScriptDeed& deed, const ScriptDifference& difference,
-                             std::map<size_t, std::pair<const ScriptDeed*, const ScriptDifference*>>& lines)
-        {
-            lines.try_emplace(deed.line, &deed, &difference);
-
-            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
-            {
-                for (const ScriptDeed& one : *inside)
-                {
-                    addLines(one, difference, lines);
-                }
-            }
-        }
-
-        /// <summary>Says which of the script's lines the map maker wrote: what they do isn't in the mission.</summary>
-        void noteOwnLines(const std::vector<ScriptDifference>& differences)
-        {
-            std::map<size_t, std::pair<const ScriptDeed*, const ScriptDifference*>> own;
-
-            for (const ScriptDifference& difference : differences)
-            {
-                addLines(*difference.deed, difference, own);
-            }
-
-            std::erase_if(own,
-                          [this](const auto& line)
-                          {
-                              const auto& [deed, difference] = line.second;
-                              return isOfGone(deed->text) || (deed == difference->deed && isNoted(*difference));
-                          });
-            _result.IsScriptLost = _result.IsScriptLost || !own.empty();
-
-            if (own.size() > LINES_QUOTED)
-            {
-                const ScriptLine& first = _script.lines[own.begin()->first];
-                note("The editor cannot read {} of the {} lines in the script. Your copy will not have them. The first "
-                     "is {}: {}.",
-                     own.size(), _script.lines.size(), _script.placeOf(first), inQuotes(first.said));
-                return;
-            }
-
-            for (const auto& [index, found] : own)
-            {
-                const auto& [deed, difference] = found;
-                const ScriptLine& line = _script.lines[index];
-                note("The editor cannot read {}: {}{}{}. Your copy will not have it.", _script.placeOf(line),
-                     inQuotes(line.said), explained(deed->text),
-                     deed == difference->deed ? whereOf(*difference, _script) : std::string());
-            }
-        }
-
-        /// <summary>Whether a line is about a building that isn't there.</summary>
-        bool isOfGone(const std::string& deed) const
-        {
-            return !_gone.empty() && std::ranges::any_of(scriptWords(deed), [this](const std::string& word)
-                                                         { return _gone.contains(word); });
-        }
-
-        /// <summary>Says which checks ask for something else in <paramref name="written"/>, a save's script.</summary>
-        void noteChanged(const std::vector<ScriptChange>& changed, const MissionScript& written)
-        {
-            const size_t shown = changed.size() <= LINES_QUOTED ? changed.size() : 1;
-            _result.IsScriptLost = _result.IsScriptLost || !changed.empty();
-
-            for (const ScriptChange& change : std::span(changed).first(shown))
-            {
-                const ScriptLine& line = _script.lines[change.first->line];
-                const std::string own = inQuotes(line.said);
-                const std::string saved = inQuotes(written.lines[change.second->line].said);
-                note("At {}, the script says {}. Your copy says {}.", _script.placeOf(line), own,
-                     own != saved ? saved : "the same about another place or number");
-            }
-
-            if (shown < changed.size())
-            {
-                note("{} more checks in the script are different in your copy.", changed.size() - shown);
-            }
-        }
-
-        /// <summary>Says which lines a save writes in another order.</summary>
-        void noteMoved(const std::vector<ScriptDifference>& moved)
-        {
-            const size_t shown = moved.size() <= LINES_QUOTED ? moved.size() : 1;
-            _result.IsScriptLost = _result.IsScriptLost || !moved.empty();
-
-            for (const ScriptDifference& difference : std::span(moved).first(shown))
-            {
-                const ScriptLine& line = _script.lines[difference.deed->line];
-                const ScriptLine& before = _script.lines[difference.in->line];
-                note("At {}, {} comes after {}, {}. Your copy has them in the opposite order.", _script.placeOf(line),
-                     inQuotes(line.said), _script.placeOf(before), inQuotes(before.said));
-            }
-
-            if (shown < moved.size())
-            {
-                note("{} more lines of the script are in a different order in your copy.", moved.size() - shown);
-            }
-        }
-
-        /// <summary>Whether <paramref name="difference"/> is in a note of its own (<see cref="_noted"/>).</summary>
-        bool isNoted(const ScriptDifference& difference) const
-        {
-            const std::string& deed = difference.deed->text;
-            const std::string in = difference.in != nullptr ? difference.in->text : std::string();
-            return _noted.contains({in, deed}) || _noted.contains({in, deed.substr(0, deed.find('='))});
-        }
-
-        /// <summary>
-        /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
-        /// brings a unit in, and counts the rest in <paramref name="plain"/>.
-        /// </summary>
-        static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain)
-        {
-            for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
-            {
-                for (const ScriptDeed& one : *inside)
-                {
-                    if (explained(one.text).empty())
-                    {
-                        plain++;
-                    }
-                    else
-                    {
-                        deciding.push_back({.deed = &one, .in = &deed});
-                    }
-
-                    addInside(one, deciding, plain);
-                }
-            }
-        }
-
-        /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
-        void noteAdded(std::vector<ScriptDifference> differences, const MissionScript& written)
-        {
-            // A partial one goes with the objective a team has only while it is written.
-            std::erase_if(differences,
-                          [this](const ScriptDifference& difference)
-                          {
-                              const ScriptDeed& deed = *difference.deed;
-                              return deed.isPartial || isNoted(difference) || isOfUnnamed(deed);
-                          });
-            // A check only the save's has is one difference, whatever is in it.
-            const bool isQuotedWhole = differences.size() <= LINES_QUOTED;
-            std::vector<ScriptDifference> deciding;
-            size_t plainInside = 0;
-
-            for (const ScriptDifference& difference : differences)
-            {
-                addInside(*difference.deed, deciding, plainInside);
-            }
-
-            differences.insert(differences.end(), deciding.begin(), deciding.end());
-            _result.IsScriptLost =
-                _result.IsScriptLost || std::ranges::any_of(differences, [](const ScriptDifference& difference)
-                                                            { return !explained(difference.deed->text).empty(); });
-            // The same line for several buildings is said for the first.
-            struct Added
-            {
-                const ScriptDifference* first = nullptr;
-                size_t count = 0;
-            };
-
-            std::vector<Added> added;
-            std::map<std::string, size_t> places;
-
-            for (const ScriptDifference& difference : differences)
-            {
-                const std::string alike = withoutBuildings(difference.deed->text) + '\n' +
-                                          (difference.in != nullptr ? withoutBuildings(difference.in->text) : "");
-                const auto [place, isNew] = places.try_emplace(alike, added.size());
-
-                if (isNew)
-                {
-                    added.push_back({.first = &difference, .count = 0});
-                }
-
-                added[place->second].count++;
-            }
-
-            const auto quoted = [&written](const ScriptDifference& difference)
-            {
-                return std::format("{}{}{}", inQuotes(written.lines[difference.deed->line].said),
-                                   explained(difference.deed->text), whereOf(difference, written));
-            };
-
-            // Of many, those that meet or fail an objective or bring a unit in are each said, and the rest together.
-            if (!isQuotedWhole)
-            {
-                const auto isPlain = [](const Added& one) { return explained(one.first->deed->text).empty(); };
-                const auto plain = std::ranges::stable_partition(added, std::not_fn(isPlain));
-
-                if (plain.size() > 1)
-                {
-                    const size_t lines = std::transform_reduce(plain.begin(), plain.end(), plainInside, std::plus{},
-                                                               [](const Added& one) { return one.count; });
-                    note("Your copy adds {} lines to the script. The first is {}.", lines,
-                         quoted(*plain.front().first));
-                    added.erase(plain.begin(), plain.end());
-                }
-            }
-
-            for (const auto& [first, count] : added)
-            {
-                note("Your copy adds {} to the script{}.", quoted(*first),
-                     count > 1 ? std::format(", and {} like it for other buildings", count - 1) : std::string());
-            }
-        }
-
-        /// <summary><paramref name="deed"/> with "#" for each building.</summary>
-        static std::string withoutBuildings(const std::string& deed)
-        {
-            constexpr std::string_view Digits = "0123456789";
-            std::string text;
-
-            for (size_t at = 0; at < deed.size();)
-            {
-                text += deed[at];
-                at = deed[at] == '#' ? (std::min)(deed.find_first_not_of(Digits, at + 1), deed.size()) : at + 1;
-            }
-
-            return text;
-        }
-
-        /// <summary>Whether a line is about one of the ground's buildings the script says nothing of, which have a note.</summary>
-        bool isOfUnnamed(const ScriptDeed& deed) const
-        {
-            const std::vector<std::string> words = scriptWords(deed.text);
-
-            for (size_t word = 1; word < words.size(); word++)
-            {
-                if (words[word - 1] == "#" && _unnamed.contains(wholeNumberOf(words[word]).value_or(0)))
-                {
-                    return true;
-                }
-            }
-
-            const auto isIt = [this](const ScriptDeed& one) { return isOfUnnamed(one); };
-            return std::ranges::any_of(deed.then, isIt) || std::ranges::any_of(deed.otherwise, isIt);
-        }
-
         /// <summary>The room file's packet with the map's description.</summary>
         static constexpr size_t DESCRIPTION_PACKET = 1;
 
@@ -872,37 +458,46 @@ namespace
     };
 }
 
+std::vector<std::string> savePacketsOf(const GameFileReader& read, std::string_view file)
+{
+    const std::optional<std::vector<uint8_t>> bytes = file.empty() ? std::nullopt : read(file);
+    return bytes.has_value() ? packetsOf(*bytes) : std::vector<std::string>();
+}
+
 std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFileReader& read)
 {
-    const std::vector<std::string> packets = roomPacketsOf(read, roomFile);
+    const std::vector<std::string> packets = savePacketsOf(read, roomFile);
 
     if (packets.empty())
     {
         return std::nullopt;
     }
 
-    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}, .Script = {}};
     const FitText room(packets.front());
-    finished.Mission = room.find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
-    finished.Title = room.find(MULTIPLAYER_BLOCK, "LongMissionName").value_or(std::string());
-    const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, finished.Mission, FIT_EXTENSION);
+    std::optional<FinishedMap> finished =
+        finishedMission(room.find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string()), read);
 
-    if (!fit.has_value())
+    if (finished.has_value())
     {
-        return std::nullopt;
+        finished->RoomFile = roomFile;
+        finished->Title = room.find(MULTIPLAYER_BLOCK, "LongMissionName").value_or(std::string());
     }
 
-    const FitText settings(*fit);
-    finished.Terrain = settings.find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
-    finished.Script = scriptOf(settings, finished.Mission);
+    return finished;
+}
 
-    // The mission is read without a script that has no file's name, which is said then.
-    if (!isFileName(finished.Script))
+std::optional<FinishedMap> finishedSoloOf(const std::string& mission, std::string_view saveFile,
+                                          const GameFileReader& read)
+{
+    std::optional<FinishedMap> finished = finishedMission(mission, read);
+
+    if (finished.has_value())
     {
-        finished.Script = finished.Mission;
+        finished->RoomFile = saveFile;
+        finished->IsMatch = false;
     }
 
-    return isFileName(finished.Terrain) ? std::optional(std::move(finished)) : std::nullopt;
+    return finished;
 }
 
 std::optional<MissionReadBack> readMissionBack(EditorMap& map, DaoDatabase& database, const FinishedMap& finished,
@@ -910,10 +505,11 @@ std::optional<MissionReadBack> readMissionBack(EditorMap& map, DaoDatabase& data
 {
     const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, finished.Mission, FIT_EXTENSION);
 
-    if (!map.isMatchMap() || !fit.has_value())
+    if (map.isMatchMap() != finished.IsMatch || !fit.has_value())
     {
         return std::nullopt;
     }
 
-    return MatchReader(static_cast<MultiMap&>(map), database, finished, read, *fit).run();
+    return finished.IsMatch ? MatchReader(static_cast<MultiMap&>(map), database, finished, read, *fit).run()
+                            : readSoloMission(static_cast<SingleMap&>(map), database, finished, read, *fit);
 }

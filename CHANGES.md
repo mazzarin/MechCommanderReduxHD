@@ -438,12 +438,15 @@ adds are in the [README](README.md#what-redux-hd-adds).
   `--map check` say the file, the line and the mistake, and a mission isn't saved with one.
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
-  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there:
-  of a `.dpk`'s single-player mission, its map alone.
+  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there.
 - **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
+- **Redux HD.** The map editor opens the missions of the campaigns, the solo missions, and solo missions made in the 1998
+  editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. The parts of
+  their scripts that it has no settings for stay in the copy, word for word. See the
+  [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
 - **Redux HD.** The map editor has a **Campaign** box (File menu, and the start box): put your solo missions in order and
   in operations, see what's to put right, and write the file for players, with no text to write and no command.
 - **Redux HD.** Your own scripts: a mission's own part (`NAME_OWN.abi`) and a unit's own script stay as you wrote them when

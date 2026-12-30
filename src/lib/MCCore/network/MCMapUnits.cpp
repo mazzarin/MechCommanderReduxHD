@@ -8,11 +8,15 @@
 #include <format>
 #include <map>
 #include <numeric>
+#include <set>
+#include <tuple>
 
 namespace
 {
     /// <summary>No objective has a force group (1998's null objective).</summary>
     constexpr int32_t NoObjective = -1;
+    /// <summary>A group with units that keep their places in it.</summary>
+    constexpr int32_t KeptGroup = -2;
     /// <summary>No part id, for a unit in no group.</summary>
     constexpr int32_t NoPartId = -1;
     /// <summary>The players' commanders of a match (MCForces::MaxPlayerCommanders): its computer commanders come after.</summary>
@@ -23,7 +27,8 @@ namespace
     constexpr int32_t Team1Id = 0;
     constexpr int32_t Team2Id = 1;
     constexpr int32_t ThirdSideId = 3;
-    /// <summary>The mission's commanders: Team 1's on a match map, the enemy's, the allies' (and the third side's).</summary>
+    /// <summary>The mission's commanders: the player's (Team 1's on a match map), the enemy's, the allies' (and the third side's).</summary>
+    constexpr int32_t PlayersMissionCommander = 0;
     constexpr int32_t Team1MissionCommander = 0;
     constexpr int32_t EnemyMissionCommander = 1;
     constexpr int32_t AlliedMissionCommander = 2;
@@ -148,6 +153,8 @@ std::string_view MCUnitAlignmentOf(int32_t side)
             return MCUnitAlignment::Clan;
         case MCMapSide::Third:
             return MCUnitAlignment::Third;
+        case MCMapSide::Player:
+            return MCUnitAlignment::Player;
         default:
             return MCUnitAlignment::Other;
     }
@@ -171,6 +178,11 @@ int32_t MCUnitSideOf(std::string_view alignment)
         return MCMapSide::Team2;
     }
 
+    if (is(MCUnitAlignment::Player))
+    {
+        return MCMapSide::Player;
+    }
+
     return is(MCUnitAlignment::Third) ? MCMapSide::Third : MCMapSide::Team1;
 }
 
@@ -185,13 +197,35 @@ std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, i
 
     std::map<int32_t, std::vector<Group>> sides;
     std::vector<MCUnitPlace> places(units.size());
+    const auto groupsOf = [&](int32_t side) -> std::vector<Group>&
+    { return sides.try_emplace(UnitSide(side), static_cast<size_t>(std::max(groups, 0))).first->second; };
+    std::set<std::tuple<int32_t, int32_t, int32_t>> kept;
 
     for (size_t index = 0; index < units.size(); index++)
     {
         const MCUnitToGroup& unit = units[index];
-        std::vector<Group>& sideGroups =
-            sides.try_emplace(UnitSide(unit.Side), static_cast<size_t>(std::max(groups, 0))).first->second;
-        bool grouped = false;
+
+        if (unit.Kept.has_value() && unit.Kept->Group >= 0 && unit.Kept->Group < groups && unit.Kept->Role >= 0 &&
+            unit.Kept->Role < MCUnitGroupSize &&
+            kept.emplace(UnitSide(unit.Side), unit.Kept->Group, unit.Kept->Role).second)
+        {
+            Group& group = groupsOf(unit.Side)[static_cast<size_t>(unit.Kept->Group)];
+            group.Objective = KeptGroup;
+            group.Count++;
+            places[index] = *unit.Kept;
+        }
+    }
+
+    for (size_t index = 0; index < units.size(); index++)
+    {
+        const MCUnitToGroup& unit = units[index];
+        std::vector<Group>& sideGroups = groupsOf(unit.Side);
+        bool grouped = places[index].Group >= 0;
+
+        if (grouped)
+        {
+            continue;
+        }
 
         for (const int32_t objective : unit.Objectives)
         {
@@ -261,6 +295,8 @@ int32_t MCMissionUnitCommander(int32_t side, bool match)
             return EnemyMissionCommander;
         case MCMapSide::Third:
             return AlliedMissionCommander;
+        case MCMapSide::Player:
+            return PlayersMissionCommander;
         default:
             return match ? Team1MissionCommander : AlliedMissionCommander;
     }

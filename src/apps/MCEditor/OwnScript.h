@@ -38,6 +38,8 @@ struct OwnScript
 CString ownScriptPath(const CString& name);
 
 OwnScript ownScriptOf(const CString& name);
+/// <summary>The one whose file's text is <paramref name="script"/>.</summary>
+OwnScript ownScriptOfText(const std::string& script);
 /// <summary>
 /// The one the script of mission <paramref name="name"/> was made with at its last full save: what it includes and calls.
 /// </summary>

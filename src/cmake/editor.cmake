@@ -25,11 +25,11 @@ foreach(name BrushTool BuildingLooks BuildingSettingsEdit CampaignCheck Campaign
              MapDocumentMission MapDocumentRecovery MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
              MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MarkedMatch MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
-             OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionReader MissionReaderBuildings MissionReaderObjectives MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
+             OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionReader MissionReaderBuildings MissionReaderCompare MissionReaderObjectives MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary ObjectSettingsAction Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OrderEdit OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
-             PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName ScriptMistake SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape TakenReferences Thumbnail TileLibrary
+             PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName ScriptCarry ScriptMistake ScriptOutline SelectTool SoloReadBack SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape TakenReferences Thumbnail TileLibrary
              TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord UnitSettingsAction UnitSettingsEdit VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/packet portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)

@@ -56,6 +56,10 @@ struct ScriptNumbers
     std::set<size_t> leftOut;
     /// <summary>How many primary objectives the script counts for team 1 and team 2.</summary>
     std::array<int32_t, 2> primaries = {};
+    /// <summary>
+    /// Whether only the player captures buildings, so that whose a captured one is goes without saying: a solo mission's.
+    /// </summary>
+    bool isPlayerAlone = false;
 };
 
 /// <summary>Everything a script does, from its constants to its last line.</summary>

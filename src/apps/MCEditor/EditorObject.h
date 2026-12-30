@@ -95,6 +95,12 @@ public:
     /// </summary>
     std::vector<MCNamedCount> salvage;
     /// <summary>
+    /// Port-only (Redux HD): the script of a solo mission says nothing of the building, which is as the game has it (a turret
+    /// is the enemy's), or all it says is in the map's own part (OwnScript.h): 1998's campaigns have many. A save writes no
+    /// row for it nor for what it controls. Its links and its side are no longer left alone once they change in the editor.
+    /// </summary>
+    bool isLeftAlone = false;
+    /// <summary>
     /// Port-only (Redux HD): a building's name for the player who points at it, in UTF-8, in place of its type's; empty for
     /// that. In the mission's text alone too (BuildingLooks.h).
     /// </summary>

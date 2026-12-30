@@ -17,7 +17,7 @@ namespace
     template <typename Unit> auto valuesOf(Unit& unit)
     {
         return std::tie(unit.side, unit.rank, unit.paintScheme, unit.entryTime, unit.repairsAt, unit.focusFire,
-                        unit.script);
+                        unit.script, unit.pilotFile);
     }
 }
 

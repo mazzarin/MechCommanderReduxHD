@@ -99,6 +99,11 @@ std::string objectiveSettingsText(const Objective& objective)
         say("Unit Type: " + std::string(objective.unitType));
     }
 
+    if (kind == MCObjectiveKind::ByEvents && objective.isByScript)
+    {
+        say("Own Script");
+    }
+
     if (MCObjectiveMayCountWithdrawn(kind) && objective.withdrawnCount)
     {
         say("Withdrawn Count");

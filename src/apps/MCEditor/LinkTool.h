@@ -61,8 +61,8 @@ public:
     /// <remarks>0x0040be40, and inlined in the tool.</remarks>
     void record(const ControlLink& link, Change change);
     /// <summary>
-    /// Port-only (EB-086): keeps the side <paramref name="structure"/> has, which linking it is about to change, unless
-    /// its side is kept already (one drag can link it twice).
+    /// Port-only (EB-086): keeps the side <paramref name="structure"/> has, and whether it is left alone, which linking it is
+    /// about to change, unless they are kept already (one drag can link it twice).
     /// </summary>
     void recordSide(const EditorObject& structure);
 
@@ -71,6 +71,7 @@ public:
     {
         POINT cell;
         int32_t side;
+        bool isLeftAlone;
     };
 
     /// <summary>The records, in the order made (+0x18).</summary>
@@ -181,6 +182,11 @@ private:
     bool applyToControl(EditorMap& map, EditorObject& target);
     /// <summary>Takes <paramref name="target"/>, a control structure, with its links, made when it has none.</summary>
     void takeControl(EditorMap& map, const EditorObject& target);
+    /// <summary>
+    /// Port-only (Redux HD): has a save's script do again with <paramref name="structure"/> what it does with any other
+    /// (EditorObject::isLeftAlone).
+    /// </summary>
+    void takeOver(EditorObject& structure);
     /// <summary>Links <paramref name="target"/> to the control structure taken.</summary>
     /// <returns>false when that one is gone.</returns>
     bool linkToTaken(EditorMap& map, EditorObject& target);

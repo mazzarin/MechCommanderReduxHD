@@ -14,24 +14,46 @@ const ScriptCheck* MissionReader::checkOf(const MissionScript& script, const std
                                           int32_t objective) const
 {
     const std::string text = std::format("if(checkobjectivestatus({})==incomplete)then", objective);
+    const std::string decision = std::format("setobjectivestatus({},", objective);
+    const ScriptCheck* other = nullptr;
 
-    for (const ScriptCheck& check : checks)
+    const auto decides = [&](const auto& again, const ScriptCheck& check) -> bool
     {
-        if (script.lines[check.line].text == text && !onlyDecide(script, check.then))
-        {
-            return &check;
-        }
+        const auto inside = [&](const ScriptCheck& one) { return again(again, one); };
+        return script.lines[check.line].text.starts_with(decision) || std::ranges::any_of(check.then, inside) ||
+               std::ranges::any_of(check.otherwise, inside);
+    };
 
-        for (const std::vector<ScriptCheck>* const inside : {&check.then, &check.otherwise})
+    // A designer's own can come first, as "only two minutes left" does in a campaign's mission: it waits for the one that
+    // decides the objective.
+    const auto find = [&](const auto& again, const std::vector<ScriptCheck>& all) -> const ScriptCheck*
+    {
+        for (const ScriptCheck& check : all)
         {
-            if (const ScriptCheck* found = checkOf(script, *inside, objective); found != nullptr)
+            if (script.lines[check.line].text == text && !onlyDecide(script, check.then))
             {
-                return found;
+                if (decides(decides, check))
+                {
+                    return &check;
+                }
+
+                other = other != nullptr ? other : &check;
+            }
+
+            for (const std::vector<ScriptCheck>* const inside : {&check.then, &check.otherwise})
+            {
+                if (const ScriptCheck* found = again(again, *inside); found != nullptr)
+                {
+                    return found;
+                }
             }
         }
-    }
 
-    return nullptr;
+        return nullptr;
+    };
+
+    const ScriptCheck* const found = find(find, checks);
+    return found != nullptr ? found : other;
 }
 
 void MissionReader::readObjectives(const std::vector<ScriptCheck>& checks)
@@ -63,6 +85,11 @@ void MissionReader::readObjectives(const std::vector<ScriptCheck>& checks)
             read.reset();
         }
 
+        if (read == nullptr)
+        {
+            read = unreadObjective(objective);
+        }
+
         isPreviousRead = read != nullptr;
 
         if (read == nullptr)
@@ -84,6 +111,7 @@ void MissionReader::readObjectives(const std::vector<ScriptCheck>& checks)
         }
 
         read->primary = isPrimary;
+        readMore(*read, objective, check != nullptr ? MCOptionalRef<const ScriptCheck>(*check) : std::nullopt);
         _map.addObjective(read.release());
         _objectives[static_cast<size_t>(objective)] =
             _put[team] < MCMissionLimit::Objectives ? objectiveName(team, _put[team]) : std::string();
@@ -95,6 +123,11 @@ void MissionReader::readObjectives(const std::vector<ScriptCheck>& checks)
         note("Objective {} has a marker at {}, but no target. Your copy will not have the marker.", objective + 1,
              placeName(marker));
     }
+}
+
+std::unique_ptr<Objective> MissionReader::unreadObjective(int32_t /*objective*/)
+{
+    return nullptr;
 }
 
 std::unique_ptr<Objective> MissionReader::readObjective(const ScriptCheck& check, size_t team, int32_t number,
@@ -381,7 +414,8 @@ bool MissionReader::isBuildingAsked(std::string_view asks, std::string_view fail
     {
         action.kind = MCObjectiveKind::DestroyBuildings;
     }
-    else if (asks == std::format("if((iscaptured(x)==1)and(objectside(x)=={}))then", team.sideWord) &&
+    else if ((asks == std::format("if((iscaptured(x)==1)and(objectside(x)=={}))then", team.sideWord) ||
+              (!_map.isMatchMap() && asks == "if(iscaptured(x)==1)then")) &&
              fails == std::format("if(({})or(getobjectdamage(x)>99))then", TIME_IS_UP))
     {
         action.kind = MCObjectiveKind::CaptureBuildings;

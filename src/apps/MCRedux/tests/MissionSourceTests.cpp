@@ -496,6 +496,8 @@ namespace
                 building.Animation = pick(MCMissionLimit::Animations + 1);
             }
 
+            building.IsLeftAlone = !match && pick(4) == 0;
+
             mission.Buildings.push_back(building);
         }
 
@@ -584,7 +586,37 @@ namespace
             }
 
             unit.Orders = someOrders(false);
+            unit.UnitFile = !unit.Equipment.has_value() && pick(4) == 0 ? "PM207350" : "";
+            unit.PilotFile = pick(4) == 0 ? "PMW00339" : "";
+
+            if (!match)
+            {
+                unit.Group = pick(3) == 0 ? 1 + pick(MCMissionLimit::Groups) : 0;
+                unit.PlaceInGroup = unit.Group > 0 ? 1 + pick(MCMissionLimit::UnitsInGroup) : 0;
+            }
+
+            if (!match && i < MCUnitsForPlayer && pick(4) == 0)
+            {
+                unit.JoinsPlayer = true;
+                unit.Side = MCMapSide::Team1;
+                unit.Entry = MCUnitEntry::Asleep;
+            }
+
             mission.Units.push_back(unit);
+        }
+
+        if (!match)
+        {
+            mission.MusicTrack = pick(MCMissionLimit::MusicTracks + 1);
+
+            for (int32_t i = pick(3); i > 0; i--)
+            {
+                mission.TrainCars.push_back({.File = "engine",
+                                             .Train = 1 + pick(MCMissionLimit::Trains),
+                                             .X = pick(MCMissionLimit::FromMiddle),
+                                             .Y = -pick(MCMissionLimit::FromMiddle),
+                                             .Rotation = pick(MCMissionLimit::Rotation)});
+            }
         }
 
         mission.Markers.assign(static_cast<size_t>(pick(3)), cell());
@@ -646,6 +678,7 @@ namespace
                     objective.Number = pick(2);
                 }
 
+                objective.IsByScript = objective.Do == MCObjectiveKind::ByEvents && pick(2) == 0;
                 objective.TimeLimit = mission.TimeLimit > 0 ? 0 : pick(3) * 60;
                 objective.Reward = match ? 0 : pick(3) * 1000;
                 objective.Primary = pick(2) == 0;
@@ -1152,6 +1185,12 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
                                           "\"b\" can't happen: it waits for \"a\", which can't\n"
                                           "No event decides objective 1 of team 1\n");
 
+    // One that a script of the map's own decides waits for no event.
+    std::string scripted(Text);
+    constexpr std::string_view First = "[{ \"do\": \"decided by events\" }";
+    scripted.replace(scripted.find(First), First.size(), "[{ \"do\": \"decided by events\", \"own script\": true }");
+    CHECK(!warnings(scripted).contains("No event decides"));
+
     // Without a time limit any time comes.
     std::string endless(Text);
     constexpr std::string_view Left = "\"time left\": \"1:00\"";
@@ -1448,6 +1487,59 @@ TEST_CASE("a match option written in capitals changes and goes as any other")
     CHECK(MCReadMission(MCMissionText(mission, text)).Mission == mission);
     CHECK_EQ(MistakesWith(R"({ "sensors": "off", "most skilled pilot": "veteran" })", "false"),
              "14: \"match options\" must be { \"name\": \"value\" }");
+}
+
+/// <summary>What a mission of the game's campaigns has that no box of the map editor sets.</summary>
+TEST_CASE("a single-player mission's train, music and special units are read, and their mistakes told")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "music track": 5,
+  "units": {
+    "ace": {
+      "type": "Mad Cat A", "at": [31, 341], "side": "enemy", "unit file": "PM207350", "pilot file": "PMW00339",
+      "group": 12, "place in group": 5
+    },
+    "raven": {
+      "type": "Raven J", "at": [41, 341], "side": "allied", "comes in at": "asleep", "joins the player": true
+    }
+  },
+  "train cars": [{ "file": "engine", "x": -640, "y": 1280, "rotation": 90 }]
+}
+)";
+    const auto mistakesWith = [Text](std::string_view from, std::string_view to)
+    {
+        std::string changed(Text);
+        changed.replace(changed.find(from), from.size(), to);
+        std::string said;
+
+        for (const MCTextMistake& mistake : MCReadMission(changed).Mistakes)
+        {
+            said += mistake.What + "\n";
+        }
+
+        return said;
+    };
+
+    const MCMissionReading reading = MCReadMission(Text);
+    CHECK_EQ(mistakesWith("solo", "solo"), "");
+    REQUIRE_EQ(reading.Mission.Units.size(), 2);
+    CHECK_EQ(reading.Mission.MusicTrack, 5);
+    CHECK_EQ(reading.Mission.Units[0].UnitFile, "PM207350");
+    CHECK_EQ(reading.Mission.Units[0].Group, 12);
+    CHECK(reading.Mission.Units[1].JoinsPlayer);
+    REQUIRE_EQ(reading.Mission.TrainCars.size(), 1);
+    CHECK_EQ(reading.Mission.TrainCars[0].X, -640);
+    CHECK_EQ(reading.Mission.TrainCars[0].Train, 1);
+
+    // Only a unit of the player's own side that waits asleep can join, and one's equipment is its file's.
+    CHECK(mistakesWith("\"side\": \"allied\"", "\"side\": \"enemy\"").contains("joins the player"));
+    CHECK(mistakesWith("\"asleep\"", "\"1:00\"").contains("joins the player"));
+    CHECK(mistakesWith("\"group\": 12,", "\"group\": 12, \"equipment\": { \"C ER PPC\": 1 },").contains("unit file"));
+    CHECK(!mistakesWith("\"music track\": 5", "\"music track\": 6").empty());
+    CHECK(!mistakesWith("\"place in group\": 5", "\"place in group\": 13").empty());
+    CHECK(!mistakesWith("\"x\": -640", "\"x\": -640000").empty());
 }
 
 TEST_CASE("any mission's text reads back as the mission, new or written over another's")

@@ -215,7 +215,9 @@ namespace
         for (const EditorObject* object : map.movers)
         {
             const auto& mover = static_cast<const MoverObject&>(*object);
-            units.push_back({.Side = mover.side, .Objectives = objectivesNaming(map, mover)});
+            units.push_back({.Side = map.isMatchMap() ? mover.side : mover.sideInMission(),
+                             .Objectives = objectivesNaming(map, mover),
+                             .Kept = map.isMatchMap() ? std::nullopt : mover.keptPlace});
         }
 
         return units;
@@ -561,7 +563,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         {
             auto* mover = static_cast<MoverObject*>(object);
 
-            if (MCUnitSideOf(MCUnitAlignmentOf(mover->side)) == side)
+            if (MCUnitSideOf(MCUnitAlignmentOf(mover->sideInMission())) == side)
             {
                 ordered.push_back(mover);
             }
@@ -592,7 +594,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.m_ActivationDelay = 0.0;
         unit.m_ActivationRadius = 0.0;
         unit.m_Active = MCUnitIsAwake(mover.entryTime) ? TRUE : FALSE;
-        unit.m_Alignment = std::string(MCUnitAlignmentOf(mover.side)).c_str();
+        unit.m_Alignment = std::string(MCUnitAlignmentOf(mover.sideInMission())).c_str();
         unit.m_ForceGroup = mover.forceGroup + 1;
         // Port-only (Redux HD): a unit not in play from the start, and when it comes in (1998's editor's were all in
         // play).
@@ -645,6 +647,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     }
 
     warriors << "FITend\n";
+    writeTrains(database, missionId);
 
     // Port-only (Redux HD): the orders are numbered as the rows are, and the mission FIT that numbers the warriors is
     // written from the rows by a full save only; a Quick Save leaves the orders the last full save wrote beside it, so
@@ -673,6 +676,60 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     }
 
     return true;
+}
+
+std::optional<int32_t> vehicleOfFile(DaoDatabase& database, std::string_view file)
+{
+    CString name(std::string(file).c_str());
+    // Quoted for the filter.
+    name.Replace("'", "''");
+    DaoRecordset vehicles(&database);
+    vehicles.Open(dbOpenDynaset, "SELECT * FROM [Vehicles]", 0);
+
+    if (name.IsEmpty() || !vehicles.FindFirst("[FITFileName] = '" + name + "'"))
+    {
+        return std::nullopt;
+    }
+
+    COleVariant number = vehicles.GetFieldValue("VehicleID");
+    number.ChangeType(VT_I4);
+    return number.lVal;
+}
+
+void SingleMap::writeTrains(DaoDatabase& database, long missionId)
+{
+    std::map<int32_t, int32_t> cars;
+
+    for (const MCMissionTrainCar& car : trainCars)
+    {
+        const std::optional<int32_t> vehicle = vehicleOfFile(database, car.File);
+
+        if (!vehicle.has_value())
+        {
+            ThrowDaoException(std::format("The editor has no train car {}.", car.File).c_str());
+        }
+
+        UnitRecord row(&database);
+        row.Open(dbOpenDynaset, nullptr, 0);
+        row.AddNew();
+        row.m_ActivationDelay = 0.0;
+        row.m_ActivationRadius = 0.0;
+        row.m_Active = TRUE;
+        row.m_Alignment = std::string(MCUnitAlignment::Train).c_str();
+        row.m_ForceGroup = car.Train;
+        row.m_Exists = TRUE;
+        row.m_EntryTime = MCUnitEntry::InPlay;
+        row.m_Icon = 0.0;
+        row.m_VehicleID = *vehicle;
+        row.m_MissionID = missionId;
+        row.m_Role = cars[car.Train]++;
+        row.m_XCoordinate = car.X;
+        row.m_YCoordinate = car.Y;
+        // A car has no pilot, but 1998's writer numbers the units' past the cars that have one, whichever it is.
+        row.m_MWID = 1;
+        row.m_Rotation = car.Rotation;
+        row.Update();
+    }
 }
 
 void EditorMap::keepOrders(MissionSave save)
@@ -787,7 +844,12 @@ int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
     }
 
     const auto index = static_cast<size_t>(std::distance(movers.begin(), found));
-    units[index].Side = side;
+
+    if (side != mover.side)
+    {
+        units[index].Side = side;
+    }
+
     return MCUnitPartIds(slotsOf(units, MCGroupUnits(units, MCUnitGroups)), isMatchMap())[index];
 }
 
@@ -1038,7 +1100,7 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
             }
 
             // A plant that stands still is scenery until it feeds something.
-            if (link->linked.empty() && objectLibrary->isIdlePlant(controller->id))
+            if (controller->isLeftAlone || (link->linked.empty() && objectLibrary->isIdlePlant(controller->id)))
             {
                 continue;
             }
@@ -1107,7 +1169,7 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
         {
             const int32_t objectClass = objectIdClass(object->id);
 
-            if (!isMissionStructure(objectClass))
+            if (!isMissionStructure(objectClass) || object->isLeftAlone)
             {
                 continue;
             }

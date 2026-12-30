@@ -179,8 +179,7 @@ bool MissionReader::readName(const ScriptLine& line, std::string& control)
 
     if (*object == nullptr)
     {
-        note("At {}, the script names a building that is not on the map: {}.", _script.placeOf(line),
-             inQuotes(line.said));
+        noteNotThere(line, "names");
         _gone.insert(name);
         return true;
     }
@@ -274,8 +273,7 @@ bool MissionReader::readSide(const ScriptLine& line, const std::string& control)
 
     if (*object == nullptr)
     {
-        note("At {}, the script uses a building that is not on the map: {}.", _script.placeOf(line),
-             inQuotes(line.said));
+        noteNotThere(line, "uses");
         return true;
     }
 
@@ -498,9 +496,8 @@ void MissionReader::readStation(FoundBuilding& station, const ScriptCheck& check
 
     if (others > 0)
     {
-        note("The power station at {} turns off {} that a power station can't be linked to. Your copy will not "
-             "do "
-             "that.",
+        note("The power station at {} turns off {} that a power station can't be linked to. "
+             "Your copy will not do that.",
              placeName(*station.object), counted(others, "building", "buildings"));
     }
 }
@@ -607,11 +604,19 @@ void MissionReader::noteLostLinks()
     }
 }
 
-void MissionReader::noteUnnamed()
+void MissionReader::noteNotThere(const ScriptLine& line, std::string_view does)
+{
+    if (_map.isMatchMap())
+    {
+        note("At {}, the script {} a building that is not on the map: {}.", _script.placeOf(line), does,
+             inQuotes(line.said));
+    }
+}
+
+std::vector<EditorObject*> MissionReader::buildingsUnnamed() const
 {
     std::set<const EditorObject*> known;
-    std::string first;
-    size_t count = 0;
+    std::vector<EditorObject*> unnamed;
 
     for (const FoundBuilding& building : _buildings)
     {
@@ -619,24 +624,24 @@ void MissionReader::noteUnnamed()
         known.insert(building.controlled.begin(), building.controlled.end());
     }
 
-    for (const EditorObject* object : _map.objects)
+    std::ranges::copy_if(_map.objects, std::back_inserter(unnamed), [&known](const EditorObject* object)
+                         { return isMissionStructure(objectIdClass(object->id)) && !known.contains(object); });
+    return unnamed;
+}
+
+void MissionReader::noteUnnamed()
+{
+    const std::vector<EditorObject*> unnamed = buildingsUnnamed();
+
+    for (const EditorObject* const object : unnamed)
     {
-        if (!isMissionStructure(objectIdClass(object->id)) || known.contains(object))
-        {
-            continue;
-        }
-
         _unnamed.insert(_map.objectPartId(*object));
-
-        if (count++ == 0)
-        {
-            first = std::format("a {} at {}", objectTypeName(object->id), placeName(*object));
-        }
     }
 
-    if (count > 0)
+    if (!unnamed.empty())
     {
-        note("The script does not use {} on the map, the first {}. Your copy adds each to the script.",
-             counted(count, "building", "buildings"), first);
+        note("The script does not use {} on the map, the first a {} at {}. Your copy adds each to the script.",
+             counted(unnamed.size(), "building", "buildings"), objectTypeName(unnamed.front()->id),
+             placeName(*unnamed.front()));
     }
 }

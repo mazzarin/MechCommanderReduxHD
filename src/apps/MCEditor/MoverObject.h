@@ -105,12 +105,38 @@ public:
     /// <remarks>0x00478c10.</remarks>
     void resetBrain();
 
+    /// <summary>
+    /// The side the mission lists it on (MCMapSide): its own, or the player's for one that joins them. One that doesn't wait
+    /// asleep would be taken for a place of the player's force, and left out.
+    /// </summary>
+    int32_t sideInMission() const
+    {
+        return joinsPlayer && side == MCMapSide::Team1 && entryTime == MCUnitEntry::Asleep ? MCMapSide::Player : side;
+    }
+
     /// <summary>The orders.</summary>
     UnitBrain* brain = nullptr;
     /// <summary>The force group (MissionAssignments' ForceGroup less one).</summary>
     int32_t forceGroup = 0;
     /// <summary>The role in the force group.</summary>
     int32_t role = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the force group and role it keeps at each save, which scripts of the map maker's own know it
+    /// by; none for the editor's choice. One brought back by an undo keeps it, and one pasted has none (ObjectCopy): two can't
+    /// have one place.
+    /// </summary>
+    std::optional<MCUnitPlace> keptPlace;
+    /// <summary>
+    /// Port-only (Redux HD): whether, on a single-player map, it is the player's: it waits asleep until a script of the map
+    /// maker's own gives it to them. The editor's own sides have it among the allies.
+    /// </summary>
+    bool joinsPlayer = false;
+    /// <summary>
+    /// Port-only (Redux HD): the game's files it has in place of its type's and its pilot's ("PM207360", "PMW00057"): what
+    /// 1998's campaigns have and the editor doesn't offer. The editor shows it as its type. Empty for their own.
+    /// </summary>
+    std::string unitFile;
+    std::string pilotFile;
     /// <summary>The pilot's rank (string IDS_RANK_VEHICLE_CREW + rank names it): a mech starts at its weight class.</summary>
     int32_t rank = 0;
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>

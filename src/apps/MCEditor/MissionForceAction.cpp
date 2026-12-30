@@ -58,6 +58,7 @@ EquipmentAction::EquipmentAction(const std::string& name, EditorMap& map, const 
         const MCOptionalRef<int32_t> variant = variantOf(*unit);
         _units.push_back({.of = ObjectPlace(*unit),
                           .equipment = unit->equipment,
+                          .unitFile = unit->unitFile,
                           .variant = variant.has_value() ? std::optional(variant->get()) : std::nullopt});
     }
 }
@@ -68,7 +69,9 @@ bool EquipmentAction::redo()
     {
         if (const MCOptionalRef<EditorObject> unit = kept.of.findOn(_map); unit.has_value())
         {
-            std::swap(static_cast<MoverObject&>(unit->get()).equipment, kept.equipment);
+            auto& mover = static_cast<MoverObject&>(unit->get());
+            std::swap(mover.equipment, kept.equipment);
+            std::swap(mover.unitFile, kept.unitFile);
 
             if (const MCOptionalRef<int32_t> variant = variantOf(unit->get());
                 variant.has_value() && kept.variant.has_value())
@@ -108,11 +111,17 @@ std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& 
     }
 
     auto action = std::make_unique<EquipmentAction>(name, map, changed);
-    std::ranges::for_each(units, [&equipment](MoverObject* one) { one->equipment = equipment; });
+    std::ranges::for_each(units,
+                          [&equipment](MoverObject* one)
+                          {
+                              one->unitFile = one->equipment == equipment ? one->unitFile : std::string();
+                              one->equipment = equipment;
+                          });
 
     if (isOtherVariant)
     {
         before->get() = *variant;
+        unit.unitFile.clear();
     }
 
     return action;

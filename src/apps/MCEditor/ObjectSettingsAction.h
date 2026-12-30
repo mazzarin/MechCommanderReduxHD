@@ -40,6 +40,7 @@ private:
     {
         ObjectPlace of;
         int32_t side;
+        bool isLeftAlone;
     };
 
     EditorMap& _map;

@@ -21,6 +21,11 @@ namespace
     {
         return std::format("{}\\{}{}", PROFILES_FOLDER, name, PROFILE_EXTENSION);
     }
+
+    std::string pilotPathOf(std::string_view name)
+    {
+        return std::format("{}\\{}{}", PILOTS_FOLDER, name, PROFILE_EXTENSION);
+    }
 }
 
 MissionStock::MissionStock() : _files(EditorGamePath())
@@ -56,7 +61,16 @@ std::optional<std::string> MissionStock::profile(std::string_view name) const
 
 bool MissionStock::hasProfile(std::string_view name) const
 {
-    const std::string path = profilePathOf(name);
+    return has(profilePathOf(name));
+}
+
+bool MissionStock::hasPilot(std::string_view name) const
+{
+    return has(pilotPathOf(name));
+}
+
+bool MissionStock::has(const std::string& path) const
+{
     return _files.isLoose(path) || _files.isArchived(path);
 }
 
@@ -73,8 +87,7 @@ const std::vector<MissionStock::Pilot>& MissionStock::pilots()
     {
         for (const std::string& profile : shop(start).Pilots)
         {
-            const std::optional<std::string> text =
-                read(std::format("{}\\{}{}", PILOTS_FOLDER, profile, PROFILE_EXTENSION));
+            const std::optional<std::string> text = read(pilotPathOf(profile));
             const std::string callsign =
                 text.has_value() ? MCFitText(*text).Value("General", "Callsign").value_or("") : "";
 

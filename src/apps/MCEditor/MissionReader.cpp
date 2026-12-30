@@ -11,11 +11,47 @@
 #include "MoverObject.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "PilotRecord.h"
 #include "StaticObject.h"
 #include "UnitBrain.h"
 #include "mission/MCOrdersScript.h"
 #include "platform/MCWindows1252.h"
+
+namespace
+{
+    /// <summary>A text in memory as the file MissionText::read takes.</summary>
+    class TextInMemory : public CStdioFile
+    {
+    public:
+        explicit TextInMemory(std::string_view text) : _text(text) {}
+
+        LPTSTR ReadString(LPTSTR line, UINT size) override
+        {
+            UINT length = 0;
+
+            while (length + 1 < size && _at < _text.size())
+            {
+                line[length++] = _text[_at];
+
+                if (_text[_at++] == '\n')
+                {
+                    break;
+                }
+            }
+
+            line[length] = '\0';
+            return length > 0 ? line : nullptr;
+        }
+
+        ULONGLONG GetPosition() const override { return _at; }
+        ULONGLONG GetLength() const override { return _text.size(); }
+
+    private:
+        std::string_view _text;
+        size_t _at = 0;
+    };
+}
 
 std::string scriptOf(const FitText& fit, const std::string& mission)
 {
@@ -34,12 +70,66 @@ MissionReader::MissionReader(EditorMap& map, DaoDatabase& database, const Finish
 {
 }
 
-std::string_view MissionReader::sideName(int32_t side)
+void MissionReader::readFlags(MCMissionSource& mission) const
 {
+    for (const EditorObject* object : _map.objects)
+    {
+        if (isAreaFlag(object->id))
+        {
+            mission.Markers.push_back({.Col = object->cellCol, .Row = object->cellRow});
+        }
+    }
+}
+
+void MissionReader::readDropZones(MCMissionSource& mission, size_t teams)
+{
+    const auto mostZones = static_cast<int32_t>(teams * MCMissionLimit::DropZones);
+    const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
+    bool hasPlaces = true;
+    bool hasDirections = true;
+
+    for (int32_t zone = 0; zone < limited(count, 0, mostZones, "The number of drop zones"); zone++)
+    {
+        const std::string block = std::format("DropZone{}", zone);
+        const std::optional<MCMapCell> cell = placeIn(block);
+
+        if (!cell.has_value())
+        {
+            note("Drop zone {} is not on the map.", zone + 1);
+            continue;
+        }
+
+        const MCDropZoneFormation formation{.Facing = facingIn(block, hasDirections),
+                                            .Square = squareIn(block, hasPlaces)};
+        mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(
+            {.At = *cell, .Formation = formation});
+    }
+
+    if (!hasPlaces)
+    {
+        note("The 'Mechs in the drop zones have special positions. Your copy has squares of the standard size.");
+    }
+
+    if (!hasDirections)
+    {
+        note("The 'Mechs in the drop zones have special directions. Your copy has the nearest standard ones.");
+    }
+
+    mission.MusicTrack =
+        limited(_fit.whole(MUSIC_BLOCK, "scenarioTuneNum"), 0, MCMissionLimit::MusicTracks, "The music track");
+}
+
+std::string_view MissionReader::sideName(int32_t side) const
+{
+    if (!_map.isMatchMap())
+    {
+        return side == MCMapSide::Team2 ? "the enemy" : "the player";
+    }
+
     return MCMissionWords::MatchSides[static_cast<size_t>(side)];
 }
 
-std::string MissionReader::sideInSentence(int32_t side)
+std::string MissionReader::sideInSentence(int32_t side) const
 {
     return std::format("{}{}", side == MCMapSide::Third ? "the " : "", sideName(side));
 }
@@ -228,6 +318,38 @@ int32_t MissionReader::facingIn(const std::string& block, bool& isExact)
     return facing;
 }
 
+void MissionReader::readBriefing(MissionText& text, std::string_view key, std::string_view whose)
+{
+    const std::string name = _fit.find(CAMPAIGN_BLOCK, key).value_or(std::string());
+    const std::optional<std::string> file = gameTextOf(_read, MISSIONS_FOLDER, name, {});
+    text = MissionText();
+
+    if (!file.has_value())
+    {
+        note("{}'s briefing file {} is missing.", whose, inQuotes(name));
+        return;
+    }
+
+    if (isEditorsBriefing(*file))
+    {
+        TextInMemory lines(*file);
+        text.read(lines);
+    }
+    else if (!readPlainBriefing(text, plainText(*file)))
+    {
+        note("{}'s briefing {} has a different layout. The editor put all the text after the title in the "
+             "dispatch.",
+             whose, inQuotes(name));
+    }
+
+    const std::string what = std::format("{}'s briefing", whose);
+    cut(text.title, MCMissionLimit::Title, what + "'s title");
+    cut(text.dispatch, MCMissionLimit::Briefing, what);
+    cut(text.fireSupport, MCMissionLimit::Briefing, what + "'s fire support");
+    cut(text.tacticalNotice, MCMissionLimit::Briefing, what + "'s tactical warning");
+    cut(text.closing, MCMissionLimit::Briefing, what + "'s tactical notice");
+}
+
 bool MissionReader::isEditorsBriefing(const std::string& text)
 {
     constexpr std::string_view Rule = "%fc5%c----------%n";
@@ -286,13 +408,24 @@ bool MissionReader::isEditorsBriefing(const std::string& text)
                                [](std::string_view line) { return trimmed(line).empty(); });
 }
 
-void MissionReader::readPlainBriefing(MissionText& text, const std::string& plain)
+bool MissionReader::readPlainBriefing(MissionText& text, const std::string& plain)
 {
     constexpr std::string_view Head = "****CLASSIFIED****";
     constexpr std::string_view End = "<<<<END DISPATCH";
     constexpr std::string_view Title = "***";
     constexpr std::string_view Break = "\r\n";
-    std::string dispatch;
+    constexpr std::string_view Support = "FIRE SUPPORT:";
+    // What a save writes of the settings, under it.
+    constexpr std::array<std::string_view, 3> SupportLines = {"ARTILLERY:", "SENSOR PROBE:", "CAMERA DRONE:"};
+    constexpr std::string_view Warning = "**TACTICAL WARNING**";
+    constexpr std::string_view Notice = "**TACTICAL NOTICE**";
+    constexpr char Item = '*';
+    std::string objectives;
+    std::string description;
+    std::string warnings;
+    std::string notices;
+    std::string* part = &objectives;
+    bool hasSupport = false;
     std::istringstream lines(plain);
 
     for (std::string line; std::getline(lines, line);)
@@ -316,10 +449,40 @@ void MissionReader::readPlainBriefing(MissionText& text, const std::string& plai
             continue;
         }
 
-        dispatch.append(said).append(Break);
+        if (said == Support || said == Warning || said == Notice)
+        {
+            hasSupport = hasSupport || said == Support;
+            part = said == Support ? &description : said == Warning ? &warnings : &notices;
+            continue;
+        }
+
+        if (hasSupport &&
+            std::ranges::any_of(SupportLines, [said](std::string_view start) { return said.starts_with(start); }))
+        {
+            continue;
+        }
+
+        // Under these each line of an item is one of the file's. A save puts the first item's mark there.
+        if (part == &warnings || part == &notices)
+        {
+            if (said.starts_with(Item) && part->empty())
+            {
+                said.remove_prefix(1);
+            }
+            else if (!said.starts_with(Item) && !said.empty() && part->ends_with(Break) && !part->ends_with("\n\r\n"))
+            {
+                part->replace(part->size() - Break.size(), Break.size(), " ");
+            }
+        }
+
+        part->append(said).append(Break);
     }
 
-    text.dispatch = std::string(trimmed(dispatch)).c_str();
+    text.dispatch = std::string(trimmed(objectives)).c_str();
+    text.fireSupport = std::string(trimmed(description)).c_str();
+    text.tacticalNotice = std::string(trimmed(warnings)).c_str();
+    text.closing = std::string(trimmed(notices)).c_str();
+    return hasSupport;
 }
 
 std::string MissionReader::plainText(std::string_view text)
@@ -334,7 +497,6 @@ std::string MissionReader::plainText(std::string_view text)
             continue;
         }
 
-        constexpr size_t TabCode = 3;
         constexpr size_t FontCode = 2;
         constexpr size_t ColorCode = 3;
 
@@ -344,12 +506,22 @@ std::string MissionReader::plainText(std::string_view text)
                 plain += "\r\n";
                 break;
             case 't':
-                at += TabCode - 1;
+            {
+                while (at + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[at + 1])) != 0)
+                {
+                    at++;
+                }
+
+                break;
+            }
+            case 'c':
                 break;
             case 'f':
                 at += text.substr(at).starts_with("fc") ? ColorCode - 1 : FontCode - 1;
                 break;
             default:
+                // No code of the game's: "by 50% %n".
+                plain.append(1, '%').append(1, text[at]);
                 break;
         }
     }
@@ -373,15 +545,28 @@ void MissionReader::readUnits()
 
     for (size_t unit = 0; unit < kept; unit++)
     {
-        units.push_back(readUnit(static_cast<int32_t>(unit) + 1));
+        const auto part = static_cast<int32_t>(unit) + 1;
+        units.push_back(isOnMap(part) ? readUnit(part) : nullptr);
     }
 
     readAllOrders(units);
     notePutBeside();
+    noteShownAsOthers();
 
     if (_unitsMoved > 0)
     {
         note("The editor moved {} to the nearest cell and direction.", counted(_unitsMoved, "unit", "units"));
+    }
+}
+
+void MissionReader::noteShownAsOthers()
+{
+    if (!_shownAsOthers.empty())
+    {
+        note("The editor does not offer the type of {}. Your copy keeps each as it is. The map shows a similar type: "
+             "for {}, "
+             "a {}.",
+             counted(_shownAsOthers.size(), "unit", "units"), _shownAsOthers.front().unit, _shownAsOthers.front().type);
     }
 }
 
@@ -406,20 +591,22 @@ void MissionReader::readAllOrders(const std::vector<MoverObject*>& units)
     const std::string file = _fit.find(WARRIORS_BLOCK, "BrainParameterFile").value_or(_finished.Mission);
     const std::optional<std::string> text = gameTextOf(_read, WARRIORS_FOLDER, file, FIT_EXTENSION);
 
-    if (!text.has_value())
+    // A campaign's units have none: each has a script of its own.
+    if (!text.has_value() && _map.isMatchMap())
     {
         note("The file with the units' orders, {}, is missing. The units have no orders here.", inQuotes(file));
         return;
     }
 
-    _orders = FitText(*text);
-    const std::map<int32_t, std::string> ordersOf = ordersByUnit(*text);
+    _orders = FitText(text.value_or(std::string()));
+    const std::map<int32_t, std::string> ordersOf = ordersByUnit(text.value_or(std::string()));
 
     for (size_t unit = 0; unit < units.size(); unit++)
     {
         if (units[unit] != nullptr)
         {
-            const auto warrior = static_cast<int32_t>(unit) + 1;
+            const size_t part = unit + 1;
+            const int32_t warrior = _fit.whole(std::format("Part{}", part), "Pilot", static_cast<int32_t>(part));
             const auto own = ordersOf.find(warrior);
             readOrders(*units[unit], own != ordersOf.end() ? own->second : std::string(), warrior);
         }
@@ -482,11 +669,15 @@ void MissionReader::readGroups(size_t units)
 {
     _slots.assign(units, {.Side = MCMapSide::Team1, .Group = -1, .Role = 0});
 
-    for (const int32_t side : {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third})
+    const bool isMatch = _map.isMatchMap();
+    const std::array<int32_t, 3> sides = isMatch ? std::array{MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third}
+                                                 : std::array{MCMapSide::Player, MCMapSide::Team1, MCMapSide::Team2};
+
+    for (const int32_t side : sides)
     {
         for (int32_t group = 0; group < MCUnitGroups; group++)
         {
-            const std::string block = std::format("Commander{}Group:{}", MCMissionUnitCommander(side, true), group);
+            const std::string block = std::format("Commander{}Group:{}", MCMissionUnitCommander(side, isMatch), group);
             std::istringstream mates(_fit.find(block, "Mates").value_or(std::string()));
             std::string mate;
 
@@ -543,6 +734,19 @@ MoverObject* MissionReader::readUnit(int32_t part)
 
     std::unique_ptr<MoverObject> unit = unitOf(equipped.has_value() ? equipped->stock : profile, *cell, block);
 
+    if (const std::optional<std::string> shown = unit == nullptr ? shownAs(profile) : std::nullopt; shown.has_value())
+    {
+        unit = unitOf(*shown, *cell, block);
+
+        // An Elemental's is another name for the editor's own.
+        if (unit != nullptr && !vehicleOfFile(_database, profile).has_value())
+        {
+            unit->unitFile = profile;
+            _shownAsOthers.push_back(
+                {.unit = std::format("unit {} ({})", part, inQuotes(profile)), .type = unitTypeNameOf(*unit)});
+        }
+    }
+
     if (unit == nullptr)
     {
         note("Unit {} has a type that the editor does not have, {}.", part, inQuotes(profile));
@@ -553,6 +757,7 @@ MoverObject* MissionReader::readUnit(int32_t part)
     const MCUnitSlot& slot = _slots[static_cast<size_t>(part) - 1];
     unit->forceGroup = slot.Group;
     unit->role = slot.Role;
+
     readPilot(*unit, _fit.whole(block, "Pilot", part));
 
     if (equipped.has_value())
@@ -568,6 +773,8 @@ MoverObject* MissionReader::readUnit(int32_t part)
     {
         unit->entryTime = MCUnitEntry::Asleep;
     }
+
+    readMore(*unit, part);
 
     if (!addNear(*unit))
     {
@@ -628,9 +835,32 @@ std::optional<UnitOfProfile> MissionReader::equippedUnitOf(const std::string& pr
     return known->second;
 }
 
+std::optional<std::string> MissionReader::shownAs(const std::string& profile)
+{
+    // 1998's special ones are numbered after the one they were made of: 207350 and 207360 after 207300.
+    constexpr int32_t Specials = 100;
+
+    if (const std::optional<int32_t> vehicle = vehicleOfFile(_database, profile); vehicle.has_value())
+    {
+        return std::format("{}{}", VEHICLE_PREFIX, *vehicle);
+    }
+
+    const std::optional<std::string>& file = profileText(profile);
+
+    if (!file.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const FitText settings(*file);
+    const int32_t number = settings.whole("General", "ID");
+    return std::format("{}{}", settings.find("Header", "FileType") == "MechProfile" ? MECH_PREFIX : VEHICLE_PREFIX,
+                       number - number % Specials);
+}
+
 std::optional<UnitOfProfile> MissionReader::readEquippedUnit(const std::string& profile)
 {
-    const std::optional<std::string> file = gameTextOf(_read, PROFILES_FOLDER, profile, FIT_EXTENSION);
+    const std::optional<std::string>& file = profileText(profile);
 
     if (!file.has_value())
     {
@@ -643,6 +873,18 @@ std::optional<UnitOfProfile> MissionReader::readEquippedUnit(const std::string& 
     }
 
     return unitOfProfile(*_stock, *file);
+}
+
+const std::optional<std::string>& MissionReader::profileText(const std::string& profile)
+{
+    const auto [known, isNew] = _profileTexts.try_emplace(lowerOf(profile));
+
+    if (isNew)
+    {
+        known->second = gameTextOf(_read, PROFILES_FOLDER, profile, FIT_EXTENSION);
+    }
+
+    return known->second;
 }
 
 bool MissionReader::isGameProfile(std::string_view profile)
@@ -703,8 +945,14 @@ std::unique_ptr<MoverObject> MissionReader::unitOf(const std::string& profile, c
                                         variant != std::string_view::npos ? static_cast<int32_t>(variant) : 0);
 }
 
-int32_t MissionReader::sideOfTeam(int32_t team)
+int32_t MissionReader::sideOfTeam(int32_t team) const
 {
+    // Of a solo mission's three, the player's and its allies' are one side to the editor.
+    if (!_map.isMatchMap())
+    {
+        return team == MCMatchUnitTeam(MCMapSide::Team2) ? MCMapSide::Team2 : MCMapSide::Team1;
+    }
+
     for (const int32_t side : {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third})
     {
         if (MCMatchUnitTeam(side) == team)
@@ -714,6 +962,26 @@ int32_t MissionReader::sideOfTeam(int32_t team)
     }
 
     return MCMapSide::Third;
+}
+
+bool MissionReader::hasSameSkills(const std::string& profile, const std::string& other) const
+{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 8> Skills = {{
+        {"PersonalityTraits", "Professionalism"},
+        {"PersonalityTraits", "Decorum"},
+        {"PersonalityTraits", "Aggressiveness"},
+        {"PersonalityTraits", "Courage"},
+        {"Skills", "Piloting"},
+        {"Skills", "Jumping"},
+        {"Skills", "Sensors"},
+        {"Skills", "Gunnery"},
+    }};
+    const FitText one(gameTextOf(_read, WARRIORS_FOLDER, profile, FIT_EXTENSION).value_or(std::string()));
+    const FitText two(gameTextOf(_read, WARRIORS_FOLDER, other, FIT_EXTENSION).value_or(std::string()));
+    return lowerOf(profile) == lowerOf(other) ||
+           std::ranges::all_of(
+               Skills, [&one, &two](const auto& skill)
+               { return one.whole(skill.first, skill.second) == two.whole(skill.first, skill.second); });
 }
 
 void MissionReader::readPilot(MoverObject& unit, int32_t warrior)
@@ -734,7 +1002,17 @@ void MissionReader::readPilot(MoverObject& unit, int32_t warrior)
         if (pilots.FindFirst(filter))
         {
             unit.setPilot(_database, *pilot);
-            return;
+            // The editor offers no aces.
+            unit.rank = (std::min)(unit.rank, static_cast<int32_t>(MCMissionWords::Pilots.size()) - 1);
+
+            // The editor offers those it has in colors ("Clan Regular (R/W)"), the first of each rank's. Another is one of
+            // 1998's by name, or an ace.
+            if (std::ranges::any_of(PaintSchemeNames, [&pilots](const char* scheme)
+                                    { return std::strstr(pilots.m_Name, scheme) != nullptr; }) &&
+                hasSameSkills(profile, std::format("PMW{:05}", unit.findPilotId(_database))))
+            {
+                return;
+            }
         }
     }
     catch (DaoException* e)
@@ -742,12 +1020,18 @@ void MissionReader::readPilot(MoverObject& unit, int32_t warrior)
         e->Delete();
     }
 
+    if (isFileName(profile) && gameTextOf(_read, WARRIORS_FOLDER, profile, FIT_EXTENSION).has_value())
+    {
+        unit.pilotFile = profile;
+        return;
+    }
+
     note("The editor does not have the pilot {}.", inQuotes(profile));
 }
 
 int32_t MissionReader::entryOf(int32_t part) const
 {
-    const int32_t id = MCUnitPartIds(_slots, true)[static_cast<size_t>(part) - 1];
+    const int32_t id = MCUnitPartIds(_slots, _map.isMatchMap())[static_cast<size_t>(part) - 1];
     const auto entry = _entries.find(id);
     const bool isTimed = entry != _entries.end() && entry->second > 0 && entry->second <= MCUnitEntry::Latest;
     return isTimed ? entry->second : MCUnitEntry::OutOfPlay;
@@ -758,6 +1042,14 @@ void MissionReader::readOrders(MoverObject& unit, const std::string& text, int32
     const std::string brain = _fit.find(std::format("Warrior{}", warrior), "Brain").value_or(std::string());
     std::istringstream orders(text);
     std::unique_ptr<UnitBrain> read(readBrain(brain.c_str(), orders, _map, warrior));
+
+    // It runs its own as the mission has it.
+    if (read == nullptr && !_map.isMatchMap() && isUnitScriptName(brain) &&
+        gameTextOf(_read, WARRIORS_FOLDER, brain, SCRIPT_EXTENSION).has_value())
+    {
+        unit.script = brain;
+        return;
+    }
 
     if (read == nullptr)
     {
@@ -803,7 +1095,7 @@ void MissionReader::findGuarded(GuardBrain& guard, int32_t warrior)
     }
 }
 
-void MissionReader::checkKept()
+void MissionReader::noteSidesLost()
 {
     std::map<int32_t, std::vector<const EditorObject*>> sidesLost;
 
@@ -830,9 +1122,18 @@ void MissionReader::checkKept()
                  placeName(*object), sideInSentence(side));
         }
     }
+}
+
+void MissionReader::checkKept()
+{
+    // A solo mission's own part gives them their sides (ScriptCarry.h).
+    if (_map.isMatchMap())
+    {
+        noteSidesLost();
+        noteUnnamed();
+    }
 
     noteLostLinks();
-    noteUnnamed();
 
     for (size_t team = 0; team < TEAMS; team++)
     {

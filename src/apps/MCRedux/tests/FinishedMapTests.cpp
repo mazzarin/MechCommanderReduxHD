@@ -132,7 +132,8 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     // (The released game has the fan maps' rooms too, their grounds in archives of their own, which this folder hasn't.)
     if (constexpr size_t OriginalRooms = 37; rooms == OriginalRooms)
     {
-        CHECK_EQ(std::ranges::count_if(maps, [](const MapListing& map) { return !map.room.empty(); }),
+        CHECK_EQ(std::ranges::count_if(maps, [](const MapListing& map)
+                                       { return !map.room.empty() && map.match == std::optional(true); }),
                  static_cast<ptrdiff_t>(rooms) - 1);
     }
 
@@ -155,20 +156,21 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     CHECK(!base->own);
     CHECK_EQ(base->match, std::optional(true));
 
-    // The campaigns' are grounds alone, by the missions fought on them, whatever their files' numbers say.
+    // The campaigns' are listed by their missions, whatever their files' numbers say; a ground none of them plays on (1998's
+    // first of the last mission) is one alone.
     const auto ground = [&maps](std::string_view name)
     {
         const auto map = std::ranges::find(maps, name, [](const MapListing& one) { return one.name.GetString(); });
-        return map == maps.end()
-                   ? std::string("not listed")
-                   : std::format("{}, {}{}", map->shown(), map->tiles, map->match.has_value() ? ", mission" : "");
+        return map == maps.end() ? std::string("not listed")
+                                 : std::format("{}, {}{}", map->shown(), map->tiles,
+                                               map->match == std::optional(false) ? ", mission" : "");
     };
 
-    CHECK_EQ(ground("m0101"), "Campaign 1-1: Liberate work camps, 120");
-    CHECK_EQ(ground("m0506"), "Campaign 5-6: The spaceport (m0506), 240");
-    CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport (m0506m), 180");
-    CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120");
-    CHECK_EQ(ground("m0203"), "m0203, 180");
+    CHECK_EQ(ground("m0101"), "Campaign 1-1: Liberate work camps, 120, mission");
+    CHECK_EQ(ground("m0506"), "m0506, 240");
+    CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport, 180, mission");
+    CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120, mission");
+    CHECK_EQ(ground("m0203"), "m0203 (mis0203), 180, mission");
 }
 
 TEST_CASE("Finished map: a match map of the game opens with its mission, and a copy of it keeps that")
@@ -972,7 +974,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     CHECK(!std::filesystem::exists(game.DataFolder() / "Missions" / "without_OWN.abi"));
     CHECK(Bytes(game.TextPath("without")).contains("The script file \"mybase_own.abi\" is missing."));
 
-    // A single-player one is a ground to the editor, which reads only the match maps' finished missions.
+    // So does a single-player one, by its save.
     const MCEditorTestGame other("finished-dpk-solo");
     other.TakeUnitArchive();
     packed.push_back({.Name = std::format("data\\missions\\campaign{}.fit", OwnMap), .Data = {'[', ']'}});
@@ -984,11 +986,11 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     const MapListing* const map = ByRoom(listed, OwnMap);
     REQUIRE(map != nullptr);
     CHECK(map->added);
-    CHECK(!map->match.has_value());
+    CHECK(map->match == std::optional(false));
     CHECK(document.openMapAlone(map->name, true));
     const Ran shown = Run({"show", OwnMap});
     CHECK_EQ(shown.Code, Done);
-    CHECK(shown.Text.contains("Its mission isn't shown: it came without its text"));
+    CHECK(shown.Text.contains("a single-player map"));
 }
 
 /// A map of the game's own that was made in the editor (the Starbase) is in its archives with its mission's text and script.

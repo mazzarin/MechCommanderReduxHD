@@ -274,6 +274,12 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         object->shapeSlot = objectLibrary->getShapeSlot(id);
         object->cellCol += offset.x;
         object->cellRow += offset.y;
+
+        if (isMoverClass(objectIdClass(id)))
+        {
+            static_cast<MoverObject&>(*object).keptPlace.reset();
+        }
+
         group.objects.push_back(std::move(object));
     }
 

@@ -6,6 +6,8 @@
 #include <charconv>
 #include <format>
 #include <limits>
+#include <span>
+#include <sstream>
 
 #include "OwnScript.h"
 #include "abl/MCAblIncludes.h"
@@ -45,6 +47,8 @@ namespace
         return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
     }
 
+    constexpr std::string_view LINE_COMMENT = "//";
+
     /// <summary><paramref name="line"/> up to its comment; two strokes in quotes are none.</summary>
     std::string_view withoutComment(std::string_view line)
     {
@@ -54,7 +58,7 @@ namespace
         {
             quoted = quoted != (line[at] == '"');
 
-            if (!quoted && line.substr(at).starts_with("//"))
+            if (!quoted && line.substr(at).starts_with(LINE_COMMENT))
             {
                 return line.substr(0, at);
             }
@@ -132,13 +136,12 @@ namespace
 
 std::string withoutComments(std::string text)
 {
-    constexpr std::string_view Line = "//";
     constexpr std::string_view Start = "/*";
     constexpr std::string_view End = "*/";
 
     for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
     {
-        const bool isLine = text.compare(at, Line.size(), Line) == 0;
+        const bool isLine = text.compare(at, LINE_COMMENT.size(), LINE_COMMENT) == 0;
 
         if (!isLine && text.compare(at, Start.size(), Start) != 0)
         {
@@ -321,6 +324,14 @@ void MissionScript::addFile(const std::string& name, std::string_view extension)
     }
 
     files.push_back(file);
+    std::vector<std::string>& lines = _texts.emplace_back();
+    std::istringstream whole(*text);
+
+    for (std::string line; std::getline(whole, line);)
+    {
+        lines.push_back(line);
+    }
+
     addText(*text, files.size() - 1);
 }
 
@@ -378,6 +389,7 @@ void MissionScript::addText(const std::string& text, size_t file)
                         }
 
                         const std::string lower = lowerOf(word);
+                        current.lastLine = lineNumber;
                         current.text += lower;
                         current.said += word;
                         open += word == "(" ? 1 : word == ")" ? -1 : 0;
@@ -478,6 +490,46 @@ std::vector<ScriptCheck> MissionScript::checksFrom(size_t& at, int32_t depth) co
 std::string MissionScript::placeOf(const ScriptLine& line) const
 {
     return std::format("{}, line {}", files[line.file], line.line);
+}
+
+std::string MissionScript::textOf(size_t first, size_t last) const
+{
+    const ScriptLine& start = lines[first];
+    const ScriptLine& end = lines[last];
+    const bool isShared =
+        (first > 0 && lines[first - 1].file == start.file && lines[first - 1].lastLine == start.line) ||
+        (last + 1 < lines.size() && lines[last + 1].file == end.file && lines[last + 1].line == end.lastLine);
+    const bool isInOne = std::ranges::all_of(std::span(lines).subspan(first, last + 1 - first),
+                                             [&start](const ScriptLine& line) { return line.file == start.file; });
+    std::string text;
+
+    if (!isShared && isInOne)
+    {
+        const std::vector<std::string>& texts = _texts[start.file];
+        int32_t from = start.line;
+
+        // What the map maker says of it stands right above.
+        while (from > 1 && trimmed(texts[static_cast<size_t>(from) - 2]).starts_with(LINE_COMMENT))
+        {
+            from--;
+        }
+
+        for (int32_t line = from; line <= end.lastLine; line++)
+        {
+            text += texts[static_cast<size_t>(line) - 1] + "\n";
+        }
+
+        return text;
+    }
+
+    for (const ScriptLine& line : std::span(lines).subspan(first, last + 1 - first))
+    {
+        const std::vector<std::string> words = scriptWords(line.text);
+        const bool isOpen = !words.empty() && std::ranges::contains(LAST_WORDS, words.back());
+        text += line.said + (isOpen ? "\n" : ";\n");
+    }
+
+    return text;
 }
 
 std::vector<std::string> scriptWords(std::string_view text)

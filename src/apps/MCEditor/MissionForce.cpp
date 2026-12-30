@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionForce.h"
+#include "MissionScriptText.h"
 
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
@@ -156,6 +157,17 @@ namespace
                 {
                     checkEquipment(std::format("units/{}", unit.Name), unit.Name, type->own, *unit.Equipment);
                 }
+
+                checkFile(std::format("units/{}/unit file", unit.Name), unit.Name, unit.UnitFile,
+                          _stock.hasProfile(unit.UnitFile));
+                checkFile(std::format("units/{}/pilot file", unit.Name), unit.Name, unit.PilotFile,
+                          _stock.hasPilot(unit.PilotFile));
+            }
+
+            for (size_t i = 0; i < _mission.TrainCars.size(); i++)
+            {
+                const std::string& file = _mission.TrainCars[i].File;
+                checkFile(std::format("train cars/{}/file", i + 1), "a train car", file, _stock.hasProfile(file));
             }
 
             for (const MCMissionBuilding& building : _mission.Buildings)
@@ -175,6 +187,15 @@ namespace
         void note(std::string path, std::string_view who, std::string_view what)
         {
             _mistakes.push_back({.path = std::move(path), .what = std::format("{}: {}", who, what)});
+        }
+
+        /// <summary>Notes a <paramref name="file"/> of the game's that isn't there.</summary>
+        void checkFile(std::string path, std::string_view who, const std::string& file, bool isThere)
+        {
+            if (!file.empty() && !(isFileName(file) && isThere))
+            {
+                note(std::move(path), who, std::format("the game has no file {}{}", file, PROFILE_EXTENSION));
+            }
         }
 
         /// <summary>Checks one unit's equipment; <paramref name="who"/> starts its mistakes.</summary>
@@ -493,6 +514,12 @@ OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name)
     for (const EditorObject* object : map.movers)
     {
         const auto& unit = static_cast<const MoverObject&>(*object);
+
+        if (!unit.unitFile.empty())
+        {
+            own.ofUnits[&unit] = unit.unitFile;
+            continue;
+        }
 
         if (!unit.equipment.has_value())
         {

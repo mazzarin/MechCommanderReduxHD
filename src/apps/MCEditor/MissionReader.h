@@ -20,6 +20,7 @@
 #include "MultiMap.h"
 #include "network/MCMapUnits.h"
 
+class EscortBrain;
 class GuardBrain;
 class MoverObject;
 class Objective;
@@ -137,6 +138,16 @@ struct ScriptValues
 /// <summary>The name of the script the settings <paramref name="fit"/> of the mission <paramref name="mission"/> give.</summary>
 std::string scriptOf(const FitText& fit, const std::string& mission);
 
+/// <summary>The packets of a saved game or a room file, unpacked; none without the file.</summary>
+std::vector<std::string> savePacketsOf(const GameFileReader& read, std::string_view file);
+
+/// <summary>
+/// The mission of <paramref name="finished"/>, a campaign's or a solo one's, put on <paramref name="map"/>:
+/// <see cref="readMissionBack"/>. <paramref name="fit"/> is its .fit's text.
+/// </summary>
+MissionReadBack readSoloMission(SingleMap& map, DaoDatabase& database, const FinishedMap& finished,
+                                const GameFileReader& read, std::string_view fit);
+
 /// <summary>Reads a finished map's mission onto its ground: <see cref="readMissionBack"/>.</summary>
 class MissionReader
 {
@@ -149,11 +160,11 @@ protected:
                   std::string_view fit);
     virtual ~MissionReader() = default;
 
-    /// <summary>The words of a mission's text for <paramref name="side"/>: "team 1".</summary>
-    static std::string_view sideName(int32_t side);
+    /// <summary>The words of a mission's text for <paramref name="side"/>: "team 1"; "the player" of a solo mission.</summary>
+    std::string_view sideName(int32_t side) const;
 
     /// <summary>The same in a sentence: "the third side".</summary>
-    static std::string sideInSentence(int32_t side);
+    std::string sideInSentence(int32_t side) const;
 
     /// <summary>A file's text (Windows-1252, one letter a byte) in a note, cut where it is too long.</summary>
     static std::string inQuotes(std::string_view text);
@@ -237,16 +248,34 @@ protected:
     int32_t facingIn(const std::string& block, bool& isExact);
 
     /// <summary>
+    /// The markers of the ground, the areas' flags too: with its area read, a flag isn't a marker of the mission's own
+    /// (missionOf).
+    /// </summary>
+    void readFlags(MCMissionSource& mission) const;
+
+    /// <summary>
+    /// The drop zones of <paramref name="teams"/> teams: the first three are team 1's, the rest team 2's. With them what
+    /// music the mission has.
+    /// </summary>
+    void readDropZones(MCMissionSource& mission, size_t teams);
+
+    /// <summary>
+    /// The briefing in the file the .fit names by <paramref name="key"/>, <paramref name="whose"/>, onto the map.
+    /// </summary>
+    void readBriefing(MissionText& text, std::string_view key, std::string_view whose);
+
+    /// <summary>
     /// Whether a briefing is laid out as the map editor lays one out (MissionText::write), line by line: MissionText::read
     /// takes the lines between its texts and each text's codes for granted, whatever they say.
     /// </summary>
     static bool isEditorsBriefing(const std::string& text);
 
     /// <summary>
-    /// A briefing the map maker laid out: its title, and all the rest for its dispatch, but for the lines a save writes
-    /// around it (the CLASSIFIED head, the rules, END DISPATCH).
+    /// A briefing the map maker laid out: its title, and what stands under each of the heads that a save writes, but for the
+    /// lines a save writes around it (the CLASSIFIED head, the rules, the fire support, END DISPATCH).
     /// </summary>
-    static void readPlainBriefing(MissionText& text, const std::string& plain);
+    /// <returns>Whether it has the fire support's head, after the objectives; else they have all the text.</returns>
+    static bool readPlainBriefing(MissionText& text, const std::string& plain);
 
     /// <summary>
     /// A briefing's text without the codes of its look: "%n" is a line break, and "%c", "%fs", "%fc6" and "%t12" (as wide
@@ -257,8 +286,15 @@ protected:
     /// <summary>The mission's units, from its .fit's [Parts], with their orders.</summary>
     void readUnits();
 
+    /// <summary>Whether <paramref name="part"/> is a unit to put on the map: not one whose place the player's own takes.</summary>
+    virtual bool isOnMap(int32_t /*part*/) const { return true; }
+
+    /// <summary>What a mission of this kind says of unit <paramref name="part"/> besides, onto <paramref name="unit"/>.</summary>
+    virtual void readMore(MoverObject& /*unit*/, int32_t /*part*/) {}
+
     /// <summary>Says which units are beside the places the map gives them: another is there, or none can stand there.</summary>
     void notePutBeside();
+    void noteShownAsOthers();
 
     /// <summary>
     /// The orders of <paramref name="units"/>, null for one that isn't on the map, from the file the mission's .fit names.
@@ -296,8 +332,15 @@ protected:
     /// of the game's, and for a file no save writes. Units with the same equipment have the same file, read once.
     /// </summary>
     std::optional<UnitOfProfile> equippedUnitOf(const std::string& profile);
+    /// <summary>
+    /// The profile the editor has a picture of for the unit of <paramref name="profile"/>, one it doesn't offer ("PM207360"
+    /// is shown as PM207300); none for a file the game hasn't, or one like nothing the editor has.
+    /// </summary>
+    std::optional<std::string> shownAs(const std::string& profile);
 
     std::optional<UnitOfProfile> readEquippedUnit(const std::string& profile);
+    /// <summary>The text of the file of <paramref name="profile"/>, read once.</summary>
+    const std::optional<std::string>& profileText(const std::string& profile);
 
     /// <summary>Whether <paramref name="profile"/> is a 'Mech's or a vehicle's of the game's, by its first letters.</summary>
     static bool isGameProfile(std::string_view profile);
@@ -308,10 +351,12 @@ protected:
     /// </summary>
     std::unique_ptr<MoverObject> unitOf(const std::string& profile, const MCMapCell& cell, const std::string& block);
 
-    static int32_t sideOfTeam(int32_t team);
+    int32_t sideOfTeam(int32_t team) const;
 
     /// <summary>The pilot of warrior <paramref name="warrior"/>, "PMW00025": its number in the editor's database.</summary>
     void readPilot(MoverObject& unit, int32_t warrior);
+    /// <summary>Whether the pilots of two files fight alike.</summary>
+    bool hasSameSkills(const std::string& profile, const std::string& other) const;
 
     /// <summary>
     /// When unit <paramref name="part"/>, not in play from the start, comes in: the time the script's own check has, or
@@ -326,6 +371,7 @@ protected:
 
     /// <summary>Says what of the mission put on the map its text doesn't have.</summary>
     void checkKept();
+    void noteSidesLost();
 
     /// <summary>
     /// The building the script means by number <paramref name="partId"/>: the one the game gives it, or the one the 1998
@@ -451,6 +497,13 @@ protected:
     /// <summary>
     /// Says which controls, bays and turrets of the ground the script says nothing of: a save writes every one's part.
     /// </summary>
+    /// <summary>
+    /// Notes that <paramref name="line"/> <paramref name="does"/> ("uses") a building that isn't on the map. A solo mission's
+    /// walls are such, and its own part keeps the lines about them.
+    /// </summary>
+    void noteNotThere(const ScriptLine& line, std::string_view does);
+    /// <summary>The buildings with a part in most scripts that this one doesn't name.</summary>
+    std::vector<EditorObject*> buildingsUnnamed() const;
     void noteUnnamed();
 
     /// <summary>What a script's messages make of an objective.</summary>
@@ -469,11 +522,23 @@ protected:
     /// <summary>What <paramref name="checks"/>, which only decide, make of objective <paramref name="objective"/>.</summary>
     virtual Outcome outcomeOf(const std::vector<ScriptCheck>& checks, int32_t objective) const = 0;
 
-    /// <summary>The script's check of objective <paramref name="objective"/>, while it isn't decided.</summary>
+    /// <summary>
+    /// The script's check of objective <paramref name="objective"/>, while it isn't decided: the one that decides it, else
+    /// the first.
+    /// </summary>
     const ScriptCheck* checkOf(const MissionScript& script, const std::vector<ScriptCheck>& checks,
                                int32_t objective) const;
 
     void readObjectives(const std::vector<ScriptCheck>& checks);
+
+    /// <summary>What to have in the place of objective <paramref name="objective"/>, which didn't read; null to leave it out.</summary>
+    virtual std::unique_ptr<Objective> unreadObjective(int32_t objective);
+
+    /// <summary>
+    /// Reads what else the mission has of <paramref name="objective"/>, its number <paramref name="number"/>, which the
+    /// script decides in <paramref name="check"/>, if it does.
+    /// </summary>
+    virtual void readMore(Objective& /*objective*/, int32_t /*number*/, MCOptionalRef<const ScriptCheck> /*check*/) {}
 
     /// <summary>
     /// The objective <paramref name="check"/> resolves; null when it does something else, which
@@ -535,6 +600,56 @@ protected:
     /// <summary>The cell of a place, or the place itself when it isn't the one a save writes of its cell.</summary>
     std::string placeOnGround(int32_t x, int32_t y) const;
 
+    /// <summary>
+    /// The directions of the units that escort another, by the units' names. The 1998 editor's are its list's places, 0 to
+    /// 7, where the game takes degrees: a mission's text says all of those "ahead", and the map keeps the number.
+    /// </summary>
+    std::map<std::string, long> escortDirections() const;
+
+    void keepDirections(const std::map<std::string, long>& directions);
+
+    static EscortBrain* escortOf(const EditorObject& unit);
+
+    /// <summary>What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it.</summary>
+    static std::string explained(const std::string& deed);
+
+    /// <summary>The check a line is in, ", under "if (isdead(x)) then""; empty for one in none.</summary>
+    static std::string whereOf(const ScriptDifference& difference, const MissionScript& script);
+
+    /// <summary>Adds the lines of <paramref name="deed"/> and what is in it, each once.</summary>
+    static void addLines(const ScriptDeed& deed, const ScriptDifference& difference,
+                         std::map<size_t, std::pair<const ScriptDeed*, const ScriptDifference*>>& lines);
+
+    /// <summary>Says which of the script's lines the map maker wrote: what they do isn't in the mission.</summary>
+    void noteOwnLines(const std::vector<ScriptDifference>& differences);
+
+    /// <summary>Whether a line is about a building that isn't there.</summary>
+    bool isOfGone(const std::string& deed) const;
+
+    /// <summary>Says which checks ask for something else in <paramref name="written"/>, a save's script.</summary>
+    void noteChanged(const std::vector<ScriptChange>& changed, const MissionScript& written);
+
+    /// <summary>Says which lines a save writes in another order.</summary>
+    void noteMoved(const std::vector<ScriptDifference>& moved);
+
+    /// <summary>Whether <paramref name="difference"/> is in a note of its own (<see cref="_noted"/>).</summary>
+    bool isNoted(const ScriptDifference& difference) const;
+
+    /// <summary>
+    /// Adds what is in <paramref name="deed"/> to <paramref name="deciding"/> where it meets or fails an objective or
+    /// brings a unit in, and counts the rest in <paramref name="plain"/>.
+    /// </summary>
+    static void addInside(const ScriptDeed& deed, std::vector<ScriptDifference>& deciding, size_t& plain);
+
+    /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
+    void noteAdded(std::vector<ScriptDifference> differences, const MissionScript& written);
+
+    /// <summary><paramref name="deed"/> with "#" for each building.</summary>
+    static std::string withoutBuildings(const std::string& deed);
+
+    /// <summary>Whether a line is about one of the ground's buildings the script says nothing of, which have a note.</summary>
+    bool isOfUnnamed(const ScriptDeed& deed) const;
+
     /// <summary>How a line ends that sets a flag.</summary>
     static constexpr std::string_view FLAG_SET = "=true";
     /// <summary>How a script asks whether the time is up, and the check an objective fails by then.</summary>
@@ -561,6 +676,8 @@ protected:
     std::optional<MissionStock> _stock;
     /// <summary>The units of the mission's own profiles, by their names in lower case; none for one that doesn't read.</summary>
     std::map<std::string, std::optional<UnitOfProfile>> _equipped;
+    /// <summary>The text of each profile's file asked for (<see cref="profileText"/>).</summary>
+    std::map<std::string, std::optional<std::string>> _profileTexts;
     MissionScript _script;
     MissionReadBack _result;
     /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>
@@ -604,5 +721,14 @@ protected:
     };
 
     std::vector<PutBeside> _putBeside;
+
+    /// <summary>A unit the editor has no picture of, and the type it's shown as.</summary>
+    struct ShownAs
+    {
+        std::string unit;
+        std::string type;
+    };
+
+    std::vector<ShownAs> _shownAsOthers;
     size_t _notesLeftOut = 0;
 };

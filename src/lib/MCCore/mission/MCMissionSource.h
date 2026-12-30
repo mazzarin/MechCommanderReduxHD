@@ -203,6 +203,15 @@ namespace MCMissionLimit
     inline constexpr size_t Targets = 10;
     /// <summary>The most of a force an objective counts: every unit a side may have.</summary>
     inline constexpr int32_t ForceUnits = 384;
+    /// <summary>A side's groups of units, and the units of one (network/MCMapUnits.h).</summary>
+    inline constexpr int32_t Groups = 32;
+    inline constexpr int32_t UnitsInGroup = 12;
+    inline constexpr int32_t MusicTracks = 5;
+    inline constexpr int32_t Trains = 4;
+    inline constexpr size_t TrainCars = 64;
+    /// <summary>The furthest from the middle a map goes, in the game's own units (240 tiles of 128).</summary>
+    inline constexpr int32_t FromMiddle = 15360;
+    inline constexpr int32_t Rotation = 360;
     inline constexpr size_t Path = 16;
     /// <summary>A unit's orders, one after the other.</summary>
     inline constexpr size_t Orders = 16;
@@ -266,6 +275,10 @@ struct MCMissionBuilding
     std::vector<std::string> Controls;
     /// <summary>A solo mission's: the parts its capture gives, and how many of each.</summary>
     std::vector<MCNamedCount> Salvage;
+    /// <summary>
+    /// The mission's script says nothing of it: it is as the game has it, a turret the enemy's. A solo mission's.
+    /// </summary>
+    bool IsLeftAlone = false;
     /// <summary>What a player who points at it reads, in place of its type's name; empty for that.</summary>
     std::string Label;
     /// <summary>Which of its type's animations it plays from the start, from 1; 0 for none.</summary>
@@ -292,6 +305,10 @@ struct MCMissionUnitSource
     /// <summary>When it comes in (MCUnitEntry).</summary>
     int32_t Entry = MCUnitEntry::InPlay;
     /// <summary>
+    /// A solo mission's: whether it is the player's, and waits asleep until a script of the map maker's own gives it to them.
+    /// </summary>
+    bool JoinsPlayer = false;
+    /// <summary>
     /// The percentage of itself left at which it goes to a repair bay of its side, and then on with its orders; 0 for
     /// never.
     /// </summary>
@@ -303,11 +320,41 @@ struct MCMissionUnitSource
     /// for its orders.
     /// </summary>
     std::string Script;
+    /// <summary>
+    /// The game's files it is made of in place of its type's and its pilot's, as "PM207360" and "PMW00057": 1998's campaigns
+    /// have units and pilots the map editor doesn't offer. Empty for the type's and the pilot's own.
+    /// </summary>
+    std::string UnitFile;
+    std::string PilotFile;
+    /// <summary>
+    /// A solo mission's: the group of its side it is in and its place there, both from 1, by which the map maker's own
+    /// scripts know it; 0 for the map editor's choice.
+    /// </summary>
+    int32_t Group = 0;
+    int32_t PlaceInGroup = 0;
     MCMissionOrders Orders;
     /// <summary>What it does next, one after the other; after the last it attacks from where it stands.</summary>
     std::vector<MCMissionOrders> Then;
 
     bool operator==(const MCMissionUnitSource&) const = default;
+};
+
+/// <summary>
+/// A car of a train of 1998's campaigns, where the map's track is, in the game's own units. The game drives a train by the
+/// mission's script alone.
+/// </summary>
+struct MCMissionTrainCar
+{
+    /// <summary>Its file, "engine".</summary>
+    std::string File;
+    /// <summary>The train it's part of, from 1.</summary>
+    int32_t Train = 1;
+    int32_t X = 0;
+    int32_t Y = 0;
+    /// <summary>In degrees.</summary>
+    int32_t Rotation = 0;
+
+    bool operator==(const MCMissionTrainCar&) const = default;
 };
 
 /// <summary>
@@ -332,6 +379,8 @@ struct MCMissionObjective
     int32_t Force = MCObjectiveForce::Own;
     /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
     bool WithdrawnCount = false;
+    /// <summary>Whether the map's own script decides one that events decide, so none of them has to.</summary>
+    bool IsByScript = false;
     /// <summary>The area to move to, its radius in metres, and who must be in it (MCMissionWords::Movers).</summary>
     std::optional<MCMapCell> At;
     int32_t Radius = 75;
@@ -379,6 +428,8 @@ struct MCMissionSource
     /// <summary>By their words' places (MCMissionWords).</summary>
     int32_t TimeOfDay = 0;
     int32_t Weather = 0;
+    /// <summary>The game's music track it plays; 0 for the usual one.</summary>
+    int32_t MusicTrack = 0;
     /// <summary>In seconds; 0 for none.</summary>
     int32_t TimeLimit = 0;
     /// <summary>A solo mission's (MCMissionWords::TechnologyBases).</summary>
@@ -394,6 +445,8 @@ struct MCMissionSource
     std::array<std::vector<MCMissionDropZone>, 2> DropZones;
     std::vector<MCMissionBuilding> Buildings;
     std::vector<MCMissionUnitSource> Units;
+    /// <summary>A solo mission's trains: their cars, from each engine back.</summary>
+    std::vector<MCMissionTrainCar> TrainCars;
     std::array<std::vector<MCMissionObjective>, 2> Objectives;
     /// <summary>In the order they're looked at (mission/MCMissionEvents.h).</summary>
     std::vector<MCMissionEvent> Events;

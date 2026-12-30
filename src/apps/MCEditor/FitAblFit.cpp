@@ -4,6 +4,7 @@
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
 #include "mission/MCDropZone.h"
+#include "network/MCMapUnits.h"
 
 // FitAbl's .FIT writer (0x11011fb0-0x11026bd0): the mission's settings, drop zones, objectives, warriors, parts,
 // commander groups, trains and elemental carriers, from the mission database.
@@ -22,6 +23,15 @@ namespace
     inline constexpr short ELEMENTAL_TYPE = 400;
     /// <summary>The Vehicles table's VehicleType of an elemental.</summary>
     inline constexpr short ELEMENTAL_VEHICLE_TYPE = 3;
+
+    /// <summary>Port-only (Redux HD): the Alignment of a unit that joins the player (MCUnitAlignment::Player).</summary>
+    const char* const PLAYERS_ALIGNMENT = MCUnitAlignment::Player.data();
+
+    /// <summary>Whether a unit of <paramref name="alignment"/> is the player's.</summary>
+    bool isPlayers(const COleVariant& alignment)
+    {
+        return Vb::Eq(alignment, Vb::String("Inner Sphere")) || Vb::Eq(alignment, Vb::String(PLAYERS_ALIGNMENT));
+    }
 
     /// <summary>The square of a formation's slots 1-3 at a rotation, in spacings (MCDropZone::Squares).</summary>
     struct SlotSquare
@@ -212,8 +222,12 @@ bool FitAbl::writeFitFile(short missionId)
 
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(false)))
     {
-        assignments.OpenDynaset("SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber +
-                                " ORDER BY [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC");
+        // Port-only (Redux HD): the trains' cars before the units, as 1998's missions have them (its editor's order put them
+        // last). The game takes the units that join the player out of the mission's parts, which numbers those after them
+        // again, but not the trains' list of their cars.
+        assignments.OpenDynaset(
+            "SELECT * FROM [MissionAssignments] WHERE [MissionID] = " + missionNumber +
+            " ORDER BY [ALIGNMENT] = 'aTrain' DESC, [ALIGNMENT] DESC, [FORCEGROUP] ASC, [Role] ASC");
         assignments.FindFirst(missionFilter(missionId));
 
         if (assignments.noMatch)
@@ -476,7 +490,7 @@ bool FitAbl::writeFitFile(short missionId)
     fit.Line("st PaletteSystem = " + quote + palette + quote);
     fit.Line();
     fit.Line("[Music]");
-    fit.Line("uc scenarioTuneNum = 0");
+    fit.Line(std::format("uc scenarioTuneNum = {}", musicTrack).c_str());
     fit.Line();
     fit.Line("[CollisionSystem]");
 
@@ -778,6 +792,7 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr((*warriors)["FITFileName"]);
             }
 
+            line = profileOf(ownPilots, static_cast<size_t>(Vb::CInt(counter) - 1), line);
             fit.Line("st Profile = " + quote + line + quote);
             const COleVariant brain = assignments["BrainFile"];
 
@@ -846,9 +861,7 @@ bool FitAbl::writeFitFile(short missionId)
 
             fit.Line("ul ObjectNumber         = " + line);
             fit.Line("ul ControlType          = 2                 // player = 1, ai = 2, net = 3");
-            fit.Text("b PlayerPart            = ")
-                .Value(Vb::CmpEq(assignments["Alignment"], literal("Inner Sphere")))
-                .EndLine();
+            fit.Text("b PlayerPart            = ").Value(Vb::Boolean(isPlayers(assignments["Alignment"]))).EndLine();
 
             if (isMech)
             {
@@ -866,7 +879,7 @@ bool FitAbl::writeFitFile(short missionId)
             fit.Line("c MyIcon                = 0                 //");
             const COleVariant alignment = assignments["Alignment"];
 
-            if (Vb::Eq(alignment, literal("Inner Sphere")))
+            if (isPlayers(alignment))
             {
                 fit.Line("c TeamID                = 0    // 0 = IS, 1 = CLAN, 2 = ALLIED");
                 fit.Line("c CommanderID           = 0    // 0 = IS, 1 = CLAN, 2 = ALLIED");
@@ -896,7 +909,12 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr(unit["FITFileName"]);
             }
 
-            line = profileOf(static_cast<size_t>(Vb::CInt(counter) - 1), line);
+            // The units are numbered without the trains' cars, which come before them.
+            if (const int unit = Vb::CInt(counter) - 1 - trainCount; unit >= 0)
+            {
+                line = profileOf(ownProfiles, static_cast<size_t>(unit), line);
+            }
+
             fit.Line("st ObjectProfile        = " + quote + line + quote + "        // " + text);
 
             if (Vb::Ne(assignments["Alignment"], Vb::String("aTrain")))
@@ -941,7 +959,9 @@ bool FitAbl::writeFitFile(short missionId)
             const char* section;
         };
 
-        const std::array<Commander, 3> commanders = {{
+        // Port-only (Redux HD): "Player", which a map of 1998's never has, for the units that join the player.
+        const std::array<Commander, 4> commanders = {{
+            {PLAYERS_ALIGNMENT, "[Commander0Group:"},
             {"Inner Sphere", "[Commander0Group:"},
             {"Clan", "[Commander1Group:"},
             {"Other", "[Commander2Group:"},
@@ -950,7 +970,7 @@ bool FitAbl::writeFitFile(short missionId)
         for (const Commander& commander : commanders)
         {
             // The allied commander only when there are allied ("Other") units.
-            if (commander.alignment == commanders[2].alignment && !alliedTeam)
+            if (commander.alignment == commanders.back().alignment && !alliedTeam)
             {
                 break;
             }
