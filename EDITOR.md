@@ -1625,18 +1625,31 @@ a new name. The map of the game stays as it is.
 8. Type a new name. The editor does not accept the names of the maps of the game.
 9. Click **OK**.
 
-The editor reads the mission from the files that the game uses. These files can contain things that the editor cannot
-change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. If
-the editor cannot read all of the script, a message tells you when you open the map. Each note tells you one difference. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
+The editor reads the mission from the files that the game uses. Each note tells you one difference between the map of the
+game and your copy. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy. If the
+editor cannot read all of the script, a message tells you when you open the map.
+
+A person wrote lines in the script of some maps:
+
+- In a match map, these lines are not in your copy.
+- In a solo mission or a mission of a campaign, your copy keeps the lines that it can. Refer to [the next
+  part](#a-solo-mission-or-a-mission-of-a-campaign).
+
+An added map can have a unit or a pilot with a file that only its package contains. A save puts a copy of this file in the
+game folder. Your copy of the map then operates without the package.
 
 > **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.
 
 ### A Solo Mission or a Mission of a Campaign
 
-A person wrote parts of the script of most of these missions. Your copy keeps these parts, word for word, in the file
+A person wrote parts of the script of most of these missions. Your copy keeps these parts in the file
 `Data\Missions\NAME_OWN.abi`. NAME is the name of your map. You can change this file in a text editor. Refer to [Your Part
 of the Script of a Mission](#your-part-of-the-script-of-a-mission).
+
+The editor puts these parts in functions of their own, and it can change how they declare a variable. If your copy does not
+have a part, or if a part can operate differently, a note tells you. Read the notes. Then [play the
+map](#play-without-a-player).
 
 - The editor shows an objective that the script decides in its own way as **Decided by Events**, with "Own Script" in the
   list of objectives. To decide the objective yourself, select a different objective. Then remove its lines from the file.
@@ -1645,6 +1658,8 @@ of the Script of a Mission](#your-part-of-the-script-of-a-mission).
 - Trains stay in your copy, but the map does not show them.
 - In a campaign, the player brings units and resource points from the mission before. Your copy has the standard ones. To
   change them, click **Mission > Settings**.
+- Your copy of a solo mission has the same [force and shop](#the-force-and-the-shop). The editor does not know the names of
+  some pilots and parts. Your copy does not have these, and a note tells you.
 
 To use only the ground, clear **Open its mission too** in the **Open Map** box.
 
@@ -1791,7 +1806,7 @@ or a drop zone is in it:
 | `"time of day"` | `"day"`, `"dusk"` or `"night"` | `"day"` |
 | `"weather"` | `"clear"`, `"rain"`, `"downpour"`, `"light snow"`, `"snow"` or `"blizzard"` | `"clear"` |
 | `"time limit"` | The minutes, from 3 to 999, or minutes and seconds such as `"12:30"`. 0 is no limit. | `0` |
-| `"music track"` | The number of the music, from 1 to 5. Only a solo mission has it. | `0`, the first music |
+| `"music track"` | The number of the music, from 1 to 5 | `0`, the first music |
 | `"teams"` | The supplies and the briefing of `"team 1"` and `"team 2"`. Only a match map has it. | Refer to the table below. |
 | `"third side"` | The `"name"`, and what it `"fights"`: `"both teams"`, `"alongside team 1"` or `"alongside team 2"`. Only a match map has it. | `"Renegades"`, `"both teams"` |
 | `"match options"` | The [options](#match-options) that the map sets. Only a match map has it. | The host selects them. |
@@ -1899,7 +1914,7 @@ name of the type.
 | `"focus fire"` | `true` or `false`. With `true`, the unit prefers the enemy that [most units of its side fire at](#focus-fire). | `false` |
 | `"joins the player"` | `true` or `false`. With `true`, the player gets the unit during the mission. It must be `"allied"` and `"asleep"`. A maximum of 4 units of a solo mission can have it. | `false` |
 | `"group"`, `"place in group"` | The number of the group of the unit, from 1 to 32, and its place in the group, from 1 to 12. The scripts of a solo mission find the unit by these. | The editor selects them. |
-| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, such as `"PM207350"`. A unit with a `"unit file"` cannot have `"equipment"`. | None |
+| `"unit file"`, `"pilot file"` | The name of a file of the game for a special unit or pilot, without `.fit`, such as `"PM207350"`. The name in `"unit file"` has a maximum of 8 characters. A unit with a `"unit file"` cannot have `"equipment"`. | None |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
 
@@ -2293,7 +2308,7 @@ command.
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
 | `new NAME` | Makes a new map with an empty mission. It does not replace a map or a mission. |
-| `new NAME --from MAP` | Makes a copy of a map and its mission, and tells you what the copy does not have. The map can be one of the maps of the game. |
+| `new NAME --from MAP` | Makes a copy of a map and its mission, and tells you what the copy does not have. The map can be one of the maps of the game. If a match map and a solo mission have the same name, such as `river`, write `river.mpk` for the match map or `river.sol` for the solo mission. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. If the map has [its own script](#your-part-of-the-script-of-a-mission) with a different name, the command also writes `NAME_OWN.abi`. |
 | `pack NAME` | Writes a [package](#give-a-map-to-other-players) of a map or of a campaign, which you can send to other players. |
@@ -2666,12 +2681,30 @@ endfunction;
 - To keep a value from one pass to the next, write `static` before the variable: `static integer Count;`.
 - `Flag1` to `Flag10` are for you. The scripts of the units can read them and set them.
 - `gametime` is the time in seconds from the start of the mission.
-- `setObjectiveStatus(0, SUCCESS);` makes the first objective a success. `FAILED` makes it a failure. Select **Decided by
-  Events** for the objective, and write `"own script": true` for it in the text file of the mission.
 - To find the number of a unit or a building, use the command [`show NAME`](#the-map-command). If you add or remove a
   unit or a building, these numbers can change. Then examine them again.
 - In a match, each game does `OwnStart` and `OwnPass`. If only the game of the host must do a part, write it after
   `if (isServer) then`.
+
+Your part of the script can decide an objective:
+
+1. Select **Decided by Events** for the objective.
+2. Write `"own script": true` for it in the text file of the mission.
+3. Write all of these lines in `OwnPass`, after your condition. This example makes the first objective a success:
+
+```
+if (checkObjectiveStatus(0) == INCOMPLETE) then
+    setObjectiveStatus(0, SUCCESS);
+    Objective_0_Decided = TRUE;
+    VictoryLevel = VictoryLevel + 1;
+endif;
+```
+
+- 0 is the number of the first objective. For the second objective, write 1 in each of the three places.
+- Always set `Objective_0_Decided`. Without it, the mission does not end.
+- `VictoryLevel` counts the primary objectives that are a success. For a secondary objective, do not write its line.
+- For a failure, write `FAILED`, and do not write the line with `VictoryLevel`.
+- In a match, the objectives of team 2 have the numbers after those of team 1. For them, write `ClanVictoryLevel`.
 
 ### A Script for a Unit
 

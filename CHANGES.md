@@ -444,9 +444,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
   `.mcgmap` file. It's in CAMPAIGNS, with one company from its first mission to its last, and saves as any campaign.
 - **Redux HD.** The map editor opens the missions of the campaigns, the solo missions, and solo missions made in the 1998
-  editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. The parts of
-  their scripts that it has no settings for stay in the copy, word for word. See the
-  [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
+  editor (an `.fst` and an `.sol` file) with their units and objectives, to change and save as your own. A solo mission's
+  starting force and shop come too, and so do the parts of the scripts that the editor has no settings for. Notes say
+  what a copy doesn't have. See the [map editor's guide](EDITOR.md#a-solo-mission-or-a-mission-of-a-campaign).
 - **Redux HD.** On a Mac, the map editor's list has the names of the campaigns' missions, "Campaign 1-1: Liberate work
   camps", as on Windows. Before, it had their files' names.
 - **Redux HD.** The map editor does not close by accident when you raise the ground beside a very steep slope of an old map,

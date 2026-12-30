@@ -506,6 +506,57 @@ TEST_CASE_ISOLATED("Map editor: a solo mission's events tell the player's captur
     CHECK(played.IsAt("told", 115.0f, 230.0f));
 }
 
+/// <summary>
+/// EDITOR.md's lines for an objective that a mission's own part decides (Your Part of the Script of a Mission) win the
+/// mission. The status alone leaves it without an end.
+/// </summary>
+TEST_CASE_ISOLATED("Map editor: a solo mission's own part decides an objective as the guide says")
+{
+    if (!MCEditorTestGame::HasEditor() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    static constexpr std::string_view Decided = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Decided",
+  "drop zones": [[170, 290]],
+  "units": { "enemy": { "type": "Bulldog", "at": [140, 110], "side": "enemy" } },
+  "objectives": [{ "do": "decided by events", "own script": true }]
+}
+)";
+    static constexpr std::string_view Lines = R"(function OwnPass;
+
+    code
+
+        if ((gametime > 5.0) AND (checkObjectiveStatus(0) == INCOMPLETE)) then
+            setObjectiveStatus(0, SUCCESS);
+            Objective_0_Decided = TRUE;
+            VictoryLevel = VictoryLevel + 1;
+        endif;
+
+endfunction;
+)";
+    constexpr int32_t DecidedSeconds = 15;
+    // A result past it is a victory (ScenarioResult).
+    constexpr uint32_t QuitResult = 3;
+
+    const PlayedMission played = GiveMap(Decided, 2, {{std::format("{}_OWN.abi", PlayedMap), std::string(Lines)}});
+    const MCScratchFolder campaign("mc_editor", "decided");
+    WriteBytes(campaign.Path() / "Missions" / FirstMissionFile,
+               WithPlayersUnit(Written(std::format("{}.FIT", PlayedMap))));
+    const GivenFiles asFirstMission(campaign.Path());
+    REQUIRE(MCTestGame::StartMission(FirstMission));
+    GamePaused = false;
+    Play(1);
+    CHECK_EQ(Stand(), ".");
+    CHECK_EQ(ScenarioResult, 0u);
+    Play(DecidedSeconds);
+    CHECK_EQ(Stand(), "W");
+    CHECK(ScenarioResult > QuitResult);
+}
+
 /// <summary>What the events are held to: 1998's own script.</summary>
 TEST_CASE_ISOLATED("Map editor: 1998's first mission changes what it did, when it did")
 {
