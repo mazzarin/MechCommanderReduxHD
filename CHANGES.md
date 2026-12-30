@@ -1218,6 +1218,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Co-op has TRADE, right of the 'MECH BAY: give the other players 'Mechs, vehicles, MechWarriors, parts and RP,
   or offer them for theirs. What's in the force or needed by the mission stays. A gift is theirs at once; an offer waits for
   their ACCEPT, and goes if what's in it does. TRADE shows when every player's game has it.
+- **Redux HD.** In CLASSIC's TRADE, INVENTORY INFORMATION labels what you point at as what it is, whichever tab is open.
+  Before, a 'Mech on the table or in the other player's list had a MechWarrior's labels with the MechWarriors' tab open.
 - **Redux HD.** In TRADE, ComStar lends co-op's players RP at 15% interest a mission won, and leases each a Mad Cat for
   15,000 RP a mission. Both are taken from the player's RP after the mission, and what the RP don't cover is added to what
   they owe. RETURN ends the lease; with the Mad Cat sold or traded, its price, 92,790 RP, is added to what they owe.

@@ -9995,6 +9995,8 @@ namespace
 
     /// <summary>TRADE's points in 1998's places: its lists' first rows, its slots, its names, its arrows, its buttons.</summary>
     constexpr std::pair<int32_t, int32_t> TradeButton = {100, 97};
+    constexpr std::pair<int32_t, int32_t> TradeMechsTab = {201, 126};
+    constexpr std::pair<int32_t, int32_t> TradePilotsTab = {201, 195};
     constexpr std::pair<int32_t, int32_t> TradeOwnRow = {100, 145};
     constexpr std::pair<int32_t, int32_t> TradeGiveSlot = {300, 80};
     constexpr std::pair<int32_t, int32_t> TradeGetSlot = {500, 80};
@@ -10010,6 +10012,12 @@ namespace
     constexpr std::pair<int32_t, int32_t> TradePayBack = {494, 104};
     constexpr std::pair<int32_t, int32_t> TradeBorrow = {583, 104};
     constexpr std::pair<int32_t, int32_t> TradeLease = {575, 160};
+
+    void ClassicMove(std::pair<int32_t, int32_t> at)
+    {
+        MCClassicStage::StageMove(at.first, at.second);
+        Settle();
+    }
 
     void ClassicClick(std::pair<int32_t, int32_t> at)
     {
@@ -10085,6 +10093,23 @@ TEST_CASE_ISOLATED("game: TRADE in CLASSIC gives, asks, offers and answers, and 
     ClassicClick(TradeGiveDown);
     CHECK_EQ(table.On(MCSide::Give).Points, MCTradeTable::PointsStep);
     TradeShot("swap", true);
+
+    // INVENTORY INFORMATION has the labels of the thing pointed at, whichever tab is open.
+    ClassicClick(TradePilotsTab);
+    REQUIRE((page.ShownTab() == MCClassicInventory::MCTab::Pilots));
+
+    for (const std::pair<int32_t, int32_t>& mech : {TradeGiveSlot, TradeGetSlot, TradeTheirRow})
+    {
+        ClassicMove(TradeOwnRow);
+        CHECK((page.InfoTab() == MCClassicInventory::MCTab::Pilots));
+        ClassicMove(mech);
+        CHECK((page.InfoTab() == MCClassicInventory::MCTab::Mechs));
+    }
+
+    TradeShot("labels", true);
+    ClassicClick(TradeMechsTab);
+    ClassicMove(TradeOwnRow);
+    CHECK((page.InfoTab() == MCClassicInventory::MCTab::Mechs));
 
     // TRADE offers it; CANCEL takes it back; CLEAR empties the table.
     ClassicClick(TradeMain);

@@ -116,6 +116,15 @@ const void* MCClassicInventory::MCRow::Key() const
                                 : static_cast<const void*>(Vehicle.get());
 }
 
+std::optional<MCClassicInventory::MCTab> MCClassicInventory::MCRow::Kind() const
+{
+    return Mech != nullptr      ? std::optional(MCTab::Mechs)
+           : Warrior != nullptr ? std::optional(MCTab::Pilots)
+           : Part != nullptr    ? std::optional(MCTab::Components)
+           : Vehicle != nullptr ? std::optional(MCTab::Vehicles)
+                                : std::nullopt;
+}
+
 MCClassicInventory::MCClassicInventory(const MCClassicHost& host)
     : _Host(host), _Scroll(MCClassicTokens::InventoryList::Height)
 {
@@ -279,8 +288,9 @@ MCClassicInventory::MCVehicleLook MCClassicInventory::LookNow(const MCLogVehicle
 
 void MCClassicInventory::ShowDetails(const MCRow& row)
 {
-    // Release 12's rows blanked the box in the tab's art first (DrawBlankInvInfoBlock(-1)).
-    _InfoArt = _Tab;
+    // Release 12's rows blanked the box in the tab's art first (DrawBlankInvInfoBlock(-1)). TRADE's other lists have
+    // things of every kind, whichever tab is open.
+    _InfoArt = row.Kind().value_or(_Tab);
     _Details = MCDetails{.Mech = row.Mech, .Warrior = row.Warrior, .Part = row.Part, .Vehicle = row.Vehicle};
 }
 
