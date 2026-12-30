@@ -114,7 +114,16 @@ ScriptLook scriptMistakeIn(EditorMap& map, const CString& name)
     return scriptMistakeOfWritten(map, name, writeScripts(map, name));
 }
 
-ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart)
+ScriptLook scriptMistakeWith(EditorMap& map, const std::string& ownPart, const CString& called)
 {
-    return scriptMistakeOfWritten(map, WrittenMission::NAME, writeScripts(map, std::optional(ownPart)));
+    ScriptLook look = scriptMistakeOfWritten(map, WrittenMission::NAME, writeScripts(map, std::optional(ownPart)));
+
+    // The name it's written under for this is no file of the map maker's.
+    if (const size_t at = look.mistake.has_value() ? look.mistake->find(WrittenMission::NAME) : std::string::npos;
+        at != std::string::npos)
+    {
+        look.mistake->replace(at, std::string_view(WrittenMission::NAME).size(), static_cast<LPCTSTR>(called));
+    }
+
+    return look;
 }

@@ -853,8 +853,9 @@ bool FitAbl::writeFitFile(short missionId)
             {
                 line = Vb::CStr((*vehicles)["TypeID"]);
 
-                // An elemental carrier: remember its part for the carriers' section.
-                if (line == CARRIER_TYPE)
+                // An elemental carrier: remember its part for the carriers' section. One that joins the player isn't
+                // in it: the game takes it out of the parts, and stops at a number past the rest.
+                if (line == CARRIER_TYPE && !isPlayers(assignments["Alignment"]))
                 {
                     ++carrierCount;
                     carrierParts.resize(carrierCount + 1);
