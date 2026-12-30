@@ -708,6 +708,44 @@ TEST_CASE("Mission force: a save says so if a unit has no group to go in")
 }
 
 /// <summary>
+/// The number of a unit that joins the player is known only as the mission starts: what waits for its loss or its capture
+/// asks after it by the script's own name for it.
+/// </summary>
+TEST_CASE("Mission force: orders that end with a unit that joins the player ask after it by its number in play")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Name = "waiters";
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("force-joining-until");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap,
+        RaidWithJoining(JoiningUnit("van", "Harasser", 110) + JoiningUnit("tank", "Bulldog", 114) + R"(
+    "mourner": { "type": "Mad Cat A", "at": [128, 124], "side": "enemy",
+      "orders": [{ "do": "sentry", "until": { "destroyed": "van" } }, { "do": "attack" }] },
+    "watcher": { "type": "Mad Cat A", "at": [132, 124], "side": "enemy",
+      "orders": [{ "do": "sentry", "until": { "captured": "tank" } }, { "do": "attack" }] },)"));
+    REQUIRE_EQ(Saved(document, game, Name), "saved\n");
+    std::map<std::string, std::string> files = MissionFiles(game);
+    const std::string orders = files[std::format("warriors/{}orders.abl", Name)];
+    CHECK(orders.contains("isDeadOrFled(JoiningUnits) OR HasLeft(JoiningUnits)"));
+    CHECK(orders.contains("isCaptured((JoiningUnits + 1)) > 0"));
+    CHECK(orders.contains(std::format("eternal integer {}", MCJoiningUnitsName)) ||
+          orders.contains(std::format("{} = ", MCJoiningUnitsName)));
+    const std::string script = files[std::format("{}_init.abi", Name)];
+    const size_t found = script.find(std::format("{} = ", MCJoiningUnitsName));
+    const size_t allowed = script.find("setCaptureable((JoiningUnits + 1),TRUE)");
+    CHECK(found != std::string::npos);
+    CHECK(allowed != std::string::npos);
+    CHECK(found < allowed);
+}
+
+/// <summary>
 /// The first and the last of a kind that join trade places as the game starts, so a save writes each in the other's row. A
 /// mission whose text can't be read opens from the rows, with each where it was.
 /// </summary>
