@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -200,6 +201,9 @@ void SweepBeside(const std::filesystem::path& path);
 /// Port-only (Redux HD): writes <paramref name="bytes"/> to <paramref name="path"/> durably (the game's settings and
 /// saves): beside it under a name of its own (<see cref="BesideName"/>) written and flushed, renamed over it, its folder
 /// flushed. Whatever stops the machine, <paramref name="path"/> is then either all the old bytes or all the new.
+/// <paramref name="ready"/> (none: always), for a file other programs write too, is asked last, with the new bytes flushed
+/// and only the rename to do: false leaves what's there.
 /// </summary>
 /// <returns>Whether each step worked (when one fails, what was written beside is deleted, and the log says why).</returns>
-bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes);
+bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes,
+                     const std::function<bool()>& ready = nullptr);

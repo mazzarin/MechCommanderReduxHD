@@ -4,6 +4,7 @@
 // Steam's place, and the menus' question and switch for them (logistics/MCSteamDeckSetup.h). Windows' builds have only the
 // menus' part. What Steam itself does with the files is a Deck's to show.
 
+#include "MCContentFixture.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "ScreenInput.h"
@@ -26,6 +27,7 @@
 #include "ui/MCRmlDialog.h"
 #include "update/MCUpdateDisk.h"
 
+#include <chrono>
 #include <fstream>
 #include <map>
 #include <regex>
@@ -253,6 +255,31 @@ namespace
             return files;
         }
 
+        /// <summary>Every file's time put back, so one written again can't have the time it had.</summary>
+        void Age() const
+        {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(_Folder.Path()))
+            {
+                if (entry.is_regular_file())
+                {
+                    std::filesystem::last_write_time(entry.path(), entry.last_write_time() - std::chrono::hours(1));
+                }
+            }
+        }
+
+        /// <summary>Who has signed in, as Steam's file says it: each one's Steam number and what's said of them.</summary>
+        void SignedIn(std::initializer_list<std::array<std::string_view, 2>> users) const
+        {
+            std::string text = "\"users\"\n{\n";
+
+            for (const auto& [number, says] : users)
+            {
+                text += std::format("\t\"{}\"\n\t{{\n\t\t\"AccountName\"\t\t\"a\"\n\t\t{}\n\t}}\n", number, says);
+            }
+
+            Write(Places.Steam / "config/loginusers.vdf", text + "}\n");
+        }
+
         MCSteamDeck::MCPlaces Places;
         std::unique_ptr<MCUpdateDisk> Disk = MakeDisk();
         std::vector<std::string> Asked;
@@ -348,6 +375,7 @@ TEST_CASE("Steam Deck: a list of layouts in no form known is left alone")
           "\"controller_config\"\n{\n\t{\n\t}\n}\n", "\"controller_config\"\n{\n}\n\"more\"\n{\n}\n",
           "\"controller_config\"\n{\n\t\"a\\c\"\n\t{\n\t}\n}\n",
           "\"controller_config\"\n{\n\t\"a\"\n\t{\n\t}\n\t[$DECK]\n}\n",
+          "\"controller_config\"\n{\n\t\"a\"\n\t{\n\t\t\"template\"\t\t\"b\" [$DECK] \"c\"\n\t}\n}\n",
           "\"controller_config\"\n{\n\t\"a\"\n\t{\n\t\t\"template\"\n\t}\n}\n"})
     {
         MCTest::Scope scope(text);
@@ -433,6 +461,7 @@ TEST_CASE("Steam Deck: set up once, the game is in Steam with its layout; again,
     MCDeck::Write(deck.ShortcutsFile(),
                   Shortcuts({{MCSteamDeck::GameName, std::format("\"{}\"", deck.Places.AppImage.string()), ""}}));
     CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == true);
+    deck.Age();
     const auto before = deck.Files();
     REQUIRE(deck.SetUp().has_value());
     CHECK(deck.Files() == before);
@@ -584,6 +613,10 @@ TEST_CASE("Steam Deck: the menus' side sets up, renews and takes out, and asks S
     deck.Places.StartedBySteam = true;
     CHECK(MCSteamDeck::MakeSystem(deck.Places, nullptr).Renew(true));
 
+    // What failed is for the next start: they're still just on.
+    MCDeck::Write(deck.Chosen(), "\"controller_config\"\n{\n");
+    CHECK(!MCSteamDeck::MakeSystem(deck.Places, nullptr).Renew(true));
+
     MCDeck silent("system-silent");
     const auto refused = [](const std::string&) -> std::expected<void, std::string>
     { return std::unexpected("no answer"); };
@@ -602,11 +635,54 @@ TEST_CASE("Steam Deck: taken out, what can't be changed is told of and the rest 
     CHECK_EQ(Read(two.Chosen("1")), std::string("\"controller_config\"\n{\n"));
     CHECK(std::filesystem::exists(two.Templates() / LayoutFile));
 
-    // The names it has in Steam can't be read, so one may still have it.
+    // The names it has in Steam can't be read, so one may still have it: none is taken out, as the switch stays on.
     MCDeck unread("shortcuts-unread");
     REQUIRE(unread.SetUp().has_value());
     MCDeck::Write(unread.ShortcutsFile(), "not Steam's");
+    const std::string set = Read(unread.Chosen());
     CHECK(!MCSteamDeck::TakeOut(*unread.Disk, unread.Places).has_value());
+    CHECK_EQ(Read(unread.Chosen()), set);
+    CHECK(set.contains(LayoutFile));
+}
+
+TEST_CASE("Steam Deck: what Steam writes in its list while the game writes its own stays")
+{
+    for (const bool there : {true, false})
+    {
+        MCTest::Scope scope(there ? "changed" : "made");
+        MCDeck deck("meanwhile");
+        const std::filesystem::path chosen = deck.Chosen();
+        const std::string steams = One("\"autosave\"\t\t\"1\"");
+
+        if (there)
+        {
+            MCDeck::Write(chosen, Two);
+        }
+
+        // Steam's comes once the game's new list is written beside it, the last moment there is.
+        MCContentFixture::MCTestDisk disk;
+        disk.OnWritten = [&chosen, &steams](const std::filesystem::path& path)
+        {
+            const std::string name = path.filename().string();
+
+            if (name.starts_with(MCSteamDeck::ChosenName) && !name.contains(MCSteamDeck::KeptEnd))
+            {
+                MCDeck::Write(chosen, steams);
+            }
+        };
+
+        CHECK(!MCSteamDeck::SetUp(disk, deck.Places, true, nullptr).has_value());
+        CHECK_EQ(Read(chosen), steams);
+        int files = 0;
+
+        for (const auto& entry : std::filesystem::directory_iterator(chosen.parent_path()))
+        {
+            files += entry.is_regular_file() ? 1 : 0;
+        }
+
+        // Steam's, and the first copy where there was one: nothing half written.
+        CHECK_EQ(files, there ? 2 : 1);
+    }
 }
 
 TEST_CASE("Steam Deck: with shortcuts that can't be read, Steam isn't asked to add the game again")
@@ -630,11 +706,8 @@ TEST_CASE("Steam Deck: with shortcuts that can't be read, Steam isn't asked to a
 TEST_CASE("Steam Deck: with two accounts, the one signed in is added to and told of")
 {
     // 76561197960265728 and the account's number are its Steam number.
-    constexpr std::string_view SignedIn = "\"users\"\n{\n\t\"76561197960265729\"\n\t{\n\t\t\"AccountName\"\t\t\"a\"\n"
-                                          "\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561197960265730\"\n\t{\n"
-                                          "\t\t\"AccountName\"\t\t\"b\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n";
     MCDeck deck("two-accounts", {"1", "2"});
-    MCDeck::Write(deck.Places.Steam / "config/loginusers.vdf", SignedIn);
+    deck.SignedIn({{"76561197960265729", "\"MostRecent\"\t\t\"0\""}, {"76561197960265730", "\"MostRecent\"\t\t\"1\""}});
     MCDeck::Write(deck.ShortcutsFile("1"), Shortcuts({{"Mine", deck.Places.AppImage.string(), ""}}));
     CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == false);
     const auto set = deck.SetUp();
@@ -650,9 +723,30 @@ TEST_CASE("Steam Deck: with two accounts, the one signed in is added to and told
     MCDeck::Write(deck.Chosen("2"), "\"controller_config\"\n{\n");
     CHECK(!deck.SetUp().has_value());
 
-    // Steam's file not saying who, any account's shortcut is the game's.
-    MCDeck::Write(deck.Places.Steam / "config/loginusers.vdf", "\"users\"\n{\n}\n");
+    // Steam's file not saying who, or saying it of both, any account's shortcut is the game's.
+    deck.SignedIn({});
     CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == true);
+    deck.SignedIn({{"76561197960265729", "\"AutoLogin\"\t\t\"1\""}, {"76561197960265730", "\"AutoLogin\"\t\t\"1\""}});
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == true);
+
+    // A newer Steam's word for it, which isn't the one that every account it remembers has.
+    deck.SignedIn({{"76561197960265729", "\"AllowAutoLogin\"\t\t\"1\""},
+                   {"76561197960265730", "\"AllowAutoLogin\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"1\""}});
+    CHECK(MCSteamDeck::InSteam(*deck.Disk, deck.Places) == false);
+}
+
+TEST_CASE("Steam Deck: an account signed in that never had a layout is given the game's")
+{
+    // Another account's folder is there, whose own layout says nothing of this one.
+    MCDeck deck("new-account", {"1"});
+    MCDeck::Write(deck.Chosen("1"), One("\"autosave\"\t\t\"1\""));
+    deck.SignedIn({{"76561197960265729", "\"MostRecent\"\t\t\"0\""}, {"76561197960265730", "\"MostRecent\"\t\t\"1\""}});
+    const auto set = deck.SetUp();
+    REQUIRE(set.has_value());
+    CHECK(!set->PlayersOwn);
+    CHECK(set->Added);
+    CHECK_EQ(Read(deck.Chosen("2")), MCSteamDeck::WithLayout("", Key)->Text);
+    CHECK_EQ(Read(deck.Chosen("1")), One("\"autosave\"\t\t\"1\""));
 }
 
 TEST_CASE("Steam Deck: a list that's a link stays one, keeps its mode, and is left alone when it's read-only")

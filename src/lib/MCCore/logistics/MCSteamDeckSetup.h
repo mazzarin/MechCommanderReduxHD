@@ -52,7 +52,7 @@ namespace MCSteamDeckSetup
         /// only while they're <paramref name="justOn"/>: later the player chose it. It asks nothing, and only the log says
         /// how it went.
         /// </summary>
-        /// <returns>Whether Steam started this game, so what it has now is what it keeps.</returns>
+        /// <returns>Whether Steam started this game and nothing failed, so what it has now is what it keeps.</returns>
         std::function<bool(bool justOn)> Renew;
     };
 
@@ -74,8 +74,8 @@ namespace MCSteamDeckSetup
     inline constexpr std::string_view OnText =
         "The controls are set up. Restart your Steam Deck, then start MechCommander Redux HD in Gaming Mode.";
     inline constexpr std::string_view NotAddedText =
-        "The controls are set up, but Steam couldn't be asked to add the game. Add it to Steam yourself, name it "
-        "MechCommander Redux HD, then restart your Steam Deck.";
+        "The controls are set up, but Steam couldn't be asked to add the game. If it isn't in your library, add it "
+        "yourself and name it MechCommander Redux HD. Then restart your Steam Deck.";
     inline constexpr std::string_view PlayersOwnText =
         "The game keeps the controller layout you chose in Steam. To use the one made for it, open its controller "
         "settings in Steam and choose MechCommander Redux HD under Templates.";

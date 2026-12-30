@@ -828,13 +828,15 @@ void SweepBeside(const std::filesystem::path& path)
     }
 }
 
-bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes)
+bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes,
+                     const std::function<bool()>& ready)
 {
     // Port-only (lib/MCFirstUse.h): a wait on the disk's flushes, which no frame has.
     const MCFirstUseScope use(MCFirstUseKind::Write, [&path] { return MCFirstUses::FileName(path); }, bytes.size());
     const std::filesystem::path beside = BesideName(path);
 
-    if (disk.WriteFlushed(beside, bytes) && disk.Rename(beside, path) && disk.FlushFolder(path.parent_path()))
+    if (disk.WriteFlushed(beside, bytes) && (!ready || ready()) && disk.Rename(beside, path) &&
+        disk.FlushFolder(path.parent_path()))
     {
         return true;
     }

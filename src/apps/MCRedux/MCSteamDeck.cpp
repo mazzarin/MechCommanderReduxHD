@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -49,7 +50,8 @@ namespace
     /// <summary>Who has signed in, by their Steam number, and the word by the one who's signed in now.</summary>
     constexpr std::string_view SignedInFile = "config/loginusers.vdf";
     constexpr std::string_view SignedInBlock = "users";
-    constexpr std::string_view NowWord = "MostRecent";
+    /// <summary>How it marks who's signed in now: newer Steams (September 2026) say the second.</summary>
+    constexpr std::array<std::string_view, 2> NowWords = {"MostRecent", "AutoLogin"};
     constexpr std::string_view YesWord = "1";
 
     /// <summary>Where the packed game keeps the layout and its picture, from the folder its programs are in.</summary>
@@ -576,6 +578,14 @@ namespace
         return names;
     }
 
+    /// <summary>Where the account whose folders are named <paramref name="number"/> keeps what's its own.</summary>
+    MCAccount AccountOf(const MCPlaces& places, const std::filesystem::path& number)
+    {
+        return {.Number = ToUtf8(number),
+                .Layouts = places.Steam / LayoutsFolder / number / AccountsOwn,
+                .Own = places.Steam / AccountsFolder / number / AccountsOwn};
+    }
+
     /// <summary>The accounts that keep layouts here.</summary>
     std::vector<MCAccount> Accounts(const MCPlaces& places)
     {
@@ -583,11 +593,9 @@ namespace
 
         for (const std::filesystem::path& number : FoldersIn(places.Steam / LayoutsFolder))
         {
-            if (std::filesystem::path layouts = places.Steam / LayoutsFolder / number / AccountsOwn; IsFolder(layouts))
+            if (MCAccount account = AccountOf(places, number); IsFolder(account.Layouts))
             {
-                accounts.push_back({.Number = ToUtf8(number),
-                                    .Layouts = std::move(layouts),
-                                    .Own = places.Steam / AccountsFolder / number / AccountsOwn});
+                accounts.push_back(std::move(account));
             }
         }
 
@@ -609,21 +617,36 @@ namespace
 
     /// <summary>
     /// The number of the account signed in to Steam now, as its folders are named: the low half of its Steam number. Empty
-    /// when Steam's file doesn't say.
+    /// when Steam's file doesn't say, or says it of two.
     /// </summary>
     std::string AccountNow(MCUpdateDisk& disk, const MCPlaces& places)
     {
         const std::expected<std::string, std::string> text = TextOf(disk, places.Steam / SignedInFile);
         const std::optional<MCGames> users = text ? ReadGames(*text, SignedInBlock) : std::nullopt;
 
-        for (const MCGame& user : users.value_or(MCGames()).Games)
+        if (!users.has_value())
         {
-            const bool now = std::ranges::any_of(user.Says, [](const auto& said)
-                                                 { return SameWord(said.first, NowWord) && said.second == YesWord; });
-            uint64_t number = 0;
-            const char* const end = user.Key.data() + user.Key.size();
+            return {};
+        }
 
-            if (now && std::from_chars(user.Key.data(), end, number) == std::from_chars_result{end, std::errc()})
+        for (const std::string_view word : NowWords)
+        {
+            const auto now = [word](const MCGame& user)
+            {
+                return std::ranges::any_of(user.Says, [word](const auto& said)
+                                           { return SameWord(said.first, word) && said.second == YesWord; });
+            };
+
+            if (std::ranges::count_if(users->Games, now) != 1)
+            {
+                continue;
+            }
+
+            const std::string& key = std::ranges::find_if(users->Games, now)->Key;
+            uint64_t number = 0;
+            const char* const end = key.data() + key.size();
+
+            if (std::from_chars(key.data(), end, number) == std::from_chars_result{end, std::errc()})
             {
                 return std::to_string(static_cast<uint32_t>(number));
             }
@@ -669,22 +692,25 @@ namespace
 
     /// <summary>
     /// <paramref name="text"/> in place of what's in <paramref name="file"/>, the player's: the file a link there leads
-    /// to, with its mode as it was; not one they've made read-only.
+    /// to, with its mode as it was; not one they've made read-only. <paramref name="ready"/> is asked last
+    /// (PutBytesDurably).
     /// </summary>
-    bool Replace(MCUpdateDisk& disk, const std::filesystem::path& file, std::string_view text)
+    bool Replace(MCUpdateDisk& disk, const std::filesystem::path& file, std::string_view text,
+                 const std::function<bool()>& ready)
     {
         std::error_code error;
 
         if (!std::filesystem::exists(file, error))
         {
-            return !error && PutBytesDurably(disk, file, text);
+            // An account that never had a layout has no folder for them either.
+            return !error && disk.MakeFolders(file.parent_path()) && PutBytesDurably(disk, file, text, ready);
         }
 
         const std::filesystem::path target = std::filesystem::canonical(file, error);
         const std::filesystem::perms mode =
             error ? std::filesystem::perms::none : std::filesystem::status(target, error).permissions();
 
-        if (error || access(target.c_str(), W_OK) != 0 || !PutBytesDurably(disk, target, text))
+        if (error || access(target.c_str(), W_OK) != 0 || !PutBytesDurably(disk, target, text, ready))
         {
             SDL_Log("Steam Deck: %s can't be written", ToUtf8(file).c_str());
             return false;
@@ -749,15 +775,21 @@ namespace
         }
 
         // Steam may have written its own meanwhile, another game's layout in it: that stays, and this is for another time.
-        if (TextOf(disk, file) != before)
+        bool meanwhile = false;
+        const auto ready = [&disk, &file, &before, &meanwhile]
         {
-            SDL_Log("Steam Deck: %s was changed by another program just now", ToUtf8(file).c_str());
-            return std::unexpected("Steam is changing its list of controller layouts");
-        }
+            meanwhile = TextOf(disk, file) != before;
+            return !meanwhile;
+        };
 
-        if (!Replace(disk, file, text))
+        if (!Replace(disk, file, text, ready))
         {
-            return std::unexpected(UnchangedLayouts);
+            if (meanwhile)
+            {
+                SDL_Log("Steam Deck: %s was changed by another program just now", ToUtf8(file).c_str());
+            }
+
+            return std::unexpected(meanwhile ? "Steam is changing its list of controller layouts" : UnchangedLayouts);
         }
 
         SDL_Log("Steam Deck: %s changed", ToUtf8(file).c_str());
@@ -1154,7 +1186,14 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
         return std::unexpected("the game's layout can't be read");
     }
 
-    const std::vector<MCAccount> accounts = Accounts(places);
+    // What's told is of the account signed in now, where Steam says which. New here, it may have no layouts yet.
+    const std::string now = AccountNow(disk, places);
+    std::vector<MCAccount> accounts = Accounts(places);
+
+    if (!now.empty() && !std::ranges::contains(accounts, now, &MCAccount::Number))
+    {
+        accounts.push_back(AccountOf(places, FromUtf8(now)));
+    }
 
     if (accounts.empty())
     {
@@ -1169,9 +1208,6 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
         return std::unexpected("Steam's folder can't be written to");
     }
 
-    // What's told is of the account signed in now, where Steam says which and it keeps layouts here.
-    const std::string now = AccountNow(disk, places);
-    const bool known = std::ranges::contains(accounts, now, &MCAccount::Number);
     std::string failed;
     bool given = false;
     bool own = false;
@@ -1191,7 +1227,7 @@ auto MCSteamDeck::SetUp(MCUpdateDisk& disk, const MCPlaces& places, bool overSte
             Change(disk, account, names, [overSteams](std::string_view text, std::string_view key)
                    { return WithLayout(text, key, overSteams); });
 
-        if (known && account.Number != now)
+        if (!now.empty() && account.Number != now)
         {
             continue;
         }
@@ -1243,13 +1279,14 @@ std::expected<void, std::string> MCSteamDeck::TakeOut(MCUpdateDisk& disk, const 
 
     for (const MCAccount& account : Accounts(places))
     {
-        const auto names = NamesInSteam(disk, account.Own, places.AppImage);
-        const auto entries =
-            Change(disk, account, WithGameName(names.value_or(std::vector<std::string>())), WithoutLayout);
+        // Its names in Steam not known, the account's layouts stay whole: half out, the switch would be wrong either way.
+        const auto entries = NamesInSteam(disk, account.Own, places.AppImage)
+                                 .and_then([&disk, &account](const std::vector<std::string>& names)
+                                           { return Change(disk, account, WithGameName(names), WithoutLayout); });
 
-        if (!names || !entries)
+        if (!entries)
         {
-            failed = !names ? names.error() : entries.error();
+            failed = entries.error();
         }
     }
 
@@ -1292,11 +1329,13 @@ MCSteamDeckSetup::MCSystem MCSteamDeck::MakeSystem(MCPlaces places, MCAskSteam a
             .Renew =
                 [places](bool justOn)
             {
-                if (const std::expected<MCSet, std::string> set = SetUp(*MakeDisk(), places, justOn, nullptr); !set)
+                const std::expected<MCSet, std::string> set = SetUp(*MakeDisk(), places, justOn, nullptr);
+
+                if (!set)
                 {
                     SDL_Log("Steam Deck: the controls stay as they are: %s", set.error().c_str());
                 }
 
-                return places.StartedBySteam;
+                return set.has_value() && places.StartedBySteam;
             }};
 }

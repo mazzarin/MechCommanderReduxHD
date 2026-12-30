@@ -241,8 +241,15 @@ namespace MCContentFixture
         bool WriteFlushed(const std::filesystem::path& path, std::string_view bytes) override
         {
             // A full disk takes what there's room for.
-            return _Disk->WriteFlushed(path, bytes.substr(0, Room.value_or(bytes.size()))) &&
-                   bytes.size() <= Room.value_or(bytes.size());
+            const bool written = _Disk->WriteFlushed(path, bytes.substr(0, Room.value_or(bytes.size()))) &&
+                                 bytes.size() <= Room.value_or(bytes.size());
+
+            if (OnWritten)
+            {
+                OnWritten(path);
+            }
+
+            return written;
         }
 
         bool FlushFile(const std::filesystem::path& path) override
@@ -272,6 +279,9 @@ namespace MCContentFixture
 
         /// <summary>Called as each file is flushed (none: nothing).</summary>
         std::function<void()> OnFlush;
+
+        /// <summary>Called once each file is written, with its name (none: nothing).</summary>
+        std::function<void(const std::filesystem::path& path)> OnWritten;
 
         /// <summary>The bytes a file can be before the disk is full (none: no end to them).</summary>
         std::optional<size_t> Room;
