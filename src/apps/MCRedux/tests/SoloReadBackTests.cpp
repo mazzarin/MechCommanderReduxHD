@@ -800,6 +800,11 @@ endmodule.
         {.what = "the end of a pass changes the result",
          .added = {{After, "  if (ScenarioResult == 1) then\n    ScenarioResult = 2;\n  endif;\n"}},
          .returned = "0 0 2 2 2 2 "},
+        {.what = "the end of a pass gives a function the result that it changes to",
+         .added = {{Functions, "function Finish(integer outcome);\ncode\n  if (ScenarioResult == 1) then\n"
+                               "    ScenarioResult = outcome;\n  endif;\nendfunction;\n"},
+                   {After, "  Finish(2);\n"}},
+         .returned = "0 0 2 2 2 2 "},
         {.what = "the end of a pass asks for what was so in it alone",
          .added = {{After, "  if (PerimeterBreach) then\n    ScenarioResult = 8;\n  endif;\n"}},
          .returned = "0 0 8 8 8 8 "},
