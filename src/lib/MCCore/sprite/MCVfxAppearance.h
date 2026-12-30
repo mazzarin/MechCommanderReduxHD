@@ -73,8 +73,8 @@ public:
         Nothing,
     };
 
-    /// <summary>How <see cref="Render"/> draws the current state's frames.</summary>
-    MCFrameDrawing FrameDrawing() const;
+    /// <summary>How <see cref="Render"/> draws the current state's frames, <paramref name="frames"/>.</summary>
+    MCFrameDrawing FrameDrawing(std::span<const uint8_t> frames) const;
 
     /// <summary>
     /// The shape <see cref="Render"/> draws now: the state's (or sub-state's) packet for the owner's facing; its frame

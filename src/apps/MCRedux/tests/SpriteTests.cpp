@@ -9,6 +9,7 @@
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "camera/MCCamera.h"
+#include "engine/MCDeltaElement.h"
 #include "engine/MCElementBuffer.h"
 #include "engine/MCPolygonElement.h"
 #include "engine/MCVfxElement.h"
@@ -32,6 +33,7 @@
 #include "object/MCObjectList.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCTree.h"
+#include "object/MCTreeBuilding.h"
 #include "object/MCTreeType.h"
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
@@ -627,6 +629,92 @@ TEST_CASE_ISOLATED("game: a knocked-over tree starts its fall as under the origi
     MCTestGame::RunFrame(FrameSeconds);
     CHECK(tree->Appearance->CurrentState == MCActorState::BlowingUp1);
     CHECK_EQ(tree->Appearance->CurrentFrame, 1);
+}
+
+/// <summary>
+/// OB-326: a gas tower no script has turned on or off is drawn whole. Its one frame at rest is its animation's first
+/// shape, which leaves out all that moves: it's drawn with the animation's first change over it, as the tower's first
+/// frame of starting up is. Destroyed, its frame is whole and drawn alone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a gas tower no script has turned on is drawn whole (OB-326)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr int32_t GasTowerType = 640;
+    constexpr uint8_t StartingUp = 0;
+    std::shared_ptr<MCTreeBuilding> tower;
+
+    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+    {
+        for (const std::shared_ptr<MCBaseObject> object : *list)
+        {
+            if (object != nullptr && object->ObjectClass == MCObjectClass::TreeBuilding &&
+                std::static_pointer_cast<MCTreeBuilding>(object)->GetObjectType()->ObjTypeNum == GasTowerType)
+            {
+                tower = std::static_pointer_cast<MCTreeBuilding>(object);
+            }
+        }
+    }
+
+    REQUIRE(tower != nullptr);
+    RevealAll();
+    Eye()->ChangeTarget(nullptr, false);
+    Eye()->SetPosition(tower->GetPosition());
+    MCTestGame::RunFrame(FrameSeconds);
+
+    // The changes drawn over the tower's first shape in a frame of the given state, and its frames drawn alone.
+    struct TowerDraws
+    {
+        std::vector<int32_t> Changes;
+        size_t Alone = 0;
+        const uint8_t* Shapes = nullptr;
+    };
+
+    const auto drawnIn = [&](MCActorState state, uint8_t subState)
+    {
+        tower->Appearance->SetTypeId(state, subState);
+        MCTestGame::RunFrame(FrameSeconds);
+        const std::shared_ptr<MCShape> shape = tower->Appearance->CurrentShape.lock();
+        REQUIRE(shape != nullptr);
+        TowerDraws draws;
+        draws.Shapes = shape->FrameList().data();
+
+        for (size_t i = 0; i < ElementList().MadeCount(); ++i)
+        {
+            const MCElement& element = ElementList().Made(i);
+
+            if (const auto* delta = dynamic_cast<const MCDeltaElement*>(&element);
+                delta != nullptr && delta->ShapeTable.data() == draws.Shapes)
+            {
+                draws.Changes.push_back(delta->FrameNum);
+            }
+            else if (const auto* frame = dynamic_cast<const MCVfxElement*>(&element);
+                     frame != nullptr && frame->ShapeTable.data() == draws.Shapes)
+            {
+                draws.Alone++;
+            }
+        }
+
+        return draws;
+    };
+
+    const std::vector<int32_t> firstChange = {0};
+    const TowerDraws atRest = drawnIn(MCActorState::Normal, NoSubState);
+    CHECK(atRest.Changes == firstChange);
+    CHECK_EQ(atRest.Alone, 0u);
+
+    const TowerDraws starting = drawnIn(MCActorState::Normal, StartingUp);
+    CHECK(starting.Changes == firstChange);
+    CHECK_EQ(starting.Shapes, atRest.Shapes);
+
+    const TowerDraws destroyed = drawnIn(MCActorState::Destroyed, NoSubState);
+    CHECK(destroyed.Changes.empty());
+    CHECK(destroyed.Alone > 0);
 }
 
 TEST_CASE(
