@@ -1524,7 +1524,7 @@ void MainWindow::doCommand(uint32_t command)
         {
             if (const MCOptionalRef<EditorObject> building = _map->buildingOfMenu(); building.has_value())
             {
-                BuildingSettingsBox box(*_document.map, *building);
+                BuildingSettingsBox box(*_document.map, *building, [this](WindowBox& shown) { return runBox(shown); });
                 runBox(box);
             }
 

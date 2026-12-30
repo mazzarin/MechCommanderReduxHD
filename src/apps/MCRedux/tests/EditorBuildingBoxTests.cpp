@@ -9,6 +9,7 @@
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorObject.h"
 #include "../../MCEditor/MissionFile.h"
+#include "../../MCEditor/MissionForceText.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/UndoList.h"
 #include "mission/MCMissionSource.h"
@@ -52,9 +53,27 @@ namespace
     constexpr POINT Gate = {164, 170};
     constexpr POINT Car = {182, 180};
 
+    /// <summary>A solo mission with buildings to capture: one gives something, and one is left alone.</summary>
+    constexpr std::string_view Raid = R"MAP({
+  "format": 1,
+  "kind": "solo",
+  "title": "Raid",
+  "drop zones": [[100, 100]],
+  "buildings": {
+    "store": { "type": "Farmhouse", "at": [176, 170], "salvage": { "Laser": 2 } },
+    "bunker": { "type": "Resource Bunker (Full)", "at": [176, 186], "left alone": true },
+    "gun": { "type": "Laser Turret", "at": [186, 186], "side": "enemy" }
+  },
+  "units": { "first": { "type": "Mad Cat A", "at": [120, 120], "side": "enemy" } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)MAP";
+
+    constexpr POINT Store = {176, 170};
+
     struct OpenMap : OwnGameOpen
     {
-        explicit OpenMap(const char* name) : OwnGameOpen(name, Mission) {}
+        explicit OpenMap(const char* name, std::string_view mission = Mission) : OwnGameOpen(name, mission) {}
 
         EditorObject& Get(std::string_view name)
         {
@@ -301,8 +320,8 @@ TEST_CASE("Building settings: a building has a name or animations, as its type")
     }
 
     OpenMap open("building-types");
-    CHECK(!BuildingSettingsEdit::isFor(open.Get("car")));
-    CHECK(BuildingSettingsEdit::isFor(open.Get("gun")));
+    CHECK(!BuildingSettingsEdit::isFor(open.Map(), open.Get("car")));
+    CHECK(BuildingSettingsEdit::isFor(open.Map(), open.Get("gun")));
 
     // An area's flag, whose type the game names.
     constexpr POINT Area = {188, 194};
@@ -310,7 +329,7 @@ TEST_CASE("Building settings: a building has a name or animations, as its type")
     const EditorObject* const flag = open.Map().areaFlagAt(Area.x, Area.y);
     REQUIRE(flag != nullptr);
     CHECK(objectLibrary->hasLabel(flag->id));
-    CHECK(!BuildingSettingsEdit::isFor(*flag));
+    CHECK(!BuildingSettingsEdit::isFor(open.Map(), *flag));
 
     const BuildingSettingsEdit plant(open.Map(), open.Get("station"));
     CHECK_EQ(std::string(plant.title().GetString()), "Building Settings - Main Power (Off)");
@@ -492,6 +511,141 @@ TEST_CASE_ISOLATED("Building settings: what is set in the window is saved as the
     BuildingSettingsEdit gate(open.Map(), open.Get("gate"));
     gate.name = "North Gate";
     REQUIRE(gate.accept().IsEmpty());
+    CHECK_EQ(MCMissionText(byWindow), open.Text());
+}
+
+/// <summary>
+/// The parts for its capture are a building's that can be captured, in a solo mission: nobody gets them in a match.
+/// </summary>
+TEST_CASE("Building settings: a building that can be captured has salvage, in a solo mission alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    {
+        OpenMap open("building-salvage-solo", Raid);
+        const BuildingSettingsEdit store(open.Map(), open.Get("store"));
+        CHECK(store.hasSalvage());
+        CHECK_EQ(std::string(salvageText(store.salvage).GetString()), "2 Laser");
+        const BuildingSettingsEdit bunker(open.Map(), open.Get("bunker"));
+        CHECK(bunker.hasSalvage());
+        CHECK_EQ(std::string(salvageText(bunker.salvage).GetString()), "None");
+        CHECK(!BuildingSettingsEdit(open.Map(), open.Get("gun")).hasSalvage());
+        CHECK(!BuildingSettingsEdit::isFor(open.Map(), open.Get("first")));
+    }
+
+    OpenMap match("building-salvage-match");
+    const EditorObject& control = match.Get("guns");
+    CHECK(objectLibrary->isCapturable(control.id));
+    CHECK(!BuildingSettingsEdit(match.Map(), match.Get("guns")).hasSalvage());
+}
+
+/// <summary>
+/// A building's salvage is one step to undo with its other settings. One the script leaves alone is the script's with
+/// salvage, which only that gives, and is left alone again without the step; its name alone leaves it so.
+/// </summary>
+TEST_CASE("Building settings: salvage is one step to undo with the name, and takes a building left alone")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenMap open("building-salvage", Raid);
+    EditorObject& bunker = open.Get("bunker");
+    REQUIRE(bunker.isLeftAlone);
+    const std::string before = open.Text();
+    BuildingSettingsEdit named(open.Map(), bunker);
+    named.name = "The bunker";
+    REQUIRE(named.accept().IsEmpty());
+    CHECK(bunker.isLeftAlone);
+
+    BuildingSettingsEdit edit(open.Map(), bunker);
+    edit.name = "The store";
+    edit.salvage = {{"C ER PPC", 1}, {"Laser", 3}};
+    REQUIRE(edit.accept().IsEmpty());
+    CHECK(!bunker.isLeftAlone);
+    const std::string after = open.Text();
+    CHECK(after.contains(R"("salvage": { "C ER PPC": 1, "Laser": 3 })"));
+    CHECK(!after.contains("left alone"));
+
+    undoList->undo();
+    CHECK(bunker.isLeftAlone);
+    CHECK(bunker.salvage.empty());
+    CHECK_EQ(bunker.label, "The bunker");
+    undoList->redo();
+    CHECK_EQ(open.Text(), after);
+    undoList->undo();
+    undoList->undo();
+    CHECK_EQ(open.Text(), before);
+    CHECK(!undoList->canUndo());
+
+    // With none again, it isn't what the script does with it that changes.
+    EditorObject& store = open.Get("store");
+    store.isLeftAlone = true;
+    BuildingSettingsEdit none(open.Map(), store);
+    none.salvage.clear();
+    REQUIRE(none.accept().IsEmpty());
+    CHECK(store.salvage.empty());
+    CHECK(store.isLeftAlone);
+}
+
+/// <summary>
+/// The box of a building's salvage: parts are added from the search, their numbers typed, 255 at most, and removed; the
+/// settings' Cancel keeps none of it, and what it's saved as is the settings' own.
+/// </summary>
+TEST_CASE_ISOLATED("Building settings: the salvage set in the window is saved")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string add = "click #salvage-box\n"
+                            "expect text #title Salvage - Farmhouse\n"
+                            "expect text #given Laser\n"
+                            "type c er ppc\n"
+                            "key Enter\n"
+                            "click #number\n"
+                            "key Cmd+A\n"
+                            "type 300\n"
+                            "expect value #number 255\n"
+                            "click \"OK\"\n"
+                            "expect text #salvage 2 Laser, 255 C ER PPC\n";
+    const MCMissionSource byWindow =
+        SavedBy("building-salvage-window", Raid,
+                std::format("click cell {0},{1} double\n"
+                            "expect text #salvage 2 Laser\n"
+                            "{4}"
+                            "key Esc\n"
+                            "expect menu off Edit > Undo\n"
+                            "click cell {0},{1} double\n"
+                            "{4}"
+                            // The laser goes, and Cancel in the box of the parts keeps those before.
+                            "click #salvage-box\n"
+                            "click line #given Laser\n"
+                            "click \"Remove\"\n"
+                            "click \"OK\"\n"
+                            "expect text #salvage 255 C ER PPC\n"
+                            "click #salvage-box\n"
+                            "click line #given C ER PPC\n"
+                            "key Del\n"
+                            "click \"Cancel\"\n"
+                            "expect text #salvage 255 C ER PPC\n"
+                            "click \"OK\"\n"
+                            // A turret can't be captured.
+                            "click cell {2},{3} right\n"
+                            "click \"Building Settings\"\n"
+                            "expect class #salvage-box off\n"
+                            "key Esc\n",
+                            Store.x, Store.y, Gun.x, Gun.y, add));
+
+    OpenMap open("building-salvage-own", Raid);
+    BuildingSettingsEdit store(open.Map(), open.Get("store"));
+    store.salvage = {{"C ER PPC", 255}};
+    REQUIRE(store.accept().IsEmpty());
     CHECK_EQ(MCMissionText(byWindow), open.Text());
 }
 

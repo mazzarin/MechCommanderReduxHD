@@ -1517,6 +1517,32 @@ TEST_CASE("Mission force: the box of the starting force keeps to a player's 50 u
     CHECK_EQ(force.mistake(), "");
 }
 
+TEST_CASE("Mission force: the box of a building's salvage has parts alone, 255 of each at most")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("salvage-box");
+    game.TakeUnitArchive();
+    MissionStock stock;
+    const std::vector<ForceThing> parts = partThings(stock);
+    REQUIRE(!parts.empty());
+    CHECK_EQ(parts.size(), stock.partNames().size());
+    CHECK(std::ranges::all_of(parts, [](const ForceThing& part) { return part.kind == ForceKind::Part; }));
+    ForceEdit salvage({.Units = {}, .Pilots = {}, .Parts = {{parts.front().name, MCMissionLimit::Salvage - 1}}},
+                      MCMissionLimit::Salvage);
+    CHECK_EQ(salvage.mostOf(0), MCMissionLimit::Salvage);
+    CHECK_EQ(salvage.add(parts.front()), size_t{0});
+    CHECK_EQ(salvage.add(parts.front()), size_t{0});
+    CHECK_EQ(salvage.force().Parts.front().Count, MCMissionLimit::Salvage);
+    salvage.setNumber(0, MCForceLimit::Copies);
+    CHECK_EQ(salvage.force().Parts.front().Count, MCMissionLimit::Salvage);
+    CHECK_EQ(salvage.mistake(), "");
+}
+
 TEST_CASE("Mission force: the box of the shop keeps only what differs from the shop it starts from")
 {
     if (!MCEditorTestGame::HasEditor())

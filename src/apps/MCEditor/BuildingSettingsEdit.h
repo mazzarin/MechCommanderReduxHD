@@ -1,28 +1,33 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
+
+#include "mission/MCMissionForce.h"
 
 class EditorMap;
 class EditorObject;
 
 /// <summary>
 /// Port-only (Redux HD): what a building shows from the start of the battle (BuildingLooks.h), as its settings box has it:
-/// the name that a player reads, and the animation. The boxes on Windows (BuildingSettingsDialog.h) and in the window of
+/// the name that a player reads, and the animation; and what a solo mission's player gets for capturing it. The boxes on Windows (BuildingSettingsDialog.h) and in the window of
 /// the other systems (window/BuildingBoxes.h) are each this edit's.
 /// </summary>
 class BuildingSettingsEdit
 {
 public:
     /// <summary>
-    /// Whether <paramref name="object"/> has any of these settings: a building that the game shows the name of, or one
-    /// that has animations.
+    /// Whether <paramref name="object"/> of <paramref name="map"/> has any of these settings: a building that the game shows
+    /// the name of, one that has animations, or one that can have salvage.
     /// </summary>
-    static bool isFor(const EditorObject& object);
+    static bool isFor(const EditorMap& map, const EditorObject& object);
 
     BuildingSettingsEdit(EditorMap& map, EditorObject& building);
 
     CString title() const;
+    /// <summary>The name of its type, as Map Features has it.</summary>
+    std::string typeName() const;
 
     /// <summary>The most letters of a name.</summary>
     static const int32_t LONGEST_NAME;
@@ -48,6 +53,11 @@ public:
     /// <summary>The one it starts with, its place among them: 0 for none.</summary>
     int32_t animation;
 
+    /// <summary>Whether it can have salvage: one that a solo mission's player can capture.</summary>
+    bool hasSalvage() const { return _hasSalvage; }
+    /// <summary>The parts that the player gets for the capture.</summary>
+    std::vector<MCNamedCount> salvage;
+
     /// <summary>Gives the building its settings: one step to undo, or none when they are as they were.</summary>
     /// <returns>What's wrong with the name, and nothing is changed then; empty when they're taken.</returns>
     CString accept();
@@ -56,6 +66,7 @@ private:
     EditorMap& _map;
     EditorObject& _building;
     bool _hasName;
+    bool _hasSalvage;
     /// <summary>The name as the box opened with it.</summary>
     CString _nameBefore;
     std::vector<CString> _gameNames;

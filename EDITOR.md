@@ -537,9 +537,20 @@ To open the settings, double-click the building with the **Select** tool. You ca
 | **Name for the Player** | The name that a player sees when the pointer is on the building, a maximum of 40 characters. If it is blank, the player sees the name of the type. |
 | **Names in the Game** | The names that the game has for buildings, such as **Sensor Power**. The name that you select goes into **Name for the Player**. The game shows it in the language of the player. |
 | **Animation at Start** | The animation that the building shows from the start, such as a power plant that operates. [These types](#buildings-in-the-file) have animations. |
+| **Parts at Capture** | The parts that the player gets for the capture of the building. Only a solo mission has them. |
 
 If the game shows no name for a building, the first two fields are gray. For a gate, only **Names in the Game** is gray. If
-the type has no animations, the last field is gray.
+the type has no animations, **Animation at Start** is gray. If units cannot capture the building, **Parts at Capture** is
+gray. In a match map, it is always gray.
+
+To set the parts that the player gets:
+
+1. In the settings of the building, click **Salvage...**.
+2. In **Search**, type a part of a name.
+3. Select a line below it. Then click **Add**.
+4. Below **Player gets at capture**, select the new line.
+5. Type the **Number**. The maximum is 255.
+6. Click **OK**.
 
 ### Turrets
 
@@ -1897,11 +1908,10 @@ The other buildings stay on the map, but the file does not have them.
 | `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control, but not that of a power station. A building can have only one control. |
 | `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
 | `"label"` | The name that a player sees when the pointer is on the building, 1 to 40 characters. It replaces the name of the type. Do not use `[Campaign]` or `FITend` in it. |
-| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. |
+| `"left alone"` | `true` or `false`. With `true`, the script of the mission does nothing with the building. A turret then fights for the enemy. Only a solo mission has it. If you change the side, the links or the parts at capture of the building in the editor, the editor removes `"left alone"`. |
 | `"animation"` | The number of the animation that the building shows from the start. The table below gives the types that have animations. |
 
-You can set `"salvage"` only in this file. No box of the editor shows it. [Building Settings](#building-settings) has the
-label and the animation.
+[Building Settings](#building-settings) has the salvage, the label and the animation.
 
 These building types have animations:
 

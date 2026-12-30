@@ -98,7 +98,7 @@ public:
     /// <summary>
     /// Port-only (Redux HD): the script of a solo mission says nothing of the building, which is as the game has it (a turret
     /// is the enemy's), or all it says is in the map's own part (OwnScript.h): 1998's campaigns have many. A save writes no
-    /// row for it nor for what it controls. Its links and its side are no longer left alone once they change in the editor.
+    /// row for it nor for what it controls. It's no longer left alone once its links, side or salvage change in the editor.
     /// </summary>
     bool isLeftAlone = false;
     /// <summary>

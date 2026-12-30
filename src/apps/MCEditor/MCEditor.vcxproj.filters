@@ -270,6 +270,7 @@
     <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="QuietSave.cpp" />
     <ClCompile Include="RotateTool.cpp" />
+    <ClCompile Include="SalvageDialog.cpp" />
     <ClCompile Include="SalvageRecord.cpp" />
     <ClCompile Include="SaveBackup.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
@@ -295,6 +296,7 @@
     <ClCompile Include="TacticalMapPane.cpp" />
     <ClCompile Include="TacticalMapShape.cpp" />
     <ClCompile Include="TakenReferences.cpp" />
+    <ClCompile Include="ThingsDialog.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="ThumbnailDraw.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
@@ -676,6 +678,7 @@
     <ClInclude Include="QuietSave.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
+    <ClInclude Include="SalvageDialog.h" />
     <ClInclude Include="SalvageRecord.h" />
     <ClInclude Include="SaveBackup.h" />
     <ClInclude Include="SaveDialog.h" />
@@ -702,6 +705,7 @@
     <ClInclude Include="TacticalMapShape.h" />
     <ClInclude Include="TakenReferences.h" />
     <ClInclude Include="ThemeColors.h" />
+    <ClInclude Include="ThingsDialog.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
     <ClInclude Include="TilePaste.h" />

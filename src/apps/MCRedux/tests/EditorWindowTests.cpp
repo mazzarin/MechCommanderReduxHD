@@ -999,7 +999,7 @@ TEST_CASE_ISOLATED("Editor window: a solo mission's settings, starting force and
                  "key Enter\n"
                  "key Enter\n"
                  "click #ok\n"
-                 "expect text #force Custom\n"
+                 "expect text #given Custom\n"
                  "click #thing-search\n"
                  "key Cmd+A\n"
                  "type harasser\n"

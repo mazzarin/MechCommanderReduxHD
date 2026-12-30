@@ -1,5 +1,5 @@
-/* A box of two lists, side by side and level: what there is on the left, what to add on the right (the starting force and
-   its units' equipment). */
+/* A box of two lists, side by side and level: what there is on the left, what to add on the right (the starting force,
+   its units' equipment and a building's salvage). */
 .columns { display: flex; flex-direction: row; justify-content: space-between; }
 .columns .top { height: 18dp; margin-bottom: 14dp; }
 .columns .table { height: 264dp; }

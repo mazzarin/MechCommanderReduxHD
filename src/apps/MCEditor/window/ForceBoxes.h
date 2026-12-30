@@ -6,8 +6,13 @@
 #include "window/NumberField.h"
 #include "window/PickList.h"
 
-// Port-only (Redux HD): the boxes of a solo mission's starting force and shop, and of a unit's equipment, on the systems
-// without MFC, over MissionForceEdit as StartingForceDialog, ShopDialog and EquipmentDialog are Windows'.
+#include <span>
+#include <string>
+#include <vector>
+
+// Port-only (Redux HD): the boxes of a solo mission's starting force and shop, of a unit's equipment and of a building's
+// salvage, on the systems without MFC, over MissionForceEdit as StartingForceDialog, ShopDialog, EquipmentDialog and
+// SalvageDialog are Windows'.
 
 /// <summary>A unit's own weapons and sensors: what it has, and the parts it can take, with a search.</summary>
 class EquipmentBox final : public FormBox
@@ -49,10 +54,58 @@ private:
 };
 
 /// <summary>
-/// Mission > Starting Force of a solo mission: the units, pilots and parts its player starts with, how many of each and a
-/// unit's equipment, and all there are to add, with a search.
+/// A box of things to give a solo mission's player: those given and how many of each on the left, and all there are to add
+/// on the right, with a search.
 /// </summary>
-class StartingForceBox final : public FormBox
+class ThingsBox : public FormBox
+{
+public:
+    void act(const UiAct& act) override;
+    bool key(SDL_Keycode key) override;
+    void accept() override;
+    void enter() override;
+    void update() override;
+
+protected:
+    /// <summary>What there is to add, of what the game has.</summary>
+    using ThingsOf = std::vector<ForceThing> (*)(MissionStock& stock);
+
+    /// <summary>
+    /// The things of <paramref name="edit"/>. The columns are the first of name, number and equipment, of
+    /// <paramref name="given"/>, and of name and kind, of <paramref name="offered"/>.
+    /// </summary>
+    ThingsBox(ForceEdit edit, ThingsOf thingsOf, std::span<const PickList::Column> given,
+              std::span<const PickList::Column> offered);
+
+    void fill() override;
+    /// <summary>Lists what is given.</summary>
+    void showGiven();
+    /// <summary>Another number or line is given: says what it comes to.</summary>
+    virtual void showCount() {}
+    /// <summary>Shows the picked line's number, and enables what can be done with it.</summary>
+    virtual void showLine();
+
+    MissionStock _stock;
+    ForceEdit _edit;
+    PickList _lines;
+
+private:
+    void add();
+    void remove();
+    void setNumber(const std::string& typed);
+
+    std::vector<ForceThing> _things;
+    std::span<const PickList::Column> _givenColumns;
+    std::span<const PickList::Column> _offeredColumns;
+    PickList _thingList;
+    NumberField _number;
+};
+
+/// <summary>
+/// Mission > Starting Force of a solo mission: the units, pilots and parts its player starts with, how many of each and a
+/// unit's equipment.
+/// </summary>
+class StartingForceBox final : public ThingsBox
 {
 public:
     /// <summary>The force <paramref name="force"/>; a unit's equipment is shown by <paramref name="run"/>.</summary>
@@ -60,33 +113,36 @@ public:
 
     const char* file() const override { return "starting-force.rml"; }
     void act(const UiAct& act) override;
-    bool key(SDL_Keycode key) override;
     void accept() override;
-    void enter() override;
-    void update() override;
 
     /// <summary>The force, once accepted.</summary>
     const MCMissionForce& force() const { return _edit.force(); }
 
 private:
-    void fill() override;
-    /// <summary>Lists the force, and says how many units it has and what's wrong.</summary>
-    void showForce();
-    void showCount();
-    /// <summary>Shows the picked line's number, and enables what can be done with it.</summary>
-    void showLine();
-    void add();
-    void remove();
-    void setNumber(const std::string& typed);
+    /// <summary>Says how many units the force has and what's wrong.</summary>
+    void showCount() override;
+    void showLine() override;
     void editEquipment();
 
     BoxRunner _run;
-    MissionStock _stock;
-    std::vector<ForceThing> _things;
-    ForceEdit _edit;
-    PickList _lines;
-    PickList _thingList;
-    NumberField _number;
+};
+
+/// <summary>The parts that a solo mission's player gets for capturing a building, and how many of each.</summary>
+class SalvageBox final : public ThingsBox
+{
+public:
+    /// <summary>The salvage <paramref name="salvage"/> of a building of <paramref name="type"/>.</summary>
+    SalvageBox(std::string type, const std::vector<MCNamedCount>& salvage);
+
+    const char* file() const override { return "salvage.rml"; }
+
+    /// <summary>The salvage, once accepted.</summary>
+    const std::vector<MCNamedCount>& salvage() const { return _edit.force().Parts; }
+
+private:
+    void fill() override;
+
+    std::string _type;
 };
 
 /// <summary>

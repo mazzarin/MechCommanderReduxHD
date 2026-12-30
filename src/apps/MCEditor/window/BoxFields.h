@@ -24,7 +24,9 @@ struct BoxField
         Check,
         /// <summary>A drop-down list.</summary>
         Choice,
-        /// <summary>What was picked on the map, and a button to pick it.</summary>
+        /// <summary>
+        /// What was picked on the map, or set in a box of its own, and a button to pick it or to open the box.
+        /// </summary>
         Pick,
     };
 
@@ -35,6 +37,8 @@ struct BoxField
     CString name;
     CString text;
     std::vector<CString> choices;
+    /// <summary>The words of a pick's button; none for the "..." of one on the map.</summary>
+    CString button;
     /// <summary>The choice's place in the list, -1 for none of it; or 1 for a box that's ticked.</summary>
     int32_t chosen = 0;
     /// <summary>The most letters it takes; 0 for any number.</summary>
@@ -52,7 +56,7 @@ struct BoxFieldChange
         Typed,
         /// <summary>Chose <see cref="chosen"/>, or ticked the box (1) or not (0).</summary>
         Chosen,
-        /// <summary>Asked to pick on the map.</summary>
+        /// <summary>Clicked a pick's button.</summary>
         Pick,
         /// <summary>Clicked with the right button what was picked: it goes.</summary>
         Clear,
@@ -120,6 +124,8 @@ protected:
     virtual void change(const BoxFieldChange& change) = 0;
     /// <summary>A line below the fields that tells of them; empty for none.</summary>
     virtual CString help() const { return {}; }
+    /// <summary>Whether the box is wider than the others, for a field that has much to show.</summary>
+    virtual bool isWide() const { return false; }
 
     BoxFields _fields;
 

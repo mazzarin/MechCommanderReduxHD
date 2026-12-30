@@ -2,6 +2,8 @@
 #include "BuildingSettingsDialog.h"
 #include "DialogLayout.h"
 #include "EditorText.h"
+#include "MissionForceText.h"
+#include "SalvageDialog.h"
 
 #include <initializer_list>
 
@@ -13,6 +15,7 @@ BuildingSettingsDialog::BuildingSettingsDialog(EditorMap& map, EditorObject& bui
 BEGIN_MESSAGE_MAP(BuildingSettingsDialog, CDialog)
 ON_EN_CHANGE(IDC_BUILDING_NAME, &BuildingSettingsDialog::OnNameChanged)
 ON_CBN_SELCHANGE(IDC_BUILDING_GAME_NAME, &BuildingSettingsDialog::OnGameNamePicked)
+ON_BN_CLICKED(IDC_BUILDING_SALVAGE_EDIT, &BuildingSettingsDialog::OnSalvage)
 END_MESSAGE_MAP()
 
 void BuildingSettingsDialog::DoDataExchange(CDataExchange* pDX)
@@ -31,6 +34,7 @@ BOOL BuildingSettingsDialog::OnInitDialog()
     DialogLayout::fillList(_gameNameList, _edit.gameNames(), _edit.gameName());
     DialogLayout::fillList(_animationList, _edit.animations(), _edit.animation);
     SetDlgItemText(IDC_BUILDING_NAME, _edit.name);
+    SetDlgItemText(IDC_BUILDING_SALVAGE, salvageText(_edit.salvage));
 
     const auto offer = [this](std::initializer_list<int> controls, bool isOffered)
     {
@@ -43,6 +47,7 @@ BOOL BuildingSettingsDialog::OnInitDialog()
     offer({IDC_BUILDING_NAME_LABEL, IDC_BUILDING_NAME}, _edit.hasName());
     offer({IDC_BUILDING_GAME_NAME_LABEL, IDC_BUILDING_GAME_NAME}, _edit.hasGameNames());
     offer({IDC_BUILDING_ANIMATION_LABEL, IDC_BUILDING_ANIMATION}, _edit.hasAnimations());
+    offer({IDC_BUILDING_SALVAGE_LABEL, IDC_BUILDING_SALVAGE, IDC_BUILDING_SALVAGE_EDIT}, _edit.hasSalvage());
     return TRUE;
 }
 
@@ -56,6 +61,15 @@ void BuildingSettingsDialog::OnGameNamePicked()
 {
     _edit.chooseGameName(_gameNameList.GetCurSel());
     SetDlgItemText(IDC_BUILDING_NAME, _edit.name);
+}
+
+void BuildingSettingsDialog::OnSalvage()
+{
+    if (SalvageDialog dialog(_edit.typeName(), _edit.salvage, this); dialog.DoModal() == IDOK)
+    {
+        _edit.salvage = dialog.salvage();
+        SetDlgItemText(IDC_BUILDING_SALVAGE, salvageText(_edit.salvage));
+    }
 }
 
 void BuildingSettingsDialog::OnOK()

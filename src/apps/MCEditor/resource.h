@@ -77,6 +77,7 @@
 #define IDD_OBJECTIVE_MORE_DIALOG             2130
 #define IDD_BUILDING_SETTINGS_DIALOG          2131
 #define IDD_DROP_ZONE_SETTINGS_DIALOG         2132
+#define IDD_SALVAGE_DIALOG                    2133
 
 // Dialog controls
 #define IDC_VARIANT_A                  10
@@ -742,6 +743,10 @@
 #define IDC_CAMPAIGN_STEP             2469
 #define IDC_CAMPAIGN_PART             2470
 #define IDS_REPLACE_FILE              2471
+#define IDC_BUILDING_SALVAGE_LABEL    2480
+#define IDC_BUILDING_SALVAGE          2481
+#define IDC_BUILDING_SALVAGE_EDIT     2482
+#define IDS_SALVAGE_OF_S              2483
 #define IDC_EVENT_SETTING_FIRST       2500
 #define IDC_EVENT_SETTING_LAST        2579
 

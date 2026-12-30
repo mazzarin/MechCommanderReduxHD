@@ -19,6 +19,7 @@ namespace
     constexpr char PICK_BUTTON[] = "pick";
 
     // fields.rml's elements.
+    constexpr char BOX[] = "box";
     constexpr char CAPTION[] = "caption";
     constexpr char FIELDS[] = "fields";
     constexpr char HELP[] = "help";
@@ -26,6 +27,7 @@ namespace
     constexpr char HIDDEN_CLASS[] = "hidden";
     constexpr char OFF_CLASS[] = "off";
     constexpr char ON_CLASS[] = "on";
+    constexpr char WIDE_CLASS[] = "wide";
 
     bool isTyped(BoxField::Kind kind)
     {
@@ -61,9 +63,10 @@ namespace
                 return std::format("<select {}>{}</select>", known, choicesRml(field));
             case BoxField::Kind::Pick:
                 return std::format(
-                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\" {}=\"\"></div><button {} class=\"push\" "
-                    "value=\"{}\">...</button></div>",
-                    field.id, SHOWN_WHOLE, known, PICK_BUTTON);
+                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\" {}=\"\"></div><button {} class=\"push{}\" "
+                    "value=\"{}\">{}</button></div>",
+                    field.id, SHOWN_WHOLE, known, field.button.IsEmpty() ? "" : " words", PICK_BUTTON,
+                    field.button.IsEmpty() ? "..." : uiText(field.button));
 
             case BoxField::Kind::Number:
                 // Its digits are counted as they're taken (BoxFields::take).
@@ -264,6 +267,7 @@ std::optional<BoxFieldChange> BoxFields::take(const UiAct& act)
 void FieldsBox::opened(Rml::ElementDocument& document)
 {
     document.GetElementById(CAPTION)->SetInnerRML(uiText(_caption));
+    document.GetElementById(BOX)->SetClass(WIDE_CLASS, isWide());
     Rml::Element& line = *document.GetElementById(HELP);
     line.SetInnerRML(uiText(help()));
     line.SetClass(HIDDEN_CLASS, help().IsEmpty());

@@ -7,6 +7,7 @@
 
 #include "EditorAction.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCMissionForce.h"
 
 class EditorMap;
 class EditorObject;
@@ -47,7 +48,9 @@ private:
     std::vector<Side> _sides;
 };
 
-/// <summary>A building's name for a player and its animation (BuildingLooks.h): those before, swapped in and out.</summary>
+/// <summary>
+/// A building's name for a player and its animation (BuildingLooks.h), and its salvage: those before, swapped in and out.
+/// </summary>
 class LooksAction : public EditorAction
 {
 public:
@@ -62,14 +65,17 @@ private:
     ObjectPlace _of;
     std::string _label;
     int32_t _animation;
+    std::vector<MCNamedCount> _salvage;
+    bool _isLeftAlone;
 };
 
 /// <summary>
-/// Gives <paramref name="building"/> the name <paramref name="label"/> and the animation <paramref name="animation"/>: one
-/// step to undo, or none when it has both.
+/// Gives <paramref name="building"/> the name <paramref name="label"/>, the animation <paramref name="animation"/> and the
+/// salvage <paramref name="salvage"/>: one step to undo, or none when it has them all. One left alone
+/// (EditorObject::isLeftAlone) no longer is with new salvage, as it's the mission's script that gives it.
 /// </summary>
 std::unique_ptr<LooksAction> giveLooks(EditorMap& map, EditorObject& building, const std::string& label,
-                                       int32_t animation);
+                                       int32_t animation, const std::vector<MCNamedCount>& salvage);
 
 /// <summary>
 /// Puts <paramref name="object"/> on <paramref name="side"/>, and what it controls with it. What a power station feeds keeps
