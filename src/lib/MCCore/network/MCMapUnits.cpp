@@ -289,6 +289,23 @@ std::vector<MCUnitPlace> MCGroupUnits(const std::vector<MCUnitToGroup>& units, i
         }
     }
 
+    // Port-only (Redux HD): a unit that another objective took from a group leaves no gap in it. 1998's editor left one,
+    // and its mission's writer closed it: the numbers that scripts know the units by have none. A group with units that
+    // keep their places has theirs.
+    std::map<std::pair<int32_t, int32_t>, int32_t> members;
+
+    for (size_t index = 0; index < units.size(); index++)
+    {
+        MCUnitPlace& place = places[index];
+        const int32_t side = UnitSide(units[index].Side);
+
+        if (side != MCMapSide::Player && place.Group >= 0 &&
+            groupsOf(side)[static_cast<size_t>(place.Group)].Objective != KeptGroup)
+        {
+            place.Role = members[{side, place.Group}]++;
+        }
+    }
+
     return places;
 }
 
