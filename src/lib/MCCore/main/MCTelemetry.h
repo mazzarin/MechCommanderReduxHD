@@ -230,6 +230,12 @@ namespace MCTelemetry
         virtual uint32_t Process() { return 0; }
 
         /// <summary>
+        /// Port-only (Redux HD): whether the system ends this process with the program that started it, as MechCommander
+        /// Online's launcher has it.
+        /// </summary>
+        virtual bool EndsWithStarter() { return false; }
+
+        /// <summary>
         /// Port-only (Redux HD): what the system knows of <paramref name="run"/>, which ended with no
         /// <see cref="Crash"/>, given to <paramref name="done"/> from any thread: the system's records are slow to read
         /// and may come some seconds after the end, so never waited for on the game's.
@@ -585,6 +591,12 @@ namespace MCTelemetry
 
     /// <summary>A scenario starts loading: <paramref name="mission"/>, as a match when <paramref name="match"/>.</summary>
     void PlayLoading(std::string_view mission, bool match);
+
+    /// <summary>
+    /// Port-only (Redux HD): a launcher started the game, and may close it: a run that was well when it ended, with no
+    /// record of a crash, isn't reported as one.
+    /// </summary>
+    void LauncherStarted();
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-mods.md, "Reports"): the game's data are now played with the mods of

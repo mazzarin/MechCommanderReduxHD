@@ -248,6 +248,8 @@ namespace
         uint32_t StillSeconds;
         /// <summary>The run's process (MCBackend::Process).</summary>
         uint32_t Process;
+        /// <summary>1 for a run that another program started and may close (a launcher's).</summary>
+        uint32_t Launched;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -2279,6 +2281,7 @@ namespace
                 previous.Alive = 0;
                 previous.StillSeconds = 0;
                 previous.Process = 0;
+                previous.Launched = 0;
             }
 
             if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noHeartbeat) &&
@@ -2297,6 +2300,7 @@ namespace
         Box.get().Running = 1;
         Box.get().Started = Backend->Now();
         Box.get().Process = Backend->Process();
+        Box.get().Launched = Backend->EndsWithStarter() ? 1 : 0;
         SetField(Box.get().App, Machine.AppVersion);
         RunStart = Clock::now();
         SetPhase(MCPhase::Starting);
@@ -2340,6 +2344,12 @@ namespace
         if (ending.Record.has_value())
         {
             SendCrash(*ending.Record, *run, true);
+        }
+        else if (!frozen && !ending.ComputerEnded && run->Launched != 0)
+        {
+            // MechCommander Online's launcher closes every guest's game as the host's link ends: no fault of the game's.
+            // One of the game's own has the system's record, or its own.
+            SDL_Log("Reports: the last run was well when it ended: its launcher closed it");
         }
         else if (frozen || !ending.ComputerEnded)
         {
@@ -2882,6 +2892,11 @@ auto MCTelemetry::PlayLoading(std::string_view mission, bool match) -> void
     Box.get().PlayersLost = 0;
     Box.get().PlaySeconds = 0.0f;
     SetPhase(MCPhase::Loading);
+}
+
+auto MCTelemetry::LauncherStarted() -> void
+{
+    Box.get().Launched = 1;
 }
 
 auto MCTelemetry::ModsPlayed(std::span<const std::string> fingerprints) -> void

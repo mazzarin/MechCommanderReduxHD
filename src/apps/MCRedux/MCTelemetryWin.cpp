@@ -736,6 +736,15 @@ namespace
 
         uint32_t Process() override { return GetCurrentProcessId(); }
 
+        bool EndsWithStarter() override
+        {
+            // This process's own job, if it's in one.
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION job{};
+            return QueryInformationJobObject(nullptr, JobObjectExtendedLimitInformation, &job, sizeof(job), nullptr) !=
+                       FALSE &&
+                   (job.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
+        }
+
         void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
         {
             // A thread of its own: the event log can be slow to read.

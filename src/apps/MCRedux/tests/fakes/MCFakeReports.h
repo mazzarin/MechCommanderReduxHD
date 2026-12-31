@@ -38,6 +38,8 @@ namespace MCReportsTest
         MCTelemetry::MCEnding Ending;
         std::vector<MCTelemetry::MCRunEnd> EndingsAsked;
         uint32_t Process = 4321;
+        /// <summary>Whether the system ends the game with the program that started it.</summary>
+        bool EndsWithStarter = false;
         /// <summary>The calls an error box finds (none: a system that says none).</summary>
         std::vector<std::string> Stack;
         /// <summary>The computer as this platform's backend reads it (none: the stand-in MacBook Air below).</summary>
@@ -127,6 +129,8 @@ namespace MCReportsTest
         std::optional<MCTelemetry::MCCrash> Crash(int64_t) override { return _Log->Crash; }
 
         uint32_t Process() override { return _Log->Process; }
+
+        bool EndsWithStarter() override { return _Log->EndsWithStarter; }
 
         void LastEnding(const MCTelemetry::MCRunEnd& run, std::function<void(MCTelemetry::MCEnding)> done) override
         {

@@ -22,6 +22,7 @@
 #include "main/MCGameSession.h"
 #include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
+#include "main/MCTelemetry.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -1035,6 +1036,11 @@ auto ParseCommandLine(std::string_view commandLine) -> void
     {
         LaunchedFromLobby = true;
         LobbyLaunchArgs.CommandLine = commandLine;
+
+        if (!LobbyLaunchArgs.FromMenus)
+        {
+            MCTelemetry::LauncherStarted();
+        }
     }
 
     // Port: only the host runs a configured match, and only a configuration that can be run (a mission, a player on

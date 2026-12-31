@@ -14,12 +14,14 @@
 #include "platform/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
+#include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "linkup/MCSessionManager.h"
 #include "logistics/MCDriverNotice.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
@@ -1874,6 +1876,108 @@ TEST_CASE(
     playAndEnd(loading);
     CHECK(reports.Log->Requests.empty());
     CHECK(reports.Log->EndingsAsked.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): MechCommander Online's launcher ends its players' games as the host's link goes, with no word to
+/// them: a game that was well then didn't crash.
+/// </summary>
+TEST_CASE("reports: a well game its launcher closed is no crash; one that froze, or whose crash was recorded, still is")
+{
+    constexpr std::chrono::seconds frozenFor{42};
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto playAndEnd = [&reports](std::chrono::seconds still)
+    {
+        MCTelemetry::Beat();
+        reports.Log->Awake += still;
+        MCTelemetry::Beat();
+        reports.Restart();
+        MCTelemetry::Start();
+        MCTelemetry::Frame(16.0);
+    };
+
+    // By the words it was started with, then by the group of programs it was started in.
+    for (const bool group : {false, true})
+    {
+        reports.Log->EndsWithStarter = group;
+        reports.Restart();
+        MCTelemetry::Start();
+
+        if (!group)
+        {
+            MCTelemetry::LauncherStarted();
+        }
+
+        playAndEnd(std::chrono::seconds(1));
+        CHECK(reports.Log->Requests.empty());
+
+        if (!group)
+        {
+            MCTelemetry::LauncherStarted();
+        }
+
+        playAndEnd(frozenFor);
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(Holds(reports.Log->Requests[0].second, R"("what":"No crash record: frozen")"));
+
+        if (!group)
+        {
+            MCTelemetry::LauncherStarted();
+        }
+
+        reports.Log->Ending = {.Record = MCTelemetry::MCCrash{.What = "Windows: exception 0xc0000374", .Frames = {}}};
+        playAndEnd(std::chrono::seconds(1));
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(Holds(reports.Log->Requests[0].second, R"("what":"Windows: exception 0xc0000374")"));
+        reports.Log->Ending = {};
+    }
+
+    // The next run is the player's own.
+    reports.Log->EndsWithStarter = false;
+    reports.Restart();
+    MCTelemetry::Start();
+    playAndEnd(std::chrono::seconds(1));
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("what":"No crash record: ended at once")"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the words a launcher starts the game with say it may close it; the menus' own room, come back to
+/// after an update, is nobody's but the player's.
+/// </summary>
+TEST_CASE("reports: a game started into a match is its launcher's to close, one started into the menus' room isn't")
+{
+    struct LobbyScope
+    {
+        MCLobbyLaunchArgs Args = LobbyLaunchArgs;
+        bool Launched = LaunchedFromLobby;
+
+        ~LobbyScope()
+        {
+            LobbyLaunchArgs = Args;
+            LaunchedFromLobby = Launched;
+        }
+    };
+
+    MCFakeReports reports;
+    StartReporting(reports);
+
+    for (const auto& [words, launchers] :
+         {std::pair("-join 127.0.0.1 -player WREN", true), std::pair("-join 127.0.0.1 -player WREN -menus", false)})
+    {
+        const MCTest::Scope at(words);
+        const LobbyScope scope;
+        reports.Restart();
+        LobbyLaunchArgs = {};
+        ParseCommandLine(words);
+        MCTelemetry::Start();
+        MCTelemetry::Beat();
+        reports.Restart();
+        MCTelemetry::Start();
+        MCTelemetry::Frame(16.0);
+        CHECK_EQ(reports.Log->Requests.size(), size_t{launchers ? 0U : 1U});
+    }
 }
 
 /// <summary>
