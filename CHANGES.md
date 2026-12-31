@@ -829,7 +829,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   picked one by one; before, the lance's counted from its last way point, as a queued jump's still does.
 - 'Mechs given a jump way point together each land on a spot of their own around it, as they do for a jump given now, and
   no longer hurt each other landing (OB-329). In the original, and in 0.9.7, only a multiplayer guest's did; in single
-  player and for the host they all came down on the same spot.
+  player and for the host they all came down on the same spot. A 'Mech with no free spot near the point stays put.
 - A running Thor's or Uller's shots leave from its guns, and shots at its legs reach them (OB-305). The original's files
   have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
   at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of

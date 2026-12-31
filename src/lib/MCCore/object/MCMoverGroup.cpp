@@ -363,11 +363,23 @@ auto CalcJumpGoals(MCVector3D goal, int32_t numGoals, std::span<MCVector3D> goal
         BlockMechCells(*renegades, dfaTarget, cells, areaCellR, areaCellC);
     }
 
+    const int32_t startRow = goalCellR - areaCellR;
+    const int32_t startCol = goalCellC - areaCellC;
+
+    // Port fix (Redux HD): a goal far off the map (a click on nothing, millions of units out) isn't in the area, and has no
+    // landing: the original read past the cells' ends.
+    if (startRow < 0 || startRow > 8 || startCol < 0 || startCol > 8)
+    {
+        std::ranges::fill(goalList.first(static_cast<size_t>(numGoals)),
+                          MCVector3D(NoJumpGoal, NoJumpGoal, NoJumpGoal));
+        return 0;
+    }
+
     // Each goal takes the first open cell on the spiral out from the goal's cell.
     for (int32_t i = 0; i < numGoals; i++)
     {
-        int32_t row = goalCellR - areaCellR;
-        int32_t col = goalCellC - areaCellC;
+        int32_t row = startRow;
+        int32_t col = startCol;
         int32_t step = 0;
         bool found = true;
 

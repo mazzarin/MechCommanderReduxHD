@@ -631,17 +631,19 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
                                   .Up = ground.Up});
     }
 
-    if (!ground.Up && MCUploadBatch::SaysDeviceLost(ground.Refused))
-    {
-        Fatal(-1, std::format("The ground can't go up to the GPU: {}", ground.Refused));
-    }
+    const bool deviceLost = MCUploadBatch::SaysDeviceLost(ground.Refused);
 
-    if (!ground.Up && !Mission()->TakeGroundRefused())
+    if (!ground.Up && (deviceLost || !Mission()->TakeGroundRefused()))
     {
         // A match is left first: its players don't wait on this one's answer, and it's shown (MCShowsStopBox).
         if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
         {
             MultiPlayer()->SessionManager->LeaveSession();
+        }
+
+        if (deviceLost)
+        {
+            Fatal(-1, std::format("The ground can't go up to the GPU: {}", ground.Refused));
         }
 
         MCSayFatal(std::format("{}\n\n{}", MCMission::NoGraphicsMemoryText, ground.Refused));
@@ -674,8 +676,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     MCHdArt::KeepReadAhead();
     // Port-only (SPEC-memory.md): the bar ends once the mission's art is in memory, so play reads nothing from the disk.
     // In a match it doesn't wait for the GPU (SPEC-memory.md's "The GPU from the briefing"): the player checks in, and
-    // what's left goes up while the others load, so no player's fill holds up the room.
-    MCHdArt::FinishLoadFill(ShowLoadingBar, MultiPlayer() == nullptr);
+    // what's left goes up while the others load, so no player's fill holds up the room. Nor does a load whose ground was
+    // refused, on its way back.
+    MCHdArt::FinishLoadFill(ShowLoadingBar, ground.Up && MultiPlayer() == nullptr);
 
     HasOutputBlock = file.SeekBlock("Output") == 0;
     file.Close();

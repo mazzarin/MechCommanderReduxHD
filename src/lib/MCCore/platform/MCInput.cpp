@@ -915,31 +915,44 @@ namespace
         return true;
     }
 
-    /// <summary>Port-only (Redux HD): the Ctrl the game holds down let go, by SDL first, then to the game as its release.</summary>
+    /// <summary>Whether <paramref name="key"/> is one of Ctrl's (on a Mac, Command's too).</summary>
+    bool IsCtrlKey(const SDL_KeyboardEvent& key)
+    {
+        const SDL_Scancode code = MCInput::CommandAsCtrl(key).scancode;
+        return code == SDL_SCANCODE_LCTRL || code == SDL_SCANCODE_RCTRL;
+    }
+
+    /// <summary>Port-only (Redux HD): the Ctrl the game holds down let go: to the game as its release, then by SDL.</summary>
     void LetGoOfCtrl()
     {
         SDL_Log("MCInput: Ctrl is up and its release never came: let go");
         MCFrameLog::Note("Ctrl's release never came: let go");
-        // (The others held come up without it: F1's release with Ctrl is another command's.)
+        // To the game first, past the menus: they'd take one made up here if they opened with it held. And the others held
+        // come up without it: F1's release with Ctrl is another command's.
+        SDL_KeyboardEvent up{};
+        up.type = SDL_EVENT_KEY_UP;
+        up.scancode = SDL_SCANCODE_LCTRL;
+        up.key = SDLK_LCTRL;
+        handleKey(up, false);
+        setKey(VK_RCONTROL, false);
         SDL_SetModState(static_cast<SDL_Keymod>(SDL_GetModState() & ~(SDL_KMOD_CTRL | SDL_KMOD_GUI)));
         SDL_ResetKeyboard();
         SDL_Event event;
 
         while (SDL_PollEvent(&event))
         {
-            MCInput::HandleEvent(event);
-        }
+            // (Its own is the menus' alone: the game has had it.)
+            if (event.type == SDL_EVENT_KEY_UP && IsCtrlKey(event.key))
+            {
+                if (const auto& layer = state().Layer; layer)
+                {
+                    layer(event);
+                }
 
-        // Still down where SDL already had it up: the menus took its release (they opened with it held), as they'd take
-        // one made up here, so this one goes to the game past them.
-        if (state().Down[VK_CONTROL])
-        {
-            SDL_KeyboardEvent up{};
-            up.type = SDL_EVENT_KEY_UP;
-            up.scancode = SDL_SCANCODE_LCTRL;
-            up.key = SDLK_LCTRL;
-            handleKey(up, false);
-            setKey(VK_RCONTROL, false);
+                continue;
+            }
+
+            MCInput::HandleEvent(event);
         }
     }
 }

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "iface/MCTacticalInterface.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearance.h"
 #include "camera/MCCamera.h"
@@ -16,8 +17,10 @@
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectSystem.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
+#include "terrain/MCTerrain.h"
 
 namespace
 {
@@ -102,6 +105,32 @@ namespace
                 return false;
         }
     }
+
+    /// <summary>The interface's sound for an order it doesn't take.</summary>
+    constexpr int32_t RefusedSample = 0x46;
+
+    /// <summary>The other sides' 'Mech standing in the map cell of <paramref name="point"/>, or none.</summary>
+    std::shared_ptr<MCGameObject> EnemyStandingAt(const MCVector3D& point)
+    {
+        const std::array<int32_t, 2> cell = MCScenarioMap::MapCellAt(point);
+
+        for (const std::shared_ptr<MCObjectList>& list : AllMechLists())
+        {
+            for (const std::shared_ptr<MCBaseObject>& object : *list)
+            {
+                auto mech = std::static_pointer_cast<MCGameObject>(object);
+                const std::shared_ptr<const MCObjectPosition> at = mech->GetObjPosition();
+
+                if (mech->IsDisabled() == 0 && mech->GetAlignment() != HomeTeam()->Alignment &&
+                    at->MapCellR == cell[0] && at->MapCellC == cell[1])
+                {
+                    return mech;
+                }
+            }
+        }
+
+        return nullptr;
+    }
 }
 
 auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
@@ -144,8 +173,8 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
     // OB-329 (fixed): a queued jump lands each unit on a spot of its own around the point, as a jump now does
     // (MCCommandParser::SendTacOrder), and as the host gives a guest's (HandlePlayerOrder). The original sent them all to
-    // the one point in single player and for the host's own, where each hurt those it landed on. An enemy under the mouse
-    // is still landed on, by the first of them.
+    // the one point in single player and for the host's own, where each hurt those it landed on. An enemy standing at the
+    // point is still landed on, by the first of them; one left without a spot stays where it is.
     const bool landsApart =
         order.Code == MCTacticalOrderCode::JumpToPoint && (MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0);
     const MCVector3D point = order.GetWayPoint(0);
@@ -154,15 +183,16 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
     if (landsApart)
     {
-        auto under = std::dynamic_pointer_cast<MCGameObject>(LockObject(MouseObject));
-
-        if (under != nullptr && under->GetAlignment() == HomeTeam()->Alignment)
-        {
-            under = nullptr;
-        }
-
         placed = static_cast<size_t>(
-            CalcJumpGoals(point, static_cast<int32_t>(landings.size()), landings, std::move(under)));
+            CalcJumpGoals(point, static_cast<int32_t>(landings.size()), landings, EnemyStandingAt(point)));
+        // (Those without a spot are the last.)
+        movers.resize(placed);
+
+        if (placed == 0)
+        {
+            SoundSystem()->PlayInterfaceSample(RefusedSample);
+            return;
+        }
     }
 
     for (size_t i = 0; i < movers.size(); i++)
@@ -171,8 +201,10 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 
         if (landsApart)
         {
-            // (Those past the last open cell, CalcJumpGoals' last, keep the point.)
-            order.SetWayPoint(0, i < placed ? landings[i] : point);
+            // (A cell's own place has no height: the way point's marker and the next jump's reach take it.)
+            MCVector3D& landing = landings[i];
+            landing.Z = MCTerrain::GetTerrainElevation(landing);
+            order.SetWayPoint(0, landing);
             order.Pack();
         }
 
@@ -227,7 +259,7 @@ auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 
             if (ForcedOrder == MCForcedOrder::None)
             {
-                SoundSystem()->PlayInterfaceSample(0x46);
+                SoundSystem()->PlayInterfaceSample(RefusedSample);
                 return;
             }
 
