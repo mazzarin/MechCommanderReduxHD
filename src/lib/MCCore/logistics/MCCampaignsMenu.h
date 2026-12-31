@@ -166,6 +166,8 @@ private:
     std::string _PageMissions;
     /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's size on its page ("79 MB"); empty for the release's.</summary>
     std::string _PageSize;
+    /// <summary>Port-only (SPEC-mods.md): that the player's mods don't play in a fan campaign; empty with none on.</summary>
+    std::string _PageMods;
     bool _Started = false;
     /// <summary>Port-only (the workspace's SPEC-coop.md, "Hosting"): CO-OP shown.</summary>
     bool _Coop = false;

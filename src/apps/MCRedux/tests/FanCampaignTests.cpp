@@ -13,6 +13,7 @@
 #include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMods.h"
 #include "logistics/MCSaves.h"
 #include "main/MCGamePaths.h"
 #include "platform/MCServices.h"
@@ -585,6 +586,70 @@ TEST_CASE("fan campaign: the data changes in place, to a package's and back")
     CHECK(ran);
     CHECK(!refused);
     CHECK(!MCFanCampaign::InPlayId().has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mods.md, "Single player"): a fan campaign plays as its author made it: the
+/// player's mods come off its data whichever way it's asked for, and are back for the game's own campaign after it.
+/// </summary>
+TEST_CASE("fan campaign: the player's mods don't play in it, and play again in the game's own campaigns after it")
+{
+    const MCCampaignFolders folders("mods");
+    const MCCampaignFiles files(folders, false);
+    const MCScratchFolder made(Group, "mods-made");
+    Write(made.Path() / "mechcmdr1.fit", "the mod's campaign");
+    Write(made.Path() / "loose.fit", "the mod's loose");
+    auto mods = std::make_shared<MCModSet>();
+    mods->Names = {"Alpha"};
+    mods->Print = "alpha";
+    mods->Files = {{std::string(CampaignMaster), made.Path() / "mechcmdr1.fit"},
+                   {std::string(LooseFile), made.Path() / "loose.fit"}};
+    const auto checkOwn = [&mods]
+    {
+        CHECK(MCFanCampaign::InPlayData().Mods == mods);
+        CHECK(GameFile(CampaignMaster) == "the mod's campaign");
+        CHECK(GameFile(LooseFile) == "the mod's loose");
+    };
+
+    // The game's own campaign, started with them.
+    REQUIRE(MCFanCampaign::Change(MCFanCampaign::MCData(mods)));
+    MCFanCampaign::Hold();
+    checkOwn();
+
+    // Asked for with the mods too, by mistake, they don't play in it either.
+    MCFanCampaign::MCData withMods{std::string(Id)};
+    withMods.Mods = mods;
+
+    for (const MCFanCampaign::MCData& package : {MCFanCampaign::MCData(std::string(Id)), withMods})
+    {
+        REQUIRE(MCFanCampaign::Change(package));
+        CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+        CHECK(MCFanCampaign::InPlayData().Mods == nullptr);
+        CHECK(GameFile(CampaignMaster) == "the package's campaign");
+        // A file the package leaves as the game's.
+        CHECK(GameFile(LooseFile) == "the install's loose");
+        // Left for the campaign held, the game's own.
+        REQUIRE(MCFanCampaign::Change(MCFanCampaign::HeldData()));
+        checkOwn();
+    }
+
+    // As its start and its save's load change to it, held once it's in play: nothing of the mods is.
+    bool ran = false;
+    const MCScreenChange::MCPiece piece = MCMods::ChangePiece(
+        std::string(Id), MCMods::Open(), {{.Run = [&ran] { ran = true; }}}, [](const std::string&) {});
+    MCScreenChange::RunPieces(std::span(&piece, 1));
+    CHECK(ran);
+    CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+    MCFanCampaign::Hold();
+    CHECK(MCFanCampaign::HeldData().Mods == nullptr);
+    CHECK(GameFile(LooseFile) == "the install's loose");
+
+    // The game's own started again with them, then without.
+    REQUIRE(MCFanCampaign::Change(MCFanCampaign::MCData(mods)));
+    checkOwn();
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    CHECK(GameFile(CampaignMaster) == "the install's campaign");
+    CHECK(GameFile(LooseFile) == "the install's loose");
 }
 
 /// <summary>

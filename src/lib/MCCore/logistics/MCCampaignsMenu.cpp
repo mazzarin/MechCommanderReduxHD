@@ -5,6 +5,7 @@
 #include "logistics/MCCoopPackages.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCMods.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
 #include "main/MCLogistics.h"
@@ -51,6 +52,8 @@ namespace
     /// <summary>The count over the list: "2 campaigns", "1 campaign".</summary>
     constexpr std::string_view CountFormat = "{} campaigns";
     constexpr std::string_view OneCampaign = "1 campaign";
+    /// <summary>A fan campaign's MODS, with mods on.</summary>
+    constexpr std::string_view ModsOff = "Off in this campaign";
     /// <summary>The hint line's keys and what they do.</summary>
     constexpr std::string_view EnterKey = "Enter";
     constexpr std::string_view EscapeKey = "Esc";
@@ -122,6 +125,7 @@ void MCCampaignsScreen::MakeModels(Rml::Context& context)
     model.Value("pagePlayed", _PagePlayed);
     model.Value("pageMissions", _PageMissions);
     model.Value("pageSize", _PageSize);
+    model.Value("pageMods", _PageMods);
     model.Value("started", _Started);
     model.Value("coop", _Coop);
     model.Value("mainWord", _MainWord);
@@ -283,6 +287,10 @@ void MCCampaignsScreen::ShowPick()
         picked.has_value() && picked->get().Missions > 0 ? std::to_string(picked->get().Missions) : std::string();
     _PageSize = picked.has_value() && (got || stage == MCPackageStage::NotGot || stage == MCPackageStage::Waiting)
                     ? picked->get().Size
+                    : std::string();
+    // A fan campaign plays as its author made it (MCMods::ChangePiece): said while the player has mods on.
+    _PageMods = picked.has_value() && got && picked->get().Package.has_value() && MCMods::Game().AnyOn()
+                    ? std::string(ModsOff)
                     : std::string();
     _Removable = picked.has_value() && picked->get().Removable;
     _TechShown = picked.has_value() && got;

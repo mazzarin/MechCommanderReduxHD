@@ -2,6 +2,7 @@
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "MCTestFans.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -391,6 +392,78 @@ TEST_CASE_ISOLATED(
     CHECK(!MCMods::RecordIn(*plain).has_value());
 }
 
+/// <summary>
+/// A fan campaign started, saved, left and loaded while the player has a mod on: the mod never plays in it, nothing is
+/// asked, and it plays in the game's own campaign before and after it.
+/// </summary>
+TEST_CASE_ISOLATED("mods: a fan campaign starts, saves and loads without the player's mods, which the game's own has")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view FanId = "fan-of-mods";
+    // Its missions are the game's own: a package gives only what it changes.
+    constexpr std::array<MCTestFans::MCFanManifest, 1> Fans{
+        {{FanId, R"j({"id": "fan-of-mods", "name": "Fans", "version": "1",
+        "campaigns": [{"slot": "original", "name": "Fans", "credit": "A fan", "missions": 1}]})j"}}};
+    const MCScratchFolder scratch(Group, "fan");
+    MCMods::SetRootForTests(scratch.Path());
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    const MCTestFans::MCFansGot fans(Group, Fans);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    const MCTestFans::MCPackageWrites writes(FanId);
+    WriteMod(scratch.Path(), "Alpha", "Maxim");
+    const std::string own = CarrierName();
+    OpenMods().Toggle(0);
+    REQUIRE(SettleUntil([] { return !MCMods::Game().Looking(); }));
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+
+    // As CAMPAIGNS starts the game's own, whichever is in play.
+    const auto startOwn = []
+    {
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original, std::nullopt);
+        RunWhileChanging();
+        REQUIRE(SettleUntil(OnBriefing));
+        CHECK(!MCFanCampaign::InPlayId().has_value());
+        CHECK_EQ(CarrierName(), "Maxim");
+        ToMainMenu();
+    };
+
+    const auto checkFan = [&own, FanId]
+    {
+        CHECK(MCFanCampaign::InPlayId() == std::string(FanId));
+        CHECK(MCFanCampaign::InPlayData().Mods == nullptr);
+        CHECK_EQ(CarrierName(), own);
+    };
+
+    startOwn();
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original, std::string(FanId));
+    RunWhileChanging();
+    REQUIRE(SettleUntil(OnBriefing));
+    checkFan();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(SaveName), 0);
+    ToMainMenu();
+    checkFan();
+
+    // Its save says no mods, so none are asked about, though one is on.
+    MCSaves::Game().Refresh();
+    LoadIt();
+    CHECK(Dialog() == nullptr);
+    REQUIRE(SettleUntil(OnBriefing));
+    checkFan();
+    ToMainMenu();
+    startOwn();
+}
+
 TEST_CASE_ISOLATED("mods: the game closed while loading with mods on asks at the next main menu")
 {
     if (!MCTestGame::Available())
@@ -401,6 +474,9 @@ TEST_CASE_ISOLATED("mods: the game closed while loading with mods on asks at the
     const MCScratchFolder scratch(Group, "closed");
     MCMods::SetRootForTests(scratch.Path());
     std::filesystem::create_directories(scratch.Path() / "Mods" / "Alpha");
+    // The test's own from here, not the game's folder: the list is written before the game starts.
+    std::filesystem::create_directories(MCTestGame::UserFolder());
+    MCFileSystem::SetUserRoot(MCTestGame::UserFolder());
     const std::filesystem::path marker = MCFileSystem::UserRoot() / "mods-loading.txt";
     const std::array list = {MCModsFolder::MCListed{"Alpha", true}};
     REQUIRE(MCModsFolder::Write(MCFileSystem::UserRoot(), list));

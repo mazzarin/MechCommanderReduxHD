@@ -30,6 +30,8 @@
 #include "logistics/MCMapPackage.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCMods.h"
+#include "logistics/MCModsFolder.h"
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCSaves.h"
@@ -1884,6 +1886,23 @@ TEST_CASE_ISOLATED("game: CAMPAIGNS keeps every row's page inside its panel, the
         CHECK(MCRemadeTest::Visible(screen, "remove"));
         CHECK(MCRemadeTest::Visible(screen, "page-summary"));
         CHECK_EQ(CheckEveryRow("got"), size_t{6});
+        CHECK(!MCRemadeTest::Visible(screen, "mods"));
+
+        // With the player's mods on, a fan campaign's page has a line more: they're off in it. The game's own hasn't.
+        const MCScratchFolder modded(LongestPagesGroup, "mods");
+        std::filesystem::create_directories(modded.Path() / "Mods" / "Alpha");
+        MCMods::SetRootForTests(modded.Path());
+        REQUIRE(MCModsFolder::Write(MCFileSystem::UserRoot(), std::array{MCModsFolder::MCListed{"Alpha", true}}));
+        MCMods::Game().Start();
+        REQUIRE(MCMods::Game().AnyOn());
+        CHECK_EQ(CheckEveryRow("got, mods on"), size_t{6});
+
+        for (size_t row = 0; row < screen.Campaigns().size(); row++)
+        {
+            screen.Pick(static_cast<int>(row));
+            SettleWindow();
+            CHECK_EQ(MCRemadeTest::Visible(screen, "mods"), screen.Campaigns()[row].Package.has_value());
+        }
 
         // Started: Darkest Hours' original, a save of it.
         const MCTestFans::MCPackageWrites writes(LongestPages[0].Id);

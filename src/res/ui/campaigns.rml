@@ -11,7 +11,8 @@
      each in its place: BACK at the left, the main action at the right (CONTINUE, or NEW CAMPAIGN for one not started),
      LOAD and NEW CAMPAIGN before it; port-only (the workspace's SPEC-coop.md, "Hosting"): a 1998 campaign's CO-OP before
      them, which opens the co-op HOST GAME over the screen (coop_host.rml). A fan campaign's package not got: GET, STOP (plain), RESUME, RETRY or RESTART in the
-     main action's place, its download's sentence and meter on its page; got, REMOVE beside its size. Port-only (Redux
+     main action's place, its download's sentence and meter on its page; got, REMOVE beside its size, and under it that
+     the player's mods are off in it, while any are on (SPEC-mods.md, "Single player"). Port-only (Redux
      HD; SPEC-campaigns.md, "ALL"): a got campaign's TECH BASE under its facts, the one NEW CAMPAIGN and CO-OP start it
      with, from Preferences' each time the screen opens; its summary and a download's sentence a text to read under its
      facts (the kit's: longer than its room, Darkest Hours' with TECH BASE, the rail, the fade and the keys reach it). -->
@@ -50,6 +51,7 @@
                             <div class="fact" data-if="pagePlayed != ''"><div class="label">Played</div><div class="grow">{{pagePlayed}}</div></div>
                             <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div class="grow">{{pageMissions}}</div></div>
                             <div class="fact" data-if="pageSize != ''"><div class="label">Size</div><div class="grow">{{pageSize}}</div><div class="button small" id="remove" data-if="removable" data-hint="Remove">Remove</div></div>
+                            <div class="fact" id="mods" data-if="pageMods != ''"><div class="label">Mods</div><div class="grow">{{pageMods}}</div></div>
                             <div class="fact" data-if="techShown"><div class="label">Tech base</div><div class="grow"><div class="switch small" id="tech" data-hint="Tech base"><div class="on">Campaign's</div><div>All</div></div></div></div>
                             <div class="scroll-box" id="page-box">
                                 <div class="scroller reading" id="page-words">
