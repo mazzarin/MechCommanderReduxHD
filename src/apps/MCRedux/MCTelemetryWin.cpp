@@ -307,8 +307,13 @@ namespace
 
     /// <summary>How long after a run was last known to go its end is looked for in the event log, and before.</summary>
     constexpr int64_t EndingSlackSeconds = 120;
+    /// <summary>How soon after a run was last known to go a computer that stopped with it has stopped writing its log.</summary>
+    constexpr int64_t StopSlackSeconds = 15;
+    /// <summary>The longest one event is waited for.</summary>
+    constexpr DWORD EventMilliseconds = 5000;
     constexpr DWORD ApplicationErrorId = 1000;
     constexpr DWORD KernelPowerId = 41;
+    constexpr DWORD SystemStartId = 12;
 
     /// <summary>One event of Windows' log: its number, and its data, a text each.</summary>
     struct MCLoggedEvent
@@ -391,21 +396,29 @@ namespace
             L"*[System[({}) and TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]", which, time(from), time(to));
         const MCEventHandle found(
             EvtQuery(nullptr, log, query.c_str(), EvtQueryChannelPath | EvtQueryForwardDirection));
+        std::vector<MCLoggedEvent> events;
+
+        // Nothing more is asked then: Wine before 9.12 has no log, and ends a program that asks for a render context.
+        if (found == nullptr)
+        {
+            SDL_Log("Reports: Windows' %s log can't be read (error %lu)", Narrow(log).c_str(), GetLastError());
+            return events;
+        }
+
         const wchar_t* idPath = L"Event/System/EventID";
         const MCEventHandle idContext(EvtCreateRenderContext(1, &idPath, EvtRenderContextValues));
         const MCEventHandle dataContext(EvtCreateRenderContext(0, nullptr, EvtRenderContextUser));
-        std::vector<MCLoggedEvent> events;
 
-        if (found == nullptr || idContext == nullptr || dataContext == nullptr)
+        if (idContext == nullptr || dataContext == nullptr)
         {
-            SDL_Log("Reports: Windows' %s log can't be read (error %lu)", Narrow(log).c_str(), GetLastError());
+            SDL_Log("Reports: Windows' events can't be read (error %lu)", GetLastError());
             return events;
         }
 
         EVT_HANDLE next = nullptr;
         DWORD returned = 0;
 
-        while (events.size() < most && EvtNext(found.get(), 1, &next, INFINITE, 0, &returned) && returned == 1)
+        while (events.size() < most && EvtNext(found.get(), 1, &next, EventMilliseconds, 0, &returned) && returned == 1)
         {
             const MCEventHandle event(next);
             const std::vector<std::string> id = EventValues(idContext.get(), event.get());
@@ -433,7 +446,8 @@ namespace
         for (const auto& [id, data] : LoggedEvents(L"Application",
                                                    L"(Provider[@Name='Application Error'] and EventID=1000) or "
                                                    L"(Provider[@Name='Application Hang'] and EventID=1002)",
-                                                   run.Started, run.Alive + EndingSlackSeconds, MostEvents))
+                                                   std::max(run.Started, run.Alive - EndingSlackSeconds),
+                                                   run.Alive + EndingSlackSeconds, MostEvents))
         {
             const bool failed = id == ApplicationErrorId;
             const size_t process = failed ? ErrorProcess : HangProcess;
@@ -448,7 +462,9 @@ namespace
                 return MCTelemetry::MCCrash{.What = "Windows: it stopped answering"};
             }
 
-            const std::string_view module(data[ErrorModule]);
+            // The module's file name, no folder and no extension, as a crash's record has it.
+            std::string_view module(data[ErrorModule]);
+            module.remove_prefix(module.find_last_of("/\\") + 1);
             return MCTelemetry::MCCrash{.What =
                                             std::format("Windows: exception 0x{:08x}", EventNumber(data[ErrorCode])),
                                         .Frames = {std::format("{} +0x{:x}", module.substr(0, module.find_last_of('.')),
@@ -484,7 +500,11 @@ namespace
                                        L"(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=13)",
                                        run.Alive, now, 1);
 
-        if (next.empty() || next.front().Id != KernelPowerId)
+        // The computer stopped with the run only if its next word is that it started again: else it went on, and stopped
+        // some time later.
+        const auto after = LoggedEvents(L"System", L"EventID>0", run.Alive + StopSlackSeconds, now, 1);
+
+        if (next.empty() || next.front().Id != KernelPowerId || after.empty() || after.front().Id != SystemStartId)
         {
             return {};
         }
@@ -686,6 +706,13 @@ namespace
             {
                 SDL_Log("Reports: can't map the black box %s (error %lu): it lives in memory",
                         Narrow(path.wstring()).c_str(), GetLastError());
+
+                // Another copy of the game has it: the crash record is that one's too.
+                if (_File == INVALID_HANDLE_VALUE)
+                {
+                    MCCrashTrace::SetRecordPath({});
+                }
+
                 return {};
             }
 
@@ -707,9 +734,17 @@ namespace
             try
             {
                 std::thread(
-                    [run, reply]
+                    [run, reply, recent = run.Recent(Now())]
                     {
                         std::optional<MCTelemetry::MCCrash> logged = LoggedEnd(run);
+
+                        // Windows writes it once its error reporting is done.
+                        for (int look = 0; recent && !logged.has_value() && look < MCTelemetry::RecordLooks; look++)
+                        {
+                            std::this_thread::sleep_for(MCTelemetry::RecordLook);
+                            logged = LoggedEnd(run);
+                        }
+
                         (*reply)(logged.has_value() ? MCTelemetry::MCEnding{.Record = std::move(logged)}
                                                     : ComputerEnd(run));
                     })

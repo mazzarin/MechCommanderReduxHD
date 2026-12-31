@@ -466,6 +466,8 @@ namespace
                 SDL_Log("Reports: another copy of the game has the black box: this one's lives in memory");
                 close(_File);
                 _File = -1;
+                // The crash record is the first's too.
+                MCCrashTrace::SetRecordPath({});
                 return {};
             }
 

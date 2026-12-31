@@ -1846,6 +1846,18 @@ TEST_CASE(
     CHECK(reports.Log->EndingsAsked.empty());
     reports.Log->Crash.reset();
 
+    // REPORTS turned off while the system is asked: what it says goes nowhere, on again or not.
+    MCTelemetry::Beat();
+    reports.Restart();
+    MCTelemetry::SendLastRun();
+    GReports = 0;
+    MCTelemetry::Chosen();
+    GReports = 1;
+    MCTelemetry::Chosen();
+    MCTelemetry::Frame(16.0);
+    CHECK(std::ranges::none_of(reports.Log->Requests,
+                               [](const auto& request) { return Holds(request.second, R"("kind":"crash")"); }));
+
     // A clean quit, and a run without a heartbeat (an older version's).
     MCTelemetry::Beat();
     MCTelemetry::Quit();
@@ -1857,6 +1869,7 @@ TEST_CASE(
     CHECK(reports.Log->Requests.empty());
 
     // REPORTS off.
+    reports.Log->EndingsAsked.clear();
     GReports = 0;
     playAndEnd(loading);
     CHECK(reports.Log->Requests.empty());

@@ -135,7 +135,18 @@ namespace MCTelemetry
         int64_t Alive = 0;
         /// <summary>Its process (<see cref="MCBackend::Process"/>).</summary>
         uint32_t Process = 0;
+
+        /// <summary>Whether it ended so lately, at <paramref name="now"/>, that its record may still be to come.</summary>
+        bool Recent(int64_t now) const;
     };
+
+    /// <summary>
+    /// Port-only (Redux HD): a run that ended no longer ago than <see cref="RecentEnd"/> may still get its record: the
+    /// backends look for it again each <see cref="RecordLook"/>, <see cref="RecordLooks"/> times at most.
+    /// </summary>
+    inline constexpr std::chrono::seconds RecentEnd{60};
+    inline constexpr std::chrono::seconds RecordLook{1};
+    inline constexpr int RecordLooks = 10;
 
     /// <summary>Port-only (Redux HD): what the system knows of how such a run ended.</summary>
     struct MCEnding
@@ -206,8 +217,8 @@ namespace MCTelemetry
 
         /// <summary>
         /// Port-only (Redux HD): what the system knows of <paramref name="run"/>, which ended with no
-        /// <see cref="Crash"/>, given to <paramref name="done"/> from any thread: Windows' event log is slow to read, so
-        /// never on the game's.
+        /// <see cref="Crash"/>, given to <paramref name="done"/> from any thread: the system's records are slow to read
+        /// and may come some seconds after the end, so never waited for on the game's.
         /// </summary>
         virtual void LastEnding(const MCRunEnd& run, std::function<void(MCEnding)> done)
         {

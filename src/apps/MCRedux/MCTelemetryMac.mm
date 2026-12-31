@@ -296,10 +296,6 @@ namespace
         return crash;
     }
 
-    /// <summary>How often the system's late report of a crash is looked for, and the wait between.</summary>
-    constexpr int LateReportLooks = 10;
-    constexpr std::chrono::seconds LateReportLook{1};
-
     /// <summary>The newest of the system's reports of this app's crashes written since <paramref name="started"/>, if any.</summary>
     std::optional<MCTelemetry::MCCrash> CrashSince(int64_t started)
     {
@@ -532,12 +528,13 @@ namespace
             auto reply = std::make_shared<std::function<void(MCTelemetry::MCEnding)>>(std::move(done));
             // A copy of its own: a block keeps a reference as one.
             const MCTelemetry::MCRunEnd ended = run;
+            const bool recent = ended.Recent(Now());
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
               std::optional<MCTelemetry::MCCrash> crash = CrashSince(ended.Started);
 
-              for (int look = 0; !crash.has_value() && look < LateReportLooks; look++)
+              for (int look = 0; recent && !crash.has_value() && look < MCTelemetry::RecordLooks; look++)
               {
-                  std::this_thread::sleep_for(LateReportLook);
+                  std::this_thread::sleep_for(MCTelemetry::RecordLook);
                   crash = CrashSince(ended.Started);
               }
 

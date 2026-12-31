@@ -75,6 +75,9 @@ namespace
         /// </summary>
         MCWin32Handle WorkerThread;
 
+        /// <summary>The worker's id.</summary>
+        DWORD WorkerId = 0;
+
         /// <summary>Set by the crashed thread to start the worker.</summary>
         MCWin32Handle CrashEvent;
 
@@ -319,8 +322,12 @@ namespace
             static wchar_t path[MAX_PATH];
             void* module = nullptr;
 
-            if (RtlPcToFileHeader(reinterpret_cast<void*>(context.Rip), &module) != nullptr &&
-                GetModuleFileNameW(static_cast<HMODULE>(module), path, MAX_PATH) != 0)
+            const DWORD length = RtlPcToFileHeader(reinterpret_cast<void*>(context.Rip), &module) != nullptr
+                                     ? GetModuleFileNameW(static_cast<HMODULE>(module), path, MAX_PATH)
+                                     : 0;
+
+            // A path cut short would end in a folder's name, which is the player's.
+            if (length != 0 && length < MAX_PATH)
             {
                 std::wstring_view name(path);
                 name.remove_prefix(name.find_last_of(L'\\') + 1);
@@ -639,7 +646,7 @@ namespace
         CrashRecord = *exception->ExceptionRecord;
         CrashContext = *exception->ContextRecord;
         CrashThreadId = static_cast<DWORD>(thread);
-        KeepLastError();
+        // Not the thread's last error (KeepLastError): SDL may take a lock for it, held where the heap is waited for.
         SetEvent(State().CrashEvent.get());
         WaitForSingleObject(State().DoneEvent.get(), MostHeapRecordMs);
         return EXCEPTION_CONTINUE_SEARCH;
@@ -654,8 +661,8 @@ namespace
         if (const LONG first = InterlockedCompareExchange(&Handling, thread, 0); first != 0)
         {
             // Port fix (Redux HD): this thread again, as it hands its crash on or writes the report itself: nothing else
-            // would end the process.
-            if (first == thread)
+            // would end the process. Nor would anything if the report's own thread fails: the crashed one waits for it.
+            if (first == thread || GetCurrentThreadId() == State().WorkerId)
             {
                 TerminateProcess(GetCurrentProcess(), exception->ExceptionRecord->ExceptionCode);
             }
@@ -782,8 +789,8 @@ void MCCrashTrace::Install()
 
     if (state.CrashEvent != nullptr && state.DoneEvent != nullptr)
     {
-        state.WorkerThread.reset(
-            CreateThread(nullptr, 1024 * 1024, CrashWorker, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
+        state.WorkerThread.reset(CreateThread(nullptr, 1024 * 1024, CrashWorker, nullptr,
+                                              STACK_SIZE_PARAM_IS_A_RESERVATION, &state.WorkerId));
     }
 
     SetUnhandledExceptionFilter(OnUnhandledException);
@@ -793,10 +800,11 @@ void MCCrashTrace::Install()
 
 void MCCrashTrace::LetSystemRecord()
 {
-    SetErrorMode(GetErrorMode() & ~static_cast<UINT>(SEM_NOGPFAULTERRORBOX));
-
-    // Recorded, but with nothing shown over the game's end.
-    WerSetFlags(WER_FAULT_REPORTING_NO_UI);
+    // Recorded, but with nothing shown over the game's end: else it stays unrecorded.
+    if (SUCCEEDED(WerSetFlags(WER_FAULT_REPORTING_NO_UI)))
+    {
+        SetErrorMode(GetErrorMode() & ~static_cast<UINT>(SEM_NOGPFAULTERRORBOX));
+    }
 }
 
 void MCCrashTrace::SetReporter(std::function<void()> reporter)

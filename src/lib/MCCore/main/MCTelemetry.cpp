@@ -989,6 +989,8 @@ namespace
     {
         Leave.request_stop();
         Leave = {};
+        // Port-only (Redux HD): the last run's end too, while the system is asked of it.
+        Unrecorded.reset();
     }
 
     /// <summary>
@@ -2124,8 +2126,11 @@ namespace
         return OtherCampaign;
     }
 
-    /// <summary>The crash the last run ended in, with its black box.</summary>
-    void SendCrash(const MCCrash& crash, const MCBlackBox& box)
+    /// <summary>
+    /// The crash the last run ended in, with its black box. One <paramref name="unrecorded"/> as it came also says how
+    /// long the game had stood still by its end (Port-only, Redux HD): another's may be the wait at its error box.
+    /// </summary>
+    void SendCrash(const MCCrash& crash, const MCBlackBox& box, bool unrecorded = false)
     {
         const auto innermost = [](std::span<const std::string> frames)
         { return JsonArray(frames.first(std::min(frames.size(), MaxCrashFrames))); };
@@ -2149,8 +2154,7 @@ namespace
             state.Text("screen", screen);
         }
 
-        // Port-only (Redux HD): how long the game had stood still by its end, from a run with a heartbeat.
-        if (box.Alive != 0)
+        if (unrecorded)
         {
             state.Integer("still", box.StillSeconds);
         }
@@ -2331,18 +2335,13 @@ namespace
         const bool loading = run->Phase == MCPhase::Starting || run->Phase == MCPhase::Loading;
         const bool frozen = run->StillSeconds >= (loading ? FrozenLoadSeconds : FrozenSeconds);
 
-        // The crash's own record can have come meanwhile.
-        if (const std::optional<MCCrash> crash = CrashOf(*run); crash.has_value())
+        if (ending.Record.has_value())
         {
-            SendCrash(*crash, *run);
-        }
-        else if (ending.Record.has_value())
-        {
-            SendCrash(*ending.Record, *run);
+            SendCrash(*ending.Record, *run, true);
         }
         else if (frozen || !ending.ComputerEnded)
         {
-            SendCrash({.What = frozen ? "No crash record: frozen" : "No crash record: ended at once"}, *run);
+            SendCrash({.What = frozen ? "No crash record: frozen" : "No crash record: ended at once"}, *run, true);
         }
     }
 
@@ -2504,6 +2503,11 @@ auto MCTelemetry::KnownMachine() -> std::optional<MCMachine>
     return Machine;
 }
 
+auto MCTelemetry::MCRunEnd::Recent(int64_t now) const -> bool
+{
+    return now - Alive <= RecentEnd.count();
+}
+
 auto MCTelemetry::Beat() -> void
 {
     if (Backend == nullptr)
@@ -2574,11 +2578,8 @@ auto MCTelemetry::SendLastRun() -> void
     ReadStateWithId();
     SendLastCrash();
 
-    // Port-only (Redux HD): a start that ended with no crash recorded may never get as far as Start.
-    if (starting)
-    {
-        AskEnding();
-    }
+    // Port-only (Redux HD): a start may never get as far as Start: straight into a mission, or ended before it again.
+    AskEnding();
 
     // Nothing to wait for when none was sent.
     for (const Clock::time_point end = Clock::now() + LastRunWait;
