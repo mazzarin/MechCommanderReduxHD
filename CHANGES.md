@@ -1296,6 +1296,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech facing the camera with its torso or arms turned to one side, as when it aims, draws its near arm in front of
   its torso and its far arm behind it, as at any other facing (OB-284). The original took a turn carried past half a
   circle as the other side's, so a Mad Cat aiming to one side had its far arm's gun drawn over its near missile pod.
+- A mech falling or rolling over on the ground draws the arm that is up over its body and the one under it behind
+  (OB-330). The original drew the same arm last as any mech rolled over, whichever side was up, so an arm under the body
+  showed on top of it, and the arm that was up showed a bare shoulder.
 - A mech limping to the screen's left keeps its legs, body and arms in step and together (OB-299). The original drew its
   left side by mirroring some of the right's parts, half a stride off as in a walk, but a limp's two halves aren't alike:
   a Nova Cat's, Fire Falcon's or Hunchback's arm floated clear of its body, and a Shadow Cat's, Bushwacker's, Awesome's,

@@ -64,8 +64,31 @@ namespace
     constexpr int32_t GestureReverse = 9;
     constexpr int32_t GestureJump = 20;
     constexpr int32_t GestureFall = 21;
+    constexpr int32_t GestureGetUp = 22;
     constexpr int32_t GestureCombat = 0x1a;
     constexpr int32_t GestureCombatChange = 0x1b;
+
+    /// <summary>
+    /// Whether a gesture has the mech down: falling (14 to 19), rolling over (21), getting up (22) or lying (23, 24).
+    /// </summary>
+    bool MCKnockedDown(int32_t gesture)
+    {
+        constexpr int32_t FirstFall = 14;
+        constexpr int32_t LastFall = 19;
+        constexpr int32_t LastLying = 24;
+        return (gesture >= FirstFall && gesture <= LastFall) || (gesture >= GestureFall && gesture <= LastLying);
+    }
+
+    /// <summary>The parts in the order they're drawn: the legs, the far arm (the left one with
+    /// <paramref name="leftFar"/>), the torso and the near arm.</summary>
+    std::array<MCMechPart, MechPartCount> MCPartsBackToFront(bool leftFar)
+    {
+        return leftFar ? std::array<MCMechPart, MechPartCount>{MCMechPart::Legs, MCMechPart::LeftArm, MCMechPart::Torso,
+                                                               MCMechPart::RightArm}
+                       : std::array<MCMechPart, MechPartCount>{MCMechPart::Legs, MCMechPart::RightArm,
+                                                               MCMechPart::Torso, MCMechPart::LeftArm};
+    }
+
     /// <summary>World units per unit of an outline's heights (a jump's).</summary>
     constexpr float OutlineHeightScale = 30.0f;
 
@@ -1768,6 +1791,24 @@ auto MCLeftArmDrawnFar(float rotation) -> bool
     return std::remainder(rotation, FullTurn) < 0.0f;
 }
 
+auto MCLeftArmFar(const MCVector3D& left, const MCDrawnFacing& facing) -> std::optional<bool>
+{
+    // The camera looks down 1 in the square root of 2: this much of the way to it is level, and this much up.
+    constexpr float Level = 0.816497f;
+    constexpr float Up = 0.577350f;
+    constexpr float Clear = 0.05f;
+    const float turn = std::fabs(facing.Degrees) * std::numbers::pi_v<float> / 180.0f;
+    const float nearer = Level * (left.X * std::sin(turn) + left.Y * std::cos(turn)) + Up * left.Z;
+
+    // So written that a place that isn't a number says neither.
+    if (!(std::fabs(nearer) >= Clear))
+    {
+        return std::nullopt;
+    }
+
+    return facing.Mirrored == (nearer > 0.0f);
+}
+
 auto MCFindJumpFrames(std::span<const float> heights) -> MCJumpFrames
 {
     // From the bottom of the crouch to the top of the climb.
@@ -2300,12 +2341,73 @@ auto MCMechActor::ArmRotations(const MCBattleMech& mech, float torso) -> std::pa
 auto MCMechActor::PartsBackToFront(float leftArmRotation) const -> std::array<MCMechPart, MechPartCount>
 {
     // Legs first, then the arm on the far side, the torso and the near arm.
-    if (CurrentGesture == GestureFall || MCLeftArmDrawnFar(leftArmRotation))
+    return MCPartsBackToFront(CurrentGesture == GestureFall || MCLeftArmDrawnFar(leftArmRotation));
+}
+
+auto MCMechActor::LeftSideDown(const MCBattleMech& mech) const -> std::optional<MCVector3D>
+{
+    // Getting up, the original's order is right already, and the Masakari's hot spots are the wrong way round.
+    if (!MCKnockedDown(CurrentGesture) || CurrentGesture == GestureGetUp || MechTree == nullptr ||
+        static_cast<size_t>(CurrentGesture) >= MechTree->Gestures.size())
     {
-        return {MCMechPart::Legs, MCMechPart::LeftArm, MCMechPart::Torso, MCMechPart::RightArm};
+        return std::nullopt;
     }
 
-    return {MCMechPart::Legs, MCMechPart::RightArm, MCMechPart::Torso, MCMechPart::LeftArm};
+    // The hot spots have a frame or two fewer than the art; further apart, they are another mech's (two of 1998's types
+    // are drawn with one mech's art and have another's hot spots).
+    constexpr int32_t MostFramesApart = 2;
+    const auto& type = mech.TypeAs<MCBattleMechType>();
+    const uint32_t packet = GetHotSpotIndex(static_cast<uint32_t>(CurrentGesture));
+    const auto frames = static_cast<int32_t>(MechTree->Gestures[CurrentGesture].NumFrames);
+    const int32_t spotFrames =
+        packet < type.NumFramesPerHotSpot.size() ? static_cast<int32_t>(type.NumFramesPerHotSpot[packet]) : 0;
+
+    if (spotFrames < 2 || std::abs(frames - spotFrames) > MostFramesApart)
+    {
+        return std::nullopt;
+    }
+
+    const int32_t frame = std::clamp(CurrentFrame[MCMechPart::Torso], 0, spotFrames - 1);
+
+    if (CurrentGesture == GestureFall)
+    {
+        const std::optional<MCVector3D> first = type.LeftSide(packet, 0);
+        const std::optional<MCVector3D> last = type.LeftSide(packet, spotFrames - 1);
+
+        if (first.has_value() && last.has_value() && first->X > 0.0f && last->X > 0.0f)
+        {
+            // The Turkina's hot spots stay as they were while its art rolls over, its left side up: turned evenly over.
+            const float turn =
+                std::numbers::pi_v<float> * static_cast<float>(frame) / static_cast<float>(spotFrames - 1);
+            return MCVector3D(std::cos(turn), 0.0f, std::sin(turn));
+        }
+    }
+
+    return type.LeftSide(packet, frame);
+}
+
+auto MCMechActor::PartsDrawn(const MCBattleMech& mech, float leftArmRotation) const
+    -> std::array<MCMechPart, MechPartCount>
+{
+    // OB-330 (fixed): the original drew a mech rolling over with the RightArm part last whichever way it lay, and one falling
+    // by its facing alone, as if it stood: the arm under a mech on its side was drawn over it. Its hot spots say which
+    // arm is up. Drawn only: the parts are still stepped in the original's order (PartOrder).
+    // An arm's facing, not the torso's: the two are mirrored by flags of their own (ArmSwapped).
+    constexpr int32_t ArmPart = 2;
+    const std::optional<MCVector3D> left = LeftSideDown(mech);
+    std::optional<MCDrawnFacing> facing =
+        left.has_value() ? MechTree->DrawnFacing(CurrentGesture, ArmPart, leftArmRotation) : std::nullopt;
+
+    if (!facing.has_value())
+    {
+        return PartsBackToFront(leftArmRotation);
+    }
+
+    // The facing's way is given as the start of what shows it, a little short of it.
+    constexpr float DownFacingStep = 45.0f;
+    facing->Degrees = std::round(facing->Degrees / DownFacingStep) * DownFacingStep;
+    const std::optional<bool> leftFar = MCLeftArmFar(*left, *facing);
+    return leftFar.has_value() ? MCPartsBackToFront(*leftFar) : PartsBackToFront(leftArmRotation);
 }
 
 auto MCMechActor::ArmSwapped(int32_t legsGesture, int32_t upper, int32_t otherPart, float rotation) const -> bool
@@ -2912,7 +3014,7 @@ auto MCMechActor::Render(int32_t depthFixup) -> int32_t
     const MCMechParts<std::shared_ptr<MCShape>> shapes =
         PartShapes(*mech, CurrentGesture, upperGesture, ShownReverse, shownRate);
     const std::array<MCMechPart, MechPartCount> order =
-        PartsBackToFront(ArmRotations(*mech, TorsoFacing(*mech)).second);
+        PartsDrawn(*mech, ArmRotations(*mech, TorsoFacing(*mech)).second);
 
     for (int32_t part = 0; part < MechPartCount; part++)
     {

@@ -95,6 +95,14 @@ public:
     /// the arm turned up about its shoulder, <paramref name="raised"/> of the way from hanging (0) to level (1).
     /// </summary>
     MCVector3D RaisedArmOffset(uint32_t hotSpot, float raised) const;
+    /// <summary>
+    /// Port-only (OB-330): the way the body's left side points at <paramref name="frame"/> of hot spot packet
+    /// <paramref name="packet"/> (MCMechActor::GetHotSpotIndex), a unit vector: x its left and y ahead as it stands, z up.
+    /// The hot spots on its upper body move as one: the widest three that keep their places from each other say how it
+    /// has turned since standing. None where no three do. Left as the drawn parts are named, from the front (the side of
+    /// MCMechPart::LeftArm): the mech's own right.
+    /// </summary>
+    std::optional<MCVector3D> LeftSide(uint32_t packet, int32_t frame) const;
     /// <summary>The hot spot offsets of <paramref name="gesture"/>: frames × hot spots × (x, y, z).</summary>
     std::span<const float> GestureHotSpots(uint32_t gesture) const
     {
