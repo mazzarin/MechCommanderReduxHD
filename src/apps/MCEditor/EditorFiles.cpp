@@ -344,12 +344,18 @@ void SetEditorDataPath(const CString& folder, const CString& game)
     // Whole: a recovery copy is written from another current folder.
     const auto whole = [](const CString& path)
     {
+        // None set, as it was before one: some systems' libraries throw for an empty path made whole.
+        if (path.IsEmpty())
+        {
+            return CString();
+        }
+
         CString full(fs::absolute(toPath(path)).string().c_str());
         full.TrimRight('\\');
         return full;
     };
 
-    gamePathOverride = game.IsEmpty() ? CString() : whole(game);
+    gamePathOverride = whole(game);
     dataPathOverride = whole(folder);
 }
 
