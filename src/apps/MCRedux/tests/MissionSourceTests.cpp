@@ -2,6 +2,7 @@
 #include "MCTest.h"
 
 #include "mission/MCBuildingLabels.h"
+#include "mission/MCKeptNames.h"
 #include "mission/MCMissionEventFields.h"
 #include "mission/MCMissionSource.h"
 #include "network/MCMapNeeds.h"
@@ -1846,12 +1847,34 @@ TEST_CASE("a mission's event sets the speed of a train")
     CHECK((MCEventWarnings(readWith("\"train speed\": 0", "\"train speed\": 5").Mission) ==
            std::vector<std::string>{"\"leaves\" can't move train 2, which has no engine"}));
 
+    const std::string twice =
+        mistakeWith("\"when\": { \"time\": \"0:10\" }", "\"when\": { \"destroyed\": [1, 1], \"train\": 1 }");
+    CHECK(twice.ends_with("car 1 is there twice"));
+
     // A match has no trains.
     constexpr std::string_view Title = "\"title\": \"Pad\",";
     constexpr std::string_view Leaves =
         R"("events": { "leaves": { "when": { "time": "0:10" }, "do": { "train speed": 8 } } },)";
     CHECK(MistakesWith(Title, std::string(Title).append(Leaves))
               .contains("\"train speed\" is for a solo mission: a match has no trains"));
+}
+
+/// <summary>A switch or a counter has its own name in the script, but not where the script means something else by it, or
+/// has a building called so.</summary>
+TEST_CASE("what events keep has a name in the script that nothing else has")
+{
+    const auto keeps = [](MCEventAct kind, std::string_view name)
+    { return MCMissionEvent{.Do = {{.Act = kind, .Named = std::string(name)}}}; };
+    const std::vector<MCMissionEvent> events = {
+        keeps(MCEventAct::Switch, "GateIsOpen"), keeps(MCEventAct::Switch, "MissionOrders"),
+        keeps(MCEventAct::Switch, "missionBrain_7"), keeps(MCEventAct::Counter, "Two words"),
+        keeps(MCEventAct::Counter, "Barn")};
+    const MCKeptNames names(events, {"Barn", "Counter1Has"});
+    CHECK_EQ(names.Of(MCEventAct::Switch, "GateIsOpen"), "GateIsOpen");
+    CHECK_EQ(names.Of(MCEventAct::Switch, "MissionOrders"), "Switch2Is");
+    CHECK_EQ(names.Of(MCEventAct::Switch, "missionBrain_7"), "Switch3Is");
+    CHECK_EQ(names.Of(MCEventAct::Counter, "Two words"), "Counter2Has");
+    CHECK_EQ(names.Of(MCEventAct::Counter, "Barn"), "Counter3Has");
 }
 
 /// <summary>What the events of a solo mission's alone say that can't be, and what a match has none of.</summary>

@@ -504,6 +504,22 @@ TEST_CASE("script events: what a script keeps under a name is followed")
            "Once\n"
            "  when #4216 is destroyed\n"
            "  - Bring in Unit 520\n"});
+    Check(
+        {"a list filled by numbers and asked by a loop's", "integer i;\ninteger[2] Pair;",
+         "Pair[0] = 4200;\nPair[1] = 4208;\nfor i = 0 to 1 do\nif (isDead(Pair[i])) then\nobjectCreate(520);\nendif;\n"
+         "endfor;",
+         "Once\n"
+         "  when #4200 is destroyed\n"
+         "  - Bring in Unit 520\n"
+         "Once\n"
+         "  when #4208 is destroyed\n"
+         "  - Bring in Unit 520\n"});
+    Check({"a loop's buildings given to another side", "static integer i;\nstatic integer[2] Guards;",
+           "Guards[0] = 4200;\nGuards[1] = 4208;\nif (isDead(4216)) then\nfor i = 0 to 1 do\n"
+           "objectChangeSides(Guards[i],NEUTRAL);\nendfor;\nendif;",
+           "Once\n"
+           "  when #4216 is destroyed\n"
+           "  - Make #4200 and #4208 neutral\n"});
     Check({"a list of lists", "static integer[2,2] Seen;",
            "Seen[0,1] = 4208;\nif (isDead(Seen[0,1])) then\nobjectCreate(520);\nendif;",
            "Once\n"

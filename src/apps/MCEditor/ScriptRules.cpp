@@ -501,6 +501,22 @@ namespace
             }
         }
 
+        /// <summary>
+        /// The number that <paramref name="value"/> is before a pass is gone through; none for "turrets[i]" of a loop.
+        /// </summary>
+        std::optional<double> numberBefore(const ScriptValue& value)
+        {
+            try
+            {
+                const ScriptValue whole = reduced(value);
+                return isNumber(whole) ? std::optional(whole.number) : std::nullopt;
+            }
+            catch (const NoWords&)
+            {
+                return std::nullopt;
+            }
+        }
+
         /// <summary>Finds what the script gives to another side, by its number, "objectChangeSides(HQ, NEUTRAL)".</summary>
         void findGiven(const std::vector<ScriptStep>& steps)
         {
@@ -509,15 +525,14 @@ namespace
                 if (step.kind == ScriptStep::Kind::Call && step.target.isCall("objectchangesides") &&
                     step.target.of.size() == 2)
                 {
-                    const ScriptValue part = reduced(step.target.of[0]);
-                    const ScriptValue side = reduced(step.target.of[1]);
+                    const std::optional<double> part = numberBefore(step.target.of[0]);
 
-                    if (isNumber(part) && !(isNumber(side) && side.number == INNER_SPHERE))
+                    if (part.has_value() && numberBefore(step.target.of[1]) != INNER_SPHERE)
                     {
-                        _given.insert(part.number);
+                        _given.insert(*part);
                     }
 
-                    _isGivenAny = _isGivenAny || !isNumber(part);
+                    _isGivenAny = _isGivenAny || !part.has_value();
                 }
 
                 findGiven(step.then);
@@ -542,11 +557,11 @@ namespace
                 anyIn(value,
                       [&](const ScriptValue& one)
                       {
-                          // "distanceToPosition(520, place)" asks for all of a list.
+                          // "distanceToPosition(520, place)" asks for all of a list, "list[i]" for any of it.
                           const std::string part = partOf(one);
                           const auto next = assigned.lower_bound(one.word + "[");
                           const bool isAnyIn =
-                              one.kind == Kind::Name && next != assigned.end() && next->starts_with(one.word + "[");
+                              part == one.word && next != assigned.end() && next->starts_with(one.word + "[");
 
                           if ((one.kind == Kind::Name || one.kind == Kind::Place) && !assigned.contains(one.word) &&
                               !assigned.contains(part) && !isAnyIn)
@@ -5458,9 +5473,9 @@ std::expected<ScriptRules, std::string> scriptRulesOf(const std::vector<ScriptFu
     {
         return rulesIn(functions, world);
     }
-    catch (const std::exception&)
+    catch (const std::exception& error)
     {
-        // The machine has no room for it: the script stays as it is.
-        return std::unexpected(std::string("no room"));
+        // The machine has no room for it, say: the script stays as it is.
+        return std::unexpected(std::string(error.what()));
     }
 }
