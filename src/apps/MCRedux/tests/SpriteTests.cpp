@@ -58,6 +58,34 @@
 
 namespace
 {
+    /// <summary>
+    /// Calls <paramref name="seen"/> with each part of <paramref name="actor"/> and its element among those made from
+    /// <paramref name="from"/> on, but for its sun shadow's.
+    /// </summary>
+    void ForEachPartElement(const MCMechActor& actor, size_t from,
+                            const std::function<void(int32_t, const MCVfxElement&)>& seen)
+    {
+        for (size_t i = from; i < ElementList().MadeCount(); ++i)
+        {
+            const auto* element = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
+
+            if (element == nullptr || element->SunShadow || element->ShapeTable.empty())
+            {
+                continue;
+            }
+
+            for (int32_t part = 0; part < MechPartCount; ++part)
+            {
+                const std::shared_ptr<MCShape> shape = actor.PartShape[part].lock();
+
+                if (shape != nullptr && shape->FrameList().data() == element->ShapeTable.data())
+                {
+                    seen(part, *element);
+                }
+            }
+        }
+    }
+
     /// <summary>Appends <paramref name="value"/> little-endian.</summary>
     void Put32(std::vector<uint8_t>& data, int32_t value)
     {
@@ -1724,6 +1752,160 @@ TEST_CASE_ISOLATED("game: a mech turned past facing the camera draws its near ar
         CHECK_EQ(actor->PartOrder[1], pose.Far);
         CHECK_EQ(actor->PartOrder[2], MCMechPart::Torso);
     }
+}
+
+/// <summary>
+/// OB-330: a Mad Cat rolling over draws the arm that is up over its torso and the one under it behind, at every facing;
+/// the parts are stepped in the original's order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mech rolling over draws the arm under it behind its torso (OB-330)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MadCatType = 52;
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMover> mover = GetMoverFromPartId(0x200);
+    REQUIRE(mover != nullptr);
+    const auto mech = std::static_pointer_cast<MCBattleMech>(mover);
+    const auto actor = std::static_pointer_cast<MCMechActor>(mech->Appearance);
+    REQUIRE(actor != nullptr);
+    const std::shared_ptr<MCSpriteTree> tree = MCTestGame::FindMechTree("madcat");
+    REQUIRE(tree != nullptr);
+    tree->PreloadGestures();
+    // Of the Mad Cat's type too, whose hot spots say how it lies.
+    mech->ObjType = ObjectTypeManager().Load(MadCatType, 0);
+    REQUIRE(mech->ObjType != nullptr);
+    REQUIRE_EQ(actor->Init(tree, mech), 0);
+
+    constexpr int32_t RollOver = 21;
+    constexpr int32_t Walking = 4;
+    constexpr float FacingStep = 45.0f;
+    constexpr float Inside = 1.0f;
+    const auto frames = static_cast<int32_t>(tree->Gestures[RollOver].NumFrames);
+    const auto last = [&](float facing) { return actor->PartsDrawn(*mech, facing).back(); };
+    constexpr int32_t ArmPart = 2;
+    int32_t mirrored = 0;
+
+    for (int32_t step = 0; step <= 4; ++step)
+    {
+        // Just past each stored facing, on either side: the mirrored one draws the other arm on top.
+        const float facing = static_cast<float>(step) * FacingStep + (step == 4 ? -Inside : Inside);
+        std::string shown;
+
+        for (int32_t frame = 0; frame < frames; ++frame)
+        {
+            actor->CurrentGesture = RollOver;
+            actor->CurrentFrame[MCMechPart::Torso] = frame;
+            const std::optional<MCVector3D> left =
+                mech->TypeAs<MCBattleMechType>().LeftSide(MCMechActor::GetHotSpotIndex(RollOver), frame);
+            REQUIRE(left.has_value());
+            shown += last(facing) == MCMechPart::LeftArm ? 'L' : 'R';
+            CHECK_EQ(actor->PartsBackToFront(facing).back(), MCMechPart::RightArm);
+
+            const std::optional<MCDrawnFacing> here = tree->DrawnFacing(RollOver, ArmPart, facing);
+            const std::optional<MCDrawnFacing> there = tree->DrawnFacing(RollOver, ArmPart, -facing);
+            REQUIRE(here.has_value() && there.has_value());
+
+            if (here->Mirrored != there->Mirrored && std::fabs(here->Degrees + there->Degrees) < Inside)
+            {
+                // But where neither arm is clearly the nearer: both sides then have the original's order.
+                const float shownAt = std::round(here->Degrees / FacingStep) * FacingStep;
+                const bool clear = MCLeftArmFar(*left, {shownAt, here->Mirrored}).has_value();
+                mirrored += clear ? 1 : 0;
+                CHECK_EQ(last(facing) != last(-facing), clear);
+            }
+        }
+
+        std::cout << std::format("  facing {:+.0f}: {}\n", facing, shown);
+    }
+
+    CHECK(mirrored > 0);
+
+    // Side on, the LeftArm part (named from the front) is up as it starts to roll and RightArm once it is over; from the
+    // other side, mirrored, the other arm's art is.
+    constexpr float SideOn = 91.0f;
+    constexpr int32_t OnItsSide = 6;
+    const int32_t rolledOver = frames - 2;
+    const auto lastAt = [&](float facing, int32_t frame)
+    {
+        actor->CurrentFrame[MCMechPart::Torso] = frame;
+        return last(facing);
+    };
+
+    CHECK_EQ(lastAt(SideOn, OnItsSide), MCMechPart::LeftArm);
+    CHECK_EQ(lastAt(SideOn, rolledOver), MCMechPart::RightArm);
+    CHECK_EQ(lastAt(-SideOn, OnItsSide), MCMechPart::RightArm);
+    CHECK_EQ(lastAt(-SideOn, rolledOver), MCMechPart::LeftArm);
+
+    // On screen: rolling over and falling, the parts are drawn in that order, and still stepped in the original's.
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    Eye()->ChangeTarget(mech, true);
+
+    for (const int32_t gesture : {15, 17, 19, RollOver})
+    {
+        int32_t changed = 0;
+
+        for (const float turned : {-135.0f, -45.0f, 45.0f, 135.0f})
+        {
+            MCTest::Scope scope(std::format("gesture {} facing {}", gesture, turned));
+            MCTestGame::FaceMech(*mech, turned);
+            mech->TorsoRotation = 0.0f;
+            mech->LeftArmRotation = 0.0f;
+            mech->RightArmRotation = 0.0f;
+            actor->CurrentGesture = gesture;
+            MCTestGame::RunFrame(FrameSeconds);
+            const float arm = actor->ArmRotations(*mech, actor->TorsoFacing(*mech)).second;
+            CHECK(actor->PartOrder == actor->PartsBackToFront(arm));
+            actor->CurrentGesture = gesture;
+
+            for (int32_t frame = 0; frame < static_cast<int32_t>(tree->Gestures[gesture].NumFrames); ++frame)
+            {
+                for (int32_t part = 0; part < MechPartCount; ++part)
+                {
+                    actor->CurrentFrame[part] = frame;
+                }
+
+                const auto stepped = actor->PartOrder;
+                const size_t drawnFrom = ElementList().MadeCount();
+                actor->Render(0);
+                std::vector<MCMechPart> drawn;
+                ForEachPartElement(*actor, drawnFrom, [&](int32_t part, const MCVfxElement&)
+                                   { drawn.push_back(static_cast<MCMechPart>(part)); });
+                const std::array<MCMechPart, MechPartCount> order = actor->PartsDrawn(*mech, arm);
+                CHECK(std::ranges::equal(drawn, order));
+                CHECK(actor->PartOrder == stepped);
+                changed += order != actor->PartsBackToFront(arm) ? 1 : 0;
+            }
+        }
+
+        CHECK(changed > 0);
+    }
+
+    // Up, the order is the original's.
+    actor->CurrentGesture = Walking;
+
+    for (const float facing : {-90.0f, 90.0f, 0.0f})
+    {
+        CHECK_EQ(last(facing), actor->PartsBackToFront(facing).back());
+    }
+}
+
+TEST_CASE("sprites: the arm nearer the camera is the one on the side that is up, or toward it (OB-330)")
+{
+    constexpr MCVector3D Up(0.0f, 0.0f, 1.0f);
+    constexpr MCVector3D Down(0.0f, 0.0f, -1.0f);
+    constexpr MCVector3D Level(1.0f, 0.0f, 0.0f);
+    CHECK(MCLeftArmFar(Up, {0.0f, false}) == false);
+    CHECK(MCLeftArmFar(Down, {0.0f, false}) == true);
+    // Mirrored, the art is the other side's.
+    CHECK(MCLeftArmFar(Up, {-90.0f, true}) == true);
+    CHECK(MCLeftArmFar(Down, {-90.0f, true}) == false);
+    // Level and square to the camera, neither is.
+    CHECK(MCLeftArmFar(Level, {90.0f, false}) == false);
+    CHECK(!MCLeftArmFar(Level, {0.0f, false}).has_value());
 }
 
 namespace
@@ -3713,34 +3895,6 @@ namespace
         goal.X += frame.J.X * Way;
         goal.Y += frame.J.Y * Way;
         mech->GetPilot()->OrderMoveToPoint(0, 1, MCOrderOrigin::Player, goal, -1, run ? 1 : 0);
-    }
-
-    /// <summary>
-    /// Calls <paramref name="seen"/> with each part of <paramref name="actor"/> and its element among those made from
-    /// <paramref name="from"/> on, but for its sun shadow's.
-    /// </summary>
-    void ForEachPartElement(const MCMechActor& actor, size_t from,
-                            const std::function<void(int32_t, const MCVfxElement&)>& seen)
-    {
-        for (size_t i = from; i < ElementList().MadeCount(); ++i)
-        {
-            const auto* element = dynamic_cast<const MCVfxElement*>(&ElementList().Made(i));
-
-            if (element == nullptr || element->SunShadow || element->ShapeTable.empty())
-            {
-                continue;
-            }
-
-            for (int32_t part = 0; part < MechPartCount; ++part)
-            {
-                const std::shared_ptr<MCShape> shape = actor.PartShape[part].lock();
-
-                if (shape != nullptr && shape->FrameList().data() == element->ShapeTable.data())
-                {
-                    seen(part, *element);
-                }
-            }
-        }
     }
 
     /// <summary>The pixels <paramref name="actor"/>'s parts are drawn on by the elements made from the

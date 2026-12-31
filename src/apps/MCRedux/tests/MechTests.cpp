@@ -727,6 +727,59 @@ TEST_CASE("mech: a shot drawn off its flight comes onto it by the time it lands"
 }
 
 /// <summary>
+/// OB-330: every 'Mech's hot spots say which way its left side points (left as the parts are named, from the front): over
+/// to its other side once it has rolled over.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's hot spots say which way its left side points as it rolls over (OB-330)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t RollOver = 21;
+    constexpr float Slack = 0.001f;
+    int32_t read = 0;
+
+    for (const std::shared_ptr<MCBattleMechType>& mech : EveryMechsHotSpots())
+    {
+        const uint32_t packet = MCMechActor::GetHotSpotIndex(RollOver);
+        const auto frames = static_cast<int32_t>(mech->NumFramesPerHotSpot[packet]);
+        int32_t known = 0;
+        std::string way;
+
+        for (int32_t frame = 0; frame < frames; ++frame)
+        {
+            const std::optional<MCVector3D> left = mech->LeftSide(packet, frame);
+            known += left.has_value() ? 1 : 0;
+
+            if (left.has_value())
+            {
+                CHECK(std::fabs(left->Magnitude() - 1.0) < Slack);
+                way += frame % 4 == 0 ? std::format(" {:.1f},{:.1f},{:.1f}", left->X, left->Y, left->Z) : "";
+            }
+        }
+
+        std::cout << std::format("  {}: {} of {} frames;{}\n", mech->Name, known, frames, way);
+        read += known > 0 ? 1 : 0;
+
+        // The Turkina's alone stay as they were (MCMechActor::LeftSideDown); the Firestarter's start the other way round.
+        if (known > 0)
+        {
+            const std::optional<MCVector3D> first = mech->LeftSide(packet, 0);
+            const std::optional<MCVector3D> last = mech->LeftSide(packet, frames - 1);
+            REQUIRE((first.has_value() && last.has_value()));
+            MCTest::Scope scope(mech->Name);
+            CHECK_EQ(first->X * last->X < 0.0f, mech->Name != "tu");
+        }
+    }
+
+    // All but the Commando's two types, whose files hold too few.
+    CHECK(read > 20);
+}
+
+/// <summary>
 /// OB-305: no hot spot of any 'Mech's file stands further off than a 'Mech could reach. One frame of the Hollander's in
 /// 1998's is 310 billion units up.
 /// </summary>

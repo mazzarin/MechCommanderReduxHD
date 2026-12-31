@@ -1001,6 +1001,127 @@ auto MCBattleMechType::FindArmGuns(uint64_t standPacket) -> void
     }
 }
 
+auto MCBattleMechType::LeftSide(uint32_t packet, int32_t frame) const -> std::optional<MCVector3D>
+{
+    using Vector = std::array<double, 3>;
+    constexpr uint32_t Standing = 0;
+    // In the file's units, 20 of the world's each: how far apart two hot spots' distance may drift and the body still be
+    // one, and the least the three's triangle spans.
+    constexpr double Drift = 0.025;
+    constexpr double LeastArea = 0.05;
+
+    const auto minus = [](const Vector& a, const Vector& b) { return Vector{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+    const auto dot = [](const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto cross = [](const Vector& a, const Vector& b)
+    { return Vector{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+    const auto unit = [&dot](const Vector& a)
+    {
+        const double length = std::sqrt(dot(a, a));
+        return Vector{a[0] / length, a[1] / length, a[2] / length};
+    };
+
+    // Hot spots of a packet as shipped (HotSpotPacketShippedFloats): point by point, each its frames'.
+    const auto spots = [&](uint32_t of) -> int32_t
+    {
+        const bool has = of < HotSpotPackets.size() && of < HotSpotPacketShippedFloats.size() &&
+                         of < NumFramesPerHotSpot.size() && NumFramesPerHotSpot[of] > 0;
+        return has ? static_cast<int32_t>(std::min(HotSpotPacketShippedFloats[of] / (NumFramesPerHotSpot[of] * 3),
+                                                   NumWeapons + NumOthers))
+                   : 0;
+    };
+
+    const auto place = [&](uint32_t of, int32_t spot, int32_t at)
+    {
+        const auto frames = static_cast<int32_t>(NumFramesPerHotSpot[of]);
+        const MCVector3D offset = HotSpotOffset(of, frames * spot + std::clamp(at, 0, frames - 1));
+        return Vector{offset.X, offset.Y, offset.Z};
+    };
+
+    const int32_t count = std::min(spots(Standing), spots(packet));
+    double widest = LeastArea;
+    std::optional<MCVector3D> found;
+
+    for (int32_t i = 0; i < count; ++i)
+    {
+        for (int32_t j = i + 1; j < count; ++j)
+        {
+            for (int32_t k = j + 1; k < count; ++k)
+            {
+                const std::array spot{i, j, k};
+                std::array<Vector, 3> stood{};
+                std::array<Vector, 3> now{};
+
+                for (size_t n = 0; n < spot.size(); ++n)
+                {
+                    stood[n] = place(Standing, spot[n], 0);
+                }
+
+                const auto across = [&](const std::array<Vector, 3>& of)
+                { return cross(minus(of[1], of[0]), minus(of[2], of[0])); };
+                const Vector stoodAcross = across(stood);
+                const double area = std::sqrt(dot(stoodAcross, stoodAcross));
+
+                if (area <= widest)
+                {
+                    continue;
+                }
+
+                for (size_t n = 0; n < spot.size(); ++n)
+                {
+                    now[n] = place(packet, spot[n], frame);
+                }
+
+                const auto kept = [&](size_t a, size_t b)
+                {
+                    const Vector was = minus(stood[a], stood[b]);
+                    const Vector is = minus(now[a], now[b]);
+                    return std::fabs(std::sqrt(dot(was, was)) - std::sqrt(dot(is, is))) < Drift;
+                };
+
+                // In line now, the three don't say which way they face.
+                const Vector nowAcross = across(now);
+
+                if (!kept(0, 1) || !kept(1, 2) || !kept(2, 0) || std::sqrt(dot(nowAcross, nowAcross)) <= LeastArea)
+                {
+                    continue;
+                }
+
+                // The three's own axes, standing and now: the body's left keeps its place among them.
+                const auto axes = [&](const std::array<Vector, 3>& of)
+                {
+                    const Vector first = unit(minus(of[1], of[0]));
+                    const Vector third = unit(across(of));
+                    return std::array{first, cross(third, first), third};
+                };
+
+                const std::array<Vector, 3> from = axes(stood);
+                const std::array<Vector, 3> to = axes(now);
+                // The file's axes lie an eighth of a turn past back to front from the body's.
+                constexpr double Diagonal = std::numbers::sqrt2 / 2.0;
+                constexpr Vector Left{-Diagonal, -Diagonal, 0.0};
+                Vector turned{};
+
+                for (size_t axis = 0; axis < from.size(); ++axis)
+                {
+                    const double share = dot(Left, from[axis]);
+
+                    for (size_t n = 0; n < turned.size(); ++n)
+                    {
+                        turned[n] += share * to[axis][n];
+                    }
+                }
+
+                widest = area;
+                found =
+                    MCVector3D(static_cast<float>(-Diagonal * (turned[0] + turned[1])),
+                               static_cast<float>(Diagonal * (turned[0] - turned[1])), static_cast<float>(turned[2]));
+            }
+        }
+    }
+
+    return found;
+}
+
 auto MCBattleMechType::RaisedArmOffset(uint32_t hotSpot, float raised) const -> MCVector3D
 {
     const size_t hanging = static_cast<size_t>(NumFramesPerHotSpot[StandHotSpotPacket]) * hotSpot * 3;

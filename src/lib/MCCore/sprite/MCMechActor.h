@@ -503,9 +503,20 @@ public:
     void RenderJump();
     /// <summary>
     /// The parts in the order they're drawn (legs, then the arm nearer the back first), the left arm turned
-    /// <paramref name="leftArmRotation"/>.
+    /// <paramref name="leftArmRotation"/>: the original's, which update steps the parts in too (<see cref="PartOrder"/>).
     /// </summary>
     std::array<MCMechPart, MechPartCount> PartsBackToFront(float leftArmRotation) const;
+    /// <summary>
+    /// Port-only (OB-330): the way the left side (as the parts are named, from the front) of
+    /// <paramref name="mech"/>'s body points as it is down
+    /// (MCBattleMechType::LeftSide); none while it is up or getting up, or where its hot spots aren't its art's.
+    /// </summary>
+    std::optional<MCVector3D> LeftSideDown(const MCBattleMech& mech) const;
+    /// <summary>
+    /// The order the parts are drawn in: <see cref="PartsBackToFront"/>, but for a mech that is down the arms by the way
+    /// <paramref name="mech"/>'s body lies (OB-330).
+    /// </summary>
+    std::array<MCMechPart, MechPartCount> PartsDrawn(const MCBattleMech& mech, float leftArmRotation) const;
 
     /// <summary>
     /// Port-only (HD art): notes how the legs (shape <paramref name="legs"/>, in gesture <paramref name="gesture"/> at
@@ -837,6 +848,13 @@ MCJumpFrames MCFindJumpFrames(std::span<const float> heights);
 /// at a facing to the mech's left side, taken round to -180..180 as its art is (OB-284).
 /// </summary>
 bool MCLeftArmDrawnFar(float rotation);
+
+/// <summary>
+/// Whether a mech's left arm is further from the camera than its right, the way its body's left side points
+/// (<paramref name="left"/>, MCBattleMechType::LeftSide) as drawn at <paramref name="facing"/>: mirrored, the other arm's
+/// art at the other side's facing (OB-330). None where they are about as far, which a frame's tilt would change.
+/// </summary>
+std::optional<bool> MCLeftArmFar(const MCVector3D& left, const MCDrawnFacing& facing);
 
 /// <summary>The index of <paramref name="rotation"/> degrees among <paramref name="numRotations"/> + 1 facings (at most 31).</summary>
 int32_t CalcRotation(float rotation, int32_t numRotations);
