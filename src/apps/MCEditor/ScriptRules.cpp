@@ -343,9 +343,6 @@ namespace
         /// </summary>
         void checkDecisions() const
         {
-            const auto isOfLost = [](const MCEventCondition& ask)
-            { return ask.Ask == MCEventAsk::UnitsLost && ask.Force == MCEventForce::First && ask.Number == 0; };
-
             for (const ScriptRule& rule : _read.passes)
             {
                 for (const MCEventAction& act : rule.does)
@@ -357,8 +354,7 @@ namespace
                     const bool isDecidedOtherwise = std::ranges::any_of(_read.passes, decidesOther) ||
                                                     std::ranges::any_of(_read.start, decidesOther);
 
-                    if (act.Act != MCEventAct::Objective || !isDecidedOtherwise ||
-                        std::ranges::any_of(rule.when, isOfLost))
+                    if (act.Act != MCEventAct::Objective || !isDecidedOtherwise || isOfLost(rule))
                     {
                         continue;
                     }
@@ -374,9 +370,17 @@ namespace
             }
         }
 
+        /// <summary>Whether <paramref name="rule"/> waits until the player has nobody left, and so has lost the mission.</summary>
+        static bool isOfLost(const ScriptRule& rule)
+        {
+            return std::ranges::any_of(
+                rule.when, [](const MCEventCondition& ask)
+                { return ask.Ask == MCEventAsk::UnitsLost && ask.Force == MCEventForce::First && ask.Number == 0; });
+        }
+
         /// <summary>
-        /// The switches that every rule with an action that <paramref name="is"/> says so of sets too, and that nothing sets
-        /// back: "Decided = TRUE;" beside the objective's end.
+        /// The switches that every rule with an action that <paramref name="is"/> says so of sets too, but one of a mission
+        /// that is lost, and that nothing sets back: "Decided = TRUE;" beside the objective's end.
         /// </summary>
         template <typename Is> Conditions setWith(const Is& is) const
         {
@@ -391,7 +395,7 @@ namespace
 
             for (const ScriptRule& rule : _read.passes)
             {
-                if (!isIn(rule, is))
+                if (!isIn(rule, is) || isOfLost(rule))
                 {
                     continue;
                 }
@@ -402,7 +406,7 @@ namespace
                     const auto setsBack = [&act](const MCEventAction& one)
                     { return one.Act == act.Act && one.Named == act.Named && one.IsFirst != act.IsFirst; };
                     const auto isWithout = [&](const ScriptRule& one)
-                    { return isIn(one, setsBack) || (isIn(one, is) && !isIn(one, sets)); };
+                    { return isIn(one, setsBack) || (isIn(one, is) && !isOfLost(one) && !isIn(one, sets)); };
 
                     if (act.Act == MCEventAct::Switch && std::ranges::none_of(_read.passes, isWithout) &&
                         !_world.unitsSet.contains(lowerOf(act.Named)))
@@ -1673,6 +1677,15 @@ namespace
             if (of.kind == Kind::Name && _alignments.contains(of.word) && number == INNER_SPHERE &&
                 (sign == "<>" || sign == "=="))
             {
+                const auto first = _firstSides.find(of.word);
+
+                // One that a pass gives to the enemy may be the enemy's from the start.
+                if (_losses.contains(of.word) &&
+                    (first == _firstSides.end() || !isNumber(first->second) || first->second.number != INNER_SPHERE))
+                {
+                    fail(value);
+                }
+
                 const MCEventCondition held = allOf(
                     {{.Ask = MCEventAsk::Switch, .IsDone = !_losses.contains(of.word), .Event = takenName(of.word)},
                      {.Ask = MCEventAsk::Switch, .IsDone = false, .Event = goneName(of.word)}});
@@ -2537,7 +2550,8 @@ namespace
         }
 
         /// <summary>
-        /// Whether a train is past a line across its track: near where the track crosses it, as an event asks it.
+        /// Whether a train is past a line across its track: near where the track crosses it, as an event asks it. It is so as
+        /// the train comes by; of a wreck that lies there an event wouldn't say so later, which no script asks.
         /// </summary>
         MCEventCondition conditionOfTrain(const ScriptValue& value, const ScriptValue& of, const std::string& sign,
                                           double line) const

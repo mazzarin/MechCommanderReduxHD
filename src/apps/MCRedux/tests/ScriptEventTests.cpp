@@ -1327,6 +1327,23 @@ TEST_CASE("script events: an objective that gets another end stays in the script
            "  when The switch \"Decided\" is off\n"
            "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"
            "  - Turn the switch \"Decided\" on\n"});
+    Check({"by a flag of its own, and as the player has nobody left", "static boolean Decided;",
+           "if (isDead(4200) and (not Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nDecided = TRUE;\nendif;\n"
+           "if (isDead(4208) and (not Decided)) then\nSetObjectiveStatus(0,FAILED);\nDecided = TRUE;\nendif;\n"
+           "if (PlayerForceDead) then\nSetObjectiveStatus(0,FAILED);\nendif;",
+           "Once\n"
+           "  when #4200 is destroyed\n"
+           "  when The switch \"Decided\" is off\n"
+           "  - Mark objective 1 (destroy all enemies) as done, without a voice or music\n"
+           "  - Turn the switch \"Decided\" on\n"
+           "Once\n"
+           "  when #4208 is destroyed\n"
+           "  when The switch \"Decided\" is off\n"
+           "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"
+           "  - Turn the switch \"Decided\" on\n"
+           "All the while\n"
+           "  when All of the player's units are destroyed or gone\n"
+           "  - Mark objective 1 (destroy all enemies) as failed, without a voice or music\n"});
     Check({"by a flag that is set back", "static boolean Decided;",
            "if (isDead(4200) and (not Decided)) then\nSetObjectiveStatus(0,SUCCESS);\nDecided = TRUE;\nendif;\n"
            "if (isDead(4208) and (not Decided)) then\nSetObjectiveStatus(0,FAILED);\nDecided = TRUE;\nendif;\n"
