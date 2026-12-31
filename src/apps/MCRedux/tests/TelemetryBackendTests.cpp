@@ -17,6 +17,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <future>
 #include <mutex>
@@ -281,9 +282,6 @@ namespace
 #ifdef _WIN32
     /// <summary>winnt.h's FAST_FAIL_FATAL_APP_EXIT.</summary>
     constexpr unsigned int FastFailCode = 7;
-    /// <summary>How long Windows may take to write its event, and between looks.</summary>
-    constexpr std::chrono::seconds EventWait{20};
-    constexpr std::chrono::milliseconds EventLook{250};
 #endif
 
     /// <summary>A run with this platform's backend and its heartbeat, as the game's, that ends without a quit.</summary>
@@ -303,12 +301,14 @@ namespace
 
         if (end == "heap")
         {
-            // The CRT's own heap, which is Windows': new's is mimalloc's.
-            constexpr size_t bytes = 64;
-            void* volatile block = std::malloc(bytes);
+            // In the CRT's heap, which is Windows' (new's is mimalloc's): a block of its own, not one of the small ones
+            // kept in bulk, the word before it spoiled as an overrun does.
+            constexpr size_t bytes = 0x5000;
+            void* const block = std::malloc(bytes);
+            constexpr uint64_t spoiled = ~uint64_t{0};
+            std::memcpy(static_cast<std::byte*>(block) - sizeof(spoiled), &spoiled, sizeof(spoiled));
             std::free(block);
-            std::free(block);
-            std::free(block);
+            std::cout << "the heap wasn't found broken" << std::endl;
         }
 #endif
         std::_Exit(end == AtOnce ? EXIT_SUCCESS : EXIT_FAILURE);
@@ -385,49 +385,59 @@ TEST_CASE("reports' backend: a broken heap leaves a crash record, and a fast fai
         return;
     }
 
-    const auto endOf = [](std::string_view end, const std::filesystem::path& folder)
+    // The run ended so, and what it printed.
+    const auto endOf = [](std::string_view end, const std::filesystem::path& folder, MCTelemetry::MCRunEnd& run)
     {
-        const std::string output = MCTest::StartPeer(MCTest::CurrentTestName(),
-                                                     {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder)},
-                                                      {std::string(EndOption), std::string(end)}})
-                                       .get()
-                                       .second;
+        std::string output = MCTest::StartPeer(MCTest::CurrentTestName(),
+                                               {{std::string(CrashFolderOption), MCFileSystem::ToUtf8(folder)},
+                                                {std::string(EndOption), std::string(end)}})
+                                 .get()
+                                 .second;
         const size_t at = output.find(ProcessWord);
         REQUIRE(at != std::string::npos);
-        return static_cast<uint32_t>(std::stoul(output.substr(at + ProcessWord.size())));
+        run.Process = static_cast<uint32_t>(std::stoul(output.substr(at + ProcessWord.size())));
+        return output;
+    };
+
+    // Windows' own event of it, which the backend waits for.
+    const auto loggedOf = [](MCTelemetry::MCBackend& backend, const MCTelemetry::MCRunEnd& run)
+    {
+        auto answer = std::make_shared<std::promise<MCTelemetry::MCEnding>>();
+        std::future<MCTelemetry::MCEnding> answered = answer->get_future();
+        backend.LastEnding(run, [answer](MCTelemetry::MCEnding ending) { answer->set_value(std::move(ending)); });
+        return answered.get().Record;
     };
 #ifndef _DEBUG
     {
         const MCScratchFolder folder(TestGroup, "heap");
         const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
-        const int64_t started = backend->Now();
-        endOf("heap", folder.Path());
-        const std::optional<MCTelemetry::MCCrash> crash = backend->Crash(started);
-        REQUIRE(crash.has_value());
-        CHECK(crash->What.starts_with("Crash: exception 0xc0000374"));
-        CHECK(std::ranges::any_of(crash->Frames,
-                                  [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
-        CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('\\'); }));
+        MCTelemetry::MCRunEnd run{.Started = backend->Now()};
+        const MCTest::Scope printed("the run printed:\n" + endOf("heap", folder.Path(), run));
+        run.Alive = backend->Now();
+
+        // A Windows that shows it to no handler still writes its event.
+        if (const std::optional<MCTelemetry::MCCrash> crash = backend->Crash(run.Started); crash.has_value())
+        {
+            CHECK(crash->What.starts_with("Crash: exception 0xc0000374"));
+            CHECK(std::ranges::any_of(crash->Frames,
+                                      [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
+            CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('\\'); }));
+        }
+        else
+        {
+            const std::optional<MCTelemetry::MCCrash> logged = loggedOf(*backend, run);
+            REQUIRE(logged.has_value());
+            CHECK_EQ(logged->What, std::string("Windows: exception 0xc0000374"));
+        }
     }
 #endif
     const MCScratchFolder folder(TestGroup, "fastfail");
     const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
     MCTelemetry::MCRunEnd run{.Started = backend->Now()};
-    run.Process = endOf("fast fail", folder.Path());
+    endOf("fast fail", folder.Path(), run);
     run.Alive = backend->Now();
     CHECK(!backend->Crash(run.Started).has_value());
-    std::optional<MCTelemetry::MCCrash> logged;
-
-    // Windows writes its event as its error reporting finishes.
-    for (const auto end = std::chrono::steady_clock::now() + EventWait;
-         !logged.has_value() && std::chrono::steady_clock::now() < end;)
-    {
-        auto answer = std::make_shared<std::promise<MCTelemetry::MCEnding>>();
-        std::future<MCTelemetry::MCEnding> answered = answer->get_future();
-        backend->LastEnding(run, [answer](MCTelemetry::MCEnding ending) { answer->set_value(std::move(ending)); });
-        logged = answered.get().Record;
-        std::this_thread::sleep_for(EventLook);
-    }
+    const std::optional<MCTelemetry::MCCrash> logged = loggedOf(*backend, run);
 
     if (!logged.has_value())
     {
