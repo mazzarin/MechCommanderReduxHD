@@ -352,6 +352,17 @@ adds are in the [README](README.md#what-redux-hd-adds).
   files the system lets a game open and lose HD art for what it shows later.
 - **Redux HD.** A fan campaign's save remembers which mission it opens on by name, so it still opens that mission after
   an update moves it. If the campaign no longer has the mission, LOAD GAME says so and leaves the save alone.
+- **Redux HD.** Mods, in single player: put a mod in the game's `Mods` folder, a folder or a zip as its author made it, and
+  turn it on in MODS, in the main menu. MODS says what each one changes. The game's own files stay as they are, and updates
+  leave your mods alone. See the [guide to mods](MODS.md).
+- **Redux HD.** Two mods work together, even with the same file in both: only what each changes is used. Where they change
+  the same thing, the higher in MODS' list wins, and MODS says what it is. Drag a mod to move it.
+- **Redux HD.** A campaign's save keeps its mods' changes, so it plays on with a mod turned off or gone. If other mods are on
+  now, LOAD GAME asks which to use.
+- **Redux HD.** Fan campaigns, co-op and matches play without mods. A fan campaign's page says "Off in this campaign" while a
+  mod is on.
+- **Redux HD.** For a mod's author, `--mod` says what a mod changes and what the game can't use in it, and packs it as one zip
+  with its name, version and authors. It also adds, lists and removes mods. See the [guide to mods](MODS.md#the-mod-command).
 
 ### Mission Editor
 

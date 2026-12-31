@@ -47,6 +47,7 @@ The Windows installer is signed. The Mac's isn't yet, so macOS may stop it the f
 
 - [MANUAL.md](MANUAL.md): each option, and the anonymous reports the game sends.
 - [EDITOR.md](EDITOR.md): the map editor's guide.
+- [MODS.md](MODS.md): how to play with a mod and how to make one.
 - [BUILDING.md](BUILDING.md): building on Windows, the Mac and Linux, and contributing.
 - Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues), or the
   [Discord](https://discord.com/invite/R8GPvDVMxY).

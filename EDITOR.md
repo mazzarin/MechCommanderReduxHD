@@ -1525,6 +1525,9 @@ You can also do this with [the map command](#the-map-command):
 
 `pack` uses the files that `--map build NAME` writes. Do that command first.
 
+A mod is a different thing: it changes the weapons, the units or the pictures of the game. Refer to the [guide to
+mods](MODS.md).
+
 An older editor wrote the folder of your computer in the files of a map. If `pack` tells you this, save the map again in
 the editor. As an alternative, do `--map build NAME`.
 
